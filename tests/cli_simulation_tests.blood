@@ -1,0 +1,100 @@
+namespace scarpa.cli_simulation_tests
+
+const RUN_NO_INSPECTOR: str = "build/cli-run-no-inspector.scarpa.json"
+const REPLAY_NO_INSPECTOR: str = "build/cli-replay-no-inspector.scarpa.json"
+const RUN_REPEATED: str = "build/cli-repeated-edit.scarpa.json"
+const JOURNAL_VALID: str = "build/cli-valid-inspection-journal.json"
+const NO_INSPECTOR_JOURNAL_OUT: str = "build/cli-no-inspector-journal-out.json"
+const NO_INSPECTOR_SAVED_OUT: str = "build/cli-no-inspector-saved-out.json"
+const NO_INSPECTOR_REPLAY_JOURNAL_OUT: str = "build/cli-no-inspector-replayed-journal.json"
+const NO_INSPECTOR_REPLAY_BUILDING_OUT: str = "build/cli-no-inspector-replayed-building.json"
+const REPEATED_JOURNAL_OUT: str = "build/cli-repeated-journal-out.json"
+const REPEATED_SAVED_OUT: str = "build/cli-repeated-saved-out.json"
+
+fn ensure_build_dir() needs { std.sys.Fs } {
+    std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+}
+
+fn without_inspector(building: scarpa.model.Building) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let changed = building.clone()
+    if changed.entities.agents.len() == 0 { return changed }
+    let agent_id = changed.entities.agents[0].entity_id.clone()
+    changed.entities.agents = []
+    let remaining: Vec<scarpa.ecs.Entity> = [entity.clone() for entity in changed.entities.entities if entity.id != agent_id]
+    changed.entities.entities = remaining
+    changed.entities.reindex()?
+    changed
+}
+
+test "a second scripted inspection edit is explicitly unsupported, not a generic model failure" {
+    provide { std.sys.SystemFs } {
+        let initial = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let first = scarpa.sim.run(initial.clone(), 6)?
+        let repeated = try { scarpa.sim.run(first.building.clone(), 6)? }
+        match repeated {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "repeated inspection edit"
+                assert detail.contains("one insulation edit per building")
+                assert detail.contains("fresh nominal building")
+            },
+            _ => assert false,
+        }
+    }
+}
+
+test "native run rejects a building without an inspector with detailed diagnostics" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        ensure_build_dir()
+        let building = without_inspector(scarpa.cli.load("examples/insulated-wall.scarpa.json")?)?
+        building.validate()?
+        std.sys.write_text(RUN_NO_INSPECTOR, building.to_json()?)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let result: Option<u8> = try { scarpa.cli.dispatch([
+            "run", RUN_NO_INSPECTOR, NO_INSPECTOR_JOURNAL_OUT, NO_INSPECTOR_SAVED_OUT,
+        ])? }
+        assert result.is_none()
+        let detail = std.sys.Stdio.Capture.stderr_text()?
+        assert detail.contains("scarpa inspection run for")
+        assert detail.contains("requires exactly one agent")
+        assert !detail.contains("blood failure: scarpa.model.ModelError")
+    }
+}
+
+test "native replay rejects a building without an inspector with detailed diagnostics" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        ensure_build_dir()
+        let complete = scarpa.sim.run(scarpa.cli.load("examples/insulated-wall.scarpa.json")?, 6)?
+        std.sys.write_text(JOURNAL_VALID, scarpa.sim.Journal.to_json(complete.journal)?)?
+        let original = without_inspector(scarpa.cli.load("examples/insulated-wall.scarpa.json")?)?
+        original.validate()?
+        std.sys.write_text(REPLAY_NO_INSPECTOR, original.to_json()?)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let result: Option<u8> = try { scarpa.cli.dispatch([
+            "replay", REPLAY_NO_INSPECTOR, JOURNAL_VALID,
+            NO_INSPECTOR_REPLAY_JOURNAL_OUT, NO_INSPECTOR_REPLAY_BUILDING_OUT,
+        ])? }
+        assert result.is_none()
+        let detail = std.sys.Stdio.Capture.stderr_text()?
+        assert detail.contains("scarpa inspection replay for")
+        assert detail.contains("requires exactly one agent")
+        assert !detail.contains("blood failure: scarpa.model.ModelError")
+    }
+}
+
+test "native run rejects an already-edited building with the one-shot explanation" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        ensure_build_dir()
+        let initial = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let first = scarpa.sim.run(initial, 6)?
+        std.sys.write_text(RUN_REPEATED, first.building.to_json()?)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let result: Option<u8> = try { scarpa.cli.dispatch([
+            "run", RUN_REPEATED, REPEATED_JOURNAL_OUT, REPEATED_SAVED_OUT,
+        ])? }
+        assert result.is_none()
+        let detail = std.sys.Stdio.Capture.stderr_text()?
+        assert detail.contains("scarpa inspection run for")
+        assert detail.contains("repeated inspection edit")
+        assert detail.contains("fresh nominal building")
+    }
+}

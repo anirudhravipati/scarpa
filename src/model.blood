@@ -137,7 +137,7 @@ pub fn Building.validate(building: Building) -> () fails { ModelError } {
             fail .InvalidModel { detail: "space component and entity IDs must agree" }
         }
         for boundary_id in space.value.boundary_ids { let _ = building.entities.entity(boundary_id)? }
-        if space.value.closure is .AuthoredVolume { recipe } { recipe.validate_metadata()? }
+        if space.value.closure is .AuthoredVolume { recipe } { recipe.validate_metadata_with_limit(building.budget.max_recipe_nodes)? }
     }
     let scenario_ids = Set.new<str>()
     let run_ids = Set.new<str>()
@@ -297,7 +297,7 @@ fn LegacyBuilding.into_current(move legacy: LegacyBuilding) -> Building fails { 
                 placement_policy: .LegacyOriginDefault,
                 cut_node_id: .Some(cut_node_id),
                 min_u_um: positioned.min.x_um,
-                min_v_um: boundary.geometry.position.z_um + opening.sill_height_um,
+                min_v_um: min_v_um,
                 width_um: opening.width_um,
                 height_um: opening.height_um,
             }))

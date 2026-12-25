@@ -44,25 +44,47 @@ fn assembly(store: scarpa.ecs.Store, id: str) -> () fails { scarpa.model.ModelEr
     }
 }
 
-pub fn outer_prism(component: scarpa.geometry.Component) -> scarpa.geometry.Prism fails { scarpa.model.ModelError } {
-    if component.source.frame.yaw_millidegrees != 0 {
-        fail .Unsupported { feature: "legacy rectangular wall at rotated datum", detail: "opening migration requires an explicit transformed opening recipe" }
+fn walk_outer(tree: scarpa.geometry.Tree, node_id: u64) -> u64 fails { scarpa.model.ModelError } {
+    if node_id >= tree.nodes.len() { fail .InvalidModel { detail: "coupled host node is out of range" } }
+    match tree.nodes[node_id].operation {
+        .Extrusion { .. } => node_id,
+        .Subtract { left, .. } => walk_outer(tree, left)?,
+        _ => fail .Unsupported { feature: "non-prismatic coupled host", detail: "the root of a coupled envelope must be an extrusion or an explicit subtract chain over one" },
     }
-    match component.source.tree.nodes[0].operation {
-        .Extrusion { rectangle, base_z_um, height_um } => scarpa.geometry.Prism { rectangle, base_z_um, top_z_um: base_z_um + height_um },
+}
+
+pub fn outer_node_id(component: scarpa.geometry.Component) -> u64 fails { scarpa.model.ModelError } {
+    component.source.validate_metadata()?
+    let tree = component.source.tree
+    let node_id = tree.root
+    if node_id >= tree.nodes.len() { fail .InvalidModel { detail: "coupled host root is out of range" } }
+    walk_outer(tree, node_id)?
+}
+
+pub fn outer_prism(component: scarpa.geometry.Component) -> scarpa.geometry.Prism fails { scarpa.model.ModelError } {
+    if component.source.frame.yaw_millidegrees % 360_000 != 0 {
+        fail .Unsupported { feature: "rotated coupled host frame", detail: "this backend supports only the declared local host frame" }
+    }
+    let node_id = outer_node_id(component)?
+    match component.source.tree.nodes[node_id].operation {
+        .Extrusion { rectangle, base_z_um, height_um } => scarpa.geometry.Prism {
+            rectangle,
+            base_z_um,
+            top_z_um: scarpa.geometry.checked_add_um(base_z_um, height_um)?,
+        },
         _ => fail .Unsupported { feature: "non-rectangular coupled host", detail: "the supported substrate starts with an explicit outer prism" },
     }
 }
 
 pub fn validate_opening(host: scarpa.geometry.Component, opening: scarpa.ecs.Opening) -> () fails { scarpa.model.ModelError } {
-    if opening.min_u_um.abs() > 1_000_000_000_000_000 || opening.min_v_um.abs() > 1_000_000_000_000_000
-        || opening.width_um <= 0 || opening.height_um <= 0
-        || opening.width_um > 1_000_000_000_000_000 || opening.height_um > 1_000_000_000_000_000 {
-        fail .Unsupported { feature: "unreasonable opening bounds", detail: "opening coordinates and dimensions must remain in the supported micrometre range" }
+    let frame = host.source.frame
+    if frame.yaw_millidegrees % 360_000 != 0 || frame.origin_um.x_um != 0 || frame.origin_um.y_um != 0 || frame.origin_um.z_um != 0 {
+        fail .Unsupported { feature: "opening on transformed host frame", detail: "opening coordinates are local; translate/rotate the source explicitly or author a transformed opening recipe" }
     }
+    let opening_rectangle = scarpa.geometry.checked_opening_rectangle(opening.min_u_um, opening.min_v_um, opening.width_um, opening.height_um)?
     let outer = outer_prism(host)?
-    if opening.min_u_um < outer.rectangle.min.x_um || opening.min_u_um + opening.width_um > outer.rectangle.max.x_um
-        || opening.min_v_um < outer.base_z_um || opening.min_v_um + opening.height_um > outer.top_z_um {
+    if opening_rectangle.min.x_um < outer.rectangle.min.x_um || opening_rectangle.max.x_um > outer.rectangle.max.x_um
+        || opening_rectangle.min.y_um < outer.base_z_um || opening_rectangle.max.y_um > outer.top_z_um {
         fail .InvalidModel { detail: "opening exceeds the declared outer host prism" }
     }
     let .Some(node_id) = opening.cut_node_id else {
@@ -70,8 +92,8 @@ pub fn validate_opening(host: scarpa.geometry.Component, opening: scarpa.ecs.Ope
     }
     if node_id >= host.source.tree.nodes.len() { fail .InvalidModel { detail: "opening cut_node_id is out of range" } }
     let expected_rectangle = scarpa.geometry.checked_rectangle(
-        opening.min_u_um, outer.rectangle.min.y_um,
-        opening.min_u_um + opening.width_um, outer.rectangle.max.y_um,
+        opening_rectangle.min.x_um, outer.rectangle.min.y_um,
+        opening_rectangle.max.x_um, outer.rectangle.max.y_um,
     )?
     match host.source.tree.nodes[node_id].operation {
         .Extrusion { rectangle, base_z_um, height_um } => {
@@ -81,11 +103,9 @@ pub fn validate_opening(host: scarpa.geometry.Component, opening: scarpa.ecs.Ope
         },
         _ => fail .InvalidModel { detail: "opening cut node is not an explicit prism recipe" },
     }
-    let subtracts = false
-    for node in host.source.tree.nodes {
-        if node.operation is .Subtract { right, .. } && right == node_id { subtracts = true }
+    if !scarpa.geometry.Tree.has_reachable_subtract(host.source.tree, node_id) {
+        fail .InvalidModel { detail: "opening cut node is not an active reachable Subtract from the source root" }
     }
-    if !subtracts { fail .InvalidModel { detail: "opening cut node is not applied by a Subtract operation" } }
 }
 
 fn optional_geometry(store: scarpa.ecs.Store, id: str) -> Option<scarpa.geometry.Component> {
@@ -157,9 +177,6 @@ pub fn validate(store: scarpa.ecs.Store) -> () fails { scarpa.model.ModelError }
         entry.value.host.validate_metadata()?
         entry.value.detail.validate_metadata()?
         let _ = entry.value.cell_count()?
-        let cache = entry.value.detail_acceleration_bounds_um
-        if cache.min_um.x_um > cache.max_um.x_um || cache.min_um.y_um > cache.max_um.y_um || cache.min_um.z_um > cache.max_um.z_um {
-            fail .InvalidModel { detail: "instance acceleration bounds need ordered min/max coordinates" }
-        }
+        entry.value.detail_acceleration_bounds_um.validate()?
     }
 }

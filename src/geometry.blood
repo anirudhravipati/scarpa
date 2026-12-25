@@ -234,19 +234,19 @@ fn normalize_turn(yaw_millidegrees: i64) -> i64 {
     if turn < 0 { turn + 4 } else { turn }
 }
 
-fn transform_point(point: scarpa.model.Point3, frame: scarpa.contracts.Frame) -> scarpa.model.Point3 {
-    let x = point.x_um
-    let y = point.y_um
+pub fn transform_point(point: scarpa.model.Point3, frame: scarpa.contracts.Frame) -> scarpa.model.Point3 fails { scarpa.model.ModelError } {
+    validate_point_um(point)?
+    frame.validate()?
     let (rx, ry) = match normalize_turn(frame.yaw_millidegrees) {
-        0 => (x, y),
-        1 => (-y, x),
-        2 => (-x, -y),
-        _ => (y, -x),
+        0 => (point.x_um, point.y_um),
+        1 => (-point.y_um, point.x_um),
+        2 => (-point.x_um, -point.y_um),
+        _ => (point.y_um, -point.x_um),
     }
     scarpa.model.Point3 {
-        x_um: rx + frame.origin_um.x_um,
-        y_um: ry + frame.origin_um.y_um,
-        z_um: point.z_um + frame.origin_um.z_um,
+        x_um: checked_add_um(rx, frame.origin_um.x_um)?,
+        y_um: checked_add_um(ry, frame.origin_um.y_um)?,
+        z_um: checked_add_um(point.z_um, frame.origin_um.z_um)?,
     }
 }
 
@@ -257,13 +257,13 @@ fn transform_rectangle(input: Rect2, frame: scarpa.contracts.Frame) -> Rect2 fai
         scarpa.model.Point3 { x_um: input.max.x_um, y_um: input.max.y_um, z_um: 0 },
         scarpa.model.Point3 { x_um: input.min.x_um, y_um: input.max.y_um, z_um: 0 },
     ]
-    let first = transform_point(corners[0], frame)
+    let first = transform_point(corners[0], frame)?
     let min_x = first.x_um
     let max_x = first.x_um
     let min_y = first.y_um
     let max_y = first.y_um
     for corner in corners {
-        let point = transform_point(corner, frame)
+        let point = transform_point(corner, frame)?
         if point.x_um < min_x { min_x = point.x_um }
         if point.x_um > max_x { max_x = point.x_um }
         if point.y_um < min_y { min_y = point.y_um }
@@ -315,7 +315,7 @@ fn add_face(
     }
 }
 
-fn add_solid(mut topology: Topology, prism: Prism, solid: u64, frame: scarpa.contracts.Frame, mut index: Map<str, u64>, mut edge_index: Map<str, u64>) -> () {
+fn add_solid(mut topology: Topology, prism: Prism, solid: u64, frame: scarpa.contracts.Frame, mut index: Map<str, u64>, mut edge_index: Map<str, u64>) -> () fails { scarpa.model.ModelError } {
     let points: Vec<u64> = []
     for point in [
         scarpa.model.Point3 { x_um: prism.rectangle.min.x_um, y_um: prism.rectangle.min.y_um, z_um: prism.base_z_um },
@@ -327,7 +327,7 @@ fn add_solid(mut topology: Topology, prism: Prism, solid: u64, frame: scarpa.con
         scarpa.model.Point3 { x_um: prism.rectangle.max.x_um, y_um: prism.rectangle.max.y_um, z_um: prism.top_z_um },
         scarpa.model.Point3 { x_um: prism.rectangle.min.x_um, y_um: prism.rectangle.max.y_um, z_um: prism.top_z_um },
     ] {
-        points.push(vertex_index(transform_point(point, frame), mut topology, mut index))
+        points.push(vertex_index(transform_point(point, frame)?, mut topology, mut index))
     }
     add_face(mut topology, solid, .NegativeZ, frame, [points[0], points[3], points[2], points[1]], mut edge_index)
     add_face(mut topology, solid, .PositiveZ, frame, [points[4], points[5], points[6], points[7]], mut edge_index)
@@ -337,22 +337,22 @@ fn add_solid(mut topology: Topology, prism: Prism, solid: u64, frame: scarpa.con
     add_face(mut topology, solid, .NegativeX, frame, [points[3], points[0], points[4], points[7]], mut edge_index)
 }
 
-fn topology(evaluation: Evaluation, frame: scarpa.contracts.Frame) -> Topology {
+fn topology(evaluation: Evaluation, frame: scarpa.contracts.Frame) -> Topology fails { scarpa.model.ModelError } {
     let result = Topology { vertices: [], edges: [], faces: [] }
     let vertices = Map.new<str, u64>()
     let edges = Map.new<str, u64>()
     for i in 0..evaluation.prisms.len() {
-        add_solid(mut result, evaluation.prisms[i], i, frame, mut vertices, mut edges)
+        add_solid(mut result, evaluation.prisms[i], i, frame, mut vertices, mut edges)?
     }
     for i in 0..evaluation.height_cells.len() {
         let cell = evaluation.height_cells[i]
-        add_solid(mut result, Prism { rectangle: cell.rectangle, base_z_um: cell.base_z_um, top_z_um: cell.top_z_um }, i, frame, mut vertices, mut edges)
+        add_solid(mut result, Prism { rectangle: cell.rectangle, base_z_um: cell.base_z_um, top_z_um: cell.top_z_um }, i, frame, mut vertices, mut edges)?
     }
     result
 }
 
-pub fn SourceRecipe.validate_metadata(source: SourceRecipe) -> () fails { scarpa.model.ModelError } {
-    source.tree.validate()?
+pub fn SourceRecipe.validate_metadata_with_limit(source: SourceRecipe, max_nodes: u64) -> () fails { scarpa.model.ModelError } {
+    source.tree.validate_reachable_with_limit(max_nodes)?
     source.frame.validate()?
     match source.representation {
         .Nominal => {},
@@ -361,6 +361,10 @@ pub fn SourceRecipe.validate_metadata(source: SourceRecipe) -> () fails { scarpa
             provenance.validate()?
         },
     }
+}
+
+pub fn SourceRecipe.validate_metadata(source: SourceRecipe) -> () fails { scarpa.model.ModelError } {
+    source.validate_metadata_with_limit(std.u64.MAX)?
 }
 
 pub fn SourceRecipe.analytic_sample(source: SourceRecipe, longitude_microrad: i64, latitude_microrad: i64) -> AnalyticSample fails { scarpa.model.ModelError } {
@@ -384,15 +388,19 @@ fn height_accuracy(source: SourceRecipe, backend: Evaluation) -> GeometryAccurac
         .Wave { amplitude_um, period_um, .. } => {
             let maximum = 0.0
             for cell in backend.height_cells {
-                let width_m = (cell.rectangle.max.x_um - cell.rectangle.min.x_um).to_f64() / 1_000_000.0
-                let estimate = amplitude_um.to_f64() * std.f64.TAU * (width_m * 0.5) / period_um.to_f64() + 0.5
+                let width_um = (cell.rectangle.max.x_um - cell.rectangle.min.x_um).to_f64()
+                // The wave is evaluated on the local source X axis. Maximum
+                // midpoint-cell height error is A * (2*pi/P) * W/2; both
+                // width and period are micrometres. Add at most 0.5 um from
+                // rounding cell tops to integer micrometres.
+                let estimate = amplitude_um.to_f64() * std.f64.TAU * (width_um * 0.5) / period_um.to_f64() + 0.5
                 if estimate > maximum { maximum = estimate }
             }
             bound = .Some(maximum)
         },
         _ => {},
     }
-    .SampledHeightField { cells: backend.height_cells.len(), height_error_upper_bound_um: bound, method: "midpoint height with rounded flat-top cell caps" }
+    .SampledHeightField { cells: backend.height_cells.len(), height_error_upper_bound_um: bound, method: "midpoint local-X height with rounded flat-top cell caps" }
 }
 
 pub fn SourceRecipe.evaluate(source: SourceRecipe) -> EvaluatedGeometry fails { scarpa.model.ModelError } {
@@ -402,23 +410,23 @@ pub fn SourceRecipe.evaluate(source: SourceRecipe) -> EvaluatedGeometry fails { 
     for prism in local.prisms {
         transformed.prisms.push(Prism {
             rectangle: transform_rectangle(prism.rectangle, source.frame)?,
-            base_z_um: prism.base_z_um + source.frame.origin_um.z_um,
-            top_z_um: prism.top_z_um + source.frame.origin_um.z_um,
+            base_z_um: checked_add_um(prism.base_z_um, source.frame.origin_um.z_um)?,
+            top_z_um: checked_add_um(prism.top_z_um, source.frame.origin_um.z_um)?,
         })
     }
     for cell in local.height_cells {
         transformed.height_cells.push(HeightCell {
             rectangle: transform_rectangle(cell.rectangle, source.frame)?,
-            base_z_um: cell.base_z_um + source.frame.origin_um.z_um,
-            top_z_um: cell.top_z_um + source.frame.origin_um.z_um,
+            base_z_um: checked_add_um(cell.base_z_um, source.frame.origin_um.z_um)?,
+            top_z_um: checked_add_um(cell.top_z_um, source.frame.origin_um.z_um)?,
         })
     }
     EvaluatedGeometry {
         source_hash: canonical_hash(source),
         backend_hash: transformed.mesh_hash(),
         frame: source.frame.clone(),
-        tolerance: EvaluationTolerance { accuracy: height_accuracy(source, transformed), numeric_absolute: 0.0, numeric_relative: 0.0 },
-        topology: topology(local, source.frame),
+        tolerance: EvaluationTolerance { accuracy: height_accuracy(source, local), numeric_absolute: 0.0, numeric_relative: 0.0 },
+        topology: topology(local, source.frame)?,
         backend: transformed,
     }
 }
@@ -441,14 +449,55 @@ fn invalid(detail: str) -> scarpa.model.ModelError {
 
 pub const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000
 
+pub fn coordinate_in_range_um(value: i64) -> bool {
+    value >= -COORDINATE_LIMIT_UM && value <= COORDINATE_LIMIT_UM
+}
+
 /// Reject oversized operands before adding integer-micrometre primitives.
+/// Check a point against the bounded integer-micrometre coordinate domain.
+pub fn validate_point_um(point: scarpa.model.Point3) -> () fails { scarpa.model.ModelError } {
+    if !coordinate_in_range_um(point.x_um) || !coordinate_in_range_um(point.y_um) || !coordinate_in_range_um(point.z_um) {
+        fail .Unsupported { feature: "coordinates beyond bounded micrometres", detail: "relocate or scale the source before using the bounded geometry backend" }
+    }
+}
+
 pub fn checked_add_um(first: i64, second: i64) -> i64 fails { scarpa.model.ModelError } {
-    if first < -COORDINATE_LIMIT_UM || first > COORDINATE_LIMIT_UM
-        || second < -COORDINATE_LIMIT_UM || second > COORDINATE_LIMIT_UM {
+    if !coordinate_in_range_um(first) || !coordinate_in_range_um(second) {
         fail .Unsupported { feature: "coordinate addition outside backend bounds", detail: "relocate/scale source data before integer-micrometre arithmetic" }
     }
-    // Each operand is bounded before this sum; it cannot overflow i64.
-    first + second
+    let result = first + second
+    if !coordinate_in_range_um(result) {
+        fail .Unsupported { feature: "coordinate result outside backend bounds", detail: "the bounded result must remain within +/-1e15 micrometres" }
+    }
+    result
+}
+
+/// Validate opening operands before derived extents are used for overlap or cuts.
+pub fn checked_opening_rectangle(
+    min_u_um: i64,
+    min_v_um: i64,
+    width_um: i64,
+    height_um: i64,
+) -> Rect2 fails { scarpa.model.ModelError } {
+    if !coordinate_in_range_um(min_u_um) || !coordinate_in_range_um(min_v_um)
+        || width_um > COORDINATE_LIMIT_UM || height_um > COORDINATE_LIMIT_UM {
+        fail .Unsupported {
+            feature: "unreasonable opening bounds",
+            detail: "opening coordinates must stay within +/-1e15 micrometres and width/height must be at most 1e15 micrometres",
+        }
+    }
+    if width_um <= 0 || height_um <= 0 {
+        fail invalid("opening width and height must be positive")
+    }
+    if min_u_um > COORDINATE_LIMIT_UM - width_um || min_v_um > COORDINATE_LIMIT_UM - height_um {
+        fail .Unsupported {
+            feature: "unreasonable opening bounds",
+            detail: "opening maximum coordinate must stay within +1e15 micrometres",
+        }
+    }
+    let max_u_um = checked_add_um(min_u_um, width_um)?
+    let max_v_um = checked_add_um(min_v_um, height_um)?
+    checked_rectangle(min_u_um, min_v_um, max_u_um, max_v_um)?
 }
 
 pub fn checked_offset_um(index: u64, step_um: i64) -> i64 fails { scarpa.model.ModelError } {
@@ -477,9 +526,7 @@ pub fn checked_rectangle(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: 
 }
 
 pub fn partial_rectangle(rectangle: Rect2) -> () fails { scarpa.model.ModelError } {
-    if rectangle.min.x_um >= rectangle.max.x_um || rectangle.min.y_um >= rectangle.max.y_um {
-        fail invalid("rectangle must have positive ordered sides")
-    }
+    let _ = checked_rectangle(rectangle.min.x_um, rectangle.min.y_um, rectangle.max.x_um, rectangle.max.y_um)?
 }
 
 pub fn profile_rectangle(profile: [scarpa.model.Point2]) -> Rect2 fails { scarpa.model.ModelError } {
@@ -601,20 +648,29 @@ fn subtract_shapes(a: Evaluation, b: Evaluation) -> Evaluation fails { scarpa.mo
 
 fn validates_operation(operation: Operation, index: u64) -> () fails { scarpa.model.ModelError } {
     match operation {
-        .SphericalPatch { radius_um, longitude_min_microrad, longitude_max_microrad, latitude_min_microrad, latitude_max_microrad, .. } => {
+        .SphericalPatch { center, radius_um, longitude_min_microrad, longitude_max_microrad, latitude_min_microrad, latitude_max_microrad } => {
+            validate_point_um(center)?
+            if radius_um > COORDINATE_LIMIT_UM {
+                fail .Unsupported { feature: "spherical radius outside bounded micrometres", detail: "scale the analytic source before this backend" }
+            }
             validate_spherical_patch(radius_um, longitude_min_microrad, longitude_max_microrad, latitude_min_microrad, latitude_max_microrad)?
         },
         .Extrusion { rectangle, base_z_um, height_um, .. } => {
             partial_rectangle(rectangle)?
             if height_um <= 0 || height_um > COORDINATE_LIMIT_UM
-                || base_z_um < -COORDINATE_LIMIT_UM || base_z_um > COORDINATE_LIMIT_UM
-                || base_z_um + height_um > COORDINATE_LIMIT_UM {
+                || !coordinate_in_range_um(base_z_um)
+                || base_z_um > COORDINATE_LIMIT_UM - height_um {
                 fail .Unsupported { feature: "extrusion outside bounded micrometre coordinates", detail: "base/height/top must be explicit supported dimensions before evaluation" }
             }
         },
         .Mesh { triangles } => {
             if triangles.len() == 0 || triangles.len() > 1024 {
                 fail invalid("mesh source requires 1..1024 preserved triangles")
+            }
+            for triangle in triangles {
+                validate_point_um(triangle.a)?
+                validate_point_um(triangle.b)?
+                validate_point_um(triangle.c)?
             }
         },
         .ParametricSurface { rectangle, base_z_um, height_um, cells_u, cells_v, .. } => {
@@ -640,9 +696,9 @@ fn validates_operation(operation: Operation, index: u64) -> () fails { scarpa.mo
     }
 }
 
-pub fn Tree.validate(tree: Tree) -> () fails { scarpa.model.ModelError } {
-    if tree.program_version != 1 || tree.nodes.len() == 0 || tree.nodes.len() > 256 {
-        fail invalid("geometry program must be version 1 with 1..256 nodes")
+pub fn Tree.validate_with_limit(tree: Tree, max_nodes: u64) -> () fails { scarpa.model.ModelError } {
+    if tree.program_version != 1 || tree.nodes.len() == 0 || max_nodes == 0 || tree.nodes.len() > max_nodes {
+        fail invalid("geometry program must be version 1 with 1..$max_nodes nodes")
     }
     if tree.root >= tree.nodes.len() { fail invalid("geometry root is out of range") }
     for i in 0..tree.nodes.len() {
@@ -650,6 +706,70 @@ pub fn Tree.validate(tree: Tree) -> () fails { scarpa.model.ModelError } {
         if node.id != i { fail invalid("geometry node IDs must be dense and topologically ordered") }
         validates_operation(node.operation, i)?
     }
+}
+
+pub fn Tree.validate(tree: Tree) -> () fails { scarpa.model.ModelError } {
+    tree.validate_with_limit(std.u64.MAX)?
+}
+
+fn ensure_reachable(tree: Tree) -> () fails { scarpa.model.ModelError } {
+    let reachable = Set.new<u64>()
+    let _ = reachable.insert(tree.root)
+    // Operands always precede their consumer, so descending IDs propagate
+    // reachability from the root through the complete DAG.
+    for offset in 0..tree.nodes.len() {
+        let i = tree.nodes.len() - 1 - offset
+        if reachable.contains(i) {
+            match tree.nodes[i].operation {
+                .Union { left, right } | .Subtract { left, right } | .Intersect { left, right } => {
+                    let _ = reachable.insert(left)
+                    let _ = reachable.insert(right)
+                },
+                .Wave { input, .. } => { let _ = reachable.insert(input) },
+                _ => {},
+            }
+        }
+    }
+    for i in 0..tree.nodes.len() {
+        if !reachable.contains(i) { fail invalid("geometry contains node $i unreachable from its root") }
+    }
+}
+
+pub fn Tree.validate_reachable(tree: Tree) -> () fails { scarpa.model.ModelError } {
+    tree.validate_with_limit(std.u64.MAX)?
+    ensure_reachable(tree)?
+}
+
+pub fn Tree.validate_reachable_with_limit(tree: Tree, max_nodes: u64) -> () fails { scarpa.model.ModelError } {
+    tree.validate_with_limit(max_nodes)?
+    ensure_reachable(tree)?
+}
+
+/// Return whether an active Subtract node reachable from the root uses the cut node.
+pub fn Tree.has_reachable_subtract(tree: Tree, cut_node_id: u64) -> bool {
+    if tree.root >= tree.nodes.len() { return false }
+    let reachable = Set.new<u64>()
+    let _ = reachable.insert(tree.root)
+    let found = false
+    for offset in 0..tree.nodes.len() {
+        let i = tree.nodes.len() - 1 - offset
+        if reachable.contains(i) {
+            match tree.nodes[i].operation {
+                .Union { left, right } | .Intersect { left, right } => {
+                    let _ = reachable.insert(left)
+                    let _ = reachable.insert(right)
+                },
+                .Subtract { left, right } => {
+                    if right == cut_node_id { found = true }
+                    let _ = reachable.insert(left)
+                    let _ = reachable.insert(right)
+                },
+                .Wave { input, .. } => { let _ = reachable.insert(input) },
+                _ => {},
+            }
+        }
+    }
+    found
 }
 
 fn formula_operation(formula: Formula) -> Operation {
@@ -666,22 +786,24 @@ fn formula_operation(formula: Formula) -> Operation {
 pub fn Tree.replace_node(mut tree: Tree, node_id: u64, formula: Formula) -> () fails { scarpa.model.ModelError } {
     if node_id >= tree.nodes.len() { fail invalid("geometry edit node is out of range") }
     tree.nodes[node_id].operation = formula_operation(formula)
-    tree.validate()?
+    tree.validate_reachable()?
 }
 
 fn grid_rectangle(rectangle: Rect2, index_u: u64, count_u: u64, index_v: u64, count_v: u64) -> Rect2 fails { scarpa.model.ModelError } {
-    let width = rectangle.max.x_um - rectangle.min.x_um
-    let depth = rectangle.max.y_um - rectangle.min.y_um
+    let checked = checked_rectangle(rectangle.min.x_um, rectangle.min.y_um, rectangle.max.x_um, rectangle.max.y_um)?
+    if count_u == 0 || count_v == 0 || count_u > 64 || count_v > 64 { fail invalid("surface sampling counts must be in 1..64") }
+    let width = checked.max.x_um - checked.min.x_um
+    let depth = checked.max.y_um - checked.min.y_um
     if width < count_u.to_i64() || depth < count_v.to_i64() { fail invalid("surface sampling is finer than its micrometre bounds") }
-    let x0 = rectangle.min.x_um + width * index_u.to_i64() / count_u.to_i64()
-    let x1 = rectangle.min.x_um + width * (index_u + 1).to_i64() / count_u.to_i64()
-    let y0 = rectangle.min.y_um + depth * index_v.to_i64() / count_v.to_i64()
-    let y1 = rectangle.min.y_um + depth * (index_v + 1).to_i64() / count_v.to_i64()
+    let x0 = checked_add_um(checked.min.x_um, width * index_u.to_i64() / count_u.to_i64())?
+    let x1 = checked_add_um(checked.min.x_um, width * (index_u + 1).to_i64() / count_u.to_i64())?
+    let y0 = checked_add_um(checked.min.y_um, depth * index_v.to_i64() / count_v.to_i64())?
+    let y1 = checked_add_um(checked.min.y_um, depth * (index_v + 1).to_i64() / count_v.to_i64())?
     checked_rectangle(x0, y0, x1, y1)?
 }
 
 fn wave_top(top_um: i64, rectangle: Rect2, amplitude_um: i64, period_um: i64) -> i64 {
-    let midpoint_m = (((rectangle.min.x_um + rectangle.max.x_um) / 2).to_f64()) / 1_000_000.0
+    let midpoint_m = ((rectangle.min.x_um.to_f64() + rectangle.max.x_um.to_f64()) * 0.5) / 1_000_000.0
     let wave = (std.f64.TAU * midpoint_m / (period_um.to_f64() / 1_000_000.0)).sin()
     top_um + (amplitude_um.to_f64() * wave).round().to_i64()
 }
@@ -693,6 +815,9 @@ fn wave(prisms: [Prism], amplitude_um: i64, period_um: i64, count_u: u64, count_
             for j in 0..count_v {
                 let cell = grid_rectangle(prism.rectangle, i, count_u, j, count_v)?
                 let top = wave_top(prism.top_z_um, cell, amplitude_um, period_um)
+                if !coordinate_in_range_um(top) {
+                    fail .Unsupported { feature: "wave height outside bounded micrometres", detail: "scale or relocate the source before wave sampling" }
+                }
                 if top <= prism.base_z_um {
                     fail invalid("wave non-positive height: top=$top base=${prism.base_z_um} x=${cell.min.x_um}..${cell.max.x_um} y=${cell.min.y_um}..${cell.max.y_um} amplitude=$amplitude_um period=$period_um")
                 }
@@ -714,7 +839,7 @@ fn parametric(rectangle: Rect2, base_z_um: i64, height: scarpa.fields.Expression
             if rounded < 1.0 || rounded > COORDINATE_LIMIT_UM.to_f64() {
                 fail .Unsupported { feature: "parametric height outside bounded micrometres", detail: "sampled heights need explicit finite dimensions in the supported range" }
             }
-            let top = base_z_um + rounded.to_i64()
+            let top = checked_add_um(base_z_um, rounded.to_i64())?
             if top <= base_z_um { fail invalid("parametric surface must have positive height") }
             cells.push(HeightCell { rectangle: cell, base_z_um, top_z_um: top })
         }
@@ -726,7 +851,7 @@ fn evaluate_node(tree: Tree, index: u64) -> Evaluation fails { scarpa.model.Mode
     let empty = Evaluation { prisms: [], height_cells: [] }
     match tree.nodes[index].operation {
         .SphericalPatch { .. } => fail .Unsupported { feature: "analytic curved-solid CSG", detail: "analytic source and point samples are preserved; curved-solid evaluation is not implemented" },
-        .Extrusion { rectangle, base_z_um, height_um } => Evaluation { prisms: [Prism { rectangle, base_z_um, top_z_um: base_z_um + height_um }], height_cells: [] },
+        .Extrusion { rectangle, base_z_um, height_um } => Evaluation { prisms: [Prism { rectangle, base_z_um, top_z_um: checked_add_um(base_z_um, height_um)? }], height_cells: [] },
         .Mesh { triangles } => fail .Unsupported { feature: "exact triangle-mesh evaluation", detail: "source triangles are preserved; this backend cannot evaluate or CSG them" },
         .ParametricSurface { rectangle, base_z_um, height_um, cells_u, cells_v } => parametric(rectangle, base_z_um, height_um, cells_u, cells_v)?,
         .Union { left, right } => {

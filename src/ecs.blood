@@ -432,7 +432,7 @@ pub fn Store.validate_tables(store: Store, budget: scarpa.analysis.ResourceBudge
 
 pub fn Store.validate_components(store: Store, materials: [scarpa.fields.Material], building: scarpa.model.Building) -> () fails { scarpa.model.ModelError } {
     for entry in store.geometry {
-        entry.value.source.validate_metadata()?
+        entry.value.source.validate_metadata_with_limit(building.budget.max_recipe_nodes)?
         match entry.value.source.datum {
             .NegativeY => if entry.value.surface != .Vertical { fail .InvalidModel { detail: "host datum/surface mismatch" } },
             .PositiveZ => if entry.value.surface != .Plan { fail .InvalidModel { detail: "host datum/surface mismatch" } },
@@ -443,6 +443,10 @@ pub fn Store.validate_components(store: Store, materials: [scarpa.fields.Materia
                 if opening.value.host_entity_id == entry.entity_id { fail .InvalidModel { detail: "M2 openings require a vertical host face" } }
             }
         }
+    }
+    for entry in store.instances {
+        entry.value.host.validate_metadata_with_limit(building.budget.max_recipe_nodes)?
+        entry.value.detail.validate_metadata_with_limit(building.budget.max_recipe_nodes)?
     }
     for stack in store.material_stacks {
         stack.value.validate(materials)?
@@ -484,37 +488,17 @@ pub fn Store.validate_components(store: Store, materials: [scarpa.fields.Materia
             },
         }
     }
-    for i in 0..store.openings.len() {
-        for j in i + 1..store.openings.len() {
-            let left = store.openings[i].value
-            let right = store.openings[j].value
-            if left.host_entity_id == right.host_entity_id {
-                let a = scarpa.geometry.Rect2 {
-                    min: scarpa.model.Point2 { x_um: left.min_u_um, y_um: left.min_v_um },
-                    max: scarpa.model.Point2 { x_um: left.min_u_um + left.width_um, y_um: left.min_v_um + left.height_um },
-                }
-                let b = scarpa.geometry.Rect2 {
-                    min: scarpa.model.Point2 { x_um: right.min_u_um, y_um: right.min_v_um },
-                    max: scarpa.model.Point2 { x_um: right.min_u_um + right.width_um, y_um: right.min_v_um + right.height_um },
-                }
-                if scarpa.geometry.intersect_rectangles(a, b) is .Some(_) { fail .InvalidModel { detail: "openings on one host must not overlap" } }
-            }
-        }
-    }
+    // Validate each opening's domain and host relation before comparing pairs.
     for entry in store.openings {
         let opening = entry.value
         let _ = store.entity(opening.host_entity_id)?
-        if opening.width_um <= 0 || opening.height_um <= 0 { fail .InvalidModel { detail: "opening width and height must be positive" } }
+        let rectangle = scarpa.geometry.checked_opening_rectangle(opening.min_u_um, opening.min_v_um, opening.width_um, opening.height_um)?
         let _ = store.material_stack(entry.entity_id)?
         let host = store.geometry(opening.host_entity_id)?
         if host.surface != .Vertical { fail .InvalidModel { detail: "opening host must be vertical" } }
         let patches = host.source.evaluate()?.backend.surface_patches(.Vertical, 1, 1)?
         scarpa.relations.validate_opening(host, opening)?
         let covered = 0.0
-        let rectangle = scarpa.geometry.Rect2 {
-            min: scarpa.model.Point2 { x_um: opening.min_u_um, y_um: opening.min_v_um },
-            max: scarpa.model.Point2 { x_um: opening.min_u_um + opening.width_um, y_um: opening.min_v_um + opening.height_um },
-        }
         for patch in patches {
             let surface = scarpa.geometry.Rect2 {
                 min: scarpa.model.Point2 { x_um: patch.min_u_um, y_um: patch.min_v_um },
@@ -525,6 +509,18 @@ pub fn Store.validate_components(store: Store, materials: [scarpa.fields.Materia
             }
         }
         if covered != 0.0 { fail .InvalidModel { detail: "opening contains opaque host material instead of its declared cut" } }
+    }
+    // All extents are now domain-checked; still use the checked helper defensively.
+    for i in 0..store.openings.len() {
+        for j in i + 1..store.openings.len() {
+            let left = store.openings[i].value
+            let right = store.openings[j].value
+            if left.host_entity_id == right.host_entity_id {
+                let a = scarpa.geometry.checked_opening_rectangle(left.min_u_um, left.min_v_um, left.width_um, left.height_um)?
+                let b = scarpa.geometry.checked_opening_rectangle(right.min_u_um, right.min_v_um, right.width_um, right.height_um)?
+                if scarpa.geometry.intersect_rectangles(a, b) is .Some(_) { fail .InvalidModel { detail: "openings on one host must not overlap" } }
+            }
+        }
     }
     scarpa.relations.validate(store)?
 }

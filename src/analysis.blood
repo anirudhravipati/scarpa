@@ -200,7 +200,10 @@ pub struct SolverRun {
 
 @derive(std.Json, std.Eq)
 pub struct Provenance {
+    /// Computation actually performed by this report, never a weather-label claim.
     pub analysis_kind: AnalysisKind,
+    /// Scenario/input classification that supplied the conditions.
+    pub input_scenario_kind: AnalysisKind,
     pub model_hash: str,
     pub scenario_hash: str,
     pub solver_version: str,
@@ -386,6 +389,12 @@ pub fn Scenario.find_condition(scenario: Scenario, id: Option<str>) -> BoundaryC
     }
 }
 
+pub fn ensure_static_kind(scenario: Scenario) -> () fails { scarpa.model.ModelError } {
+    if scenario.kind != .Steady && scenario.kind != .DesignLoadCase {
+        fail .Unsupported { feature: "non-steady quantities kernel", detail: "this package implements only explicit steady/static 1D analysis; weather-series inputs do not enable a transient solver" }
+    }
+}
+
 pub fn ResourceBudget.validate(budget: ResourceBudget) -> () fails { scarpa.model.ModelError } {
     if budget.max_entities == 0 || budget.max_component_records == 0 || budget.max_recipe_nodes == 0
         || budget.max_evaluated_solids == 0 || budget.max_material_patch_evaluations == 0 {
@@ -435,8 +444,10 @@ pub fn SolverRun.validate(run: SolverRun, scenario: Scenario, building: scarpa.m
 }
 
 pub fn steady_provenance(scenario: Scenario, model_hash: str) -> Provenance {
+    let performed_kind: AnalysisKind = if scenario.kind == .DesignLoadCase { .DesignLoadCase } else { .Steady }
     Provenance {
-        analysis_kind: scenario.kind,
+        analysis_kind: performed_kind,
+        input_scenario_kind: scenario.kind,
         model_hash: model_hash.clone(),
         scenario_hash: scarpa.geometry.canonical_hash(scenario),
         solver_version: "scarpa.quantities.static-1d/1",
