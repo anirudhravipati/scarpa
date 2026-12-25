@@ -38,7 +38,7 @@ remains a compatibility wrapper that builds the Scene and renders one view.
 | --- | --- | --- |
 | `Axonometric` | Orthographic isometric view (viewer at +X, -Y, +Z) | implemented |
 | `TopProjection` | Uncut straight-down projection looking down -Z; `cut = None` | implemented |
-| `DirectionalElevation` | Elevation named by viewing direction; the implemented one views from -Y toward +Y | implemented |
+| `DirectionalElevation` | Elevation named by viewing direction; the implemented one views from -Y toward +Y (direction -Y, south side when +Y is north; no surveyed-north compass claim) | implemented |
 | `Plan` | Reserved horizontal cut at a level datum + cut height | reserved, not implemented |
 | `Section` | Reserved vertical cut plane | reserved, not implemented |
 
@@ -46,8 +46,8 @@ remains a compatibility wrapper that builds the Scene and renders one view.
 from the scene toward the viewer, `up`, `right`), `projection: Orthographic`,
 `cut: Option<CutPlane>`, `level_id`, `cut_height_um` and `scale_denominator`.
 Phase 0 implements three definitions (`view_axonometric`,
-`view_top_projection`, `view_directional_elevation_negative_y`); the `Plan` and
-`Section` kinds are reserved and rejected by `ensure_view_supported`.
+`view_top_projection`, `view_directional_elevation_negative_y`) and two
+reserved cut requests (`view_plan_reserved`, `view_section_reserved`).
 
 `ensure_view_supported` rejects reserved `Plan` and `Section` requests with a
 typed `Unsupported` error. No cut plane is faked and an uncut projection is
@@ -57,9 +57,11 @@ The CLI labels map into the ontology as:
 
 | CLI label | `ViewKind` | Notes |
 | --- | --- | --- |
-| `axonometric` | `Axonometric` | isometric |
-| `plan` | `TopProjection` | uncut straight-down projection, not an architectural plan cut (legacy label renamed to `top` in the honesty vocabulary change) |
-| `front` | `DirectionalElevation` | direction −Y (legacy label renamed to `elevation`) |
+| `axonometric` | `Axonometric` | isometric (default) |
+| `top` | `TopProjection` | uncut straight-down top projection, never labelled as an architectural plan and never a cut |
+| `elevation` | `DirectionalElevation` | direction -Y (south side when +Y is north) |
+| `plan` | `Plan` | reserved cut request: fails typed as not implemented, writes no file |
+| `section` | `Section` | reserved cut request: fails typed as not implemented, writes no file |
 
 ## Semantic face groups
 
@@ -141,7 +143,26 @@ whether the opening cut is attributed in the host subtract chain.
 
 `caption(scene, view, visible_face_count, drawn_polygon_count)` is the single
 place where caption and legend wording is produced. Backends only lay out the
-strings. `legend(scene, drawn_quads)` returns the materials actually drawn in
+strings. Caption clauses are conditional on Scene facts:
+
+- the model-register sentence comes from `register` (`nominal — not a surveyed
+  building`, or `as-built survey geometry`);
+- glazing sentences are built from each `GlazingFact`: material ids, total
+  thickness when constant, whether it is a single homogeneous conduction layer
+  (a 1D conduction proxy, not a glazed-unit specification), evaluated flushness
+  (`flush at exterior datum (<axis>)` iff the evaluated datum offset is 0;
+  otherwise the offset is stated as not flush), cut attribution, and always
+  `no frame, sill, head, jamb or reveal modelled`;
+- opening-cut wording appears only when openings and prisms exist; flat-cell
+  wording appears only when height cells exist;
+- legend notes appear only for coupled assemblies (`Coupled datum face = first
+  declared layer`, the shared outward datum direction when unique, `opposite
+  face = last declared layer`, `EnvelopeCoupled cut faces show the evaluated
+  layer build-up as bands`) or FixedEnvelope fields (`FixedEnvelope: projected
+  fields, not a coupled build-up; cut faces stay neutral`);
+- sentences are word-wrapped deterministically to 200 characters per line.
+
+`legend(scene, drawn_quads)` returns the materials actually drawn in
 declared material order plus whether the neutral role colour was used.
 
 ## Backends

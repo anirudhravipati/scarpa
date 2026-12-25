@@ -4,8 +4,8 @@
   "name": "Wave-field roof (sampled material-field demo)",
   "materials": [
     {
-      "id": "roof-shell",
-      "name": "Nominal concrete shell",
+      "id": "field-material-a",
+      "name": "Field material A",
       "conductivity_w_mk": 1.4,
       "cost_per_m2": 44.0,
       "embodied_carbon_kg_co2e_per_m2": 6.0,
@@ -47,8 +47,8 @@
       ]
     },
     {
-      "id": "insulation-wool",
-      "name": "Mineral wool",
+      "id": "field-material-b",
+      "name": "Field material B",
       "conductivity_w_mk": 0.035,
       "cost_per_m2": 9.5,
       "embodied_carbon_kg_co2e_per_m2": 1.5,
@@ -90,8 +90,8 @@
       ]
     },
     {
-      "id": "insulation-dense",
-      "name": "Dense insulation",
+      "id": "field-material-c",
+      "name": "Field material C",
       "conductivity_w_mk": 0.045,
       "cost_per_m2": 12.0,
       "embodied_carbon_kg_co2e_per_m2": 1.8,
@@ -133,8 +133,8 @@
       ]
     },
     {
-      "id": "roof-ceramic",
-      "name": "Ceramic tile",
+      "id": "field-material-d",
+      "name": "Field material D",
       "conductivity_w_mk": 0.65,
       "cost_per_m2": 24.0,
       "embodied_carbon_kg_co2e_per_m2": 2.0,
@@ -176,8 +176,8 @@
       ]
     },
     {
-      "id": "roof-ceramic-light",
-      "name": "Light ceramic tile",
+      "id": "field-material-e",
+      "name": "Field material E",
       "conductivity_w_mk": 0.72,
       "cost_per_m2": 28.0,
       "embodied_carbon_kg_co2e_per_m2": 2.2,
@@ -312,7 +312,7 @@
           "layers": [
             {
               "base": {
-                "material_id": "roof-shell",
+                "material_id": "field-material-a",
                 "thickness_um": 120000
               },
               "thickness_um": null,
@@ -321,7 +321,7 @@
             },
             {
               "base": {
-                "material_id": "insulation-wool",
+                "material_id": "field-material-b",
                 "thickness_um": 160000
               },
               "thickness_um": {
@@ -412,8 +412,8 @@
               },
               "material": {
                 "Striped": {
-                  "first": "insulation-wool",
-                  "second": "insulation-dense",
+                  "first": "field-material-b",
+                  "second": "field-material-c",
                   "frequency_u": 2.0
                 }
               },
@@ -421,14 +421,14 @@
             },
             {
               "base": {
-                "material_id": "roof-ceramic",
+                "material_id": "field-material-d",
                 "thickness_um": 20000
               },
               "thickness_um": null,
               "material": {
                 "Striped": {
-                  "first": "roof-ceramic",
-                  "second": "roof-ceramic-light",
+                  "first": "field-material-d",
+                  "second": "field-material-e",
                   "frequency_u": 2.0
                 }
               },
@@ -566,17 +566,17 @@
           "layers": [
             {
               "layer_index": 0,
-              "material_id": "roof-shell",
+              "material_id": "field-material-a",
               "attachment": "Substrate"
             },
             {
               "layer_index": 1,
-              "material_id": "insulation-wool",
+              "material_id": "field-material-b",
               "attachment": "Bonded"
             },
             {
               "layer_index": 2,
-              "material_id": "roof-ceramic",
+              "material_id": "field-material-d",
               "attachment": "Bonded"
             }
           ],

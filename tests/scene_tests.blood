@@ -25,6 +25,22 @@ fn count_role(quads: [scarpa.scene.SceneQuad], role: scarpa.scene.MaterialRole) 
     count
 }
 
+fn any_line_contains(lines: [str], needle: str) -> bool {
+    for line in lines {
+        if line.contains(needle) { return true }
+    }
+    false
+}
+
+fn lines_avoid(lines: [str], banned: [str]) -> bool {
+    for line in lines {
+        for term in banned {
+            if line.contains(term) { return false }
+        }
+    }
+    true
+}
+
 fn find_scene_item(scene: scarpa.scene.Scene, item_id: str) -> Option<scarpa.scene.SceneQuad> {
     for face in scene.faces {
         for quad in face.quads {
@@ -125,7 +141,7 @@ test "scene extracts a deterministic view-neutral world-space artifact from shar
         // The Scene never enters the design hash.
         assert scene.design_hash == before_hash
         assert scene.facts.design_hash == before_hash
-        assert scene.facts.design_digest == "b08733d66443"
+        assert scene.facts.design_digest == "6b222819a37c"
         assert building.design_hash() == before_hash
         assert scene == scarpa.scene.build_scene(load(WALL)?)?
         // Counts and bounds come from the same evaluated solids the renderer used.
@@ -279,7 +295,10 @@ test "scene classifies face groups, roles and evaluated material mapping for cou
         let wave_building = scarpa.examples.wave_field_roof()?
         let wave = scarpa.scene.build_scene(wave_building)?
         assert wave.design_hash == wave_building.design_hash()
-        assert wave.facts.design_digest == "194cdb4256a4"
+        assert wave.facts.design_digest == "7577213a4a30"
+        assert wave.palette.len() == 5
+        assert palette_colour_for(wave.palette, "field-material-b") == "#B07AA1"
+        assert palette_colour_for(wave.palette, "field-material-c") == "#76B7B2"
         assert wave.faces.len() == 96 * 6
         let wave_quads: Vec<scarpa.scene.SceneQuad> = []
         for face in wave.faces {
@@ -288,7 +307,7 @@ test "scene classifies face groups, roles and evaluated material mapping for cou
                 assert face.face_group == .Datum
                 assert face.quads.len() == 1
                 assert face.quads[0].role == .ProjectedField && face.quads[0].layer_index is .None
-                assert face.quads[0].material_id == "insulation-wool" || face.quads[0].material_id == "insulation-dense"
+                assert face.quads[0].material_id == "field-material-b" || face.quads[0].material_id == "field-material-c"
             } else {
                 // FixedEnvelope faces are neutral; no coupled solid is claimed.
                 assert face.quads.len() == 1
@@ -423,9 +442,9 @@ test "scene caption facts drive an honest, view-specific vocabulary" {
         let axo = scarpa.scene.view_axonometric()
         let words = scarpa.scene.caption(wall, axo, 12, 24)
         assert words.view_label == "axonometric"
-        assert words.title == "scarpa-small - Insulated courtyard room"
+        assert words.title == "scarpa-small - Insulated wall with window (benchmark fixture)"
         assert words.header_line.contains("Scarpa evaluated-geometry diagnostic | axonometric view | orthographic | viewer at +X, -Y, +Z")
-        assert words.facts_line.contains("design b08733d66443")
+        assert words.facts_line.contains("design 6b222819a37c")
         assert words.facts_line.contains("2 geometry entities")
         assert words.facts_line.contains("4 prisms | 0 height cells")
         assert words.facts_line.contains("bbox 5 x 0.2625 x 3 m")
@@ -433,8 +452,31 @@ test "scene caption facts drive an honest, view-specific vocabulary" {
         assert words.faces_line.contains("24 drawn polygons")
         assert words.faces_line.contains("12 visible faces")
         assert words.legend_title == "Materials"
-        assert words.legend_notes.contains("EnvelopeCoupled cut faces show the")
+        // Legend wording: datum face = first declared layer, no substrate language.
+        assert words.legend_notes.contains("Coupled datum face = first declared layer")
+        assert words.legend_notes.contains("(outward -Y here); opposite face =")
+        assert words.legend_notes.contains("last declared layer. EnvelopeCoupled cut")
+        assert words.legend_notes.contains("faces show the evaluated layer build-up")
+        assert words.legend_notes.contains("as bands.")
+        assert !words.legend_notes.contains("substrate")
         assert !words.legend_notes.contains("FixedEnvelope datum = thickest layer.")
+        // Conditional caption clauses, glazing honesty and neutral register from facts.
+        assert any_line_contains(words.scope_lines, "Glazing layer clear-glass 24 mm")
+        assert any_line_contains(words.scope_lines, "homogeneous conduction layer")
+        assert any_line_contains(words.scope_lines, "not a glazed-unit specification")
+        assert any_line_contains(words.scope_lines, "flush at exterior datum (-Y)")
+        assert any_line_contains(words.scope_lines, "no frame, sill, head, jamb or reveal modelled")
+        assert any_line_contains(words.scope_lines, "Model representation: nominal — not a surveyed building.")
+        assert any_line_contains(words.scope_lines, "Opening cuts are the evaluated subtract-chain fragments of the prism")
+        assert !any_line_contains(words.scope_lines, "Sampled heights stay flat cells")
+        assert !any_line_contains(words.scope_lines, "not a smoothed curve")
+        assert words.scope_lines.len() >= 3 && words.scope_lines.len() <= 6
+        for line in words.scope_lines {
+            assert line.len() <= 200
+            assert !line.contains("Aalto") && !line.contains("recessed") && !line.contains("plan view")
+            assert !line.contains("substrate") && !line.contains("courtyard") && !line.contains("Studio")
+        }
+        assert lines_avoid(words.legend_notes, ["Aalto", "recessed", "plan view", "substrate", "courtyard", "Studio"])
 
         let wave_building = scarpa.examples.wave_field_roof()?
         let wave = scarpa.scene.build_scene(wave_building)?
@@ -452,8 +494,15 @@ test "scene caption facts drive an honest, view-specific vocabulary" {
         let wave_words = scarpa.scene.caption(wave, axo, 288, 288)
         assert wave_words.facts_line.contains("96 height cells")
         assert wave_words.legend_notes.contains("FixedEnvelope datum = thickest layer.")
-        assert wave_words.legend_notes.contains("surface fields, cut faces stay neutral.")
-        assert !wave_words.legend_notes.contains("EnvelopeCoupled cut faces show the")
+        assert wave_words.legend_notes.contains("FixedEnvelope: projected fields, not a")
+        assert wave_words.legend_notes.contains("coupled build-up; cut faces stay neutral.")
+        assert !wave_words.legend_notes.contains("EnvelopeCoupled cut")
+        assert !wave_words.legend_notes.contains("datum face = first declared layer")
+        assert any_line_contains(wave_words.scope_lines, "Model representation: nominal — not a surveyed building.")
+        assert any_line_contains(wave_words.scope_lines, "Sampled heights stay flat cells, not a smoothed curve.")
+        assert !any_line_contains(wave_words.scope_lines, "Opening cuts")
+        assert !any_line_contains(wave_words.scope_lines, "Glazing layer")
+        assert lines_avoid(wave_words.scope_lines, ["Aalto", "recessed", "plan view", "substrate", "courtyard", "Studio"])
     }
 }
 
@@ -464,13 +513,17 @@ test "scene-backed renderer re-emits committed SVGs byte-identically" {
         let axo = scarpa.scene.view_axonometric()
         let top = scarpa.scene.view_top_projection()
         let elevation = scarpa.scene.view_directional_elevation_negative_y()
+        assert top.view_id == "top" && top.kind == .TopProjection && top.cut is .None
+        assert elevation.view_id == "elevation" && elevation.kind == .DirectionalElevation && elevation.cut is .None
+        assert scarpa.scene.orientation_text(top).contains("uncut top projection, not a plan cut")
+        assert scarpa.scene.orientation_text(elevation).contains("direction -Y (south side when +Y is north)")
         let direct = scarpa.render.render_scene(wall_scene, axo)?
         let wrapped = scarpa.render.render_building(wall, .Axonometric)?
         assert direct.svg == wrapped.svg
         assert direct.materials == ["brick", "insulation-wool", "gypsum", "clear-glass"]
         assert std.sys.Fs.read_text("docs/renders/wall-axonometric.svg")? == direct.svg
-        assert std.sys.Fs.read_text("docs/renders/wall-plan.svg")? == scarpa.render.render_scene(wall_scene, top)?.svg
-        assert std.sys.Fs.read_text("docs/renders/wall-front.svg")? == scarpa.render.render_scene(wall_scene, elevation)?.svg
+        assert std.sys.Fs.read_text("docs/renders/wall-top.svg")? == scarpa.render.render_scene(wall_scene, top)?.svg
+        assert std.sys.Fs.read_text("docs/renders/wall-elevation.svg")? == scarpa.render.render_scene(wall_scene, elevation)?.svg
         // Post-inspection wall matches its committed render.
         let result = scarpa.sim.run(wall.clone(), 6)?
         let after_svg = scarpa.render.render_building(result.building, .Axonometric)?.svg
@@ -480,7 +533,29 @@ test "scene-backed renderer re-emits committed SVGs byte-identically" {
         let wave = scarpa.examples.wave_field_roof()?
         let wave_scene = scarpa.scene.build_scene(wave)?
         assert std.sys.Fs.read_text("docs/renders/wave-field-axonometric.svg")? == scarpa.render.render_scene(wave_scene, axo)?.svg
-        assert std.sys.Fs.read_text("docs/renders/wave-field-plan.svg")? == scarpa.render.render_scene(wave_scene, top)?.svg
-        assert std.sys.Fs.read_text("docs/renders/wave-field-front.svg")? == scarpa.render.render_scene(wave_scene, elevation)?.svg
+        assert std.sys.Fs.read_text("docs/renders/wave-field-top.svg")? == scarpa.render.render_scene(wave_scene, top)?.svg
+        assert std.sys.Fs.read_text("docs/renders/wave-field-elevation.svg")? == scarpa.render.render_scene(wave_scene, elevation)?.svg
+        // Reserved Plan/Section cut kinds are wired as typed failures, never an uncut drawing.
+        assert scarpa.render.parse_view("plan") is .Some(.Plan)
+        assert scarpa.render.parse_view("section") is .Some(.Section)
+        assert scarpa.render.parse_view("front") is .None
+        let plan_view = scarpa.scene.view_plan_reserved()
+        assert plan_view.kind == .Plan && plan_view.cut is .None
+        let plan_render = try { scarpa.render.render_building(wall, .Plan)? }
+        match plan_render {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "plan cut view"
+                assert detail.contains("plan cuts are not implemented")
+            },
+            _ => assert false,
+        }
+        let section_render = try { scarpa.render.ordered_quads(wall_scene, scarpa.scene.view_section_reserved())? }
+        match section_render {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "section cut view"
+                assert detail.contains("section cuts are not implemented")
+            },
+            _ => assert false,
+        }
     }
 }

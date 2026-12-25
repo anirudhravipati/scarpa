@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>scarpa-small - Insulated courtyard room (axonometric evaluated-geometry diagnostic)</title>
+<title>scarpa-small - Insulated wall with window (benchmark fixture) (axonometric evaluated-geometry diagnostic)</title>
 <desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>
 <rect x="0" y="0" width="1120" height="760" fill="#F1EEE7"/>
-<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">scarpa-small - Insulated courtyard room</text>
+<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">scarpa-small - Insulated wall with window (benchmark fixture)</text>
 <text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | axonometric view | orthographic | viewer at +X, -Y, +Z; +X right-down, +Y right-up, +Z up</text>
-<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design b08733d66443 | 2 geometry entities | 4 prisms | 0 height cells | bbox 5 x 0.2625 x 3 m</text>
+<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 6b222819a37c | 2 geometry entities | 4 prisms | 0 height cells | bbox 5 x 0.2625 x 3 m</text>
 <text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated prisms/height cells after CSG | 4 evaluated material patches | 24 drawn polygons after coalescing and exact visibility splitting | 12 visible faces</text>
 <rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
@@ -119,16 +119,17 @@
 <line x1="852" y1="260.0" x2="1068" y2="260.0" stroke="#CBC4B6" stroke-width="1"/>
 <text x="852" y="279.0" font-size="9.5" fill="#4B5560">Surface patches: colour = evaluated</text>
 <text x="852" y="292.5" font-size="9.5" fill="#4B5560">material at the patch midpoint.</text>
-<text x="852" y="306.0" font-size="9.5" fill="#4B5560">Coupled datum face = substrate (first)</text>
-<text x="852" y="319.5" font-size="9.5" fill="#4B5560">layer; back face = last layer.</text>
-<text x="852" y="333.0" font-size="9.5" fill="#4B5560">EnvelopeCoupled cut faces show the</text>
-<text x="852" y="346.5" font-size="9.5" fill="#4B5560">evaluated layer build-up as bands.</text>
-<text x="852" y="360.0" font-size="9.5" fill="#4B5560">Visible edges = evaluated face outlines.</text>
-<text x="852" y="373.5" font-size="9.5" fill="#4B5560">Draw order = exact BSP splitting of</text>
-<text x="852" y="387.0" font-size="9.5" fill="#4B5560">axis-aligned faces, far-to-near; no</text>
-<text x="852" y="400.5" font-size="9.5" fill="#4B5560">transparency or z-buffer approximation is faked.</text>
-<text x="852" y="414.0" font-size="9.5" fill="#4B5560">Legend lists emitted colours even where</text>
-<text x="852" y="427.5" font-size="9.5" fill="#4B5560">a nearer face occludes another face.</text>
+<text x="852" y="306.0" font-size="9.5" fill="#4B5560">Coupled datum face = first declared layer</text>
+<text x="852" y="319.5" font-size="9.5" fill="#4B5560">(outward -Y here); opposite face =</text>
+<text x="852" y="333.0" font-size="9.5" fill="#4B5560">last declared layer. EnvelopeCoupled cut</text>
+<text x="852" y="346.5" font-size="9.5" fill="#4B5560">faces show the evaluated layer build-up</text>
+<text x="852" y="360.0" font-size="9.5" fill="#4B5560">as bands.</text>
+<text x="852" y="373.5" font-size="9.5" fill="#4B5560">Visible edges = evaluated face outlines.</text>
+<text x="852" y="387.0" font-size="9.5" fill="#4B5560">Draw order = exact BSP splitting of</text>
+<text x="852" y="400.5" font-size="9.5" fill="#4B5560">axis-aligned faces, far-to-near; no</text>
+<text x="852" y="414.0" font-size="9.5" fill="#4B5560">transparency or z-buffer approximation is faked.</text>
+<text x="852" y="427.5" font-size="9.5" fill="#4B5560">Legend lists emitted colours even where</text>
+<text x="852" y="441.0" font-size="9.5" fill="#4B5560">a nearer face occludes another face.</text>
 <line x1="74.00" y1="606.00" x2="145.97" y2="647.55" stroke="#1B222A" stroke-width="1.8"/>
 <line x1="76.00" y1="602.54" x2="72.00" y2="609.46" stroke="#1B222A" stroke-width="1.4"/>
 <line x1="147.97" y1="644.09" x2="143.97" y2="651.02" stroke="#1B222A" stroke-width="1.4"/>
@@ -143,7 +144,9 @@
 <circle cx="762.00" cy="626.40" r="2" fill="#1B222A"/>
 <text x="758.50" y="621.40" font-size="11" font-weight="600" fill="#1B222A">Z</text>
 <text x="704" y="612" font-size="9.5" fill="#4B5560">axes</text>
-<text x="36" y="690" font-size="11" fill="#4B5560">Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and</text>
-<text x="36" y="707" font-size="11" fill="#4B5560">not an interactive viewer. Opening cuts and wall thickness are the evaluated prism/height-cell CSG, not a rectangular fallback; sampled heights stay flat cells.</text>
-<text x="36" y="724" font-size="11" fill="#4B5560">Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.</text>
+<text x="36" y="678.0" font-size="10.5" fill="#4B5560">Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and not an interactive viewer.</text>
+<text x="36" y="692.5" font-size="10.5" fill="#4B5560">Model representation: nominal — not a surveyed building.</text>
+<text x="36" y="707.0" font-size="10.5" fill="#4B5560">Glazing layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a glazed-unit specification); flush at exterior datum (-Y); no frame, sill, head, jamb or reveal modelled.</text>
+<text x="36" y="721.5" font-size="10.5" fill="#4B5560">Opening cuts are the evaluated subtract-chain fragments of the prism, not a rectangular fallback.</text>
+<text x="36" y="736.0" font-size="10.5" fill="#4B5560">Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.</text>
 </svg>

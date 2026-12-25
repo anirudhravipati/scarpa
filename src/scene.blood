@@ -215,7 +215,7 @@ pub fn view_axonometric() -> ViewDefinition {
 /// not an architectural plan cut; `cut` is `None`.
 pub fn view_top_projection() -> ViewDefinition {
     ViewDefinition {
-        view_id: "plan",
+        view_id: "top",
         kind: .TopProjection,
         direction: Vec3 { x: 0.0, y: 0.0, z: 1.0 },
         up: Vec3 { x: 0.0, y: 1.0, z: 0.0 },
@@ -233,8 +233,42 @@ pub fn view_top_projection() -> ViewDefinition {
 /// claim for this view.
 pub fn view_directional_elevation_negative_y() -> ViewDefinition {
     ViewDefinition {
-        view_id: "front",
+        view_id: "elevation",
         kind: .DirectionalElevation,
+        direction: Vec3 { x: 0.0, y: -1.0, z: 0.0 },
+        up: Vec3 { x: 0.0, y: 0.0, z: 1.0 },
+        right: Vec3 { x: 1.0, y: 0.0, z: 0.0 },
+        projection: .Orthographic,
+        cut: .None,
+        level_id: .None,
+        cut_height_um: .None,
+        scale_denominator: .None,
+    }
+}
+
+/// Reserved `Plan` cut request: horizontal cut at a level datum and cut
+/// height. No cut plane is applied or faked; renderers reject this view kind.
+pub fn view_plan_reserved() -> ViewDefinition {
+    ViewDefinition {
+        view_id: "plan",
+        kind: .Plan,
+        direction: Vec3 { x: 0.0, y: 0.0, z: 1.0 },
+        up: Vec3 { x: 0.0, y: 1.0, z: 0.0 },
+        right: Vec3 { x: 1.0, y: 0.0, z: 0.0 },
+        projection: .Orthographic,
+        cut: .None,
+        level_id: .None,
+        cut_height_um: .None,
+        scale_denominator: .None,
+    }
+}
+
+/// Reserved `Section` cut request: vertical cut plane. No cut plane is applied
+/// or faked; renderers reject this view kind.
+pub fn view_section_reserved() -> ViewDefinition {
+    ViewDefinition {
+        view_id: "section",
+        kind: .Section,
         direction: Vec3 { x: 0.0, y: -1.0, z: 0.0 },
         up: Vec3 { x: 0.0, y: 0.0, z: 1.0 },
         right: Vec3 { x: 1.0, y: 0.0, z: 0.0 },
@@ -260,11 +294,14 @@ pub fn face_toward_viewer(axis: u8, sign: i64, view: ViewDefinition) -> bool {
 }
 
 /// Core-owned orientation statement for the view; backends only lay it out.
+/// `TopProjection` is explicitly an uncut straight-down projection, and the
+/// elevation is direction-named (-Y; south side when +Y is north), never a
+/// compass claim about a surveyed site north.
 pub fn orientation_text(view: ViewDefinition) -> str {
     match view.kind {
         .Axonometric => "viewer at +X, -Y, +Z; +X right-down, +Y right-up, +Z up",
-        .TopProjection => "looking down -Z; +X right, +Y up",
-        .DirectionalElevation => "looking toward +Y from -Y; +X right, +Z up",
+        .TopProjection => "looking down -Z; +X right, +Y up; uncut top projection, not a plan cut",
+        .DirectionalElevation => "looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)",
         .Plan => "reserved plan cut kind (not implemented)",
         .Section => "reserved section cut kind (not implemented)",
     }
@@ -1278,11 +1315,123 @@ pub struct CaptionLines {
     pub neutral_label: str,
     pub legend_notes: Vec<str>,
 }
+/// Human-readable axis direction of a stored world normal, e.g. "-Y" or "+Z".
+fn axis_direction(axis: u8, sign: i64) -> str {
+    let letter = if axis == 0 { "X" } else if axis == 1 { "Y" } else { "Z" }
+    if sign < 0 { "-${letter}" } else { "+${letter}" }
+}
+
+fn datum_direction_for(facts: CaptionFacts, entity_id: str) -> str {
+    for fact in facts.datum_faces {
+        if fact.entity_id == entity_id { return axis_direction(fact.axis, fact.sign) }
+    }
+    "not recorded"
+}
+
+/// Shared outward datum direction of coupled (or FixedEnvelope) datum facts;
+/// empty when there is none or the facts disagree.
+fn shared_datum_direction(facts: CaptionFacts, coupled_only: bool) -> str {
+    let found = false
+    let label = ""
+    for fact in facts.datum_faces {
+        let matches = if coupled_only { fact.coupled } else { fact.fixed_envelope }
+        if matches {
+            let current = axis_direction(fact.axis, fact.sign)
+            if !found {
+                label = current
+                found = true
+            } else if label != current {
+                return ""
+            }
+        }
+    }
+    if found { label } else { "" }
+}
+
+/// Honest glazing composition sentence derived from evaluated facts only:
+/// flushness and homogeneous conduction composition are stated only when the
+/// facts prove them; frames, sills, heads, jambs and reveals do not exist.
+fn glazing_sentence(facts: CaptionFacts, glazing: GlazingFact) -> str {
+    let materials = std.text.join(glazing.material_ids, ", ")
+    let material_text: str = if materials.is_empty() { "unnamed infill" } else { materials }
+    let thickness_text = match glazing.total_thickness_um {
+        .Some(um) => " ${fmt_trimmed(um.to_f64() / 1000.0, 3)} mm",
+        .None => "",
+    }
+    let text: str = "Glazing layer ${material_text}${thickness_text}: "
+    if glazing.single_homogeneous_layer {
+        text.push("homogeneous conduction layer (1D conduction proxy, not a glazed-unit specification)")
+    } else if glazing.layer_count == 1 {
+        text.push("single layer (1D conduction proxy, not a glazed-unit specification)")
+    } else if glazing.layer_count == 0 {
+        text.push("no declared infill layers")
+    } else {
+        text.push("${glazing.layer_count} layers (1D conduction proxy, not a glazed-unit specification)")
+    }
+    text.push("; ")
+    let direction = datum_direction_for(facts, glazing.host_id)
+    match glazing.flush_at_datum {
+        .Some(true) => text.push("flush at exterior datum (${direction})"),
+        .Some(_) => {
+            match glazing.datum_offset_um {
+                .Some(offset) => {
+                    let magnitude = if offset < 0 { -offset } else { offset }
+                    text.push("offset ${fmt_trimmed(magnitude.to_f64() / 1000.0, 3)} mm from the exterior datum (${direction}), not flush")
+                },
+                .None => text.push("not flush at the exterior datum (${direction})"),
+            }
+        },
+        .None => text.push("datum offset not evaluated"),
+    }
+    if !glazing.cut_attributed {
+        text.push("; opening cut not attributed in the host subtract chain")
+    }
+    text.push("; no frame, sill, head, jamb or reveal modelled.")
+    text
+}
+
+/// Deterministic word wrap for caption sentences (space-separated, ASCII
+/// punctuation and spaces; UTF-8 dashes count as bytes but only affect wrap).
+fn wrap_words(text: str, max_chars: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let current: str = ""
+    for word in text.split(" ") {
+        if !word.is_empty() {
+            if current.is_empty() {
+                current = word.clone()
+            } else if current.len() + 1 + word.len() <= max_chars {
+                current.push(" ")
+                current.push(word)
+            } else {
+                lines.push(current.clone())
+                current = word.clone()
+            }
+        }
+    }
+    if !current.is_empty() { lines.push(current) }
+    lines
+}
+
+/// One caption line group per sentence: a sentence that fits `max_chars` stays
+/// whole on its own line (so phrases like "flush at exterior datum" are never
+/// split mid-phrase); a longer sentence wraps by words.
+fn wrap_sentences(sentences: [str], max_chars: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for sentence in sentences {
+        let wrapped = wrap_words(sentence, max_chars)
+        for i in 0..wrapped.len() { out.push(wrapped[i].clone()) }
+    }
+    out
+}
 
 /// Core-owned caption/legend vocabulary: turns Scene facts and view counts
-/// into text. Backends only position these strings.
+/// into text. Backends only position these strings. Caption clauses are
+/// conditional on Scene flags (height cells only when present, opening cuts
+/// only when attributed, EnvelopeCoupled bands only when coupled, FixedEnvelope
+/// projected fields only when fixed, glazing composition only from evaluated
+/// glazing facts). The word "substrate" is not used for the datum layer.
 pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, drawn_polygon_count: u64) -> CaptionLines {
-    let facts = scene.facts
+    let facts = scene.facts.clone()
     let view_label = view.view_id.clone()
     let title = "${facts.building_id} - ${facts.building_name}"
     let document_title = "${title} (${view_label} evaluated-geometry diagnostic)"
@@ -1292,25 +1441,45 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     let bbox_z = scene.bounds.height_m()
     let facts_line = "Static evaluated model | design ${facts.design_digest} | ${facts.entity_count} geometry entities | ${facts.prism_count} prisms | ${facts.height_cell_count} height cells | bbox ${fmt_trimmed(bbox_x, 4)} x ${fmt_trimmed(bbox_y, 4)} x ${fmt_trimmed(bbox_z, 4)} m"
     let faces_line = "Faces from evaluated prisms/height cells after CSG | ${facts.patch_count} evaluated material patches | ${drawn_polygon_count} drawn polygons after coalescing and exact visibility splitting | ${visible_face_count} visible faces"
-    let scope_lines: Vec<str> = [
-        "Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and",
-        "not an interactive viewer. Opening cuts and wall thickness are the evaluated prism/height-cell CSG, not a rectangular fallback; sampled heights stay flat cells.",
-        "Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.",
-    ]
+    let sentences: Vec<str> = []
+    sentences.push("Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and not an interactive viewer.")
+    match facts.register {
+        .Nominal => sentences.push("Model representation: nominal — not a surveyed building."),
+        .AsBuilt => sentences.push("Model representation: as-built survey geometry."),
+    }
+    for glazing in facts.glazing {
+        sentences.push(glazing_sentence(facts, glazing))
+    }
+    if facts.has_openings && facts.has_prisms {
+        sentences.push("Opening cuts are the evaluated subtract-chain fragments of the prism, not a rectangular fallback.")
+    } else if facts.has_prisms {
+        sentences.push("Solids are evaluated prisms after CSG, not a rectangular fallback.")
+    }
+    if facts.has_height_cells {
+        sentences.push("Sampled heights stay flat cells, not a smoothed curve.")
+    }
+    sentences.push("Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.")
+    let scope_lines = wrap_sentences(sentences, 200)
     let note_lines: Vec<str> = [
         "Surface patches: colour = evaluated",
         "material at the patch midpoint.",
     ]
     if facts.coupled_any {
-        note_lines.push("Coupled datum face = substrate (first)")
-        note_lines.push("layer; back face = last layer.")
-        note_lines.push("EnvelopeCoupled cut faces show the")
-        note_lines.push("evaluated layer build-up as bands.")
+        note_lines.push("Coupled datum face = first declared layer")
+        let coupled_dir = shared_datum_direction(facts, true)
+        if coupled_dir.is_empty() {
+            note_lines.push("(declared assembly datum); opposite face =")
+        } else {
+            note_lines.push("(outward ${coupled_dir} here); opposite face =")
+        }
+        note_lines.push("last declared layer. EnvelopeCoupled cut")
+        note_lines.push("faces show the evaluated layer build-up")
+        note_lines.push("as bands.")
     }
     if facts.fixed_any {
         note_lines.push("FixedEnvelope datum = thickest layer.")
-        note_lines.push("FixedEnvelope: layers are projected")
-        note_lines.push("surface fields, cut faces stay neutral.")
+        note_lines.push("FixedEnvelope: projected fields, not a")
+        note_lines.push("coupled build-up; cut faces stay neutral.")
     }
     note_lines.push("Visible edges = evaluated face outlines.")
     note_lines.push("Draw order = exact BSP splitting of")

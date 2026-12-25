@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "id": "scarpa-small",
-  "name": "Insulated courtyard room",
+  "name": "Insulated wall with window (benchmark fixture)",
   "spaces": [
-    { "id": "room-01", "name": "Studio", "boundary_ids": ["wall-south"] }
+    { "id": "room-01", "name": "Declared boundary list (wall-south), not a room", "boundary_ids": ["wall-south"] }
   ],
   "materials": [
     {

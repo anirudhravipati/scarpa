@@ -26,25 +26,30 @@ const PANEL: str = "#FBFAF7"
 const BACKGROUND: str = "#F1EEE7"
 const FRAME: str = "#CBC4B6"
 
-/// Orthographic view requests. The legacy user-facing names map into the
-/// core Scene ontology: `plan` is the uncut straight-down `TopProjection` and
-/// `front` is the direction-named `DirectionalElevation` (from -Y).
+/// Orthographic view requests. `Axonometric`, `Top` (the uncut straight-down
+/// `TopProjection`) and `Elevation` (the direction -Y `DirectionalElevation`)
+/// are implemented. `Plan` and `Section` are reserved cut view kinds: they
+/// never draw an uncut projection and fail typed as not implemented.
 @derive(std.Eq, Copy)
 pub enum View {
     Axonometric,
+    Top,
+    Elevation,
     Plan,
-    Front,
+    Section,
 }
 
 pub fn parse_view(name: str) -> Option<View> {
-    if name == View.Axonometric.label() { .Some(.Axonometric) } else if name == View.Plan.label() { .Some(.Plan) } else if name == View.Front.label() { .Some(.Front) } else { .None }
+    if name == View.Axonometric.label() { .Some(.Axonometric) } else if name == View.Top.label() { .Some(.Top) } else if name == View.Elevation.label() { .Some(.Elevation) } else if name == View.Plan.label() { .Some(.Plan) } else if name == View.Section.label() { .Some(.Section) } else { .None }
 }
 
 pub fn View.label(view: View) -> str {
     match view {
         .Axonometric => "axonometric",
+        .Top => "top",
+        .Elevation => "elevation",
         .Plan => "plan",
-        .Front => "front",
+        .Section => "section",
     }
 }
 
@@ -52,8 +57,10 @@ pub fn View.label(view: View) -> str {
 pub fn View.definition(view: View) -> scarpa.scene.ViewDefinition {
     match view {
         .Axonometric => scarpa.scene.view_axonometric(),
-        .Plan => scarpa.scene.view_top_projection(),
-        .Front => scarpa.scene.view_directional_elevation_negative_y(),
+        .Top => scarpa.scene.view_top_projection(),
+        .Elevation => scarpa.scene.view_directional_elevation_negative_y(),
+        .Plan => scarpa.scene.view_plan_reserved(),
+        .Section => scarpa.scene.view_section_reserved(),
     }
 }
 
@@ -555,8 +562,8 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
 
     // Caption: core-owned vocabulary, worded from Scene facts.
     for i in 0..words.scope_lines.len() {
-        let line_y = fmt_fixed(690.0 + 17.0 * i.to_f64(), 0)
-        lines.push("<text x=\"36\" y=\"${line_y}\" font-size=\"11\" fill=\"${MUTED_INK}\">${xml_escape(words.scope_lines[i])?}</text>")
+        let line_y = fmt_fixed(678.0 + 14.5 * i.to_f64(), 1)
+        lines.push("<text x=\"36\" y=\"${line_y}\" font-size=\"10.5\" fill=\"${MUTED_INK}\">${xml_escape(words.scope_lines[i])?}</text>")
     }
     lines.push("</svg>")
 

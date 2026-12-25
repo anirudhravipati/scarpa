@@ -114,7 +114,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("  scarpa example wave-field-roof SAVED.json   generate the bounded roof/material-field example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
-    emit_line("  scarpa render BUILDING.json OUTPUT.svg [axonometric|plan|front] deterministic orthographic SVG")?
+    emit_line("  scarpa render BUILDING.json OUTPUT.svg [axonometric|top|elevation] deterministic orthographic SVG")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -341,11 +341,11 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     }
     else if arguments[0] == "render" {
         if arguments.len() < 3 || arguments.len() > 4 {
-            reject_input("render needs BUILDING.json, OUTPUT.svg and optional view axonometric|plan|front")
+            reject_input("render needs BUILDING.json, OUTPUT.svg and optional view axonometric|top|elevation")
         } else if arguments.len() == 4 {
             match scarpa.render.parse_view(arguments[3]) {
                 .Some(view) => { render_command(arguments, view)?; 0 },
-                .None => reject_input("render view must be axonometric, plan or front"),
+                .None => reject_input("render view must be axonometric, top or elevation (plan and section cuts are not implemented)"),
             }
         } else {
             render_command(arguments, scarpa.render.View.Axonometric)?
