@@ -252,10 +252,10 @@ fn LegacyBuilding.into_current(move legacy: LegacyBuilding) -> Building fails { 
         if boundary.geometry.host_edge != 0 { fail .Unsupported { feature: "legacy nonzero host edges", detail: "explicitly migrate the named reference face before importing" } }
         let rect = scarpa.geometry.profile_rectangle(boundary.geometry.profile)?
         let positioned = scarpa.geometry.checked_rectangle(
-            rect.min.x_um + boundary.geometry.position.x_um,
-            rect.min.y_um + boundary.geometry.position.y_um,
-            rect.max.x_um + boundary.geometry.position.x_um,
-            rect.max.y_um + boundary.geometry.position.y_um,
+            scarpa.geometry.checked_add_um(rect.min.x_um, boundary.geometry.position.x_um)?,
+            scarpa.geometry.checked_add_um(rect.min.y_um, boundary.geometry.position.y_um)?,
+            scarpa.geometry.checked_add_um(rect.max.x_um, boundary.geometry.position.x_um)?,
+            scarpa.geometry.checked_add_um(rect.max.y_um, boundary.geometry.position.y_um)?,
         )?
         let tree = scarpa.geometry.extrusion(positioned, boundary.geometry.position.z_um, boundary.geometry.extrusion_um)?
         store.entities.push(scarpa.ecs.Entity {
@@ -282,8 +282,8 @@ fn LegacyBuilding.into_current(move legacy: LegacyBuilding) -> Building fails { 
         }))
         for opening in boundary.openings {
             let cut_node_id = tree.nodes.len()
-            let min_v_um = boundary.geometry.position.z_um + opening.sill_height_um
-            let cut_rectangle = scarpa.geometry.checked_rectangle(positioned.min.x_um, positioned.min.y_um, positioned.min.x_um + opening.width_um, positioned.max.y_um)?
+            let min_v_um = scarpa.geometry.checked_add_um(boundary.geometry.position.z_um, opening.sill_height_um)?
+            let cut_rectangle = scarpa.geometry.checked_rectangle(positioned.min.x_um, positioned.min.y_um, scarpa.geometry.checked_add_um(positioned.min.x_um, opening.width_um)?, positioned.max.y_um)?
             tree.nodes.push(scarpa.geometry.Node {
                 id: cut_node_id,
                 operation: .Extrusion { rectangle: cut_rectangle, base_z_um: min_v_um, height_um: opening.height_um },
@@ -303,8 +303,8 @@ fn LegacyBuilding.into_current(move legacy: LegacyBuilding) -> Building fails { 
             }))
             store.material_stacks.push(scarpa.ecs.record(opening.id, scarpa.fields.MaterialStack.constant(opening.layers)))
             let pane_depth = 0
-            for layer in opening.layers { pane_depth += layer.thickness_um }
-            let pane_rectangle = scarpa.geometry.checked_rectangle(positioned.min.x_um, positioned.min.y_um, positioned.min.x_um + opening.width_um, positioned.min.y_um + pane_depth)?
+            for layer in opening.layers { pane_depth = scarpa.geometry.checked_add_um(pane_depth, layer.thickness_um)? }
+            let pane_rectangle = scarpa.geometry.checked_rectangle(positioned.min.x_um, positioned.min.y_um, scarpa.geometry.checked_add_um(positioned.min.x_um, opening.width_um)?, scarpa.geometry.checked_add_um(positioned.min.y_um, pane_depth)?)?
             store.geometry.push(scarpa.ecs.record(opening.id, scarpa.geometry.Component {
                 source: scarpa.geometry.SourceRecipe {
                     tree: scarpa.geometry.extrusion(pane_rectangle, min_v_um, opening.height_um)?,

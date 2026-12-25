@@ -105,8 +105,39 @@ pub fn reject_input(detail: str) -> u8 needs { std.sys.Stdio } {
     2
 }
 
+pub fn load_diagnostic(path: str) -> scarpa.model.Building needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    load(path) catch {
+        scarpa.model.ModelError.InvalidModel { detail } => {
+            std.sys.Stdio.eprintln("scarpa invalid model in $path: $detail")
+            fail scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+        },
+        scarpa.model.ModelError.UnknownId { kind, id } => {
+            std.sys.Stdio.eprintln("scarpa unknown $kind in $path: $id")
+            fail scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
+        },
+        scarpa.model.ModelError.InvalidSequence { expected, found } => {
+            std.sys.Stdio.eprintln("scarpa journal sequence in $path: expected $expected, found $found")
+            fail scarpa.model.ModelError.InvalidSequence { expected, found }
+        },
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => {
+            std.sys.Stdio.eprintln("scarpa journal tick in $path: $previous then $found")
+            fail scarpa.model.ModelError.NonMonotonicTick { previous, found }
+        },
+        scarpa.model.ModelError.Unsupported { feature, detail } => {
+            std.sys.Stdio.eprintln("scarpa unsupported input in $path: $feature: $detail")
+            fail scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+        },
+        std.json.Bad { at, field, expected, found } => {
+            let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
+            std.sys.Stdio.eprintln("scarpa invalid JSON in $path at byte $at: ${std.text.show(error.clone())}")
+            fail error
+        },
+        _ => ?
+    }
+}
+
 priv fn load_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let building = load(arguments[1])?
+    let building = load_diagnostic(arguments[1])?
     building.validate()?
     report(building)?
     if arguments.len() == 3 { save_building(arguments[2], building)? }
@@ -121,7 +152,7 @@ priv fn example_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.S
 }
 
 priv fn run_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let result = scarpa.sim.run(load(arguments[1])?, 6)?
+    let result = scarpa.sim.run(load_diagnostic(arguments[1])?, 6)?
     std.sys.write_text(arguments[2], scarpa.sim.Journal.to_json(result.journal)?)?
     save_building(arguments[3], result.building)?
     report(result.building)?
@@ -129,14 +160,14 @@ priv fn run_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio
 
 priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let journal = scarpa.sim.Journal.from_json(std.sys.Fs.read_text(arguments[2])?)?
-    let result = scarpa.sim.replay(load(arguments[1])?, journal)?
+    let result = scarpa.sim.replay(load_diagnostic(arguments[1])?, journal)?
     std.sys.write_text(arguments[3], scarpa.sim.Journal.to_json(result.journal)?)?
     save_building(arguments[4], result.building)?
     report(result.building)?
 }
 
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    if arguments.len() == 0 { report(load("examples/insulated-wall.scarpa.json")?)?; 0 }
+    if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa.json")?)?; 0 }
     else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
     else if arguments[0] == "load" {
         if arguments.len() < 2 || arguments.len() > 3 { reject_input("load needs BUILDING.json and optional SAVED.json") }
@@ -158,7 +189,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         if arguments.len() != 5 { reject_input("replay needs BUILDING, JOURNAL, REPLAYED and SAVED paths") }
         else { replay_command(arguments)?; 0 }
     }
-    else if arguments.len() == 1 { report(load(arguments[0])?)?; 0 }
+    else if arguments.len() == 1 { report(load_diagnostic(arguments[0])?)?; 0 }
     else { reject_input("unknown command ${arguments[0]}; run scarpa help") }
 }
 

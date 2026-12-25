@@ -194,10 +194,16 @@ pub fn InstanceField.sample(field: InstanceField, row: u64, column: u64) -> Inst
     let origin = field.grid.origin_um
     let row_offset = field.grid.row_step_um
     let column_offset = field.grid.column_step_um
+    let row_x = scarpa.geometry.checked_offset_um(row, row_offset.x_um)?
+    let row_y = scarpa.geometry.checked_offset_um(row, row_offset.y_um)?
+    let row_z = scarpa.geometry.checked_offset_um(row, row_offset.z_um)?
+    let column_x = scarpa.geometry.checked_offset_um(column, column_offset.x_um)?
+    let column_y = scarpa.geometry.checked_offset_um(column, column_offset.y_um)?
+    let column_z = scarpa.geometry.checked_offset_um(column, column_offset.z_um)?
     let position = scarpa.model.Point3 {
-        x_um: origin.x_um + row.to_i64() * row_offset.x_um + column.to_i64() * column_offset.x_um,
-        y_um: origin.y_um + row.to_i64() * row_offset.y_um + column.to_i64() * column_offset.y_um,
-        z_um: origin.z_um + row.to_i64() * row_offset.z_um + column.to_i64() * column_offset.z_um,
+        x_um: scarpa.geometry.checked_add_um(origin.x_um, scarpa.geometry.checked_add_um(row_x, column_x)?)?,
+        y_um: scarpa.geometry.checked_add_um(origin.y_um, scarpa.geometry.checked_add_um(row_y, column_y)?)?,
+        z_um: scarpa.geometry.checked_add_um(origin.z_um, scarpa.geometry.checked_add_um(row_z, column_z)?)?,
     }
     let frame = field.detail.frame
     frame.origin_um = position
@@ -264,7 +270,7 @@ pub fn layer_normal(policy: LayerPolicy) -> Normal {
 pub fn Frame.validate(frame: Frame) -> () fails { scarpa.model.ModelError } {
     if frame.id.is_empty() { fail .InvalidModel { detail: "frame ID must be nonempty" } }
     for coordinate in [frame.origin_um.x_um, frame.origin_um.y_um, frame.origin_um.z_um] {
-        if coordinate.abs() > 1_000_000_000_000_000 {
+        if coordinate < -1_000_000_000_000_000 || coordinate > 1_000_000_000_000_000 {
             fail .Unsupported { feature: "frame origins outside the supported micrometre range", detail: "use an explicit site transform before this backend" }
         }
     }

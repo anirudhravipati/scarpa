@@ -1,0 +1,46 @@
+namespace scarpa.arithmetic_contract_tests
+
+fn rectangle() -> scarpa.geometry.Rect2 fails { scarpa.model.ModelError } {
+    scarpa.geometry.checked_rectangle(0, 0, 1_000_000, 1_000_000)?
+}
+
+test "oversized coordinates and extrusion bases reject before arithmetic" {
+    let maximum = 9_223_372_036_854_775_807
+    assert (try { scarpa.geometry.checked_add_um(maximum, 800_000)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_add_um(maximum, -9_223_372_036_854_775_807)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert scarpa.geometry.checked_add_um(-262_500, -50_000)? == -312_500
+    let oversized = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [scarpa.geometry.Node {
+            id: 0,
+            operation: .Extrusion { rectangle: rectangle()?, base_z_um: maximum, height_um: 1 },
+        }],
+        root: 0,
+    }
+    assert (try { oversized.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let too_large_parametric = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [scarpa.geometry.Node {
+            id: 0,
+            operation: .ParametricSurface {
+                rectangle: rectangle()?,
+                base_z_um: 0,
+                height_um: scarpa.fields.constant(9.0e18)?,
+                cells_u: 1,
+                cells_v: 1,
+            },
+        }],
+        root: 0,
+    }
+    assert (try { too_large_parametric.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_offset_um(1, 9_223_372_036_854_775_807)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let excessive_wave = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle: rectangle()?, base_z_um: 0, height_um: 200_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Wave { input: 0, amplitude_um: maximum, period_um: 4_000_000, cells_u: 4, cells_v: 1 } },
+        ],
+        root: 1,
+    }
+    assert (try { excessive_wave.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
