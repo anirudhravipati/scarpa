@@ -466,6 +466,9 @@ pub fn Store.validate_components(store: Store, materials: [scarpa.fields.Materia
             fail .InvalidModel { detail: "surface thermal resistances must be finite and nonnegative" }
         }
         if entry.value.condition_id is .Some(_) {
+            if building.scenarios.len() == 0 {
+                fail .InvalidModel { detail: "thermal condition_id requires a named scenario condition" }
+            }
             for scenario in building.scenarios { scenario.find_condition(entry.value.condition_id)? }
         }
     }

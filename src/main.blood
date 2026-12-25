@@ -211,31 +211,31 @@ pub fn run_diagnostic(path: str, move building: scarpa.model.Building) -> scarpa
     }
 }
 
-pub fn replay_json_diagnostic(path: str, move building: scarpa.model.Building, text: str) -> scarpa.sim.RunResult needs { std.sys.Stdio } fails { std.json.Bad, scarpa.model.ModelError } {
+pub fn replay_json_diagnostic(building_path: str, journal_path: str, move building: scarpa.model.Building, text: str) -> scarpa.sim.RunResult needs { std.sys.Stdio } fails { std.json.Bad, scarpa.model.ModelError } {
     scarpa.sim.replay_json(move building, text) catch {
         std.json.Bad { at, field, expected, found } => {
             let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
-            std.sys.Stdio.eprintln("scarpa invalid journal JSON in $path at byte $at: ${std.text.show(error.clone())}")
+            std.sys.Stdio.eprintln("scarpa invalid journal JSON in $journal_path at byte $at: ${std.text.show(error.clone())}")
             fail error
         },
         scarpa.model.ModelError.InvalidModel { detail } => {
-            std.sys.Stdio.eprintln("scarpa inspection replay for $path: $detail")
+            std.sys.Stdio.eprintln("scarpa inspection replay for $building_path with journal $journal_path: $detail")
             fail scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
         },
         scarpa.model.ModelError.InvalidSequence { expected, found } => {
-            std.sys.Stdio.eprintln("scarpa inspection replay for $path: invalid event sequence: expected $expected, found $found")
+            std.sys.Stdio.eprintln("scarpa inspection replay for $building_path with journal $journal_path: invalid event sequence: expected $expected, found $found")
             fail scarpa.model.ModelError.InvalidSequence { expected, found }
         },
         scarpa.model.ModelError.NonMonotonicTick { previous, found } => {
-            std.sys.Stdio.eprintln("scarpa inspection replay for $path: non-monotonic tick: $previous then $found")
+            std.sys.Stdio.eprintln("scarpa inspection replay for $building_path with journal $journal_path: non-monotonic tick: $previous then $found")
             fail scarpa.model.ModelError.NonMonotonicTick { previous, found }
         },
         scarpa.model.ModelError.UnknownId { kind, id } => {
-            std.sys.Stdio.eprintln("scarpa unknown $kind during replay $path: $id")
+            std.sys.Stdio.eprintln("scarpa unknown $kind during replay of $building_path with journal $journal_path: $id")
             fail scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
         },
         scarpa.model.ModelError.Unsupported { feature, detail } => {
-            std.sys.Stdio.eprintln("scarpa inspection replay for $path: unsupported $feature: $detail")
+            std.sys.Stdio.eprintln("scarpa inspection replay for $building_path with journal $journal_path: unsupported $feature: $detail")
             fail scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
         },
     }
@@ -252,7 +252,7 @@ priv fn run_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio
 priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let journal_text = std.sys.Fs.read_text(arguments[2])?
     let building = load_diagnostic(arguments[1])?
-    let result = replay_json_diagnostic(arguments[1], move building, journal_text)?
+    let result = replay_json_diagnostic(arguments[1], arguments[2], move building, journal_text)?
     std.sys.write_text(arguments[3], scarpa.sim.Journal.to_json(result.journal)?)?
     save_building(arguments[4], result.building)?
     report(result.building)?

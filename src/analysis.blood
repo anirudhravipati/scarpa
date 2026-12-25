@@ -287,7 +287,40 @@ pub fn NumericTolerance.validate(tolerance: NumericTolerance) -> () fails { scar
     }
 }
 
+pub const MIN_BOUNDARY_TEMPERATURE_MILLIC: i64 = -100_000
+pub const MAX_BOUNDARY_TEMPERATURE_MILLIC: i64 = 100_000
+
+pub fn validate_temperature_millic(role: str, value: i64) -> () fails { scarpa.model.ModelError } {
+    if value < MIN_BOUNDARY_TEMPERATURE_MILLIC || value > MAX_BOUNDARY_TEMPERATURE_MILLIC {
+        fail .Unsupported {
+            feature: "temperature outside supported boundary range",
+            detail: "$role temperature $value millicelsius is outside -100000..100000 mC (-100..100 C); input is rejected, not clamped",
+        }
+    }
+}
+
+/// Convert a validated outdoor/indoor air-temperature pair to Celsius delta
+/// without integer subtraction on untrusted input. The supported range keeps
+/// both operands and the difference small and finite.
+pub fn air_temperature_delta_c(outdoor_millic: i64, indoor_millic: i64) -> f64 fails { scarpa.model.ModelError } {
+    validate_temperature_millic("outdoor air", outdoor_millic)?
+    validate_temperature_millic("indoor air", indoor_millic)?
+    (outdoor_millic.to_f64() - indoor_millic.to_f64()) / 1000.0
+}
+
 pub fn BoundarySample.validate(sample: BoundarySample) -> () fails { scarpa.model.ModelError } {
+    match sample.indoor_air_temperature_millic {
+        .Some(value) => validate_temperature_millic("indoor air", value)?,
+        .None => {},
+    }
+    match sample.outdoor_air_temperature_millic {
+        .Some(value) => validate_temperature_millic("outdoor air", value)?,
+        .None => {},
+    }
+    match sample.ground_temperature_millic {
+        .Some(value) => validate_temperature_millic("ground", value)?,
+        .None => {},
+    }
     if sample.outdoor_relative_humidity_ppm is .Some(value) && value > 1_000_000 {
         fail .InvalidModel { detail: "relative humidity must be ppm in 0..1000000" }
     }
