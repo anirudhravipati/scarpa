@@ -120,7 +120,7 @@ The original rectangular v1 example is explicitly converted, not dual-stored:
 - Stable IDs and property schemas carry source, revision, applicability and optional uncertainty. Missing uncertainty is serialized as `null` and means unknown—not zero. Legacy conversion does not add the old indoor/outdoor data into permanent material primitives; it creates a named steady scenario and marks the old input assumptions as migrated values with unknown uncertainty.
 - Old data gains static property provenance and a named steady scenario. The example's modeled indoor `21°C` and old outdoor/ground inputs are marked `legacy-v1-migration`; they are not a measured or annual climate dataset.
 
-See `BUILD.md` for current native gates and `examples/aalto-wave-roof.scarpa.json` for the rectangle-plus-wave and material-field example.
+See `BUILD.md` for current native gates and `examples/wave-field-roof.scarpa.json` for the rectangle-plus-wave and material-field example.
 
 ## 8. Explicit non-capabilities
 

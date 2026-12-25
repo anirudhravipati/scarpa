@@ -136,15 +136,22 @@ fn opening_rectangle(opening: scarpa.ecs.Opening, frame: scarpa.contracts.Frame)
     scarpa.geometry.checked_rectangle(min_x, min_y, max_x, max_y)?
 }
 
-fn opaque_patches(
+@derive(std.Eq, Copy)
+struct IndexedOpaquePatch {
+    patch: scarpa.geometry.SurfacePatch,
+    source_index: u64,
+}
+
+fn opaque_patches_indexed(
     patches: [scarpa.geometry.SurfacePatch],
     openings: [scarpa.ecs.Entry<scarpa.ecs.Opening>],
     host_id: str,
     bounds: (i64, i64, i64, i64),
     host_frame: scarpa.contracts.Frame,
-) -> Vec<scarpa.geometry.SurfacePatch> fails { scarpa.model.ModelError } {
-    let result: Vec<scarpa.geometry.SurfacePatch> = []
-    for patch in patches {
+) -> Vec<IndexedOpaquePatch> fails { scarpa.model.ModelError } {
+    let result: Vec<IndexedOpaquePatch> = []
+    for p in 0..patches.len() {
+        let patch = patches[p]
         let frame = scarpa.geometry.Rect2 {
             min: scarpa.model.Point2 { x_um: patch.min_u_um, y_um: patch.min_v_um },
             max: scarpa.model.Point2 { x_um: patch.max_u_um, y_um: patch.max_v_um },
@@ -159,7 +166,21 @@ fn opaque_patches(
                 visible = next
             }
         }
-        for fragment in visible { result.push(normalize_patch(fragment, bounds)) }
+        for fragment in visible { result.push(IndexedOpaquePatch { patch: normalize_patch(fragment, bounds), source_index: p }) }
+    }
+    result
+}
+
+fn opaque_patches(
+    patches: [scarpa.geometry.SurfacePatch],
+    openings: [scarpa.ecs.Entry<scarpa.ecs.Opening>],
+    host_id: str,
+    bounds: (i64, i64, i64, i64),
+    host_frame: scarpa.contracts.Frame,
+) -> Vec<scarpa.geometry.SurfacePatch> fails { scarpa.model.ModelError } {
+    let result: Vec<scarpa.geometry.SurfacePatch> = []
+    for item in opaque_patches_indexed(patches, openings, host_id, bounds, host_frame)? {
+        result.push(item.patch)
     }
     result
 }
@@ -245,6 +266,80 @@ fn evaluate_quantities(building: scarpa.model.Building, boundary_id: str, scenar
         geometry_mesh_hash: evaluated.mesh_hash(),
         geometry_volume_hash: evaluated.volume_hash(),
     }
+}
+
+/// One evaluated opaque material patch with compact material roles and the
+/// index of the evaluated solid (prism or height cell) it covers. Shared by
+/// metrics and the diagnostic renderer so both read the same projected field
+/// interpretation without retaining a full layer-sample vector per patch.
+@derive(std.Json, std.Eq)
+pub struct EvaluatedMaterialPatch {
+    pub patch: scarpa.geometry.SurfacePatch,
+    pub solid_index: u64,
+    pub first_material_index: u32,
+    pub dominant_material_index: u32,
+    pub last_material_index: u32,
+    pub layer_count: u32,
+}
+
+fn material_index_of(materials: [scarpa.fields.Material], material_id: str) -> u32 {
+    for i in 0..materials.len() {
+        if materials[i].id == material_id { return i.to_u32() }
+    }
+    0
+}
+
+/// Evaluated opaque material patches for one entity: the same projected patch
+/// set and per-patch field evaluations the quantity kernel integrates, with
+/// declared host opening cuts subtracted. Material roles are indices into
+/// `building.materials` (first declared layer, thickest layer at the patch
+/// midpoint with earliest tie, last declared layer). Returns no patches when
+/// the entity has no geometry or no material stack; unsupported geometry fails
+/// exactly like quantities.
+pub fn evaluated_material_patches(building: scarpa.model.Building, entity_id: str) -> Vec<EvaluatedMaterialPatch> fails { scarpa.model.ModelError } {
+    let .Some(geometry) = building.entities.optional_geometry(entity_id) else { return [] }
+    let .Some(stack) = building.entities.optional_material_stack(entity_id) else { return [] }
+    let evaluated = geometry.source.evaluate()?
+    let solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len()
+    if solid_count > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
+    if stack.layers.len() == 0 { return [] }
+    if solid_count > building.budget.max_material_patch_evaluations / stack.layers.len() / stack.patch_u / stack.patch_v {
+        fail .InvalidModel { detail: "material patch evaluations exceed the declared host budget" }
+    }
+    let evaluated_patches = evaluated.backend.surface_patches(geometry.surface, stack.patch_u, stack.patch_v)?
+    let bounds = evaluated.backend.surface_bounds(geometry.surface)?
+    let hosted_openings = building.entities.openings_for_host(entity_id)
+    scarpa.relations.validate_aperture_host(geometry, hosted_openings)?
+    let opaque = opaque_patches_indexed(evaluated_patches, hosted_openings, entity_id, bounds, geometry.source.frame)?
+    let patches_per_solid = stack.patch_u * stack.patch_v
+    let result: Vec<EvaluatedMaterialPatch> = []
+    for item in opaque {
+        let patch = item.patch
+        let solid_index = item.source_index / patches_per_solid
+        let first_index = 0
+        let last_index = 0
+        let dominant_index = 0
+        let best_thickness: i64 = -1
+        for i in 0..stack.layers.len() {
+            let sample = stack.layers[i].evaluate(building.materials, patch.u, patch.v)?
+            let index_value = material_index_of(building.materials, sample.material_id)
+            if i == 0 { first_index = index_value }
+            last_index = index_value
+            if sample.thickness_um > best_thickness {
+                best_thickness = sample.thickness_um
+                dominant_index = index_value
+            }
+        }
+        result.push(EvaluatedMaterialPatch {
+            patch: patch,
+            solid_index: solid_index,
+            first_material_index: first_index,
+            dominant_material_index: dominant_index,
+            last_material_index: last_index,
+            layer_count: stack.layers.len().to_u32(),
+        })
+    }
+    result
 }
 
 pub fn quantity_report_for_scenario(building: scarpa.model.Building, boundary_id: str, scenario_id: str) -> BoundaryReport fails { scarpa.model.ModelError } {

@@ -280,6 +280,10 @@ pub fn Store.material_stack(store: Store, id: str) -> scarpa.fields.MaterialStac
     }
 }
 
+pub fn Store.optional_material_stack(store: Store, id: str) -> Option<scarpa.fields.MaterialStack> {
+    lookup(store.material_stacks, store.index.stacks, id)
+}
+
 pub fn Store.optics(store: Store, id: str) -> Optics fails { scarpa.model.ModelError } {
     match lookup(store.optics, store.index.optics, id) {
         .Some(value) => value,

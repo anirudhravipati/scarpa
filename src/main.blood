@@ -99,7 +99,7 @@ fn model_error_detail(error: scarpa.model.ModelError) -> str {
 }
 
 fn example_building() -> scarpa.model.Building needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
-    let created = try { scarpa.examples.aalto_roof()? }
+    let created = try { scarpa.examples.wave_field_roof()? }
     if created is .Err(error) { std.sys.Stdio.eprintln("scarpa example construction: ${model_error_detail(error)}") }
     let building = created?
     let validated = try { building.validate()? }
@@ -111,9 +111,10 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
     emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
     emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
-    emit_line("  scarpa example aalto-wave-roof SAVED.json      generate the bounded roof/material-field example")?
+    emit_line("  scarpa example wave-field-roof SAVED.json   generate the bounded roof/material-field example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
+    emit_line("  scarpa render BUILDING.json OUTPUT.svg [axonometric|plan|front] deterministic orthographic SVG")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -258,6 +259,63 @@ priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.St
     report(result.building)?
 }
 
+pub fn render_diagnostic(path: str, building: scarpa.model.Building, view: scarpa.render.View) -> scarpa.render.RenderSummary needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
+    let attempted = try { scarpa.render.render_building(building, view)? }
+    match attempted {
+        .Ok(summary) => summary,
+        .Err(error) => {
+            std.sys.Stdio.eprintln("scarpa render for $path: ${model_error_detail(error)}")
+            fail error
+        },
+    }
+}
+
+fn render_input(path: str) -> scarpa.model.Building needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: io_path } => {
+            let error = std.sys.IoError { kind: kind, path: io_path.clone() }
+            std.sys.Stdio.eprintln("scarpa render for $path: cannot read building input: ${std.text.show(error)} at $io_path")
+            fail error
+        },
+        _ => ?,
+    }
+    scarpa.model.Building.from_json(text) catch {
+        std.json.Bad { at, field, expected, found } => {
+            let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
+            std.sys.Stdio.eprintln("scarpa render for $path: invalid building JSON at byte $at: ${std.text.show(error.clone())}")
+            fail error
+        },
+        scarpa.model.ModelError.InvalidModel { detail } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: invalid model: $detail")
+            fail scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+        },
+        scarpa.model.ModelError.UnknownId { kind, id } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: unknown $kind: $id")
+            fail scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
+        },
+        scarpa.model.ModelError.InvalidSequence { expected, found } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: invalid sequence expected $expected found $found")
+            fail scarpa.model.ModelError.InvalidSequence { expected, found }
+        },
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: non-monotonic tick $previous then $found")
+            fail scarpa.model.ModelError.NonMonotonicTick { previous, found }
+        },
+        scarpa.model.ModelError.Unsupported { feature, detail } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: unsupported $feature: $detail")
+            fail scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+        },
+    }
+}
+
+priv fn render_command(arguments: Vec<str>, view: scarpa.render.View) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = render_input(arguments[1])?
+    let summary = render_diagnostic(arguments[1], building, view)?
+    std.sys.write_text(arguments[2], summary.svg)?
+    let material_list = std.text.join(summary.materials, ", ")
+    emit_line("Rendered ${building.id} (${summary.view}) to ${arguments[2]}: ${summary.face_count} visible faces, ${summary.quad_count} quads, ${summary.prism_count} prisms, ${summary.height_cell_count} height cells, ${summary.patch_count} evaluated material patches, materials: $material_list")?
+}
+
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa.json")?)?; 0 }
     else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
@@ -266,8 +324,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         else { load_command(arguments)?; 0 }
     }
     else if arguments[0] == "example" {
-        if arguments.len() != 3 || arguments[1] != "aalto-wave-roof" {
-            reject_input("example needs aalto-wave-roof SAVED.json")
+        if arguments.len() != 3 || arguments[1] != "wave-field-roof" {
+            reject_input("example needs wave-field-roof SAVED.json")
         } else {
             example_command(arguments)?
             0
@@ -280,6 +338,19 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     else if arguments[0] == "replay" {
         if arguments.len() != 5 { reject_input("replay needs BUILDING, JOURNAL, REPLAYED and SAVED paths") }
         else { replay_command(arguments)?; 0 }
+    }
+    else if arguments[0] == "render" {
+        if arguments.len() < 3 || arguments.len() > 4 {
+            reject_input("render needs BUILDING.json, OUTPUT.svg and optional view axonometric|plan|front")
+        } else if arguments.len() == 4 {
+            match scarpa.render.parse_view(arguments[3]) {
+                .Some(view) => { render_command(arguments, view)?; 0 },
+                .None => reject_input("render view must be axonometric, plan or front"),
+            }
+        } else {
+            render_command(arguments, scarpa.render.View.Axonometric)?
+            0
+        }
     }
     else if arguments.len() == 1 { report(load_diagnostic(arguments[0])?)?; 0 }
     else { reject_input("unknown command ${arguments[0]}; run scarpa help") }

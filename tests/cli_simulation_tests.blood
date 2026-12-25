@@ -103,7 +103,7 @@ test "native run rejects an already-edited building with the one-shot explanatio
 test "native report preflights instance sample failure without partial stdout" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         ensure_build_dir()
-        let building = scarpa.examples.aalto_roof()?
+        let building = scarpa.examples.wave_field_roof()?
         let field = building.entities.instances[0].value.clone()
         field.detail_acceleration_bounds_um.max_um.x_um = 1_000_000_000_000_000
         field.detail.frame.origin_um.x_um = 1

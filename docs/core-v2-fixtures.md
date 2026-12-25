@@ -786,10 +786,10 @@ and test-only successor `12328bdd` (`ebfeb8b`), with fixture-owned assertions:
   - `load`/`run`/`replay` legacy inspection fixture -> exits 0; replayed journal
     and saved building SHA-256 compare byte-identical to run artifacts (journal
     SHA-256 `FA44780A5A56D1009950D5A6692F8272A10E88A029E06B9F1E682B2E50DDF4F6`).
-  - `example aalto-wave-roof ...` -> exit 0, regenerated file byte-identical to
-    committed `examples/aalto-wave-roof.scarpa.json`; report load exit 0.
-  - `run` Aalto (no inspection agent) -> exit 1 with detailed stderr
-    `scarpa inspection run for build\c71-aalto-regenerated.json: unsupported
+  - `example wave-field-roof ...` -> exit 0, regenerated file byte-identical to
+    committed `examples/wave-field-roof.scarpa.json`; report load exit 0.
+  - `run` wave-field roof (no inspection agent) -> exit 1 with detailed stderr
+    `scarpa inspection run for build\c71-wave-field-regenerated.json: unsupported
     inspection requires exactly one agent: ...`.
   - Malformed existing journal via CLI replay -> exit 1 with
     `scarpa invalid journal JSON in build\c71-malformed-journal.json at byte 3:
