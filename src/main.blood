@@ -114,6 +114,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("  scarpa example aalto-wave-roof SAVED.json      generate the bounded roof/material-field example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
+    emit_line("  scarpa render BUILDING.json OUTPUT.svg [axonometric|plan|front] deterministic orthographic SVG")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -258,6 +259,25 @@ priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.St
     report(result.building)?
 }
 
+pub fn render_diagnostic(path: str, building: scarpa.model.Building, view: scarpa.render.View) -> scarpa.render.RenderSummary needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
+    let attempted = try { scarpa.render.render_building(building, view)? }
+    match attempted {
+        .Ok(summary) => summary,
+        .Err(error) => {
+            std.sys.Stdio.eprintln("scarpa render for $path: ${model_error_detail(error)}")
+            fail error
+        },
+    }
+}
+
+priv fn render_command(arguments: Vec<str>, view: scarpa.render.View) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = load_diagnostic(arguments[1])?
+    let summary = render_diagnostic(arguments[1], building, view)?
+    std.sys.write_text(arguments[2], summary.svg)?
+    let material_list = std.text.join(summary.materials, ", ")
+    emit_line("Rendered ${building.id} (${summary.view}) to ${arguments[2]}: ${summary.face_count} visible faces, ${summary.quad_count} quads, ${summary.prism_count} prisms, ${summary.height_cell_count} height cells, ${summary.patch_count} evaluated material patches, materials: $material_list")?
+}
+
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa.json")?)?; 0 }
     else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
@@ -280,6 +300,19 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     else if arguments[0] == "replay" {
         if arguments.len() != 5 { reject_input("replay needs BUILDING, JOURNAL, REPLAYED and SAVED paths") }
         else { replay_command(arguments)?; 0 }
+    }
+    else if arguments[0] == "render" {
+        if arguments.len() < 3 || arguments.len() > 4 {
+            reject_input("render needs BUILDING.json, OUTPUT.svg and optional view axonometric|plan|front")
+        } else if arguments.len() == 4 {
+            match scarpa.render.parse_view(arguments[3]) {
+                .Some(view) => { render_command(arguments, view)?; 0 },
+                .None => reject_input("render view must be axonometric, plan or front"),
+            }
+        } else {
+            render_command(arguments, scarpa.render.View.Axonometric)?
+            0
+        }
     }
     else if arguments.len() == 1 { report(load_diagnostic(arguments[0])?)?; 0 }
     else { reject_input("unknown command ${arguments[0]}; run scarpa help") }

@@ -1,0 +1,1097 @@
+/// Deterministic orthographic SVG diagnostic renderer over the evaluated model.
+/// It draws the solids the geometry backend actually evaluated (prisms or flat
+/// height cells), the material patches the shared field evaluation returns, and
+/// evaluated layer build-up on EnvelopeCoupled cut faces. Output is a fixed-size
+/// vector drawing: flat colours, visible edges, fixed layout, no randomness,
+/// no wall clock, no external assets, and no photoreal or solver claims.
+namespace scarpa.render
+
+const CANVAS_WIDTH: u64 = 1120
+const CANVAS_HEIGHT: u64 = 760
+const PLOT_X: f64 = 36.0
+const PLOT_Y: f64 = 104.0
+const PLOT_WIDTH: f64 = 788.0
+const PLOT_HEIGHT: f64 = 560.0
+const FIT_X: f64 = 70.0
+const FIT_Y: f64 = 126.0
+const FIT_WIDTH: f64 = 720.0
+const FIT_HEIGHT: f64 = 468.0
+const STRIP_Y: f64 = 594.0
+const STRIP_HEIGHT: f64 = 70.0
+const INK: str = "#1B222A"
+const MUTED_INK: str = "#4B5560"
+const EDGE: str = "#20262C"
+const NEUTRAL: str = "#B9C0C7"
+const PANEL: str = "#FBFAF7"
+const BACKGROUND: str = "#F1EEE7"
+const FRAME: str = "#CBC4B6"
+
+/// Supported orthographic projections. No perspective, no arbitrary camera.
+@derive(std.Eq, Copy)
+pub enum View {
+    Axonometric,
+    Plan,
+    Front,
+}
+
+pub fn parse_view(name: str) -> Option<View> {
+    if name == "axonometric" { .Some(.Axonometric) } else if name == "plan" { .Some(.Plan) } else if name == "front" { .Some(.Front) } else { .None }
+}
+
+pub fn View.label(view: View) -> str {
+    match view {
+        .Axonometric => "axonometric",
+        .Plan => "plan",
+        .Front => "front",
+    }
+}
+
+pub struct RenderSummary {
+    pub svg: str,
+    pub view: str,
+    pub entity_count: u64,
+    pub prism_count: u64,
+    pub height_cell_count: u64,
+    pub patch_count: u64,
+    pub face_count: u64,
+    pub quad_count: u64,
+    pub materials: Vec<str>,
+}
+
+pub struct MaterialSwatch {
+    pub id: str,
+    pub colour: str,
+}
+
+/// Orthographic view basis: screen right/up basis vectors and the unit vector
+/// pointing from the scene toward the viewer. Borrowed, never copied wholesale.
+@derive(std.Eq)
+struct Basis {
+    rx: f64,
+    ry: f64,
+    rz: f64,
+    ux: f64,
+    uy: f64,
+    uz: f64,
+    vx: f64,
+    vy: f64,
+    vz: f64,
+}
+
+fn basis(view: View) -> Basis {
+    if view == .Plan {
+        Basis { rx: 1.0, ry: 0.0, rz: 0.0, ux: 0.0, uy: 1.0, uz: 0.0, vx: 0.0, vy: 0.0, vz: 1.0 }
+    } else if view == .Front {
+        Basis { rx: 1.0, ry: 0.0, rz: 0.0, ux: 0.0, uy: 0.0, uz: 1.0, vx: 0.0, vy: -1.0, vz: 0.0 }
+    } else {
+        let inv2 = 0.7071067811865476
+        let inv3 = 0.5773502691896258
+        let inv6 = 0.4082482904638631
+        Basis { rx: inv2, ry: inv2, rz: 0.0, ux: -inv6, uy: inv6, uz: 2.0 * inv6, vx: inv3, vy: -inv3, vz: inv3 }
+    }
+}
+
+fn orientation_text(view: View) -> str {
+    match view {
+        .Axonometric => "viewer at +X, -Y, +Z; +X right-down, +Y right-up, +Z up",
+        .Plan => "looking down -Z; +X right, +Y up",
+        .Front => "looking toward +Y from -Y; +X right, +Z up",
+    }
+}
+
+/// Axis-aligned planar face of an evaluated world-space box.
+@derive(std.Eq, Copy)
+struct FaceBox {
+    lo: scarpa.model.Point3,
+    hi: scarpa.model.Point3,
+    axis: u8,
+    sign: i64,
+}
+
+struct OutQuad {
+    lo: scarpa.model.Point3,
+    hi: scarpa.model.Point3,
+    axis: u8,
+    colour: str,
+    material: str,
+}
+
+struct DrawGroup {
+    far: f64,
+    mid: f64,
+    order: u64,
+    outline: FaceBox,
+    quads: Vec<OutQuad>,
+}
+
+/// Per-entity evaluated context the face classifier reads.
+@derive(std.Eq, Copy)
+struct EntityContext {
+    surface_vertical: bool,
+    datum_axis: u8,
+    datum_sign: i64,
+    has_stack: bool,
+    patches_supported: bool,
+    coupled: bool,
+    layer_axis: u8,
+    layer_sign: i64,
+    bounds_min_u: i64,
+    bounds_max_u: i64,
+    bounds_min_v: i64,
+    bounds_max_v: i64,
+}
+
+@derive(std.Eq, Copy)
+struct Span {
+    u0: i64,
+    u1: i64,
+}
+
+struct PatchRow {
+    v0: i64,
+    v1: i64,
+    material: str,
+    spans: Vec<Span>,
+}
+
+@derive(std.Eq, Copy)
+struct SortKey {
+    far: f64,
+    mid: f64,
+    order: u64,
+    index: u64,
+}
+
+@derive(std.Eq)
+struct Projector {
+    b: Basis,
+    min_u: f64,
+    max_v: f64,
+    scale: f64,
+    ox: f64,
+    oy: f64,
+}
+
+fn point(x: i64, y: i64, z: i64) -> scarpa.model.Point3 {
+    scarpa.model.Point3 { x_um: x, y_um: y, z_um: z }
+}
+
+fn axis_coordinate(p: scarpa.model.Point3, axis: u8) -> i64 {
+    if axis == 0 { p.x_um } else if axis == 1 { p.y_um } else { p.z_um }
+}
+
+fn set_axis(p: scarpa.model.Point3, axis: u8, value: i64) -> scarpa.model.Point3 {
+    let result = p
+    if axis == 0 { result.x_um = value } else if axis == 1 { result.y_um = value } else { result.z_um = value }
+    result
+}
+
+/// Convert an axis-aligned normal into (world axis index 0/1/2, sign +/-1).
+fn normal_axis(normal: scarpa.contracts.Normal) -> (u8, i64) {
+    if normal.x_milli != 0 {
+        let axis: u8 = 0
+        let sign: i64 = if normal.x_milli > 0 { 1 } else { -1 }
+        (axis, sign)
+    } else if normal.y_milli != 0 {
+        let axis: u8 = 1
+        let sign: i64 = if normal.y_milli > 0 { 1 } else { -1 }
+        (axis, sign)
+    } else {
+        let axis: u8 = 2
+        let sign: i64 = if normal.z_milli > 0 { 1 } else { -1 }
+        (axis, sign)
+    }
+}
+
+fn reference_face(normal: scarpa.contracts.Normal) -> Option<scarpa.contracts.ReferenceFace> {
+    if normal.x_milli == -1000 { .Some(.NegativeX) } else if normal.x_milli == 1000 { .Some(.PositiveX) } else if normal.y_milli == -1000 { .Some(.NegativeY) } else if normal.y_milli == 1000 { .Some(.PositiveY) } else if normal.z_milli == -1000 { .Some(.NegativeZ) } else if normal.z_milli == 1000 { .Some(.PositiveZ) } else { .None }
+}
+
+// ---------------------------------------------------------------- palette ----
+
+fn palette_length() -> u64 {
+    16
+}
+
+/// Accessible flat palette (Tableau/Okabe-Ito style hues) indexed by slot.
+fn palette_colour(slot: u64) -> str {
+    if slot == 0 { "#4E79A7" } else if slot == 1 { "#F28E2B" } else if slot == 2 { "#59A14F" } else if slot == 3 { "#E15759" } else if slot == 4 { "#B07AA1" } else if slot == 5 { "#76B7B2" } else if slot == 6 { "#D9B41F" } else if slot == 7 { "#9C755F" } else if slot == 8 { "#7F9F3A" } else if slot == 9 { "#D37295" } else if slot == 10 { "#5B8FC7" } else if slot == 11 { "#C25B2A" } else if slot == 12 { "#8E7CC3" } else if slot == 13 { "#2F8E8E" } else if slot == 14 { "#B6992D" } else if slot == 15 { "#A4576E" } else { "#4E79A7" }
+}
+
+/// Deterministic ID hash (no overflow, no clock, no randomness).
+fn stable_hash(text: str) -> u64 {
+    let h: u64 = 2166136261
+    for i in 0..text.len() {
+        h = ((h * 31) + text.byte(i).to_u64()) & 4_294_967_295
+    }
+    h
+}
+
+/// Stable palette assignment keyed by material ID: the hash picks the preferred
+/// slot and deterministic forward probing keeps materials in one building
+/// distinct. Pure function of the declared material list.
+pub fn material_palette(materials: [scarpa.fields.Material]) -> Vec<MaterialSwatch> {
+    let used = Set.new<u64>()
+    let swatches: Vec<MaterialSwatch> = []
+    for material in materials {
+        let preferred = stable_hash(material.id) % palette_length()
+        let chosen = preferred
+        if !used.insert(preferred) {
+            let placed = false
+            for step in 1..palette_length() {
+                if !placed {
+                    let candidate = (preferred + step) % palette_length()
+                    if !used.contains(candidate) {
+                        let _ = used.insert(candidate)
+                        chosen = candidate
+                        placed = true
+                    }
+                }
+            }
+        }
+        swatches.push(MaterialSwatch { id: material.id.clone(), colour: palette_colour(chosen).clone() })
+    }
+    swatches
+}
+
+fn swatch_colour(swatches: [MaterialSwatch], id: str) -> str {
+    for swatch in swatches {
+        if swatch.id == id { return swatch.colour.clone() }
+    }
+    NEUTRAL.clone()
+}
+
+// -------------------------------------------------------------- formatting ----
+
+fn pow10(count: u64) -> i64 {
+    let value = 1
+    for _ in 0..count { value = value * 10 }
+    value
+}
+
+/// Fixed-decimal formatting with half-away rounding; deterministic and
+/// locale-free (no float formatting library involved).
+pub fn fmt_fixed(value: f64, decimals: u64) -> str {
+    let units = pow10(decimals)
+    let scaled = (value * units.to_f64()).round().to_i64()
+    let negative = scaled < 0
+    let magnitude = if negative { -scaled } else { scaled }
+    let whole = magnitude / units
+    let remainder = magnitude % units
+    let text: str = ""
+    if negative { text.push("-") }
+    std.text.push_i64(mut text, whole)
+    if decimals > 0 {
+        text.push(".")
+        let divisor = units / 10
+        let digits = remainder
+        for _ in 0..decimals {
+            let digit = digits / divisor
+            text.push("$digit")
+            digits = digits % divisor
+            divisor = divisor / 10
+        }
+    }
+    text
+}
+
+/// Fixed decimals with trailing zeros trimmed (metre dimensions).
+pub fn fmt_trimmed(value: f64, decimals: u64) -> str {
+    let text = fmt_fixed(value, decimals)
+    let cut = text.len()
+    if text.contains(".") {
+        let stripping = true
+        for _ in 0..decimals {
+            if stripping && cut > 0 && text.byte(cut - 1) == '0' { cut = cut - 1 } else { stripping = false }
+        }
+        if cut > 0 && text.byte(cut - 1) == '.' { cut = cut - 1 }
+    }
+    text[0..cut].clone()
+}
+
+fn xml_escape(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '&' { out.push("&amp;") } else if c == '<' { out.push("&lt;") } else if c == '>' { out.push("&gt;") } else if c == '"' { out.push("&quot;") } else if c == '\'' { out.push("&apos;") } else { out.push(text[i..i + 1].clone()) }
+    }
+    out
+}
+
+// -------------------------------------------------------------- projection ----
+
+fn depth_um(p: scarpa.model.Point3, b: Basis) -> f64 {
+    p.x_um.to_f64() * b.vx + p.y_um.to_f64() * b.vy + p.z_um.to_f64() * b.vz
+}
+
+fn project_u_m(p: scarpa.model.Point3, b: Basis) -> f64 {
+    (p.x_um.to_f64() * b.rx + p.y_um.to_f64() * b.ry + p.z_um.to_f64() * b.rz) / 1_000_000.0
+}
+
+fn project_v_m(p: scarpa.model.Point3, b: Basis) -> f64 {
+    (p.x_um.to_f64() * b.ux + p.y_um.to_f64() * b.uy + p.z_um.to_f64() * b.uz) / 1_000_000.0
+}
+
+fn project_x(p: scarpa.model.Point3, projector: Projector) -> f64 {
+    projector.ox + (project_u_m(p, projector.b) - projector.min_u) * projector.scale
+}
+
+fn project_y(p: scarpa.model.Point3, projector: Projector) -> f64 {
+    projector.oy + (projector.max_v - project_v_m(p, projector.b)) * projector.scale
+}
+
+/// Cyclic corners of an axis-aligned rectangular quad. `axis` is the normal
+/// axis; the quad's constant coordinate is read from `lo`.
+fn rquad_corners(lo: scarpa.model.Point3, hi: scarpa.model.Point3, axis: u8) -> Vec<scarpa.model.Point3> {
+    let corners: Vec<scarpa.model.Point3> = []
+    if axis == 0 {
+        corners.push(point(lo.x_um, lo.y_um, lo.z_um))
+        corners.push(point(lo.x_um, hi.y_um, lo.z_um))
+        corners.push(point(lo.x_um, hi.y_um, hi.z_um))
+        corners.push(point(lo.x_um, lo.y_um, hi.z_um))
+    } else if axis == 1 {
+        corners.push(point(lo.x_um, lo.y_um, lo.z_um))
+        corners.push(point(hi.x_um, lo.y_um, lo.z_um))
+        corners.push(point(hi.x_um, lo.y_um, hi.z_um))
+        corners.push(point(lo.x_um, lo.y_um, hi.z_um))
+    } else {
+        corners.push(point(lo.x_um, lo.y_um, lo.z_um))
+        corners.push(point(hi.x_um, lo.y_um, lo.z_um))
+        corners.push(point(hi.x_um, hi.y_um, lo.z_um))
+        corners.push(point(lo.x_um, hi.y_um, lo.z_um))
+    }
+    corners
+}
+
+fn polygon_points(lo: scarpa.model.Point3, hi: scarpa.model.Point3, axis: u8, projector: Projector) -> str {
+    let corners = rquad_corners(lo, hi, axis)
+    let text: str = ""
+    for i in 0..corners.len() {
+        if i > 0 { text.push(" ") }
+        text.push("${fmt_fixed(project_x(corners[i], projector), 2)},${fmt_fixed(project_y(corners[i], projector), 2)}")
+    }
+    text
+}
+
+// ------------------------------------------------------------------ faces ----
+
+fn face_is_visible(axis: u8, sign: i64, b: Basis) -> bool {
+    let component = if axis == 0 { b.vx } else if axis == 1 { b.vy } else { b.vz }
+    component * sign.to_f64() > 0.0
+}
+
+/// World axis-aligned face of the box [x0..x1] x [y0..y1] x [z0..z1].
+fn face_box(axis: u8, sign: i64, x0: i64, x1: i64, y0: i64, y1: i64, z0: i64, z1: i64) -> FaceBox {
+    if axis == 0 {
+        let plane = if sign < 0 { x0 } else { x1 }
+        FaceBox { lo: point(plane, y0, z0), hi: point(plane, y1, z1), axis: axis, sign: sign }
+    } else if axis == 1 {
+        let plane = if sign < 0 { y0 } else { y1 }
+        FaceBox { lo: point(x0, plane, z0), hi: point(x1, plane, z1), axis: axis, sign: sign }
+    } else {
+        let plane = if sign < 0 { z0 } else { z1 }
+        FaceBox { lo: point(x0, y0, plane), hi: point(x1, y1, plane), axis: axis, sign: sign }
+    }
+}
+
+fn group_from(face: FaceBox, move quads: Vec<OutQuad>, order: u64, b: Basis) -> DrawGroup {
+    let corners = rquad_corners(face.lo, face.hi, face.axis)
+    let first = depth_um(corners[0], b)
+    let far = first
+    let total = first
+    for i in 1..corners.len() {
+        let d = depth_um(corners[i], b)
+        if d < far { far = d }
+        total += d
+    }
+    DrawGroup { far: far, mid: total / 4.0, order: order, outline: face, quads: quads }
+}
+
+fn clamp01(value: f64) -> f64 {
+    if value < 0.0 { 0.0 } else if value > 1.0 { 1.0 } else { value }
+}
+
+/// Normalized surface coordinate of a world point for the shared field
+/// evaluation: (x, z) on Vertical hosts and (x, y) on Plan hosts.
+fn surface_uv(ctx: EntityContext, cx_um: i64, cy_um: i64, cz_um: i64) -> (f64, f64) {
+    let du = (ctx.bounds_max_u - ctx.bounds_min_u).to_f64()
+    let dv = (ctx.bounds_max_v - ctx.bounds_min_v).to_f64()
+    let u = (cx_um.to_f64() - ctx.bounds_min_u.to_f64()) / du
+    let v = if ctx.surface_vertical { (cz_um.to_f64() - ctx.bounds_min_v.to_f64()) / dv } else { (cy_um.to_f64() - ctx.bounds_min_v.to_f64()) / dv }
+    (clamp01(u), clamp01(v))
+}
+
+/// The display material of a surface patch: the evaluated material of the
+/// thickest layer at the patch midpoint (ties keep the earliest declared layer).
+fn dominant_material(layers: [scarpa.fields.LayerSample]) -> str {
+    if layers.len() == 0 { return "" }
+    let best = 0
+    let best_thickness = layers[0].thickness_um
+    for i in 1..layers.len() {
+        if layers[i].thickness_um > best_thickness {
+            best = i
+            best_thickness = layers[i].thickness_um
+        }
+    }
+    layers[best].material_id.clone()
+}
+
+fn last_material(layers: [scarpa.fields.LayerSample]) -> str {
+    if layers.len() == 0 { return "" }
+    layers[layers.len() - 1].material_id.clone()
+}
+
+fn first_material(layers: [scarpa.fields.LayerSample]) -> str {
+    if layers.len() == 0 { return "" }
+    layers[0].material_id.clone()
+}
+
+fn clone_spans(spans: [Span]) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for i in 0..spans.len() { out.push(Span { u0: spans[i].u0, u1: spans[i].u1 }) }
+    out
+}
+
+fn clone_row(row: PatchRow) -> PatchRow {
+    PatchRow { v0: row.v0, v1: row.v1, material: row.material.clone(), spans: clone_spans(row.spans) }
+}
+
+/// Sorted insertion of one u-span (keeps spans ordered by u0, disjoint).
+fn span_inserted(spans: [Span], span: Span) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let placed = false
+    for i in 0..spans.len() {
+        if !placed && span.u0 < spans[i].u0 {
+            out.push(Span { u0: span.u0, u1: span.u1 })
+            placed = true
+        }
+        out.push(Span { u0: spans[i].u0, u1: spans[i].u1 })
+    }
+    if !placed { out.push(Span { u0: span.u0, u1: span.u1 }) }
+    out
+}
+
+/// Group one evaluated patch into the row keyed by (v-extent, material).
+fn push_patch(mut rows: Vec<PatchRow>, min_u: i64, max_u: i64, min_v: i64, max_v: i64, material: str) -> () {
+    let found = false
+    for i in 0..rows.len() {
+        if !found && rows[i].v0 == min_v && rows[i].v1 == max_v && rows[i].material == material {
+            rows[i].spans = span_inserted(rows[i].spans, Span { u0: min_u, u1: max_u })
+            found = true
+        }
+    }
+    if !found {
+        let spans: Vec<Span> = [Span { u0: min_u, u1: max_u }]
+        rows.push(PatchRow { v0: min_v, v1: max_v, material: material.clone(), spans: spans })
+    }
+}
+
+fn sort_rows(rows: Vec<PatchRow>) -> Vec<PatchRow> {
+    let sorted: Vec<PatchRow> = []
+    for index in 0..rows.len() {
+        let placed = false
+        let out: Vec<PatchRow> = []
+        for j in 0..sorted.len() {
+            if !placed && rows[index].v0 < sorted[j].v0 {
+                out.push(clone_row(rows[index]))
+                placed = true
+            }
+            out.push(clone_row(sorted[j]))
+        }
+        if !placed { out.push(clone_row(rows[index])) }
+        sorted = out
+    }
+    sorted
+}
+
+fn merged_spans(row: PatchRow) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for i in 0..row.spans.len() {
+        let u0 = row.spans[i].u0
+        let u1 = row.spans[i].u1
+        if out.len() == 0 {
+            out.push(Span { u0: u0, u1: u1 })
+        } else if out[out.len() - 1].u1 == u0 {
+            out[out.len() - 1].u1 = u1
+        } else {
+            out.push(Span { u0: u0, u1: u1 })
+        }
+    }
+    out
+}
+
+/// Coalesce same-colour adjacent evaluated patches into the exact same
+/// piecewise-constant field: u-runs inside a row, then adjacent full-width rows.
+fn merge_rows(rows: Vec<PatchRow>, face_u0: i64, face_u1: i64) -> Vec<PatchRow> {
+    let sorted = sort_rows(rows)
+    let out: Vec<PatchRow> = []
+    for i in 0..sorted.len() {
+        let spans = merged_spans(sorted[i])
+        let full = spans.len() == 1 && spans[0].u0 == face_u0 && spans[0].u1 == face_u1
+        let merged = false
+        if full {
+            for j in 0..out.len() {
+                if !merged && out[j].v1 == sorted[i].v0 && out[j].material == sorted[i].material && out[j].spans.len() == 1 && out[j].spans[0].u0 == face_u0 && out[j].spans[0].u1 == face_u1 {
+                    out[j].v1 = sorted[i].v1
+                    merged = true
+                }
+            }
+        }
+        if !merged {
+            out.push(PatchRow { v0: sorted[i].v0, v1: sorted[i].v1, material: sorted[i].material.clone(), spans: spans })
+        }
+    }
+    out
+}
+
+fn patch_quad(face: FaceBox, ctx: EntityContext, u0: i64, u1: i64, v0: i64, v1: i64, colour: str, material: str) -> OutQuad {
+    if ctx.surface_vertical {
+        let plane_y = face.lo.y_um
+        OutQuad { lo: point(u0, plane_y, v0), hi: point(u1, plane_y, v1), axis: 1, colour: colour.clone(), material: material.clone() }
+    } else {
+        let plane_z = face.lo.z_um
+        OutQuad { lo: point(u0, v0, plane_z), hi: point(u1, v1, plane_z), axis: 2, colour: colour.clone(), material: material.clone() }
+    }
+}
+
+/// Fill one datum or back face with the evaluated material patches contained in
+/// it. `choice`: 0 = substrate/first layer (coupled datum faces), 1 = thickest
+/// layer (fixed-envelope projected field), 2 = last declared layer (physical
+/// inner finish on the back face).
+fn add_patch_quads(
+    mut quads: Vec<OutQuad>,
+    face: FaceBox,
+    ctx: EntityContext,
+    patches: [scarpa.quantities.EvaluatedMaterialPatch],
+    swatches: [MaterialSwatch],
+    face_u0: i64,
+    face_u1: i64,
+    face_v0: i64,
+    face_v1: i64,
+    choice: u8,
+) -> () {
+    let rows: Vec<PatchRow> = []
+    for p in 0..patches.len() {
+        let patch = patches[p].patch
+        if patch.min_u_um >= face_u0 && patch.max_u_um <= face_u1 && patch.min_v_um >= face_v0 && patch.max_v_um <= face_v1 {
+            let material = if choice == 0 { first_material(patches[p].layers) } else if choice == 1 { dominant_material(patches[p].layers) } else { last_material(patches[p].layers) }
+            if !material.is_empty() { push_patch(mut rows, patch.min_u_um, patch.max_u_um, patch.min_v_um, patch.max_v_um, material) }
+        }
+    }
+    let merged = merge_rows(rows, face_u0, face_u1)
+    for i in 0..merged.len() {
+        let colour = swatch_colour(swatches, merged[i].material)
+        for s in 0..merged[i].spans.len() {
+            let span = merged[i].spans[s]
+            quads.push(patch_quad(face, ctx, span.u0, span.u1, merged[i].v0, merged[i].v1, colour, merged[i].material))
+        }
+    }
+}
+
+/// EnvelopeCoupled cut faces carry the evaluated layer build-up: bands across
+/// the validated layer axis from the solid's datum face, sampled through the
+/// shared layer field evaluation at the face centre.
+fn add_band_quads(
+    mut quads: Vec<OutQuad>,
+    face: FaceBox,
+    ctx: EntityContext,
+    stack: Option<scarpa.fields.MaterialStack>,
+    materials: [scarpa.fields.Material],
+    swatches: [MaterialSwatch],
+) -> () fails { scarpa.model.ModelError } {
+    let .Some(stack_value) = stack else { return }
+    let centre_x = (face.lo.x_um + face.hi.x_um) / 2
+    let centre_y = (face.lo.y_um + face.hi.y_um) / 2
+    let centre_z = (face.lo.z_um + face.hi.z_um) / 2
+    let (u, v) = surface_uv(ctx, centre_x, centre_y, centre_z)
+    let solid_lo = axis_coordinate(face.lo, ctx.layer_axis)
+    let solid_hi = axis_coordinate(face.hi, ctx.layer_axis)
+    let datum_plane = if ctx.datum_sign < 0 { solid_lo } else { solid_hi }
+    let cumulative: i64 = 0
+    for k in 0..stack_value.layers.len() {
+        let sample = stack_value.layers[k].evaluate(materials, u, v)?
+        let thickness = sample.thickness_um
+        let start_c = datum_plane + ctx.layer_sign * cumulative
+        let end_c = start_c + ctx.layer_sign * thickness
+        cumulative += thickness
+        let raw_lo = if start_c < end_c { start_c } else { end_c }
+        let raw_hi = if start_c > end_c { start_c } else { end_c }
+        let band_lo = if raw_lo > solid_lo { raw_lo } else { solid_lo }
+        let band_hi = if raw_hi < solid_hi { raw_hi } else { solid_hi }
+        if band_hi > band_lo {
+            let material = sample.material_id.clone()
+            let colour = swatch_colour(swatches, material)
+            quads.push(OutQuad {
+                lo: set_axis(face.lo, ctx.layer_axis, band_lo),
+                hi: set_axis(face.hi, ctx.layer_axis, band_hi),
+                axis: face.axis,
+                colour: colour,
+                material: material,
+            })
+        }
+    }
+}
+
+fn build_group(
+    face: FaceBox,
+    order: u64,
+    ctx: EntityContext,
+    stack: Option<scarpa.fields.MaterialStack>,
+    patches: [scarpa.quantities.EvaluatedMaterialPatch],
+    materials: [scarpa.fields.Material],
+    swatches: [MaterialSwatch],
+    b: Basis,
+) -> DrawGroup fails { scarpa.model.ModelError } {
+    let quads: Vec<OutQuad> = []
+    if ctx.has_stack && ctx.patches_supported {
+        let is_datum = face.axis == ctx.datum_axis && face.sign == ctx.datum_sign
+        let is_back = face.axis == ctx.datum_axis && face.sign == -ctx.datum_sign
+        let face_u0 = face.lo.x_um
+        let face_u1 = face.hi.x_um
+        let face_v0 = if ctx.surface_vertical { face.lo.z_um } else { face.lo.y_um }
+        let face_v1 = if ctx.surface_vertical { face.hi.z_um } else { face.hi.y_um }
+        if is_datum {
+            let datum_choice: u8 = if ctx.coupled { 0 } else { 1 }
+            add_patch_quads(mut quads, face, ctx, patches, swatches, face_u0, face_u1, face_v0, face_v1, datum_choice)
+        } else if ctx.coupled && face.axis != ctx.layer_axis {
+            add_band_quads(mut quads, face, ctx, stack, materials, swatches)?
+        } else if ctx.coupled && is_back {
+            add_patch_quads(mut quads, face, ctx, patches, swatches, face_u0, face_u1, face_v0, face_v1, 2)
+        }
+    }
+    if quads.len() == 0 {
+        quads.push(OutQuad { lo: face.lo, hi: face.hi, axis: face.axis, colour: NEUTRAL.clone(), material: "" })
+    }
+    group_from(face, move quads, order, b)
+}
+
+/// Emit the visible faces of one evaluated world-space box (prism or height cell).
+fn push_box_faces(
+    mut groups: Vec<DrawGroup>,
+    ctx: EntityContext,
+    stack: Option<scarpa.fields.MaterialStack>,
+    patches: [scarpa.quantities.EvaluatedMaterialPatch],
+    materials: [scarpa.fields.Material],
+    swatches: [MaterialSwatch],
+    b: Basis,
+    x0: i64,
+    x1: i64,
+    y0: i64,
+    y1: i64,
+    z0: i64,
+    z1: i64,
+) -> () fails { scarpa.model.ModelError } {
+    for axis_index in 0..3 {
+        let axis: u8 = axis_index.to_u8()
+        if face_is_visible(axis, -1, b) {
+            let face = face_box(axis, -1, x0, x1, y0, y1, z0, z1)
+            let order = groups.len()
+            groups.push(build_group(face, order, ctx, stack, patches, materials, swatches, b)?)
+        }
+        if face_is_visible(axis, 1, b) {
+            let face = face_box(axis, 1, x0, x1, y0, y1, z0, z1)
+            let order = groups.len()
+            groups.push(build_group(face, order, ctx, stack, patches, materials, swatches, b)?)
+        }
+    }
+}
+
+// ------------------------------------------------------------- scale cue ----
+
+/// Pick the largest 1/2/5 x 10^n metre length whose projected +X length fits
+/// the strip budget; deterministic integer mantissa/exponent selection.
+pub fn nice_scale(scale: f64, axis_factor: f64, max_px: f64) -> (i64, i64) {
+    let best_mantissa: i64 = 1
+    let best_power: i64 = -3
+    let found = false
+    for exponent_step in 0..16 {
+        let power = exponent_step.to_i64() - 3
+        let base = pow10(exponent_step)
+        for mantissa_index in 0..3 {
+            let mantissa = if mantissa_index == 0 { 1 } else if mantissa_index == 1 { 2 } else { 5 }
+            let metres = (mantissa * base).to_f64() * 0.001
+            let projected = metres * axis_factor * scale
+            if projected <= max_px {
+                best_mantissa = mantissa
+                best_power = power
+                found = true
+            }
+        }
+    }
+    if !found {
+        // Model so large that even 1 mm is wide on screen: keep 1 mm anyway.
+        best_mantissa = 1
+        best_power = -3
+    }
+    (best_mantissa, best_power)
+}
+
+fn scale_metres(mantissa: i64, power: i64) -> f64 {
+    if power >= 0 { (mantissa * pow10(power.to_u64())).to_f64() } else { mantissa.to_f64() / pow10((-power).to_u64()).to_f64() }
+}
+
+fn scale_label(mantissa: i64, power: i64) -> str {
+    if power >= 0 {
+        let amount = mantissa * pow10(power.to_u64())
+        "$amount"
+    } else {
+        let decimals = (-power).to_u64()
+        fmt_fixed(scale_metres(mantissa, power), decimals)
+    }
+}
+
+// --------------------------------------------------------------- assembly ----
+
+fn key_before(a: SortKey, b: SortKey) -> std.Ordering {
+    if a.far < b.far { .Less } else if a.far > b.far { .Greater } else if a.mid < b.mid { .Less } else if a.mid > b.mid { .Greater } else if a.order < b.order { .Less } else if a.order > b.order { .Greater } else { .Equal }
+}
+
+/// Render one building as a deterministic fixed-size orthographic SVG.
+pub fn render_building(building: scarpa.model.Building, view: View) -> RenderSummary fails { scarpa.model.ModelError } {
+    let b = basis(view)
+    let swatches = material_palette(building.materials)
+    let groups: Vec<DrawGroup> = []
+    let used = Set.new<str>()
+    let entity_count: u64 = 0
+    let prism_count: u64 = 0
+    let height_cell_count: u64 = 0
+    let patch_count: u64 = 0
+    let has_bounds = false
+    let min_x: i64 = 0
+    let max_x: i64 = 0
+    let min_y: i64 = 0
+    let max_y: i64 = 0
+    let min_z: i64 = 0
+    let max_z: i64 = 0
+    let coupled_any = false
+    let fixed_any = false
+    for g in 0..building.entities.geometry.len() {
+        let id = building.entities.geometry[g].entity_id.clone()
+        let component = building.entities.geometry[g].value.clone()
+        let evaluated = component.source.evaluate()?
+        let solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len()
+        if solid_count > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
+        entity_count += 1
+        prism_count += evaluated.backend.prisms.len()
+        height_cell_count += evaluated.backend.height_cells.len()
+        for i in 0..evaluated.backend.prisms.len() {
+            let prism = evaluated.backend.prisms[i]
+            let (x0, x1, y0, y1, z0, z1) = (prism.rectangle.min.x_um, prism.rectangle.max.x_um, prism.rectangle.min.y_um, prism.rectangle.max.y_um, prism.base_z_um, prism.top_z_um)
+            if !has_bounds {
+                min_x = x0
+                max_x = x1
+                min_y = y0
+                max_y = y1
+                min_z = z0
+                max_z = z1
+                has_bounds = true
+            } else {
+                if x0 < min_x { min_x = x0 }
+                if x1 > max_x { max_x = x1 }
+                if y0 < min_y { min_y = y0 }
+                if y1 > max_y { max_y = y1 }
+                if z0 < min_z { min_z = z0 }
+                if z1 > max_z { max_z = z1 }
+            }
+        }
+        for i in 0..evaluated.backend.height_cells.len() {
+            let cell = evaluated.backend.height_cells[i]
+            let (x0, x1, y0, y1, z0, z1) = (cell.rectangle.min.x_um, cell.rectangle.max.x_um, cell.rectangle.min.y_um, cell.rectangle.max.y_um, cell.base_z_um, cell.top_z_um)
+            if !has_bounds {
+                min_x = x0
+                max_x = x1
+                min_y = y0
+                max_y = y1
+                min_z = z0
+                max_z = z1
+                has_bounds = true
+            } else {
+                if x0 < min_x { min_x = x0 }
+                if x1 > max_x { max_x = x1 }
+                if y0 < min_y { min_y = y0 }
+                if y1 > max_y { max_y = y1 }
+                if z0 < min_z { min_z = z0 }
+                if z1 > max_z { max_z = z1 }
+            }
+        }
+        let stack_opt = building.entities.optional_material_stack(id)
+        let patches: Vec<scarpa.quantities.EvaluatedMaterialPatch> = match stack_opt {
+            .Some(_) => {
+                let evaluated_patches = scarpa.quantities.evaluated_material_patches(building, id)?
+                patch_count += evaluated_patches.len()
+                evaluated_patches
+            },
+            .None => [],
+        }
+        let datum_world = component.source.frame.world_normal(component.source.datum)
+        let (datum_axis, datum_sign) = normal_axis(datum_world)
+        let surface_vertical = component.surface == .Vertical
+        let patches_supported = if surface_vertical { datum_axis == 1 } else { datum_axis == 2 }
+        let coupled = false
+        let layer_axis: u8 = 1
+        let layer_sign: i64 = 1
+        if building.entities.index.assemblies.lookup(id) is .Some(_) {
+            let assembly = building.entities.assembly(id)?
+            if assembly.policy.build_up == .EnvelopeCoupled {
+                let local_layer = scarpa.contracts.layer_normal(assembly.policy)
+                if reference_face(local_layer) is .Some(local_face) {
+                    let world_layer = component.source.frame.world_normal(local_face)
+                    let (axis_value, sign_value) = normal_axis(world_layer)
+                    if axis_value == datum_axis && assembly.policy.build_up == .EnvelopeCoupled && stack_opt is .Some(_) {
+                        coupled = true
+                        layer_axis = axis_value
+                        layer_sign = sign_value
+                    }
+                }
+            } else {
+                fixed_any = true
+            }
+        }
+        if coupled { coupled_any = true }
+        let bu0: i64 = 0
+        let bu1: i64 = 0
+        let bv0: i64 = 0
+        let bv1: i64 = 0
+        if stack_opt is .Some(_) {
+            let (bound_u0, bound_u1, bound_v0, bound_v1) = evaluated.backend.surface_bounds(component.surface)?
+            bu0 = bound_u0
+            bu1 = bound_u1
+            bv0 = bound_v0
+            bv1 = bound_v1
+        }
+        let ctx = EntityContext {
+            surface_vertical: surface_vertical,
+            datum_axis: datum_axis,
+            datum_sign: datum_sign,
+            has_stack: stack_opt is .Some(_),
+            patches_supported: patches_supported,
+            coupled: coupled,
+            layer_axis: layer_axis,
+            layer_sign: layer_sign,
+            bounds_min_u: bu0,
+            bounds_max_u: bu1,
+            bounds_min_v: bv0,
+            bounds_max_v: bv1,
+        }
+        for i in 0..evaluated.backend.prisms.len() {
+            let prism = evaluated.backend.prisms[i]
+            push_box_faces(mut groups, ctx, stack_opt, patches, building.materials, swatches, b, prism.rectangle.min.x_um, prism.rectangle.max.x_um, prism.rectangle.min.y_um, prism.rectangle.max.y_um, prism.base_z_um, prism.top_z_um)?
+        }
+        for i in 0..evaluated.backend.height_cells.len() {
+            let cell = evaluated.backend.height_cells[i]
+            push_box_faces(mut groups, ctx, stack_opt, patches, building.materials, swatches, b, cell.rectangle.min.x_um, cell.rectangle.max.x_um, cell.rectangle.min.y_um, cell.rectangle.max.y_um, cell.base_z_um, cell.top_z_um)?
+        }
+    }
+    if entity_count == 0 { fail .InvalidModel { detail: "building has no geometry components to render" } }
+    if groups.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
+
+    // Counts and drawn material identity (before emitting SVG text).
+    let quad_count: u64 = 0
+    let neutral_used = false
+    let materials_drawn: Vec<str> = []
+    for i in 0..building.materials.len() {
+        let material_id = building.materials[i].id.clone()
+        let used_here = false
+        for gi in 0..groups.len() {
+            for qi in 0..groups[gi].quads.len() {
+                if groups[gi].quads[qi].material == material_id { used_here = true }
+            }
+        }
+        if used_here { materials_drawn.push(material_id) }
+    }
+    for gi in 0..groups.len() {
+        quad_count += groups[gi].quads.len()
+        for qi in 0..groups[gi].quads.len() {
+            if groups[gi].quads[qi].material.is_empty() { neutral_used = true } else { let _ = used.insert(groups[gi].quads[qi].material.clone()) }
+        }
+    }
+
+    // Projection bounds over visible face outlines (all quads lie inside them).
+    let min_u = 0.0
+    let max_u = 0.0
+    let min_v = 0.0
+    let max_v = 0.0
+    let proj_init = false
+    for gi in 0..groups.len() {
+        let corners = rquad_corners(groups[gi].outline.lo, groups[gi].outline.hi, groups[gi].outline.axis)
+        for k in 0..corners.len() {
+            let pu = project_u_m(corners[k], b)
+            let pv = project_v_m(corners[k], b)
+            if !proj_init {
+                min_u = pu
+                max_u = pu
+                min_v = pv
+                max_v = pv
+                proj_init = true
+            } else {
+                if pu < min_u { min_u = pu }
+                if pu > max_u { max_u = pu }
+                if pv < min_v { min_v = pv }
+                if pv > max_v { max_v = pv }
+            }
+        }
+    }
+    let span_u = max_u - min_u
+    let span_v = max_v - min_v
+    let safe_u = if span_u > 0.000_000_001 { span_u } else { 0.000_000_001 }
+    let safe_v = if span_v > 0.000_000_001 { span_v } else { 0.000_000_001 }
+    let scale_u = FIT_WIDTH / safe_u
+    let scale_v = FIT_HEIGHT / safe_v
+    let scale = if scale_u < scale_v { scale_u } else { scale_v }
+    let ox = FIT_X + (FIT_WIDTH - span_u * scale) * 0.5
+    let oy = FIT_Y + (FIT_HEIGHT - span_v * scale) * 0.5
+    let projector = Projector { b: basis(view), min_u: min_u, max_v: max_v, scale: scale, ox: ox, oy: oy }
+
+    // Deterministic far-to-near painter order: farthest face corner first.
+    let keys: Vec<SortKey> = []
+    for gi in 0..groups.len() {
+        keys.push(SortKey { far: groups[gi].far, mid: groups[gi].mid, order: groups[gi].order, index: gi })
+    }
+    keys.sort_by { first, second => key_before(first, second) }
+
+    // --- SVG document ---
+    let view_label = view.label()
+    let title_text = "${building.id} - ${building.name}"
+    let design = building.design_hash()
+    let digest = if design.len() >= 12 { design[0..12].clone() } else { design.clone() }
+    let bbox_x = (max_x - min_x).to_f64() / 1_000_000.0
+    let bbox_y = (max_y - min_y).to_f64() / 1_000_000.0
+    let bbox_z = (max_z - min_z).to_f64() / 1_000_000.0
+    let lines: Vec<str> = []
+    lines.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${CANVAS_WIDTH}\" height=\"${CANVAS_HEIGHT}\" viewBox=\"0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}\" font-family=\"'Segoe UI', 'Helvetica Neue', Arial, sans-serif\">")
+    lines.push("<title>${xml_escape(title_text)} (${view_label} evaluated-geometry diagnostic)</title>")
+    lines.push("<desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>")
+    lines.push("<rect x=\"0\" y=\"0\" width=\"${CANVAS_WIDTH}\" height=\"${CANVAS_HEIGHT}\" fill=\"${BACKGROUND}\"/>")
+    lines.push("<text x=\"36\" y=\"38\" font-size=\"21\" font-weight=\"700\" fill=\"${INK}\">${xml_escape(title_text)}</text>")
+    lines.push("<text x=\"36\" y=\"60\" font-size=\"12.5\" fill=\"${MUTED_INK}\">Scarpa evaluated-geometry diagnostic | ${view_label} view | orthographic | ${orientation_text(view)}</text>")
+    lines.push("<text x=\"36\" y=\"79\" font-size=\"11.5\" fill=\"${MUTED_INK}\">Static evaluated model | design ${digest} | ${entity_count} geometry entities | ${prism_count} prisms | ${height_cell_count} height cells | bbox ${fmt_trimmed(bbox_x, 4)} x ${fmt_trimmed(bbox_y, 4)} x ${fmt_trimmed(bbox_z, 4)} m</text>")
+    lines.push("<text x=\"36\" y=\"96\" font-size=\"11.5\" fill=\"${MUTED_INK}\">Faces from evaluated prisms/height cells after CSG | ${patch_count} evaluated material patches | ${quad_count} drawn quads after same-colour coalescing | ${groups.len()} visible faces</text>")
+    lines.push("<rect x=\"36\" y=\"104\" width=\"788\" height=\"560\" fill=\"${PANEL}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
+    lines.push("<rect x=\"836\" y=\"104\" width=\"248\" height=\"560\" fill=\"${PANEL}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
+    lines.push("<rect x=\"36\" y=\"${fmt_fixed(STRIP_Y, 1)}\" width=\"788\" height=\"${fmt_fixed(STRIP_HEIGHT, 1)}\" fill=\"${PANEL}\"/>")
+    lines.push("<line x1=\"36\" y1=\"${fmt_fixed(STRIP_Y, 1)}\" x2=\"824\" y2=\"${fmt_fixed(STRIP_Y, 1)}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
+
+    for k in 0..keys.len() {
+        let gi = keys[k].index
+        for qi in 0..groups[gi].quads.len() {
+            let points = polygon_points(groups[gi].quads[qi].lo, groups[gi].quads[qi].hi, groups[gi].quads[qi].axis, projector)
+            lines.push("<polygon points=\"${points}\" fill=\"${groups[gi].quads[qi].colour}\" stroke=\"${groups[gi].quads[qi].colour}\" stroke-width=\"0.45\" stroke-linejoin=\"round\"/>")
+        }
+        let outline_points = polygon_points(groups[gi].outline.lo, groups[gi].outline.hi, groups[gi].outline.axis, projector)
+        lines.push("<polygon points=\"${outline_points}\" fill=\"none\" stroke=\"${EDGE}\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/>")
+    }
+
+    // Legend panel.
+    lines.push("<text x=\"852\" y=\"136\" font-size=\"13\" font-weight=\"700\" fill=\"${INK}\">Materials</text>")
+    lines.push("<text x=\"852\" y=\"152\" font-size=\"10\" fill=\"${MUTED_INK}\">evaluated material id to flat colour</text>")
+    let legend_y = 176.0
+    for i in 0..materials_drawn.len() {
+        let colour = swatch_colour(swatches, materials_drawn[i])
+        let text_y = legend_y + 22.0 * i.to_f64()
+        lines.push("<rect x=\"852\" y=\"${fmt_fixed(text_y - 9.0, 1)}\" width=\"16\" height=\"11\" fill=\"${colour}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
+        lines.push("<text x=\"876\" y=\"${fmt_fixed(text_y, 1)}\" font-size=\"11.5\" fill=\"${INK}\">${xml_escape(materials_drawn[i])}</text>")
+    }
+    let notes_y = legend_y + 22.0 * materials_drawn.len().to_f64() + 2.0
+    if neutral_used {
+        lines.push("<rect x=\"852\" y=\"${fmt_fixed(notes_y - 9.0, 1)}\" width=\"16\" height=\"11\" fill=\"${NEUTRAL}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
+        lines.push("<text x=\"876\" y=\"${fmt_fixed(notes_y, 1)}\" font-size=\"11.5\" fill=\"${INK}\">unmapped / neutral face</text>")
+        notes_y += 24.0
+    }
+    lines.push("<line x1=\"852\" y1=\"${fmt_fixed(notes_y - 6.0, 1)}\" x2=\"1068\" y2=\"${fmt_fixed(notes_y - 6.0, 1)}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
+    let note_lines: Vec<str> = [
+        "Surface patches: colour = evaluated",
+        "material at the patch midpoint.",
+    ]
+    if coupled_any {
+        note_lines.push("Coupled datum face = substrate (first)")
+        note_lines.push("layer; back face = last layer.")
+        note_lines.push("EnvelopeCoupled cut faces show the")
+        note_lines.push("evaluated layer build-up as bands.")
+    }
+    if fixed_any {
+        note_lines.push("FixedEnvelope datum = thickest layer.")
+        note_lines.push("FixedEnvelope: layers are projected")
+        note_lines.push("surface fields, cut faces stay neutral.")
+    }
+    note_lines.push("Visible edges = evaluated face outlines.")
+    note_lines.push("Draw order = deterministic far-to-near")
+    note_lines.push("painter sort; no transparency is faked.")
+    note_lines.push("Legend lists emitted colours even where")
+    note_lines.push("a nearer face occludes another face.")
+    for i in 0..note_lines.len() {
+        lines.push("<text x=\"852\" y=\"${fmt_fixed(notes_y + 13.0 + 13.5 * i.to_f64(), 1)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${note_lines[i]}</text>")
+    }
+
+    // Scale cue: a nice metre length drawn along the projected +X axis.
+    let axis_factor = sqrt_positive(b.rx * b.rx + b.ux * b.ux)
+    let dir_x = if axis_factor > 0.0 { b.rx / axis_factor } else { 1.0 }
+    let dir_y = if axis_factor > 0.0 { -b.ux / axis_factor } else { 0.0 }
+    let bar_max = if dir_y > 0.05 { 108.0 } else { 180.0 }
+    let (bar_mantissa, bar_power) = nice_scale(scale, axis_factor, bar_max)
+    let bar_px = scale_metres(bar_mantissa, bar_power) * axis_factor * scale
+    let bar_x = 74.0
+    let bar_y = if dir_y > 0.05 { 606.0 } else { 628.0 }
+    let bar_end_x = bar_x + dir_x * bar_px
+    let bar_end_y = bar_y + dir_y * bar_px
+    let tick_x = -dir_y * 4.0
+    let tick_y = dir_x * 4.0
+    lines.push("<line x1=\"${fmt_fixed(bar_x, 2)}\" y1=\"${fmt_fixed(bar_y, 2)}\" x2=\"${fmt_fixed(bar_end_x, 2)}\" y2=\"${fmt_fixed(bar_end_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.8\"/>")
+    lines.push("<line x1=\"${fmt_fixed(bar_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.4\"/>")
+    lines.push("<line x1=\"${fmt_fixed(bar_end_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_end_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_end_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_end_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.4\"/>")
+    lines.push("<text x=\"${fmt_fixed(bar_end_x + 10.0, 2)}\" y=\"${fmt_fixed(bar_end_y + 4.0, 2)}\" font-size=\"10.5\" fill=\"${INK}\">scale: ${scale_label(bar_mantissa, bar_power)} m along +X (${fmt_fixed(bar_px, 1)} px)</text>")
+
+    // Orientation triad.
+    let triad_x = 762.0
+    let triad_y = 646.0
+    let arm = 24.0
+    let out_axis_label = ""
+    for axis_index in 0..3 {
+        let ax = if axis_index == 0 { b.rx } else if axis_index == 1 { b.ry } else { b.rz }
+        let ay = if axis_index == 0 { -b.ux } else if axis_index == 1 { -b.uy } else { -b.uz }
+        let view_dot = if axis_index == 0 { b.vx } else if axis_index == 1 { b.vy } else { b.vz }
+        let axis_label = if axis_index == 0 { "X" } else if axis_index == 1 { "Y" } else { "Z" }
+        if ax * ax + ay * ay < 0.000_001 {
+            out_axis_label = if view_dot > 0.0 { "${axis_label} toward viewer" } else { "${axis_label} into page" }
+        } else {
+            let tip_x = triad_x + ax * arm
+            let tip_y = triad_y + ay * arm
+            lines.push("<line x1=\"${fmt_fixed(triad_x, 2)}\" y1=\"${fmt_fixed(triad_y, 2)}\" x2=\"${fmt_fixed(tip_x, 2)}\" y2=\"${fmt_fixed(tip_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.3\"/>")
+            lines.push("<circle cx=\"${fmt_fixed(tip_x, 2)}\" cy=\"${fmt_fixed(tip_y, 2)}\" r=\"2\" fill=\"${INK}\"/>")
+            let label_x = tip_x + (if ax > 0.05 { 5.0 } else if ax < -0.05 { -13.0 } else { -3.5 })
+            let label_y = tip_y + (if ay > 0.05 { 12.0 } else if ay < -0.05 { -5.0 } else { 4.0 })
+            lines.push("<text x=\"${fmt_fixed(label_x, 2)}\" y=\"${fmt_fixed(label_y, 2)}\" font-size=\"11\" font-weight=\"600\" fill=\"${INK}\">${axis_label}</text>")
+        }
+    }
+    if !out_axis_label.is_empty() {
+        lines.push("<circle cx=\"${fmt_fixed(triad_x, 2)}\" cy=\"${fmt_fixed(triad_y, 2)}\" r=\"6\" fill=\"${PANEL}\" stroke=\"${INK}\" stroke-width=\"1.1\"/>")
+        lines.push("<text x=\"${fmt_fixed(triad_x - 16.0, 2)}\" y=\"${fmt_fixed(triad_y + 18.0, 2)}\" font-size=\"9.5\" fill=\"${INK}\">${out_axis_label}</text>")
+    }
+    lines.push("<text x=\"704\" y=\"612\" font-size=\"9.5\" fill=\"${MUTED_INK}\">axes</text>")
+
+    // Caption.
+    lines.push("<text x=\"36\" y=\"690\" font-size=\"11\" fill=\"${MUTED_INK}\">Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and</text>")
+    lines.push("<text x=\"36\" y=\"707\" font-size=\"11\" fill=\"${MUTED_INK}\">not an interactive viewer. Opening cuts and wall thickness are the evaluated prism/height-cell CSG, not a rectangular fallback; sampled heights stay flat cells.</text>")
+    lines.push("<text x=\"36\" y=\"724\" font-size=\"11\" fill=\"${MUTED_INK}\">Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.</text>")
+    lines.push("</svg>")
+
+    let svg = std.text.join(lines, "\n")
+    RenderSummary {
+        svg: svg,
+        view: view_label,
+        entity_count: entity_count,
+        prism_count: prism_count,
+        height_cell_count: height_cell_count,
+        patch_count: patch_count,
+        face_count: groups.len(),
+        quad_count: quad_count,
+        materials: materials_drawn,
+    }
+}
+
+/// Deterministic positive square root by Newton iteration (no std dependency).
+fn sqrt_positive(value: f64) -> f64 {
+    if value <= 0.0 { return 0.0 }
+    let guess = if value > 1.0 { value } else { 1.0 }
+    for _ in 0..48 { guess = 0.5 * (guess + value / guess) }
+    guess
+}

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<title>scarpa-small - Insulated courtyard room (axonometric evaluated-geometry diagnostic)</title>
+<desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>
+<rect x="0" y="0" width="1120" height="760" fill="#F1EEE7"/>
+<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">scarpa-small - Insulated courtyard room</text>
+<text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | axonometric view | orthographic | viewer at +X, -Y, +Z; +X right-down, +Y right-up, +Z up</text>
+<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design b08733d66443 | 2 geometry entities | 4 prisms | 0 height cells | bbox 5 x 0.2625 x 3 m</text>
+<text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated prisms/height cells after CSG | 4 evaluated material patches | 24 drawn quads after same-colour coalescing | 12 visible faces</text>
+<rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<rect x="36" y="594.0" width="788" height="70.0" fill="#FBFAF7"/>
+<line x1="36" y1="594.0" x2="824" y2="594.0" stroke="#CBC4B6" stroke-width="1"/>
+<polygon points="240.62,386.23 348.58,448.56 348.58,382.08 240.62,319.74" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="240.62,386.23 348.58,448.56 348.58,382.08 240.62,319.74" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="240.62,319.74 348.58,382.08 355.78,377.92 247.82,315.59" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="247.82,315.59 355.78,377.92 366.57,371.69 258.61,309.36" fill="#2F8E8E" stroke="#2F8E8E" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="258.61,309.36 366.57,371.69 367.47,371.17 259.51,308.84" fill="#59A14F" stroke="#59A14F" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="240.62,319.74 348.58,382.08 367.47,371.17 259.51,308.84" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="240.62,319.74 348.58,382.08 348.58,265.72 240.62,203.39" fill="#9C755F" stroke="#9C755F" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="240.62,319.74 348.58,382.08 348.58,265.72 240.62,203.39" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="348.58,448.56 355.78,444.41 355.78,377.92 348.58,382.08" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="355.78,444.41 366.57,438.17 366.57,371.69 355.78,377.92" fill="#2F8E8E" stroke="#2F8E8E" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="366.57,438.17 367.47,437.65 367.47,371.17 366.57,371.69" fill="#59A14F" stroke="#59A14F" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="348.58,448.56 367.47,437.65 367.47,371.17 348.58,382.08" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="348.58,448.56 600.49,594.00 600.49,344.68 348.58,199.24" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="348.58,448.56 600.49,594.00 600.49,344.68 348.58,199.24" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="240.62,203.39 348.58,265.72 350.31,264.73 242.35,202.40" fill="#9C755F" stroke="#9C755F" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="240.62,203.39 348.58,265.72 350.31,264.73 242.35,202.40" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="240.62,203.39 348.58,265.72 348.58,199.24 240.62,136.91" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="240.62,203.39 348.58,265.72 348.58,199.24 240.62,136.91" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="348.58,382.08 350.31,381.08 350.31,264.73 348.58,265.72" fill="#9C755F" stroke="#9C755F" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="348.58,382.08 350.31,381.08 350.31,264.73 348.58,265.72" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="240.62,136.91 348.58,199.24 355.78,195.08 247.82,132.75" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="247.82,132.75 355.78,195.08 366.57,188.85 258.61,126.52" fill="#2F8E8E" stroke="#2F8E8E" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="258.61,126.52 366.57,188.85 367.47,188.33 259.51,126.00" fill="#59A14F" stroke="#59A14F" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="240.62,136.91 348.58,199.24 367.47,188.33 259.51,126.00" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="348.58,265.72 355.78,261.57 355.78,195.08 348.58,199.24" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="355.78,261.57 366.57,255.34 366.57,188.85 355.78,195.08" fill="#2F8E8E" stroke="#2F8E8E" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="366.57,255.34 367.47,254.82 367.47,188.33 366.57,188.85" fill="#59A14F" stroke="#59A14F" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="348.58,265.72 367.47,254.82 367.47,188.33 348.58,199.24" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="348.58,199.24 600.49,344.68 607.68,340.52 355.78,195.08" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="355.78,195.08 607.68,340.52 618.48,334.29 366.57,188.85" fill="#2F8E8E" stroke="#2F8E8E" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="366.57,188.85 618.48,334.29 619.38,333.77 367.47,188.33" fill="#59A14F" stroke="#59A14F" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="348.58,199.24 600.49,344.68 619.38,333.77 367.47,188.33" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<polygon points="600.49,594.00 607.68,589.84 607.68,340.52 600.49,344.68" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="607.68,589.84 618.48,583.61 618.48,334.29 607.68,340.52" fill="#2F8E8E" stroke="#2F8E8E" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="618.48,583.61 619.38,583.09 619.38,333.77 618.48,334.29" fill="#59A14F" stroke="#59A14F" stroke-width="0.45" stroke-linejoin="round"/>
+<polygon points="600.49,594.00 619.38,583.09 619.38,333.77 600.49,344.68" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<text x="852" y="136" font-size="13" font-weight="700" fill="#1B222A">Materials</text>
+<text x="852" y="152" font-size="10" fill="#4B5560">evaluated material id to flat colour</text>
+<rect x="852" y="167.0" width="16" height="11" fill="#8E7CC3" stroke="#20262C" stroke-width="0.6"/>
+<text x="876" y="176.0" font-size="11.5" fill="#1B222A">brick</text>
+<rect x="852" y="189.0" width="16" height="11" fill="#2F8E8E" stroke="#20262C" stroke-width="0.6"/>
+<text x="876" y="198.0" font-size="11.5" fill="#1B222A">insulation-wool</text>
+<rect x="852" y="211.0" width="16" height="11" fill="#59A14F" stroke="#20262C" stroke-width="0.6"/>
+<text x="876" y="220.0" font-size="11.5" fill="#1B222A">gypsum</text>
+<rect x="852" y="233.0" width="16" height="11" fill="#9C755F" stroke="#20262C" stroke-width="0.6"/>
+<text x="876" y="242.0" font-size="11.5" fill="#1B222A">clear-glass</text>
+<line x1="852" y1="260.0" x2="1068" y2="260.0" stroke="#CBC4B6" stroke-width="1"/>
+<text x="852" y="279.0" font-size="9.5" fill="#4B5560">Surface patches: colour = evaluated</text>
+<text x="852" y="292.5" font-size="9.5" fill="#4B5560">material at the patch midpoint.</text>
+<text x="852" y="306.0" font-size="9.5" fill="#4B5560">Coupled datum face = substrate (first)</text>
+<text x="852" y="319.5" font-size="9.5" fill="#4B5560">layer; back face = last layer.</text>
+<text x="852" y="333.0" font-size="9.5" fill="#4B5560">EnvelopeCoupled cut faces show the</text>
+<text x="852" y="346.5" font-size="9.5" fill="#4B5560">evaluated layer build-up as bands.</text>
+<text x="852" y="360.0" font-size="9.5" fill="#4B5560">Visible edges = evaluated face outlines.</text>
+<text x="852" y="373.5" font-size="9.5" fill="#4B5560">Draw order = deterministic far-to-near</text>
+<text x="852" y="387.0" font-size="9.5" fill="#4B5560">painter sort; no transparency is faked.</text>
+<text x="852" y="400.5" font-size="9.5" fill="#4B5560">Legend lists emitted colours even where</text>
+<text x="852" y="414.0" font-size="9.5" fill="#4B5560">a nearer face occludes another face.</text>
+<line x1="74.00" y1="606.00" x2="145.97" y2="647.55" stroke="#1B222A" stroke-width="1.8"/>
+<line x1="76.00" y1="602.54" x2="72.00" y2="609.46" stroke="#1B222A" stroke-width="1.4"/>
+<line x1="147.97" y1="644.09" x2="143.97" y2="651.02" stroke="#1B222A" stroke-width="1.4"/>
+<text x="155.97" y="651.55" font-size="10.5" fill="#1B222A">scale: 1 m along +X (83.1 px)</text>
+<line x1="762.00" y1="646.00" x2="778.97" y2="655.80" stroke="#1B222A" stroke-width="1.3"/>
+<circle cx="778.97" cy="655.80" r="2" fill="#1B222A"/>
+<text x="783.97" y="667.80" font-size="11" font-weight="600" fill="#1B222A">X</text>
+<line x1="762.00" y1="646.00" x2="778.97" y2="636.20" stroke="#1B222A" stroke-width="1.3"/>
+<circle cx="778.97" cy="636.20" r="2" fill="#1B222A"/>
+<text x="783.97" y="631.20" font-size="11" font-weight="600" fill="#1B222A">Y</text>
+<line x1="762.00" y1="646.00" x2="762.00" y2="626.40" stroke="#1B222A" stroke-width="1.3"/>
+<circle cx="762.00" cy="626.40" r="2" fill="#1B222A"/>
+<text x="758.50" y="621.40" font-size="11" font-weight="600" fill="#1B222A">Z</text>
+<text x="704" y="612" font-size="9.5" fill="#4B5560">axes</text>
+<text x="36" y="690" font-size="11" fill="#4B5560">Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and</text>
+<text x="36" y="707" font-size="11" fill="#4B5560">not an interactive viewer. Opening cuts and wall thickness are the evaluated prism/height-cell CSG, not a rectangular fallback; sampled heights stay flat cells.</text>
+<text x="36" y="724" font-size="11" fill="#4B5560">Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.</text>
+</svg>

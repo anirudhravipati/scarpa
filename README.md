@@ -14,6 +14,7 @@ An agent-native architecture core written in [Blood](https://blood-lang.org/), f
 - Named scenarios, validated integer-step time-series compatibility, provenance, static 1D thermal/quantity reports, and separate typed solver-run state. Unsupported dynamic checkpoint claims are rejected explicitly.
 - Version-2 deterministic journals with exact [replay](docs/journal-v2.md), prefix rejection, formula/hash divergence checks, and rollback of invalid edits.
 - Native unit/integration tests and seeded property tests using pinned [Hemostat](https://github.com/anirudhravipati/hemostat).
+- Deterministic orthographic SVG diagnostic renderer over the evaluated geometry and material fields: `scarpa render BUILDING.json OUTPUT.svg [axonometric|plan|front]`. See [docs/render.md](docs/render.md) and the committed examples under [`docs/renders/`](docs/renders/).
 
 Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what those statements actually mean and do not mean, and **[BUILD.md](BUILD.md)** for reproducible native commands and validation results.
 
@@ -43,14 +44,15 @@ Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what thos
 | [`src/examples.blood`](src/examples.blood) | Typed bounded example generation and analytic source sampling |
 | [`src/agent.blood`](src/agent.blood) | Typed sense/move/wait/metric/program-edit services and journal payloads |
 | [`src/controller.blood`](src/controller.blood) | Deterministic inspection ticks and strict replay |
-| [`src/main.blood`](src/main.blood) | Native load/save/report/run/replay CLI |
+| [`src/render.blood`](src/render.blood) | Deterministic orthographic SVG diagnostic renderer over evaluated geometry/materials |
+| [`src/main.blood`](src/main.blood) | Native load/save/report/run/replay/render CLI |
 
-See also [`tests/core_tests.blood`](tests/core_tests.blood), [`tests/m2_tests.blood`](tests/m2_tests.blood), [`tests/v2_contract_tests.blood`](tests/v2_contract_tests.blood), and [`tests/property_tests.blood`](tests/property_tests.blood).
+See also [`tests/core_tests.blood`](tests/core_tests.blood), [`tests/m2_tests.blood`](tests/m2_tests.blood), [`tests/v2_contract_tests.blood`](tests/v2_contract_tests.blood), [`tests/renderer_tests.blood`](tests/renderer_tests.blood), and [`tests/property_tests.blood`](tests/property_tests.blood).
 
 ## Explicit boundaries
 
 The fast geometry path supports rectangular prisms, clipped Z intervals, and sampled height fields. Triangle meshes and analytic curved sources remain source geometry; unsupported evaluation is an error. Arbitrary curved solids, NURBS, manifold inference, watertight rooms, unsampled freeform CSG, general coupled spatial layer generation, and mixed-physics solvers are outside this branch.
 
-Nominal scalar structural/material fields and declared interfaces are not approvals of design capacity. Static U/R and heat-flow outputs are not a claim about annual energy, thermal bridges, airflow, moisture, storage, stability, operating-code compliance, or certification. No viewer, structural/daylight kernel, IFC importer, or general simulation engine is introduced here.
+Nominal scalar structural/material fields and declared interfaces are not approvals of design capacity. Static U/R and heat-flow outputs are not a claim about annual energy, thermal bridges, airflow, moisture, storage, stability, operating-code compliance, or certification. No viewer, structural/daylight kernel, IFC importer, or general simulation engine is introduced here. The diagnostic renderer is a static orthographic SVG snapshot of evaluated geometry and materials; it is not a photoreal renderer, interactive viewer, or solver result.
 
 The earlier [`docs/system-design-v0.md`](docs/system-design-v0.md) and [`docs/state-of-affairs.md`](docs/state-of-affairs.md) record project background, not the claims of the present implementation.
