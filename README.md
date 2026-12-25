@@ -2,6 +2,8 @@
 
 An agent-native simulator of the built environment, written in [Blood](https://blood-lang.org/).
 
+(Formerly ArchSim.)
+
 **Premise:** geometry, appearance, and engineering simulations share **one primitive model**.
 A wall is defined once — geometry plus an ordered stack of material layers plus openings —
 and every layer of the system is a *derived view* over that same definition.
