@@ -1,7 +1,7 @@
 /// Native checks for the diagnostic renderer: shared evaluated-material query,
 /// deterministic orthographic SVG views, legend palette, bundled wall and
-/// Aalto-style roof output, post-inspection wall diff, CLI dispatch and typed
-/// rejection of unsupported geometry.
+/// synthetic wave-field roof output, post-inspection wall diff, CLI dispatch and
+/// typed rejection of unsupported geometry.
 namespace scarpa.renderer_tests
 
 const EXAMPLE: str = "examples/insulated-wall.scarpa.json"
@@ -29,6 +29,18 @@ fn palette_colour_for(palette: [scarpa.render.MaterialSwatch], id: str) -> str {
         if swatch.id == id { return swatch.colour.clone() }
     }
     ""
+}
+
+fn probe_material(id: str) -> scarpa.fields.Material {
+    scarpa.fields.Material {
+        id: id.clone(),
+        name: id.clone(),
+        conductivity_w_mk: 1.0,
+        cost_per_m2: 1.0,
+        embodied_carbon_kg_co2e_per_m2: 1.0,
+        schema_version: 1,
+        properties: [],
+    }
 }
 
 test "renderer projects the same model to byte-identical SVG in each supported view" {
@@ -142,7 +154,8 @@ test "wall render uses shared evaluated patches, stable legend colours and a rea
         assert plan.face_count == 4
         assert plan.quad_count == 10
         assert plan.materials.len() == 4
-        // Palette assignment is stable across calls and collision-free here.
+        // Palette assignment is stable across calls and distinct here (inside
+        // the fixed 16-colour palette limit).
         let again = scarpa.render.material_palette(building.materials)
         for i in 0..palette.len() {
             assert palette[i].colour == again[i].colour
@@ -150,11 +163,11 @@ test "wall render uses shared evaluated patches, stable legend colours and a rea
     }
 }
 
-test "Aalto-style roof render keeps flat stepped cells and evaluated material stripes" {
+test "wave-field roof render keeps flat stepped cells and evaluated material stripes" {
     provide { std.sys.SystemFs } {
-        let building = scarpa.examples.aalto_roof()?
+        let building = scarpa.examples.wave_field_roof()?
         building.validate()?
-        let geometry = building.entities.geometry("aalto-roof")?
+        let geometry = building.entities.geometry("wave-field-roof")?
         let evaluated = geometry.source.evaluate()?
         assert evaluated.backend.height_cells.len() == 96
         let levels: Vec<i64> = []
@@ -163,7 +176,7 @@ test "Aalto-style roof render keeps flat stepped cells and evaluated material st
         }
         // The sampled wave stays four flat cell-top levels, not a smooth curve.
         assert levels.len() == 4
-        let patches = scarpa.quantities.evaluated_material_patches(building, "aalto-roof")?
+        let patches = scarpa.quantities.evaluated_material_patches(building, "wave-field-roof")?
         assert patches.len() == 96 * 32 * 8
         let axonometric = scarpa.render.render_building(building, .Axonometric)?
         assert axonometric.prism_count == 0
@@ -185,6 +198,9 @@ test "Aalto-style roof render keeps flat stepped cells and evaluated material st
         assert axonometric.svg.contains("unmapped / neutral face")
         assert axonometric.svg.contains("96 height cells")
         assert axonometric.svg.contains("bbox 12 x 8 x ")
+        assert axonometric.svg.contains("wave-field-roof-demo - Wave-field roof (sampled material-field demo)")
+        assert !axonometric.svg.contains("Aalto")
+        assert !axonometric.svg.contains("recessed")
         // Front elevation shows only neutral FixedEnvelope side faces: no claim
         // that the projected surface field is a coupled solid.
         let front = scarpa.render.render_building(building, .Front)?
@@ -215,7 +231,8 @@ test "post-inspection wall render shows the 50 mm envelope change with opening a
         let edited_area = 0.0
         for patch in patches { edited_area += patch.patch.area_m2 }
         assert close(edited_area, 12.9)
-        // Evaluated layers: insulation grows 150 -> 200 mm; glazing depth is 24 mm.
+        // Evaluated layers: insulation grows 150 -> 200 mm; glazing depth is
+        // 24 mm and the pane stays flush at the exterior datum (y = 0..24 mm).
         let stack = result.building.entities.material_stack("wall-south")?
         let original_stack = scarpa.cli.load(EXAMPLE)?.entities.material_stack("wall-south")?
         let edited_wool = stack.layers[1].evaluate(result.building.materials, 0.5, 0.5)?
@@ -224,6 +241,8 @@ test "post-inspection wall render shows the 50 mm envelope change with opening a
         assert edited_wool.thickness_um == 200_000
         let pane_before = scarpa.cli.load(EXAMPLE)?.entities.geometry("window-south-01")?.source.evaluate()?.backend.prisms[0]
         let pane_after = result.building.entities.geometry("window-south-01")?.source.evaluate()?.backend.prisms[0]
+        assert pane_before.rectangle.min.y_um == 0 && pane_before.rectangle.max.y_um == 24_000
+        assert pane_after.rectangle.min.y_um == 0 && pane_after.rectangle.max.y_um == 24_000
         assert pane_before.rectangle.max.y_um - pane_before.rectangle.min.y_um == 24_000
         assert pane_after.rectangle.max.y_um - pane_after.rectangle.min.y_um == 24_000
         // Plan view also shows the thicker envelope (262.5 -> 312.5 mm depth).
@@ -288,13 +307,30 @@ test "renderer rejects unsupported mesh, curved and empty geometry without recta
             .Err(scarpa.model.ModelError.Unsupported { feature, .. }) => assert feature == "analytic curved-solid CSG",
             _ => assert false,
         }
-        let empty = scarpa.examples.aalto_roof()?
+        let empty = scarpa.examples.wave_field_roof()?
         empty.entities.geometry = []
         let empty_render = try { scarpa.render.render_building(empty, .Axonometric)? }
         match empty_render {
             .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("no geometry components"),
             _ => assert false,
         }
+    }
+}
+
+test "material palette keeps first 16 materials distinct and repeats hues beyond the 16 slots" {
+    let materials: Vec<scarpa.fields.Material> = []
+    for i in 0..18 { materials.push(probe_material("probe-material-$i")) }
+    let palette = scarpa.render.material_palette(materials)
+    assert palette.len() == 18
+    let first_hues = Set.new<str>()
+    for i in 0..16 { assert first_hues.insert(palette[i].colour.clone()) }
+    assert first_hues.len() == 16
+    let all_hues = Set.new<str>()
+    for swatch in palette { let _ = all_hues.insert(swatch.colour.clone()) }
+    // 16 palette slots exist; materials beyond 16 reuse hues, never a new hue.
+    assert all_hues.len() == 16
+    for i in 0..palette.len() {
+        assert palette_colour_for(palette, palette[i].id) == palette[i].colour
     }
 }
 
@@ -332,7 +368,7 @@ test "native render command writes identical deterministic SVG and keeps exit co
 test "native render reports unsupported geometry as a clean typed failure without an output file" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         ensure_build_dir()
-        let building = scarpa.examples.aalto_roof()?
+        let building = scarpa.examples.wave_field_roof()?
         building.entities.entities.push(scarpa.ecs.Entity { id: "synthetic-mesh", kind: .Custom, kernels: [.Geometry] })
         building.entities.geometry.push(scarpa.ecs.record("synthetic-mesh", scarpa.geometry.Component {
             source: scarpa.geometry.SourceRecipe {

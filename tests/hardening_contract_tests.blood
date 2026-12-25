@@ -166,8 +166,8 @@ test "transformed host frames reject openings rather than mixing local and world
 
 test "wave height bound uses local micrometres and honors orientation" {
     provide { std.sys.SystemFs } {
-        let building = scarpa.examples.aalto_roof()?
-        let geometry = building.entities.geometry("aalto-roof")?
+        let building = scarpa.examples.wave_field_roof()?
+        let geometry = building.entities.geometry("wave-field-roof")?
         let evaluated = geometry.source.evaluate()?
         let expected = 600_000.0 * std.f64.TAU * 0.5 * 500_000.0 / 4_000_000.0 + 0.5
         match evaluated.tolerance.accuracy {
@@ -342,10 +342,10 @@ test "instance grid rejects bad origins strides and zero counts before sampling"
     placement.grid.rows = 3
     placement.grid.row_step_um.x_um = 1
     assert (try { placement.validate_grid()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
-    let load_bad_origin = scarpa.examples.aalto_roof()?
+    let load_bad_origin = scarpa.examples.wave_field_roof()?
     load_bad_origin.entities.instances[0].value = with_grid_coordinate(load_bad_origin.entities.instances[0].value, 0, 0, maximum)
     assert (try { load_bad_origin.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
-    let load_bad_step = scarpa.examples.aalto_roof()?
+    let load_bad_step = scarpa.examples.wave_field_roof()?
     load_bad_step.entities.instances[0].value = with_grid_coordinate(load_bad_step.entities.instances[0].value, 1, 0, maximum)
     assert (try { load_bad_step.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
     // PatternGrid rows/columns are u64; negative counts are not representable.

@@ -99,7 +99,7 @@ fn model_error_detail(error: scarpa.model.ModelError) -> str {
 }
 
 fn example_building() -> scarpa.model.Building needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
-    let created = try { scarpa.examples.aalto_roof()? }
+    let created = try { scarpa.examples.wave_field_roof()? }
     if created is .Err(error) { std.sys.Stdio.eprintln("scarpa example construction: ${model_error_detail(error)}") }
     let building = created?
     let validated = try { building.validate()? }
@@ -111,7 +111,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
     emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
     emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
-    emit_line("  scarpa example aalto-wave-roof SAVED.json      generate the bounded roof/material-field example")?
+    emit_line("  scarpa example wave-field-roof SAVED.json   generate the bounded roof/material-field example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
     emit_line("  scarpa render BUILDING.json OUTPUT.svg [axonometric|plan|front] deterministic orthographic SVG")?
@@ -286,8 +286,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         else { load_command(arguments)?; 0 }
     }
     else if arguments[0] == "example" {
-        if arguments.len() != 3 || arguments[1] != "aalto-wave-roof" {
-            reject_input("example needs aalto-wave-roof SAVED.json")
+        if arguments.len() != 3 || arguments[1] != "wave-field-roof" {
+            reject_input("example needs wave-field-roof SAVED.json")
         } else {
             example_command(arguments)?
             0

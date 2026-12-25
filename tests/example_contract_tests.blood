@@ -1,16 +1,16 @@
 namespace scarpa.example_contract_tests
 
-test "typed Aalto roof generates positive sampled solids and valid field quantities" {
-    let building = scarpa.examples.aalto_roof()?
+test "typed wave-field roof generates positive sampled solids and valid field quantities" {
+    let building = scarpa.examples.wave_field_roof()?
     building.validate()?
-    let geometry = building.entities.geometry("aalto-roof")?
+    let geometry = building.entities.geometry("wave-field-roof")?
     let evaluated = geometry.source.evaluate()?
     assert evaluated.backend.height_cells.len() == 96
     for cell in evaluated.backend.height_cells {
         assert cell.top_z_um > cell.base_z_um
     }
     assert evaluated.volume_m3() > 0.0
-    let report = scarpa.quantities.quantity_report(building, "aalto-roof")?
+    let report = scarpa.quantities.quantity_report(building, "wave-field-roof")?
     assert report.gross_area_m2 == 96.0 && report.opaque_area_m2 == 96.0
     assert report.opaque_u_value_w_m2k > 0.0 && report.opaque_u_value_w_m2k.is_finite()
     let total_layer_area = 0.0

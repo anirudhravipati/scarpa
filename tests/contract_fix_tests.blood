@@ -257,7 +257,7 @@ test "malformed aperture chain reuse rejects as invalid rather than an explicit 
 }
 
 test "compensated instance grid limits remain valid when the actual coordinate sum stays bounded" {
-    let building = scarpa.examples.aalto_roof()?
+    let building = scarpa.examples.wave_field_roof()?
     let field = building.entities.instances[0].value.clone()
     let limit = 1_000_000_000_000_000
     field.grid.rows = 2

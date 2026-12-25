@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "id": "aalto-wave-demo",
-  "name": "Aalto-style undulating roof (sampled material-field fixture)",
+  "id": "wave-field-roof-demo",
+  "name": "Wave-field roof (sampled material-field demo)",
   "materials": [
     {
       "id": "roof-shell",
@@ -227,7 +227,7 @@
         "kernels": []
       },
       {
-        "id": "aalto-roof",
+        "id": "wave-field-roof",
         "kind": {
           "Boundary": {
             "kind": "Roof"
@@ -247,7 +247,7 @@
     ],
     "geometry": [
       {
-        "entity_id": "aalto-roof",
+        "entity_id": "wave-field-roof",
         "value": {
           "source": {
             "tree": {
@@ -307,7 +307,7 @@
     ],
     "material_stacks": [
       {
-        "entity_id": "aalto-roof",
+        "entity_id": "wave-field-roof",
         "value": {
           "layers": [
             {
@@ -533,7 +533,7 @@
     "optics": [],
     "thermal": [
       {
-        "entity_id": "aalto-roof",
+        "entity_id": "wave-field-roof",
         "value": {
           "interior_resistance_m2k_w": 0.13,
           "exterior_resistance_m2k_w": 0.04,
@@ -551,7 +551,7 @@
           "id": "roof-region",
           "name": "Declared roof region, not a closed room",
           "boundary_ids": [
-            "aalto-roof"
+            "wave-field-roof"
           ],
           "closure": "DeclaredBoundaries"
         }
@@ -559,10 +559,10 @@
     ],
     "assemblies": [
       {
-        "entity_id": "aalto-roof",
+        "entity_id": "wave-field-roof",
         "value": {
           "schema_version": 1,
-          "substrate_id": "aalto-roof",
+          "substrate_id": "wave-field-roof",
           "layers": [
             {
               "layer_index": 0,
@@ -726,24 +726,24 @@
     "index": {
       "entities": {
         "roof-region": 0,
-        "aalto-roof": 1,
+        "wave-field-roof": 1,
         "synthetic-coverage-field": 2
       },
       "geometry": {
-        "aalto-roof": 0
+        "wave-field-roof": 0
       },
       "stacks": {
-        "aalto-roof": 0
+        "wave-field-roof": 0
       },
       "optics": {},
       "thermal": {
-        "aalto-roof": 0
+        "wave-field-roof": 0
       },
       "structure": {},
       "openings": {},
       "agents": {},
       "assemblies": {
-        "aalto-roof": 0
+        "wave-field-roof": 0
       },
       "spaces": {
         "roof-region": 0

@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>aalto-wave-demo - Aalto-style undulating roof (sampled material-field fixture) (plan evaluated-geometry diagnostic)</title>
+<title>wave-field-roof-demo - Wave-field roof (sampled material-field demo) (plan evaluated-geometry diagnostic)</title>
 <desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>
 <rect x="0" y="0" width="1120" height="760" fill="#F1EEE7"/>
-<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">aalto-wave-demo - Aalto-style undulating roof (sampled material-field fixture)</text>
+<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">wave-field-roof-demo - Wave-field roof (sampled material-field demo)</text>
 <text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | plan view | orthographic | looking down -Z; +X right, +Y up</text>
-<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design d8b5d1b805bb | 1 geometry entities | 0 prisms | 96 height cells | bbox 12 x 8 x 1.3543 m</text>
+<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 194cdb4256a4 | 1 geometry entities | 0 prisms | 96 height cells | bbox 12 x 8 x 1.3543 m</text>
 <text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated prisms/height cells after CSG | 24576 evaluated material patches | 96 drawn quads after same-colour coalescing | 96 visible faces</text>
 <rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>

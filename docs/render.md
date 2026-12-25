@@ -23,9 +23,9 @@ engine, rasterizer, or solver claim. SVG is the only output backend.
 .\build\scarpa-renderer.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
 .\build\scarpa-renderer.exe render build\after.scarpa.json build\wall-after-plan.svg plan
 
-# Generate and render the Aalto-style sampled roof.
-.\build\scarpa-renderer.exe example aalto-wave-roof examples\aalto-wave-roof.scarpa.json
-.\build\scarpa-renderer.exe render examples\aalto-wave-roof.scarpa.json build\aalto-axonometric.svg
+# Generate and render the synthetic wave-field roof fixture.
+.\build\scarpa-renderer.exe example wave-field-roof examples\wave-field-roof.scarpa.json
+.\build\scarpa-renderer.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
 Exit codes keep the existing CLI contract: `0` on success; `2` for a usage
@@ -66,19 +66,26 @@ source formulas independently.
   `quantities.evaluated_material_patches` — the same projected patches and
   layer samples the quantity kernel integrates (host openings subtracted).
   Colour is the evaluated material at each patch midpoint, keyed by material id
-  through a stable palette (deterministic hash with forward probing for
-  collision-free hues).
+  through a stable palette: a deterministic hash picks a preferred slot in a
+  fixed **16-colour palette** and forward probing avoids collisions for up to
+  16 distinct materials. With more than 16 distinct materials hues repeat; the
+  legend still lists every emitted material identity with its colour.
 - **EnvelopeCoupled layer build-up**: cut faces show evaluated layer bands
-  sampled through `FieldLayer.evaluate` along the validated growth axis, so a
-  wall's brick/insulation/gypsum layers read on its side/top faces and the
-  edit's 50 mm insulation change is visible.
+  sampled through `FieldLayer.evaluate` at the **face centre** along the
+  validated growth axis. The bands are constant per face, not a full spatially
+  varying layer distribution (and `EnvelopeCoupled` itself validates only
+  uniform layer thickness), so a wall's brick/insulation/gypsum layers read on
+  its side/top faces and the edit's 50 mm insulation change is visible.
 - **FixedEnvelope**: layers are projected surface fields, not a coupled solid;
   cut faces stay neutral and the datum face shows the evaluated thickest-layer
-  material (for example the Aalto roof's sinusoidal thickness field and striped
-  materials, arriving as four flat cell-top levels and alternating stripes).
+  material (for example the wave-field roof's sinusoidal thickness field and
+  striped materials, arriving as four flat cell-top levels and alternating
+  stripes).
 - **Edges/order**: visible world-axis face outlines are stroked; faces are
   sorted far-to-near by a deterministic painter key (farthest corner depth,
-  midpoint depth, then entity/face order).
+  midpoint depth, then entity/face order). This is painter's order, **not a
+  general per-pixel z-buffer**. Outlines are evaluated CSG fragment/face
+  boundaries, not physical joints or construction seams.
 
 ## Views
 
@@ -96,24 +103,26 @@ source formulas independently.
 Committed small SVGs live under [`docs/renders/`](renders/):
 
 - [`wall-axonometric.svg`](renders/wall-axonometric.svg) —
-  `examples/insulated-wall.scarpa.json`; shows the through-cut window and the
-  recessed glazing pane, brick exterior at the datum face, and insulation/gypsum
-  bands on the cut faces.
+  `examples/insulated-wall.scarpa.json`; shows the through-cut window with the
+  glazing pane **flush at the exterior datum** (y = 0..24 mm, wall growing
+  inward), brick exterior at the datum face, and insulation/gypsum bands on
+  the cut faces.
 - [`wall-plan.svg`](renders/wall-plan.svg) — layer build-up as bands in plan.
 - [`wall-front.svg`](renders/wall-front.svg) — three opaque datum patches around
   the real opening plus the clear-glass pane.
 - [`wall-after-axonometric.svg`](renders/wall-after-axonometric.svg) — the same
   wall after the six-event inspection: insulation 150 -> 200 mm and total depth
-  262.5 -> 312.5 mm, opening and 24 mm glazing unchanged.
-- [`aalto-axonometric.svg`](renders/aalto-axonometric.svg),
-  [`aalto-plan.svg`](renders/aalto-plan.svg),
-  [`aalto-front.svg`](renders/aalto-front.svg) — Aalto-style roof: 96 sampled
-  height cells at four flat levels (no smooth curve) and evaluated striped
-  material fields on the datum face; neutral cut faces honest to
-  `FixedEnvelope`.
+  262.5 -> 312.5 mm, opening and 24 mm flush glazing unchanged.
+- [`wave-field-axonometric.svg`](renders/wave-field-axonometric.svg),
+  [`wave-field-plan.svg`](renders/wave-field-plan.svg),
+  [`wave-field-front.svg`](renders/wave-field-front.svg) — synthetic wave-field
+  roof fixture (12 m x 8 m wave/material-field demo, not a surveyed or
+  historical building): 96 sampled height cells at four flat levels (no smooth
+  curve) and evaluated striped material fields on the datum face; neutral cut
+  faces honest to `FixedEnvelope`.
 
 Temporary renders from tests/builds stay under the ignored `build/` directory
-(for example `build/wall-axonometric.svg`, `build/aalto-axonometric.svg`).
+(for example `build/wall-axonometric.svg`, `build/wave-field-axonometric.svg`).
 
 ## Scope limits
 
@@ -121,6 +130,16 @@ Temporary renders from tests/builds stay under the ignored `build/` directory
   interactive UI, raster/GPU engine, external assets or lighting.
 - Faces are world-axis planar rectangles from evaluated prisms/height cells;
   there is no general mesh, curved-surface or NURBS tessellation.
+- Face order is a deterministic world-axis painter sort, not a general z-buffer:
+  whole faces are ordered by depth; there is no per-pixel depth test or
+  intersecting-face splitting.
+- Stroked outlines are evaluated CSG fragment/face boundaries, not physical
+  joints or construction seams.
+- Coupled cut-face layer bands are sampled at each face centre; they are not a
+  full spatially varying layer distribution.
+- The palette has 16 colour slots. Up to 16 distinct materials get distinct
+  hues; material 17 onward repeats hues while the legend still lists every
+  emitted material identity with its colour.
 - No transparency is faked: the painter sort draws complete faces far-to-near.
   A legend may list a colour whose far faces are fully occluded.
 - No agent/effect overlays, no solver fields, no annual-energy or physical

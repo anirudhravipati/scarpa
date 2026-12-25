@@ -86,7 +86,7 @@ fn coverage_example(host: scarpa.geometry.SourceRecipe) -> scarpa.contracts.Inst
     }
 }
 
-pub fn aalto_roof() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+pub fn wave_field_roof() -> scarpa.model.Building fails { scarpa.model.ModelError } {
     let source = roof_source()?
     let shell = layer("roof-shell", 120_000)
     let insulation = layer("insulation-wool", 160_000)
@@ -98,15 +98,15 @@ pub fn aalto_roof() -> scarpa.model.Building fails { scarpa.model.ModelError } {
     let stack = scarpa.fields.MaterialStack { layers: [shell, insulation, tile], patch_u: 32, patch_v: 8 }
     let store = scarpa.ecs.Store.empty()
     store.entities.push(scarpa.ecs.Entity { id: "roof-region", kind: .Space, kernels: [] })
-    store.entities.push(scarpa.ecs.Entity { id: "aalto-roof", kind: .Boundary { kind: .Roof }, kernels: [.Geometry, .Quantities, .Energy] })
+    store.entities.push(scarpa.ecs.Entity { id: "wave-field-roof", kind: .Boundary { kind: .Roof }, kernels: [.Geometry, .Quantities, .Energy] })
     store.entities.push(scarpa.ecs.Entity { id: "synthetic-coverage-field", kind: .Custom, kernels: [] })
     store.spaces.push(scarpa.ecs.record("roof-region", scarpa.contracts.Space {
-        id: "roof-region", name: "Declared roof region, not a closed room", boundary_ids: ["aalto-roof"], closure: .DeclaredBoundaries,
+        id: "roof-region", name: "Declared roof region, not a closed room", boundary_ids: ["wave-field-roof"], closure: .DeclaredBoundaries,
     }))
-    store.geometry.push(scarpa.ecs.record("aalto-roof", scarpa.geometry.Component { source: source.clone(), surface: .Plan }))
-    store.material_stacks.push(scarpa.ecs.record("aalto-roof", stack))
-    store.assemblies.push(scarpa.ecs.record("aalto-roof", scarpa.contracts.Assembly {
-        substrate_id: "aalto-roof",
+    store.geometry.push(scarpa.ecs.record("wave-field-roof", scarpa.geometry.Component { source: source.clone(), surface: .Plan }))
+    store.material_stacks.push(scarpa.ecs.record("wave-field-roof", stack))
+    store.assemblies.push(scarpa.ecs.record("wave-field-roof", scarpa.contracts.Assembly {
+        substrate_id: "wave-field-roof",
         layers: [
             scarpa.contracts.LayerReference { layer_index: 0, material_id: "roof-shell", attachment: .Substrate },
             scarpa.contracts.LayerReference { layer_index: 1, material_id: "insulation-wool", attachment: .Bonded },
@@ -114,7 +114,7 @@ pub fn aalto_roof() -> scarpa.model.Building fails { scarpa.model.ModelError } {
         ],
         policy: scarpa.contracts.LayerPolicy { datum: .PositiveZ, growth: .Inward, build_up: .FixedEnvelope },
     }))
-    store.thermal.push(scarpa.ecs.record("aalto-roof", scarpa.ecs.Thermal {
+    store.thermal.push(scarpa.ecs.record("wave-field-roof", scarpa.ecs.Thermal {
         interior_resistance_m2k_w: 0.13,
         exterior_resistance_m2k_w: 0.04,
         condition_id: .Some("roof-air"),
@@ -125,8 +125,8 @@ pub fn aalto_roof() -> scarpa.model.Building fails { scarpa.model.ModelError } {
     scenario.conditions[0].id = "roof-air"
     scarpa.model.Building {
         schema_version: 2,
-        id: "aalto-wave-demo",
-        name: "Aalto-style undulating roof (sampled material-field fixture)",
+        id: "wave-field-roof-demo",
+        name: "Wave-field roof (sampled material-field demo)",
         materials: [
             material("roof-shell", "Nominal concrete shell", 1.4, 44.0, 6.0),
             material("insulation-wool", "Mineral wool", 0.035, 9.5, 1.5),

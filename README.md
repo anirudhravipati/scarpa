@@ -27,7 +27,7 @@ Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what thos
 - Ordered brick, 150 mm insulation, and lining, with the old area/cost/carbon hand checks preserved.
 - A scripted inspector which atomically changes insulation to 200 mm and total wall depth from 262.5 mm to 312.5 mm, updating the outer prism and cutter in the same journal event.
 
-[`examples/aalto-wave-roof.scarpa.json`](examples/aalto-wave-roof.scarpa.json) contains a nominal 12 m × 8 m rectangular roof with a wave modifier (`600 mm` amplitude, `4 m` period, `24 × 4` height cells). Its fields include sinusoidal insulation thickness, striped materials, and a varying conductivity property. It explicitly uses projected `FixedEnvelope` semantics, not a claimed coupled construction shell or a surveyed Aalto building.
+[`examples/wave-field-roof.scarpa.json`](examples/wave-field-roof.scarpa.json) contains a synthetic 12 m × 8 m rectangular roof fixture with a wave modifier (`600 mm` amplitude, `4 m` period, `24 × 4` height cells). Its fields include sinusoidal insulation thickness, striped materials, and a varying conductivity property. It explicitly uses projected `FixedEnvelope` semantics, not a claimed coupled construction shell or a surveyed real building.
 
 ## Module map
 
