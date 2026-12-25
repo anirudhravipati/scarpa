@@ -5,25 +5,49 @@
 <text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">scarpa-small - Insulated courtyard room</text>
 <text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | plan view | orthographic | looking down -Z; +X right, +Y up</text>
 <text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design b08733d66443 | 2 geometry entities | 4 prisms | 0 height cells | bbox 5 x 0.2625 x 3 m</text>
-<text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated prisms/height cells after CSG | 4 evaluated material patches | 10 drawn quads after same-colour coalescing | 4 visible faces</text>
+<text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated prisms/height cells after CSG | 4 evaluated material patches | 10 drawn polygons after coalescing and exact visibility splitting | 4 visible faces</text>
 <rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <rect x="36" y="594.0" width="788" height="70.0" fill="#FBFAF7"/>
 <line x1="36" y1="594.0" x2="824" y2="594.0" stroke="#CBC4B6" stroke-width="1"/>
 <polygon points="70.00,378.90 286.00,378.90 286.00,364.50 70.00,364.50" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<line x1="70.00" y1="378.90" x2="286.00" y2="378.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="286.00" y1="378.90" x2="286.00" y2="364.50" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="70.00" y1="364.50" x2="70.00" y2="378.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <polygon points="70.00,364.50 286.00,364.50 286.00,342.90 70.00,342.90" fill="#2F8E8E" stroke="#2F8E8E" stroke-width="0.45" stroke-linejoin="round"/>
+<line x1="286.00" y1="364.50" x2="286.00" y2="342.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="70.00" y1="342.90" x2="70.00" y2="364.50" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <polygon points="70.00,342.90 286.00,342.90 286.00,341.10 70.00,341.10" fill="#59A14F" stroke="#59A14F" stroke-width="0.45" stroke-linejoin="round"/>
-<polygon points="70.00,378.90 286.00,378.90 286.00,341.10 70.00,341.10" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="286.00" y1="342.90" x2="286.00" y2="341.10" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="286.00" y1="341.10" x2="70.00" y2="341.10" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="70.00" y1="341.10" x2="70.00" y2="342.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <polygon points="70.00,378.90 286.00,378.90 286.00,375.44 70.00,375.44" fill="#9C755F" stroke="#9C755F" stroke-width="0.45" stroke-linejoin="round"/>
-<polygon points="70.00,378.90 286.00,378.90 286.00,375.44 70.00,375.44" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="70.00" y1="378.90" x2="286.00" y2="378.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="286.00" y1="378.90" x2="286.00" y2="375.44" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="286.00" y1="375.44" x2="70.00" y2="375.44" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="70.00" y1="375.44" x2="70.00" y2="378.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <polygon points="286.00,378.90 790.00,378.90 790.00,364.50 286.00,364.50" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<line x1="286.00" y1="378.90" x2="790.00" y2="378.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="790.00" y1="378.90" x2="790.00" y2="364.50" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="286.00" y1="364.50" x2="286.00" y2="378.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <polygon points="286.00,364.50 790.00,364.50 790.00,342.90 286.00,342.90" fill="#2F8E8E" stroke="#2F8E8E" stroke-width="0.45" stroke-linejoin="round"/>
+<line x1="790.00" y1="364.50" x2="790.00" y2="342.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="286.00" y1="342.90" x2="286.00" y2="364.50" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <polygon points="286.00,342.90 790.00,342.90 790.00,341.10 286.00,341.10" fill="#59A14F" stroke="#59A14F" stroke-width="0.45" stroke-linejoin="round"/>
-<polygon points="286.00,378.90 790.00,378.90 790.00,341.10 286.00,341.10" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="790.00" y1="342.90" x2="790.00" y2="341.10" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="790.00" y1="341.10" x2="286.00" y2="341.10" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="286.00" y1="341.10" x2="286.00" y2="342.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <polygon points="70.00,378.90 286.00,378.90 286.00,364.50 70.00,364.50" fill="#8E7CC3" stroke="#8E7CC3" stroke-width="0.45" stroke-linejoin="round"/>
+<line x1="70.00" y1="378.90" x2="286.00" y2="378.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="286.00" y1="378.90" x2="286.00" y2="364.50" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="70.00" y1="364.50" x2="70.00" y2="378.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <polygon points="70.00,364.50 286.00,364.50 286.00,342.90 70.00,342.90" fill="#2F8E8E" stroke="#2F8E8E" stroke-width="0.45" stroke-linejoin="round"/>
+<line x1="286.00" y1="364.50" x2="286.00" y2="342.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="70.00" y1="342.90" x2="70.00" y2="364.50" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <polygon points="70.00,342.90 286.00,342.90 286.00,341.10 70.00,341.10" fill="#59A14F" stroke="#59A14F" stroke-width="0.45" stroke-linejoin="round"/>
-<polygon points="70.00,378.90 286.00,378.90 286.00,341.10 70.00,341.10" fill="none" stroke="#20262C" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="286.00" y1="342.90" x2="286.00" y2="341.10" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="286.00" y1="341.10" x2="70.00" y2="341.10" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="70.00" y1="341.10" x2="70.00" y2="342.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <text x="852" y="136" font-size="13" font-weight="700" fill="#1B222A">Materials</text>
 <text x="852" y="152" font-size="10" fill="#4B5560">evaluated material id to flat colour</text>
 <rect x="852" y="167.0" width="16" height="11" fill="#8E7CC3" stroke="#20262C" stroke-width="0.6"/>
@@ -42,10 +66,11 @@
 <text x="852" y="333.0" font-size="9.5" fill="#4B5560">EnvelopeCoupled cut faces show the</text>
 <text x="852" y="346.5" font-size="9.5" fill="#4B5560">evaluated layer build-up as bands.</text>
 <text x="852" y="360.0" font-size="9.5" fill="#4B5560">Visible edges = evaluated face outlines.</text>
-<text x="852" y="373.5" font-size="9.5" fill="#4B5560">Draw order = deterministic far-to-near</text>
-<text x="852" y="387.0" font-size="9.5" fill="#4B5560">painter sort; no transparency is faked.</text>
-<text x="852" y="400.5" font-size="9.5" fill="#4B5560">Legend lists emitted colours even where</text>
-<text x="852" y="414.0" font-size="9.5" fill="#4B5560">a nearer face occludes another face.</text>
+<text x="852" y="373.5" font-size="9.5" fill="#4B5560">Draw order = exact BSP splitting of</text>
+<text x="852" y="387.0" font-size="9.5" fill="#4B5560">axis-aligned faces, far-to-near; no</text>
+<text x="852" y="400.5" font-size="9.5" fill="#4B5560">transparency or z-buffer approximation is faked.</text>
+<text x="852" y="414.0" font-size="9.5" fill="#4B5560">Legend lists emitted colours even where</text>
+<text x="852" y="427.5" font-size="9.5" fill="#4B5560">a nearer face occludes another face.</text>
 <line x1="74.00" y1="628.00" x2="218.00" y2="628.00" stroke="#1B222A" stroke-width="1.8"/>
 <line x1="74.00" y1="624.00" x2="74.00" y2="632.00" stroke="#1B222A" stroke-width="1.4"/>
 <line x1="218.00" y1="624.00" x2="218.00" y2="632.00" stroke="#1B222A" stroke-width="1.4"/>

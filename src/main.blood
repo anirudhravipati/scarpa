@@ -270,8 +270,46 @@ pub fn render_diagnostic(path: str, building: scarpa.model.Building, view: scarp
     }
 }
 
+fn render_input(path: str) -> scarpa.model.Building needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: io_path } => {
+            let error = std.sys.IoError { kind: kind, path: io_path.clone() }
+            std.sys.Stdio.eprintln("scarpa render for $path: cannot read building input: ${std.text.show(error)} at $io_path")
+            fail error
+        },
+        _ => ?,
+    }
+    scarpa.model.Building.from_json(text) catch {
+        std.json.Bad { at, field, expected, found } => {
+            let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
+            std.sys.Stdio.eprintln("scarpa render for $path: invalid building JSON at byte $at: ${std.text.show(error.clone())}")
+            fail error
+        },
+        scarpa.model.ModelError.InvalidModel { detail } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: invalid model: $detail")
+            fail scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+        },
+        scarpa.model.ModelError.UnknownId { kind, id } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: unknown $kind: $id")
+            fail scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
+        },
+        scarpa.model.ModelError.InvalidSequence { expected, found } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: invalid sequence expected $expected found $found")
+            fail scarpa.model.ModelError.InvalidSequence { expected, found }
+        },
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: non-monotonic tick $previous then $found")
+            fail scarpa.model.ModelError.NonMonotonicTick { previous, found }
+        },
+        scarpa.model.ModelError.Unsupported { feature, detail } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: unsupported $feature: $detail")
+            fail scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+        },
+    }
+}
+
 priv fn render_command(arguments: Vec<str>, view: scarpa.render.View) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let building = load_diagnostic(arguments[1])?
+    let building = render_input(arguments[1])?
     let summary = render_diagnostic(arguments[1], building, view)?
     std.sys.write_text(arguments[2], summary.svg)?
     let material_list = std.text.join(summary.materials, ", ")
