@@ -32,7 +32,7 @@ test "CLI replay preserves malformed journal JSON and model diagnostics" {
         ])? }
         assert bad_model.is_none()
         let model_detail = std.sys.Stdio.Capture.stderr_text()?
-        assert model_detail.contains("scarpa invalid journal")
+        assert model_detail.contains("scarpa inspection replay for")
         assert model_detail.contains("schema_version must be 2")
     }
 }

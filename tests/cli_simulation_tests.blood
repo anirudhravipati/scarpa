@@ -10,6 +10,7 @@ const NO_INSPECTOR_REPLAY_JOURNAL_OUT: str = "build/cli-no-inspector-replayed-jo
 const NO_INSPECTOR_REPLAY_BUILDING_OUT: str = "build/cli-no-inspector-replayed-building.json"
 const REPEATED_JOURNAL_OUT: str = "build/cli-repeated-journal-out.json"
 const REPEATED_SAVED_OUT: str = "build/cli-repeated-saved-out.json"
+const FRAME_SHIFT_BUILDING: str = "build/cli-instance-frame-shift-probe.scarpa.json"
 
 fn ensure_build_dir() needs { std.sys.Fs } {
     std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
@@ -96,5 +97,41 @@ test "native run rejects an already-edited building with the one-shot explanatio
         assert detail.contains("scarpa inspection run for")
         assert detail.contains("repeated inspection edit")
         assert detail.contains("fresh nominal building")
+    }
+}
+
+test "native report preflights instance sample failure without partial stdout" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        ensure_build_dir()
+        let building = scarpa.examples.aalto_roof()?
+        let field = building.entities.instances[0].value.clone()
+        field.detail_acceleration_bounds_um.max_um.x_um = 1_000_000_000_000_000
+        field.detail.frame.origin_um.x_um = 1
+        building.entities.instances[0].value = field
+        building.validate()?
+        std.sys.write_text(FRAME_SHIFT_BUILDING, building.to_json()?)?
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        let result: Option<u8> = try { scarpa.cli.dispatch([FRAME_SHIFT_BUILDING])? }
+        assert result.is_none()
+        let stdout = std.sys.Stdio.Capture.stdout_text()?
+        assert stdout == ""
+        let detail = std.sys.Stdio.Capture.stderr_text()?
+        assert detail.contains("instance sample for synthetic-coverage-field")
+        assert detail.contains("coordinate")
+        assert detail.contains("outside backend bounds")
+    }
+}
+
+test "public Journal.from_json and replay_json agree with typed deterministic replay" {
+    provide { std.sys.SystemFs } {
+        let original = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let completed = scarpa.sim.run(original.clone(), 6)?
+        let text = scarpa.sim.Journal.to_json(completed.journal)?
+        let parsed = scarpa.sim.Journal.from_json(text)?
+        assert parsed == completed.journal
+        let replayed = scarpa.sim.replay_json(original, text)?
+        assert replayed.journal == completed.journal
+        assert replayed.building == completed.building
     }
 }

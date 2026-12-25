@@ -28,6 +28,28 @@ fn annotation_text(annotation: scarpa.ecs.CustomValue) -> str {
 }
 
 pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fails { scarpa.model.ModelError, std.sys.IoError } {
+    // Preflight bounded instance samples before printing any report so an
+    // invalid placement cannot leave a confident partial report on stdout.
+    let instance_lines: Vec<str> = []
+    for instance in building.entities.instances {
+        let coverage_attempt = try { instance.value.cell_count()? }
+        let cells = match coverage_attempt {
+            .Ok(value) => value,
+            .Err(error) => {
+                std.sys.Stdio.eprintln("scarpa invalid model in instance coverage for ${instance.entity_id}: ${model_error_detail(error)}")
+                fail error
+            },
+        }
+        let sample_attempt = try { instance.value.sample(0, 0)? }
+        let sample = match sample_attempt {
+            .Ok(value) => value,
+            .Err(error) => {
+                std.sys.Stdio.eprintln("scarpa invalid model in instance sample for ${instance.entity_id}: ${model_error_detail(error)}")
+                fail error
+            },
+        }
+        instance_lines.push("Instance coverage ${instance.entity_id}: $cells logical cells; bounded sample ${sample.address}; acceleration bounds are not curved-solid claims")
+    }
     for scenario in building.scenarios {
         for entity in building.entities.entities {
             if entity.kernels.contains(.Quantities) {
@@ -55,11 +77,7 @@ pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fai
             }
         }
     }
-    for instance in building.entities.instances {
-        let cells = instance.value.cell_count()?
-        let sample = instance.value.sample(0, 0)?
-        emit_line("Instance coverage ${instance.entity_id}: $cells logical cells; bounded sample ${sample.address}; acceleration bounds are not curved-solid claims")?
-    }
+    for line in instance_lines { emit_line(line)? }
     for entry in building.entities.custom {
         let value = entry.value.clone()
         if building.entities.custom(entry.entity_id, value.r#namespace, value.name) is .Some(annotation) {
@@ -153,22 +171,33 @@ priv fn example_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.S
 
 pub fn load_journal_diagnostic(path: str) -> scarpa.agent.Journal needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let text = std.sys.Fs.read_text(path)?
-    let journal = std.json.decode<scarpa.agent.Journal>(text) catch {
+    scarpa.sim.Journal.from_json(text) catch {
         std.json.Bad { at, field, expected, found } => {
             let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
             std.sys.Stdio.eprintln("scarpa invalid journal JSON in $path at byte $at: ${std.text.show(error.clone())}")
             fail error
-        }
-    }
-    let checked = try { scarpa.sim.validate_journal(journal)? }
-    match checked {
-        .Ok(_) => {},
-        .Err(error) => {
-            std.sys.Stdio.eprintln("scarpa invalid journal in $path: ${model_error_detail(error)}")
-            fail error
+        },
+        scarpa.model.ModelError.InvalidModel { detail } => {
+            std.sys.Stdio.eprintln("scarpa invalid journal in $path: $detail")
+            fail scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+        },
+        scarpa.model.ModelError.InvalidSequence { expected, found } => {
+            std.sys.Stdio.eprintln("scarpa invalid journal in $path: invalid event sequence: expected $expected, found $found")
+            fail scarpa.model.ModelError.InvalidSequence { expected, found }
+        },
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => {
+            std.sys.Stdio.eprintln("scarpa invalid journal in $path: non-monotonic tick: $previous then $found")
+            fail scarpa.model.ModelError.NonMonotonicTick { previous, found }
+        },
+        scarpa.model.ModelError.UnknownId { kind, id } => {
+            std.sys.Stdio.eprintln("scarpa unknown $kind in journal $path: $id")
+            fail scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
+        },
+        scarpa.model.ModelError.Unsupported { feature, detail } => {
+            std.sys.Stdio.eprintln("scarpa unsupported journal input in $path: $feature: $detail")
+            fail scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
         },
     }
-    journal
 }
 
 pub fn run_diagnostic(path: str, move building: scarpa.model.Building) -> scarpa.sim.RunResult needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
@@ -182,13 +211,32 @@ pub fn run_diagnostic(path: str, move building: scarpa.model.Building) -> scarpa
     }
 }
 
-pub fn replay_diagnostic(path: str, move building: scarpa.model.Building, journal: scarpa.agent.Journal) -> scarpa.sim.RunResult needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
-    let attempted = try { scarpa.sim.replay(move building, journal)? }
-    match attempted {
-        .Ok(result) => result,
-        .Err(error) => {
-            std.sys.Stdio.eprintln("scarpa inspection replay for $path: ${model_error_detail(error)}")
+pub fn replay_json_diagnostic(path: str, move building: scarpa.model.Building, text: str) -> scarpa.sim.RunResult needs { std.sys.Stdio } fails { std.json.Bad, scarpa.model.ModelError } {
+    scarpa.sim.replay_json(move building, text) catch {
+        std.json.Bad { at, field, expected, found } => {
+            let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
+            std.sys.Stdio.eprintln("scarpa invalid journal JSON in $path at byte $at: ${std.text.show(error.clone())}")
             fail error
+        },
+        scarpa.model.ModelError.InvalidModel { detail } => {
+            std.sys.Stdio.eprintln("scarpa inspection replay for $path: $detail")
+            fail scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+        },
+        scarpa.model.ModelError.InvalidSequence { expected, found } => {
+            std.sys.Stdio.eprintln("scarpa inspection replay for $path: invalid event sequence: expected $expected, found $found")
+            fail scarpa.model.ModelError.InvalidSequence { expected, found }
+        },
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => {
+            std.sys.Stdio.eprintln("scarpa inspection replay for $path: non-monotonic tick: $previous then $found")
+            fail scarpa.model.ModelError.NonMonotonicTick { previous, found }
+        },
+        scarpa.model.ModelError.UnknownId { kind, id } => {
+            std.sys.Stdio.eprintln("scarpa unknown $kind during replay $path: $id")
+            fail scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
+        },
+        scarpa.model.ModelError.Unsupported { feature, detail } => {
+            std.sys.Stdio.eprintln("scarpa inspection replay for $path: unsupported $feature: $detail")
+            fail scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
         },
     }
 }
@@ -202,9 +250,9 @@ priv fn run_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio
 }
 
 priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let journal = load_journal_diagnostic(arguments[2])?
+    let journal_text = std.sys.Fs.read_text(arguments[2])?
     let building = load_diagnostic(arguments[1])?
-    let result = replay_diagnostic(arguments[1], move building, journal)?
+    let result = replay_json_diagnostic(arguments[1], move building, journal_text)?
     std.sys.write_text(arguments[3], scarpa.sim.Journal.to_json(result.journal)?)?
     save_building(arguments[4], result.building)?
     report(result.building)?
