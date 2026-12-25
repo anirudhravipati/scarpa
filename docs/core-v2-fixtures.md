@@ -287,12 +287,18 @@ scenarios (the design hash excludes scenarios and solver state):
   brick 0.77 (cost 22, carbon 6), wool 0.035 (15, 3.5), gypsum 0.25 (9, 2.8),
   pane 1.0 (60, 10), air-gap 0.025 (1, 0.1).
 - thermal Rsi 0.13, Rse 0.04; optics valid 0..1; site declared
-  (e.g. 60.00 N, 10.75 E, north azimuth convention ClockwiseFromNorth with
-  north_azimuth 0 for north).
+  (e.g. 60.00 N, 10.75 E, `Site.azimuth_convention = ClockwiseFromNorth` with
+  north_azimuth 0 for north). `Site` metadata is a separate field from local
+  `Frame.azimuth_convention`; fixture local frames use
+  `CounterclockwiseFromLocalX`. (At the dc9 gate `Frame.validate` does not yet
+  reject `ClockwiseFromNorth`; the later eb9 contract explicitly rejects it as
+  `Unsupported` for local frames while continuing to accept it on `Site`.)
 - facade orientation port `facade-south:exterior` with `NegativeY` reference
-  face, outward normal (0,-1000,0), frame yaw 180000 millidegrees (south-facing
-  when azimuth is clockwise from north), owner `facade-south`. This is an
-  explicit authored port, not an inferred load path.
+  face, outward normal (0,-1000,0), owner-local frame yaw 180000 millidegrees
+  in its `CounterclockwiseFromLocalX` frame (the site separately declares
+  clockwise-from-north metadata; a local frame convention is not implicitly
+  inherited from `Site`), owner `facade-south`. This is an explicit authored
+  port, not an inferred load path.
 
 Independent 1D targets (gross 18.0, opening 3.6, opaque 14.4 m2):
 
