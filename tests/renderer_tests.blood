@@ -24,7 +24,7 @@ fn count_occurrences(text: str, needle: str) -> u64 {
     pieces.len() - 1
 }
 
-fn palette_colour_for(palette: [scarpa.render.MaterialSwatch], id: str) -> str {
+fn palette_colour_for(palette: [scarpa.scene.MaterialSwatch], id: str) -> str {
     for swatch in palette {
         if swatch.id == id { return swatch.colour.clone() }
     }
@@ -309,7 +309,7 @@ test "wall render uses shared evaluated patches, stable legend colours and a rea
         assert axonometric.materials[1] == "insulation-wool"
         assert axonometric.materials[2] == "gypsum"
         assert axonometric.materials[3] == "clear-glass"
-        let palette = scarpa.render.material_palette(building.materials)
+        let palette = scarpa.scene.material_palette(building.materials)
         assert palette.len() == 4
         let brick = palette_colour_for(palette, "brick")
         let wool = palette_colour_for(palette, "insulation-wool")
@@ -354,7 +354,7 @@ test "wall render uses shared evaluated patches, stable legend colours and a rea
         assert plan.materials.len() == 4
         // Palette assignment is stable across calls and distinct here (inside
         // the fixed 16-colour palette limit).
-        let again = scarpa.render.material_palette(building.materials)
+        let again = scarpa.scene.material_palette(building.materials)
         for i in 0..palette.len() {
             assert palette[i].colour == again[i].colour
         }
@@ -385,7 +385,7 @@ test "wave-field roof render keeps flat stepped cells and evaluated material str
         assert axonometric.materials.len() == 2
         assert axonometric.materials[0] == "insulation-wool"
         assert axonometric.materials[1] == "insulation-dense"
-        let palette = scarpa.render.material_palette(building.materials)
+        let palette = scarpa.scene.material_palette(building.materials)
         let wool = palette_colour_for(palette, "insulation-wool")
         let dense = palette_colour_for(palette, "insulation-dense")
         // Striped material field: 48 flat wool cells and 48 flat dense cells.
@@ -518,7 +518,7 @@ test "renderer rejects unsupported mesh, curved and empty geometry without recta
 test "material palette keeps first 16 materials distinct and repeats hues beyond the 16 slots" {
     let materials: Vec<scarpa.fields.Material> = []
     for i in 0..18 { materials.push(probe_material("probe-material-$i")) }
-    let palette = scarpa.render.material_palette(materials)
+    let palette = scarpa.scene.material_palette(materials)
     assert palette.len() == 18
     let first_hues = Set.new<str>()
     for i in 0..16 { assert first_hues.insert(palette[i].colour.clone()) }
@@ -610,7 +610,7 @@ test "two disjoint walls with overlapping projections paint the nearest face at 
         let building = two_wall_building()?
         std.sys.write_text("build/renderer-two-wall.scarpa.json", building.to_json()?)?
         let summary = scarpa.render.render_building(building, .Axonometric)?
-        let palette = scarpa.render.material_palette(building.materials)
+        let palette = scarpa.scene.material_palette(building.materials)
         let wool_colour = palette_colour_for(palette, "insulation-wool")
         let brick_colour = palette_colour_for(palette, "brick")
         assert wool_colour != brick_colour

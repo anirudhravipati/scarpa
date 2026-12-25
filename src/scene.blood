@@ -1,0 +1,1334 @@
+/// Core-owned, in-memory Scene over the shared evaluated model.
+///
+/// The Scene is derived only from shared evaluated data: `SourceRecipe.evaluate()`
+/// for solids, `quantities.evaluated_material_patches()` for face material
+/// fields, and `FieldLayer.evaluate` for EnvelopeCoupled cut-face bands. It is
+/// never authored from formulas or JSON and never re-evaluates a source recipe
+/// independently.
+///
+/// The flat draw artifact is view-neutral: every evaluated solid contributes
+/// its six axis-aligned faces with world-space micrometre geometry, a semantic
+/// face group, a material/layer role, a flat colour and a stable semantic
+/// `item_id`. A view definition selects which faces are drawn and projects
+/// them; backends (the SVG emitter today, later GPU/viewer backends) only lay
+/// out what the Scene hands them. The Scene is not part of `design_hash`.
+namespace scarpa.scene
+
+// ---------------------------------------------------------------- palette ----
+
+const PALETTE_LENGTH: u64 = 16
+
+/// Role colour for faces with no evaluated material mapping.
+const NEUTRAL_COLOUR: str = "#B9C0C7"
+
+@derive(std.Eq)
+pub struct MaterialSwatch {
+    pub id: str,
+    pub colour: str,
+}
+
+/// Accessible flat palette (Tableau/Okabe-Ito style hues) indexed by slot.
+fn palette_colour(slot: u64) -> str {
+    if slot == 0 { "#4E79A7" } else if slot == 1 { "#F28E2B" } else if slot == 2 { "#59A14F" } else if slot == 3 { "#E15759" } else if slot == 4 { "#B07AA1" } else if slot == 5 { "#76B7B2" } else if slot == 6 { "#D9B41F" } else if slot == 7 { "#9C755F" } else if slot == 8 { "#7F9F3A" } else if slot == 9 { "#D37295" } else if slot == 10 { "#5B8FC7" } else if slot == 11 { "#C25B2A" } else if slot == 12 { "#8E7CC3" } else if slot == 13 { "#2F8E8E" } else if slot == 14 { "#B6992D" } else if slot == 15 { "#A4576E" } else { "#4E79A7" }
+}
+
+/// Deterministic ID hash (no overflow, no clock, no randomness).
+fn stable_hash(text: str) -> u64 {
+    let h: u64 = 2166136261
+    for i in 0..text.len() {
+        h = ((h * 31) + text.byte(i).to_u64()) & 4_294_967_295
+    }
+    h
+}
+
+/// Stable palette assignment keyed by material ID: the hash picks the preferred
+/// slot and deterministic forward probing keeps materials in one building
+/// distinct. Pure function of the declared material list.
+pub fn material_palette(materials: [scarpa.fields.Material]) -> Vec<MaterialSwatch> {
+    let used = Set.new<u64>()
+    let swatches: Vec<MaterialSwatch> = []
+    for material in materials {
+        let preferred = stable_hash(material.id) % PALETTE_LENGTH
+        let chosen = preferred
+        if !used.insert(preferred) {
+            let placed = false
+            for step in 1..PALETTE_LENGTH {
+                if !placed {
+                    let candidate = (preferred + step) % PALETTE_LENGTH
+                    if !used.contains(candidate) {
+                        let _ = used.insert(candidate)
+                        chosen = candidate
+                        placed = true
+                    }
+                }
+            }
+        }
+        swatches.push(MaterialSwatch { id: material.id.clone(), colour: palette_colour(chosen) })
+    }
+    swatches
+}
+
+/// Colour of a material id in a palette; the role colour when unmapped.
+pub fn swatch_colour(swatches: [MaterialSwatch], id: str) -> str {
+    for swatch in swatches {
+        if swatch.id == id { return swatch.colour.clone() }
+    }
+    NEUTRAL_COLOUR.clone()
+}
+
+/// The neutral / unmapped role colour (a Scene role colour, not a material).
+pub fn neutral_colour() -> str {
+    NEUTRAL_COLOUR.clone()
+}
+
+// ------------------------------------------------------------ formatting ----
+
+fn pow10(count: u64) -> i64 {
+    let value = 1
+    for _ in 0..count { value = value * 10 }
+    value
+}
+
+/// Fixed-decimal formatting with half-away rounding; deterministic and
+/// locale-free (no float formatting library involved).
+pub fn fmt_fixed(value: f64, decimals: u64) -> str {
+    let units = pow10(decimals)
+    let scaled = (value * units.to_f64()).round().to_i64()
+    let negative = scaled < 0
+    let magnitude = if negative { -scaled } else { scaled }
+    let whole = magnitude / units
+    let remainder = magnitude % units
+    let text: str = ""
+    if negative { text.push("-") }
+    std.text.push_i64(mut text, whole)
+    if decimals > 0 {
+        text.push(".")
+        let divisor = units / 10
+        let digits = remainder
+        for _ in 0..decimals {
+            let digit = digits / divisor
+            text.push("$digit")
+            digits = digits % divisor
+            divisor = divisor / 10
+        }
+    }
+    text
+}
+
+/// Fixed decimals with trailing zeros trimmed (metre dimensions).
+pub fn fmt_trimmed(value: f64, decimals: u64) -> str {
+    let text = fmt_fixed(value, decimals)
+    let cut = text.len()
+    if text.contains(".") {
+        let stripping = true
+        for _ in 0..decimals {
+            if stripping && cut > 0 && text.byte(cut - 1) == '0' { cut = cut - 1 } else { stripping = false }
+        }
+        if cut > 0 && text.byte(cut - 1) == '.' { cut = cut - 1 }
+    }
+    text[0..cut].clone()
+}
+
+// ---------------------------------------------------------- view ontology ----
+
+/// Architectural view kinds owned by the core Scene.
+///
+/// `TopProjection` is the uncut straight-down projection; `DirectionalElevation`
+/// is named by its viewing direction; `Axonometric` is the orthographic
+/// isometric projection. `Plan` (horizontal cut at a level datum + cut height)
+/// and `Section` (vertical cut plane) are reserved kinds: no cut plane is
+/// applied and no cut view is emitted in Phase 0.
+@derive(std.Eq, Copy)
+pub enum ViewKind {
+    Axonometric,
+    TopProjection,
+    DirectionalElevation,
+    Plan,
+    Section,
+}
+
+@derive(std.Eq, Copy)
+pub enum Projection {
+    Orthographic,
+}
+
+@derive(std.Eq, Copy)
+pub struct Vec3 {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+@derive(std.Eq, Copy)
+pub enum CutLook {
+    TowardNegativeAxis,
+    TowardPositiveAxis,
+}
+
+/// Reserved cut-plane record. `Plan` and `Section` views carry one when cut
+/// planes exist; no Phase 0 view implements a cut.
+@derive(std.Eq, Copy)
+pub struct CutPlane {
+    pub axis: u8,
+    pub position_um: i64,
+    pub look: CutLook,
+}
+
+/// Orthographic view definition: basis vectors, projection, optional cut plane
+/// and reserved level/cut metadata. `direction` points from the scene toward
+/// the viewer (the outward face direction); `up` and `right` are the screen
+/// basis vectors.
+@derive(std.Eq)
+pub struct ViewDefinition {
+    pub view_id: str,
+    pub kind: ViewKind,
+    pub direction: Vec3,
+    pub up: Vec3,
+    pub right: Vec3,
+    pub projection: Projection,
+    pub cut: Option<CutPlane>,
+    pub level_id: Option<str>,
+    pub cut_height_um: Option<i64>,
+    pub scale_denominator: Option<u32>,
+}
+
+/// Isometric axonometric view: viewer at +X, -Y, +Z.
+pub fn view_axonometric() -> ViewDefinition {
+    let inv2 = 0.7071067811865476
+    let inv3 = 0.5773502691896258
+    let inv6 = 0.4082482904638631
+    ViewDefinition {
+        view_id: "axonometric",
+        kind: .Axonometric,
+        direction: Vec3 { x: inv3, y: -inv3, z: inv3 },
+        up: Vec3 { x: -inv6, y: inv6, z: 2.0 * inv6 },
+        right: Vec3 { x: inv2, y: inv2, z: 0.0 },
+        projection: .Orthographic,
+        cut: .None,
+        level_id: .None,
+        cut_height_um: .None,
+        scale_denominator: .None,
+    }
+}
+
+/// Straight-down projection looking along -Z. This is an uncut top projection,
+/// not an architectural plan cut; `cut` is `None`.
+pub fn view_top_projection() -> ViewDefinition {
+    ViewDefinition {
+        view_id: "plan",
+        kind: .TopProjection,
+        direction: Vec3 { x: 0.0, y: 0.0, z: 1.0 },
+        up: Vec3 { x: 0.0, y: 1.0, z: 0.0 },
+        right: Vec3 { x: 1.0, y: 0.0, z: 0.0 },
+        projection: .Orthographic,
+        cut: .None,
+        level_id: .None,
+        cut_height_um: .None,
+        scale_denominator: .None,
+    }
+}
+
+/// Directional elevation looking toward +Y from -Y (the -Y, south side when
+/// +Y is north). Named by direction only; the model carries no surveyed north
+/// claim for this view.
+pub fn view_directional_elevation_negative_y() -> ViewDefinition {
+    ViewDefinition {
+        view_id: "front",
+        kind: .DirectionalElevation,
+        direction: Vec3 { x: 0.0, y: -1.0, z: 0.0 },
+        up: Vec3 { x: 0.0, y: 0.0, z: 1.0 },
+        right: Vec3 { x: 1.0, y: 0.0, z: 0.0 },
+        projection: .Orthographic,
+        cut: .None,
+        level_id: .None,
+        cut_height_um: .None,
+        scale_denominator: .None,
+    }
+}
+
+/// User-facing view label (the view definition's `view_id`).
+pub fn view_label(view: ViewDefinition) -> str {
+    view.view_id.clone()
+}
+
+/// Whether an axis-aligned face with outward normal `sign` along `axis`
+/// faces the viewer in this orthographic view. A zero view component makes
+/// edge-on faces invisible, exactly as in an orthographic projection.
+pub fn face_toward_viewer(axis: u8, sign: i64, view: ViewDefinition) -> bool {
+    let component = if axis == 0 { view.direction.x } else if axis == 1 { view.direction.y } else { view.direction.z }
+    component * sign.to_f64() > 0.0
+}
+
+/// Core-owned orientation statement for the view; backends only lay it out.
+pub fn orientation_text(view: ViewDefinition) -> str {
+    match view.kind {
+        .Axonometric => "viewer at +X, -Y, +Z; +X right-down, +Y right-up, +Z up",
+        .TopProjection => "looking down -Z; +X right, +Y up",
+        .DirectionalElevation => "looking toward +Y from -Y; +X right, +Z up",
+        .Plan => "reserved plan cut kind (not implemented)",
+        .Section => "reserved section cut kind (not implemented)",
+    }
+}
+
+// ------------------------------------------------------ semantic taxonomy ----
+
+/// Semantic face group of an evaluated axis-aligned face.
+///
+/// `Datum` is the assembly reference face where the layer build-up starts;
+/// `Opposite` is the far face of the build-up; `Cut` marks faces perpendicular
+/// to the layer axis (wall ends/returns, top and bottom edges, and future cut
+/// faces); `Top`, `Bottom` and `End` classify solids that carry no assembly
+/// datum. Axis/sign of the outward normal is stored alongside.
+@derive(std.Eq, Copy)
+pub enum FaceGroup {
+    Datum,
+    Opposite,
+    Cut,
+    Top,
+    Bottom,
+    End,
+}
+
+pub fn FaceGroup.key(group: FaceGroup) -> str {
+    match group {
+        .Datum => "datum",
+        .Opposite => "opposite",
+        .Cut => "cut",
+        .Top => "top",
+        .Bottom => "bottom",
+        .End => "end",
+    }
+}
+
+/// Material/layer role carried by a drawn item.
+///
+/// `SurfaceFace`: evaluated surface material on a datum or opposite face.
+/// `SectionLayer`: one evaluated layer band on a `Cut` face, with material id
+/// and layer index. `ProjectedField`: FixedEnvelope datum field (thickest
+/// layer visualisation; explicitly not a coupled solid). `NeutralUnmapped`:
+/// unmapped or FixedEnvelope cut faces. `BeyondCut`: reserved for future cut
+/// views; never produced in Phase 0.
+@derive(std.Eq, Copy)
+pub enum MaterialRole {
+    SurfaceFace,
+    SectionLayer,
+    ProjectedField,
+    NeutralUnmapped,
+    BeyondCut,
+}
+
+pub fn MaterialRole.key(role: MaterialRole) -> str {
+    match role {
+        .SurfaceFace => "surface-face",
+        .SectionLayer => "section-layer",
+        .ProjectedField => "projected-field",
+        .NeutralUnmapped => "neutral-unmapped",
+        .BeyondCut => "beyond-cut",
+    }
+}
+
+@derive(std.Eq, Copy)
+pub enum GeometryRegister {
+    Nominal,
+    AsBuilt,
+}
+
+@derive(std.Eq, Copy)
+pub struct SceneBounds {
+    pub has_geometry: bool,
+    pub min_x_um: i64,
+    pub max_x_um: i64,
+    pub min_y_um: i64,
+    pub max_y_um: i64,
+    pub min_z_um: i64,
+    pub max_z_um: i64,
+}
+
+pub fn SceneBounds.empty() -> SceneBounds {
+    SceneBounds { has_geometry: false, min_x_um: 0, max_x_um: 0, min_y_um: 0, max_y_um: 0, min_z_um: 0, max_z_um: 0 }
+}
+
+pub fn SceneBounds.width_m(bounds: SceneBounds) -> f64 {
+    (bounds.max_x_um - bounds.min_x_um).to_f64() / 1_000_000.0
+}
+
+pub fn SceneBounds.depth_m(bounds: SceneBounds) -> f64 {
+    (bounds.max_y_um - bounds.min_y_um).to_f64() / 1_000_000.0
+}
+
+pub fn SceneBounds.height_m(bounds: SceneBounds) -> f64 {
+    (bounds.max_z_um - bounds.min_z_um).to_f64() / 1_000_000.0
+}
+
+/// One evaluated draw item in world space. `lo`/`hi` are world micrometres
+/// (the constant coordinate on `axis` is read from `lo`). The flat colour is
+/// the material palette colour for surface/section/projected roles and the
+/// neutral role colour for `NeutralUnmapped`. BSP split pieces inherit the
+/// parent `item_id` and never mint a new identity.
+@derive(std.Eq)
+pub struct SceneQuad {
+    pub item_id: str,
+    pub entity_id: str,
+    pub solid_index: u64,
+    pub face_group: FaceGroup,
+    pub face_axis: u8,
+    pub face_sign: i64,
+    pub role: MaterialRole,
+    pub material_id: str,
+    pub layer_index: Option<u64>,
+    pub colour: str,
+    pub lo: scarpa.model.Point3,
+    pub hi: scarpa.model.Point3,
+    pub axis: u8,
+    pub face_lo: scarpa.model.Point3,
+    pub face_hi: scarpa.model.Point3,
+}
+
+/// One evaluated face of an axis-aligned solid with its world-space quads.
+@derive(std.Eq)
+pub struct SceneFace {
+    pub entity_id: str,
+    pub solid_index: u64,
+    pub face_group: FaceGroup,
+    pub axis: u8,
+    pub sign: i64,
+    pub lo: scarpa.model.Point3,
+    pub hi: scarpa.model.Point3,
+    pub quads: Vec<SceneQuad>,
+}
+
+@derive(std.Eq, Copy)
+pub struct AccuracyRecord {
+    pub exact_prismatic: bool,
+    pub sampled_height_field: bool,
+    pub height_error_upper_bound_um: Option<f64>,
+    pub numeric_absolute_zero: bool,
+    pub numeric_relative_zero: bool,
+}
+
+@derive(std.Eq)
+pub struct DatumFaceFact {
+    pub entity_id: str,
+    pub axis: u8,
+    pub sign: i64,
+    pub has_stack: bool,
+    pub coupled: bool,
+    pub fixed_envelope: bool,
+}
+
+/// Evaluated glazing composition of one opening infill. Derived from the
+/// declared infill stack and the evaluated pane/host geometry; no claim is
+/// made about frames, sills, heads, jambs or reveals, none of which exist in
+/// the model.
+@derive(std.Eq)
+pub struct GlazingFact {
+    pub opening_id: str,
+    pub host_id: str,
+    pub material_ids: Vec<str>,
+    pub layer_count: u64,
+    pub total_thickness_um: Option<i64>,
+    pub single_homogeneous_layer: bool,
+    pub flush_at_datum: Option<bool>,
+    pub datum_offset_um: Option<i64>,
+    pub cut_attributed: bool,
+}
+
+/// View-neutral caption facts. A core-owned vocabulary turns these into text;
+/// backends only lay the text out.
+@derive(std.Eq)
+pub struct CaptionFacts {
+    pub building_id: str,
+    pub building_name: str,
+    pub design_hash: str,
+    pub design_digest: str,
+    pub entity_count: u64,
+    pub prism_count: u64,
+    pub height_cell_count: u64,
+    pub patch_count: u64,
+    pub bounds: SceneBounds,
+    pub coupled_any: bool,
+    pub fixed_any: bool,
+    pub has_openings: bool,
+    pub has_prisms: bool,
+    pub has_height_cells: bool,
+    pub datum_faces: Vec<DatumFaceFact>,
+    pub glazing: Vec<GlazingFact>,
+    pub register: GeometryRegister,
+    pub accuracy: AccuracyRecord,
+}
+
+/// Core-owned in-memory Scene: view-neutral flat draw artifact plus palette,
+/// bounds, design hash, accuracy/provenance and caption facts.
+@derive(std.Eq)
+pub struct Scene {
+    pub facts: CaptionFacts,
+    pub faces: Vec<SceneFace>,
+    pub palette: Vec<MaterialSwatch>,
+    pub bounds: SceneBounds,
+    pub design_hash: str,
+    pub accuracy: AccuracyRecord,
+    pub register: GeometryRegister,
+}
+
+/// Indices into `scene.faces` visible in `view`, in canonical Scene order.
+pub fn Scene.visible_face_indices(scene: Scene, view: ViewDefinition) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..scene.faces.len() {
+        if face_toward_viewer(scene.faces[i].axis, scene.faces[i].sign, view) { out.push(i) }
+    }
+    out
+}
+
+/// Visible draw items of the view-neutral artifact, in canonical order.
+pub fn Scene.visible_quads(scene: Scene, view: ViewDefinition) -> Vec<SceneQuad> {
+    let out: Vec<SceneQuad> = []
+    for i in 0..scene.faces.len() {
+        let face = scene.faces[i]
+        if face_toward_viewer(face.axis, face.sign, view) {
+            for q in 0..face.quads.len() { out.push(face.quads[q].clone()) }
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------- scene build ----
+
+@derive(std.Eq, Copy)
+struct FaceBox {
+    lo: scarpa.model.Point3,
+    hi: scarpa.model.Point3,
+    axis: u8,
+    sign: i64,
+}
+
+struct QuadDraft {
+    lo: scarpa.model.Point3,
+    hi: scarpa.model.Point3,
+    axis: u8,
+    colour: str,
+    material: str,
+    role: MaterialRole,
+    layer_index: Option<u64>,
+}
+
+/// Per-entity evaluated context the face classifier reads.
+@derive(std.Eq, Copy)
+struct EntityContext {
+    surface_vertical: bool,
+    datum_axis: u8,
+    datum_sign: i64,
+    has_stack: bool,
+    patches_supported: bool,
+    coupled: bool,
+    layer_axis: u8,
+    layer_sign: i64,
+    bounds_min_u: i64,
+    bounds_max_u: i64,
+    bounds_min_v: i64,
+    bounds_max_v: i64,
+}
+
+@derive(std.Eq, Copy)
+struct Span {
+    u0: i64,
+    u1: i64,
+}
+
+struct PatchRow {
+    v0: i64,
+    v1: i64,
+    material: str,
+    spans: Vec<Span>,
+}
+
+fn point(x: i64, y: i64, z: i64) -> scarpa.model.Point3 {
+    scarpa.model.Point3 { x_um: x, y_um: y, z_um: z }
+}
+
+fn axis_coordinate(p: scarpa.model.Point3, axis: u8) -> i64 {
+    if axis == 0 { p.x_um } else if axis == 1 { p.y_um } else { p.z_um }
+}
+
+fn set_axis(p: scarpa.model.Point3, axis: u8, value: i64) -> scarpa.model.Point3 {
+    let result = p
+    if axis == 0 { result.x_um = value } else if axis == 1 { result.y_um = value } else { result.z_um = value }
+    result
+}
+
+/// Convert an axis-aligned normal into (world axis index 0/1/2, sign +/-1).
+fn normal_axis(normal: scarpa.contracts.Normal) -> (u8, i64) {
+    if normal.x_milli != 0 {
+        let axis: u8 = 0
+        let sign: i64 = if normal.x_milli > 0 { 1 } else { -1 }
+        (axis, sign)
+    } else if normal.y_milli != 0 {
+        let axis: u8 = 1
+        let sign: i64 = if normal.y_milli > 0 { 1 } else { -1 }
+        (axis, sign)
+    } else {
+        let axis: u8 = 2
+        let sign: i64 = if normal.z_milli > 0 { 1 } else { -1 }
+        (axis, sign)
+    }
+}
+
+fn reference_face(normal: scarpa.contracts.Normal) -> Option<scarpa.contracts.ReferenceFace> {
+    if normal.x_milli == -1000 { .Some(.NegativeX) } else if normal.x_milli == 1000 { .Some(.PositiveX) } else if normal.y_milli == -1000 { .Some(.NegativeY) } else if normal.y_milli == 1000 { .Some(.PositiveY) } else if normal.z_milli == -1000 { .Some(.NegativeZ) } else if normal.z_milli == 1000 { .Some(.PositiveZ) } else { .None }
+}
+
+/// World axis-aligned face of the box [x0..x1] x [y0..y1] x [z0..z1].
+fn face_box(axis: u8, sign: i64, x0: i64, x1: i64, y0: i64, y1: i64, z0: i64, z1: i64) -> FaceBox {
+    if axis == 0 {
+        let plane = if sign < 0 { x0 } else { x1 }
+        FaceBox { lo: point(plane, y0, z0), hi: point(plane, y1, z1), axis: axis, sign: sign }
+    } else if axis == 1 {
+        let plane = if sign < 0 { y0 } else { y1 }
+        FaceBox { lo: point(x0, plane, z0), hi: point(x1, plane, z1), axis: axis, sign: sign }
+    } else {
+        let plane = if sign < 0 { z0 } else { z1 }
+        FaceBox { lo: point(x0, y0, plane), hi: point(x1, y1, plane), axis: axis, sign: sign }
+    }
+}
+
+fn classify_face(has_stack: bool, datum_axis: u8, datum_sign: i64, axis: u8, sign: i64) -> FaceGroup {
+    if has_stack {
+        if axis == datum_axis && sign == datum_sign { .Datum }
+        else if axis == datum_axis && sign == -datum_sign { .Opposite }
+        else { .Cut }
+    } else if axis == 2 && sign > 0 {
+        .Top
+    } else if axis == 2 && sign < 0 {
+        .Bottom
+    } else {
+        .End
+    }
+}
+
+fn make_item_id(
+    entity_id: str,
+    solid_index: u64,
+    group: FaceGroup,
+    axis: u8,
+    sign: i64,
+    role: MaterialRole,
+    material_id: str,
+    layer_index: Option<u64>,
+    ordinal: u64,
+) -> str {
+    let material_key = if material_id.is_empty() { "-" } else { material_id.clone() }
+    let layer_key = match layer_index { .Some(index) => "$index", .None => "-" }
+    let sign_key = if sign < 0 { "-" } else { "+" }
+    "${entity_id}/s${solid_index}/${group.key()}/a${axis}${sign_key}/${role.key()}/${material_key}/${layer_key}/${ordinal}"
+}
+
+fn clamp01(value: f64) -> f64 {
+    if value < 0.0 { 0.0 } else if value > 1.0 { 1.0 } else { value }
+}
+
+/// Normalized surface coordinate of a world point for the shared field
+/// evaluation: (x, z) on Vertical hosts and (x, y) on Plan hosts.
+fn surface_uv(ctx: EntityContext, cx_um: i64, cy_um: i64, cz_um: i64) -> (f64, f64) {
+    let du = (ctx.bounds_max_u - ctx.bounds_min_u).to_f64()
+    let dv = (ctx.bounds_max_v - ctx.bounds_min_v).to_f64()
+    let u = (cx_um.to_f64() - ctx.bounds_min_u.to_f64()) / du
+    let v = if ctx.surface_vertical { (cz_um.to_f64() - ctx.bounds_min_v.to_f64()) / dv } else { (cy_um.to_f64() - ctx.bounds_min_v.to_f64()) / dv }
+    (clamp01(u), clamp01(v))
+}
+
+/// Pick the colouring material role from a compact shared evaluated patch:
+/// 0 = first declared layer (coupled datum), 1 = thickest layer (fixed
+/// envelope projected field), 2 = last declared layer (opposite face finish).
+fn choice_material(materials: [scarpa.fields.Material], patch: scarpa.quantities.EvaluatedMaterialPatch, choice: u8) -> str {
+    let index_value = if choice == 0 { patch.first_material_index } else if choice == 1 { patch.dominant_material_index } else { patch.last_material_index }
+    let i = index_value.to_u64()
+    if i < materials.len() { materials[i].id.clone() } else { "" }
+}
+
+fn clone_spans(spans: [Span]) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for i in 0..spans.len() { out.push(Span { u0: spans[i].u0, u1: spans[i].u1 }) }
+    out
+}
+
+fn clone_row(row: PatchRow) -> PatchRow {
+    PatchRow { v0: row.v0, v1: row.v1, material: row.material.clone(), spans: clone_spans(row.spans) }
+}
+
+/// Sorted insertion of one u-span (keeps spans ordered by u0, disjoint).
+fn span_inserted(spans: [Span], span: Span) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let placed = false
+    for i in 0..spans.len() {
+        if !placed && span.u0 < spans[i].u0 {
+            out.push(Span { u0: span.u0, u1: span.u1 })
+            placed = true
+        }
+        out.push(Span { u0: spans[i].u0, u1: spans[i].u1 })
+    }
+    if !placed { out.push(Span { u0: span.u0, u1: span.u1 }) }
+    out
+}
+
+/// Group one evaluated patch into the row keyed by (v-extent, material).
+fn push_patch(mut rows: Vec<PatchRow>, min_u: i64, max_u: i64, min_v: i64, max_v: i64, material: str) -> () {
+    let found = false
+    for i in 0..rows.len() {
+        if !found && rows[i].v0 == min_v && rows[i].v1 == max_v && rows[i].material == material {
+            rows[i].spans = span_inserted(rows[i].spans, Span { u0: min_u, u1: max_u })
+            found = true
+        }
+    }
+    if !found {
+        let spans: Vec<Span> = [Span { u0: min_u, u1: max_u }]
+        rows.push(PatchRow { v0: min_v, v1: max_v, material: material.clone(), spans: spans })
+    }
+}
+
+fn sort_rows(rows: Vec<PatchRow>) -> Vec<PatchRow> {
+    let sorted: Vec<PatchRow> = []
+    for index in 0..rows.len() {
+        let placed = false
+        let out: Vec<PatchRow> = []
+        for j in 0..sorted.len() {
+            if !placed && rows[index].v0 < sorted[j].v0 {
+                out.push(clone_row(rows[index]))
+                placed = true
+            }
+            out.push(clone_row(sorted[j]))
+        }
+        if !placed { out.push(clone_row(rows[index])) }
+        sorted = out
+    }
+    sorted
+}
+
+fn merged_spans(row: PatchRow) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for i in 0..row.spans.len() {
+        let u0 = row.spans[i].u0
+        let u1 = row.spans[i].u1
+        if out.len() == 0 {
+            out.push(Span { u0: u0, u1: u1 })
+        } else if out[out.len() - 1].u1 == u0 {
+            out[out.len() - 1].u1 = u1
+        } else {
+            out.push(Span { u0: u0, u1: u1 })
+        }
+    }
+    out
+}
+
+/// Coalesce same-colour adjacent evaluated patches into the exact same
+/// piecewise-constant field: u-runs inside a row, then adjacent full-width rows.
+fn merge_rows(rows: Vec<PatchRow>, face_u0: i64, face_u1: i64) -> Vec<PatchRow> {
+    let sorted = sort_rows(rows)
+    let out: Vec<PatchRow> = []
+    for i in 0..sorted.len() {
+        let spans = merged_spans(sorted[i])
+        let full = spans.len() == 1 && spans[0].u0 == face_u0 && spans[0].u1 == face_u1
+        let merged = false
+        if full {
+            for j in 0..out.len() {
+                if !merged && out[j].v1 == sorted[i].v0 && out[j].material == sorted[i].material && out[j].spans.len() == 1 && out[j].spans[0].u0 == face_u0 && out[j].spans[0].u1 == face_u1 {
+                    out[j].v1 = sorted[i].v1
+                    merged = true
+                }
+            }
+        }
+        if !merged {
+            out.push(PatchRow { v0: sorted[i].v0, v1: sorted[i].v1, material: sorted[i].material.clone(), spans: spans })
+        }
+    }
+    out
+}
+
+fn patch_quad(face: FaceBox, ctx: EntityContext, u0: i64, u1: i64, v0: i64, v1: i64, colour: str, material: str, role: MaterialRole, layer_index: Option<u64>) -> QuadDraft {
+    if ctx.surface_vertical {
+        let plane_y = face.lo.y_um
+        QuadDraft { lo: point(u0, plane_y, v0), hi: point(u1, plane_y, v1), axis: 1, colour: colour.clone(), material: material.clone(), role: role, layer_index: layer_index }
+    } else {
+        let plane_z = face.lo.z_um
+        QuadDraft { lo: point(u0, v0, plane_z), hi: point(u1, v1, plane_z), axis: 2, colour: colour.clone(), material: material.clone(), role: role, layer_index: layer_index }
+    }
+}
+
+/// Fill one datum or opposite face with the evaluated material patches owned
+/// by this solid only (`patch_start`..`patch_end` is that solid's range in the
+/// shared query result), so faces never rescan every patch of the entity.
+fn add_patch_quads(
+    mut quads: Vec<QuadDraft>,
+    face: FaceBox,
+    ctx: EntityContext,
+    patches: [scarpa.quantities.EvaluatedMaterialPatch],
+    materials: [scarpa.fields.Material],
+    swatches: [MaterialSwatch],
+    face_u0: i64,
+    face_u1: i64,
+    face_v0: i64,
+    face_v1: i64,
+    choice: u8,
+    patch_start: u64,
+    patch_end: u64,
+    role: MaterialRole,
+    layer_index: Option<u64>,
+) -> () {
+    let rows: Vec<PatchRow> = []
+    for p in patch_start..patch_end {
+        let patch = patches[p].patch
+        if patch.min_u_um >= face_u0 && patch.max_u_um <= face_u1 && patch.min_v_um >= face_v0 && patch.max_v_um <= face_v1 {
+            let material = choice_material(materials, patches[p], choice)
+            if !material.is_empty() { push_patch(mut rows, patch.min_u_um, patch.max_u_um, patch.min_v_um, patch.max_v_um, material) }
+        }
+    }
+    let merged = merge_rows(rows, face_u0, face_u1)
+    for i in 0..merged.len() {
+        let colour = swatch_colour(swatches, merged[i].material)
+        for s in 0..merged[i].spans.len() {
+            let span = merged[i].spans[s]
+            quads.push(patch_quad(face, ctx, span.u0, span.u1, merged[i].v0, merged[i].v1, colour, merged[i].material, role, layer_index))
+        }
+    }
+}
+
+/// EnvelopeCoupled cut faces carry the evaluated layer build-up: bands across
+/// the validated layer axis from the solid's datum face, sampled through the
+/// shared layer field evaluation at the face centre.
+fn add_band_quads(
+    mut quads: Vec<QuadDraft>,
+    face: FaceBox,
+    ctx: EntityContext,
+    stack: Option<scarpa.fields.MaterialStack>,
+    materials: [scarpa.fields.Material],
+    swatches: [MaterialSwatch],
+) -> () fails { scarpa.model.ModelError } {
+    let .Some(stack_value) = stack else { return }
+    let centre_x = (face.lo.x_um + face.hi.x_um) / 2
+    let centre_y = (face.lo.y_um + face.hi.y_um) / 2
+    let centre_z = (face.lo.z_um + face.hi.z_um) / 2
+    let (u, v) = surface_uv(ctx, centre_x, centre_y, centre_z)
+    let solid_lo = axis_coordinate(face.lo, ctx.layer_axis)
+    let solid_hi = axis_coordinate(face.hi, ctx.layer_axis)
+    let datum_plane = if ctx.datum_sign < 0 { solid_lo } else { solid_hi }
+    let cumulative: i64 = 0
+    for k in 0..stack_value.layers.len() {
+        let sample = stack_value.layers[k].evaluate(materials, u, v)?
+        let thickness = sample.thickness_um
+        let start_c = datum_plane + ctx.layer_sign * cumulative
+        let end_c = start_c + ctx.layer_sign * thickness
+        cumulative += thickness
+        let raw_lo = if start_c < end_c { start_c } else { end_c }
+        let raw_hi = if start_c > end_c { start_c } else { end_c }
+        let band_lo = if raw_lo > solid_lo { raw_lo } else { solid_lo }
+        let band_hi = if raw_hi < solid_hi { raw_hi } else { solid_hi }
+        if band_hi > band_lo {
+            let material = sample.material_id.clone()
+            let colour = swatch_colour(swatches, material)
+            quads.push(QuadDraft {
+                lo: set_axis(face.lo, ctx.layer_axis, band_lo),
+                hi: set_axis(face.hi, ctx.layer_axis, band_hi),
+                axis: face.axis,
+                colour: colour,
+                material: material,
+                role: .SectionLayer,
+                layer_index: .Some(k),
+            })
+        }
+    }
+}
+
+fn build_face_quads(
+    face: FaceBox,
+    ctx: EntityContext,
+    stack: Option<scarpa.fields.MaterialStack>,
+    patches: [scarpa.quantities.EvaluatedMaterialPatch],
+    materials: [scarpa.fields.Material],
+    swatches: [MaterialSwatch],
+    patch_start: u64,
+    patch_end: u64,
+) -> Vec<QuadDraft> fails { scarpa.model.ModelError } {
+    let quads: Vec<QuadDraft> = []
+    if ctx.has_stack && ctx.patches_supported {
+        let is_datum = face.axis == ctx.datum_axis && face.sign == ctx.datum_sign
+        let is_back = face.axis == ctx.datum_axis && face.sign == -ctx.datum_sign
+        let face_u0 = face.lo.x_um
+        let face_u1 = face.hi.x_um
+        let face_v0 = if ctx.surface_vertical { face.lo.z_um } else { face.lo.y_um }
+        let face_v1 = if ctx.surface_vertical { face.hi.z_um } else { face.hi.y_um }
+        let first_layer: Option<u64> = match stack { .Some(s) => if s.layers.len() > 0 { .Some(0) } else { .None }, .None => .None }
+        let last_layer: Option<u64> = match stack { .Some(s) => if s.layers.len() > 0 { .Some(s.layers.len() - 1) } else { .None }, .None => .None }
+        if is_datum {
+            if ctx.coupled {
+                add_patch_quads(mut quads, face, ctx, patches, materials, swatches, face_u0, face_u1, face_v0, face_v1, 0, patch_start, patch_end, .SurfaceFace, first_layer)
+            } else {
+                add_patch_quads(mut quads, face, ctx, patches, materials, swatches, face_u0, face_u1, face_v0, face_v1, 1, patch_start, patch_end, .ProjectedField, .None)
+            }
+        } else if ctx.coupled && face.axis != ctx.layer_axis {
+            add_band_quads(mut quads, face, ctx, stack, materials, swatches)?
+        } else if ctx.coupled && is_back {
+            add_patch_quads(mut quads, face, ctx, patches, materials, swatches, face_u0, face_u1, face_v0, face_v1, 2, patch_start, patch_end, .SurfaceFace, last_layer)
+        }
+    }
+    if quads.len() == 0 {
+        quads.push(QuadDraft { lo: face.lo, hi: face.hi, axis: face.axis, colour: NEUTRAL_COLOUR.clone(), material: "", role: .NeutralUnmapped, layer_index: .None })
+    }
+    quads
+}
+
+fn push_solid_faces(
+    mut faces: Vec<SceneFace>,
+    entity_id: str,
+    solid_index: u64,
+    ctx: EntityContext,
+    stack: Option<scarpa.fields.MaterialStack>,
+    patches: [scarpa.quantities.EvaluatedMaterialPatch],
+    materials: [scarpa.fields.Material],
+    swatches: [MaterialSwatch],
+    patch_start: u64,
+    patch_end: u64,
+    x0: i64,
+    x1: i64,
+    y0: i64,
+    y1: i64,
+    z0: i64,
+    z1: i64,
+) -> () fails { scarpa.model.ModelError } {
+    for axis_index in 0..3 {
+        let axis: u8 = axis_index.to_u8()
+        for sign_step in 0..2 {
+            let sign: i64 = if sign_step == 0 { -1 } else { 1 }
+            let face = face_box(axis, sign, x0, x1, y0, y1, z0, z1)
+            let group = classify_face(ctx.has_stack, ctx.datum_axis, ctx.datum_sign, axis, sign)
+            let drafts = build_face_quads(face, ctx, stack, patches, materials, swatches, patch_start, patch_end)?
+            let quads: Vec<SceneQuad> = []
+            for qi in 0..drafts.len() {
+                let draft = drafts[qi]
+                let item_id = make_item_id(entity_id, solid_index, group, axis, sign, draft.role, draft.material, draft.layer_index, qi)
+                quads.push(SceneQuad {
+                    item_id: item_id,
+                    entity_id: entity_id.clone(),
+                    solid_index: solid_index,
+                    face_group: group,
+                    face_axis: axis,
+                    face_sign: sign,
+                    role: draft.role,
+                    material_id: draft.material.clone(),
+                    layer_index: draft.layer_index,
+                    colour: draft.colour.clone(),
+                    lo: draft.lo,
+                    hi: draft.hi,
+                    axis: draft.axis,
+                    face_lo: face.lo,
+                    face_hi: face.hi,
+                })
+            }
+            faces.push(SceneFace { entity_id: entity_id.clone(), solid_index: solid_index, face_group: group, axis: axis, sign: sign, lo: face.lo, hi: face.hi, quads: quads })
+        }
+    }
+}
+
+fn bound_update(bounds: SceneBounds, x0: i64, x1: i64, y0: i64, y1: i64, z0: i64, z1: i64) -> SceneBounds {
+    let result = bounds
+    if !result.has_geometry {
+        result.min_x_um = x0
+        result.max_x_um = x1
+        result.min_y_um = y0
+        result.max_y_um = y1
+        result.min_z_um = z0
+        result.max_z_um = z1
+        result.has_geometry = true
+    } else {
+        if x0 < result.min_x_um { result.min_x_um = x0 }
+        if x1 > result.max_x_um { result.max_x_um = x1 }
+        if y0 < result.min_y_um { result.min_y_um = y0 }
+        if y1 > result.max_y_um { result.max_y_um = y1 }
+        if z0 < result.min_z_um { result.min_z_um = z0 }
+        if z1 > result.max_z_um { result.max_z_um = z1 }
+    }
+    result
+}
+
+fn glazing_fact(
+    building: scarpa.model.Building,
+    host_id: str,
+    opening_id: str,
+    opening: scarpa.ecs.Opening,
+    host_component: scarpa.geometry.Component,
+    datum_axis: u8,
+    datum_sign: i64,
+) -> GlazingFact {
+    let stack_opt = building.entities.optional_material_stack(opening_id)
+    let material_ids: Vec<str> = []
+    let layer_count: u64 = match stack_opt { .Some(s) => s.layers.len(), .None => 0 }
+    let total: i64 = 0
+    let constant = layer_count > 0
+    let has_distributions = false
+    if stack_opt is .Some(stack) {
+        for layer in stack.layers {
+            material_ids.push(layer.base.material_id.clone())
+            if layer.thickness_um is .Some(_) {
+                constant = false
+            } else {
+                total += layer.base.thickness_um
+            }
+            if layer.material is .Some(_) || layer.properties.len() > 0 { has_distributions = true }
+        }
+    }
+    let total_thickness_um: Option<i64> = if constant { .Some(total) } else { .None }
+    let single_homogeneous_layer = layer_count == 1 && constant && !has_distributions
+    let cut_attributed = match opening.cut_node_id {
+        .Some(node) => host_component.source.tree.has_reachable_subtract(node),
+        .None => false,
+    }
+    // Flushness is evaluated from the pane and host geometry, never assumed.
+    let flush_at_datum: Option<bool> = .None
+    let datum_offset_um: Option<i64> = .None
+    let outer_attempt = try { scarpa.relations.outer_prism(host_component)? }
+    if outer_attempt is .Ok(outer) {
+        if building.entities.optional_geometry(opening_id) is .Some(pane_geometry) {
+            let pane_attempt = try { pane_geometry.source.evaluate()? }
+            if pane_attempt is .Ok(pane_eval) {
+                let pane_count = pane_eval.backend.prisms.len() + pane_eval.backend.height_cells.len()
+                if pane_count > 0 {
+                    let first = if pane_eval.backend.prisms.len() > 0 {
+                        let prism = pane_eval.backend.prisms[0]
+                        (axis_min(prism.rectangle, prism.base_z_um, datum_axis), axis_max(prism.rectangle, prism.top_z_um, datum_axis))
+                    } else {
+                        let cell = pane_eval.backend.height_cells[0]
+                        (axis_min(cell.rectangle, cell.base_z_um, datum_axis), axis_max(cell.rectangle, cell.top_z_um, datum_axis))
+                    }
+                    let pane_min = first.0
+                    let pane_max = first.1
+                    let outer_min = axis_min(outer.rectangle, outer.base_z_um, datum_axis)
+                    let outer_max = axis_max(outer.rectangle, outer.top_z_um, datum_axis)
+                    let datum_plane = if datum_sign < 0 { outer_min } else { outer_max }
+                    let near = if datum_sign < 0 { pane_min } else { pane_max }
+                    let delta = if datum_sign < 0 { near - datum_plane } else { datum_plane - near }
+                    datum_offset_um = .Some(delta)
+                    flush_at_datum = .Some(delta == 0)
+                }
+            }
+        }
+    }
+    GlazingFact {
+        opening_id: opening_id.clone(),
+        host_id: host_id.clone(),
+        material_ids: material_ids,
+        layer_count: layer_count,
+        total_thickness_um: total_thickness_um,
+        single_homogeneous_layer: single_homogeneous_layer,
+        flush_at_datum: flush_at_datum,
+        datum_offset_um: datum_offset_um,
+        cut_attributed: cut_attributed,
+    }
+}
+
+fn axis_min(rect: scarpa.geometry.Rect2, base_z_um: i64, axis: u8) -> i64 {
+    if axis == 0 { rect.min.x_um } else if axis == 1 { rect.min.y_um } else { base_z_um }
+}
+
+fn axis_max(rect: scarpa.geometry.Rect2, top_z_um: i64, axis: u8) -> i64 {
+    if axis == 0 { rect.max.x_um } else if axis == 1 { rect.max.y_um } else { top_z_um }
+}
+
+/// Build the view-neutral Scene from the shared evaluated model.
+pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.model.ModelError } {
+    let swatches = material_palette(building.materials)
+    let faces: Vec<SceneFace> = []
+    let entity_count: u64 = 0
+    let prism_count: u64 = 0
+    let height_cell_count: u64 = 0
+    let patch_count: u64 = 0
+    let bounds = SceneBounds.empty()
+    let coupled_any = false
+    let fixed_any = false
+    let datum_faces: Vec<DatumFaceFact> = []
+    let glazing: Vec<GlazingFact> = []
+    let exact_prismatic = false
+    let sampled_height_field = false
+    let has_height_bound = false
+    let height_bound = 0.0
+    let numeric_zero = true
+    let register = GeometryRegister.Nominal
+    for g in 0..building.entities.geometry.len() {
+        let id = building.entities.geometry[g].entity_id.clone()
+        let component = building.entities.geometry[g].value.clone()
+        let evaluated = component.source.evaluate()?
+        let solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len()
+        if solid_count > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
+        entity_count += 1
+        prism_count += evaluated.backend.prisms.len()
+        height_cell_count += evaluated.backend.height_cells.len()
+        match evaluated.tolerance.accuracy {
+            .ExactPrismatic => { exact_prismatic = true },
+            .SampledHeightField { height_error_upper_bound_um, .. } => {
+                sampled_height_field = true
+                match height_error_upper_bound_um {
+                    .Some(bound) => {
+                        if !has_height_bound || bound > height_bound {
+                            height_bound = bound
+                            has_height_bound = true
+                        }
+                    },
+                    .None => {},
+                }
+            },
+        }
+        if evaluated.tolerance.numeric_absolute != 0.0 || evaluated.tolerance.numeric_relative != 0.0 { numeric_zero = false }
+        match component.source.representation {
+            .Nominal => {},
+            .AsBuilt { .. } => { register = GeometryRegister.AsBuilt },
+        }
+        for i in 0..evaluated.backend.prisms.len() {
+            let prism = evaluated.backend.prisms[i]
+            bounds = bound_update(bounds, prism.rectangle.min.x_um, prism.rectangle.max.x_um, prism.rectangle.min.y_um, prism.rectangle.max.y_um, prism.base_z_um, prism.top_z_um)
+        }
+        for i in 0..evaluated.backend.height_cells.len() {
+            let cell = evaluated.backend.height_cells[i]
+            bounds = bound_update(bounds, cell.rectangle.min.x_um, cell.rectangle.max.x_um, cell.rectangle.min.y_um, cell.rectangle.max.y_um, cell.base_z_um, cell.top_z_um)
+        }
+        let stack_opt = building.entities.optional_material_stack(id)
+        let patches: Vec<scarpa.quantities.EvaluatedMaterialPatch> = match stack_opt {
+            .Some(_) => {
+                let evaluated_patches = scarpa.quantities.evaluated_material_patches(building, id)?
+                patch_count += evaluated_patches.len()
+                evaluated_patches
+            },
+            .None => [],
+        }
+        // Index the shared patch list by owning solid once: each face then reads
+        // only its own solid's patch range instead of rescanning every patch.
+        let patch_start: Vec<u64> = []
+        let patch_len: Vec<u64> = []
+        for _ in 0..solid_count { patch_start.push(0); patch_len.push(0) }
+        for p in 0..patches.len() {
+            let si = patches[p].solid_index
+            if si < solid_count {
+                if patch_len[si] == 0 { patch_start[si] = p }
+                patch_len[si] += 1
+            }
+        }
+        let datum_world = component.source.frame.world_normal(component.source.datum)
+        let (datum_axis, datum_sign) = normal_axis(datum_world)
+        let surface_vertical = component.surface == .Vertical
+        let patches_supported = if surface_vertical { datum_axis == 1 } else { datum_axis == 2 }
+        let coupled = false
+        let layer_axis: u8 = 1
+        let layer_sign: i64 = 1
+        let fixed_this = false
+        if building.entities.index.assemblies.lookup(id) is .Some(_) {
+            let assembly = building.entities.assembly(id)?
+            if assembly.policy.build_up == .EnvelopeCoupled {
+                let local_layer = scarpa.contracts.layer_normal(assembly.policy)
+                if reference_face(local_layer) is .Some(local_face) {
+                    let world_layer = component.source.frame.world_normal(local_face)
+                    let (axis_value, sign_value) = normal_axis(world_layer)
+                    if axis_value == datum_axis && assembly.policy.build_up == .EnvelopeCoupled && stack_opt is .Some(_) {
+                        coupled = true
+                        layer_axis = axis_value
+                        layer_sign = sign_value
+                    }
+                }
+            } else {
+                fixed_this = true
+                fixed_any = true
+            }
+        }
+        if coupled { coupled_any = true }
+        datum_faces.push(DatumFaceFact {
+            entity_id: id.clone(),
+            axis: datum_axis,
+            sign: datum_sign,
+            has_stack: stack_opt is .Some(_),
+            coupled: coupled,
+            fixed_envelope: fixed_this,
+        })
+        for hosted in building.entities.openings_for_host(id) {
+            glazing.push(glazing_fact(building, id, hosted.entity_id, hosted.value, component, datum_axis, datum_sign))
+        }
+        let bu0: i64 = 0
+        let bu1: i64 = 0
+        let bv0: i64 = 0
+        let bv1: i64 = 0
+        if stack_opt is .Some(_) {
+            let (bound_u0, bound_u1, bound_v0, bound_v1) = evaluated.backend.surface_bounds(component.surface)?
+            bu0 = bound_u0
+            bu1 = bound_u1
+            bv0 = bound_v0
+            bv1 = bound_v1
+        }
+        let ctx = EntityContext {
+            surface_vertical: surface_vertical,
+            datum_axis: datum_axis,
+            datum_sign: datum_sign,
+            has_stack: stack_opt is .Some(_),
+            patches_supported: patches_supported,
+            coupled: coupled,
+            layer_axis: layer_axis,
+            layer_sign: layer_sign,
+            bounds_min_u: bu0,
+            bounds_max_u: bu1,
+            bounds_min_v: bv0,
+            bounds_max_v: bv1,
+        }
+        for i in 0..evaluated.backend.prisms.len() {
+            let prism = evaluated.backend.prisms[i]
+            let si = i
+            let start = patch_start[si]
+            push_solid_faces(mut faces, id, si, ctx, stack_opt, patches, building.materials, swatches, start, start + patch_len[si], prism.rectangle.min.x_um, prism.rectangle.max.x_um, prism.rectangle.min.y_um, prism.rectangle.max.y_um, prism.base_z_um, prism.top_z_um)?
+        }
+        let cell_base = evaluated.backend.prisms.len()
+        for i in 0..evaluated.backend.height_cells.len() {
+            let cell = evaluated.backend.height_cells[i]
+            let si = cell_base + i
+            let start = patch_start[si]
+            push_solid_faces(mut faces, id, si, ctx, stack_opt, patches, building.materials, swatches, start, start + patch_len[si], cell.rectangle.min.x_um, cell.rectangle.max.x_um, cell.rectangle.min.y_um, cell.rectangle.max.y_um, cell.base_z_um, cell.top_z_um)?
+        }
+    }
+    if entity_count == 0 { fail .InvalidModel { detail: "building has no geometry components to render" } }
+    let design = building.design_hash()
+    let digest = if design.len() >= 12 { design[0..12].clone() } else { design.clone() }
+    let accuracy = AccuracyRecord {
+        exact_prismatic: exact_prismatic,
+        sampled_height_field: sampled_height_field,
+        height_error_upper_bound_um: if has_height_bound { .Some(height_bound) } else { .None },
+        numeric_absolute_zero: numeric_zero,
+        numeric_relative_zero: numeric_zero,
+    }
+    let facts = CaptionFacts {
+        building_id: building.id.clone(),
+        building_name: building.name.clone(),
+        design_hash: design.clone(),
+        design_digest: digest,
+        entity_count: entity_count,
+        prism_count: prism_count,
+        height_cell_count: height_cell_count,
+        patch_count: patch_count,
+        bounds: bounds,
+        coupled_any: coupled_any,
+        fixed_any: fixed_any,
+        has_openings: building.entities.openings.len() > 0,
+        has_prisms: prism_count > 0,
+        has_height_cells: height_cell_count > 0,
+        datum_faces: datum_faces,
+        glazing: glazing,
+        register: register,
+        accuracy: accuracy,
+    }
+    Scene {
+        facts: facts,
+        faces: faces,
+        palette: swatches,
+        bounds: bounds,
+        design_hash: design,
+        accuracy: accuracy,
+        register: register,
+    }
+}
+
+// ------------------------------------------------------------- vocabulary ----
+
+/// Legend facts for the items actually drawn in one view: materials that
+/// appear among drawn quads in declared material order, plus whether the
+/// neutral role colour was drawn.
+@derive(std.Eq)
+pub struct SceneLegend {
+    pub swatches: Vec<MaterialSwatch>,
+    pub neutral_used: bool,
+}
+
+pub fn legend(scene: Scene, drawn: [SceneQuad]) -> SceneLegend {
+    let swatches: Vec<MaterialSwatch> = []
+    for swatch in scene.palette {
+        let used_here = false
+        for quad in drawn {
+            if quad.material_id == swatch.id { used_here = true }
+        }
+        if used_here { swatches.push(MaterialSwatch { id: swatch.id.clone(), colour: swatch.colour.clone() }) }
+    }
+    let neutral_used = false
+    for quad in drawn {
+        if quad.material_id.is_empty() { neutral_used = true }
+        if quad.role == .NeutralUnmapped { neutral_used = true }
+    }
+    SceneLegend { swatches: swatches, neutral_used: neutral_used }
+}
+
+/// Checked view request: reserved cut kinds (Plan, Section) fail typed and are
+/// never drawn as an uncut projection.
+pub fn ensure_view_supported(view: ViewDefinition) -> () fails { scarpa.model.ModelError } {
+    match view.kind {
+        .Plan => fail .Unsupported { feature: "plan cut view", detail: "plan cuts are not implemented; 'top' is the uncut straight-down projection and 'elevation' is the direction -Y view" },
+        .Section => fail .Unsupported { feature: "section cut view", detail: "section cuts are not implemented; no vertical cut plane is applied" },
+        _ => {},
+    }
+}
+
+/// Core-owned vocabulary output: fully worded text the SVG backend lays out.
+@derive(std.Eq)
+pub struct CaptionLines {
+    pub view_label: str,
+    pub title: str,
+    pub document_title: str,
+    pub header_line: str,
+    pub facts_line: str,
+    pub faces_line: str,
+    pub scope_lines: Vec<str>,
+    pub legend_title: str,
+    pub legend_subtitle: str,
+    pub neutral_label: str,
+    pub legend_notes: Vec<str>,
+}
+
+/// Core-owned caption/legend vocabulary: turns Scene facts and view counts
+/// into text. Backends only position these strings.
+pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, drawn_polygon_count: u64) -> CaptionLines {
+    let facts = scene.facts
+    let view_label = view.view_id.clone()
+    let title = "${facts.building_id} - ${facts.building_name}"
+    let document_title = "${title} (${view_label} evaluated-geometry diagnostic)"
+    let header_line = "Scarpa evaluated-geometry diagnostic | ${view_label} view | orthographic | ${orientation_text(view)}"
+    let bbox_x = scene.bounds.width_m()
+    let bbox_y = scene.bounds.depth_m()
+    let bbox_z = scene.bounds.height_m()
+    let facts_line = "Static evaluated model | design ${facts.design_digest} | ${facts.entity_count} geometry entities | ${facts.prism_count} prisms | ${facts.height_cell_count} height cells | bbox ${fmt_trimmed(bbox_x, 4)} x ${fmt_trimmed(bbox_y, 4)} x ${fmt_trimmed(bbox_z, 4)} m"
+    let faces_line = "Faces from evaluated prisms/height cells after CSG | ${facts.patch_count} evaluated material patches | ${drawn_polygon_count} drawn polygons after coalescing and exact visibility splitting | ${visible_face_count} visible faces"
+    let scope_lines: Vec<str> = [
+        "Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and",
+        "not an interactive viewer. Opening cuts and wall thickness are the evaluated prism/height-cell CSG, not a rectangular fallback; sampled heights stay flat cells.",
+        "Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.",
+    ]
+    let note_lines: Vec<str> = [
+        "Surface patches: colour = evaluated",
+        "material at the patch midpoint.",
+    ]
+    if facts.coupled_any {
+        note_lines.push("Coupled datum face = substrate (first)")
+        note_lines.push("layer; back face = last layer.")
+        note_lines.push("EnvelopeCoupled cut faces show the")
+        note_lines.push("evaluated layer build-up as bands.")
+    }
+    if facts.fixed_any {
+        note_lines.push("FixedEnvelope datum = thickest layer.")
+        note_lines.push("FixedEnvelope: layers are projected")
+        note_lines.push("surface fields, cut faces stay neutral.")
+    }
+    note_lines.push("Visible edges = evaluated face outlines.")
+    note_lines.push("Draw order = exact BSP splitting of")
+    note_lines.push("axis-aligned faces, far-to-near; no")
+    note_lines.push("transparency or z-buffer approximation is faked.")
+    note_lines.push("Legend lists emitted colours even where")
+    note_lines.push("a nearer face occludes another face.")
+    CaptionLines {
+        view_label: view_label,
+        title: title,
+        document_title: document_title,
+        header_line: header_line,
+        facts_line: facts_line,
+        faces_line: faces_line,
+        scope_lines: scope_lines,
+        legend_title: "Materials",
+        legend_subtitle: "evaluated material id to flat colour",
+        neutral_label: "unmapped / neutral face",
+        legend_notes: note_lines,
+    }
+}
