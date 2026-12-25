@@ -42,8 +42,8 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     0
 }
 
-priv fn reject_input(detail: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    emit_line("scarpa: $detail")?
+pub fn reject_input(detail: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("scarpa: $detail")
     2
 }
 
@@ -69,34 +69,27 @@ priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.St
     report(result.building)?
 }
 
+pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    if arguments.len() == 0 { report(load("examples/insulated-wall.scarpa.json")?)?; 0 }
+    else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
+    else if arguments[0] == "load" {
+        if arguments.len() < 2 || arguments.len() > 3 { reject_input("load needs BUILDING.json and optional SAVED.json") }
+        else { load_command(arguments)?; 0 }
+    }
+    else if arguments[0] == "run" {
+        if arguments.len() != 4 { reject_input("run needs BUILDING.json, JOURNAL.json and SAVED.json") }
+        else { run_command(arguments)?; 0 }
+    }
+    else if arguments[0] == "replay" {
+        if arguments.len() != 5 { reject_input("replay needs BUILDING, JOURNAL, REPLAYED and SAVED paths") }
+        else { replay_command(arguments)?; 0 }
+    }
+    else if arguments.len() == 1 { report(load(arguments[0])?)?; 0 }
+    else { reject_input("unknown command ${arguments[0]}; run scarpa help") }
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
-        let arguments = std.os.args()
-        match arguments.len() {
-            0 => { report(load("examples/insulated-wall.scarpa.json")?)?; 0 },
-            1 => {
-                if arguments[0] == "help" {
-                    usage()?
-                } else {
-                    report(load(arguments[0])?)?
-                }
-                0
-            },
-            _ => match arguments[0] {
-                "load" => {
-                    if arguments.len() < 2 || arguments.len() > 3 { reject_input("load needs BUILDING.json and optional SAVED.json")? }
-                    else { load_command(arguments)?; 0 }
-                },
-                "run" => {
-                    if arguments.len() != 4 { reject_input("run needs BUILDING.json, JOURNAL.json and SAVED.json")? }
-                    else { run_command(arguments)?; 0 }
-                },
-                "replay" => {
-                    if arguments.len() != 5 { reject_input("replay needs BUILDING, JOURNAL, REPLAYED and SAVED paths")? }
-                    else { replay_command(arguments)?; 0 }
-                },
-                _ => reject_input("unknown command ${arguments[0]}; run scarpa help")?,
-            },
-        }
+        dispatch(std.os.args())?
     }
 }

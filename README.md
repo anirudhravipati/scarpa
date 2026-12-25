@@ -19,7 +19,7 @@ This branch implements the small, reviewable v0 core:
 - Deterministic, six-tick inspection agents using the effect services `Sense`, `Move`, `Wait`,
   `ModifyBoundary`, and `EmitMetric`.
 - An ordered, event-sourced journal with exact replay and divergence rejection.
-- Seven native Blood unit/integration tests.
+- Nine native Blood unit/integration tests.
 
 The bundled [insulated-wall example](examples/insulated-wall.scarpa.json) has a 5 m × 3 m wall,
 three material layers, and a 1.5 m × 1.4 m glazed window. Its initial opaque U-value is

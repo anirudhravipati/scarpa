@@ -51,7 +51,7 @@ Run commands from the repository root:
 # Type and ownership checking of the complete package.
 blood check
 
-# Execute the seven unit/integration tests using the native test engine.
+# Execute the nine unit/integration tests using the native test engine.
 blood test
 
 # Optional explicit lint paths.
@@ -73,7 +73,7 @@ blood run -- examples/insulated-wall.scarpa.json
 
 `run` executes a fixed, scripted six-tick inspection round: Sense, Move one metre on X, Wait one simulated tick, EmitMetric (the sensed opaque U-value), ModifyBoundary (add thickness to the wall insulation layer), then Sense again. Replay starts with the saved original building, not the modified one. It reconstructs the world and compares every effect, event sequence, tick and reading against the input journal. Diverging, truncated, or empty journals are rejected. Saving **replaces** the named output file; use fresh output paths for a new run.
 
-The CLI returns `0` on success and `2` for invalid commands or argument counts. With no command, a single argument is a building-file path (`help` is the exception). File I/O, invalid saved data, and simulation errors use Blood's standard native failure status (`1` on this machine); the contained model's `ModelError` remains typed in the library API.
+The CLI returns `0` on success and `2` for invalid commands or argument counts, whose diagnostics go to stderr. With no command, a single argument is a building-file path (`help` is the exception). File I/O, invalid saved data, and simulation errors use Blood's standard native failure status (`1` on this machine); the contained model's `ModelError` remains typed in the library API.
 
 ## Data and numerical conventions
 
@@ -98,11 +98,11 @@ No viewer, mesh renderer, UI, structural kernel, daylight kernel, network servic
 Validated on this Windows machine with Blood v0.0.23, LLVM 23.1.7, and the Windows 10.0.26100 SDK:
 
 - `blood check`: **ok** for the complete package.
-- `blood test`: **7 executed, 7 passed, 0 failed, 0 refused** using the default native engine.
+- `blood test`: **9 executed, 9 passed, 0 failed, 0 refused** using the default native engine.
 - `blood lint src/model.blood src/quantities.blood src/agent.blood src/controller.blood src/main.blood tests/core_tests.blood`: **0 findings**.
 - `blood build -o build/scarpa.exe`: **ok**, producing a native CLI executable.
 - Native CLI load → run → replay completed successfully. The saved journal and modified building each matched their replayed counterparts byte-for-byte.
 - The example's opaque U-value changed to `0.16490341371482417 W/(m2.K)` after 50 mm of insulation was added; its area-weighted U-value became `0.8597656537434669 W/(m2.K)`.
-- JSON round-trip, U-value/resistance, each layer's volume/cost/carbon, all five effects in order, repeat-run determinism, full replay, rejection of a changed Wait effect, and no-op ticks are covered by the seven tests.
+- JSON round-trip, U-value/resistance, each layer's volume/cost/carbon, all five effects in order, repeat-run determinism, full replay, rejection of a changed Wait effect, CLI rejection status/output, unknown-command dispatch, and no-op ticks are covered by the nine tests.
 
 The VM engine is not presented as a substitute for these tests: in v0.0.23, tests using host-backed shared state require native execution. A separate generated-project VM smoke test passed one test, but did not execute Scarpa's code. Cross-platform execution and other toolchains were not tested.

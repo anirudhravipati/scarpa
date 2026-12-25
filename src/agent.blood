@@ -199,4 +199,3 @@ pub layer EmitMetric.Journal(
         }
     }
 }
-

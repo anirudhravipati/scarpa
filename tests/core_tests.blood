@@ -109,3 +109,17 @@ test "no-op ticks after the round do not change the deterministic journal" {
         assert replayed.journal == result.journal
     }
 }
+
+test "CLI rejection returns a usage-error status" {
+    provide { std.sys.Stdio.Capture } {
+        assert scarpa.cli.reject_input("unknown command") == 2
+        assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: unknown command\n"
+    }
+}
+
+test "CLI unknown-command dispatch returns a usage-error status" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert scarpa.cli.dispatch(["unknown", "extra"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: unknown command unknown; run scarpa help\n"
+    }
+}
