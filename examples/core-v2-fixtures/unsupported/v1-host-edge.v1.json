@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "id": "scarpa-fixture-invalid-v1-host-edge",
-  "name": "Invalid v1 fixture: nonzero host_edge",
+  "id": "scarpa-fixture-unsupported-v1-host-edge",
+  "name": "Unsupported v2-migration fixture: v1 host_edge=1 (valid v0 input, rejected as unsupported by current v2 migration)",
   "spaces": [
     { "id": "studio-legacy", "name": "Legacy studio", "boundary_ids": ["wall-north"] }
   ],

@@ -118,11 +118,14 @@ Independent targets:
 
 Migration assertions:
 
-- `Building.from_json` produces `schema_version == 2`, the same IDs, one
-  geometry/assembly/material-stack pair for the wall and one for the opening, one
-  `DeclaredBoundaries` space, and inferred order only where v1 explicitly encoded
-  it (layers). **No Port, Relation, Adjacent/Attached/Hosts/FlowsTo edge, and no
-  InstanceField is fabricated:** their lengths are 0 after migration.
+- `Building.from_json` produces `schema_version == 2` and the same IDs. The
+  wall becomes one geometry component, one assembly and one material stack. The
+  `window-north-01` opening becomes a declared opening component plus one
+  material stack; it gets **no independent geometry component** (matching
+  section 2 above). The space is one `DeclaredBoundaries` space. Inferred order
+  exists only where v1 explicitly encoded it (layer order). **No Port, Relation,
+  Adjacent/Attached/Hosts/FlowsTo edge, and no InstanceField is fabricated:**
+  their lengths are 0 after migration.
 - The migrated geometry is the explicit v1 rectangle/extrusion; datum is the
   legacy `NegativeY` vertical face, growth `Inward`, `EnvelopeCoupled`; frame is
   the local right-handed Z-up frame. No other world frame or curved recipe is
@@ -134,9 +137,14 @@ Migration assertions:
   conditions from the v1 environment and the migration indoor value.
 - `quantity_report` matches the targets above. Native JSON encode -> decode
   -> encode is byte-identical, and the migrated model equals a second decode.
-- Negative controls: v1 with `host_edge != 0` is rejected as unsupported before
-  migration; a non-corner profile is rejected without replacing it by a bounding
-  rectangle; schema version 99 is rejected.
+- Migration control: v1 with `host_edge != 0` is a **valid v0-baseline input**
+  (the v0 host-edge rule would select the remaining edge, giving
+  0.315 x 2.8 = 0.882 m2 for this fixture), but the **current v2 conversion
+  deliberately rejects it as `Unsupported`** rather than guessing a named host
+  reference face. It is therefore an unsupported-migration fixture, not an
+  invalid v1/v0 input. See `unsupported/v1-host-edge.v1.json`.
+- Negative controls: a non-corner profile is rejected without replacing it by
+  a bounding rectangle; schema version 99 is rejected.
 
 ### 2. `layered-wall.v2.json` — v2 components, opening preservation, reference layer policy
 
@@ -434,6 +442,14 @@ implementation claim:
 
 ### 6. `invalid/*.json` — deliberate rejection fixtures
 
+Separate **unsupported-migration** fixture (not an invalid input):
+`unsupported/v1-host-edge.v1.json` has v1 `host_edge = 1`. The v0 baseline
+accepts this input and derives 0.882 m2 from the remaining configured profile
+edge (0.315 m x 2.8 m); the current v2 migration explicitly rejects it with
+`Unsupported` because it will not guess a named reference face. Assertions must
+scope that rejection to the v2 conversion path, never claim the v1/v0 input is
+itself invalid or malformed.
+
 Every negative fixture must return a typed error (`std.json.Bad` or
 `ModelError.InvalidModel/UnknownId/Unsupported`) within normal bounded time; none
 may crash, panic, time out, silently drop a field, or fabricate a repaired model.
@@ -442,7 +458,6 @@ where needed; the fixture intent is fixed here:
 
 | Fixture | Deliberate defect | Required behavior |
 |---|---|---|
-| `invalid/v1-host-edge.json` | v1 `host_edge = 1` | migration rejects as unsupported; no reference-face guess |
 | `invalid/v1-nonrect-profile.json` | v1 4-point non-corner trapezoid profile | reject; no bounding-rectangle fabrication |
 | `invalid/schema-v99.json` | building `schema_version = 99` | reject unsupported version before decoding |
 | `invalid/empty-stack.v2.json` | material stack with no layers | reject `InvalidModel` |
