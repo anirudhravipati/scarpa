@@ -1,6 +1,8 @@
-# ArchSim
+# Scarpa
 
 An agent-native simulator of the built environment, written in [Blood](https://blood-lang.org/).
+
+(Formerly ArchSim.)
 
 **Premise:** geometry, appearance, and engineering simulations share **one primitive model**.
 A wall is defined once — geometry plus an ordered stack of material layers plus openings —
