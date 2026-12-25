@@ -1,0 +1,180 @@
+namespace scarpa.property_tests
+
+const LEGACY_SAMPLE: str = "{\"schema_version\":1,\"id\":\"property-seed\",\"name\":\"Seeded component model\",\"spaces\":[{\"id\":\"room\",\"name\":\"Room\",\"boundary_ids\":[\"wall\"]}],\"materials\":[{\"id\":\"brick\",\"name\":\"Brick\",\"conductivity_w_mk\":0.77,\"cost_per_m2\":1.0,\"embodied_carbon_kg_co2e_per_m2\":1.0},{\"id\":\"insulation\",\"name\":\"Insulation\",\"conductivity_w_mk\":0.035,\"cost_per_m2\":1.0,\"embodied_carbon_kg_co2e_per_m2\":1.0},{\"id\":\"lining\",\"name\":\"Lining\",\"conductivity_w_mk\":0.25,\"cost_per_m2\":1.0,\"embodied_carbon_kg_co2e_per_m2\":1.0}],\"boundaries\":[{\"id\":\"wall\",\"kind\":{\"Wall\":{}},\"geometry\":{\"profile\":[{\"x_um\":0,\"y_um\":0},{\"x_um\":5000000,\"y_um\":0},{\"x_um\":5000000,\"y_um\":262500},{\"x_um\":0,\"y_um\":262500}],\"extrusion_um\":3000000,\"position\":{\"x_um\":0,\"y_um\":0,\"z_um\":0},\"host_edge\":0},\"layers\":[{\"material_id\":\"brick\",\"thickness_um\":100000},{\"material_id\":\"insulation\",\"thickness_um\":150000},{\"material_id\":\"lining\",\"thickness_um\":12500}],\"openings\":[],\"interior_resistance_m2k_w\":0.13,\"exterior_resistance_m2k_w\":0.04}],\"environment\":{\"location\":\"Deterministic test resource\",\"latitude_microdegrees\":0,\"longitude_microdegrees\":0,\"orientation_millidegrees\":0,\"outdoor_temperature_millic\":5000,\"ground_temperature_millic\":10000},\"agents\":[{\"id\":\"inspector\",\"space_id\":\"room\",\"position\":{\"x_um\":0,\"y_um\":200000,\"z_um\":0},\"goal\":\"Deterministic property replay\",\"behavior\":{\"InspectionRound\":{\"boundary_index\":0,\"added_insulation_um\":50000}}}]}"
+
+fn geometry(seed: u64) -> scarpa.geometry.Tree fails { scarpa.model.ModelError } {
+    let a_width = 1_000_000 + (seed % 1000).to_i64() * 1000
+    let b_width = 500_000 + (seed % 500).to_i64() * 1000
+    let height = 3_000_000 + (seed % 10).to_i64() * 100_000
+    let a = scarpa.geometry.checked_rectangle(0, 0, a_width, 1_000_000)?
+    let b = scarpa.geometry.checked_rectangle(a_width / 2, 0, a_width / 2 + b_width, 1_000_000)?
+    scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle: a, base_z_um: 0, height_um: height } },
+            scarpa.geometry.Node { id: 1, operation: .Extrusion { rectangle: b, base_z_um: height / 4, height_um: height / 2 } },
+            scarpa.geometry.Node { id: 2, operation: .Union { left: 0, right: 1 } },
+            scarpa.geometry.Node { id: 3, operation: .Intersect { left: 0, right: 1 } },
+            scarpa.geometry.Node { id: 4, operation: .Subtract { left: 0, right: 1 } },
+        ],
+        root: 2,
+    }
+}
+
+fn source(seed: u64) -> scarpa.geometry.SourceRecipe fails { scarpa.model.ModelError } {
+    let frame = scarpa.contracts.Frame {
+        id: "seeded-frame",
+        convention: .RightHandedZUp,
+        azimuth_convention: .CounterclockwiseFromLocalX,
+        yaw_millidegrees: (seed % 4).to_i64() * 90_000,
+        origin_um: scarpa.model.Point3 { x_um: (seed % 100).to_i64() * 1000, y_um: 0, z_um: 0 },
+    }
+    scarpa.geometry.SourceRecipe { tree: geometry(seed)?, frame, datum: .NegativeY, representation: .Nominal }
+}
+
+fn close(a: f64, b: f64) -> bool {
+    std.f64.abs(a - b) <= 0.000_000_001
+}
+
+fn csg_identity(move seed: u64) -> bool {
+    let result = try {
+        let tree = geometry(seed)?
+        let union = tree.evaluate()?
+        let intersection = scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: 3 }.evaluate()?
+        let subtraction = scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: 4 }.evaluate()?
+        let first = scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: 0 }.evaluate()?
+        let second = scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: 1 }.evaluate()?
+        close(union.volume_m3() + intersection.volume_m3(), first.volume_m3() + second.volume_m3())
+            && close(subtraction.volume_m3() + intersection.volume_m3(), first.volume_m3())
+            && union.mesh_hash() == tree.evaluate()?.mesh_hash()
+    }
+    match result { .Ok(value) => value, .Err(_) => false }
+}
+
+fn material_invariant(move seed: u64) -> bool {
+    let result = try {
+        let base = 100_000.0 + (seed % 1001).to_f64() * 100.0
+        let period = 0.5 + (seed % 4).to_f64() * 0.5
+        let expression = scarpa.fields.sinusoid(base, 40_000.0, period)?
+        let material = scarpa.fields.Material {
+            id: "insulation", name: "Property insulation", conductivity_w_mk: 0.035,
+            cost_per_m2: 1.0, embodied_carbon_kg_co2e_per_m2: 1.0,
+        }
+        let layer = scarpa.fields.FieldLayer {
+            base: scarpa.fields.MaterialLayer { material_id: "insulation", thickness_um: base.to_i64() },
+            thickness_um: .Some(expression),
+            material: .None,
+            properties: [],
+        }
+        let unit = (seed % 1001).to_f64() / 1000.0
+        let sample = layer.evaluate([material], unit, 1.0 - unit)?
+        sample.thickness_um > 0 && sample.conductivity_w_mk > 0.0 && sample.conductivity_w_mk.is_finite()
+            && sample.cost_per_m2 >= 0.0 && sample.embodied_carbon_kg_co2e_per_m2 >= 0.0
+    }
+    match result { .Ok(value) => value, .Err(_) => false }
+}
+
+fn json_round_trip(move seed: u64) -> bool {
+    let result: Option<scarpa.geometry.SourceRecipe> = try { source(seed)? }
+    match result {
+        .None => false,
+        .Some(original) => {
+            let encoded = std.json.encode_pretty(original)
+            let decoded: Option<scarpa.geometry.SourceRecipe> = try { std.json.decode(encoded)? }
+            match decoded { .Some(value) => value == original, .None => false }
+        },
+    }
+}
+
+fn json_primitive_round_trip(move seed: u64) -> bool {
+    let result: Option<bool> = try {
+        let building = scarpa.model.Building.from_json(LEGACY_SAMPLE)?
+        building.id = "property-$seed"
+        building.materials[1].conductivity_w_mk = 0.02 + (seed % 1000).to_f64() / 100_000.0
+        let decoded = scarpa.model.Building.from_json(building.to_json()?)?
+        decoded == building
+    }
+    match result { .Some(value) => value, .None => false }
+}
+
+fn invalid_model_rejection(move seed: u64) -> bool {
+    let data: Option<scarpa.model.Building> = try { scarpa.model.Building.from_json(LEGACY_SAMPLE)? }
+    let building = match data { .Some(value) => value, .None => return false }
+    match seed % 5 {
+        0 => building.entities.material_stacks[0].value.layers = [],
+        1 => building.entities.thermal[0].value.interior_resistance_m2k_w = -0.1,
+        2 => building.entities.agents[0].value.position.y_um = 20_000_000,
+        3 => building.entities.thermal[0].value.condition_id = .Some("missing-condition"),
+        _ => building.materials[1].conductivity_w_mk = 1.0e-320,
+    }
+    let valid = try { building.validate()? }
+    if valid is .Err(_) { return true }
+    let report = try { scarpa.quantities.quantity_report(building, "wall")? }
+    report is .Err(_)
+}
+
+fn replay_determinism(move seed: u64) -> bool {
+    let result: Option<bool> = try {
+        let initial = scarpa.model.Building.from_json(LEGACY_SAMPLE)?
+        initial.id = "property-$seed"
+        initial.materials[1].conductivity_w_mk = 0.02 + (seed % 1000).to_f64() / 100_000.0
+        let run = scarpa.sim.run(initial.clone(), 6)?
+        let second = scarpa.sim.run(initial.clone(), 6)?
+        let replayed = scarpa.sim.replay(initial, run.journal)?
+        second.journal == run.journal && second.building == run.building
+            && replayed.journal == run.journal && replayed.building == run.building
+    }
+    match result { .Some(value) => value, .None => false }
+}
+
+fn reject_zero(move value: u64) -> bool {
+    value != 0
+}
+
+fn expect(result: hemostat.RunResult<u64>) -> bool {
+    match result {
+        .Passed { cases } => cases == 64,
+        _ => false,
+    }
+}
+
+test "property CSG preserves inclusion exclusion and subtraction areas" {
+    assert expect(hemostat.check(hemostat.Config.new(9, 64), hemostat.u64_range(0, 1000), csg_identity))
+}
+
+test "property spatial fields stay finite and positive in bounded domain" {
+    assert expect(hemostat.check(hemostat.Config.new(11, 64), hemostat.u64_range(0, 1000), material_invariant))
+}
+
+test "property source and building JSON round trips preserve semantic values" {
+    assert expect(hemostat.check(hemostat.Config.new(13, 64), hemostat.u64_range(0, 1000), json_round_trip))
+    assert expect(hemostat.check(hemostat.Config.new(17, 64), hemostat.u64_range(0, 1000), json_primitive_round_trip))
+}
+
+test "property invalid model variants reject rather than trapping" {
+    match hemostat.check(hemostat.Config.new(23, 64), hemostat.u64_range(0, 1000), invalid_model_rejection) {
+        .Passed { cases } => assert cases == 64,
+        .Failed { failure } => {
+            assert false
+        },
+        .Undecided { detail } => {
+            assert false
+        },
+    }
+}
+
+test "property repeated deterministic runs and replay agree" {
+    assert expect(hemostat.check(hemostat.Config.new(29, 64), hemostat.u64_range(0, 1000), replay_determinism))
+}
+
+test "hemostat reproduces a deliberate falsification using its replay recipe" {
+    let attempted = hemostat.check(hemostat.Config.new(31, 1), hemostat.u64_range(0, 0), reject_zero)
+    match attempted {
+        .Failed { failure } => {
+            let replayed = hemostat.replay(hemostat.u64_range(0, 0), failure.replay, reject_zero)
+            assert replayed is .Reproduced { value: 0 }
+        },
+        _ => assert false,
+    }
+}
+

@@ -1,0 +1,105 @@
+namespace scarpa.analysis_contract_tests
+
+fn run_for(building: scarpa.model.Building, scenario_id: str) -> scarpa.analysis.SolverRun fails { scarpa.model.ModelError } {
+    let scenario = building.scenario(scenario_id)?
+    scarpa.analysis.SolverRun {
+        schema_version: 1,
+        id: "static-run",
+        scenario_id: scenario_id.clone(),
+        design_hash: building.design_hash(),
+        scenario_hash: scarpa.geometry.canonical_hash(scenario),
+        solver_version: "scarpa.quantities.static-1d/1",
+        discretization: "explicit static scalar state; no dynamic checkpoint claimed",
+        kind: .Steady,
+        status: .Defined,
+        checkpoint_step: .None,
+        iteration: .None,
+        integrator_history: [],
+        states: [scarpa.analysis.RunState {
+            owner_id: "wall-south",
+            owner_index: .Some(1),
+            node_index: .Some(0),
+            depth_um: .Some(150_000),
+            field: .LayerTemperature,
+            value: .Unit { value: 21.0, unit: "celsius" },
+        }],
+        complete_checkpoint: false,
+    }
+}
+
+test "legacy uncertainty is explicitly unknown and versioned" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let provenance = building.materials[0].properties[0].provenance
+        assert provenance.uncertainty_fraction.is_none()
+        assert std.json.decode<scarpa.analysis.InputProvenance>(std.json.encode_pretty(provenance))? == provenance
+        let invalid = provenance
+        invalid.uncertainty_fraction = .Some(std.f64.INFINITY)
+        assert (try { invalid.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}
+
+test "solver runs bind design inputs and reject unsupported dynamic resume" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let run = run_for(building, "legacy-steady")?
+        building.solver_runs.push(run.clone())
+        building.validate()?
+        assert std.json.decode<scarpa.analysis.SolverRun>(std.json.encode_pretty(run))? == run
+        let design_hash = building.design_hash()
+        let bad_hash = run.clone()
+        bad_hash.design_hash = "not-the-design"
+        building.solver_runs = [bad_hash]
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        building.solver_runs = []
+        building.solver_runs.push(run.clone())
+        assert building.design_hash() == design_hash
+        let missing_history = run.clone()
+        missing_history.status = .Resumable
+        missing_history.complete_checkpoint = true
+        building.solver_runs = [missing_history]
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        building.solver_runs = [run.clone(), run.clone()]
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let dynamic = building.scenarios[0].clone()
+        dynamic.id = "dynamic-inputs"
+        dynamic.kind = .Transient
+        dynamic.time = .Discrete {
+            start_utc_epoch_seconds: 0,
+            duration_seconds: 600,
+            step_seconds: 600,
+            timezone: "UTC",
+            dst_rule: "UTC fixed offset",
+        }
+        dynamic.time_series = .Some(scarpa.analysis.IndexedTimeSeries {
+            id: "short-dynamic-input-series",
+            units: .SI_v1,
+            interpolation: .Step,
+            provenance: scarpa.analysis.InputProvenance.legacy(),
+            samples: [
+                scarpa.analysis.IndexedBoundarySample { index: 0, sample: dynamic.conditions[0].sample.clone() },
+                scarpa.analysis.IndexedBoundarySample { index: 1, sample: dynamic.conditions[0].sample.clone() },
+            ],
+        })
+        dynamic.validate()?
+        let dynamic_run = scarpa.analysis.SolverRun {
+            schema_version: 1,
+            id: "dynamic-run",
+            scenario_id: dynamic.id.clone(),
+            design_hash: building.design_hash(),
+            scenario_hash: scarpa.geometry.canonical_hash(dynamic.clone()),
+            solver_version: "unimplemented-declarative-dynamics/0",
+            discretization: "declared only; no complete state reconstruction available",
+            kind: .Transient,
+            status: .Resumable,
+            checkpoint_step: .Some(1),
+            iteration: .Some(1),
+            integrator_history: ["no implemented integrator"],
+            states: [],
+            complete_checkpoint: true,
+        }
+        building.scenarios.push(dynamic)
+        building.solver_runs = [dynamic_run]
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    }
+}

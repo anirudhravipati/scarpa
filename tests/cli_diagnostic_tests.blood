@@ -1,0 +1,40 @@
+namespace scarpa.cli_diagnostic_tests
+
+test "CLI preserves malformed JSON type and exposes useful token context" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let result: Option<u8> = try { scarpa.cli.dispatch(["tests/malformed-input.scarpa.json"])? }
+        assert result.is_none()
+        let stderr = std.sys.Stdio.Capture.stderr_text()?
+        assert stderr.contains("expected: u64")
+        assert stderr.contains("found: Token.Str")
+        assert stderr.contains("byte 19")
+    }
+}
+
+test "CLI replay preserves malformed journal JSON and model diagnostics" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let path = "build/malformed-journal-cli-probe.json"
+        std.sys.write_text(path, "{\"schema_version\":\"not-a-number\"}")?
+        std.sys.Stdio.Capture.clear_stderr()
+        let bad_json: Option<u8> = try { scarpa.cli.dispatch([
+            "replay", "examples/insulated-wall.scarpa.json", path.clone(), "build/replayed-j.json", "build/replayed-b.json",
+        ])? }
+        assert bad_json.is_none()
+        let json_detail = std.sys.Stdio.Capture.stderr_text()?
+        assert json_detail.contains("scarpa invalid journal JSON in $path")
+        assert json_detail.contains("expected: u64")
+        assert json_detail.contains("found: Token.Str")
+        assert json_detail.contains("at byte ")
+        std.sys.write_text(path, "{\"schema_version\":1,\"start_tick\":0,\"events\":[]}")?
+        std.sys.Stdio.Capture.clear_stderr()
+        let bad_model: Option<u8> = try { scarpa.cli.dispatch([
+            "replay", "examples/insulated-wall.scarpa.json", path.clone(), "build/replayed-j.json", "build/replayed-b.json",
+        ])? }
+        assert bad_model.is_none()
+        let model_detail = std.sys.Stdio.Capture.stderr_text()?
+        assert model_detail.contains("scarpa inspection replay for")
+        assert model_detail.contains(path)
+        assert model_detail.contains("schema_version must be 2")
+    }
+}

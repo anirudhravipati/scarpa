@@ -1,0 +1,497 @@
+/// Versioned analysis inputs, solver-run state and result provenance.
+/// These contracts do not silently upgrade the steady 1D U-value kernel.
+namespace scarpa.analysis
+
+@derive(std.Json, std.Eq)
+pub struct InputProvenance {
+    pub source: str,
+    pub revision: str,
+    pub applicability: str,
+    /// `None` means uncertainty was not supplied; it is not a claim of exactness.
+    pub uncertainty_fraction: Option<f64> = .None,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum UnitSystem {
+    SI_v1,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum AnalysisKind {
+    Steady,
+    PeriodicSteady,
+    DesignLoadCase,
+    QuasiSteadyTimeSeries,
+    Transient,
+}
+
+@derive(std.Json, std.Eq)
+pub enum TimeAxis {
+    Instant { utc_epoch_seconds: i64 },
+    Discrete {
+        start_utc_epoch_seconds: i64,
+        duration_seconds: i64,
+        step_seconds: i64,
+        timezone: str,
+        dst_rule: str,
+    },
+}
+
+@derive(std.Json, std.Eq)
+pub struct BoundarySample {
+    pub indoor_air_temperature_millic: Option<i64>,
+    pub outdoor_air_temperature_millic: Option<i64>,
+    pub ground_temperature_millic: Option<i64>,
+    pub outdoor_relative_humidity_ppm: Option<u64>,
+    pub direct_normal_irradiance_w_m2: Option<f64>,
+    pub diffuse_horizontal_irradiance_w_m2: Option<f64>,
+    pub longwave_sky_irradiance_w_m2: Option<f64>,
+    pub wind_pressure_pa: Option<f64>,
+    pub wind_direction_millidegrees: Option<i64>,
+    pub rain_rate_mm_h: Option<f64>,
+    pub snow_load_pa: Option<f64>,
+    pub surface_wetness_fraction: Option<f64>,
+    pub dust_extinction_fraction: Option<f64>,
+    pub occupancy_gain_w_m2: Option<f64>,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum TimeInterpolation {
+    Step,
+    Linear,
+}
+
+@derive(std.Json, std.Eq)
+pub struct IndexedBoundarySample {
+    pub index: u64,
+    pub sample: BoundarySample,
+}
+
+/// Inputs for Ordered/Stepped analyses, not proof that a transient solver exists.
+@derive(std.Json, std.Eq)
+pub struct IndexedTimeSeries {
+    pub schema_version: u64 = 1,
+    pub id: str,
+    pub units: UnitSystem,
+    pub interpolation: TimeInterpolation,
+    pub provenance: InputProvenance,
+    pub samples: Vec<IndexedBoundarySample>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct BoundaryCondition {
+    pub id: str,
+    pub sample: BoundarySample,
+    pub provenance: InputProvenance,
+}
+
+@derive(std.Json, std.Eq)
+pub struct NumericTolerance {
+    pub absolute: f64,
+    pub relative: f64,
+    pub units: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct AnalysisNode {
+    pub id: str,
+    pub kernel: str,
+    pub depends_on: Vec<str>,
+    pub solver_version: str,
+    pub time_step_seconds: Option<i64>,
+    pub tolerance: NumericTolerance,
+}
+
+@derive(std.Json, std.Eq)
+pub struct AnalysisGraph {
+    pub nodes: Vec<AnalysisNode>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Scenario {
+    pub schema_version: u64 = 1,
+    pub id: str,
+    pub units: UnitSystem,
+    pub kind: AnalysisKind,
+    pub time: TimeAxis,
+    pub conditions: Vec<BoundaryCondition>,
+    pub time_series: Option<IndexedTimeSeries> = .None,
+    pub graph: AnalysisGraph,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Site {
+    pub location: str,
+    pub latitude_microdegrees: i64,
+    pub longitude_microdegrees: i64,
+    pub north_azimuth_millidegrees: i64,
+    pub azimuth_convention: scarpa.contracts.AzimuthConvention,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct ResourceBudget {
+    pub max_entities: u64 = 16_384,
+    pub max_component_records: u64 = 131_072,
+    pub max_recipe_nodes: u64 = 512,
+    pub max_evaluated_solids: u64 = 16_384,
+    pub max_material_patch_evaluations: u64 = 1_048_576,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum StateField {
+    LayerTemperature,
+    LayerMoisture,
+    FrostState,
+    ControllerMode,
+    CreepStrain,
+    ShrinkageStrain,
+    OpeningPosition,
+    BlindPosition,
+    Load,
+    Pressure,
+}
+
+@derive(std.Json, std.Eq)
+pub enum StateValue {
+    Int { value: i64 },
+    Float { value: f64 },
+    Bool { value: bool },
+    Text { value: str },
+    Unit { value: f64, unit: str },
+}
+
+@derive(std.Json, std.Eq)
+pub struct RunState {
+    /// Entity or other solver-owned object binding; never inferred from array order.
+    pub owner_id: str,
+    /// Layer, interface, or component index, where that field requires decomposition.
+    pub owner_index: Option<u64> = .None,
+    pub node_index: Option<u64> = .None,
+    pub depth_um: Option<i64> = .None,
+    pub field: StateField,
+    pub value: StateValue,
+}
+
+@derive(std.Json, std.Eq)
+pub enum RunStatus {
+    Defined,
+    Resumable,
+    Completed,
+    Unsupported { detail: str },
+}
+
+@derive(std.Json, std.Eq)
+pub struct SolverRun {
+    pub schema_version: u64 = 1,
+    pub id: str,
+    pub scenario_id: str,
+    pub design_hash: str,
+    pub scenario_hash: str,
+    pub solver_version: str,
+    pub discretization: str,
+    pub kind: AnalysisKind,
+    pub status: RunStatus,
+    pub checkpoint_step: Option<u64> = .None,
+    pub iteration: Option<u64> = .None,
+    pub integrator_history: Vec<str> = [],
+    pub states: Vec<RunState>,
+    pub complete_checkpoint: bool,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Provenance {
+    /// Computation actually performed by this report, never a weather-label claim.
+    pub analysis_kind: AnalysisKind,
+    /// Scenario/input classification that supplied the conditions.
+    pub input_scenario_kind: AnalysisKind,
+    pub model_hash: str,
+    pub scenario_hash: str,
+    pub solver_version: str,
+    pub discretization: str,
+    pub tolerance: NumericTolerance,
+    pub assumptions: Vec<str>,
+    pub warnings: Vec<str>,
+}
+
+pub fn steady_air(
+    id: str,
+    indoor_millic: i64,
+    outdoor_millic: i64,
+    ground_millic: i64,
+    provenance: InputProvenance,
+) -> Scenario {
+    Scenario {
+        schema_version: 1,
+        id: id.clone(),
+        units: .SI_v1,
+        kind: .Steady,
+        time: .Instant { utc_epoch_seconds: 0 },
+        conditions: [BoundaryCondition {
+            id: "legacy-steady-air",
+            sample: BoundarySample {
+                indoor_air_temperature_millic: .Some(indoor_millic),
+                outdoor_air_temperature_millic: .Some(outdoor_millic),
+                ground_temperature_millic: .Some(ground_millic),
+                outdoor_relative_humidity_ppm: .None,
+                direct_normal_irradiance_w_m2: .None,
+                diffuse_horizontal_irradiance_w_m2: .None,
+                longwave_sky_irradiance_w_m2: .None,
+                wind_pressure_pa: .None,
+                wind_direction_millidegrees: .None,
+                rain_rate_mm_h: .None,
+                snow_load_pa: .None,
+                surface_wetness_fraction: .None,
+                dust_extinction_fraction: .None,
+                occupancy_gain_w_m2: .None,
+            },
+            provenance: provenance.clone(),
+        }],
+        graph: AnalysisGraph { nodes: [
+            AnalysisNode {
+                id: "boundary-inputs",
+                kernel: "scarpa.boundary.constant/1",
+                depends_on: [],
+                solver_version: "1",
+                time_step_seconds: .None,
+                tolerance: NumericTolerance { absolute: 0.0, relative: 0.0, units: "millicelsius" },
+            },
+            AnalysisNode {
+                id: "static-1d",
+                kernel: "scarpa.quantities.static-1d/1",
+                depends_on: ["boundary-inputs"],
+                solver_version: "1",
+                time_step_seconds: .None,
+                tolerance: NumericTolerance { absolute: 0.000_000_001, relative: 0.000_000_001, units: "SI report units" },
+            },
+        ] },
+    }
+}
+
+pub fn InputProvenance.validate(provenance: InputProvenance) -> () fails { scarpa.model.ModelError } {
+    if provenance.source.is_empty() || provenance.revision.is_empty() {
+        fail .InvalidModel { detail: "input provenance requires nonempty source and revision" }
+    }
+    if provenance.uncertainty_fraction is .Some(fraction) && (!fraction.is_finite() || fraction < 0.0) {
+        fail .InvalidModel { detail: "explicit uncertainty must be finite and nonnegative, or omitted as unknown" }
+    }
+}
+
+pub fn InputProvenance.legacy() -> InputProvenance {
+    InputProvenance { source: "legacy-v1-migration", revision: "1", applicability: "explicit old model inputs; no added physical confidence", uncertainty_fraction: .None }
+}
+
+pub fn NumericTolerance.validate(tolerance: NumericTolerance) -> () fails { scarpa.model.ModelError } {
+    if tolerance.units.is_empty() || !tolerance.absolute.is_finite() || !tolerance.relative.is_finite()
+        || tolerance.absolute < 0.0 || tolerance.relative < 0.0 {
+        fail .InvalidModel { detail: "numeric tolerances need named units and finite nonnegative magnitudes" }
+    }
+}
+
+pub const MIN_BOUNDARY_TEMPERATURE_MILLIC: i64 = -100_000
+pub const MAX_BOUNDARY_TEMPERATURE_MILLIC: i64 = 100_000
+
+pub fn validate_temperature_millic(role: str, value: i64) -> () fails { scarpa.model.ModelError } {
+    if value < MIN_BOUNDARY_TEMPERATURE_MILLIC || value > MAX_BOUNDARY_TEMPERATURE_MILLIC {
+        fail .Unsupported {
+            feature: "temperature outside supported boundary range",
+            detail: "$role temperature $value millicelsius is outside -100000..100000 mC (-100..100 C); input is rejected, not clamped",
+        }
+    }
+}
+
+/// Convert a validated outdoor/indoor air-temperature pair to Celsius delta
+/// without integer subtraction on untrusted input. The supported range keeps
+/// both operands and the difference small and finite.
+pub fn air_temperature_delta_c(outdoor_millic: i64, indoor_millic: i64) -> f64 fails { scarpa.model.ModelError } {
+    validate_temperature_millic("outdoor air", outdoor_millic)?
+    validate_temperature_millic("indoor air", indoor_millic)?
+    (outdoor_millic.to_f64() - indoor_millic.to_f64()) / 1000.0
+}
+
+pub fn BoundarySample.validate(sample: BoundarySample) -> () fails { scarpa.model.ModelError } {
+    match sample.indoor_air_temperature_millic {
+        .Some(value) => validate_temperature_millic("indoor air", value)?,
+        .None => {},
+    }
+    match sample.outdoor_air_temperature_millic {
+        .Some(value) => validate_temperature_millic("outdoor air", value)?,
+        .None => {},
+    }
+    match sample.ground_temperature_millic {
+        .Some(value) => validate_temperature_millic("ground", value)?,
+        .None => {},
+    }
+    if sample.outdoor_relative_humidity_ppm is .Some(value) && value > 1_000_000 {
+        fail .InvalidModel { detail: "relative humidity must be ppm in 0..1000000" }
+    }
+    for value in [sample.direct_normal_irradiance_w_m2, sample.diffuse_horizontal_irradiance_w_m2,
+        sample.longwave_sky_irradiance_w_m2, sample.wind_pressure_pa, sample.rain_rate_mm_h,
+        sample.snow_load_pa, sample.occupancy_gain_w_m2] {
+        if value is .Some(number) && (!number.is_finite() || number < 0.0) {
+            fail .InvalidModel { detail: "boundary flux/pressure/rain/snow inputs must be finite and nonnegative" }
+        }
+    }
+    for value in [sample.surface_wetness_fraction, sample.dust_extinction_fraction] {
+        if value is .Some(number) && (!number.is_finite() || number < 0.0 || number > 1.0) {
+            fail .InvalidModel { detail: "surface wetness and dust extinction must lie in 0..1" }
+        }
+    }
+}
+
+pub fn IndexedTimeSeries.validate(series: IndexedTimeSeries) -> () fails { scarpa.model.ModelError } {
+    if series.schema_version != 1 || series.id.is_empty() {
+        fail .InvalidModel { detail: "indexed time series need an explicit schema and nonempty ID" }
+    }
+    series.provenance.validate()?
+    for i in 0..series.samples.len() {
+        let point = series.samples[i]
+        if point.index != i { fail .InvalidModel { detail: "time-series samples must use a contiguous zero-based index" } }
+        point.sample.validate()?
+    }
+}
+
+pub fn BoundaryCondition.validate(condition: BoundaryCondition) -> () fails { scarpa.model.ModelError } {
+    if condition.id.is_empty() { fail .InvalidModel { detail: "boundary condition ID must be nonempty" } }
+    condition.provenance.validate()?
+    condition.sample.validate()?
+}
+
+pub fn AnalysisGraph.validate(graph: AnalysisGraph) -> () fails { scarpa.model.ModelError } {
+    let ids = Set.new<str>()
+    for i in 0..graph.nodes.len() {
+        let node = graph.nodes[i]
+        if node.id.is_empty() || node.kernel.is_empty() || node.solver_version.is_empty() || !ids.insert(node.id.clone()) {
+            fail .InvalidModel { detail: "analysis nodes need unique IDs and explicit kernels/versions" }
+        }
+        node.tolerance.validate()?
+        for dependency in node.depends_on {
+            if !ids.contains(dependency) { fail .InvalidModel { detail: "analysis dependencies must precede their graph node" } }
+        }
+    }
+}
+
+pub fn Scenario.validate(scenario: Scenario) -> () fails { scarpa.model.ModelError } {
+    if scenario.schema_version != 1 || scenario.id.is_empty() || scenario.conditions.len() == 0 {
+        fail .InvalidModel { detail: "scenario requires v1 schema, ID and named boundary conditions" }
+    }
+    match scenario.time {
+        .Instant { .. } => {
+            if scenario.kind != .Steady && scenario.kind != .DesignLoadCase {
+                fail .Unsupported { feature: "time-dependent scenario without a discrete time series", detail: "steady/design-load instant inputs are the currently implemented static cases" }
+            }
+            if !scenario.time_series.is_none() { fail .InvalidModel { detail: "an instant scenario cannot carry an indexed time series" } }
+        },
+        .Discrete { duration_seconds, step_seconds, timezone, dst_rule, .. } => {
+            if duration_seconds <= 0 || step_seconds <= 0 || duration_seconds % step_seconds != 0
+                || timezone.is_empty() || dst_rule.is_empty() {
+                fail .InvalidModel { detail: "discrete time needs positive divisible durations/steps and timezone/DST rules" }
+            }
+            if scenario.kind == .Steady || scenario.kind == .DesignLoadCase {
+                fail .InvalidModel { detail: "a steady/design-load scenario must use an instant, not a discrete time axis" }
+            }
+            let .Some(series) = scenario.time_series else {
+                fail .Unsupported { feature: "unspecified discrete boundary inputs", detail: "supply an explicitly validated indexed time series; a time/kind label is not a solver" }
+            }
+            series.validate()?
+            if series.units != scenario.units { fail .InvalidModel { detail: "time-series and scenario unit systems must agree" } }
+            let intervals = duration_seconds / step_seconds
+            if intervals == std.i64.MAX { fail .InvalidModel { detail: "discrete time coverage exceeds integer indexing" } }
+            if series.samples.len() != (intervals + 1).to_u64() {
+                fail .InvalidModel { detail: "time-series samples do not cover inclusive duration/step intervals" }
+            }
+        },
+    }
+    let ids = Set.new<str>()
+    for condition in scenario.conditions {
+        condition.validate()?
+        if !ids.insert(condition.id.clone()) { fail .InvalidModel { detail: "boundary condition IDs must be unique" } }
+    }
+    scenario.graph.validate()?
+}
+
+pub fn Scenario.find_condition(scenario: Scenario, id: Option<str>) -> BoundaryCondition fails { scarpa.model.ModelError } {
+    if id is .Some(wanted) {
+        for condition in scenario.conditions {
+            if condition.id == wanted { return condition.clone() }
+        }
+        fail .UnknownId { kind: "boundary condition", id: wanted.clone() }
+    } else if scenario.conditions.len() == 1 {
+        scenario.conditions[0].clone()
+    } else {
+        fail .InvalidModel { detail: "multiple scenario conditions require a component condition ID" }
+    }
+}
+
+pub fn ensure_static_kind(scenario: Scenario) -> () fails { scarpa.model.ModelError } {
+    if scenario.kind != .Steady && scenario.kind != .DesignLoadCase {
+        fail .Unsupported { feature: "non-steady quantities kernel", detail: "this package implements only explicit steady/static 1D analysis; weather-series inputs do not enable a transient solver" }
+    }
+}
+
+pub fn ResourceBudget.validate(budget: ResourceBudget) -> () fails { scarpa.model.ModelError } {
+    if budget.max_entities == 0 || budget.max_component_records == 0 || budget.max_recipe_nodes == 0
+        || budget.max_evaluated_solids == 0 || budget.max_material_patch_evaluations == 0 {
+        fail .InvalidModel { detail: "all host resource budgets must be positive" }
+    }
+}
+
+pub fn SolverRun.validate(run: SolverRun, scenario: Scenario, building: scarpa.model.Building) -> () fails { scarpa.model.ModelError } {
+    if run.schema_version != 1 || run.id.is_empty() || run.scenario_id != scenario.id || run.kind != scenario.kind {
+        fail .InvalidModel { detail: "solver run version/scenario/kind must agree with its pinned scenario" }
+    }
+    if run.design_hash != building.design_hash() || run.scenario_hash != scarpa.geometry.canonical_hash(scenario)
+        || run.solver_version.is_empty() || run.discretization.is_empty() {
+        fail .InvalidModel { detail: "solver run must pin current design and scenario hashes with solver/discretization versions" }
+    }
+    for state in run.states {
+        let _ = building.entities.entity(state.owner_id)?
+        match state.value {
+            .Float { value } | .Unit { value, .. } => if !value.is_finite() { fail .InvalidModel { detail: "solver state numbers must be finite" } },
+            _ => {},
+        }
+        if state.value is .Unit { unit, .. } && unit.is_empty() { fail .InvalidModel { detail: "solver state unit labels must be nonempty" } }
+        if state.field == .LayerTemperature || state.field == .LayerMoisture {
+            let .Some(layer_index) = state.owner_index else {
+                fail .Unsupported { feature: "layer state without component indexing", detail: "layer state requires owner_index bound to the material stack" }
+            }
+            let stack = building.entities.material_stack(state.owner_id)?
+            if layer_index >= stack.layers.len() {
+                fail .InvalidModel { detail: "solver layer state index exceeds the authoritative material stack" }
+            }
+        }
+    }
+    if (run.kind != .Steady && run.kind != .DesignLoadCase) && (run.complete_checkpoint || run.status is .Resumable) {
+        fail .Unsupported { feature: "complete dynamic solver checkpoints", detail: "no dynamic solver currently preserves complete layer/time/controller residual state; this flag is not a checkpoint claim" }
+    }
+    if run.status is .Resumable {
+        if !run.complete_checkpoint || run.states.len() == 0 {
+            fail .InvalidModel { detail: "resumable runs require complete physical and controller state" }
+        }
+        if !run.checkpoint_step.is_some() || !run.iteration.is_some() || run.integrator_history.len() == 0 {
+            fail .InvalidModel { detail: "resumable runs need checkpoint step, iteration and explicit integrator history" }
+        }
+    }
+    if run.status is .Unsupported { .. } && run.complete_checkpoint {
+        fail .InvalidModel { detail: "an unsupported solver run cannot claim a complete checkpoint" }
+    }
+}
+
+pub fn steady_provenance(scenario: Scenario, model_hash: str) -> Provenance {
+    let performed_kind: AnalysisKind = if scenario.kind == .DesignLoadCase { .DesignLoadCase } else { .Steady }
+    Provenance {
+        analysis_kind: performed_kind,
+        input_scenario_kind: scenario.kind,
+        model_hash: model_hash.clone(),
+        scenario_hash: scarpa.geometry.canonical_hash(scenario),
+        solver_version: "scarpa.quantities.static-1d/1",
+        discretization: "explicit midpoint material patches; exact projected prism areas",
+        tolerance: NumericTolerance { absolute: 0.000_000_001, relative: 0.000_000_001, units: "SI report units" },
+        assumptions: [
+            "steady one-dimensional serial resistance; no thermal bridges, moisture, airflow, storage or coupled stress",
+            "signed heat flow is positive from outdoor to indoor for positive outdoor-minus-indoor temperature",
+        ],
+        warnings: [
+            "not an annual-energy, transient, enclosure, structural or operating-code result",
+        ],
+    }
+}

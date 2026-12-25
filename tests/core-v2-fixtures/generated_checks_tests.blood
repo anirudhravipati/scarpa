@@ -1,0 +1,343 @@
+/// Deterministic bounded generated checks with closed-form oracles. No random
+/// library is introduced here; every expectation is recomputed from the inputs.
+namespace scarpa.core_v2_fixtures.generated
+
+const LAYERED: str = "examples/core-v2-fixtures/layered-wall.v2.json"
+
+fn close(actual: f64, expected: f64) -> bool {
+    std.f64.abs(actual - expected) <= 0.000_000_001
+}
+
+fn box_node(id: u64, x0: i64, x1: i64, y0: i64, y1: i64, z0: i64, z1: i64) -> scarpa.geometry.Node fails { scarpa.model.ModelError } {
+    scarpa.geometry.Node {
+        id,
+        operation: .Extrusion {
+            rectangle: scarpa.geometry.checked_rectangle(x0, y0, x1, y1)?,
+            base_z_um: z0,
+            height_um: z1 - z0,
+        },
+    }
+}
+
+fn prism_volume_m3(rectangle_min_x: i64, rectangle_max_x: i64, rectangle_min_y: i64, rectangle_max_y: i64, base: i64, top: i64) -> f64 {
+    (rectangle_max_x - rectangle_min_x).to_f64() * (rectangle_max_y - rectangle_min_y).to_f64() * (top - base).to_f64() / 1_000_000_000_000_000_000.0
+}
+
+fn prism_volume(prism: scarpa.geometry.Prism) -> f64 {
+    prism_volume_m3(prism.rectangle.min.x_um, prism.rectangle.max.x_um, prism.rectangle.min.y_um, prism.rectangle.max.y_um, prism.base_z_um, prism.top_z_um)
+}
+
+fn cell_volume(cell: scarpa.geometry.HeightCell) -> f64 {
+    prism_volume_m3(cell.rectangle.min.x_um, cell.rectangle.max.x_um, cell.rectangle.min.y_um, cell.rectangle.max.y_um, cell.base_z_um, cell.top_z_um)
+}
+
+fn pairwise_disjoint(prisms: [scarpa.geometry.Prism]) -> bool {
+    let disjoint = true
+    for i in 0..prisms.len() {
+        for j in i + 1..prisms.len() {
+            let a = prisms[i]
+            let b = prisms[j]
+            let x_overlap = a.rectangle.min.x_um < b.rectangle.max.x_um && b.rectangle.min.x_um < a.rectangle.max.x_um
+            let y_overlap = a.rectangle.min.y_um < b.rectangle.max.y_um && b.rectangle.min.y_um < a.rectangle.max.y_um
+            let z_overlap = a.base_z_um < b.top_z_um && b.base_z_um < a.top_z_um
+            if x_overlap && y_overlap && z_overlap { disjoint = false }
+        }
+    }
+    disjoint
+}
+
+fn patch_area(patches: [scarpa.geometry.SurfacePatch]) -> f64 {
+    let total = 0.0
+    for patch in patches { total += patch.area_m2 }
+    total
+}
+
+fn vertical_area(evaluation: scarpa.geometry.Evaluation) -> f64 fails { scarpa.model.ModelError } {
+    patch_area(evaluation.surface_patches(.Vertical, 1, 1)?)
+}
+
+test "CSG sweep conserves volumes and creates no unexpected projected areas" {
+    for k in 0..5 {
+        let shift = 5_000_000 + k.to_i64() * 500_000
+        let tree = scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [
+                box_node(0, 0, 10_000_000, 0, 1_000_000, 0, 10_000_000)?,
+                box_node(1, shift, shift + 10_000_000, 0, 1_000_000, 0, 10_000_000)?,
+                scarpa.geometry.Node { id: 2, operation: .Union { left: 0, right: 1 } },
+                scarpa.geometry.Node { id: 3, operation: .Subtract { left: 0, right: 1 } },
+                scarpa.geometry.Node { id: 4, operation: .Intersect { left: 0, right: 1 } },
+            ],
+            root: 2,
+        }
+        let overlap_width_m = (10_000_000 - shift).to_f64() / 1_000_000.0
+        let intersection_volume = overlap_width_m * 1.0 * 10.0
+        let union_volume = 200.0 - intersection_volume
+        let subtraction_volume = 100.0 - intersection_volume
+
+        let union = tree.evaluate()?
+        let subtraction = scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: 3 }.evaluate()?
+        let intersection = scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: 4 }.evaluate()?
+
+        assert close(union.volume_m3(), union_volume)
+        assert close(subtraction.volume_m3(), subtraction_volume)
+        assert close(intersection.volume_m3(), intersection_volume)
+        assert close(union.volume_m3() + intersection.volume_m3(), 200.0)
+        assert close(subtraction.volume_m3() + intersection.volume_m3(), 100.0)
+
+        let union_sum = 0.0
+        for prism in union.prisms { union_sum += prism_volume(prism) }
+        assert close(union_sum, union_volume)
+        assert union.prisms.len() == 2
+        assert pairwise_disjoint(union.prisms)
+        let subtraction_sum = 0.0
+        for prism in subtraction.prisms { subtraction_sum += prism_volume(prism) }
+        assert close(subtraction_sum, subtraction_volume)
+        assert subtraction.prisms.len() == 1
+        assert pairwise_disjoint(subtraction.prisms)
+        let intersection_sum = 0.0
+        for prism in intersection.prisms { intersection_sum += prism_volume(prism) }
+        assert close(intersection_sum, intersection_volume)
+        assert intersection.prisms.len() == 1
+
+        // Projected vertical (x-z) patch area: union is the union x-extent, never the double-counted sum.
+        assert close(vertical_area(union)?, (15.0 + k.to_f64() * 0.5) * 10.0)
+        assert close(vertical_area(subtraction)?, (5.0 + k.to_f64() * 0.5) * 10.0)
+        assert close(vertical_area(intersection)?, overlap_width_m * 10.0)
+        assert close(vertical_area(union)? + vertical_area(intersection)?, 200.0)
+        assert close(vertical_area(subtraction)? + vertical_area(intersection)?, 100.0)
+        assert union.surface_patches(.Vertical, 1, 1)?.len() == 2
+        assert intersection.surface_patches(.Vertical, 1, 1)?.len() == 1
+
+        // Determinism: repeated evaluation yields identical hashes.
+        assert union.mesh_hash() == tree.evaluate()?.mesh_hash()
+        assert union.volume_hash() == tree.evaluate()?.volume_hash()
+    }
+
+    // Clipped Z interval subtraction sweep: cutter covers full width of a middle band.
+    for k in 0..4 {
+        let cutter_top = 6_000_000 + k.to_i64() * 1_000_000
+        let tree = scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [
+                box_node(0, 0, 10_000_000, 0, 1_000_000, 0, 10_000_000)?,
+                box_node(1, 2_000_000, 8_000_000, 0, 1_000_000, 4_000_000, cutter_top)?,
+                scarpa.geometry.Node { id: 2, operation: .Subtract { left: 0, right: 1 } },
+            ],
+            root: 2,
+        }
+        let cut = tree.evaluate()?
+        let expected = 100.0 - 6.0 * (2.0 + k.to_f64())
+        assert close(cut.volume_m3(), expected)
+        let sum = 0.0
+        for prism in cut.prisms { sum += prism_volume(prism) }
+        assert close(sum, expected)
+        assert cut.prisms.len() == 4
+        assert pairwise_disjoint(cut.prisms)
+        assert close(vertical_area(cut)?, expected)
+        // No top/bottom Z interval may be negative or degenerate.
+        for prism in cut.prisms {
+            assert prism.top_z_um > prism.base_z_um
+            assert prism.rectangle.min.x_um < prism.rectangle.max.x_um
+            assert prism.rectangle.min.y_um < prism.rectangle.max.y_um
+        }
+    }
+
+    // Non-overlapping intersection is empty rather than a fabricated minimal solid.
+    let disjoint_boxes = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            box_node(0, 0, 1_000_000, 0, 1_000_000, 0, 1_000_000)?,
+            box_node(1, 1_000_000, 2_000_000, 0, 1_000_000, 0, 1_000_000)?,
+            scarpa.geometry.Node { id: 2, operation: .Intersect { left: 0, right: 1 } },
+        ],
+        root: 2,
+    }.evaluate()?
+    assert disjoint_boxes.prisms.len() == 0
+    assert disjoint_boxes.volume_m3() == 0.0
+    assert disjoint_boxes.mesh_hash() == scarpa.geometry.canonical_hash(disjoint_boxes)
+    assert (try { disjoint_boxes.surface_patches(.Vertical, 1, 1)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
+
+test "height cells conserve volume while CSG over height cells stays unsupported" {
+    let rectangle = scarpa.geometry.checked_rectangle(0, 0, 8_000_000, 1_000_000)?
+    let tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle, base_z_um: 0, height_um: 3_000_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Wave { input: 0, amplitude_um: 500_000, period_um: 4_000_000, cells_u: 4, cells_v: 1 } },
+        ],
+        root: 1,
+    }
+    let evaluated = tree.evaluate()?
+    assert evaluated.prisms.len() == 0
+    assert evaluated.height_cells.len() == 4
+    let cell_sum = 0.0
+    let expected_sum = 0.0
+    for cell in evaluated.height_cells {
+        cell_sum += cell_volume(cell)
+        let midpoint_m = ((cell.rectangle.min.x_um + cell.rectangle.max.x_um) / 2).to_f64() / 1_000_000.0
+        let top = 3_000_000 + (500_000.0 * (std.f64.TAU * midpoint_m / 4.0).sin()).round().to_i64()
+        assert cell.top_z_um == top
+        assert cell.top_z_um > cell.base_z_um
+        expected_sum += (cell.rectangle.max.x_um - cell.rectangle.min.x_um).to_f64() * (cell.rectangle.max.y_um - cell.rectangle.min.y_um).to_f64() * (cell.top_z_um - cell.base_z_um).to_f64() / 1_000_000_000_000_000_000.0
+    }
+    assert close(cell_sum, 24.0)
+    assert close(expected_sum, 24.0)
+    assert close(evaluated.volume_m3(), cell_sum)
+    assert close(patch_area(evaluated.surface_patches(.Plan, 1, 1)?), 8.0)
+    // Vertical patches are flat-top cell sides, not a curved-surface area claim.
+    assert close(vertical_area(evaluated)?, 24.0)
+    assert evaluated.mesh_hash() == tree.evaluate()?.mesh_hash()
+    assert evaluated.volume_hash() == tree.evaluate()?.volume_hash()
+
+    // Sampled-height tolerance is reported in local micrometres and keeps the same bound under rotation.
+    let source = scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: tree.root },
+        frame: scarpa.contracts.Frame.local_frame(),
+        datum: .NegativeY,
+        representation: .Nominal,
+    }
+    let expected_bound = 500_000.0 * std.f64.TAU * 1_000_000.0 / 4_000_000.0 + 0.5
+    let sampled = source.evaluate()?
+    match sampled.tolerance.accuracy {
+        .SampledHeightField { cells, height_error_upper_bound_um, method } => {
+            assert cells == 4
+            assert method.contains("midpoint local-X")
+            match height_error_upper_bound_um {
+                .Some(bound) => assert std.f64.abs(bound - expected_bound) <= 0.000_001,
+                .None => assert false,
+            }
+        },
+        _ => assert false,
+    }
+    let rotated = source.clone()
+    rotated.frame.yaw_millidegrees = 90_000
+    let rotated_evaluated = rotated.evaluate()?
+    match rotated_evaluated.tolerance.accuracy {
+        .SampledHeightField { cells, height_error_upper_bound_um, .. } => {
+            assert cells == 4
+            match height_error_upper_bound_um {
+                .Some(bound) => assert std.f64.abs(bound - expected_bound) <= 0.000_001,
+                .None => assert false,
+            }
+        },
+        _ => assert false,
+    }
+    assert rotated_evaluated.tolerance.numeric_absolute == 0.0 && rotated_evaluated.tolerance.numeric_relative == 0.0
+    assert rotated_evaluated.backend.height_cells.len() == 4
+
+    // CSG over height cells must fail explicitly instead of dropping cells or faking boxes.
+    let mixed_union = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle, base_z_um: 0, height_um: 3_000_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Wave { input: 0, amplitude_um: 500_000, period_um: 4_000_000, cells_u: 4, cells_v: 1 } },
+            scarpa.geometry.Node { id: 2, operation: .Extrusion { rectangle: scarpa.geometry.checked_rectangle(0, 0, 1_000_000, 1_000_000)?, base_z_um: 0, height_um: 1_000_000 } },
+            scarpa.geometry.Node { id: 3, operation: .Union { left: 1, right: 2 } },
+        ],
+        root: 3,
+    }
+    assert (try { mixed_union.evaluate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // The wave tree alone evaluates; nesting a wave over the wave is rejected.
+    let nested_wave = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle, base_z_um: 0, height_um: 3_000_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Wave { input: 0, amplitude_um: 500_000, period_um: 4_000_000, cells_u: 4, cells_v: 1 } },
+            scarpa.geometry.Node { id: 2, operation: .Wave { input: 1, amplitude_um: 100_000, period_um: 4_000_000, cells_u: 4, cells_v: 1 } },
+        ],
+        root: 2,
+    }
+    assert (try { nested_wave.evaluate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // Wave must remain positive at every cell.
+    let negative_wave = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle, base_z_um: 0, height_um: 100_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Wave { input: 0, amplitude_um: 300_000, period_um: 4_000_000, cells_u: 4, cells_v: 1 } },
+        ],
+        root: 1,
+    }
+    assert (try { negative_wave.evaluate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
+
+test "normalized material field evaluations stay consistent across deterministic u samples" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(LAYERED)?
+        let layer = building.entities.material_stack("wall-field")?.layers[1]
+        let layer_count = building.entities.material_stack("wall-field")?.layers.len()
+        assert layer_count == 3
+        for step in 0..17 {
+            let u = step.to_f64() / 16.0
+            let sample = layer.evaluate(building.materials, u, 0.5)?
+            let expected_thickness = (140_000.0 + 30_000.0 * (std.f64.TAU * u / 0.5).sin()).round().to_i64()
+            assert sample.thickness_um == expected_thickness
+            assert sample.thickness_um > 0
+            let expected_material = if (u * 2.0).fract() < 0.5 { "brick" } else { "wool" }
+            assert sample.material_id == expected_material
+            assert close(sample.cost_per_m2, 19.0)
+            if expected_material == "brick" {
+                assert close(sample.conductivity_w_mk, 0.77)
+                assert close(sample.embodied_carbon_kg_co2e_per_m2, 6.0)
+            } else {
+                assert close(sample.conductivity_w_mk, 0.035)
+                assert close(sample.embodied_carbon_kg_co2e_per_m2, 3.5)
+            }
+            assert sample.cost_per_m2.is_finite()
+            assert sample.conductivity_w_mk > 0.0
+        }
+        // Field coordinate outside 0..1 must fail, never extrapolate.
+        assert (try { layer.evaluate(building.materials, 1.01, 0.5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { layer.evaluate(building.materials, -0.01, 0.5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { layer.evaluate(building.materials, 0.5, 1.01)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { layer.evaluate(building.materials, std.f64.NAN, 0.5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        // Unknown material references fail explicitly during field evaluation.
+        let missing_layer = scarpa.fields.FieldLayer {
+            base: scarpa.fields.MaterialLayer { material_id: "missing", thickness_um: 10_000 },
+            thickness_um: .None, material: .None, properties: [],
+        }
+        assert (try { missing_layer.evaluate(building.materials, 0.5, 0.5)? }) is .Err(scarpa.model.ModelError.UnknownId { .. })
+        // Division by zero at a surface coordinate fails at runtime (validate only catches constant divisors).
+        let variable_zero = scarpa.fields.Expression {
+            program_version: 1,
+            nodes: [
+                scarpa.fields.ScalarNode { id: 0, operation: .Constant { value: 10_000.0 } },
+                scarpa.fields.ScalarNode { id: 1, operation: .U },
+                scarpa.fields.ScalarNode { id: 2, operation: .Constant { value: 0.5 } },
+                scarpa.fields.ScalarNode { id: 3, operation: .Subtract { left: 1, right: 2 } },
+                scarpa.fields.ScalarNode { id: 4, operation: .Divide { left: 0, right: 3 } },
+            ],
+            root: 4,
+        }
+        variable_zero.validate()?
+        assert (try { scarpa.fields.Expression.evaluate(variable_zero, 0.5, 0.5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert scarpa.fields.Expression.evaluate(variable_zero, 0.25, 0.5)? == -40_000.0
+    }
+}
+
+test "extrusion geometry scaling sweep matches closed-form area and volume" {
+    for width_m in [2i64, 4, 6, 8, 10, 12] {
+        let width_um = width_m * 1_000_000
+        let rectangle = scarpa.geometry.checked_rectangle(0, 0, width_um, 300_000)?
+        let source = scarpa.geometry.SourceRecipe {
+            tree: scarpa.geometry.extrusion(rectangle, 0, 2_800_000)?,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        }
+        let evaluated = source.evaluate()?
+        assert evaluated.backend.prisms.len() == 1
+        assert close(evaluated.volume_m3(), width_m.to_f64() * 2.8 * 0.3)
+        assert close(patch_area(evaluated.backend.surface_patches(.Vertical, 1, 1)?), width_m.to_f64() * 2.8)
+        assert evaluated.topology.vertices.len() == 8
+        assert evaluated.topology.edges.len() == 12
+        assert evaluated.topology.faces.len() == 6
+        assert evaluated.tolerance.accuracy == .ExactPrismatic
+        assert evaluated.tolerance.numeric_absolute == 0.0 && evaluated.tolerance.numeric_relative == 0.0
+        assert evaluated.source_hash == scarpa.geometry.canonical_hash(source)
+        assert evaluated.mesh_hash() == scarpa.geometry.canonical_hash(evaluated)
+        let encoded = std.json.encode_pretty(evaluated)
+        assert std.json.decode<scarpa.geometry.EvaluatedGeometry>(encoded)? == evaluated
+    }
+}

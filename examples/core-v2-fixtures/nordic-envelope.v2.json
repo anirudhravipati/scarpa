@@ -1,0 +1,2231 @@
+{
+  "schema_version": 2,
+  "id": "scarpa-fixture-nordic-envelope",
+  "name": "Cold Nordic envelope with reusable scenarios (benchmark fixture)",
+  "materials": [
+    {
+      "id": "brick",
+      "name": "Brick outer leaf",
+      "conductivity_w_mk": 0.77,
+      "cost_per_m2": 22.0,
+      "embodied_carbon_kg_co2e_per_m2": 6.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "wool",
+      "name": "Mineral wool",
+      "conductivity_w_mk": 0.035,
+      "cost_per_m2": 15.0,
+      "embodied_carbon_kg_co2e_per_m2": 3.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "gypsum",
+      "name": "Gypsum lining",
+      "conductivity_w_mk": 0.25,
+      "cost_per_m2": 9.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.8,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "clear-glass",
+      "name": "Clear glazing",
+      "conductivity_w_mk": 0.96,
+      "cost_per_m2": 60.0,
+      "embodied_carbon_kg_co2e_per_m2": 10.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "pane",
+      "name": "Glazing pane approximation",
+      "conductivity_w_mk": 1.0,
+      "cost_per_m2": 60.0,
+      "embodied_carbon_kg_co2e_per_m2": 10.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "airgap",
+      "name": "Glazing cavity approximation",
+      "conductivity_w_mk": 0.025,
+      "cost_per_m2": 1.0,
+      "embodied_carbon_kg_co2e_per_m2": 0.1,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    }
+  ],
+  "entities": {
+    "entities": [
+      {
+        "id": "facade-south",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities",
+          "Energy",
+          "Appearance"
+        ]
+      },
+      {
+        "id": "window-south-01",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      }
+    ],
+    "geometry": [
+      {
+        "entity_id": "facade-south",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 6000000,
+                          "y_um": 335000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 3000000
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 2000000,
+                          "y_um": 335000
+                        }
+                      },
+                      "base_z_um": 800000,
+                      "height_um": 1800000
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "operation": {
+                    "Subtract": {
+                      "left": 0,
+                      "right": 1
+                    }
+                  }
+                }
+              ],
+              "root": 2
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      }
+    ],
+    "material_stacks": [
+      {
+        "entity_id": "facade-south",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 120000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "wool",
+                "thickness_um": 200000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 15000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "window-south-01",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "pane",
+                "thickness_um": 4000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "airgap",
+                "thickness_um": 16000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "pane",
+                "thickness_um": 4000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "airgap",
+                "thickness_um": 16000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "pane",
+                "thickness_um": 4000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      }
+    ],
+    "optics": [
+      {
+        "entity_id": "facade-south",
+        "value": {
+          "visible_transmittance": 0.0,
+          "solar_transmittance": 0.0,
+          "visible_reflectance": 0.55,
+          "roughness": 0.85
+        }
+      }
+    ],
+    "thermal": [
+      {
+        "entity_id": "facade-south",
+        "value": {
+          "interior_resistance_m2k_w": 0.13,
+          "exterior_resistance_m2k_w": 0.04,
+          "condition_id": null
+        }
+      }
+    ],
+    "structure": [],
+    "openings": [
+      {
+        "entity_id": "window-south-01",
+        "value": {
+          "host_entity_id": "facade-south",
+          "kind": "Window",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 1,
+          "min_u_um": 0,
+          "min_v_um": 800000,
+          "width_um": 2000000,
+          "height_um": 1800000
+        }
+      }
+    ],
+    "agents": [],
+    "spaces": [],
+    "assemblies": [
+      {
+        "entity_id": "facade-south",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "facade-south",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      }
+    ],
+    "ports": [
+      {
+        "id": "facade-south-exterior",
+        "owner_id": "facade-south",
+        "kind": "Structural",
+        "reference_face": "NegativeY",
+        "position": {
+          "x_um": 4000000,
+          "y_um": 0,
+          "z_um": 1500000
+        },
+        "outward_normal": {
+          "x_milli": 0,
+          "y_milli": -1000,
+          "z_milli": 0
+        },
+        "frame": {
+          "id": "local",
+          "convention": "RightHandedZUp",
+          "azimuth_convention": "CounterclockwiseFromLocalX",
+          "yaw_millidegrees": 0,
+          "origin_um": {
+            "x_um": 0,
+            "y_um": 0,
+            "z_um": 0
+          }
+        }
+      }
+    ],
+    "relations": [],
+    "instances": [],
+    "custom": [],
+    "index": {
+      "entities": {},
+      "geometry": {},
+      "stacks": {},
+      "optics": {},
+      "thermal": {},
+      "structure": {},
+      "openings": {},
+      "agents": {},
+      "assemblies": {},
+      "spaces": {},
+      "custom": {},
+      "ports": {},
+      "relations": {},
+      "instances": {},
+      "opening_hosts": {},
+      "port_relations": {}
+    }
+  },
+  "site": {
+    "location": "Synthetic fixture site (not measured weather)",
+    "latitude_microdegrees": 60000000,
+    "longitude_microdegrees": 10000000,
+    "north_azimuth_millidegrees": 0,
+    "azimuth_convention": "ClockwiseFromNorth"
+  },
+  "scenarios": [
+    {
+      "schema_version": 1,
+      "id": "nordic-winter-design",
+      "units": "SI_v1",
+      "kind": "DesignLoadCase",
+      "time": {
+        "Instant": {
+          "utc_epoch_seconds": 1704067200
+        }
+      },
+      "conditions": [
+        {
+          "id": "winter-design",
+          "sample": {
+            "indoor_air_temperature_millic": 21000,
+            "outdoor_air_temperature_millic": -15000,
+            "ground_temperature_millic": 5000,
+            "outdoor_relative_humidity_ppm": 850000,
+            "direct_normal_irradiance_w_m2": 0.0,
+            "diffuse_horizontal_irradiance_w_m2": 0.0,
+            "longwave_sky_irradiance_w_m2": 220.0,
+            "wind_pressure_pa": 1200.0,
+            "wind_direction_millidegrees": 270000,
+            "rain_rate_mm_h": 0.0,
+            "snow_load_pa": 2500.0,
+            "surface_wetness_fraction": 0.0,
+            "dust_extinction_fraction": 0.0,
+            "occupancy_gain_w_m2": 0.0
+          },
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ],
+      "time_series": null,
+      "graph": {
+        "nodes": [
+          {
+            "id": "boundary-inputs",
+            "kernel": "scarpa.boundary.constant/1",
+            "depends_on": [],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 0.0,
+              "relative": 0.0,
+              "units": "millicelsius"
+            }
+          },
+          {
+            "id": "static-1d",
+            "kernel": "scarpa.quantities.static-1d/1",
+            "depends_on": [
+              "boundary-inputs"
+            ],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 1e-09,
+              "relative": 1e-09,
+              "units": "SI report units"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "solar-noon-facade",
+      "units": "SI_v1",
+      "kind": "DesignLoadCase",
+      "time": {
+        "Instant": {
+          "utc_epoch_seconds": 1718971200
+        }
+      },
+      "conditions": [
+        {
+          "id": "solar-noon",
+          "sample": {
+            "indoor_air_temperature_millic": 21000,
+            "outdoor_air_temperature_millic": 18000,
+            "ground_temperature_millic": 12000,
+            "outdoor_relative_humidity_ppm": 400000,
+            "direct_normal_irradiance_w_m2": 800.0,
+            "diffuse_horizontal_irradiance_w_m2": 120.0,
+            "longwave_sky_irradiance_w_m2": 310.0,
+            "wind_pressure_pa": 0.0,
+            "wind_direction_millidegrees": 180000,
+            "rain_rate_mm_h": 0.0,
+            "snow_load_pa": 0.0,
+            "surface_wetness_fraction": 0.0,
+            "dust_extinction_fraction": 0.0,
+            "occupancy_gain_w_m2": 0.0
+          },
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ],
+      "time_series": null,
+      "graph": {
+        "nodes": [
+          {
+            "id": "boundary-inputs",
+            "kernel": "scarpa.boundary.constant/1",
+            "depends_on": [],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 0.0,
+              "relative": 0.0,
+              "units": "millicelsius"
+            }
+          },
+          {
+            "id": "static-1d",
+            "kernel": "scarpa.quantities.static-1d/1",
+            "depends_on": [
+              "boundary-inputs"
+            ],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 1e-09,
+              "relative": 1e-09,
+              "units": "SI report units"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "id": "hot-arid-time-axis",
+      "units": "SI_v1",
+      "kind": "QuasiSteadyTimeSeries",
+      "time": {
+        "Discrete": {
+          "start_utc_epoch_seconds": 1719792000,
+          "duration_seconds": 259200,
+          "step_seconds": 3600,
+          "timezone": "Africa/Cairo",
+          "dst_rule": "declared Africa/Cairo civil DST rule string; not evaluated by this static fixture"
+        }
+      },
+      "conditions": [
+        {
+          "id": "hot-arid-day",
+          "sample": {
+            "indoor_air_temperature_millic": 24000,
+            "outdoor_air_temperature_millic": 48000,
+            "ground_temperature_millic": 30000,
+            "outdoor_relative_humidity_ppm": 120000,
+            "direct_normal_irradiance_w_m2": 950.0,
+            "diffuse_horizontal_irradiance_w_m2": 120.0,
+            "longwave_sky_irradiance_w_m2": 340.0,
+            "wind_pressure_pa": 0.0,
+            "wind_direction_millidegrees": 270000,
+            "rain_rate_mm_h": 0.0,
+            "snow_load_pa": 0.0,
+            "surface_wetness_fraction": 0.0,
+            "dust_extinction_fraction": 0.35,
+            "occupancy_gain_w_m2": 0.0
+          },
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "id": "hot-arid-night",
+          "sample": {
+            "indoor_air_temperature_millic": 24000,
+            "outdoor_air_temperature_millic": 24000,
+            "ground_temperature_millic": 30000,
+            "outdoor_relative_humidity_ppm": 250000,
+            "direct_normal_irradiance_w_m2": 0.0,
+            "diffuse_horizontal_irradiance_w_m2": 0.0,
+            "longwave_sky_irradiance_w_m2": 320.0,
+            "wind_pressure_pa": 0.0,
+            "wind_direction_millidegrees": 270000,
+            "rain_rate_mm_h": 0.0,
+            "snow_load_pa": 0.0,
+            "surface_wetness_fraction": 0.0,
+            "dust_extinction_fraction": 0.35,
+            "occupancy_gain_w_m2": 0.0
+          },
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ],
+      "time_series": {
+        "schema_version": 1,
+        "id": "hot-arid-hourly",
+        "units": "SI_v1",
+        "interpolation": "Step",
+        "provenance": {
+          "source": "synthetic benchmark fixture (not measured weather)",
+          "revision": "fixture-1",
+          "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+          "uncertainty_fraction": 0.0
+        },
+        "samples": [
+          {
+            "index": 0,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 1,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 2,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 3,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 4,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 5,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 6,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 7,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 8,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 9,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 10,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 11,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 12,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 13,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 14,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 15,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 16,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 17,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 18,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 19,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 20,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 21,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 22,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 23,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 24,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 25,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 26,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 27,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 28,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 29,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 30,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 31,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 32,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 33,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 34,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 35,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 36,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 37,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 38,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 39,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 40,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 41,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 42,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 43,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 44,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 45,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 46,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 47,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 48,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 49,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 50,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 51,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 52,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 53,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 54,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 55,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 56,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 57,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 58,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 59,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 60,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 61,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 62,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 63,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 64,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 65,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 48000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 120000,
+              "direct_normal_irradiance_w_m2": 950.0,
+              "diffuse_horizontal_irradiance_w_m2": 120.0,
+              "longwave_sky_irradiance_w_m2": 340.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 66,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 67,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 68,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 69,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 70,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 71,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          },
+          {
+            "index": 72,
+            "sample": {
+              "indoor_air_temperature_millic": 24000,
+              "outdoor_air_temperature_millic": 24000,
+              "ground_temperature_millic": 30000,
+              "outdoor_relative_humidity_ppm": 250000,
+              "direct_normal_irradiance_w_m2": 0.0,
+              "diffuse_horizontal_irradiance_w_m2": 0.0,
+              "longwave_sky_irradiance_w_m2": 320.0,
+              "wind_pressure_pa": 0.0,
+              "wind_direction_millidegrees": 270000,
+              "rain_rate_mm_h": 0.0,
+              "snow_load_pa": 0.0,
+              "surface_wetness_fraction": 0.0,
+              "dust_extinction_fraction": 0.35,
+              "occupancy_gain_w_m2": 0.0
+            }
+          }
+        ]
+      },
+      "graph": {
+        "nodes": [
+          {
+            "id": "hourly-boundary-inputs",
+            "kernel": "scarpa.boundary.series/1",
+            "depends_on": [],
+            "solver_version": "1",
+            "time_step_seconds": 3600,
+            "tolerance": {
+              "absolute": 0.0,
+              "relative": 0.0,
+              "units": "seconds"
+            }
+          },
+          {
+            "id": "static-1d-declared-only",
+            "kernel": "scarpa.quantities.static-1d/1",
+            "depends_on": [
+              "hourly-boundary-inputs"
+            ],
+            "solver_version": "1",
+            "time_step_seconds": 3600,
+            "tolerance": {
+              "absolute": 1e-09,
+              "relative": 1e-09,
+              "units": "SI report units"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "solver_runs": [],
+  "budget": {
+    "max_entities": 16384,
+    "max_component_records": 131072,
+    "max_recipe_nodes": 512,
+    "max_evaluated_solids": 16384,
+    "max_material_patch_evaluations": 1048576
+  }
+}

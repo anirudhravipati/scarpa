@@ -1,0 +1,99 @@
+{
+  "spec_version": 1,
+  "id": "spherical-shell-rib-segment-invalid-negative-radius",
+  "description": "Illustrative trimmed analytic spherical shell segment source/data spec only. Not an evaluated solid, CAD model, structural rib or ceramic interface solution. Pattern is declarative arithmetic, not placed tiles.",
+  "source_recipe": {
+    "tree": {
+      "program_version": 1,
+      "nodes": [
+        {
+          "id": 0,
+          "operation": {
+            "SphericalPatch": {
+              "center": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              },
+              "radius_um": -20000000,
+              "longitude_min_microrad": 0,
+              "longitude_max_microrad": 300000,
+              "latitude_min_microrad": 350000,
+              "latitude_max_microrad": 600000
+            }
+          }
+        }
+      ],
+      "root": 0
+    },
+    "frame": {
+      "id": "shell-local-right-handed-z-up",
+      "convention": "RightHandedZUp",
+      "azimuth_convention": "CounterclockwiseFromLocalX",
+      "yaw_millidegrees": 0,
+      "origin_um": {
+        "x_um": 0,
+        "y_um": 0,
+        "z_um": 0
+      }
+    },
+    "datum": "NegativeY",
+    "representation": "Nominal"
+  },
+  "analytic": {
+    "radius_m": 20.0,
+    "longitude_rad": {
+      "min": 0.0,
+      "max": 0.3
+    },
+    "latitude_rad": {
+      "min": 0.35,
+      "max": 0.6
+    },
+    "area_m2": 26.609359912750083,
+    "samples": [
+      {
+        "longitude_rad": 0.15,
+        "latitude_rad": 0.475,
+        "x_m": 17.586138459200335,
+        "y_m": 2.657884870834612,
+        "z_m": 9.146768943579108,
+        "normal_x": 0.8793069229600168,
+        "normal_y": 0.1328942435417306,
+        "normal_z": 0.45733844717895544
+      },
+      {
+        "longitude_rad": 0.0,
+        "latitude_rad": 0.35,
+        "x_m": 18.787454256947576,
+        "y_m": 0.0,
+        "z_m": 6.857956149109027,
+        "normal_x": 0.9393727128473789,
+        "normal_y": 0.0,
+        "normal_z": 0.34289780745545134
+      },
+      {
+        "longitude_rad": 0.3,
+        "latitude_rad": 0.6,
+        "x_m": 15.769464573962704,
+        "y_m": 4.8780670296614375,
+        "z_m": 11.292849467900707,
+        "normal_x": 0.7884732286981352,
+        "normal_y": 0.24390335148307188,
+        "normal_z": 0.5646424733950354
+      }
+    ]
+  },
+  "pattern": {
+    "id": "ceramic-tile-pattern-declarative",
+    "rows": 25,
+    "columns": 40,
+    "tile_width_m": 0.12,
+    "tile_height_m": 0.22,
+    "tile_area_m2": 0.026400000000000003,
+    "nominal_coverage_m2": 26.4,
+    "nominal_coverage_ratio": 0.9921320951185388,
+    "evaluated": false,
+    "note": "Declarative only: no tile placement on a curved surface is evaluated; post-tensioned ribs and ceramic interfaces remain reserved contracts."
+  }
+}

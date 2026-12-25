@@ -1,0 +1,109 @@
+/// Canary and category tests for the shared rejection guards. These prove
+/// that a known-good fixture is never accepted by a negative assertion and
+/// that each invalid fixture passes only its exact expected error category.
+namespace scarpa.core_v2_fixtures.rejection_canary
+
+const GOOD_V2: str = "examples/core-v2-fixtures/layered-wall.v2.json"
+const GOOD_V1: str = "examples/core-v2-fixtures/legacy-wall.v1.json"
+const GOOD_NORDIC: str = "examples/core-v2-fixtures/nordic-envelope.v2.json"
+const BAD_INVALID: str = "examples/core-v2-fixtures/invalid/empty-stack.v2.json"
+const BAD_JSON: str = "examples/core-v2-fixtures/invalid/missing-required-field.v2.json"
+const BAD_UNKNOWN: str = "examples/core-v2-fixtures/invalid/unknown-material.v2.json"
+const BAD_UNKNOWN_KERNEL: str = "examples/core-v2-fixtures/invalid/unknown-kernel-prereq.v2.json"
+const BAD_UNSUPPORTED: str = "examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json"
+const BAD_SCHEMA: str = "examples/core-v2-fixtures/invalid/schema-v99.json"
+const BAD_NEGATIVE_FIELD: str = "examples/core-v2-fixtures/invalid/negative-thickness-field.v2.json"
+const BAD_OPENING_OVERLAP: str = "examples/core-v2-fixtures/invalid/opening-overlap.v2.json"
+const BAD_OPTICS: str = "examples/core-v2-fixtures/invalid/optics-out-of-range.v2.json"
+const BAD_ASSEMBLY: str = "examples/core-v2-fixtures/invalid/assembly-unordered.v2.json"
+const BAD_PORT_FRAME: str = "examples/core-v2-fixtures/invalid/port-frame-mismatch.v2.json"
+
+fn good_guards_are_false(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    scarpa.core_v2_fixtures.parse_class(path)? == "ok"
+        && scarpa.core_v2_fixtures.parse_detail(path)? == "ok"
+        && !scarpa.core_v2_fixtures.rejects_model_error(path)?
+        && !scarpa.core_v2_fixtures.rejects_invalid_model(path)?
+        && !scarpa.core_v2_fixtures.rejects_unsupported(path)?
+        && !scarpa.core_v2_fixtures.rejects_unknown_id(path)?
+        && !scarpa.core_v2_fixtures.rejects_json(path)?
+        && !scarpa.core_v2_fixtures.rejects_any(path)?
+}
+
+test "valid fixtures never satisfy any negative rejection guard" {
+    provide { std.sys.SystemFs } {
+        for path in [GOOD_V2, GOOD_V1, GOOD_NORDIC] {
+            assert scarpa.core_v2_fixtures.parse_class(path)? == "ok"
+            assert scarpa.core_v2_fixtures.parse_detail(path)? == "ok"
+            assert !scarpa.core_v2_fixtures.rejects_model_error(path)?
+            assert !scarpa.core_v2_fixtures.rejects_invalid_model(path)?
+            assert !scarpa.core_v2_fixtures.rejects_unsupported(path)?
+            assert !scarpa.core_v2_fixtures.rejects_unknown_id(path)?
+            assert !scarpa.core_v2_fixtures.rejects_json(path)?
+            assert !scarpa.core_v2_fixtures.rejects_any(path)?
+            assert good_guards_are_false(path)?
+        }
+    }
+}
+
+test "each invalid fixture matches only its exact rejection category" {
+    provide { std.sys.SystemFs } {
+        // InvalidModel category.
+        assert scarpa.core_v2_fixtures.parse_class(BAD_INVALID)? == "invalid"
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_INVALID)?
+        assert scarpa.core_v2_fixtures.rejects_model_error(BAD_INVALID)?
+        assert scarpa.core_v2_fixtures.rejects_any(BAD_INVALID)?
+        assert !scarpa.core_v2_fixtures.rejects_unsupported(BAD_INVALID)?
+        assert !scarpa.core_v2_fixtures.rejects_unknown_id(BAD_INVALID)?
+        assert !scarpa.core_v2_fixtures.rejects_json(BAD_INVALID)?
+        assert scarpa.core_v2_fixtures.parse_detail(BAD_INVALID)? == "material stack must contain at least one layer"
+
+        // InvalidModel category with the early negative-thickness reason.
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_NEGATIVE_FIELD)?
+        assert scarpa.core_v2_fixtures.parse_detail(BAD_NEGATIVE_FIELD)? == "layer thickness must remain positive at every patch"
+        assert !scarpa.core_v2_fixtures.rejects_unsupported(BAD_NEGATIVE_FIELD)?
+
+        // UnknownId category.
+        assert scarpa.core_v2_fixtures.parse_class(BAD_UNKNOWN)? == "unknown"
+        assert scarpa.core_v2_fixtures.rejects_unknown_id(BAD_UNKNOWN)?
+        assert scarpa.core_v2_fixtures.rejects_model_error(BAD_UNKNOWN)?
+        assert scarpa.core_v2_fixtures.rejects_any(BAD_UNKNOWN)?
+        assert !scarpa.core_v2_fixtures.rejects_invalid_model(BAD_UNKNOWN)?
+        assert !scarpa.core_v2_fixtures.rejects_unsupported(BAD_UNKNOWN)?
+        assert !scarpa.core_v2_fixtures.rejects_json(BAD_UNKNOWN)?
+        assert scarpa.core_v2_fixtures.parse_detail(BAD_UNKNOWN)? == "unknown material: missing-brick"
+
+        // UnknownId category for a registered kernel with its required typed component missing.
+        assert scarpa.core_v2_fixtures.parse_class(BAD_UNKNOWN_KERNEL)? == "unknown"
+        assert scarpa.core_v2_fixtures.rejects_unknown_id(BAD_UNKNOWN_KERNEL)?
+        assert scarpa.core_v2_fixtures.parse_detail(BAD_UNKNOWN_KERNEL)? == "unknown thermal component: wall-field"
+        assert !scarpa.core_v2_fixtures.rejects_invalid_model(BAD_UNKNOWN_KERNEL)?
+        assert !scarpa.core_v2_fixtures.rejects_unsupported(BAD_UNKNOWN_KERNEL)?
+
+        // Unsupported category (valid v0 input rejected by current conversion, non-corner profile).
+        assert scarpa.core_v2_fixtures.parse_class(BAD_UNSUPPORTED)? == "unsupported"
+        assert scarpa.core_v2_fixtures.rejects_unsupported(BAD_UNSUPPORTED)?
+        assert scarpa.core_v2_fixtures.rejects_model_error(BAD_UNSUPPORTED)?
+        assert scarpa.core_v2_fixtures.rejects_any(BAD_UNSUPPORTED)?
+        assert !scarpa.core_v2_fixtures.rejects_invalid_model(BAD_UNSUPPORTED)?
+        assert !scarpa.core_v2_fixtures.rejects_unknown_id(BAD_UNSUPPORTED)?
+        assert !scarpa.core_v2_fixtures.rejects_json(BAD_UNSUPPORTED)?
+        assert scarpa.core_v2_fixtures.parse_detail(BAD_UNSUPPORTED)?.contains("legacy nonzero host edges")
+
+        // Portable JSON decode rejection is not a typed ModelError category.
+        assert scarpa.core_v2_fixtures.parse_class(BAD_JSON)? == "json"
+        assert scarpa.core_v2_fixtures.rejects_json(BAD_JSON)?
+        assert scarpa.core_v2_fixtures.rejects_any(BAD_JSON)?
+        assert !scarpa.core_v2_fixtures.rejects_model_error(BAD_JSON)?
+        assert !scarpa.core_v2_fixtures.rejects_invalid_model(BAD_JSON)?
+        assert !scarpa.core_v2_fixtures.rejects_unsupported(BAD_JSON)?
+        assert !scarpa.core_v2_fixtures.rejects_unknown_id(BAD_JSON)?
+        assert scarpa.core_v2_fixtures.parse_detail(BAD_JSON)?.contains("expected Normal")
+
+        // Additional category spot-checks keep formerly failing fixtures honest.
+        assert scarpa.core_v2_fixtures.parse_detail(BAD_SCHEMA)?.contains("unsupported building schema_version 99")
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_OPENING_OVERLAP)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_OPTICS)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_ASSEMBLY)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_PORT_FRAME)?
+    }
+}

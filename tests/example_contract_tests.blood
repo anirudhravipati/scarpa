@@ -1,0 +1,34 @@
+namespace scarpa.example_contract_tests
+
+test "typed Aalto roof generates positive sampled solids and valid field quantities" {
+    let building = scarpa.examples.aalto_roof()?
+    building.validate()?
+    let geometry = building.entities.geometry("aalto-roof")?
+    let evaluated = geometry.source.evaluate()?
+    assert evaluated.backend.height_cells.len() == 96
+    for cell in evaluated.backend.height_cells {
+        assert cell.top_z_um > cell.base_z_um
+    }
+    assert evaluated.volume_m3() > 0.0
+    let report = scarpa.quantities.quantity_report(building, "aalto-roof")?
+    assert report.gross_area_m2 == 96.0 && report.opaque_area_m2 == 96.0
+    assert report.opaque_u_value_w_m2k > 0.0 && report.opaque_u_value_w_m2k.is_finite()
+    let total_layer_area = 0.0
+    for layer in report.layers { total_layer_area += layer.area_m2 }
+    assert std.f64.abs(total_layer_area - 288.0) < 0.000_000_001
+    let encoded = building.to_json()?
+    assert scarpa.model.Building.from_json(encoded)? == building
+    let analytic = scarpa.examples.analytic_example()?
+    assert analytic.x_m == 1.0 && analytic.y_m == 0.0 && analytic.z_m == 0.0
+    assert analytic.outward_normal.x == 1.0
+}
+
+test "fixed envelopes permit fields that a coupled layered envelope cannot generate" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let stack = building.entities.material_stack("wall-south")?
+        stack.layers[1].thickness_um = .Some(scarpa.fields.sinusoid(150_000.0, 40_000.0, 0.5)?)
+        building.entities.material_stacks[0].value = stack
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    }
+}

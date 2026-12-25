@@ -1,0 +1,23 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "hemostat"
+      url: "https://github.com/anirudhravipati/hemostat.git"
+      version: "0.1.0"
+      commit: "88920b37b4d49ffcb9f0023375c912fa30352205"
+      hash: "blake3:0c6f1543ac674d4d00fb7c193a4021438070816055753dbfd52c1ea75290fb11"
+      deps: ["verify"]
+      test_only: true
+    }
+    LockedDep {
+      name: "verify"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:7f1213f55720b3b0205d1ee4b18657644a33faf885cdbeb1ea8a20c04e422ead"
+      path: "pkg/verify"
+      test_only: true
+    }
+  ]
+}

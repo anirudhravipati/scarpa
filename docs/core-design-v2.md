@@ -1,0 +1,136 @@
+# Scarpa core v2 — implemented contract and boundaries
+
+Scarpa stores an agent-native **design**, not a prepared answer from a general engineering solver. Source primitives, interfaces, properties, and analysis inputs have distinct owners and versions. Derived geometry, quantities, and steady thermal views are recomputed from those owners. The current implementation is a bounded native core, not an architectural authoring suite or a replacement for EnergyPlus, ETABS, Radiance, WUFI, or CFD.
+
+## 1. Store and lookup
+
+`Building` contains:
+
+- Stable ID metadata, named materials with versioned property provenance, site conventions, and a host resource budget.
+- An ECS-lite `Store` with typed component tables for geometry, material stacks, optics, thermal requirements, structural properties, openings, agent state, spaces, assemblies, ports, relations, and instance fields.
+- Multiple reusable `Scenario` values. Dynamic `SolverRun` state is deliberately separate from the building design.
+- A derived, versioned `StoreIndex`. Deterministic vectors retain record order; maps index entity/component IDs, annotation keys, opening hosts, and ports' relations.
+
+All built-in kernel prerequisites are typed and checked at load. `Geometry`, `Quantities`, `Energy`, `Appearance`, `Structure`, `Openings`, and `Agents` are explicit registrations, not capabilities inferred from a label. Quantities and energy require geometry, a material stack, and a layer/reference assembly; energy additionally requires a thermal component. Unsupported inputs generate `ModelError.InvalidModel` or `ModelError.Unsupported` with a detail string instead of being normalized away.
+
+For raw bulk edits of table vectors, call `Store.reindex()` before validation. Candidate edits in transactions preserve or revalidate the cache. A stale cache is a rejected derived artifact, never trusted as a second model. Budgets cover entities, records, recipe nodes, evaluated solids, and material-patch work. `ResourceBudget.max_recipe_nodes` is enforced against each building geometry and instance source recipe; the value is a configurable host policy, not a geometry fact. These budgets are not a claim that an architecture has an intrinsic entity limit. Current backend-specific limits remain explicit: integer-micrometre coordinates, dimensions, and derived results are bounded to `±10^15` (positive heights/widths up to `10^15`); cell counts are bounded; and geometry programs require dense topologically ordered node IDs with every node reachable from the declared root. A supported `SourceRecipe` never silently discards an unreachable node.
+
+## 2. Source recipes versus evaluated geometry
+
+A `SourceRecipe` owns:
+
+- An ordered pure program/tree, its `program_version`, and stable node IDs.
+- A right-handed Z-up local `Frame`, origin, azimuth convention, and quarter-turn yaw. Local geometry frames currently support only `CounterclockwiseFromLocalX`; `ClockwiseFromNorth` local frames are rejected as `Unsupported` rather than silently applying the opposite rotation. `Site` metadata may retain `ClockwiseFromNorth` for declared orientation.
+- A named host `datum` and `Representation`: nominal or as-built with survey/provenance.
+- A bounded host projection (`Vertical` or `Plan`) for the present quantity evaluator.
+
+A derived `EvaluatedGeometry` owns the evaluated backend shape, the source/frame fingerprints, face/edge topology, outward world-space normals, and `EvaluationTolerance`. Topology describes prismatic-cell decomposition with shared vertex/edge indices. It is **not** proof of a closed room, structural support, valid solid manifold, or coupled mechanical contact.
+
+Supported evaluation:
+
+- `Extrusion`, `Mesh`, and `ParametricSurface` source leaves.
+- Rectangular union, subtraction, and intersection, including clipped Z intervals. Difference results use disjoint pieces; union does not double-count intersections.
+- A `Wave` modifier producing midpoint height cells.
+- Positive homogeneous serial U/R, projected layer quantities, and explicitly positioned apertures in the supported host frame.
+
+Mesh source retains its actual triangles and source frame. Current mesh evaluation and mesh CSG return `Unsupported`; no bounding prism is substituted. A planar XZ mesh is still source data, not an invalid 2D footprint requiring a nonzero Y extent.
+
+Analytic `SphericalPatch` sources retain center/radius, integer-microradian longitude/latitude trims, local axes, and outward-normal definitions. `analytic_sample` evaluates a point within the named trim. There is no spherical-solid CSG, shell-mechanics solver, or implicit conversion into a height field. As-built survey inputs are not silently reconciled against nominal geometry.
+
+Exact integer prismatic coordinates and quarter-turn transforms are labeled as such. Source coordinates and frame origins are checked against the bounded micrometre domain before addition or rotation; transformed vertices and v2 instance acceleration bounds use checked arithmetic too. Wave evaluation uses midpoint flat-top cells on the **local source X axis**. The tolerance reports the cell count and a local-unit `height_error_upper_bound_um` of `amplitude_um * 2π * cell_width_um / (2 * period_um) + 0.5` (the `0.5 µm` rounding term); both width and period use micrometres. This bound uses local wave cells, not world-transformed X widths. Arbitrary parametric surfaces report an unspecified error bound, not false exactness. Coordinate-only or fitted-height inputs outside the bounded domain return explicit capability errors rather than trapping.
+
+## 3. Assemblies, layers, and interfaces
+
+`Assembly.substrate_id` (schema field `substrate_id`), ordered `LayerReference` entries, attachment kind, and `LayerPolicy` make the substrate/build-up/reference relationship explicit. The first attached layer identifies the substrate; following references are bonded, attached, or an explicitly named air gap.
+
+Two policies are intentional:
+
+- `EnvelopeCoupled`: the supported `-Y` exterior/+Y inward rectangular layered family. Uniform base thickness or a literal uniform thickness expression must match primitive depth. Base thickness and uniform expressions must lie in `1..10^15` micrometres; expression results are validated before integer conversion, and the cumulative layer thickness uses checked arithmetic with `Unsupported` on overflow. A coupled spatial thickness field requests a capability this backend does not implement.
+- `FixedEnvelope`: explicitly authored geometry whose surface-field projection is being evaluated without a claim that those varying layers have generated a coupled solid.
+
+`Sense`, `Move`, `Wait`, `EmitMetric`, and `ProgramEdit` are the typed agent services. A `ProgramEdit.assembly` transaction accepts outer and aperture geometry-node formulas plus a material target formula. It validates a candidate world, then logs one `EditAssembly` event with each node's program version, the layer policy, and mesh/volume fingerprints. Only then does it commit. An inconsistent standalone geometry or material edit is rejected before both the journal append and state mutation. Repeated nodes are rejected.
+
+A legacy window is an actual subtraction in the host recipe, with a `cut_node_id` link in `Opening`. Its glazing has a separate source/extrusion and assembly. The inspector widens the outer rectangle and the cutter's Y extent by the same thickness delta; glazing depth does not change. Host containment, aperture dimensions, referenced cut node, and empty opaque coverage are validated together. `EnvelopeCoupled` uses the outer extrusion reached from the actual source root through its explicit subtract chain, not an arbitrary node zero. Every opening cut must be active in a `Subtract` reachable from that root; unreachable source nodes are rejected at source validation. Local versus world aperture coordinates are deliberately restricted: openings on a translated/rotated host frame are unsupported until an explicit transformed aperture recipe exists, rather than mixing local rectangles with world evaluated patches.
+
+Openings are accounted against a strict bounded aperture-host contract: a host with openings must be a single outer prism minus a left-nested subtract chain whose right operands are prism cut leaves. Every active subtraction must be the declared `cut_node_id` of exactly one opening, each opening cut must appear once in that chain, and declared opening rectangles must be distinct and non-overlapping. A subtracted prism that is not an attributed opening cut—such as an explicitly modeled larger cavity/void enclosing a window—is rejected with named `Unsupported` diagnostics (`unattributed host subtraction or cavity`) rather than counted as an opening or silently folded into gross area; general host cavities/voids are outside this accounting contract. Malformed chains such as reused cut nodes or missing active cuts are `InvalidModel`. Under the validated contract `gross_area = opaque_area + opening_area`; the report never adds a declared aperture to a gross area from which it was not actually removed.
+
+Ports name `owner_id`, kind, reference face, position, and owner-local frame. A supported `Connects`/`AttachedTo` relationship requires distinct owners, coincident points, opposing outward world normals, and points on evaluated faces. `FlowsTo` requires compatible declared transport kinds. These declarations do not assign capacity, infer structural support, infer room topology, or create air paths from CSG overlap.
+
+## 4. Fields, properties, and instances
+
+A material stack is a base list of `MaterialLayer` references plus optional pure distributions. Scalar `Expression` is a versioned DAG with constants, normalized `u` and `v`, arithmetic, `Sine`, `Fract`, and `LessThan`. Inputs must precede consumers. Division by zero, non-finite values, non-positive thickness/conductivity, invalid costs/carbon, and non-finite base resistance are rejected. Base layer thicknesses are bounded to `1..10^15` micrometres at validation. Thickness expressions are sampled at representative coordinates and checked before any `i64` conversion; oversized constants/results (including a literal `1e300`) become `Unsupported` errors, while nonpositive evaluated thickness remains invalid. `EnvelopeCoupled` accumulates each layer with checked layer-total arithmetic capped at `10^15` micrometres.
+
+Examples are:
+
+```text
+thickness(u) = base + amplitude * sin(2 * pi * u / period)
+material(u) = first if fract(u * frequency) < 0.5 else second
+property(u) = base + amplitude * sin(2 * pi * u / period)
+```
+
+The quantity kernel integrates fields at named midpoints of evaluated patches. Constant one-by-one stacks retain the original rectangular fixture's values. Field coordinates, sampling strategy, units, and tolerances are explicit. Cost and embodied carbon remain user-supplied area-normalized factors, not financial-grade accounting or certification.
+
+Every material property schema names its version, unit string, and `InputProvenance`. Current scalar structural fields are nominal inputs only; creep, shrinkage, fatigue, connectivity analysis, and anisotropic/time-dependent constitutive behavior need a future solver. They do not become valid merely by having an elastic modulus.
+
+`InstanceField` retains host and detail recipes, a deterministic row/column grid, stable `pattern/row/column` addresses, and acceleration bounds. Bounds are an indexing aid, not a curved-shape assertion. `InstanceBounds` coordinates must be within the bounded domain and ordered min/max before any rotation or addition, including zero yaw. `InstanceField.validate_grid` validates every origin, row-step and column-step component and the actual extreme allowed cell placement before sampling; the three guarded terms are summed before checking the final coordinate, so compensated origins/steps that remain in domain are accepted while out-of-domain placements reject. Large grid origins/strides are rejected at building load. Row and column counts are `u64`, so zero is rejected and negative counts are not representable. `sample(row,column)` checks a bounded detail volume and evaluated placement, using checked grid offsets and frame transformations. The native report preflights all instance samples before printing quantities, so an invalid placement cannot produce a confident partial report; it emits a detailed `scarpa invalid model in instance coverage/sample` diagnostic instead of a generic error. The representative test allocates one million logical cells and samples bounded endpoints instead of creating one million generic entities. Full analytic coverage, per-tile physical solves, or actual Opera House construction is not claimed.
+
+Custom components are namespaced annotations (`Int`, `Float`, `Bool`, `Text`, `Unit`) with unique entity/namespace/name keys. They are not hidden authoritative physics.
+
+## 5. Scenarios, analysis, and solver state
+
+A `Building` has reusable site metadata and named reusable `Scenario` records. A scenario has `AnalysisKind`, units, time axis, boundary conditions, provenance, and an explicit dependency graph.
+
+`Steady`, `PeriodicSteady`, `DesignLoadCase`, `QuasiSteadyTimeSeries`, and `Transient` are input labels, not solver assignments. `Instant` uses integer UTC epoch seconds and supports the static `Steady`/`DesignLoadCase` cases. A discrete axis declares integer start/duration/step seconds, timezone and DST rule. It requires positive, divisible step/duration values and an indexed series with explicit units, interpolation, provenance and a contiguous inclusive index `0..(duration/step)`. Series length must cover exactly `duration/step + 1` samples. `Steady` with a discrete axis is rejected, and time-dependent kinds without the series are unsupported. The `AnalysisGraph` declares dependencies and versions; it is not a solver scheduler, and these time inputs do not implement transient physics.
+
+Boundary samples can declare indoor/outdoor/ground temperatures, relative humidity, direct/diffuse/longwave radiation, wind pressure/direction, rain, snow, wetness, dust, and occupancy gains. Temperatures use signed milli-Celsius in the supported building/weather boundary range **-100..+100°C** (`-100000..100000` millicelsius); outside values are rejected as `Unsupported` with the role/value in the detail and are never clamped. Legacy v1 outdoor/ground values pass through the same validation after migration; ordinary negative outdoor and ground values such as `-25°C` and `-12°C` remain valid. Humidity uses ppm, the fluxes their named SI units, and fractions `[0,1]`. This is input structure, not an implemented transient weather solver.
+
+The present quantity path supports only the explicit steady/static 1D case. `quantity_report` is convenient only with exactly one scenario. `quantity_report_for_scenario` resolves an explicit scenario always for a multi-scenario building. Energy computation resolves the thermal component's `condition_id`; missing references fail at load, and a named thermal condition requires at least one scenario/condition to resolve rather than silently skipping validation with zero scenarios. Steady temperature delta is computed as a validated floating-point Celsius conversion (`air_temperature_delta_c`), not raw integer subtraction on untrusted temperatures. Heat flow is positive outdoor-to-indoor when the outdoor air is warmer than indoor air.
+
+Each `BoundaryReport` carries a scenario ID and `analysis::Provenance` with separate `analysis_kind` (the computation actually performed, `Steady` or `DesignLoadCase`) and `input_scenario_kind` (the scenario label that supplied conditions), plus model/scenario hashes, solver version, discretization string, numeric tolerances with units, assumptions, and warnings. Non-steady scenario kinds are rejected consistently before the quantity path, whether or not an `Energy` kernel is registered; a weather-series input never makes a static U report appear transient. A static U-value is not a yearly energy result, a room energy balance, an infiltration result, or a code-compliance claim.
+
+`SolverRun` binds design and scenario hashes, solver/discretization versions, owner/layer/node/depth indices, and typed physical/controller state. Declarative state lives only in run tables, never overwrites the building design. Run IDs must be unique. Static `Defined` state is supported as metadata. `Resumable` additionally requires a nonempty state, checkpoint step, iteration and named integrator history. A dynamic `Resumable` or `complete_checkpoint=true` is explicitly unsupported until the corresponding solver preserves complete layer/time/controller residual state. These flags are not proof of checkpoint sufficiency, and design replay does not create solver checkpoints.
+
+## 6. Journal and deterministic replay
+
+Journal schema is version **2**, separate from version-1 design/building migration. A journal has `schema_version`, `start_tick`, and an ordered vector with one-based sequence, integer tick, stable agent ID, and an effect payload.
+
+The implemented deterministic inspection round is six events:
+
+1. `Sense`: recompute the named opaque U-value from shared components.
+2. `Move`: update an agent position through the validated primitive envelope.
+3. `Wait`: record a simulated duration, without sleeping.
+4. `EmitMetric`: record the sensed numerical metric.
+5. `EditAssembly`: atomically author outer/cutter geometry formulas and material formula, with layer policy and hashes.
+6. `Sense`: recompute the changed value.
+
+Requested no-op ticks do not add journal events. The scripted inspection is explicitly **one edit round per nominal building**: a second `scarpa.sim.run` on an already-edited material stack returns `Unsupported { feature: "repeated inspection edit" }` rather than deriving a new edit from the nominal base value. It is not a general multi-round agent scheduler. Replay requires a complete six-event inspection with a checked non-overflowing range through `start_tick + 5`, and one fixed scripted inspector. A building without exactly one inspector is explicitly unsupported. Empty and truncated 1-, 3-, or 5-event prefixes are not accepted as completed runs. `scarpa.sim.Journal.from_json` is the public typed JSON decoder/validator, and `scarpa.sim.replay_json` decodes through it and executes replay; the native replay command uses that route. `scarpa.cli.load_journal_diagnostic` is a file-path diagnostic wrapper over the same parser for programmatic/fixture use. One `validate_journal` implementation owns structural validation; native run/replay diagnostics include detailed model reasons and malformed journal JSON byte/field/expected/found context. Malformed journal JSON is attributed to the journal path; replay/model diagnostics name both building and journal paths. Divergent/truncated journals, invalid versions, changed waits/formulas/hashes and incomplete event comparisons fail. Serialized replayed buildings and journals are compared exactly on the tested native platform.
+
+Mesh/volume hashes are deterministic replay fingerprints, not a cryptographically secured authority channel. Exact event equality is not a physical convergence proof. Geometry tolerances, analysis tolerances, warnings, and acceptance references remain visible so same-machine replay is not mistaken for engineering validation.
+
+## 7. Legacy migration
+
+The original rectangular v1 example is explicitly converted, not dual-stored:
+
+- A four-corner, ordered, distinct, axis-aligned profile becomes the supported outer prism. Other formerly representable polygon profiles return named `Unsupported`; an unordered diagonal sequence cannot silently become its min/max bounding rectangle.
+- Nonzero legacy host edges need their reference-face migration rather than being flattened to the default.
+- The example reuses integer micrometres and a local right-handed Z-up frame with a negative-Y outward datum, inward layer order, and nominal provenance.
+- Old boundaries become typed entities/components and a coupled assembly. The inspector preserves the explicit link between total layer depth and outer depth: `262.5 mm → 312.5 mm` with the `150 mm → 200 mm` insulation formula, not a report-only correction.
+- Legacy openings have no horizontal placement field. Their origin-aligned behavior is preserved with the explicit `LegacyOriginDefault` policy. This is a declared migration assumption, not a reconstructed original location. New records need an explicit host-frame position and cut-node reference.
+- Legacy spaces become `DeclaredBoundaries`. No enclosure is invented. Agent containment is a deliberately limited evaluated-prism check, not room membership, navigation, collision, or architectural occupancy validation.
+- Stable IDs and property schemas carry source, revision, applicability and optional uncertainty. Missing uncertainty is serialized as `null` and means unknown—not zero. Legacy conversion does not add the old indoor/outdoor data into permanent material primitives; it creates a named steady scenario and marks the old input assumptions as migrated values with unknown uncertainty.
+- Old data gains static property provenance and a named steady scenario. The example's modeled indoor `21°C` and old outdoor/ground inputs are marked `legacy-v1-migration`; they are not a measured or annual climate dataset.
+
+See `BUILD.md` for current native gates and `examples/aalto-wave-roof.scarpa.json` for the rectangle-plus-wave and material-field example.
+
+## 8. Explicit non-capabilities
+
+- General curved-solid CSG, NURBS, freeform-solid booleans, and general arbitrary-mesh CSG.
+- Certified watertight topology extraction, complete room closure, navigation, or an occupant/evacuation model.
+- Curved or spatially varying layer-generation coupled solids. Such fields require an explicitly documented projection or a later geometry generator.
+- General host cavities/voids in an opening-bearing wall: current opening accounting supports only the outer prism/minus-declared-opening-cuts chain; explicitly modeled larger cavities are rejected as unsupported rather than mislabeled as openings.
+- Full curtain-wall engine, 3D heat bridges, thermal mass, moisture, infiltration, airflow, storage, daylight, spectral optics, structural FE, staging, or coupled thermo-hygro-mechanical simulation.
+- Runtime production equivalence across operating systems, native backends, or future Blood releases.
+- Viewer/WASM viewer, IFC, network service, or interoperability with a certified engineering engine.
+- Repeated scripted edits on an already-edited building; the fixed one-shot inspector is not a general agent loop or stage scheduler. Use a fresh nominal building for another authored round.
+
+These are bounded capabilities and contracts to build on, not completed engineering proof for Nordic buildings, hot-arid courtyards, towers, curtain walls, or freeform landmarks.

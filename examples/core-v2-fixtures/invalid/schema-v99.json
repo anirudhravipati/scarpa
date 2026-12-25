@@ -1,0 +1,5 @@
+{
+  "schema_version": 99,
+  "id": "scarpa-fixture-invalid-schema-v99",
+  "name": "Invalid fixture: unsupported schema_version"
+}

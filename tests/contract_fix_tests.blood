@@ -1,0 +1,285 @@
+namespace scarpa.contract_fix_tests
+
+fn approx(actual: f64, expected: f64) -> bool {
+    std.f64.abs(actual - expected) <= 0.000_000_001
+}
+
+fn v1_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("examples/insulated-wall.scarpa.json")?
+}
+
+const V1_ACCEPTED: u64 = 2
+const V1_UNSUPPORTED: u64 = 1
+const V1_OTHER_FAILURE: u64 = 0
+
+fn v1_accepts(text: str) -> u64 fails { std.json.Bad, scarpa.model.ModelError } {
+    let _ = scarpa.model.Building.from_json(text)?
+    V1_ACCEPTED
+}
+
+/// Explicit outcome code; a successful parse is V1_ACCEPTED and can never
+/// satisfy the Unsupported rejection predicate.
+fn v1_parse_outcome(text: str) -> u64 {
+    v1_accepts(text) catch {
+        scarpa.model.ModelError.Unsupported { .. } => V1_UNSUPPORTED,
+        scarpa.model.ModelError.InvalidModel { .. } => V1_OTHER_FAILURE,
+        scarpa.model.ModelError.UnknownId { .. } => V1_OTHER_FAILURE,
+        scarpa.model.ModelError.InvalidSequence { .. } => V1_OTHER_FAILURE,
+        scarpa.model.ModelError.NonMonotonicTick { .. } => V1_OTHER_FAILURE,
+        std.json.Bad { .. } => V1_OTHER_FAILURE,
+    }
+}
+
+fn rejects_unsupported_v1(text: str) -> bool {
+    v1_parse_outcome(text) == V1_UNSUPPORTED
+}
+
+fn v1_accepts_detail(text: str) -> str fails { std.json.Bad, scarpa.model.ModelError } {
+    let _ = scarpa.model.Building.from_json(text)?
+    "accepted"
+}
+
+fn v1_unsupported_detail(text: str) -> str {
+    v1_accepts_detail(text) catch {
+        scarpa.model.ModelError.Unsupported { detail } => detail.clone(),
+        scarpa.model.ModelError.InvalidModel { .. } => "other-failure",
+        scarpa.model.ModelError.UnknownId { .. } => "other-failure",
+        scarpa.model.ModelError.InvalidSequence { .. } => "other-failure",
+        scarpa.model.ModelError.NonMonotonicTick { .. } => "other-failure",
+        std.json.Bad { .. } => "other-failure",
+    }
+}
+
+fn larger_void_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+    let outer_rect = scarpa.geometry.checked_rectangle(0, 0, 5_000_000, 262_500)?
+    let big_rect = scarpa.geometry.checked_rectangle(0, 0, 2_000_000, 262_500)?
+    let cut_rect = scarpa.geometry.checked_rectangle(0, 0, 1_500_000, 262_500)?
+    let tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle: outer_rect, base_z_um: 0, height_um: 3_000_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Extrusion { rectangle: big_rect, base_z_um: 500_000, height_um: 2_000_000 } },
+            scarpa.geometry.Node { id: 2, operation: .Subtract { left: 0, right: 1 } },
+            scarpa.geometry.Node { id: 3, operation: .Extrusion { rectangle: cut_rect, base_z_um: 800_000, height_um: 1_400_000 } },
+            scarpa.geometry.Node { id: 4, operation: .Subtract { left: 2, right: 3 } },
+        ],
+        root: 4,
+    }
+    for i in 0..building.entities.geometry.len() {
+        if building.entities.geometry[i].entity_id == "wall-south" {
+            building.entities.geometry[i].value.source.tree = tree.clone()
+        }
+    }
+    building.entities.openings[0].value.cut_node_id = .Some(3)
+    building
+}
+
+fn two_window_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+    let wall = building.entities.geometry("wall-south")?
+    let outer = scarpa.relations.outer_prism(wall)?
+    let tree = wall.source.tree.clone()
+    let cut_id = tree.nodes.len()
+    let min_u = 2_500_000
+    let max_u = 3_500_000
+    let width = 1_000_000
+    let min_v = 800_000
+    let height = 1_400_000
+    let cut_rect = scarpa.geometry.checked_rectangle(min_u, outer.rectangle.min.y_um, max_u, outer.rectangle.max.y_um)?
+    tree.nodes.push(scarpa.geometry.Node {
+        id: cut_id,
+        operation: .Extrusion { rectangle: cut_rect, base_z_um: min_v, height_um: height },
+    })
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+    tree.root = cut_id + 1
+    for i in 0..building.entities.geometry.len() {
+        if building.entities.geometry[i].entity_id == "wall-south" {
+            building.entities.geometry[i].value.source.tree = tree.clone()
+        }
+    }
+    let pane_stack = building.entities.material_stack("window-south-01")?
+    let pane_assembly = building.entities.assembly("window-south-01")?
+    let pane_depth = 0
+    for layer in pane_stack.layers { pane_depth = scarpa.geometry.checked_add_um(pane_depth, layer.base.thickness_um)? }
+    let pane_rect = scarpa.geometry.checked_rectangle(min_u, 0, max_u, pane_depth)?
+    building.entities.entities.push(scarpa.ecs.Entity { id: "window-south-02", kind: .Opening, kernels: [.Openings] })
+    building.entities.openings.push(scarpa.ecs.record("window-south-02", scarpa.ecs.Opening {
+        host_entity_id: "wall-south",
+        kind: .Window,
+        placement_policy: .AbsoluteInHostFrame,
+        cut_node_id: .Some(cut_id),
+        min_u_um: min_u,
+        min_v_um: min_v,
+        width_um: width,
+        height_um: height,
+    }))
+    building.entities.material_stacks.push(scarpa.ecs.record("window-south-02", pane_stack.clone()))
+    building.entities.geometry.push(scarpa.ecs.record("window-south-02", scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: scarpa.geometry.extrusion(pane_rect, min_v, height)?,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        },
+        surface: .Vertical,
+    }))
+    let second_assembly = pane_assembly.clone()
+    second_assembly.substrate_id = "window-south-02"
+    building.entities.assemblies.push(scarpa.ecs.record("window-south-02", second_assembly))
+    building.entities.reindex()?
+    building.validate()?
+    building
+}
+
+test "v1 extreme temperatures reject while ordinary negative ground and outdoor values remain valid" {
+    provide { std.sys.SystemFs } {
+        let text = v1_text()?
+        // Positive controls: a valid v1 input is accepted and must not satisfy
+        // the Unsupported rejection predicate. Malformed text is a separate canary.
+        assert v1_parse_outcome(text) == V1_ACCEPTED
+        assert !rejects_unsupported_v1(text)
+        assert v1_unsupported_detail(text) == "accepted"
+        assert v1_parse_outcome("{") == V1_OTHER_FAILURE
+        assert !rejects_unsupported_v1("{")
+
+        let outdoor_min = std.text.replace(
+            text,
+            "\"outdoor_temperature_millic\": 5000",
+            "\"outdoor_temperature_millic\": -9223372036854775808",
+        )
+        assert v1_parse_outcome(outdoor_min) == V1_UNSUPPORTED
+        assert rejects_unsupported_v1(outdoor_min)
+        assert v1_unsupported_detail(outdoor_min).contains("outdoor air temperature -9223372036854775808 millicelsius")
+        assert v1_unsupported_detail(outdoor_min).contains("outside -100000..100000 mC")
+        assert v1_unsupported_detail(outdoor_min).contains("input is rejected, not clamped")
+        let ground_min = std.text.replace(
+            text,
+            "\"ground_temperature_millic\": 10000",
+            "\"ground_temperature_millic\": -9223372036854775808",
+        )
+        assert v1_parse_outcome(ground_min) == V1_UNSUPPORTED
+        assert rejects_unsupported_v1(ground_min)
+        assert v1_unsupported_detail(ground_min).contains("ground temperature -9223372036854775808 millicelsius")
+
+        let ordinary_text = std.text.replace(
+            std.text.replace(
+                text,
+                "\"outdoor_temperature_millic\": 5000",
+                "\"outdoor_temperature_millic\": -25000",
+            ),
+            "\"ground_temperature_millic\": 10000",
+            "\"ground_temperature_millic\": -12000",
+        )
+        assert v1_parse_outcome(ordinary_text) == V1_ACCEPTED
+        assert !rejects_unsupported_v1(ordinary_text)
+        let ordinary = scarpa.model.Building.from_json(ordinary_text)?
+        let sample = ordinary.scenarios[0].conditions[0].sample
+        assert sample.outdoor_air_temperature_millic is .Some(-25000)
+        assert sample.ground_temperature_millic is .Some(-12000)
+        let report = scarpa.quantities.quantity_report(ordinary, "wall-south")?
+        match report.energy {
+            .Some(energy) => {
+                assert approx(energy.temperature_delta_c, -46.0)
+                assert energy.heat_flow_w.is_finite() && energy.heat_flow_w < 0.0
+            },
+            .None => assert false,
+        }
+    }
+}
+
+test "v2 outdoor and indoor temperature extremes reject before evaluation" {
+    provide { std.sys.SystemFs } {
+        let original = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let outdoor_bad = original.clone()
+        let minimum = -9_223_372_036_854_775_807 - 1
+        let maximum = 9_223_372_036_854_775_807
+        outdoor_bad.scenarios[0].conditions[0].sample.outdoor_air_temperature_millic = .Some(minimum)
+        assert (try { outdoor_bad.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        assert (try { scarpa.quantities.quantity_report(outdoor_bad, "wall-south")? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+
+        let indoor_outdoor_bad = original.clone()
+        indoor_outdoor_bad.scenarios[0].conditions[0].sample.indoor_air_temperature_millic = .Some(minimum)
+        indoor_outdoor_bad.scenarios[0].conditions[0].sample.outdoor_air_temperature_millic = .Some(maximum)
+        assert (try { indoor_outdoor_bad.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        assert (try { scarpa.quantities.quantity_report(indoor_outdoor_bad, "wall-south")? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+
+        let boundary_ok = original.clone()
+        boundary_ok.scenarios[0].conditions[0].sample.indoor_air_temperature_millic = .Some(scarpa.analysis.MAX_BOUNDARY_TEMPERATURE_MILLIC)
+        boundary_ok.scenarios[0].conditions[0].sample.outdoor_air_temperature_millic = .Some(scarpa.analysis.MIN_BOUNDARY_TEMPERATURE_MILLIC)
+        boundary_ok.validate()?
+        let boundary_bad = original
+        boundary_bad.scenarios[0].conditions[0].sample.outdoor_air_temperature_millic = .Some(scarpa.analysis.MAX_BOUNDARY_TEMPERATURE_MILLIC + 1)
+        assert (try { boundary_bad.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    }
+}
+
+test "larger unattributed host cavity enclosing a window is rejected instead of inflating gross area" {
+    provide { std.sys.SystemFs } {
+        let building = larger_void_building()?
+        match (try { building.validate()? }) {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "unattributed host subtraction or cavity"
+                assert detail.contains("subtracted prism node 1")
+                assert detail.contains("encloses a declared opening")
+                assert detail.contains("outside the supported aperture-host accounting domain")
+            },
+            _ => assert false,
+        }
+        assert (try { scarpa.quantities.quantity_report(building, "wall-south")? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    }
+}
+
+test "two valid declared opening cuts keep gross opening and opaque areas consistent" {
+    provide { std.sys.SystemFs } {
+        let building = two_window_building()?
+        let report = scarpa.quantities.quantity_report(building, "wall-south")?
+        assert approx(report.gross_area_m2, 15.0)
+        assert approx(report.opening_area_m2, 3.5)
+        assert approx(report.opaque_area_m2, 11.5)
+        assert approx(report.opaque_area_m2 + report.opening_area_m2, report.gross_area_m2)
+    }
+}
+
+test "malformed aperture chain reuse rejects as invalid rather than an explicit cavity" {
+    let rectangle = scarpa.geometry.checked_rectangle(0, 0, 1_000_000, 1_000_000)?
+    let tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle, base_z_um: 0, height_um: 1_000_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Extrusion { rectangle, base_z_um: 0, height_um: 500_000 } },
+            scarpa.geometry.Node { id: 2, operation: .Subtract { left: 0, right: 1 } },
+            scarpa.geometry.Node { id: 3, operation: .Subtract { left: 2, right: 1 } },
+        ],
+        root: 3,
+    }
+    assert (try { tree.prism_subtract_trace()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
+
+test "compensated instance grid limits remain valid when the actual coordinate sum stays bounded" {
+    let building = scarpa.examples.aalto_roof()?
+    let field = building.entities.instances[0].value.clone()
+    let limit = 1_000_000_000_000_000
+    field.grid.rows = 2
+    field.grid.columns = 2
+    field.grid.origin_um.x_um = -limit
+    field.grid.row_step_um.x_um = limit
+    field.grid.column_step_um.x_um = limit
+    field.validate_grid()?
+    let first = field.sample(0, 0)?
+    assert first.frame.origin_um.x_um == -limit
+    building.entities.instances[0].value = field
+    building.entities.reindex()?
+    building.validate()?
+}
+
+test "thermal condition reference with zero scenarios rejects as invalid" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        building.scenarios = []
+        match (try { building.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("thermal condition_id requires a named scenario condition"),
+            _ => assert false,
+        }
+    }
+}

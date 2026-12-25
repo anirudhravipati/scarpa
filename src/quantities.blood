@@ -1,0 +1,257 @@
+/// Pure derived views over typed ECS components. Thermal transmission, volumes,
+/// cost and carbon integrate material fields on the evaluated geometric patches.
+namespace scarpa.quantities
+
+@derive(std.Json, std.Eq)
+pub struct LayerQuantity {
+    pub owner_id: str,
+    pub layer_index: u64,
+    pub material_id: str,
+    pub area_m2: f64,
+    pub mean_thickness_um: f64,
+    pub volume_m3: f64,
+    pub cost: f64,
+    pub embodied_carbon_kg_co2e: f64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Energy {
+    pub temperature_delta_c: f64,
+    pub transmittance_w_k: f64,
+    pub heat_flow_w: f64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct BoundaryReport {
+    pub boundary_id: str,
+    pub gross_area_m2: f64,
+    pub opening_area_m2: f64,
+    pub opaque_area_m2: f64,
+    pub opaque_resistance_m2k_w: f64,
+    pub opaque_u_value_w_m2k: f64,
+    pub area_weighted_u_value_w_m2k: f64,
+    pub layers: Vec<LayerQuantity>,
+    pub total_cost: f64,
+    pub total_embodied_carbon_kg_co2e: f64,
+    pub energy: Option<Energy>,
+    pub scenario_id: str,
+    pub analysis: scarpa.analysis.Provenance,
+    pub geometry_mesh_hash: str,
+    pub geometry_volume_hash: str,
+}
+
+struct Integral {
+    area_m2: f64,
+    transmittance_w_k: f64,
+    total_cost: f64,
+    total_embodied_carbon_kg_co2e: f64,
+    layers: Vec<LayerQuantity>,
+}
+
+fn Integral.empty() -> Integral {
+    Integral { area_m2: 0.0, transmittance_w_k: 0.0, total_cost: 0.0, total_embodied_carbon_kg_co2e: 0.0, layers: [] }
+}
+
+fn accumulate(mut result: Integral, owner_id: str, layer_index: u64, sample: scarpa.fields.LayerSample, area_m2: f64) -> () {
+    let volume = area_m2 * sample.thickness_um.to_f64() / 1_000_000.0
+    let cost = area_m2 * sample.cost_per_m2
+    let carbon = area_m2 * sample.embodied_carbon_kg_co2e_per_m2
+    result.total_cost += cost
+    result.total_embodied_carbon_kg_co2e += carbon
+    for i in 0..result.layers.len() {
+        if result.layers[i].owner_id == owner_id && result.layers[i].layer_index == layer_index && result.layers[i].material_id == sample.material_id {
+            result.layers[i].area_m2 += area_m2
+            result.layers[i].mean_thickness_um += area_m2 * sample.thickness_um.to_f64()
+            result.layers[i].volume_m3 += volume
+            result.layers[i].cost += cost
+            result.layers[i].embodied_carbon_kg_co2e += carbon
+            return
+        }
+    }
+    result.layers.push(LayerQuantity {
+        owner_id: owner_id.clone(),
+        layer_index,
+        material_id: sample.material_id.clone(),
+        area_m2,
+        mean_thickness_um: area_m2 * sample.thickness_um.to_f64(),
+        volume_m3: volume,
+        cost,
+        embodied_carbon_kg_co2e: carbon,
+    })
+}
+
+fn finish_layers(move result: Integral) -> Integral {
+    for i in 0..result.layers.len() {
+        if result.layers[i].area_m2 > 0.0 { result.layers[i].mean_thickness_um /= result.layers[i].area_m2 }
+    }
+    result
+}
+
+fn integrate(
+    building: scarpa.model.Building,
+    owner_id: str,
+    stack: scarpa.fields.MaterialStack,
+    patches: [scarpa.geometry.SurfacePatch],
+    interior_resistance: f64,
+    exterior_resistance: f64,
+) -> Integral fails { scarpa.model.ModelError } {
+    let result = Integral.empty()
+    for patch in patches {
+        let resistance = interior_resistance + exterior_resistance
+        let samples: Vec<scarpa.fields.LayerSample> = []
+        for i in 0..stack.layers.len() {
+            let sample = stack.layers[i].evaluate(building.materials, patch.u, patch.v)?
+            resistance += sample.thickness_um.to_f64() / 1_000_000.0 / sample.conductivity_w_mk
+            samples.push(sample)
+        }
+        if resistance <= 0.0 || !resistance.is_finite() { fail .InvalidModel { detail: "integrated thermal resistance must be positive and finite" } }
+        result.area_m2 += patch.area_m2
+        result.transmittance_w_k += patch.area_m2 / resistance
+        for i in 0..samples.len() { accumulate(mut result, owner_id, i, samples[i], patch.area_m2) }
+    }
+    finish_layers(move result)
+}
+
+fn normalize_patch(rectangle: scarpa.geometry.Rect2, bounds: (i64, i64, i64, i64)) -> scarpa.geometry.SurfacePatch {
+    scarpa.geometry.SurfacePatch {
+        min_u_um: rectangle.min.x_um,
+        max_u_um: rectangle.max.x_um,
+        min_v_um: rectangle.min.y_um,
+        max_v_um: rectangle.max.y_um,
+        u: ((rectangle.min.x_um + rectangle.max.x_um).to_f64() * 0.5 - bounds.0.to_f64()) / (bounds.1 - bounds.0).to_f64(),
+        v: ((rectangle.min.y_um + rectangle.max.y_um).to_f64() * 0.5 - bounds.2.to_f64()) / (bounds.3 - bounds.2).to_f64(),
+        area_m2: (rectangle.max.x_um - rectangle.min.x_um).to_f64() * (rectangle.max.y_um - rectangle.min.y_um).to_f64() / 1_000_000_000_000.0,
+    }
+}
+
+fn opening_rectangle(opening: scarpa.ecs.Opening, frame: scarpa.contracts.Frame) -> scarpa.geometry.Rect2 fails { scarpa.model.ModelError } {
+    if frame.yaw_millidegrees % 360_000 != 0 || frame.origin_um.x_um != 0 || frame.origin_um.y_um != 0 || frame.origin_um.z_um != 0 {
+        fail .Unsupported { feature: "opening on transformed host frame", detail: "opening coordinates are local; an explicit transformed aperture recipe is required" }
+    }
+    let local = scarpa.geometry.checked_opening_rectangle(opening.min_u_um, opening.min_v_um, opening.width_um, opening.height_um)?
+    let min_x = scarpa.geometry.checked_add_um(local.min.x_um, frame.origin_um.x_um)?
+    let min_y = scarpa.geometry.checked_add_um(local.min.y_um, frame.origin_um.z_um)?
+    let max_x = scarpa.geometry.checked_add_um(local.max.x_um, frame.origin_um.x_um)?
+    let max_y = scarpa.geometry.checked_add_um(local.max.y_um, frame.origin_um.z_um)?
+    scarpa.geometry.checked_rectangle(min_x, min_y, max_x, max_y)?
+}
+
+fn opaque_patches(
+    patches: [scarpa.geometry.SurfacePatch],
+    openings: [scarpa.ecs.Entry<scarpa.ecs.Opening>],
+    host_id: str,
+    bounds: (i64, i64, i64, i64),
+    host_frame: scarpa.contracts.Frame,
+) -> Vec<scarpa.geometry.SurfacePatch> fails { scarpa.model.ModelError } {
+    let result: Vec<scarpa.geometry.SurfacePatch> = []
+    for patch in patches {
+        let frame = scarpa.geometry.Rect2 {
+            min: scarpa.model.Point2 { x_um: patch.min_u_um, y_um: patch.min_v_um },
+            max: scarpa.model.Point2 { x_um: patch.max_u_um, y_um: patch.max_v_um },
+        }
+        let visible: Vec<scarpa.geometry.Rect2> = [frame]
+        for opening in openings {
+            if opening.value.host_entity_id == host_id {
+                let next: Vec<scarpa.geometry.Rect2> = []
+                for fragment in visible {
+                    for part in scarpa.geometry.subtract_rectangle(fragment, opening_rectangle(opening.value, host_frame)?) { next.push(part) }
+                }
+                visible = next
+            }
+        }
+        for fragment in visible { result.push(normalize_patch(fragment, bounds)) }
+    }
+    result
+}
+
+fn stack_at(building: scarpa.model.Building, interior: f64, exterior: f64, owner: str, patches: [scarpa.geometry.SurfacePatch]) -> Integral fails { scarpa.model.ModelError } {
+    integrate(building, owner, building.entities.material_stack(owner)?, patches, interior, exterior)?
+}
+
+fn evaluate_quantities(building: scarpa.model.Building, boundary_id: str, scenario: scarpa.analysis.Scenario) -> BoundaryReport fails { scarpa.model.ModelError } {
+    scarpa.analysis.ensure_static_kind(scenario)?
+    let owner = building.entities.entity(boundary_id)?
+    if !owner.kernels.contains(.Quantities) { fail .InvalidModel { detail: "$boundary_id has no quantities kernel registration" } }
+    building.entities.require(boundary_id, .Quantities)?
+    let geometry = building.entities.geometry(boundary_id)?
+    let evaluated = geometry.source.evaluate()?
+    let solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len()
+    if solid_count > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
+    let patches = evaluated.backend.surface_patches(geometry.surface, 1, 1)?
+    let gross_area = 0.0
+    let aperture_area = 0.0
+    for patch in patches { gross_area += patch.area_m2 }
+    let stack = building.entities.material_stack(boundary_id)?
+    if stack.layers.len() > 0 && solid_count > building.budget.max_material_patch_evaluations / stack.layers.len() / stack.patch_u / stack.patch_v {
+        fail .InvalidModel { detail: "material patch evaluations exceed the declared host budget" }
+    }
+    let evaluated_patches = evaluated.backend.surface_patches(geometry.surface, stack.patch_u, stack.patch_v)?
+    let bounds = evaluated.backend.surface_bounds(geometry.surface)?
+    let hosted_openings = building.entities.openings_for_host(boundary_id)
+    scarpa.relations.validate_aperture_host(geometry, hosted_openings)?
+    let opaque = opaque_patches(evaluated_patches, hosted_openings, boundary_id, bounds, geometry.source.frame)?
+    let thermal = building.entities.optional_thermal(boundary_id)
+    let (interior_resistance, exterior_resistance): (f64, f64) = match thermal {
+        .Some(value) => (value.interior_resistance_m2k_w, value.exterior_resistance_m2k_w),
+        .None => (0.0, 0.0),
+    }
+    let wall = stack_at(building, interior_resistance, exterior_resistance, boundary_id, opaque)?
+    let total_transmittance = wall.transmittance_w_k
+    let total_cost = wall.total_cost
+    let total_carbon = wall.total_embodied_carbon_kg_co2e
+    let layers = wall.layers
+    for opening in building.entities.openings_for_host(boundary_id) {
+        if opening.value.host_entity_id == boundary_id {
+            let rectangle = opening_rectangle(opening.value, geometry.source.frame)?
+            let aperture = normalize_patch(rectangle, bounds)
+            aperture_area += aperture.area_m2
+            let opening_result = stack_at(building, interior_resistance, exterior_resistance, opening.entity_id, [aperture])?
+            total_transmittance += opening_result.transmittance_w_k
+            total_cost += opening_result.total_cost
+            total_carbon += opening_result.total_embodied_carbon_kg_co2e
+            for layer in opening_result.layers { layers.push(layer.clone()) }
+        }
+    }
+    gross_area += aperture_area
+    if wall.area_m2 <= 0.0 || gross_area <= 0.0 { fail .InvalidModel { detail: "$boundary_id has no opaque area" } }
+    let energy: Option<scarpa.quantities.Energy> = match owner.kernels.contains(.Energy) {
+        true => {
+            building.entities.require(boundary_id, .Energy)?
+            let required = building.entities.thermal(boundary_id)?
+            let condition = scenario.find_condition(required.condition_id)?
+            if condition.sample.indoor_air_temperature_millic is .Some(indoor) && condition.sample.outdoor_air_temperature_millic is .Some(outdoor) {
+                let delta = scarpa.analysis.air_temperature_delta_c(outdoor, indoor)?
+                .Some(Energy { temperature_delta_c: delta, transmittance_w_k: total_transmittance, heat_flow_w: total_transmittance * delta })
+            } else {
+                fail .Unsupported { feature: "thermal without named air conditions", detail: "steady heat flow requires indoor and outdoor air temperatures" }
+            }
+        },
+        false => .None,
+    }
+    BoundaryReport {
+        boundary_id: boundary_id.clone(),
+        gross_area_m2: gross_area,
+        opening_area_m2: aperture_area,
+        opaque_area_m2: wall.area_m2,
+        opaque_resistance_m2k_w: wall.area_m2 / wall.transmittance_w_k,
+        opaque_u_value_w_m2k: wall.transmittance_w_k / wall.area_m2,
+        area_weighted_u_value_w_m2k: total_transmittance / gross_area,
+        layers,
+        total_cost,
+        total_embodied_carbon_kg_co2e: total_carbon,
+        energy,
+        scenario_id: scenario.id.clone(),
+        analysis: scarpa.analysis.steady_provenance(scenario, building.design_hash()),
+        geometry_mesh_hash: evaluated.mesh_hash(),
+        geometry_volume_hash: evaluated.volume_hash(),
+    }
+}
+
+pub fn quantity_report_for_scenario(building: scarpa.model.Building, boundary_id: str, scenario_id: str) -> BoundaryReport fails { scarpa.model.ModelError } {
+    evaluate_quantities(building, boundary_id, building.scenario(scenario_id)?)?
+}
+
+pub fn quantity_report(building: scarpa.model.Building, boundary_id: str) -> BoundaryReport fails { scarpa.model.ModelError } {
+    if building.scenarios.len() != 1 { fail .InvalidModel { detail: "multiple analysis scenarios require an explicit scenario ID" } }
+    evaluate_quantities(building, boundary_id, building.scenarios[0].clone())?
+}

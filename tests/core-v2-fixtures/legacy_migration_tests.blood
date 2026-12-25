@@ -1,0 +1,252 @@
+/// External fixtures for explicit v1 to v2 migration, the legacy opening cut,
+/// and independent closed-form targets. See docs/core-v2-fixtures.md.
+namespace scarpa.core_v2_fixtures.legacy
+
+const UNSAFE_EDGE: str = "examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json"
+const NONRECT: str = "examples/core-v2-fixtures/invalid/v1-nonrect-profile.json"
+const SCHEMA99: str = "examples/core-v2-fixtures/invalid/schema-v99.json"
+
+test "legacy v1 wall migrates with explicit cut and no fabricated topology" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(scarpa.core_v2_fixtures.LEGACY_WALL)?
+        assert building.schema_version == 2
+        assert building.id == "scarpa-fixture-legacy-wall"
+        assert building.entities.entities.len() == 3
+        assert building.entities.geometry.len() == 2
+        assert building.entities.material_stacks.len() == 2
+        assert building.entities.assemblies.len() == 2
+        assert building.entities.openings.len() == 1
+        assert building.entities.thermal.len() == 1
+        assert building.entities.optics.len() == 1
+        assert building.entities.spaces.len() == 1
+        assert building.entities.ports.len() == 0
+        assert building.entities.relations.len() == 0
+        assert building.entities.instances.len() == 0
+        assert building.entities.structure.len() == 0
+        assert building.entities.agents.len() == 0
+        assert building.entities.custom.len() == 0
+        assert building.entities.entity_index("wall-north") is .Some
+        assert building.entities.entity_index("window-north-01") is .Some
+        assert building.entities.entity("wall-north")?.kernels == [.Geometry, .Quantities, .Energy, .Appearance]
+        assert building.entities.entity("window-north-01")?.kernels == [.Openings]
+        assert building.entities.spaces[0].value.closure == .DeclaredBoundaries
+        assert building.entities.spaces[0].value.boundary_ids == ["wall-north"]
+
+        let opening = building.entities.opening("window-north-01")?
+        assert opening.host_entity_id == "wall-north"
+        assert opening.kind == .Window
+        assert opening.placement_policy == .LegacyOriginDefault
+        assert opening.cut_node_id is .Some(1)
+        assert opening.min_u_um == 0
+        assert opening.min_v_um == 900_000
+        assert opening.width_um == 1_200_000
+        assert opening.height_um == 1_300_000
+
+        let wall_geometry = building.entities.geometry("wall-north")?
+        assert wall_geometry.surface == .Vertical
+        assert wall_geometry.source.datum == .NegativeY
+        assert wall_geometry.source.representation == .Nominal
+        assert wall_geometry.source.frame == scarpa.contracts.Frame.local_frame()
+        let wall_tree = wall_geometry.source.tree
+        assert wall_tree.program_version == 1
+        assert wall_tree.nodes.len() == 3
+        assert wall_tree.root == 2
+        match wall_tree.nodes[0].operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                assert rectangle.min.x_um == 0 && rectangle.max.x_um == 4_000_000
+                assert rectangle.min.y_um == 0 && rectangle.max.y_um == 315_000
+                assert base_z_um == 0
+                assert height_um == 2_800_000
+            },
+            _ => assert false,
+        }
+        match wall_tree.nodes[1].operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                assert rectangle.min.x_um == 0 && rectangle.max.x_um == 1_200_000
+                assert rectangle.min.y_um == 0 && rectangle.max.y_um == 315_000
+                assert base_z_um == 900_000
+                assert height_um == 1_300_000
+            },
+            _ => assert false,
+        }
+        assert wall_tree.nodes[2].operation == .Subtract { left: 0, right: 1 }
+
+        let wall_assembly = building.entities.assembly("wall-north")?
+        assert wall_assembly.substrate_id == "wall-north"
+        assert wall_assembly.layers.len() == 3
+        assert wall_assembly.layers[0].attachment == .Substrate
+        assert wall_assembly.layers[1].attachment == .Bonded
+        assert wall_assembly.layers[2].attachment == .Bonded
+        assert wall_assembly.layers[0].material_id == "brick"
+        assert wall_assembly.layers[1].material_id == "wool"
+        assert wall_assembly.layers[2].material_id == "gypsum"
+        assert wall_assembly.policy == scarpa.contracts.LayerPolicy { datum: .NegativeY, growth: .Inward, build_up: .EnvelopeCoupled }
+
+        // Legacy glazing has its own explicit pane recipe and assembly; the cut is in the host tree.
+        let pane_geometry = building.entities.geometry("window-north-01")?
+        assert pane_geometry.surface == .Vertical
+        match pane_geometry.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                assert rectangle.min.x_um == 0 && rectangle.max.x_um == 1_200_000
+                assert rectangle.min.y_um == 0 && rectangle.max.y_um == 24_000
+                assert base_z_um == 900_000
+                assert height_um == 1_300_000
+            },
+            _ => assert false,
+        }
+        let pane_assembly = building.entities.assembly("window-north-01")?
+        assert pane_assembly.layers.len() == 1
+        assert pane_assembly.layers[0].material_id == "clear-glass"
+        assert pane_assembly.layers[0].attachment == .Substrate
+        assert pane_assembly.policy.build_up == .EnvelopeCoupled
+        let pane_stack = building.entities.material_stack("window-north-01")?
+        assert pane_stack.layers.len() == 1
+        assert pane_stack.layers[0].base.thickness_um == 24_000
+
+        for material in building.materials {
+            assert material.properties.len() == 3
+            assert material.properties[0].property == .Conductivity
+            assert material.properties[0].units == "W/(m.K)"
+            assert material.properties[1].units == "example-cost/m2"
+            assert material.properties[2].units == "kg CO2e/m2"
+            for property in material.properties {
+                assert property.provenance.source == "legacy-v1-migration"
+                assert property.provenance.revision == "1"
+                assert property.provenance.uncertainty_fraction.is_none()
+            }
+        }
+
+        assert building.scenarios.len() == 1
+        let scenario = building.scenarios[0]
+        assert scenario.id == "legacy-steady"
+        assert scenario.kind == .Steady
+        assert scenario.units == .SI_v1
+        assert scenario.time == .Instant { utc_epoch_seconds: 0 }
+        assert scenario.conditions.len() == 1
+        assert scenario.conditions[0].id == "legacy-steady-air"
+        assert scenario.conditions[0].sample.indoor_air_temperature_millic is .Some(21_000)
+        assert scenario.conditions[0].sample.outdoor_air_temperature_millic is .Some(-5_000)
+        assert scenario.conditions[0].sample.ground_temperature_millic is .Some(6_000)
+        assert scenario.conditions[0].sample.wind_pressure_pa.is_none()
+        assert scenario.conditions[0].provenance.source == "legacy-v1-migration"
+        assert scenario.conditions[0].provenance.uncertainty_fraction.is_none()
+        assert scenario.graph.nodes.len() == 2
+        assert scenario.graph.nodes[1].depends_on == ["boundary-inputs"]
+        assert scenario.time_series.is_none()
+    }
+}
+
+test "legacy v1 wall quantities match independent closed-form oracle" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(scarpa.core_v2_fixtures.LEGACY_WALL)?
+        let missing = try { scarpa.quantities.quantity_report_for_scenario(building, "unknown-wall", "legacy-steady")? }
+        assert missing is .Err(scarpa.model.ModelError.UnknownId { .. })
+        let report = scarpa.quantities.quantity_report(building, "wall-north")?
+        assert report.boundary_id == "wall-north"
+        assert report.scenario_id == "legacy-steady"
+        assert scarpa.core_v2_fixtures.close(report.gross_area_m2, 11.2)
+        assert scarpa.core_v2_fixtures.close(report.opening_area_m2, 1.56)
+        assert scarpa.core_v2_fixtures.close(report.opaque_area_m2, 9.64)
+        let resistance = 0.13 + 0.04 + 0.12 / 0.77 + 0.18 / 0.035 + 0.015 / 0.25
+        let u = 1.0 / resistance
+        let glass_resistance = 0.13 + 0.04 + 0.024 / 0.96
+        let glass_u = 1.0 / glass_resistance
+        let ua = 9.64 * u + 1.56 * glass_u
+        assert scarpa.core_v2_fixtures.close(report.opaque_resistance_m2k_w, 5.528701298701298)
+        assert scarpa.core_v2_fixtures.close(report.opaque_u_value_w_m2k, 0.1808743041037326)
+        assert scarpa.core_v2_fixtures.close(report.opaque_resistance_m2k_w, resistance)
+        assert scarpa.core_v2_fixtures.close(report.opaque_u_value_w_m2k, u)
+        assert scarpa.core_v2_fixtures.close(report.area_weighted_u_value_w_m2k, 0.8699668117464271)
+        assert scarpa.core_v2_fixtures.close(report.area_weighted_u_value_w_m2k, ua / 11.2)
+        assert report.layers.len() == 4
+        assert report.layers[0].owner_id == "wall-north" && report.layers[0].layer_index == 0
+        assert report.layers[0].material_id == "brick"
+        assert scarpa.core_v2_fixtures.close(report.layers[0].area_m2, 9.64)
+        assert scarpa.core_v2_fixtures.close(report.layers[0].mean_thickness_um, 120_000.0)
+        assert scarpa.core_v2_fixtures.close(report.layers[0].volume_m3, 1.1568)
+        assert scarpa.core_v2_fixtures.close(report.layers[0].cost, 173.52)
+        assert scarpa.core_v2_fixtures.close(report.layers[0].embodied_carbon_kg_co2e, 46.272)
+        assert report.layers[1].material_id == "wool"
+        assert scarpa.core_v2_fixtures.close(report.layers[1].area_m2, 9.64)
+        assert scarpa.core_v2_fixtures.close(report.layers[1].mean_thickness_um, 180_000.0)
+        assert scarpa.core_v2_fixtures.close(report.layers[1].volume_m3, 1.7352)
+        assert scarpa.core_v2_fixtures.close(report.layers[1].cost, 91.58)
+        assert scarpa.core_v2_fixtures.close(report.layers[1].embodied_carbon_kg_co2e, 14.46)
+        assert report.layers[2].material_id == "gypsum"
+        assert scarpa.core_v2_fixtures.close(report.layers[2].volume_m3, 0.1446)
+        assert scarpa.core_v2_fixtures.close(report.layers[2].cost, 57.84)
+        assert scarpa.core_v2_fixtures.close(report.layers[2].embodied_carbon_kg_co2e, 26.028)
+        assert report.layers[3].owner_id == "window-north-01" && report.layers[3].layer_index == 0
+        assert report.layers[3].material_id == "clear-glass"
+        assert scarpa.core_v2_fixtures.close(report.layers[3].area_m2, 1.56)
+        assert scarpa.core_v2_fixtures.close(report.layers[3].mean_thickness_um, 24_000.0)
+        assert scarpa.core_v2_fixtures.close(report.layers[3].volume_m3, 0.03744)
+        assert scarpa.core_v2_fixtures.close(report.layers[3].cost, 65.52)
+        assert scarpa.core_v2_fixtures.close(report.layers[3].embodied_carbon_kg_co2e, 13.26)
+        assert scarpa.core_v2_fixtures.close(report.total_cost, 388.46)
+        assert scarpa.core_v2_fixtures.close(report.total_embodied_carbon_kg_co2e, 100.02)
+        match report.energy {
+            .Some(energy) => {
+                assert scarpa.core_v2_fixtures.close(energy.temperature_delta_c, -26.0)
+                assert scarpa.core_v2_fixtures.close(energy.transmittance_w_k, 9.743628291559983)
+                assert scarpa.core_v2_fixtures.close(energy.heat_flow_w, -253.33433558055955)
+                assert scarpa.core_v2_fixtures.close(energy.transmittance_w_k, ua)
+            },
+            .None => assert false,
+        }
+        // Evaluated cut solid: outer 4 x 2.8 x 0.315 minus 1.2 x 1.3 x 0.315.
+        let evaluated = building.entities.geometry("wall-north")?.source.evaluate()?
+        assert evaluated.backend.prisms.len() == 3
+        assert evaluated.backend.height_cells.len() == 0
+        assert scarpa.core_v2_fixtures.close(evaluated.volume_m3(), 3.0366)
+        assert evaluated.mesh_hash() == report.geometry_mesh_hash
+        assert evaluated.volume_hash() == report.geometry_volume_hash
+        // Provenance guard fields are present and bound to the actual design/scenario.
+        let provenance = report.analysis
+        assert provenance.analysis_kind == .Steady
+        assert provenance.input_scenario_kind == .Steady
+        assert provenance.model_hash == building.design_hash()
+        assert provenance.scenario_hash == scarpa.geometry.canonical_hash(building.scenarios[0])
+        assert provenance.solver_version == "scarpa.quantities.static-1d/1"
+        assert !provenance.discretization.is_empty()
+        assert provenance.tolerance.units == "SI report units"
+        assert provenance.tolerance.absolute == 0.000_000_001
+        assert provenance.tolerance.relative == 0.000_000_001
+        assert provenance.assumptions.len() == 2
+        assert provenance.warnings.len() == 1
+        assert provenance.warnings[0] == "not an annual-energy, transient, enclosure, structural or operating-code result"
+    }
+}
+
+test "legacy v1 migration unsupported and invalid controls reject explicitly" {
+    provide { std.sys.SystemFs } {
+        // host_edge=1 is accepted by the v0 baseline (0.882 m2 on the legacy host-edge
+        // rule) but current v2 conversion rejects it as Unsupported; it is not a malformed v1 file.
+        assert scarpa.core_v2_fixtures.rejects_unsupported(UNSAFE_EDGE)?
+        let edge_building = scarpa.core_v2_fixtures.load(scarpa.core_v2_fixtures.LEGACY_WALL)?
+        assert edge_building.id != "scarpa-fixture-unsupported-v1-host-edge"
+        // A non-corner legacy profile must not become its bounding rectangle.
+        assert scarpa.core_v2_fixtures.rejects_unsupported(NONRECT)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(SCHEMA99)?
+        // Schema version 99 is a typed model rejection, not a portable JSON decode error.
+        assert scarpa.core_v2_fixtures.rejects_model_error(SCHEMA99)?
+    }
+}
+
+test "legacy v1 wall JSON round-trip is byte stable and deterministic" {
+    provide { std.sys.SystemFs } {
+        let first = scarpa.core_v2_fixtures.load(scarpa.core_v2_fixtures.LEGACY_WALL)?
+        let encoded = first.to_json()?
+        let second = scarpa.model.Building.from_json(encoded)?
+        assert second == first
+        assert second.to_json()? == encoded
+        assert first.to_json()? == encoded
+        assert scarpa.model.Building.from_json(encoded)?.to_json()? == encoded
+        assert first.design_hash() == second.design_hash()
+        assert scarpa.geometry.canonical_hash(first.scenarios[0]) == scarpa.geometry.canonical_hash(second.scenarios[0])
+        // Re-encoding after reload must keep exact bytes on this native platform.
+        let first_bytes = encoded
+        let reloaded = scarpa.model.Building.from_json(first_bytes)?
+        assert reloaded.to_json()? == first_bytes
+    }
+}

@@ -1,0 +1,206 @@
+namespace scarpa.opening_bounds_tests
+
+const PROBE_PLACEMENT: str = "build/opening-placement-probe.scarpa.json"
+const PROBE_COORDINATES: str = "build/opening-coordinate-probe.scarpa.json"
+const PROBE_PAIR: str = "build/opening-pair-probe.scarpa.json"
+const PROBE_PAIR_SUM: str = "build/opening-pair-sum-probe.scarpa.json"
+const PROBE_JSON: str = "build/opening-json-probe.scarpa.json"
+const SENTINEL: str = "987654321"
+
+fn with_field(opening: scarpa.ecs.Opening, field: u64, value: i64) -> scarpa.ecs.Opening {
+    let changed = opening.clone()
+    match field {
+        0 => changed.min_u_um = value,
+        1 => changed.min_v_um = value,
+        2 => changed.width_um = value,
+        _ => changed.height_um = value,
+    }
+    changed
+}
+
+fn single_case_building(field: u64, value: i64) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+    building.entities.openings[0].value = with_field(building.entities.openings[0].value, field, value)
+    building
+}
+
+fn pair_case_building(field: u64, value: i64) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+    let probe = scarpa.ecs.Opening {
+        host_entity_id: "wall-south",
+        kind: .Window,
+        placement_policy: .AbsoluteInHostFrame,
+        cut_node_id: .None,
+        min_u_um: 0,
+        min_v_um: 0,
+        width_um: 1,
+        height_um: 1,
+    }
+    let probe_changed = with_field(probe, field, value)
+    building.entities.entities.push(scarpa.ecs.Entity { id: "probe-opening", kind: .Opening, kernels: [.Openings] })
+    building.entities.openings.push(scarpa.ecs.record("probe-opening", probe_changed))
+    building
+}
+
+fn ensure_build_dir() needs { std.sys.Fs } {
+    std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+}
+
+fn rejection_message(building: scarpa.model.Building, path: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed } {
+    std.sys.write_text(path, std.json.encode_pretty(building))?
+    std.sys.Stdio.Capture.clear_stderr()
+    let result: Option<u8> = try { scarpa.cli.dispatch([path.clone()])? }
+    assert result.is_none()
+    let detail = std.sys.Stdio.Capture.stderr_text()?
+    assert detail.contains(path)
+    detail
+}
+
+fn require_domain_rejection(detail: str) {
+    assert detail.contains("scarpa unsupported input")
+    assert detail.contains("unreasonable opening bounds")
+}
+
+fn require_positive_dimension_rejection(detail: str) {
+    assert detail.contains("scarpa invalid model")
+    assert detail.contains("opening width and height must be positive")
+}
+
+test "CLI rejects out-of-domain single opening coordinates and dimensions before arithmetic" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        ensure_build_dir()
+        let maximum = 9_223_372_036_854_775_807
+        let minimum = -9_223_372_036_854_775_807 - 1
+        let limit = 1_000_000_000_000_000
+        let coordinate_extremes: Vec<i64> = [maximum, minimum, limit + 1, -limit - 1]
+        for field in 0u64..2 {
+            for extreme in coordinate_extremes {
+                let detail = rejection_message(single_case_building(field, extreme)?, PROBE_COORDINATES)?
+                require_domain_rejection(detail)
+            }
+        }
+        let positive_extremes: Vec<i64> = [maximum, limit + 1]
+        let nonpositive: Vec<i64> = [minimum, -limit - 1, -1, 0]
+        for field in 2u64..4 {
+            for extreme in positive_extremes {
+                let detail = rejection_message(single_case_building(field, extreme)?, PROBE_COORDINATES)?
+                require_domain_rejection(detail)
+            }
+            for extreme in nonpositive {
+                let detail = rejection_message(single_case_building(field, extreme)?, PROBE_COORDINATES)?
+                require_positive_dimension_rejection(detail)
+            }
+        }
+    }
+}
+
+test "CLI rejects invalid in-domain single opening placement and dimensions with typed messages" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        ensure_build_dir()
+        let negative_u = rejection_message(single_case_building(0, -1)?, PROBE_PLACEMENT)?
+        assert negative_u.contains("scarpa invalid model")
+        assert negative_u.contains("opening exceeds the declared outer host prism")
+        let negative_v = rejection_message(single_case_building(1, -1)?, PROBE_PLACEMENT)?
+        assert negative_v.contains("scarpa invalid model")
+        assert negative_v.contains("opening exceeds the declared outer host prism")
+    }
+}
+
+test "CLI rejects extreme second openings before pairwise overlap arithmetic" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        ensure_build_dir()
+        let maximum = 9_223_372_036_854_775_807
+        let minimum = -9_223_372_036_854_775_807 - 1
+        let limit = 1_000_000_000_000_000
+        for field in 0u64..2 {
+            let coordinate_extremes_second: Vec<i64> = [maximum, minimum, limit + 1, -limit - 1]
+            for extreme in coordinate_extremes_second {
+                let detail = rejection_message(pair_case_building(field, extreme)?, PROBE_PAIR)?
+                require_domain_rejection(detail)
+            }
+        }
+        let positive_extremes: Vec<i64> = [maximum, limit + 1]
+        let nonpositive: Vec<i64> = [minimum, -limit - 1, -1, 0]
+        for field in 2u64..4 {
+            for extreme in positive_extremes {
+                let detail = rejection_message(pair_case_building(field, extreme)?, PROBE_PAIR)?
+                require_domain_rejection(detail)
+            }
+            for extreme in nonpositive {
+                let detail = rejection_message(pair_case_building(field, extreme)?, PROBE_PAIR)?
+                require_positive_dimension_rejection(detail)
+            }
+        }
+    }
+}
+
+test "CLI rejects extreme second opening min_u with max width before pairwise arithmetic" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        ensure_build_dir()
+        let maximum = 9_223_372_036_854_775_807
+        let building = pair_case_building(0, 0)?
+        building.entities.openings[1].value.min_u_um = maximum
+        building.entities.openings[1].value.width_um = maximum
+        let detail = rejection_message(building, PROBE_PAIR_SUM)?
+        require_domain_rejection(detail)
+    }
+}
+
+test "CLI rejects out-of-i64 JSON field values as parse errors rather than trapping" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        ensure_build_dir()
+        for field in 0u64..4 {
+            for raw_value in ["9223372036854775808", "-9223372036854775809"] {
+                let building = single_case_building(field, 987_654_321)?
+                let raw = std.text.replace(std.json.encode_pretty(building), SENTINEL, raw_value)
+                std.sys.write_text(PROBE_JSON, raw)?
+                std.sys.Stdio.Capture.clear_stderr()
+                let result: Option<u8> = try { scarpa.cli.dispatch([PROBE_JSON])? }
+                assert result.is_none()
+                let detail = std.sys.Stdio.Capture.stderr_text()?
+                assert detail.contains("scarpa invalid JSON")
+                assert detail.contains("opening-json-probe.scarpa.json")
+            }
+        }
+    }
+}
+
+test "opening bounds helper classifies extremes and boundary results without trapping" {
+    let maximum = 9_223_372_036_854_775_807
+    let minimum = -9_223_372_036_854_775_807 - 1
+    let limit = 1_000_000_000_000_000
+    for field in 0u64..4 {
+        let domain_extremes: Vec<i64> = [maximum, minimum, limit + 1, -limit - 1]
+        for value in domain_extremes {
+            let opening = scarpa.ecs.Opening {
+                host_entity_id: "wall", kind: .Window, min_u_um: 0, min_v_um: 0, width_um: 1, height_um: 1,
+            }
+            let changed = with_field(opening, field, value)
+            let result = try { scarpa.geometry.checked_opening_rectangle(changed.min_u_um, changed.min_v_um, changed.width_um, changed.height_um)? }
+            if (field == 2 || field == 3) && value < 0 {
+                match result {
+                    .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("opening width and height must be positive"),
+                    _ => assert false,
+                }
+            } else {
+                assert result is .Err(scarpa.model.ModelError.Unsupported { .. })
+            }
+        }
+    }
+    for field in 2u64..4 {
+        for value in [-1i64, 0] {
+            let opening = scarpa.ecs.Opening {
+                host_entity_id: "wall", kind: .Window, min_u_um: 0, min_v_um: 0, width_um: 1, height_um: 1,
+            }
+            let changed = with_field(opening, field, value)
+            assert (try { scarpa.geometry.checked_opening_rectangle(changed.min_u_um, changed.min_v_um, changed.width_um, changed.height_um)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        }
+    }
+    let edge = scarpa.geometry.checked_opening_rectangle(-limit, -limit, 1, limit)?
+    assert edge.min.x_um == -limit && edge.max.y_um == 0
+    let edge_high = scarpa.geometry.checked_opening_rectangle(limit - 1, -1, 1, 1)?
+    assert edge_high.max.x_um == limit && edge_high.min.y_um == -1
+    assert (try { scarpa.geometry.checked_opening_rectangle(limit, 0, 1, 1)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let edge_bottom = scarpa.geometry.checked_opening_rectangle(0, -limit, 1, limit)?
+    assert edge_bottom.min.y_um == -limit && edge_bottom.max.y_um == 0
+}
