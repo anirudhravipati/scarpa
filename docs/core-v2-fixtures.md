@@ -123,22 +123,36 @@ Independent targets:
 Migration assertions:
 
 - `Building.from_json` produces `schema_version == 2` and the same IDs. The
-  wall becomes one geometry component, one assembly and one material stack. The
-  `window-north-01` opening becomes a declared opening component plus one
-  material stack; it gets **no independent geometry component** (matching
-  section 2 above). The space is one `DeclaredBoundaries` space. Inferred order
-  exists only where v1 explicitly encoded it (layer order). **No Port, Relation,
-  Adjacent/Attached/Hosts/FlowsTo edge, and no InstanceField is fabricated:**
-  their lengths are 0 after migration.
+  wall becomes one geometry component (explicit outer extrusion plus the
+  synthetic cutter extrusion and `Subtract` node), one `EnvelopeCoupled`
+  assembly and one material stack. `window-north-01` becomes a declared opening
+  component (`LegacyOriginDefault`, `cut_node_id = 1`) plus its own explicit
+  **pane geometry component** (pane width x sum-of-opening-layer-thicknesses
+  pane depth at the sill v, local Z-up frame, `NegativeY` datum) and its own
+  `EnvelopeCoupled` assembly and material stack. The fixture therefore has
+  geometry count 2, material-stack count 2 and assembly count 2: geometry and
+  assembly are distinct owned records, not one shared pair. The direct schema-v2
+  fixture in section 2 instead authors one host cutter without a separate pane
+  geometry/assembly (only a component stack), so the two paths are deliberately
+  different and both explicit. The space is one `DeclaredBoundaries` space.
+  Inferred order exists only where v1 explicitly encoded it (layer order).
+  **No Port, Relation, Adjacent/Attached/Hosts/FlowsTo edge, and no
+  InstanceField is fabricated:** their lengths are 0 after migration.
 - The migrated geometry is the explicit v1 rectangle/extrusion; datum is the
   legacy `NegativeY` vertical face, growth `Inward`, `EnvelopeCoupled`; frame is
   the local right-handed Z-up frame. No other world frame or curved recipe is
   invented.
 - Material properties receive explicit versioned `Conductivity` (unit `W/(m.K)`),
   `Cost` and `EmbodiedCarbon` metadata with `legacy-v1-migration` provenance and
-  revision `1`; uncertainty is 0.0 because no confidence is added. Scenario
-  `legacy-steady` is `Steady`, instant time, with explicit legacy provenance,
-  conditions from the v1 environment and the migration indoor value.
+  revision `1`. Migrated legacy provenance uses `InputProvenance.legacy()`, whose
+  `uncertainty_fraction` is `.None` (serialized as `null`), meaning uncertainty is
+  **unknown**, not zero and not added confidence. Scenario `legacy-steady` is
+  `Steady`, instant time, with explicit legacy provenance (also `.None`
+  uncertainty), conditions from the v1 environment and the migration indoor
+  value. The explicit `.Some(0.0)` uncertainty in this suite's authored
+  synthetic v2 fixtures (`layered-wall`, `nordic-envelope`, `highrise`) is a
+  separate benchmark-input confidence choice, not a guarantee of migration and
+  not a measurement claim.
 - `quantity_report` matches the targets above. Native JSON encode -> decode
   -> encode is byte-identical, and the migrated model equals a second decode.
 - Migration control: v1 with `host_edge != 0` is a **valid v0-baseline input**
@@ -171,10 +185,14 @@ Schema v2 building `scarpa-fixture-layered-wall` with two boundaries:
   (visible 0.0, solar 0.0, visible reflectance 0.55, roughness 0.85).
 - opening `window-south-01`: vertical host `wall-south`, min_u 1.4 m, min_v 0.9 m,
   width 1.2 m, height 1.3 m (fits within u 0..4.0, v 0..2.8), stack clear glass
-  0.024 m (on opening materials only; 1 layer, patch 1x1). Opening geometry is
-  represented by the declared opening component and subtracted once from both
-  opaque quantities and material quantities; it is never double-counted as a wall
-  layer or as an extra CSG solid.
+  0.024 m (on opening materials only; 1 layer, patch 1x1). This directly authored
+  schema-v2 opening is represented by the declared opening component plus its
+  component stack; the host recipe carries the explicit cutter+`Subtract` nodes
+  and the opening is subtracted once from both opaque and material quantities.
+  This fixture intentionally authors no separate pane geometry or assembly
+  (unlike the legacy migration's pane geometry component and pane assembly in
+  section 1); it is never double-counted as a wall layer or as an extra CSG
+  solid.
 
 Independent targets for `wall-south` (opaque area 9.64 m2, opening 1.56 m2,
 gross 11.2 m2):
@@ -299,7 +317,9 @@ dependencies, versions and numeric tolerances):
    incoming longwave 220 W/m2, wind pressure 1200 Pa, wind direction 270000,
    rain 0, snow load 2500 Pa, wetness/dust/occupancy 0; provenance
    `source="synthetic benchmark fixture (not measured weather)"`,
-   `revision="fixture-1"`, explicit applicability text, uncertainty 0.0.
+   `revision="fixture-1"`, explicit applicability text, uncertainty 0.0
+  (authored explicit `.Some(0.0)` benchmark-input confidence; migrated legacy
+  fixture provenance instead uses `.None` unknown, as noted in section 1).
 2. `solar-noon-facade`: kind `DesignLoadCase`, instant UTC epoch 1718971200
    (2024-06-21T12:00:00Z), condition with outdoor 18000, indoor 21000, ground
    12000, DNI 800, DHI 120, longwave 310, wind pressure 0, wind direction 180000,
@@ -628,7 +648,24 @@ Gaps and observations reported to the core owner (no core source edited here):
   solvers, transient physics or dynamic resumable checkpoints are claimed or
   tested as implemented.
 
-## Reference context (not executed by this suite)## Reference context (not executed by this suite)
+## Uncovered core follow-ups (outside the 68 tested fixture cases)
+
+These were reported by the core/captain review of `dd1c4797` and are **not**
+contradictions of the current 68 passing fixture tests; they are also **not**
+claimed merge-ready fixes here. No fixture or core source is changed for them in
+this doc-only commit; a new core SHA is assigned to address them:
+
+- Known `dd1c4797` opening traps: `ecs.blood:498` computes `min_i + width`
+  without checked-add protection, and `relations.blood:58` passes a value into
+  `abs` without guarding `i64::MIN`. Neither trap is triggered by the small
+  valid fixture openings (or the existing invalid-fixture bounds), so current
+  tests pass; they remain uncovered core follow-ups.
+- Expanded review issues around geometry/root/tree/period accuracy: extended
+  root/tree node-bound and geometry coordinate/arithmetic accuracy cases,
+  plus wave period/amplitude tolerance/accuracy reporting beyond the bounded
+  sweeps exercised here, remain uncovered follow-ups for the new core SHA.
+
+## Reference context (not executed by this suite)
 
 The direction comes from the user-commissioned architect/civil-engineering
 review brief (core v2: hard climates and high-rise). External references such as
