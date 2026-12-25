@@ -1,0 +1,111 @@
+namespace scarpa.core_tests
+
+const EXAMPLE: str = "examples/insulated-wall.scarpa.json"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn fixture() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(EXAMPLE)?)?
+}
+
+test "insulated wall example loads and JSON round-trips through the single store" {
+    provide { std.sys.SystemFs } {
+        let text = std.sys.Fs.read_text(EXAMPLE)?
+        let first = scarpa.model.Building.from_json(text)?
+        let encoded = first.to_json()?
+        let second = scarpa.model.Building.from_json(encoded)?
+        assert first == second
+        assert first.boundaries.len() == 1
+        assert first.boundaries[0].layers.len() == 3
+        assert first.boundaries[0].openings[0].sill_height_um == 800_000
+    }
+}
+
+test "thermal resistance and U-value match hand calculation including standard surfaces" {
+    provide { std.sys.SystemFs } {
+        let r = scarpa.quantities.quantity_report(fixture()?, "wall-south")?
+        let resistance = 0.13 + 0.1 / 0.77 + 0.15 / 0.035 + 0.0125 / 0.25 + 0.04
+        let u = 1.0 / resistance
+        let window_r = 0.17 + 0.024 / 0.96
+        let combined = (12.9 * u + 2.1 / window_r) / 15.0
+        assert close(r.opaque_resistance_m2k_w, resistance, 0.000_000_001)
+        assert close(r.opaque_u_value_w_m2k, u, 0.000_000_001)
+        assert close(r.area_weighted_u_value_w_m2k, combined, 0.000_000_001)
+    }
+}
+
+test "quantity report derives areas volumes costs and embodied carbon from primitives" {
+    provide { std.sys.SystemFs } {
+        let r = scarpa.quantities.quantity_report(fixture()?, "wall-south")?
+        assert close(r.gross_area_m2, 15.0, 0.000_000_001)
+        assert close(r.opening_area_m2, 2.1, 0.000_000_001)
+        assert close(r.opaque_area_m2, 12.9, 0.000_000_001)
+        assert r.layers.len() == 4
+        assert close(r.layers[0].volume_m3, 1.29, 0.000_000_001)
+        assert close(r.layers[1].volume_m3, 1.935, 0.000_000_001)
+        assert close(r.layers[2].volume_m3, 0.16125, 0.000_000_001)
+        assert close(r.layers[3].volume_m3, 0.0504, 0.000_000_001)
+        assert close(r.total_cost, 12.9 * (18.0 + 9.5 + 6.0) + 2.1 * 42.0, 0.000_000_001)
+        assert close(r.total_embodied_carbon_kg_co2e, 12.9 * (4.8 + 1.5 + 2.7) + 2.1 * 8.5, 0.000_000_001)
+    }
+}
+
+test "inspection ticks emit every action in order and share modified primitives" {
+    provide { std.sys.SystemFs } {
+        let result = scarpa.sim.run(fixture()?, 6)?
+        assert result.journal.events.len() == 6
+        assert result.journal.events[0].effect is scarpa.agent.Effect.Sense { .. }
+        assert result.journal.events[1].effect is scarpa.agent.Effect.Move { .. }
+        assert result.journal.events[2].effect == scarpa.agent.Effect.Wait { ticks: 1 }
+        assert result.journal.events[3].effect is scarpa.agent.Effect.EmitMetric { .. }
+        assert result.journal.events[4].effect is scarpa.agent.Effect.ModifyBoundary { .. }
+        assert result.journal.events[5].effect is scarpa.agent.Effect.Sense { .. }
+        assert result.building.agents[0].position.x_um == fixture()?.agents[0].position.x_um + 1_000_000
+        assert result.building.agents[0].position.z_um == 0
+        assert result.building.boundaries[0].layers[1].thickness_um == 200_000
+        let r = scarpa.quantities.quantity_report(result.building, "wall-south")?
+        assert close(r.layers[1].volume_m3, 2.58, 0.000_000_001)
+    }
+}
+
+test "deterministic runs and replay produce identical building and journal JSON" {
+    provide { std.sys.SystemFs } {
+        let first = scarpa.sim.run(fixture()?, 6)?
+        let second = scarpa.sim.run(fixture()?, 6)?
+        let first_building_json = first.building.to_json()?
+        let second_building_json = second.building.to_json()?
+        assert first_building_json == second_building_json
+        assert second.journal == first.journal
+        let initial = fixture()?
+        let replayed = scarpa.sim.replay(initial, first.journal)?
+        assert replayed.building.to_json()? == first_building_json
+        let journal_text = scarpa.sim.Journal.to_json(first.journal)?
+        let equivalent = scarpa.sim.Journal.to_json(replayed.journal)? == journal_text
+        assert equivalent
+    }
+}
+
+test "journal JSON round-trips and replay rejects a tampered action" {
+    provide { std.sys.SystemFs } {
+        let result = scarpa.sim.run(fixture()?, 6)?
+        let journal_json = scarpa.sim.Journal.to_json(result.journal)?
+        let journal = scarpa.sim.Journal.from_json(journal_json)?
+        assert journal == result.journal
+        journal.events[2].effect = .Wait { ticks: 2 }
+        let initial = fixture()?
+        let failed = try { scarpa.sim.replay(initial, journal)? }
+        assert failed is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}
+
+test "no-op ticks after the round do not change the deterministic journal" {
+    provide { std.sys.SystemFs } {
+        let result = scarpa.sim.run(fixture()?, 20)?
+        assert result.journal.events.len() == 6
+        let replayed = scarpa.sim.replay(fixture()?, result.journal)?
+        assert replayed.building == result.building
+        assert replayed.journal == result.journal
+    }
+}

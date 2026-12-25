@@ -1,0 +1,202 @@
+/// Effect-typed access to the single primitive store. Implementations share one
+/// mutex-protected World; the v0 controller runs sequentially in stable agent order.
+namespace scarpa.agent
+
+@derive(std.Json, std.Eq)
+pub enum Reading {
+    Boundary { boundary_id: str, u_value_w_m2k: f64 },
+    Environment { location: str },
+}
+
+@derive(std.Json, std.Eq)
+pub enum Effect {
+    Sense { reading: scarpa.agent.Reading },
+    Move { to: scarpa.model.Point3 },
+    Wait { ticks: u64 },
+    ModifyBoundary { boundary_id: str, layer_index: u64, added_thickness_um: i64 },
+    EmitMetric { name: str, value: f64 },
+}
+
+@derive(std.Json, std.Eq)
+pub struct Event {
+    pub sequence: u64,
+    pub tick: u64,
+    pub agent_id: str,
+    pub effect: scarpa.agent.Effect,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Journal {
+    pub schema_version: u64,
+    pub start_tick: u64,
+    pub events: Vec<scarpa.agent.Event>,
+}
+
+pub struct World {
+    pub building: scarpa.model.Building,
+    pub tick: u64,
+    pub journal: scarpa.agent.Journal,
+    pub active_agent_index: u64,
+    pub replay: bool,
+}
+
+pub service Sense {
+    fn read(move reading: scarpa.agent.Reading) -> scarpa.agent.Reading fails { scarpa.model.ModelError };
+}
+
+pub service Move {
+    fn to(to: scarpa.model.Point3) fails { scarpa.model.ModelError };
+}
+
+pub service Wait {
+    fn for_ticks(ticks: u64) fails { scarpa.model.ModelError };
+}
+
+pub service ModifyBoundary {
+    fn add_thickness(boundary_id: str, layer_index: u64, added_thickness_um: i64) fails { scarpa.model.ModelError };
+}
+
+pub service EmitMetric {
+    fn emit(name: str, value: f64) fails { scarpa.model.ModelError };
+}
+
+priv fn append(mut world: World, agent_id: str, move effect: Effect, expected: Option<Event>) -> () fails { scarpa.model.ModelError } {
+    let event = Event {
+        sequence: world.journal.events.len() + 1,
+        tick: world.tick,
+        agent_id: agent_id.clone(),
+        effect,
+    }
+    if expected is .Some(recorded) {
+        if recorded != event {
+            fail .InvalidModel { detail: "journal effect diverges at sequence ${event.sequence}" }
+        }
+    }
+    world.journal.events.push(event)
+}
+
+priv fn agent_id_at(world: World) -> str fails { scarpa.model.ModelError } {
+    let index = world.active_agent_index
+    if index >= world.building.agents.len() {
+        fail .UnknownId { kind: "agent index", id: "$index" }
+    }
+    world.building.agents[index].id.clone()
+}
+
+pub layer Sense.Journal(
+    store: std.sync.Shared<std.sync.Mutex<World>>,
+    agent_index: u64,
+    expected: Option<Event>,
+): Sense {
+    let store: std.sync.Shared<std.sync.Mutex<World>> = std.sync.Shared.share(store)
+    fn read(move reading: Reading) -> Reading fails { scarpa.model.ModelError } {
+        store.with_mutex { mut world =>
+            world.active_agent_index = agent_index
+            let id = agent_id_at(world)?
+            match move reading {
+                .Boundary { boundary_id, u_value_w_m2k } => {
+                    let actual = scarpa.quantities.quantity_report(world.building, boundary_id)?
+                    if world.replay && actual.opaque_u_value_w_m2k != u_value_w_m2k {
+                        fail .InvalidModel { detail: "Sense reading diverges from its journal" }
+                    }
+                    append(mut world, id, move .Sense {
+                        reading: .Boundary {
+                            boundary_id: actual.boundary_id.clone(),
+                            u_value_w_m2k: actual.opaque_u_value_w_m2k,
+                        },
+                    }, expected)?
+                    .Boundary {
+                        boundary_id: actual.boundary_id.clone(),
+                        u_value_w_m2k: actual.opaque_u_value_w_m2k,
+                    }
+                },
+                .Environment { location } => {
+                    let actual = world.building.environment.location
+                    if world.replay && actual != location {
+                        fail .InvalidModel { detail: "Environment reading diverges from journal" }
+                    }
+                    append(mut world, id, move .Sense { reading: .Environment { location: actual.clone() } }, expected)?
+                    .Environment { location: actual.clone() }
+                },
+            }
+        }
+    }
+}
+
+pub layer Move.Journal(
+    store: std.sync.Shared<std.sync.Mutex<World>>,
+    agent_index: u64,
+    expected: Option<Event>,
+): Move {
+    let store: std.sync.Shared<std.sync.Mutex<World>> = std.sync.Shared.share(store)
+    fn to(to: scarpa.model.Point3) fails { scarpa.model.ModelError } {
+        store.with_mutex { mut world =>
+            world.active_agent_index = agent_index
+            let id = agent_id_at(world)?
+            world.building.agents[agent_index].position = to
+            append(mut world, id, .Move { to }, expected)?
+        }
+    }
+}
+
+pub layer Wait.Journal(
+    store: std.sync.Shared<std.sync.Mutex<World>>,
+    agent_index: u64,
+    expected: Option<Event>,
+): Wait {
+    let store: std.sync.Shared<std.sync.Mutex<World>> = std.sync.Shared.share(store)
+    fn for_ticks(ticks: u64) fails { scarpa.model.ModelError } {
+        if ticks == 0 { fail .InvalidModel { detail: "Wait duration must be greater than zero" } }
+        store.with_mutex { mut world =>
+            world.active_agent_index = agent_index
+            let id = agent_id_at(world)?
+            append(mut world, id, .Wait { ticks }, expected)?
+        }
+    }
+}
+
+pub layer ModifyBoundary.Journal(
+    store: std.sync.Shared<std.sync.Mutex<World>>,
+    agent_index: u64,
+    expected: Option<Event>,
+): ModifyBoundary {
+    let store: std.sync.Shared<std.sync.Mutex<World>> = std.sync.Shared.share(store)
+    fn add_thickness(boundary_id: str, layer_index: u64, added_thickness_um: i64) fails { scarpa.model.ModelError } {
+        store.with_mutex { mut world =>
+            world.active_agent_index = agent_index
+            let id = agent_id_at(world)?
+            let .Some(boundary_index) = world.building.boundary_index(boundary_id) else {
+                fail .UnknownId { kind: "boundary", id: boundary_id.clone() }
+            }
+            let boundary = world.building.boundaries[boundary_index]
+            if layer_index >= boundary.layers.len() {
+                fail .UnknownId { kind: "material layer index", id: "$layer_index" }
+            }
+            let old_thickness = boundary.layers[layer_index].thickness_um
+            if old_thickness + added_thickness_um <= 0 {
+                fail .InvalidModel { detail: "modified layer thickness must be positive" }
+            }
+            world.building.boundaries[boundary_index].layers[layer_index].thickness_um = old_thickness + added_thickness_um
+            append(mut world, id, .ModifyBoundary {
+                boundary_id: boundary_id.clone(), layer_index, added_thickness_um,
+            }, expected)?
+        }
+    }
+}
+
+pub layer EmitMetric.Journal(
+    store: std.sync.Shared<std.sync.Mutex<World>>,
+    agent_index: u64,
+    expected: Option<Event>,
+): EmitMetric {
+    let store: std.sync.Shared<std.sync.Mutex<World>> = std.sync.Shared.share(store)
+    fn emit(name: str, value: f64) fails { scarpa.model.ModelError } {
+        if name.is_empty() { fail .InvalidModel { detail: "metric name cannot be empty" } }
+        store.with_mutex { mut world =>
+            world.active_agent_index = agent_index
+            let id = agent_id_at(world)?
+            append(mut world, id, .EmitMetric { name: name.clone(), value }, expected)?
+        }
+    }
+}
+

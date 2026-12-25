@@ -1,0 +1,212 @@
+/// Sequential discrete ticks and replay of the effect-sourced world journal.
+namespace scarpa.sim
+
+@derive(Copy)
+pub struct Perception {
+    pub last_opaque_u_value: f64 = 0.0,
+}
+
+@derive(std.Json, std.Eq)
+pub struct RunResult {
+    pub building: scarpa.model.Building,
+    pub journal: scarpa.agent.Journal,
+}
+
+pub fn validate_journal(journal: scarpa.agent.Journal) -> () fails { scarpa.model.ModelError } {
+    if journal.schema_version != 1 {
+        fail .InvalidModel { detail: "journal schema_version must be 1" }
+    }
+    let previous_tick = journal.start_tick
+    for i in 0..journal.events.len() {
+        let event = journal.events[i]
+        if event.sequence != i + 1 {
+            fail .InvalidSequence { expected: i + 1, found: event.sequence }
+        }
+        if event.tick < previous_tick {
+            fail .NonMonotonicTick { previous: previous_tick, found: event.tick }
+        }
+        previous_tick = event.tick
+    }
+}
+
+pub fn Journal.from_json(text: str) -> scarpa.agent.Journal fails { std.json.Bad, scarpa.model.ModelError } {
+    let journal = std.json.decode<scarpa.agent.Journal>(text)?
+    validate_journal(journal)?
+    journal
+}
+
+pub fn Journal.to_json(journal: scarpa.agent.Journal) -> str fails { scarpa.model.ModelError } {
+    validate_journal(journal)?
+    std.json.encode_pretty(journal)
+}
+
+priv fn inspection_tick(
+    tick: u64,
+    start_tick: u64,
+    boundary_id: str,
+    added_thickness_um: i64,
+    original_position: scarpa.model.Point3,
+    expected_u_value: f64,
+    mut perception: Perception,
+) -> () needs { scarpa.agent.Sense, scarpa.agent.Move, scarpa.agent.Wait, scarpa.agent.ModifyBoundary, scarpa.agent.EmitMetric } fails { scarpa.model.ModelError } {
+    match tick - start_tick {
+        0 => {
+            let reading = scarpa.agent.Sense.read(move .Boundary {
+                boundary_id: boundary_id.clone(), u_value_w_m2k: expected_u_value,
+            })?
+            match reading {
+                .Boundary { u_value_w_m2k, .. } => { perception.last_opaque_u_value = u_value_w_m2k },
+                _ => fail .InvalidModel { detail: "inspection expected a boundary reading" },
+            }
+        },
+        1 => {
+            scarpa.agent.Move.to(scarpa.model.Point3 {
+                x_um: original_position.x_um + 1_000_000,
+                y_um: original_position.y_um,
+                z_um: original_position.z_um,
+            })?
+        },
+        2 => { scarpa.agent.Wait.for_ticks(1)? },
+        3 => { scarpa.agent.EmitMetric.emit("opaque_u_value_w_m2k", perception.last_opaque_u_value)? },
+        4 => { scarpa.agent.ModifyBoundary.add_thickness(boundary_id, 1, added_thickness_um)? },
+        5 => {
+            let _ = scarpa.agent.Sense.read(move .Boundary {
+                boundary_id: boundary_id.clone(), u_value_w_m2k: expected_u_value,
+            })?
+        },
+        // After the scripted round, stable no-op ticks add no journal events.
+        _ => {},
+    }
+}
+
+priv fn drive(
+    move building: scarpa.model.Building,
+    ticks: u64,
+    start_tick: u64,
+    expected_journal: Option<scarpa.agent.Journal>,
+) -> RunResult fails { scarpa.model.ModelError } {
+    building.validate()?
+    if expected_journal is .Some(expected) {
+        for event in expected.events {
+            if event.tick < start_tick || event.tick >= start_tick + ticks {
+                fail .InvalidModel { detail: "journal tick is outside the replay range" }
+            }
+        }
+    }
+    let perceptions: Vec<Perception> = []
+    for agent in building.agents {
+        perceptions.push(Perception {})
+    }
+    let store = std.sync.Shared.new_mutex(scarpa.agent.World {
+        building: move building,
+        tick: start_tick,
+        journal: scarpa.agent.Journal { schema_version: 1, start_tick, events: [] },
+        active_agent_index: 0,
+        replay: expected_journal is .Some,
+    })
+    try {
+        for tick in start_tick..start_tick + ticks {
+        store.with_mutex { mut world => world.tick = tick }
+        let agent_count = store.with_mutex(|mut world: scarpa.agent.World| -> u64 { world.building.agents.len() })
+        for agent_index in 0..agent_count {
+            let (behavior, boundary_id, added_thickness_um, position, agent_id) = store.with_mutex(
+                |mut world: scarpa.agent.World| -> (scarpa.model.Behavior, str, i64, scarpa.model.Point3, str) {
+                    let agent = world.building.agents[agent_index]
+                    let (boundary_index, added_thickness_um) = match agent.behavior {
+                        .InspectionRound { boundary_index, added_insulation_um } => (boundary_index, added_insulation_um),
+                    }
+                    (
+                        agent.behavior,
+                        world.building.boundaries[boundary_index].id.clone(),
+                        added_thickness_um,
+                        agent.position,
+                        agent.id.clone(),
+                    )
+                },
+            )
+            let next_sequence = store.with_mutex(|mut world: scarpa.agent.World| -> u64 {
+                world.journal.events.len() + 1
+            })
+            let expected = expected_event(expected_journal, next_sequence, tick, agent_id)?
+            let expected_u_value: f64 = match expected {
+                .Some(recorded) => match recorded.effect {
+                    .Sense { reading } => match reading {
+                        .Boundary { u_value_w_m2k, .. } => u_value_w_m2k,
+                        _ => 0.0,
+                    },
+                    _ => 0.0,
+                },
+                .None => 0.0,
+            }
+            match behavior {
+                .InspectionRound { .. } => {
+                    provide {
+                        scarpa.agent.Sense.Journal(store, agent_index, expected),
+                        scarpa.agent.Move.Journal(store, agent_index, expected),
+                        scarpa.agent.Wait.Journal(store, agent_index, expected),
+                        scarpa.agent.ModifyBoundary.Journal(store, agent_index, expected),
+                        scarpa.agent.EmitMetric.Journal(store, agent_index, expected),
+                    } {
+                        inspection_tick(
+                            tick, start_tick, boundary_id, added_thickness_um, position,
+                            expected_u_value, mut perceptions[agent_index],
+                        )?
+                    }
+                },
+            }
+        }
+    }
+    } catch { e => {
+        std.sync.Shared.release_mutex(move store)
+        fail e
+    } }
+    match std.sync.Shared.try_unwrap_mutex(move store) {
+        .Ok(world) => {
+            if expected_journal is .Some(expected) && world.journal.events.len() != expected.events.len() {
+                fail .InvalidModel { detail: "replay consumed only ${world.journal.events.len()} of ${expected.events.len()} events" }
+            }
+            RunResult { building: move world.building, journal: move world.journal }
+        },
+        .Err(leaked) => {
+            std.sync.Shared.release_mutex(move leaked)
+            fail .InvalidModel { detail: "agent effect layer did not release its state" }
+        },
+    }
+}
+
+priv fn expected_event(
+    journal: Option<scarpa.agent.Journal>,
+    sequence: u64,
+    tick: u64,
+    agent_id: str,
+) -> Option<scarpa.agent.Event> fails { scarpa.model.ModelError } {
+    match journal {
+        .None => .None,
+        .Some(source) => {
+            if sequence > source.events.len() { return .None }
+            let event = source.events[sequence - 1]
+            if event.tick != tick || event.agent_id != agent_id {
+                fail .InvalidModel { detail: "journal order diverges at sequence $sequence" }
+            }
+            .Some(event.clone())
+        },
+    }
+}
+
+/// Simulates one action per scripted inspection tick (six ticks); later ticks add no events.
+pub fn run(move building: scarpa.model.Building, ticks: u64) -> RunResult fails { scarpa.model.ModelError } {
+    drive(move building, ticks, 0, .None)?
+}
+
+/// Recomputes every effect from primitives and verifies its exact event before appending it.
+pub fn replay(move building: scarpa.model.Building, journal: scarpa.agent.Journal) -> RunResult fails { scarpa.model.ModelError } {
+    validate_journal(journal)?
+    if journal.events.len() == 0 { fail .InvalidModel { detail: "cannot replay an empty journal" } }
+    let last_tick = journal.events[journal.events.len() - 1].tick
+    let event = journal.events[0].effect
+    match event {
+        .Sense { reading } => {},
+        _ => fail .InvalidModel { detail: "first effect is not Sense" },
+    }
+    drive(move building, last_tick - journal.start_tick + 1, journal.start_tick, .Some(journal.clone()))?
+}

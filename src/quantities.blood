@@ -1,0 +1,158 @@
+/// Pure derived views over scarpa.model: planar opaque and aperture U-values,
+/// opening-subtracted areas, ordered layer volumes, and area-based cost/carbon.
+namespace scarpa.quantities
+
+@derive(std.Json, std.Eq, Copy)
+pub struct FaceAreas {
+    pub gross_um2: i64,
+    pub openings_um2: i64,
+    pub opaque_um2: i64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct LayerQuantity {
+    pub owner_id: str,
+    pub material_id: str,
+    pub thickness_um: i64,
+    pub area_m2: f64,
+    pub volume_m3: f64,
+    pub cost: f64,
+    pub embodied_carbon_kg_co2e: f64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct BoundaryReport {
+    pub boundary_id: str,
+    pub gross_area_m2: f64,
+    pub opening_area_m2: f64,
+    pub opaque_area_m2: f64,
+    pub opaque_resistance_m2k_w: f64,
+    pub opaque_u_value_w_m2k: f64,
+    pub area_weighted_u_value_w_m2k: f64,
+    pub layers: Vec<LayerQuantity>,
+    pub total_cost: f64,
+    pub total_embodied_carbon_kg_co2e: f64,
+}
+
+priv fn area_to_m2(area_um2: i64) -> f64 {
+    area_um2.to_f64() / 1_000_000_000_000.0
+}
+
+priv fn length_to_m(length_um: i64) -> f64 {
+    length_um.to_f64() / 1_000_000.0
+}
+
+pub fn boundary_face_areas(boundary: scarpa.model.Boundary) -> FaceAreas fails { scarpa.model.ModelError } {
+    let count = boundary.geometry.profile.len()
+    if count < 3 || boundary.geometry.host_edge >= count {
+        fail .InvalidModel { detail: "${boundary.id} has an invalid host edge" }
+    }
+    let next = if boundary.geometry.host_edge + 1 == count { 0 } else { boundary.geometry.host_edge + 1 }
+    let a = boundary.geometry.profile[boundary.geometry.host_edge]
+    let z = boundary.geometry.profile[next]
+    let host_length_um = std.i64.abs(a.x_um - z.x_um) + std.i64.abs(a.y_um - z.y_um)
+    if host_length_um == 0 || boundary.geometry.extrusion_um <= 0 {
+        fail .InvalidModel { detail: "${boundary.id} has zero host-face area" }
+    }
+    let gross_um2 = host_length_um * boundary.geometry.extrusion_um
+    let openings_um2: i64 = 0
+    for opening in boundary.openings {
+        openings_um2 += opening.width_um * opening.height_um
+    }
+    if openings_um2 > gross_um2 {
+        fail .InvalidModel { detail: "${boundary.id} openings exceed its gross face area" }
+    }
+    FaceAreas { gross_um2, openings_um2, opaque_um2: gross_um2 - openings_um2 }
+}
+
+pub fn stack_resistance(
+    building: scarpa.model.Building,
+    layers: [scarpa.model.MaterialLayer],
+    interior_resistance: f64,
+    exterior_resistance: f64,
+) -> f64 fails { scarpa.model.ModelError } {
+    let resistance = interior_resistance + exterior_resistance
+    for layer in layers {
+        let .Some(index) = building.material_index(layer.material_id) else {
+            fail .UnknownId { kind: "material", id: layer.material_id.clone() }
+        }
+        resistance += length_to_m(layer.thickness_um) / building.materials[index].conductivity_w_mk
+    }
+    resistance
+}
+
+priv fn layer_quantity(
+    building: scarpa.model.Building,
+    owner_id: str,
+    area_um2: i64,
+    layer: scarpa.model.MaterialLayer,
+) -> LayerQuantity fails { scarpa.model.ModelError } {
+    let .Some(index) = building.material_index(layer.material_id) else {
+        fail .UnknownId { kind: "material", id: layer.material_id.clone() }
+    }
+    let material = building.materials[index]
+    let area_m2 = area_to_m2(area_um2)
+    LayerQuantity {
+        owner_id: owner_id.clone(),
+        material_id: layer.material_id.clone(),
+        thickness_um: layer.thickness_um,
+        area_m2,
+        volume_m3: area_m2 * length_to_m(layer.thickness_um),
+        cost: area_m2 * material.cost_per_m2,
+        embodied_carbon_kg_co2e: area_m2 * material.embodied_carbon_kg_co2e_per_m2,
+    }
+}
+
+pub fn quantity_report(building: scarpa.model.Building, boundary_id: str) -> BoundaryReport fails { scarpa.model.ModelError } {
+    let .Some(boundary_index) = building.boundary_index(boundary_id) else {
+        fail .UnknownId { kind: "boundary", id: boundary_id.clone() }
+    }
+    let boundary = building.boundaries[boundary_index]
+    let areas = boundary_face_areas(boundary)?
+    let opaque_resistance = stack_resistance(
+        building,
+        boundary.layers,
+        boundary.interior_resistance_m2k_w,
+        boundary.exterior_resistance_m2k_w,
+    )?
+    let opaque_u_value = 1.0 / opaque_resistance
+    let layers: Vec<LayerQuantity> = []
+    let total_cost: f64 = 0.0
+    let embodied_carbon: f64 = 0.0
+    for layer in boundary.layers {
+        let quantity = layer_quantity(building, boundary.id, areas.opaque_um2, layer)?
+        total_cost += quantity.cost
+        embodied_carbon += quantity.embodied_carbon_kg_co2e
+        layers.push(quantity)
+    }
+    let opening_transmission: f64 = 0.0
+    for opening in boundary.openings {
+        let opening_area_um2 = opening.width_um * opening.height_um
+        let opening_resistance = stack_resistance(
+            building,
+            opening.layers,
+            boundary.interior_resistance_m2k_w,
+            boundary.exterior_resistance_m2k_w,
+        )?
+        opening_transmission += area_to_m2(opening_area_um2) / opening_resistance
+        for layer in opening.layers {
+            let quantity = layer_quantity(building, opening.id, opening_area_um2, layer)?
+            total_cost += quantity.cost
+            embodied_carbon += quantity.embodied_carbon_kg_co2e
+            layers.push(quantity)
+        }
+    }
+    let gross_area_m2 = area_to_m2(areas.gross_um2)
+    BoundaryReport {
+        boundary_id: boundary.id.clone(),
+        gross_area_m2,
+        opening_area_m2: area_to_m2(areas.openings_um2),
+        opaque_area_m2: area_to_m2(areas.opaque_um2),
+        opaque_resistance_m2k_w: opaque_resistance,
+        opaque_u_value_w_m2k: opaque_u_value,
+        area_weighted_u_value_w_m2k: (area_to_m2(areas.opaque_um2) * opaque_u_value + opening_transmission) / gross_area_m2,
+        layers,
+        total_cost,
+        total_embodied_carbon_kg_co2e: embodied_carbon,
+    }
+}

@@ -1,0 +1,102 @@
+/// Host-I/O surface for inspecting and simulating the single primitive store.
+namespace scarpa.cli
+
+fn emit_line(line: str) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$line\n")?
+}
+
+pub fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let text = std.sys.Fs.read_text(path)?
+    scarpa.model.Building.from_json(text)?
+}
+
+pub fn save_building(path: str, building: scarpa.model.Building) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let text = scarpa.model.Building.to_json(building)?
+    std.sys.write_text(path, text)?
+    emit_line("Saved ${building.id} to $path (validated)")?
+}
+
+pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fails { scarpa.model.ModelError, std.sys.IoError } {
+    for boundary in building.boundaries {
+        let r = scarpa.quantities.quantity_report(building, boundary.id)?
+        emit_line("\n${building.name} / ${r.boundary_id}")?
+        emit_line("Gross ${r.gross_area_m2} m2; openings ${r.opening_area_m2} m2; opaque ${r.opaque_area_m2} m2")?
+        emit_line("Opaque R ${r.opaque_resistance_m2k_w} m2.K/W; U ${r.opaque_u_value_w_m2k} W/(m2.K)")?
+        emit_line("Area-weighted U, opaque + openings ${r.area_weighted_u_value_w_m2k} W/(m2.K)")?
+        for layer in r.layers {
+            emit_line("${layer.owner_id} / ${layer.material_id} / ${layer.thickness_um} um")?
+            emit_line("  area ${layer.area_m2} m2; volume ${layer.volume_m3} m3")?
+            emit_line("  cost ${layer.cost}; embodied carbon ${layer.embodied_carbon_kg_co2e} kg CO2e")?
+        }
+        emit_line("Total cost ${r.total_cost}; embodied carbon ${r.total_embodied_carbon_kg_co2e} kg CO2e")?
+    }
+}
+
+priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
+    emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
+    emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
+    emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick inspection")?
+    emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
+    emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
+    0
+}
+
+priv fn reject_input(detail: str) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    emit_line("scarpa: $detail")?
+    2
+}
+
+priv fn load_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = load(arguments[1])?
+    building.validate()?
+    report(building)?
+    if arguments.len() == 3 { save_building(arguments[2], building)? }
+}
+
+priv fn run_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let result = scarpa.sim.run(load(arguments[1])?, 6)?
+    std.sys.write_text(arguments[2], scarpa.sim.Journal.to_json(result.journal)?)?
+    save_building(arguments[3], result.building)?
+    report(result.building)?
+}
+
+priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let journal = scarpa.sim.Journal.from_json(std.sys.Fs.read_text(arguments[2])?)?
+    let result = scarpa.sim.replay(load(arguments[1])?, journal)?
+    std.sys.write_text(arguments[3], scarpa.sim.Journal.to_json(result.journal)?)?
+    save_building(arguments[4], result.building)?
+    report(result.building)?
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let arguments = std.os.args()
+        match arguments.len() {
+            0 => { report(load("examples/insulated-wall.scarpa.json")?)?; 0 },
+            1 => {
+                if arguments[0] == "help" {
+                    usage()?
+                } else {
+                    report(load(arguments[0])?)?
+                }
+                0
+            },
+            _ => match arguments[0] {
+                "load" => {
+                    if arguments.len() < 2 || arguments.len() > 3 { reject_input("load needs BUILDING.json and optional SAVED.json")? }
+                    else { load_command(arguments)?; 0 }
+                },
+                "run" => {
+                    if arguments.len() != 4 { reject_input("run needs BUILDING.json, JOURNAL.json and SAVED.json")? }
+                    else { run_command(arguments)?; 0 }
+                },
+                "replay" => {
+                    if arguments.len() != 5 { reject_input("replay needs BUILDING, JOURNAL, REPLAYED and SAVED paths")? }
+                    else { replay_command(arguments)?; 0 }
+                },
+                _ => reject_input("unknown command ${arguments[0]}; run scarpa help")?,
+            },
+        }
+    }
+}

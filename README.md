@@ -1,38 +1,53 @@
-# ArchSim
+# Scarpa
 
 An agent-native simulator of the built environment, written in [Blood](https://blood-lang.org/).
 
 **Premise:** geometry, appearance, and engineering simulations share **one primitive model**.
 A wall is defined once — geometry plus an ordered stack of material layers plus openings —
-and every layer of the system is a *derived view* over that same definition:
+and every layer of the system is a *derived view* over that same definition.
 
-- **Appearance kernel** — geometry + optical fields → render mesh and shading parameters.
-- **Structural kernel** — strength/modulus/density → simplified member, span, and deflection checks.
-- **Energy kernel** — layer stack → U-values, thermal mass, RC thermal network per space.
-- **Daylight kernel** — openings + transmittance + sun position → aperture flux / daylight factor.
-- **Quantity kernel** — geometry + layers + cost/carbon fields → areas, volumes, cost, embodied carbon.
-- **Agent layer** — agents are wrappers over the same store, with effect-typed actions
-  (`Sense`, `Move`, `Wait`, `ModifyBoundary`, `Report`) executed deterministically and logged
-  in an event-sourced journal with full replay.
+## Prototype: `scarpa-core`
 
-Editing a primitive once invalidates and recomputes all views. There is no second model to sync.
+This branch implements the small, reviewable v0 core:
 
-Target user: **architect + engineer**.
+- A typed, validated store for `Building`, `Space`, `Boundary`, `Opening`, `Material`,
+  `Environment`, and `Agent`.
+- Derived wall areas, layer volumes, material cost, embodied carbon, and steady-state U-values.
+- Stable JSON load/save for the complete building and its event journal.
+- Deterministic, six-tick inspection agents using the effect services `Sense`, `Move`, `Wait`,
+  `ModifyBoundary`, and `EmitMetric`.
+- An ordered, event-sourced journal with exact replay and divergence rejection.
+- Seven native Blood unit/integration tests.
 
-## Layout
+The bundled [insulated-wall example](examples/insulated-wall.scarpa.json) has a 5 m × 3 m wall,
+three material layers, and a 1.5 m × 1.4 m glazed window. Its initial opaque U-value is
+approximately `0.21572253 W/(m²·K)`. Quantities derive from the same primitive state that the
+inspection agent senses and modifies.
 
-- `docs/state-of-affairs.md` — how architecture is simulated before construction today.
-- `docs/system-design-v0.md` — the primitive store, kernels, agent model, and Blood mapping.
-- `src/` — the core engine (`archsim-core`), in Blood. Coming next.
+Coordinates and thicknesses use integer micrometres (`1,000,000 = 1 m`), with Z up. These are
+v0 quantities, not a general meshing, finite-element, daylight, or whole-building heat engine.
+See [BUILD.md](BUILD.md) for setup, commands, numerical results, validation, and limits.
 
-## Scope guards for v0
+## Module map
 
-- 2D plan + 2.5D extrusion; no curved geometry.
-- Structural and daylight checks are simplified (rule-of-thumb), not FEA or Radiance.
-- Native rule agents first; LLM-driven agents later as an optional behavior backend.
-- Custom JSON schema first; IFC import later.
+- [`src/model.blood`](src/model.blood) — primitives, validation, IDs, and building JSON.
+- [`src/quantities.blood`](src/quantities.blood) — wall thermal and quantity reports.
+- [`src/agent.blood`](src/agent.blood) — five effect services and journal-aware layers.
+- [`src/controller.blood`](src/controller.blood) — sequential ticks and strict journal replay.
+- [`src/main.blood`](src/main.blood) — CLI host I/O, report, load/save, run, and replay commands.
+- [`examples/insulated-wall.scarpa.json`](examples/insulated-wall.scarpa.json) — one complete building.
+- [`tests/core_tests.blood`](tests/core_tests.blood) — executable behavior and numerical checks.
+- [`docs/journal-v0.md`](docs/journal-v0.md) — journal representation and replay guarantees.
+- [`docs/system-design-v0.md`](docs/system-design-v0.md) and [`docs/state-of-affairs.md`](docs/state-of-affairs.md)
+  — the project’s agreed context and design.
 
-## Status
+The effects share one owner of the building, agent state, and journal; there is no second wall
+model to synchronize. Agent actions execute sequentially in stable array order. Wait is simulated
+time, not sleep. Replay recomputes each effect from the original primitives and compares its
+sequence, tick, agent, and payload rather than accepting a saved state snapshot as evidence.
 
-Project initialized. Next: `archsim-core` — primitive store, effect-typed agent engine,
-deterministic journal, and a minimal WASM plan viewer.
+## v0 boundaries
+
+One scripted inspection behavior is implemented. Geometry validation supports the documented
+axis-aligned extrusion case. Openings are width/height apertures for quantities, not geometric
+cuts. No viewer, structural/daylight kernel, network service, or IFC support is introduced.

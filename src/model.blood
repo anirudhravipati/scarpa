@@ -1,0 +1,258 @@
+/// The single primitive store. Coordinates and thicknesses are integer micrometres
+/// (1_000_000 = one metre), plan coordinates are right-handed XY, and Z is up.
+namespace scarpa.model
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Point2 {
+    pub x_um: i64,
+    pub y_um: i64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Point3 {
+    pub x_um: i64,
+    pub y_um: i64,
+    pub z_um: i64,
+}
+
+/// An open polygon is implicitly closed. Its XY footprint is extruded upward.
+/// v0 quantities require axis-aligned profile edges.
+@derive(std.Json, std.Eq)
+pub struct Geometry {
+    pub profile: Vec<Point2>,
+    pub extrusion_um: i64,
+    pub position: Point3,
+    /// Which profile edge hosts this boundary's openings and reported face area.
+    pub host_edge: u64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum BoundaryKind {
+    Wall,
+    Slab,
+    Roof,
+    Partition,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum OpeningKind {
+    Door,
+    Window,
+}
+
+/// Thermal properties plus area-normalized cost and embodied-carbon intensities.
+@derive(std.Json, std.Eq)
+pub struct Material {
+    pub id: str,
+    pub name: str,
+    pub conductivity_w_mk: f64,
+    pub cost_per_m2: f64,
+    pub embodied_carbon_kg_co2e_per_m2: f64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct MaterialLayer {
+    pub material_id: str,
+    pub thickness_um: i64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Opening {
+    pub id: str,
+    pub kind: OpeningKind,
+    pub width_um: i64,
+    pub height_um: i64,
+    pub sill_height_um: i64,
+    pub layers: Vec<MaterialLayer>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Boundary {
+    pub id: str,
+    pub kind: BoundaryKind,
+    pub geometry: Geometry,
+    pub layers: Vec<MaterialLayer>,
+    pub openings: Vec<Opening>,
+    pub interior_resistance_m2k_w: f64,
+    pub exterior_resistance_m2k_w: f64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Space {
+    pub id: str,
+    pub name: str,
+    pub boundary_ids: Vec<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Environment {
+    pub location: str,
+    pub latitude_microdegrees: i64,
+    pub longitude_microdegrees: i64,
+    pub orientation_millidegrees: i64,
+    pub outdoor_temperature_millic: i64,
+    pub ground_temperature_millic: i64,
+}
+
+/// A native behavior preset. Its effect-producing program is in scarpa.agent.
+@derive(std.Json, std.Eq, Copy)
+pub enum Behavior {
+    InspectionRound { boundary_index: u64, added_insulation_um: i64 },
+}
+
+@derive(std.Json, std.Eq)
+pub struct Agent {
+    pub id: str,
+    pub space_id: str,
+    pub position: Point3,
+    pub goal: str,
+    pub behavior: Behavior,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Building {
+    pub schema_version: u64,
+    pub id: str,
+    pub name: str,
+    pub spaces: Vec<Space>,
+    pub materials: Vec<Material>,
+    pub boundaries: Vec<Boundary>,
+    pub environment: Environment,
+    pub agents: Vec<Agent>,
+}
+
+@derive(std.Eq, std.Show)
+pub enum ModelError {
+    InvalidModel { detail: str },
+    UnknownId { kind: str, id: str },
+    InvalidSequence { expected: u64, found: u64 },
+    NonMonotonicTick { previous: u64, found: u64 },
+}
+
+pub fn Building.boundary_index(b: Building, id: str) -> Option<u64> {
+    for i in 0..b.boundaries.len() {
+        if b.boundaries[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Building.material_index(b: Building, id: str) -> Option<u64> {
+    for i in 0..b.materials.len() {
+        if b.materials[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Building.agent_index(b: Building, id: str) -> Option<u64> {
+    for i in 0..b.agents.len() {
+        if b.agents[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn Building.space_index(b: Building, id: str) -> Option<u64> {
+    for i in 0..b.spaces.len() {
+        if b.spaces[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn Building.require_boundary(b: Building, id: str) -> u64 fails { ModelError } {
+    match b.boundary_index(id) {
+        .Some(index) => index,
+        .None => fail .UnknownId { kind: "boundary", id: id.clone() },
+    }
+}
+
+priv fn validate_layers(b: Building, owner_id: str, layers: [MaterialLayer]) -> () fails { ModelError } {
+    for layer in layers {
+        if layer.thickness_um <= 0 {
+            fail .InvalidModel { detail: "${owner_id} has a non-positive layer thickness" }
+        }
+        if b.material_index(layer.material_id) is .None {
+            fail .UnknownId { kind: "material", id: layer.material_id.clone() }
+        }
+    }
+}
+
+pub fn Building.validate(b: Building) -> () fails { ModelError } {
+    if b.schema_version != 1 {
+        fail .InvalidModel { detail: "schema_version must be 1" }
+    }
+    let material_ids = Set.new<str>()
+    for material in b.materials {
+        if material.id.is_empty() || !material_ids.insert(material.id.clone()) {
+            fail .InvalidModel { detail: "material IDs must be nonempty and unique" }
+        }
+        if material.conductivity_w_mk <= 0.0 {
+            fail .InvalidModel { detail: "${material.id} conductivity must be positive" }
+        }
+    }
+    let boundary_ids = Set.new<str>()
+    for boundary in b.boundaries {
+        if boundary.id.is_empty() || !boundary_ids.insert(boundary.id.clone()) {
+            fail .InvalidModel { detail: "boundary IDs must be nonempty and unique" }
+        }
+        validate_layers(b, boundary.id, boundary.layers)?
+        if boundary.geometry.profile.len() < 3 || boundary.geometry.extrusion_um <= 0 {
+            fail .InvalidModel { detail: "${boundary.id} has invalid extrusion geometry" }
+        }
+        let count = boundary.geometry.profile.len()
+        if boundary.geometry.host_edge >= count {
+            fail .InvalidModel { detail: "${boundary.id} host_edge is out of range" }
+        }
+        for i in 0..count {
+            let next = if i + 1 == count { 0 } else { i + 1 }
+            let a = boundary.geometry.profile[i]
+            let z = boundary.geometry.profile[next]
+            if a.x_um != z.x_um && a.y_um != z.y_um {
+                fail .InvalidModel { detail: "${boundary.id} has a non-axis-aligned profile edge" }
+            }
+        }
+        for opening in boundary.openings {
+            if opening.width_um <= 0 || opening.height_um <= 0 || opening.sill_height_um < 0 {
+                fail .InvalidModel { detail: "${opening.id} has invalid dimensions" }
+            }
+            if opening.sill_height_um + opening.height_um > boundary.geometry.extrusion_um {
+                fail .InvalidModel { detail: "${opening.id} exceeds its boundary height" }
+            }
+            validate_layers(b, opening.id, opening.layers)?
+        }
+    }
+    let space_ids = Set.new<str>()
+    for space in b.spaces {
+        if space.id.is_empty() || !space_ids.insert(space.id.clone()) {
+            fail .InvalidModel { detail: "space IDs must be nonempty and unique" }
+        }
+        for boundary_id in space.boundary_ids {
+            let _ = b.require_boundary(boundary_id)?
+        }
+    }
+    let agent_ids = Set.new<str>()
+    for agent in b.agents {
+        if agent.id.is_empty() || !agent_ids.insert(agent.id.clone()) {
+            fail .InvalidModel { detail: "agent IDs must be nonempty and unique" }
+        }
+        if b.space_index(agent.space_id) is .None {
+            fail .UnknownId { kind: "space", id: agent.space_id.clone() }
+        }
+        match agent.behavior {
+            .InspectionRound { boundary_index, added_insulation_um } => {
+                if boundary_index >= b.boundaries.len() || added_insulation_um == 0 {
+                    fail .InvalidModel { detail: "${agent.id} has invalid inspection parameters" }
+                }
+            },
+        }
+    }
+}
+
+pub fn Building.from_json(text: str) -> Building fails { std.json.Bad, ModelError } {
+    let building = std.json.decode<Building>(text)?
+    building.validate()?
+    building
+}
+
+pub fn Building.to_json(b: Building) -> str fails { ModelError } {
+    b.validate()?
+    std.json.encode_pretty(b)
+}
