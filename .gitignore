@@ -1,0 +1,8 @@
+target/
+build/
+dist/
+.blood/
+*.wasm
+node_modules/
+.DS_Store
+Thumbs.db
