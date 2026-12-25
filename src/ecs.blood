@@ -1,0 +1,584 @@
+/// Sparse, deterministic ECS-lite tables. Every record refers to a stable Entity ID.
+/// Component vectors preserve declared order; no hash-map iteration affects simulation.
+namespace scarpa.ecs
+
+@derive(std.Json, std.Eq)
+pub struct Entry<T> {
+    pub entity_id: str,
+    pub value: T,
+}
+
+@derive(std.Json, std.Eq, Copy, std.Hash, std.Show)
+pub enum Kernel {
+    Geometry,
+    Quantities,
+    Energy,
+    Appearance,
+    Structure,
+    Openings,
+    Agents,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum EntityKind {
+    Boundary { kind: scarpa.model.BoundaryKind },
+    Opening,
+    Agent,
+    Space,
+    Custom,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Entity {
+    pub id: str,
+    pub kind: EntityKind,
+    pub kernels: Vec<Kernel>,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Optics {
+    pub visible_transmittance: f64,
+    pub solar_transmittance: f64,
+    pub visible_reflectance: f64,
+    pub roughness: f64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Thermal {
+    pub interior_resistance_m2k_w: f64,
+    pub exterior_resistance_m2k_w: f64,
+    pub condition_id: Option<str>,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Structure {
+    pub elastic_modulus_mpa: f64,
+    pub compressive_strength_mpa: f64,
+    pub density_kg_m3: f64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum OpeningPlacement {
+    LegacyOriginDefault,
+    AbsoluteInHostFrame,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Opening {
+    pub host_entity_id: str,
+    pub kind: scarpa.model.OpeningKind,
+    pub placement_policy: OpeningPlacement = .AbsoluteInHostFrame,
+    pub cut_node_id: Option<u64> = .None,
+    pub min_u_um: i64,
+    pub min_v_um: i64,
+    pub width_um: i64,
+    pub height_um: i64,
+}
+
+@derive(std.Json, std.Eq)
+pub enum CustomValue {
+    Int { value: i64 },
+    Float { value: f64 },
+    Bool { value: bool },
+    Text { value: str },
+    Unit { value: f64, unit: str },
+}
+
+@derive(std.Json, std.Eq)
+pub struct Custom {
+    pub r#namespace: str,
+    pub name: str,
+    pub value: CustomValue,
+}
+
+@derive(std.Json, std.Eq)
+pub struct StoreIndex {
+    pub entities: Map<str, u64>,
+    pub geometry: Map<str, u64>,
+    pub stacks: Map<str, u64>,
+    pub optics: Map<str, u64>,
+    pub thermal: Map<str, u64>,
+    pub structure: Map<str, u64>,
+    pub openings: Map<str, u64>,
+    pub agents: Map<str, u64>,
+    pub assemblies: Map<str, u64>,
+    pub spaces: Map<str, u64>,
+    pub custom: Map<str, u64>,
+    pub ports: Map<str, u64>,
+    pub relations: Map<str, u64>,
+    pub instances: Map<str, u64>,
+    pub opening_hosts: Map<str, Vec<u64>>,
+    pub port_relations: Map<str, Vec<u64>>,
+}
+
+pub fn StoreIndex.empty() -> StoreIndex {
+    StoreIndex {
+        entities: Map.new(), geometry: Map.new(), stacks: Map.new(), optics: Map.new(), thermal: Map.new(), structure: Map.new(),
+        openings: Map.new(), agents: Map.new(), assemblies: Map.new(), spaces: Map.new(), custom: Map.new(), ports: Map.new(),
+        relations: Map.new(), instances: Map.new(), opening_hosts: Map.new(), port_relations: Map.new(),
+    }
+}
+
+@derive(std.Json, std.Eq)
+pub struct Store {
+    pub entities: Vec<Entity>,
+    pub geometry: Vec<Entry<scarpa.geometry.Component>>,
+    pub material_stacks: Vec<Entry<scarpa.fields.MaterialStack>>,
+    pub optics: Vec<Entry<Optics>>,
+    pub thermal: Vec<Entry<Thermal>>,
+    pub structure: Vec<Entry<Structure>>,
+    pub openings: Vec<Entry<Opening>>,
+    pub agents: Vec<Entry<scarpa.model.AgentState>>,
+    pub spaces: Vec<Entry<scarpa.contracts.Space>>,
+    pub assemblies: Vec<Entry<scarpa.contracts.Assembly>>,
+    pub ports: Vec<scarpa.contracts.Port>,
+    pub relations: Vec<scarpa.contracts.Relation>,
+    pub instances: Vec<Entry<scarpa.contracts.InstanceField>>,
+    pub custom: Vec<Entry<Custom>>,
+    pub index: StoreIndex = StoreIndex.empty(),
+}
+
+fn index_table<T>(table: [Entry<T>], mut indices: Map<str, u64>, kind: str) -> () fails { scarpa.model.ModelError } {
+    for i in 0..table.len() {
+        let record = table[i]
+        if indices.contains(record.entity_id) { fail .InvalidModel { detail: "$kind contains a duplicate ID" } }
+        indices.insert(record.entity_id.clone(), i)
+    }
+}
+
+fn custom_key(entity_id: str, scope: str, name: str) -> str {
+    "${entity_id.len()}:${entity_id}${scope.len()}:${scope}${name}"
+}
+
+pub fn StoreIndex.build(store: Store) -> StoreIndex fails { scarpa.model.ModelError } {
+    let index = StoreIndex.empty()
+    for i in 0..store.entities.len() {
+        let entity = store.entities[i]
+        if index.entities.contains(entity.id) { fail .InvalidModel { detail: "duplicate entity IDs" } }
+        index.entities.insert(entity.id.clone(), i)
+    }
+    index_table(store.geometry, mut index.geometry, "geometry")?
+    index_table(store.material_stacks, mut index.stacks, "stacks")?
+    index_table(store.optics, mut index.optics, "optics")?
+    index_table(store.thermal, mut index.thermal, "thermal")?
+    index_table(store.structure, mut index.structure, "structure")?
+    index_table(store.openings, mut index.openings, "openings")?
+    index_table(store.agents, mut index.agents, "agents")?
+    index_table(store.assemblies, mut index.assemblies, "assemblies")?
+    index_table(store.spaces, mut index.spaces, "spaces")?
+    index_table(store.instances, mut index.instances, "instances")?
+    for i in 0..store.openings.len() {
+        let opening = store.openings[i].value
+        if !index.opening_hosts.contains(opening.host_entity_id) { index.opening_hosts.insert(opening.host_entity_id.clone(), []) }
+        if index.opening_hosts.get_cloned(opening.host_entity_id) is .Some(existing) {
+            let ids = existing
+            ids.push(i)
+            index.opening_hosts.insert(opening.host_entity_id.clone(), ids)
+        }
+    }
+    for i in 0..store.custom.len() {
+        let entry = store.custom[i]
+        let key = custom_key(entry.entity_id, entry.value.r#namespace, entry.value.name)
+        if index.custom.contains(key) { fail .InvalidModel { detail: "duplicate namespaced custom annotation" } }
+        index.custom.insert(key, i)
+    }
+    for i in 0..store.ports.len() {
+        let port = store.ports[i]
+        if index.ports.contains(port.id) { fail .InvalidModel { detail: "duplicate port IDs" } }
+        index.ports.insert(port.id.clone(), i)
+    }
+    for i in 0..store.relations.len() {
+        let relation = store.relations[i]
+        if index.relations.contains(relation.id) { fail .InvalidModel { detail: "duplicate relation IDs" } }
+        index.relations.insert(relation.id.clone(), i)
+        for port in [relation.from_port, relation.to_port] {
+            if !index.port_relations.contains(port) { index.port_relations.insert(port.clone(), []) }
+            if index.port_relations.get_cloned(port) is .Some(existing) {
+                let ids = existing
+                ids.push(i)
+                index.port_relations.insert(port.clone(), ids)
+            }
+        }
+    }
+    index
+}
+
+pub fn Store.reindex(mut store: Store) -> () fails { scarpa.model.ModelError } {
+    store.index = scarpa.ecs.StoreIndex.build(store)?
+}
+
+pub fn Store.validate_index(store: Store) -> () fails { scarpa.model.ModelError } {
+    if scarpa.ecs.StoreIndex.build(store)? != store.index {
+        fail .InvalidModel { detail: "stale or corrupt derived component index; call reindex after bulk table edits" }
+    }
+}
+
+pub fn Store.empty() -> Store {
+    Store { entities: [], spaces: [], assemblies: [], ports: [], relations: [], instances: [], geometry: [], material_stacks: [], optics: [], thermal: [], structure: [], openings: [], agents: [], custom: [], index: StoreIndex.empty() }
+}
+
+pub fn record<T: std.Clone>(entity_id: str, value: T) -> Entry<T> {
+    Entry { entity_id: entity_id.clone(), value: value.clone() }
+}
+
+fn lookup<T: std.Clone>(entries: [Entry<T>], indices: Map<str, u64>, id: str) -> Option<T> {
+    if indices.lookup(id) is .Some(index) && index < entries.len() {
+        .Some(entries[index].value.clone())
+    } else {
+        .None
+    }
+}
+
+pub fn Store.entity_index(store: Store, id: str) -> Option<u64> {
+    store.index.entities.lookup(id)
+}
+
+pub fn Store.entity(store: Store, id: str) -> Entity fails { scarpa.model.ModelError } {
+    let .Some(index) = store.entity_index(id) else { fail .UnknownId { kind: "entity", id: id.clone() } }
+    store.entities[index].clone()
+}
+
+pub fn Store.assembly(store: Store, id: str) -> scarpa.contracts.Assembly fails { scarpa.model.ModelError } {
+    match lookup(store.assemblies, store.index.assemblies, id) {
+        .Some(assembly) => assembly,
+        .None => { let _ = store.entity(id)?; fail .UnknownId { kind: "assembly component", id: id.clone() } },
+    }
+}
+
+pub fn Store.space(store: Store, id: str) -> scarpa.contracts.Space fails { scarpa.model.ModelError } {
+    match lookup(store.spaces, store.index.spaces, id) {
+        .Some(space) => space,
+        .None => { let _ = store.entity(id)?; fail .UnknownId { kind: "space component", id: id.clone() } },
+    }
+}
+
+pub fn Store.port(store: Store, id: str) -> scarpa.contracts.Port fails { scarpa.model.ModelError } {
+    if store.index.ports.lookup(id) is .Some(index) && index < store.ports.len() { return store.ports[index].clone() }
+    fail .UnknownId { kind: "port", id: id.clone() }
+}
+
+pub fn Store.relation(store: Store, id: str) -> scarpa.contracts.Relation fails { scarpa.model.ModelError } {
+    if store.index.relations.lookup(id) is .Some(index) && index < store.relations.len() { return store.relations[index].clone() }
+    fail .UnknownId { kind: "relation", id: id.clone() }
+}
+
+pub fn Store.optional_geometry(store: Store, id: str) -> Option<scarpa.geometry.Component> {
+    lookup(store.geometry, store.index.geometry, id)
+}
+
+pub fn Store.geometry(store: Store, id: str) -> scarpa.geometry.Component fails { scarpa.model.ModelError } {
+    match lookup(store.geometry, store.index.geometry, id) {
+        .Some(value) => value,
+        .None => { let _ = store.entity(id)?; fail .UnknownId { kind: "geometry component", id: id.clone() } },
+    }
+}
+
+pub fn Store.material_stack(store: Store, id: str) -> scarpa.fields.MaterialStack fails { scarpa.model.ModelError } {
+    match lookup(store.material_stacks, store.index.stacks, id) {
+        .Some(value) => value,
+        .None => { let _ = store.entity(id)?; fail .UnknownId { kind: "material stack component", id: id.clone() } },
+    }
+}
+
+pub fn Store.optics(store: Store, id: str) -> Optics fails { scarpa.model.ModelError } {
+    match lookup(store.optics, store.index.optics, id) {
+        .Some(value) => value,
+        .None => { let _ = store.entity(id)?; fail .UnknownId { kind: "optics component", id: id.clone() } },
+    }
+}
+
+pub fn Store.openings_for_host(store: Store, host_id: str) -> Vec<Entry<Opening>> {
+    let result: Vec<Entry<Opening>> = []
+    if store.index.opening_hosts.lookup(host_id) is .Some(indices) {
+        for index in indices {
+            if index < store.openings.len() { result.push(store.openings[index].clone()) }
+        }
+    }
+    result
+}
+
+pub fn Store.relations_for_port(store: Store, port_id: str) -> Vec<scarpa.contracts.Relation> {
+    let result: Vec<scarpa.contracts.Relation> = []
+    if store.index.port_relations.lookup(port_id) is .Some(indices) {
+        for index in indices {
+            if index < store.relations.len() { result.push(store.relations[index].clone()) }
+        }
+    }
+    result
+}
+
+pub fn Store.optional_thermal(store: Store, id: str) -> Option<Thermal> {
+    lookup(store.thermal, store.index.thermal, id)
+}
+
+pub fn Store.thermal(store: Store, id: str) -> Thermal fails { scarpa.model.ModelError } {
+    match lookup(store.thermal, store.index.thermal, id) {
+        .Some(value) => value,
+        .None => { let _ = store.entity(id)?; fail .UnknownId { kind: "thermal component", id: id.clone() } },
+    }
+}
+
+pub fn Store.structure(store: Store, id: str) -> Structure fails { scarpa.model.ModelError } {
+    match lookup(store.structure, store.index.structure, id) {
+        .Some(value) => value,
+        .None => { let _ = store.entity(id)?; fail .UnknownId { kind: "structure component", id: id.clone() } },
+    }
+}
+
+pub fn Store.agent(store: Store, id: str) -> scarpa.model.AgentState fails { scarpa.model.ModelError } {
+    match lookup(store.agents, store.index.agents, id) {
+        .Some(value) => value,
+        .None => { let _ = store.entity(id)?; fail .UnknownId { kind: "agent state component", id: id.clone() } },
+    }
+}
+
+pub fn Store.opening(store: Store, id: str) -> Opening fails { scarpa.model.ModelError } {
+    match lookup(store.openings, store.index.openings, id) {
+        .Some(value) => value,
+        .None => { let _ = store.entity(id)?; fail .UnknownId { kind: "opening component", id: id.clone() } },
+    }
+}
+
+pub fn Store.custom(store: Store, entity_id: str, scope: str, name: str) -> Option<CustomValue> {
+    if store.index.custom.lookup(custom_key(entity_id, scope, name)) is .Some(index) && index < store.custom.len() {
+        return .Some(store.custom[index].value.value.clone())
+    }
+    .None
+}
+
+pub fn Store.require(store: Store, id: str, kernel: Kernel) -> () fails { scarpa.model.ModelError } {
+    let entity = store.entity(id)?
+    if !entity.kernels.contains(kernel) {
+        fail .InvalidModel { detail: "${id} is not registered for the ${kernel} kernel" }
+    }
+    require_related(store, id, kernel)?
+}
+
+fn require_related(store: Store, id: str, kernel: Kernel) -> () fails { scarpa.model.ModelError } {
+    match kernel {
+        .Geometry => { let _ = store.geometry(id)? },
+        .Quantities => { let _ = store.geometry(id)?; let _ = store.material_stack(id)?; let _ = store.assembly(id)? },
+        .Energy => { let _ = store.geometry(id)?; let _ = store.material_stack(id)?; let _ = store.thermal(id)?; let _ = store.assembly(id)? },
+        .Appearance => { let _ = store.geometry(id)?; let _ = store.optics(id)? },
+        .Structure => { let _ = store.geometry(id)?; let _ = store.material_stack(id)?; let _ = store.structure(id)? },
+        .Openings => { let _ = store.opening(id)? },
+        .Agents => { let _ = store.agent(id)? },
+    }
+}
+
+fn table_ids<T>(table: [Entry<T>], registered: Set<str>, kind: str) -> () fails { scarpa.model.ModelError } {
+    let ids = Set.new<str>()
+    for entry in table {
+        if !ids.insert(entry.entity_id.clone()) { fail .InvalidModel { detail: "$kind has a duplicate entity ID" } }
+        if !registered.contains(entry.entity_id) { fail .UnknownId { kind: "$kind owner", id: entry.entity_id.clone() } }
+    }
+}
+
+pub fn Store.validate_tables(store: Store, budget: scarpa.analysis.ResourceBudget) -> () fails { scarpa.model.ModelError } {
+    store.validate_index()?
+    budget.validate()?
+    if store.entities.len() > budget.max_entities { fail .InvalidModel { detail: "entity count exceeds the declared resource budget" } }
+    let record_count = store.entities.len() + store.geometry.len() + store.material_stacks.len() + store.optics.len() + store.thermal.len() + store.structure.len() + store.openings.len() + store.agents.len() + store.spaces.len() + store.assemblies.len() + store.instances.len() + store.custom.len() + store.ports.len() + store.relations.len()
+    if record_count > budget.max_component_records { fail .InvalidModel { detail: "component/relation count exceeds the declared resource budget" } }
+    let registered = Set.new<str>()
+    for entity in store.entities {
+        if entity.id.is_empty() || !registered.insert(entity.id.clone()) { fail .InvalidModel { detail: "entity IDs must be nonempty and unique" } }
+        let kernels = Set.new<scarpa.ecs.Kernel>()
+        for kernel in entity.kernels {
+            if !kernels.insert(kernel) { fail .InvalidModel { detail: "${entity.id} repeats a kernel registration" } }
+        }
+    }
+    table_ids(store.geometry, registered, "geometry")?
+    table_ids(store.material_stacks, registered, "material_stacks")?
+    table_ids(store.optics, registered, "optics")?
+    table_ids(store.thermal, registered, "thermal")?
+    table_ids(store.structure, registered, "structure")?
+    table_ids(store.openings, registered, "openings")?
+    table_ids(store.spaces, registered, "spaces")?
+    table_ids(store.assemblies, registered, "assemblies")?
+    table_ids(store.instances, registered, "instances")?
+    table_ids(store.agents, registered, "agents")?
+    for annotation in store.custom {
+        if !registered.contains(annotation.entity_id) { fail .UnknownId { kind: "custom annotation owner", id: annotation.entity_id.clone() } }
+    }
+    for entity in store.entities {
+        match entity.kind {
+            .Boundary { .. } => {},
+            .Opening => if entity.kernels.len() == 0 || !entity.kernels.contains(.Openings) { fail .InvalidModel { detail: "${entity.id} needs its opening kernel" } },
+            .Agent => if !entity.kernels.contains(.Agents) { fail .InvalidModel { detail: "${entity.id} needs its agent kernel" } },
+            .Space | .Custom => {},
+        }
+        for kernel in entity.kernels {
+            store.require(entity.id, kernel)?
+        }
+    }
+    for b in store.agents {
+        if store.entity(b.entity_id)?.kind != .Agent { fail .InvalidModel { detail: "agent component requires an agent entity" } }
+    }
+    let custom_keys = Set.new<str>()
+    for c in store.custom {
+        let key = "${c.entity_id.len()}:${c.entity_id}${c.value.r#namespace.len()}:${c.value.r#namespace}${c.value.name}"
+        if !custom_keys.insert(key) { fail .InvalidModel { detail: "custom component keys must be unique per entity" } }
+        if c.value.r#namespace.is_empty() || !c.value.r#namespace.contains(".") || c.value.name.is_empty() {
+            fail .InvalidModel { detail: "custom components require a dotted namespace and a nonempty name" }
+        }
+        match c.value.value {
+            .Float { value } | .Unit { value, .. } => if !value.is_finite() { fail .InvalidModel { detail: "custom numeric values must be finite" } },
+            .Int { .. } | .Bool { .. } | .Text { .. } => {},
+        }
+        if c.value.value is .Unit { unit, .. } && unit.is_empty() { fail .InvalidModel { detail: "custom unit values require a unit label" } }
+    }
+}
+
+pub fn Store.validate_components(store: Store, materials: [scarpa.fields.Material], building: scarpa.model.Building) -> () fails { scarpa.model.ModelError } {
+    for entry in store.geometry {
+        entry.value.source.validate_metadata()?
+        match entry.value.source.datum {
+            .NegativeY => if entry.value.surface != .Vertical { fail .InvalidModel { detail: "host datum/surface mismatch" } },
+            .PositiveZ => if entry.value.surface != .Plan { fail .InvalidModel { detail: "host datum/surface mismatch" } },
+            _ => fail .Unsupported { feature: "non-default host-face quantities", detail: "M2 supports NegativeY vertical or PositiveZ plan host datums" },
+        }
+        if entry.value.surface is .Plan {
+            for opening in store.openings {
+                if opening.value.host_entity_id == entry.entity_id { fail .InvalidModel { detail: "M2 openings require a vertical host face" } }
+            }
+        }
+    }
+    for stack in store.material_stacks {
+        stack.value.validate(materials)?
+        if stack.value.patch_u > 1 || stack.value.patch_v > 1 {
+            let evaluated = store.geometry(stack.entity_id)?.source.evaluate()?.backend
+            let _ = evaluated.surface_patches(store.geometry(stack.entity_id)?.surface, stack.value.patch_u, stack.value.patch_v)?
+        }
+    }
+    for entry in store.optics {
+        for value in [entry.value.visible_transmittance, entry.value.solar_transmittance, entry.value.visible_reflectance, entry.value.roughness] {
+            if !value.is_finite() || value < 0.0 || value > 1.0 { fail .InvalidModel { detail: "optics values must be finite and in 0..1" } }
+        }
+    }
+    for entry in store.thermal {
+        if !entry.value.interior_resistance_m2k_w.is_finite() || entry.value.interior_resistance_m2k_w < 0.0
+            || !entry.value.exterior_resistance_m2k_w.is_finite() || entry.value.exterior_resistance_m2k_w < 0.0 {
+            fail .InvalidModel { detail: "surface thermal resistances must be finite and nonnegative" }
+        }
+        if entry.value.condition_id is .Some(_) {
+            for scenario in building.scenarios { scenario.find_condition(entry.value.condition_id)? }
+        }
+    }
+    for entry in store.structure {
+        if !entry.value.elastic_modulus_mpa.is_finite() || entry.value.elastic_modulus_mpa <= 0.0
+            || !entry.value.compressive_strength_mpa.is_finite() || entry.value.compressive_strength_mpa <= 0.0
+            || !entry.value.density_kg_m3.is_finite() || entry.value.density_kg_m3 <= 0.0 {
+            fail .InvalidModel { detail: "structural properties must be finite and positive" }
+        }
+    }
+    for agent in store.agents {
+        if store.spaces.len() == 0 { fail .InvalidModel { detail: "agent needs a space" } }
+        let space = agent.value.space_id
+        let _ = store.space(space)?
+        store.validate_agent_position(agent.value.space_id, agent.value.position)?
+        match agent.value.behavior {
+            .InspectionRound { boundary_id, added_insulation_um } => {
+                if added_insulation_um == 0 { fail .InvalidModel { detail: "inspection thickness edit must be nonzero" } }
+                let _ = store.material_stack(boundary_id)?
+            },
+        }
+    }
+    for i in 0..store.openings.len() {
+        for j in i + 1..store.openings.len() {
+            let left = store.openings[i].value
+            let right = store.openings[j].value
+            if left.host_entity_id == right.host_entity_id {
+                let a = scarpa.geometry.Rect2 {
+                    min: scarpa.model.Point2 { x_um: left.min_u_um, y_um: left.min_v_um },
+                    max: scarpa.model.Point2 { x_um: left.min_u_um + left.width_um, y_um: left.min_v_um + left.height_um },
+                }
+                let b = scarpa.geometry.Rect2 {
+                    min: scarpa.model.Point2 { x_um: right.min_u_um, y_um: right.min_v_um },
+                    max: scarpa.model.Point2 { x_um: right.min_u_um + right.width_um, y_um: right.min_v_um + right.height_um },
+                }
+                if scarpa.geometry.intersect_rectangles(a, b) is .Some(_) { fail .InvalidModel { detail: "openings on one host must not overlap" } }
+            }
+        }
+    }
+    for entry in store.openings {
+        let opening = entry.value
+        let _ = store.entity(opening.host_entity_id)?
+        if opening.width_um <= 0 || opening.height_um <= 0 { fail .InvalidModel { detail: "opening width and height must be positive" } }
+        let _ = store.material_stack(entry.entity_id)?
+        let host = store.geometry(opening.host_entity_id)?
+        if host.surface != .Vertical { fail .InvalidModel { detail: "opening host must be vertical" } }
+        let patches = host.source.evaluate()?.backend.surface_patches(.Vertical, 1, 1)?
+        scarpa.relations.validate_opening(host, opening)?
+        let covered = 0.0
+        let rectangle = scarpa.geometry.Rect2 {
+            min: scarpa.model.Point2 { x_um: opening.min_u_um, y_um: opening.min_v_um },
+            max: scarpa.model.Point2 { x_um: opening.min_u_um + opening.width_um, y_um: opening.min_v_um + opening.height_um },
+        }
+        for patch in patches {
+            let surface = scarpa.geometry.Rect2 {
+                min: scarpa.model.Point2 { x_um: patch.min_u_um, y_um: patch.min_v_um },
+                max: scarpa.model.Point2 { x_um: patch.max_u_um, y_um: patch.max_v_um },
+            }
+            if scarpa.geometry.intersect_rectangles(surface, rectangle) is .Some(common) {
+                covered += (common.max.x_um - common.min.x_um).to_f64() * (common.max.y_um - common.min.y_um).to_f64()
+            }
+        }
+        if covered != 0.0 { fail .InvalidModel { detail: "opening contains opaque host material instead of its declared cut" } }
+    }
+    scarpa.relations.validate(store)?
+}
+
+pub fn Store.set_geometry_node(mut store: Store, id: str, node_id: u64, operation: scarpa.geometry.Formula) -> () fails { scarpa.model.ModelError } {
+    for i in 0..store.geometry.len() {
+        if store.geometry[i].entity_id == id {
+            store.geometry[i].value.source.tree.replace_node(node_id, operation)?
+            return
+        }
+    }
+    fail .UnknownId { kind: "geometry component", id: id.clone() }
+}
+
+pub fn Store.set_material_formula(mut store: Store, id: str, layer_index: u64, target: scarpa.fields.FormulaTarget, expression: scarpa.fields.Expression, materials: [scarpa.fields.Material]) -> () fails { scarpa.model.ModelError } {
+    for i in 0..store.material_stacks.len() {
+        if store.material_stacks[i].entity_id == id {
+            if layer_index >= store.material_stacks[i].value.layers.len() { fail .UnknownId { kind: "field layer", id: "$layer_index" } }
+            expression.validate()?
+            match target {
+                .Thickness => store.material_stacks[i].value.layers[layer_index].thickness_um = .Some(expression.clone()),
+                .Property { property } => {
+                    let replaced = false
+                    for distribution in mut store.material_stacks[i].value.layers[layer_index].properties {
+                        if distribution.property == property {
+                            distribution.expression = expression.clone()
+                            replaced = true
+                        }
+                    }
+                    if !replaced {
+                        store.material_stacks[i].value.layers[layer_index].properties.push(scarpa.fields.PropertyDistribution { property, expression: expression.clone() })
+                    }
+                },
+            }
+            store.material_stacks[i].value.validate(materials)?
+            return
+        }
+    }
+    fail .UnknownId { kind: "material stack component", id: id.clone() }
+}
+
+pub fn Store.validate_agent_position(store: Store, _space_id: str, position: scarpa.model.Point3) -> () fails { scarpa.model.ModelError } {
+    for geometry in store.geometry {
+        let evaluated = geometry.value.source.evaluate()?.backend
+        for prism in evaluated.prisms {
+            if position.x_um >= prism.rectangle.min.x_um && position.x_um <= prism.rectangle.max.x_um
+                && position.y_um >= prism.rectangle.min.y_um && position.y_um <= prism.rectangle.max.y_um
+                && position.z_um >= prism.base_z_um && position.z_um <= prism.top_z_um { return }
+        }
+        for cell in evaluated.height_cells {
+            if position.x_um >= cell.rectangle.min.x_um && position.x_um <= cell.rectangle.max.x_um
+                && position.y_um >= cell.rectangle.min.y_um && position.y_um <= cell.rectangle.max.y_um
+                && position.z_um >= cell.base_z_um && position.z_um <= cell.top_z_um { return }
+        }
+    }
+    fail .InvalidModel { detail: "agent position is outside the evaluated M2 building envelope" }
+}

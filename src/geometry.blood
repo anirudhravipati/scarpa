@@ -1,0 +1,877 @@
+/// SourceRecipe and backend recipe evaluation for rectangular prisms/height cells.
+/// Mesh leaves retain triangles and metadata; unsupported mesh evaluation is an explicit capability error.
+namespace scarpa.geometry
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Rect2 {
+    pub min: scarpa.model.Point2,
+    pub max: scarpa.model.Point2,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Triangle {
+    pub a: scarpa.model.Point3,
+    pub b: scarpa.model.Point3,
+    pub c: scarpa.model.Point3,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum Surface {
+    Vertical,
+    Plan,
+}
+
+@derive(std.Json, std.Eq)
+pub enum Operation {
+    /// Analytic source semantics, never an implicit height field or bounding box.
+    SphericalPatch {
+        center: scarpa.model.Point3,
+        radius_um: i64,
+        longitude_min_microrad: i64,
+        longitude_max_microrad: i64,
+        latitude_min_microrad: i64,
+        latitude_max_microrad: i64,
+    },
+    Extrusion { rectangle: Rect2, base_z_um: i64, height_um: i64 },
+    Mesh { triangles: Vec<Triangle> },
+    ParametricSurface {
+        rectangle: Rect2,
+        base_z_um: i64,
+        height_um: scarpa.fields.Expression,
+        cells_u: u64,
+        cells_v: u64,
+    },
+    Union { left: u64, right: u64 },
+    Subtract { left: u64, right: u64 },
+    Intersect { left: u64, right: u64 },
+    Wave { input: u64, amplitude_um: i64, period_um: i64, cells_u: u64, cells_v: u64 },
+}
+
+/// Programs recorded by the journal. Mesh triangles cannot appear in an edit;
+/// mesh leaves remain named input primitives rather than serialized output meshes.
+@derive(std.Json, std.Eq)
+pub enum Formula {
+    Extrusion { rectangle: Rect2, base_z_um: i64, height_um: i64 },
+    ParametricSurface {
+        rectangle: Rect2,
+        base_z_um: i64,
+        height_um: scarpa.fields.Expression,
+        cells_u: u64,
+        cells_v: u64,
+    },
+    Union { left: u64, right: u64 },
+    Subtract { left: u64, right: u64 },
+    Intersect { left: u64, right: u64 },
+    Wave { input: u64, amplitude_um: i64, period_um: i64, cells_u: u64, cells_v: u64 },
+}
+
+@derive(std.Json, std.Eq)
+pub struct Node {
+    pub id: u64,
+    pub operation: Operation,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Tree {
+    pub program_version: u64,
+    pub nodes: Vec<Node>,
+    pub root: u64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct AnalyticNormal {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct AnalyticSample {
+    pub x_m: f64,
+    pub y_m: f64,
+    pub z_m: f64,
+    pub outward_normal: AnalyticNormal,
+}
+
+@derive(std.Json, std.Eq)
+pub enum Representation {
+    Nominal,
+    AsBuilt { survey_id: str, observed_at_utc_epoch_seconds: i64, provenance: scarpa.analysis.InputProvenance },
+}
+
+@derive(std.Json, std.Eq)
+pub struct SourceRecipe {
+    pub tree: Tree,
+    pub frame: scarpa.contracts.Frame,
+    pub datum: scarpa.contracts.ReferenceFace,
+    pub representation: Representation,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Component {
+    pub source: SourceRecipe,
+    pub surface: Surface,
+}
+
+@derive(std.Json, std.Eq)
+pub enum GeometryAccuracy {
+    ExactPrismatic,
+    SampledHeightField { cells: u64, height_error_upper_bound_um: Option<f64>, method: str },
+}
+
+@derive(std.Json, std.Eq)
+pub struct EvaluationTolerance {
+    pub accuracy: GeometryAccuracy,
+    pub numeric_absolute: f64,
+    pub numeric_relative: f64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TopologyEdge {
+    pub first_vertex: u64,
+    pub second_vertex: u64,
+    pub incident_solids: Vec<u64>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TopologyFace {
+    pub solid_index: u64,
+    pub datum: scarpa.contracts.ReferenceFace,
+    pub outward_normal: scarpa.contracts.Normal,
+    pub vertices: Vec<u64>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Topology {
+    pub vertices: Vec<scarpa.model.Point3>,
+    pub edges: Vec<TopologyEdge>,
+    pub faces: Vec<TopologyFace>,
+}
+
+/// Authoritative geometry result, separate from a compact backend representation.
+/// Mesh recipes that cannot evaluate exactly are rejected instead of boxed.
+@derive(std.Json, std.Eq)
+pub struct EvaluatedGeometry {
+    pub source_hash: str,
+    pub backend_hash: str,
+    pub frame: scarpa.contracts.Frame,
+    pub tolerance: EvaluationTolerance,
+    pub backend: Evaluation,
+    pub topology: Topology,
+}
+
+/// A set of non-overlapping prisms, or a set of height cells. The two
+/// representations are never both present: wave CSG would require curved solids.
+@derive(std.Json, std.Eq, Copy)
+pub struct Prism {
+    pub rectangle: Rect2,
+    pub base_z_um: i64,
+    pub top_z_um: i64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct HeightCell {
+    pub rectangle: Rect2,
+    pub base_z_um: i64,
+    pub top_z_um: i64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Evaluation {
+    pub prisms: Vec<Prism>,
+    pub height_cells: Vec<HeightCell>,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct SurfacePatch {
+    pub min_u_um: i64,
+    pub max_u_um: i64,
+    pub min_v_um: i64,
+    pub max_v_um: i64,
+    pub u: f64,
+    pub v: f64,
+    pub area_m2: f64,
+}
+
+pub fn spherical_normal(longitude_microrad: i64, latitude_microrad: i64) -> AnalyticNormal {
+    let longitude = longitude_microrad.to_f64() / 1_000_000.0
+    let latitude = latitude_microrad.to_f64() / 1_000_000.0
+    AnalyticNormal {
+        x: latitude.cos() * longitude.cos(),
+        y: latitude.cos() * longitude.sin(),
+        z: latitude.sin(),
+    }
+}
+
+/// Analytic local sample; no tessellation or geometry-solid approximation.
+pub fn spherical_sample(center: scarpa.model.Point3, radius_um: i64, longitude_microrad: i64, latitude_microrad: i64) -> AnalyticSample {
+    let normal = spherical_normal(longitude_microrad, latitude_microrad)
+    let radius_m = radius_um.to_f64() / 1_000_000.0
+    AnalyticSample {
+        x_m: center.x_um.to_f64() / 1_000_000.0 + radius_m * normal.x,
+        y_m: center.y_um.to_f64() / 1_000_000.0 + radius_m * normal.y,
+        z_m: center.z_um.to_f64() / 1_000_000.0 + radius_m * normal.z,
+        outward_normal: normal,
+    }
+}
+
+pub fn validate_spherical_patch(
+    radius_um: i64,
+    longitude_min_microrad: i64,
+    longitude_max_microrad: i64,
+    latitude_min_microrad: i64,
+    latitude_max_microrad: i64,
+) -> () fails { scarpa.model.ModelError } {
+    if radius_um <= 0
+        || longitude_min_microrad < -6_283_186 || longitude_max_microrad > 6_283_186 || longitude_min_microrad >= longitude_max_microrad
+        || latitude_min_microrad < -1_570_796 || latitude_max_microrad > 1_570_796 || latitude_min_microrad >= latitude_max_microrad {
+        fail .InvalidModel { detail: "spherical patch requires positive radius and ordered integer-microradian trims" }
+    }
+}
+
+fn normalize_turn(yaw_millidegrees: i64) -> i64 {
+    let turn = (yaw_millidegrees % 360_000) / 90_000
+    if turn < 0 { turn + 4 } else { turn }
+}
+
+fn transform_point(point: scarpa.model.Point3, frame: scarpa.contracts.Frame) -> scarpa.model.Point3 {
+    let x = point.x_um
+    let y = point.y_um
+    let (rx, ry) = match normalize_turn(frame.yaw_millidegrees) {
+        0 => (x, y),
+        1 => (-y, x),
+        2 => (-x, -y),
+        _ => (y, -x),
+    }
+    scarpa.model.Point3 {
+        x_um: rx + frame.origin_um.x_um,
+        y_um: ry + frame.origin_um.y_um,
+        z_um: point.z_um + frame.origin_um.z_um,
+    }
+}
+
+fn transform_rectangle(input: Rect2, frame: scarpa.contracts.Frame) -> Rect2 fails { scarpa.model.ModelError } {
+    let corners = [
+        scarpa.model.Point3 { x_um: input.min.x_um, y_um: input.min.y_um, z_um: 0 },
+        scarpa.model.Point3 { x_um: input.max.x_um, y_um: input.min.y_um, z_um: 0 },
+        scarpa.model.Point3 { x_um: input.max.x_um, y_um: input.max.y_um, z_um: 0 },
+        scarpa.model.Point3 { x_um: input.min.x_um, y_um: input.max.y_um, z_um: 0 },
+    ]
+    let first = transform_point(corners[0], frame)
+    let min_x = first.x_um
+    let max_x = first.x_um
+    let min_y = first.y_um
+    let max_y = first.y_um
+    for corner in corners {
+        let point = transform_point(corner, frame)
+        if point.x_um < min_x { min_x = point.x_um }
+        if point.x_um > max_x { max_x = point.x_um }
+        if point.y_um < min_y { min_y = point.y_um }
+        if point.y_um > max_y { max_y = point.y_um }
+    }
+    checked_rectangle(min_x, min_y, max_x, max_y)?
+}
+
+fn vertex_index(
+    point: scarpa.model.Point3,
+    mut topology: Topology,
+    mut index: Map<str, u64>,
+) -> u64 {
+    let key = "${point.x_um}/${point.y_um}/${point.z_um}"
+    if index.lookup(key) is .Some(i) { return i }
+    let next = topology.vertices.len()
+    topology.vertices.push(point)
+    index.insert(key.clone(), next)
+    next
+}
+
+fn add_edge(
+    mut topology: Topology,
+    mut edge_index: Map<str, u64>,
+    first: u64,
+    second: u64,
+    solid: u64,
+) -> () {
+    let key = if first < second { "$first/$second" } else { "$second/$first" }
+    if edge_index.lookup(key) is .Some(index) {
+        if !topology.edges[index].incident_solids.contains(solid) { topology.edges[index].incident_solids.push(solid) }
+        return
+    }
+    edge_index.insert(key.clone(), topology.edges.len())
+    topology.edges.push(TopologyEdge { first_vertex: first, second_vertex: second, incident_solids: [solid] })
+}
+
+fn add_face(
+    mut topology: Topology,
+    solid: u64,
+    datum: scarpa.contracts.ReferenceFace,
+    frame: scarpa.contracts.Frame,
+    indices: [u64],
+    mut edge_index: Map<str, u64>,
+) -> () {
+    topology.faces.push(TopologyFace { solid_index: solid, datum, outward_normal: frame.world_normal(datum), vertices: [i for i in indices] })
+    for j in 0..indices.len() {
+        add_edge(mut topology, mut edge_index, indices[j], indices[if j + 1 == indices.len() { 0 } else { j + 1 }], solid)
+    }
+}
+
+fn add_solid(mut topology: Topology, prism: Prism, solid: u64, frame: scarpa.contracts.Frame, mut index: Map<str, u64>, mut edge_index: Map<str, u64>) -> () {
+    let points: Vec<u64> = []
+    for point in [
+        scarpa.model.Point3 { x_um: prism.rectangle.min.x_um, y_um: prism.rectangle.min.y_um, z_um: prism.base_z_um },
+        scarpa.model.Point3 { x_um: prism.rectangle.max.x_um, y_um: prism.rectangle.min.y_um, z_um: prism.base_z_um },
+        scarpa.model.Point3 { x_um: prism.rectangle.max.x_um, y_um: prism.rectangle.max.y_um, z_um: prism.base_z_um },
+        scarpa.model.Point3 { x_um: prism.rectangle.min.x_um, y_um: prism.rectangle.max.y_um, z_um: prism.base_z_um },
+        scarpa.model.Point3 { x_um: prism.rectangle.min.x_um, y_um: prism.rectangle.min.y_um, z_um: prism.top_z_um },
+        scarpa.model.Point3 { x_um: prism.rectangle.max.x_um, y_um: prism.rectangle.min.y_um, z_um: prism.top_z_um },
+        scarpa.model.Point3 { x_um: prism.rectangle.max.x_um, y_um: prism.rectangle.max.y_um, z_um: prism.top_z_um },
+        scarpa.model.Point3 { x_um: prism.rectangle.min.x_um, y_um: prism.rectangle.max.y_um, z_um: prism.top_z_um },
+    ] {
+        points.push(vertex_index(transform_point(point, frame), mut topology, mut index))
+    }
+    add_face(mut topology, solid, .NegativeZ, frame, [points[0], points[3], points[2], points[1]], mut edge_index)
+    add_face(mut topology, solid, .PositiveZ, frame, [points[4], points[5], points[6], points[7]], mut edge_index)
+    add_face(mut topology, solid, .NegativeY, frame, [points[0], points[1], points[5], points[4]], mut edge_index)
+    add_face(mut topology, solid, .PositiveX, frame, [points[1], points[2], points[6], points[5]], mut edge_index)
+    add_face(mut topology, solid, .PositiveY, frame, [points[2], points[3], points[7], points[6]], mut edge_index)
+    add_face(mut topology, solid, .NegativeX, frame, [points[3], points[0], points[4], points[7]], mut edge_index)
+}
+
+fn topology(evaluation: Evaluation, frame: scarpa.contracts.Frame) -> Topology {
+    let result = Topology { vertices: [], edges: [], faces: [] }
+    let vertices = Map.new<str, u64>()
+    let edges = Map.new<str, u64>()
+    for i in 0..evaluation.prisms.len() {
+        add_solid(mut result, evaluation.prisms[i], i, frame, mut vertices, mut edges)
+    }
+    for i in 0..evaluation.height_cells.len() {
+        let cell = evaluation.height_cells[i]
+        add_solid(mut result, Prism { rectangle: cell.rectangle, base_z_um: cell.base_z_um, top_z_um: cell.top_z_um }, i, frame, mut vertices, mut edges)
+    }
+    result
+}
+
+pub fn SourceRecipe.validate_metadata(source: SourceRecipe) -> () fails { scarpa.model.ModelError } {
+    source.tree.validate()?
+    source.frame.validate()?
+    match source.representation {
+        .Nominal => {},
+        .AsBuilt { survey_id, provenance, .. } => {
+            if survey_id.is_empty() { fail .InvalidModel { detail: "as-built source requires a survey ID" } }
+            provenance.validate()?
+        },
+    }
+}
+
+pub fn SourceRecipe.analytic_sample(source: SourceRecipe, longitude_microrad: i64, latitude_microrad: i64) -> AnalyticSample fails { scarpa.model.ModelError } {
+    source.validate_metadata()?
+    match source.tree.nodes[source.tree.root].operation {
+        .SphericalPatch { center, radius_um, longitude_min_microrad, longitude_max_microrad, latitude_min_microrad, latitude_max_microrad } => {
+            if longitude_microrad < longitude_min_microrad || longitude_microrad > longitude_max_microrad
+                || latitude_microrad < latitude_min_microrad || latitude_microrad > latitude_max_microrad {
+                fail .InvalidModel { detail: "analytic sample lies outside its declared sphere trim" }
+            }
+            spherical_sample(center, radius_um, longitude_microrad, latitude_microrad)
+        },
+        _ => fail .Unsupported { feature: "analytic sampling for this recipe", detail: "only the named spherical-patch source supports this operation" },
+    }
+}
+
+fn height_accuracy(source: SourceRecipe, backend: Evaluation) -> GeometryAccuracy {
+    if backend.height_cells.len() == 0 { return .ExactPrismatic }
+    let bound: Option<f64> = .None
+    match source.tree.nodes[source.tree.root].operation {
+        .Wave { amplitude_um, period_um, .. } => {
+            let maximum = 0.0
+            for cell in backend.height_cells {
+                let width_m = (cell.rectangle.max.x_um - cell.rectangle.min.x_um).to_f64() / 1_000_000.0
+                let estimate = amplitude_um.to_f64() * std.f64.TAU * (width_m * 0.5) / period_um.to_f64() + 0.5
+                if estimate > maximum { maximum = estimate }
+            }
+            bound = .Some(maximum)
+        },
+        _ => {},
+    }
+    .SampledHeightField { cells: backend.height_cells.len(), height_error_upper_bound_um: bound, method: "midpoint height with rounded flat-top cell caps" }
+}
+
+pub fn SourceRecipe.evaluate(source: SourceRecipe) -> EvaluatedGeometry fails { scarpa.model.ModelError } {
+    source.validate_metadata()?
+    let local = source.tree.evaluate()?
+    let transformed = Evaluation { prisms: [], height_cells: [] }
+    for prism in local.prisms {
+        transformed.prisms.push(Prism {
+            rectangle: transform_rectangle(prism.rectangle, source.frame)?,
+            base_z_um: prism.base_z_um + source.frame.origin_um.z_um,
+            top_z_um: prism.top_z_um + source.frame.origin_um.z_um,
+        })
+    }
+    for cell in local.height_cells {
+        transformed.height_cells.push(HeightCell {
+            rectangle: transform_rectangle(cell.rectangle, source.frame)?,
+            base_z_um: cell.base_z_um + source.frame.origin_um.z_um,
+            top_z_um: cell.top_z_um + source.frame.origin_um.z_um,
+        })
+    }
+    EvaluatedGeometry {
+        source_hash: canonical_hash(source),
+        backend_hash: transformed.mesh_hash(),
+        frame: source.frame.clone(),
+        tolerance: EvaluationTolerance { accuracy: height_accuracy(source, transformed), numeric_absolute: 0.0, numeric_relative: 0.0 },
+        topology: topology(local, source.frame),
+        backend: transformed,
+    }
+}
+
+pub fn EvaluatedGeometry.volume_m3(geometry: EvaluatedGeometry) -> f64 {
+    geometry.backend.volume_m3()
+}
+
+pub fn EvaluatedGeometry.mesh_hash(geometry: EvaluatedGeometry) -> str {
+    canonical_hash(geometry)
+}
+
+pub fn EvaluatedGeometry.volume_hash(geometry: EvaluatedGeometry) -> str {
+    geometry.backend.volume_hash()
+}
+
+fn invalid(detail: str) -> scarpa.model.ModelError {
+    .InvalidModel { detail: detail.clone() }
+}
+
+pub fn checked_rectangle(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64) -> Rect2 fails { scarpa.model.ModelError } {
+    for coordinate in [min_x_um, min_y_um, max_x_um, max_y_um] {
+        if std.i64.abs(coordinate) > 1_000_000_000_000_000 {
+            fail .Unsupported { feature: "coordinates beyond 1e15 micrometres", detail: "explicitly relocate or scale the source recipe before using this backend" }
+        }
+    }
+    if min_x_um >= max_x_um || min_y_um >= max_y_um { fail invalid("rectangle must have positive ordered sides") }
+    Rect2 { min: scarpa.model.Point2 { x_um: min_x_um, y_um: min_y_um }, max: scarpa.model.Point2 { x_um: max_x_um, y_um: max_y_um } }
+}
+
+pub fn partial_rectangle(rectangle: Rect2) -> () fails { scarpa.model.ModelError } {
+    if rectangle.min.x_um >= rectangle.max.x_um || rectangle.min.y_um >= rectangle.max.y_um {
+        fail invalid("rectangle must have positive ordered sides")
+    }
+}
+
+pub fn profile_rectangle(profile: [scarpa.model.Point2]) -> Rect2 fails { scarpa.model.ModelError } {
+    if profile.len() != 4 { fail .Unsupported { feature: "non-rectangular legacy profiles", detail: "preserve the ordered profile with a general polygon backend before import" } }
+    for i in 0..4 {
+        let a = profile[i]
+        let b = profile[if i == 3 { 0 } else { i + 1 }]
+        if a == b || (a.x_um != b.x_um && a.y_um != b.y_um) {
+            fail .Unsupported { feature: "non-rectangular or unordered legacy profiles", detail: "rectangular import requires ordered, distinct, axis-aligned corners" }
+        }
+        for j in i + 1..4 {
+            if a == profile[j] { fail .Unsupported { feature: "degenerate legacy polygon", detail: "rectangular corners must be distinct" } }
+        }
+    }
+    let min_x = profile[0].x_um
+    let min_y = profile[0].y_um
+    let max_x = min_x
+    let max_y = min_y
+    for point in profile {
+        if point.x_um < min_x { min_x = point.x_um }
+        if point.x_um > max_x { max_x = point.x_um }
+        if point.y_um < min_y { min_y = point.y_um }
+        if point.y_um > max_y { max_y = point.y_um }
+    }
+    if profile[0].y_um != min_y || profile[1].y_um != min_y {
+        fail .Unsupported { feature: "legacy host edge other than -Y", detail: "translate the declared host datum explicitly before importing" }
+    }
+    checked_rectangle(min_x, min_y, max_x, max_y)?
+}
+
+pub fn extrusion(rectangle: Rect2, base_z_um: i64, height_um: i64) -> Tree fails { scarpa.model.ModelError } {
+    let tree = Tree { program_version: 1, nodes: [Node { id: 0, operation: .Extrusion { rectangle, base_z_um, height_um } }], root: 0 }
+    tree.validate()?
+    tree
+}
+
+fn append_prism(mut target: Vec<Prism>, prism: Prism) -> () fails { scarpa.model.ModelError } {
+    if target.len() >= 1024 { fail invalid("geometry evaluation exceeds the 1024-patch budget") }
+    target.push(prism)
+}
+
+pub fn intersect_rectangles(a: Rect2, b: Rect2) -> Option<Rect2> {
+    let min_x = if a.min.x_um > b.min.x_um { a.min.x_um } else { b.min.x_um }
+    let min_y = if a.min.y_um > b.min.y_um { a.min.y_um } else { b.min.y_um }
+    let max_x = if a.max.x_um < b.max.x_um { a.max.x_um } else { b.max.x_um }
+    let max_y = if a.max.y_um < b.max.y_um { a.max.y_um } else { b.max.y_um }
+    if min_x < max_x && min_y < max_y {
+        .Some(Rect2 { min: scarpa.model.Point2 { x_um: min_x, y_um: min_y }, max: scarpa.model.Point2 { x_um: max_x, y_um: max_y } })
+    } else {
+        .None
+    }
+}
+
+/// Exact disjoint rectangular difference; no triangulation or tolerances.
+pub fn subtract_rectangle(a: Rect2, b: Rect2) -> Vec<Rect2> {
+    let .Some(overlap) = intersect_rectangles(a, b) else { return [a] }
+    let parts: Vec<Rect2> = []
+    if a.min.x_um < overlap.min.x_um {
+        parts.push(Rect2 {
+            min: a.min,
+            max: scarpa.model.Point2 { x_um: overlap.min.x_um, y_um: a.max.y_um },
+        })
+    }
+    if overlap.max.x_um < a.max.x_um {
+        parts.push(Rect2 {
+            min: scarpa.model.Point2 { x_um: overlap.max.x_um, y_um: a.min.y_um },
+            max: a.max,
+        })
+    }
+    if a.min.y_um < overlap.min.y_um {
+        parts.push(Rect2 {
+            min: scarpa.model.Point2 { x_um: overlap.min.x_um, y_um: a.min.y_um },
+            max: scarpa.model.Point2 { x_um: overlap.max.x_um, y_um: overlap.min.y_um },
+        })
+    }
+    if overlap.max.y_um < a.max.y_um {
+        parts.push(Rect2 {
+            min: scarpa.model.Point2 { x_um: overlap.min.x_um, y_um: overlap.max.y_um },
+            max: scarpa.model.Point2 { x_um: overlap.max.x_um, y_um: a.max.y_um },
+        })
+    }
+    parts
+}
+
+fn subtract_prism(a: Prism, b: Prism) -> Vec<Prism> {
+    if b.top_z_um <= a.base_z_um || b.base_z_um >= a.top_z_um { return [a] }
+    let rectangles = subtract_rectangle(a.rectangle, b.rectangle)
+    let result: Vec<Prism> = []
+    for part in rectangles {
+        result.push(Prism { rectangle: part, base_z_um: a.base_z_um, top_z_um: a.top_z_um })
+    }
+    let .Some(intersection) = intersect_rectangles(a.rectangle, b.rectangle) else { return [a] }
+    if b.base_z_um > a.base_z_um {
+        let top = if b.base_z_um < a.top_z_um { b.base_z_um } else { a.top_z_um }
+        if top > a.base_z_um { result.push(Prism { rectangle: intersection, base_z_um: a.base_z_um, top_z_um: top }) }
+    }
+    if b.top_z_um < a.top_z_um {
+        let base = if b.top_z_um > a.base_z_um { b.top_z_um } else { a.base_z_um }
+        if base < a.top_z_um { result.push(Prism { rectangle: intersection, base_z_um: base, top_z_um: a.top_z_um }) }
+    }
+    result
+}
+
+fn subtract_shapes(a: Evaluation, b: Evaluation) -> Evaluation fails { scarpa.model.ModelError } {
+    let result = Evaluation { prisms: [], height_cells: [] }
+    for input in a.prisms {
+        let fragments: Vec<Prism> = [input]
+        for tool in b.prisms {
+            let next: Vec<Prism> = []
+            for fragment in fragments {
+                for piece in subtract_prism(fragment, tool) { append_prism(mut next, piece)? }
+            }
+            fragments = next
+        }
+        for piece in fragments { append_prism(mut result.prisms, piece)? }
+    }
+    result
+}
+
+fn validates_operation(operation: Operation, index: u64) -> () fails { scarpa.model.ModelError } {
+    match operation {
+        .SphericalPatch { radius_um, longitude_min_microrad, longitude_max_microrad, latitude_min_microrad, latitude_max_microrad, .. } => {
+            validate_spherical_patch(radius_um, longitude_min_microrad, longitude_max_microrad, latitude_min_microrad, latitude_max_microrad)?
+        },
+        .Extrusion { rectangle, height_um, .. } => {
+            partial_rectangle(rectangle)?
+            if height_um <= 0 { fail invalid("extrusion height must be positive") }
+        },
+        .Mesh { triangles } => {
+            if triangles.len() == 0 || triangles.len() > 1024 {
+                fail invalid("mesh source requires 1..1024 preserved triangles")
+            }
+        },
+        .ParametricSurface { rectangle, height_um, cells_u, cells_v, .. } => {
+            partial_rectangle(rectangle)?
+            height_um.validate()?
+            if cells_u == 0 || cells_v == 0 || cells_u > 64 || cells_v > 64 { fail invalid("surface sampling counts must be in 1..64") }
+        },
+        .Union { left, right } | .Subtract { left, right } | .Intersect { left, right } => {
+            if left >= index || right >= index { fail invalid("geometry operands must precede their node") }
+        },
+        .Wave { input, amplitude_um, period_um, cells_u, cells_v } => {
+            if input >= index { fail invalid("wave input must precede its node") }
+            if amplitude_um <= 0 || period_um <= 0 || cells_u == 0 || cells_v == 0 || cells_u > 64 || cells_v > 64 {
+                fail invalid("wave amplitude/period must be positive and counts in 1..64")
+            }
+        },
+    }
+}
+
+pub fn Tree.validate(tree: Tree) -> () fails { scarpa.model.ModelError } {
+    if tree.program_version != 1 || tree.nodes.len() == 0 || tree.nodes.len() > 256 {
+        fail invalid("geometry program must be version 1 with 1..256 nodes")
+    }
+    if tree.root >= tree.nodes.len() { fail invalid("geometry root is out of range") }
+    for i in 0..tree.nodes.len() {
+        let node = tree.nodes[i]
+        if node.id != i { fail invalid("geometry node IDs must be dense and topologically ordered") }
+        validates_operation(node.operation, i)?
+    }
+}
+
+fn formula_operation(formula: Formula) -> Operation {
+    match formula {
+        .Extrusion { rectangle, base_z_um, height_um } => .Extrusion { rectangle, base_z_um, height_um },
+        .ParametricSurface { rectangle, base_z_um, height_um, cells_u, cells_v } => .ParametricSurface { rectangle, base_z_um, height_um: height_um.clone(), cells_u, cells_v },
+        .Union { left, right } => .Union { left, right },
+        .Subtract { left, right } => .Subtract { left, right },
+        .Intersect { left, right } => .Intersect { left, right },
+        .Wave { input, amplitude_um, period_um, cells_u, cells_v } => .Wave { input, amplitude_um, period_um, cells_u, cells_v },
+    }
+}
+
+pub fn Tree.replace_node(mut tree: Tree, node_id: u64, formula: Formula) -> () fails { scarpa.model.ModelError } {
+    if node_id >= tree.nodes.len() { fail invalid("geometry edit node is out of range") }
+    tree.nodes[node_id].operation = formula_operation(formula)
+    tree.validate()?
+}
+
+fn grid_rectangle(rectangle: Rect2, index_u: u64, count_u: u64, index_v: u64, count_v: u64) -> Rect2 fails { scarpa.model.ModelError } {
+    let width = rectangle.max.x_um - rectangle.min.x_um
+    let depth = rectangle.max.y_um - rectangle.min.y_um
+    if width < count_u.to_i64() || depth < count_v.to_i64() { fail invalid("surface sampling is finer than its micrometre bounds") }
+    let x0 = rectangle.min.x_um + width * index_u.to_i64() / count_u.to_i64()
+    let x1 = rectangle.min.x_um + width * (index_u + 1).to_i64() / count_u.to_i64()
+    let y0 = rectangle.min.y_um + depth * index_v.to_i64() / count_v.to_i64()
+    let y1 = rectangle.min.y_um + depth * (index_v + 1).to_i64() / count_v.to_i64()
+    checked_rectangle(x0, y0, x1, y1)?
+}
+
+fn wave_top(top_um: i64, rectangle: Rect2, amplitude_um: i64, period_um: i64) -> i64 {
+    let midpoint_m = (((rectangle.min.x_um + rectangle.max.x_um) / 2).to_f64()) / 1_000_000.0
+    let wave = (std.f64.TAU * midpoint_m / (period_um.to_f64() / 1_000_000.0)).sin()
+    top_um + (amplitude_um.to_f64() * wave).round().to_i64()
+}
+
+fn wave(prisms: [Prism], amplitude_um: i64, period_um: i64, count_u: u64, count_v: u64) -> Evaluation fails { scarpa.model.ModelError } {
+    let cells: Vec<HeightCell> = []
+    for prism in prisms {
+        for i in 0..count_u {
+            for j in 0..count_v {
+                let cell = grid_rectangle(prism.rectangle, i, count_u, j, count_v)?
+                let top = wave_top(prism.top_z_um, cell, amplitude_um, period_um)
+                if top <= prism.base_z_um {
+                    fail invalid("wave non-positive height: top=$top base=${prism.base_z_um} x=${cell.min.x_um}..${cell.max.x_um} y=${cell.min.y_um}..${cell.max.y_um} amplitude=$amplitude_um period=$period_um")
+                }
+                cells.push(HeightCell { rectangle: cell, base_z_um: prism.base_z_um, top_z_um: top })
+            }
+        }
+    }
+    Evaluation { prisms: [], height_cells: cells }
+}
+
+fn parametric(rectangle: Rect2, base_z_um: i64, height: scarpa.fields.Expression, count_u: u64, count_v: u64) -> Evaluation fails { scarpa.model.ModelError } {
+    let cells: Vec<HeightCell> = []
+    for i in 0..count_u {
+        for j in 0..count_v {
+            let cell = grid_rectangle(rectangle, i, count_u, j, count_v)?
+            let u = (i.to_f64() + 0.5) / count_u.to_f64()
+            let v = (j.to_f64() + 0.5) / count_v.to_f64()
+            let top = base_z_um + height.evaluate(u, v)?.round().to_i64()
+            if top <= base_z_um { fail invalid("parametric surface must have positive height") }
+            cells.push(HeightCell { rectangle: cell, base_z_um, top_z_um: top })
+        }
+    }
+    Evaluation { prisms: [], height_cells: cells }
+}
+
+fn evaluate_node(tree: Tree, index: u64) -> Evaluation fails { scarpa.model.ModelError } {
+    let empty = Evaluation { prisms: [], height_cells: [] }
+    match tree.nodes[index].operation {
+        .SphericalPatch { .. } => fail .Unsupported { feature: "analytic curved-solid CSG", detail: "analytic source and point samples are preserved; curved-solid evaluation is not implemented" },
+        .Extrusion { rectangle, base_z_um, height_um } => Evaluation { prisms: [Prism { rectangle, base_z_um, top_z_um: base_z_um + height_um }], height_cells: [] },
+        .Mesh { triangles } => fail .Unsupported { feature: "exact triangle-mesh evaluation", detail: "source triangles are preserved; this backend cannot evaluate or CSG them" },
+        .ParametricSurface { rectangle, base_z_um, height_um, cells_u, cells_v } => parametric(rectangle, base_z_um, height_um, cells_u, cells_v)?,
+        .Union { left, right } => {
+            let result = evaluate_node(tree, left)?
+            let other = evaluate_node(tree, right)?
+            if result.height_cells.len() > 0 || other.height_cells.len() > 0 { fail invalid("CSG over height cells is outside M2") }
+            let difference = subtract_shapes(other, result)?
+            for prism in difference.prisms { append_prism(mut result.prisms, prism)? }
+            result
+        },
+        .Subtract { left, right } => {
+            let a = evaluate_node(tree, left)?
+            let b = evaluate_node(tree, right)?
+            if a.height_cells.len() > 0 || b.height_cells.len() > 0 { fail invalid("CSG over height cells is outside M2") }
+            subtract_shapes(a, b)?
+        },
+        .Intersect { left, right } => {
+            let a = evaluate_node(tree, left)?
+            let b = evaluate_node(tree, right)?
+            if a.height_cells.len() > 0 || b.height_cells.len() > 0 { fail invalid("CSG over height cells is outside M2") }
+            let result = empty
+            for p in a.prisms {
+                for q in b.prisms {
+                    if intersect_rectangles(p.rectangle, q.rectangle) is .Some(common) {
+                        let base = if p.base_z_um > q.base_z_um { p.base_z_um } else { q.base_z_um }
+                        let top = if p.top_z_um < q.top_z_um { p.top_z_um } else { q.top_z_um }
+                        if base < top { append_prism(mut result.prisms, Prism { rectangle: common, base_z_um: base, top_z_um: top })? }
+                    }
+                }
+            }
+            result
+        },
+        .Wave { input, amplitude_um, period_um, cells_u, cells_v } => {
+            let base = evaluate_node(tree, input)?
+            if base.height_cells.len() > 0 { fail invalid("nested/parametric wave evaluation is outside M2") }
+            if base.prisms.len() == 0 { fail invalid("wave requires a nonempty prism set") }
+            wave(base.prisms, amplitude_um, period_um, cells_u, cells_v)?
+        },
+    }
+}
+
+pub fn Tree.evaluate(tree: Tree) -> Evaluation fails { scarpa.model.ModelError } {
+    tree.validate()?
+    evaluate_node(tree, tree.root)?
+}
+
+pub fn Evaluation.volume_m3(evaluation: Evaluation) -> f64 {
+    let total = 0.0
+    for prism in evaluation.prisms {
+        let width = prism.rectangle.max.x_um - prism.rectangle.min.x_um
+        let depth = prism.rectangle.max.y_um - prism.rectangle.min.y_um
+        total += width.to_f64() * depth.to_f64() * (prism.top_z_um - prism.base_z_um).to_f64() / 1_000_000_000_000_000_000.0
+    }
+    for cell in evaluation.height_cells {
+        let width = cell.rectangle.max.x_um - cell.rectangle.min.x_um
+        let depth = cell.rectangle.max.y_um - cell.rectangle.min.y_um
+        total += width.to_f64() * depth.to_f64() * (cell.top_z_um - cell.base_z_um).to_f64() / 1_000_000_000_000_000_000.0
+    }
+    total
+}
+
+fn hex_digit(nibble: u8) -> str {
+    match nibble {
+        0 => "0", 1 => "1", 2 => "2", 3 => "3", 4 => "4", 5 => "5", 6 => "6", 7 => "7",
+        8 => "8", 9 => "9", 10 => "a", 11 => "b", 12 => "c", 13 => "d", 14 => "e", _ => "f",
+    }
+}
+
+/// Stable non-security fingerprint, used only to check deterministic replay.
+pub fn canonical_hash<T: std.Json>(value: T) -> str {
+    let bytes = std.json.encode(value)
+    let digest = std.hash.blake3(bytes)
+    let result: str = ""
+    for byte in digest {
+        result.push(hex_digit(byte >> 4u8))
+        result.push(hex_digit(byte & 15u8))
+    }
+    result
+}
+
+pub fn Evaluation.mesh_hash(evaluation: Evaluation) -> str {
+    canonical_hash(evaluation)
+}
+
+pub fn Evaluation.volume_hash(evaluation: Evaluation) -> str {
+    let values: Vec<f64> = [evaluation.volume_m3()]
+    for prism in evaluation.prisms {
+        values.push((prism.rectangle.max.x_um - prism.rectangle.min.x_um).to_f64() * (prism.rectangle.max.y_um - prism.rectangle.min.y_um).to_f64() * (prism.top_z_um - prism.base_z_um).to_f64() / 1_000_000_000_000_000_000.0)
+    }
+    for cell in evaluation.height_cells {
+        values.push((cell.rectangle.max.x_um - cell.rectangle.min.x_um).to_f64() * (cell.rectangle.max.y_um - cell.rectangle.min.y_um).to_f64() * (cell.top_z_um - cell.base_z_um).to_f64() / 1_000_000_000_000_000_000.0)
+    }
+    canonical_hash(values)
+}
+
+pub fn Evaluation.surface_bounds(evaluation: Evaluation, surface: Surface) -> (i64, i64, i64, i64) fails { scarpa.model.ModelError } {
+    let prisms = evaluation.prisms.len() > 0
+    let first_rect = if prisms { evaluation.prisms[0].rectangle } else if evaluation.height_cells.len() > 0 { evaluation.height_cells[0].rectangle } else { fail invalid("empty geometry has no sampled surface") }
+    let min_u = first_rect.min.x_um
+    let max_u = first_rect.max.x_um
+    let min_v = if prisms { if surface is .Vertical { evaluation.prisms[0].base_z_um } else { first_rect.min.y_um } } else { if surface is .Vertical { evaluation.height_cells[0].base_z_um } else { first_rect.min.y_um } }
+    let max_v = if prisms { if surface is .Vertical { evaluation.prisms[0].top_z_um } else { first_rect.max.y_um } } else { if surface is .Vertical { evaluation.height_cells[0].top_z_um } else { first_rect.max.y_um } }
+    for prism in evaluation.prisms {
+        let v0 = if surface is .Vertical { prism.base_z_um } else { prism.rectangle.min.y_um }
+        let v1 = if surface is .Vertical { prism.top_z_um } else { prism.rectangle.max.y_um }
+        if prism.rectangle.min.x_um < min_u { min_u = prism.rectangle.min.x_um }
+        if prism.rectangle.max.x_um > max_u { max_u = prism.rectangle.max.x_um }
+        if v0 < min_v { min_v = v0 }
+        if v1 > max_v { max_v = v1 }
+    }
+    for cell in evaluation.height_cells {
+        let v0 = if surface is .Vertical { cell.base_z_um } else { cell.rectangle.min.y_um }
+        let v1 = if surface is .Vertical { cell.top_z_um } else { cell.rectangle.max.y_um }
+        if cell.rectangle.min.x_um < min_u { min_u = cell.rectangle.min.x_um }
+        if cell.rectangle.max.x_um > max_u { max_u = cell.rectangle.max.x_um }
+        if v0 < min_v { min_v = v0 }
+        if v1 > max_v { max_v = v1 }
+    }
+    if min_u >= max_u || min_v >= max_v { fail invalid("host surface has zero area") }
+    (min_u, max_u, min_v, max_v)
+}
+
+fn add_patches(
+    mut result: Vec<SurfacePatch>,
+    rectangle: Rect2,
+    base_z_um: i64,
+    top_z_um: i64,
+    surface: Surface,
+    count_u: u64,
+    count_v: u64,
+    bounds: (i64, i64, i64, i64),
+) -> () fails { scarpa.model.ModelError } {
+    let (domain_min_u, domain_max_u, domain_min_v, domain_max_v) = bounds
+    for i in 0..count_u {
+        for j in 0..count_v {
+            if surface is .Vertical {
+                let width = rectangle.max.x_um - rectangle.min.x_um
+                let height = top_z_um - base_z_um
+                if width < count_u.to_i64() || height < count_v.to_i64() { fail invalid("material sampling is finer than its surface") }
+                let u0 = rectangle.min.x_um + width * i.to_i64() / count_u.to_i64()
+                let u1 = rectangle.min.x_um + width * (i + 1).to_i64() / count_u.to_i64()
+                let v0 = base_z_um + height * j.to_i64() / count_v.to_i64()
+                let v1 = base_z_um + height * (j + 1).to_i64() / count_v.to_i64()
+                result.push(SurfacePatch { min_u_um: u0, max_u_um: u1, min_v_um: v0, max_v_um: v1, u: ((u0 + u1).to_f64() * 0.5 - domain_min_u.to_f64()) / (domain_max_u - domain_min_u).to_f64(), v: ((v0 + v1).to_f64() * 0.5 - domain_min_v.to_f64()) / (domain_max_v - domain_min_v).to_f64(), area_m2: (u1 - u0).to_f64() * (v1 - v0).to_f64() / 1_000_000_000_000.0 })
+            } else {
+                let cell = grid_rectangle(rectangle, i, count_u, j, count_v)?
+                add_patches(mut result, cell, 0, 1000, .Vertical, 1, 1, (domain_min_u, domain_max_u, cell.min.y_um, cell.max.y_um))?
+            }
+        }
+    }
+}
+
+/// Midpoint patches over exact projected face subdivisions; wave cells do not
+/// claim curved surface area. Plan patches use projected XY area.
+pub fn Evaluation.surface_patches(evaluation: Evaluation, surface: Surface, count_u: u64, count_v: u64) -> Vec<SurfacePatch> fails { scarpa.model.ModelError } {
+    if count_u == 0 || count_v == 0 || count_u > 64 || count_v > 64 { fail invalid("material sampling counts must be in 1..64") }
+    let bounds = surface_bounds(evaluation, surface)?
+    let result: Vec<SurfacePatch> = []
+    for prism in evaluation.prisms {
+        if surface is .Vertical {
+            add_patches(mut result, prism.rectangle, prism.base_z_um, prism.top_z_um, surface, count_u, count_v, bounds)?
+        } else {
+            for i in 0..count_u {
+                for j in 0..count_v {
+                    let cell = grid_rectangle(prism.rectangle, i, count_u, j, count_v)?
+                    let area = (cell.max.x_um - cell.min.x_um).to_f64() * (cell.max.y_um - cell.min.y_um).to_f64() / 1_000_000_000_000.0
+                    let u = ((cell.min.x_um + cell.max.x_um).to_f64() * 0.5 - bounds.0.to_f64()) / (bounds.1 - bounds.0).to_f64()
+                    let v = ((cell.min.y_um + cell.max.y_um).to_f64() * 0.5 - bounds.2.to_f64()) / (bounds.3 - bounds.2).to_f64()
+                    result.push(SurfacePatch { min_u_um: cell.min.x_um, max_u_um: cell.max.x_um, min_v_um: cell.min.y_um, max_v_um: cell.max.y_um, u, v, area_m2: area })
+                }
+            }
+        }
+    }
+    for cell in evaluation.height_cells {
+        if surface is .Vertical {
+            add_patches(mut result, cell.rectangle, cell.base_z_um, cell.top_z_um, surface, count_u, count_v, bounds)?
+        } else {
+            for i in 0..count_u {
+                for j in 0..count_v {
+                    let patch = grid_rectangle(cell.rectangle, i, count_u, j, count_v)?
+                    let u = ((patch.min.x_um + patch.max.x_um).to_f64() * 0.5 - bounds.0.to_f64()) / (bounds.1 - bounds.0).to_f64()
+                    let v = ((patch.min.y_um + patch.max.y_um).to_f64() * 0.5 - bounds.2.to_f64()) / (bounds.3 - bounds.2).to_f64()
+                    result.push(SurfacePatch { min_u_um: patch.min.x_um, max_u_um: patch.max.x_um, min_v_um: patch.min.y_um, max_v_um: patch.max.y_um, u, v, area_m2: (patch.max.x_um - patch.min.x_um).to_f64() * (patch.max.y_um - patch.min.y_um).to_f64() / 1_000_000_000_000.0 })
+                }
+            }
+        }
+    }
+    result
+}

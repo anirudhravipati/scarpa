@@ -83,7 +83,7 @@
     {
       "id": "inspector-01",
       "space_id": "room-01",
-      "position": { "x_um": 0, "y_um": 2000000, "z_um": 0 },
+      "position": { "x_um": 0, "y_um": 200000, "z_um": 0 },
       "goal": "Inspect the south wall and add 50 mm of mineral wool",
       "behavior": { "InspectionRound": { "boundary_index": 0, "added_insulation_um": 50000 } }
     }

@@ -1,0 +1,14 @@
+namespace scarpa.replay_completion_tests
+
+test "empty and truncated prefixes are not completed inspections" {
+    provide { std.sys.SystemFs } {
+        let original = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let complete = scarpa.sim.run(original.clone(), 6)?.journal
+        for count in [0u64, 1, 3, 5] {
+            let truncated = complete.clone()
+            for _drop in count..truncated.events.len() { let _ = truncated.events.pop()? }
+            assert (try { scarpa.sim.replay(original.clone(), truncated)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        }
+        assert (try { scarpa.sim.run(original, 5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}

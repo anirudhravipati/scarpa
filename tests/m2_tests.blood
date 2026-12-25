@@ -1,0 +1,187 @@
+namespace scarpa.m2_tests
+
+fn close(actual: f64, expected: f64) -> bool {
+    std.f64.abs(actual - expected) <= 0.000_000_001
+}
+
+fn box_node(id: u64, x0: i64, x1: i64, z0: i64, z1: i64) -> scarpa.geometry.Node fails { scarpa.model.ModelError } {
+    scarpa.geometry.Node {
+        id,
+        operation: .Extrusion {
+            rectangle: scarpa.geometry.checked_rectangle(x0, 0, x1, 1_000_000)?,
+            base_z_um: z0,
+            height_um: z1 - z0,
+        },
+    }
+}
+
+test "rectangular union intersection and subtraction preserve disjoint volumes" {
+    let tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            box_node(0, 0, 10_000_000, 0, 10_000_000)?,
+            box_node(1, 5_000_000, 15_000_000, 0, 10_000_000)?,
+            scarpa.geometry.Node { id: 2, operation: .Union { left: 0, right: 1 } },
+            scarpa.geometry.Node { id: 3, operation: .Subtract { left: 2, right: 1 } },
+            scarpa.geometry.Node { id: 4, operation: .Intersect { left: 0, right: 1 } },
+        ],
+        root: 2,
+    }
+    let union = tree.evaluate()?
+    assert close(union.volume_m3(), 150.0)
+    let subtract = scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: 3 }.evaluate()?
+    assert close(subtract.volume_m3(), 50.0)
+    let intersect = scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: 4 }.evaluate()?
+    assert close(intersect.volume_m3(), 50.0)
+    let disjoint = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            box_node(0, 0, 1_000_000, 0, 1_000_000)?,
+            box_node(1, 1_000_000, 2_000_000, 0, 1_000_000)?,
+            scarpa.geometry.Node { id: 2, operation: .Intersect { left: 0, right: 1 } },
+        ],
+        root: 2,
+    }.evaluate()?
+    assert disjoint.prisms.len() == 0
+}
+
+test "three dimensional subtraction removes the clipped Z interval" {
+    let cut = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            box_node(0, 0, 10_000_000, 0, 10_000_000)?,
+            box_node(1, 2_000_000, 8_000_000, 4_000_000, 6_000_000)?,
+            scarpa.geometry.Node { id: 2, operation: .Subtract { left: 0, right: 1 } },
+        ],
+        root: 2,
+    }.evaluate()?
+    assert close(cut.volume_m3(), 88.0)
+}
+
+test "wave modifier emits deterministic height cells and geometry hashes" {
+    let rectangle = scarpa.geometry.checked_rectangle(0, 0, 8_000_000, 1_000_000)?
+    let tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle, base_z_um: 0, height_um: 3_000_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Wave { input: 0, amplitude_um: 500_000, period_um: 4_000_000, cells_u: 4, cells_v: 1 } },
+        ],
+        root: 1,
+    }
+    let evaluated = tree.evaluate()?
+    assert evaluated.height_cells.len() == 4
+    assert evaluated.height_cells[0].top_z_um == 3_500_000
+    assert evaluated.height_cells[1].top_z_um == 2_500_000
+    assert close(evaluated.volume_m3(), 24.0)
+    let changed = scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: 1 }
+    changed.replace_node(1, .Wave { input: 0, amplitude_um: 600_000, period_um: 4_000_000, cells_u: 4, cells_v: 1 })?
+    let next = changed.evaluate()?
+    assert evaluated.mesh_hash() != next.mesh_hash()
+    assert evaluated.volume_hash() != next.volume_hash()
+    assert evaluated.mesh_hash() == tree.evaluate()?.mesh_hash()
+}
+
+test "scalar fields vary thickness materials and numeric properties" {
+    let insulation = scarpa.fields.Material {
+        id: "wool", name: "Wool", conductivity_w_mk: 0.035, cost_per_m2: 10.0, embodied_carbon_kg_co2e_per_m2: 1.5,
+    }
+    let wood = scarpa.fields.Material {
+        id: "wood", name: "Wood", conductivity_w_mk: 0.13, cost_per_m2: 12.0, embodied_carbon_kg_co2e_per_m2: 2.0,
+    }
+    let layer = scarpa.fields.FieldLayer {
+        base: scarpa.fields.MaterialLayer { material_id: "wool", thickness_um: 140_000 },
+        thickness_um: .Some(scarpa.fields.sinusoid(140_000.0, 40_000.0, 0.5)?),
+        material: .Some(.Striped { first: "wool", second: "wood", frequency_u: 2.0 }),
+        properties: [scarpa.fields.PropertyDistribution { property: .Cost, expression: scarpa.fields.constant(19.0)? }],
+    }
+    let first = layer.evaluate([insulation.clone(), wood.clone()], 0.125, 0.5)?
+    assert first.thickness_um == 180_000
+    assert first.material_id == "wool"
+    assert first.cost_per_m2 == 19.0
+    let second = layer.evaluate([insulation, wood], 0.375, 0.5)?
+    assert second.thickness_um == 100_000
+    assert second.material_id == "wood"
+    let failed = try { scarpa.fields.sinusoid(140_000.0, 40_000.0, 0.0)? }
+    assert failed is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
+
+test "mesh sources preserve triangles and unsupported evaluation is explicit" {
+    let source = scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [scarpa.geometry.Node {
+                id: 0,
+                operation: .Mesh { triangles: [
+                    scarpa.geometry.Triangle { a: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 }, b: scarpa.model.Point3 { x_um: 1_000_000, y_um: 0, z_um: 0 }, c: scarpa.model.Point3 { x_um: 0, y_um: 1_000_000, z_um: 1_000_000 } },
+                ] },
+            }],
+            root: 0,
+        },
+        frame: scarpa.contracts.Frame.local_frame(),
+        datum: .NegativeY,
+        representation: .Nominal,
+    }
+    let decoded = std.json.decode<scarpa.geometry.SourceRecipe>(std.json.encode_pretty(source))?
+    assert decoded == source
+    match decoded.tree.nodes[0].operation {
+        .Mesh { triangles } => assert triangles.len() == 1,
+        _ => assert false,
+    }
+    assert (try { decoded.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+test "source evaluation provides topology normals frames and local rotations" {
+    let source = scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [scarpa.geometry.Node {
+                id: 0,
+                operation: .Extrusion {
+                    rectangle: scarpa.geometry.checked_rectangle(0, 0, 2_000_000, 1_000_000)?,
+                    base_z_um: 0,
+                    height_um: 1_000_000,
+                },
+            }],
+            root: 0,
+        },
+        frame: scarpa.contracts.Frame {
+            id: "quarter-turn",
+            convention: .RightHandedZUp,
+            azimuth_convention: .CounterclockwiseFromLocalX,
+            yaw_millidegrees: 90_000,
+            origin_um: scarpa.model.Point3 { x_um: 500_000, y_um: 1_000_000, z_um: 2_000_000 },
+        },
+        datum: .NegativeY,
+        representation: .Nominal,
+    }
+    let evaluated = source.evaluate()?
+    assert evaluated.frame.yaw_millidegrees == 90_000
+    assert evaluated.backend.prisms[0].rectangle.min.x_um == -500_000
+    assert evaluated.backend.prisms[0].rectangle.min.y_um == 1_000_000
+    assert evaluated.backend.prisms[0].base_z_um == 2_000_000
+    assert close(evaluated.volume_m3(), 2.0)
+    assert evaluated.topology.vertices.len() == 8
+    assert evaluated.topology.edges.len() == 12
+    assert evaluated.topology.faces.len() == 6
+    assert evaluated.topology.faces[2].outward_normal.x_milli == 1000
+}
+
+test "parametric leaves expose sampled cells" {
+    let flat = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [scarpa.geometry.Node {
+            id: 0,
+            operation: .ParametricSurface {
+                rectangle: scarpa.geometry.checked_rectangle(0, 0, 2_000_000, 1_000_000)?,
+                base_z_um: 1_000_000,
+                height_um: scarpa.fields.constant(500_000.0)?,
+                cells_u: 2,
+                cells_v: 1,
+            },
+        }],
+        root: 0,
+    }.evaluate()?
+    assert flat.height_cells.len() == 2
+    assert flat.height_cells[0].top_z_um == 1_500_000
+    assert close(flat.volume_m3(), 1.0)
+}

@@ -1,4 +1,4 @@
-/// Host-I/O surface for inspecting and simulating the single primitive store.
+/// Native I/O for the typed building store, derived quantities and deterministic replay.
 namespace scarpa.cli
 
 fn emit_line(line: str) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
@@ -11,32 +11,90 @@ pub fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std
 }
 
 pub fn save_building(path: str, building: scarpa.model.Building) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, scarpa.model.ModelError } {
-    let text = scarpa.model.Building.to_json(building)?
-    std.sys.write_text(path, text)?
+    let encoded = try { scarpa.model.Building.to_json(building)? }
+    if encoded is .Err(error) { std.sys.Stdio.eprintln("scarpa save validation for $path: ${model_error_detail(error)}") }
+    std.sys.write_text(path, encoded?)?
     emit_line("Saved ${building.id} to $path (validated)")?
 }
 
-pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fails { scarpa.model.ModelError, std.sys.IoError } {
-    for boundary in building.boundaries {
-        let r = scarpa.quantities.quantity_report(building, boundary.id)?
-        emit_line("\n${building.name} / ${r.boundary_id}")?
-        emit_line("Gross ${r.gross_area_m2} m2; openings ${r.opening_area_m2} m2; opaque ${r.opaque_area_m2} m2")?
-        emit_line("Opaque R ${r.opaque_resistance_m2k_w} m2.K/W; U ${r.opaque_u_value_w_m2k} W/(m2.K)")?
-        emit_line("Area-weighted U, opaque + openings ${r.area_weighted_u_value_w_m2k} W/(m2.K)")?
-        for layer in r.layers {
-            emit_line("${layer.owner_id} / ${layer.material_id} / ${layer.thickness_um} um")?
-            emit_line("  area ${layer.area_m2} m2; volume ${layer.volume_m3} m3")?
-            emit_line("  cost ${layer.cost}; embodied carbon ${layer.embodied_carbon_kg_co2e} kg CO2e")?
-        }
-        emit_line("Total cost ${r.total_cost}; embodied carbon ${r.total_embodied_carbon_kg_co2e} kg CO2e")?
+fn annotation_text(annotation: scarpa.ecs.CustomValue) -> str {
+    match annotation {
+        .Int { value } => "$value",
+        .Float { value } => "$value",
+        .Bool { value } => "$value",
+        .Text { value } => value.clone(),
+        .Unit { value, unit } => "$value $unit",
     }
+}
+
+pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fails { scarpa.model.ModelError, std.sys.IoError } {
+    for scenario in building.scenarios {
+        for entity in building.entities.entities {
+            if entity.kernels.contains(.Quantities) {
+                let quantity_result = try { scarpa.quantities.quantity_report_for_scenario(building, entity.id, scenario.id)? }
+                if quantity_result is .Err(error) {
+                    std.sys.Stdio.eprintln("scarpa quantity report for ${entity.id} / ${scenario.id}: ${model_error_detail(error)}")
+                }
+                let r = quantity_result?
+                emit_line("\n${building.name} / ${r.boundary_id} / ${scenario.id}")?
+                emit_line("Gross ${r.gross_area_m2} m2; openings ${r.opening_area_m2} m2; opaque ${r.opaque_area_m2} m2")?
+                emit_line("Opaque R ${r.opaque_resistance_m2k_w} m2.K/W; U ${r.opaque_u_value_w_m2k} W/(m2.K)")?
+                emit_line("Area-weighted U, opaque + openings ${r.area_weighted_u_value_w_m2k} W/(m2.K)")?
+                for layer in r.layers {
+                    emit_line("${layer.owner_id} / layer ${layer.layer_index} / ${layer.material_id} / mean ${layer.mean_thickness_um} um")?
+                    emit_line("  area ${layer.area_m2} m2; volume ${layer.volume_m3} m3")?
+                    emit_line("  cost ${layer.cost}; embodied carbon ${layer.embodied_carbon_kg_co2e} kg CO2e")?
+                }
+                emit_line("Total cost ${r.total_cost}; embodied carbon ${r.total_embodied_carbon_kg_co2e} kg CO2e")?
+                if r.energy is .Some(energy) {
+                    emit_line("Heat flow ${energy.heat_flow_w} W at delta T ${energy.temperature_delta_c} C; UA ${energy.transmittance_w_k} W/K")?
+                }
+                emit_line("Geometry mesh ${r.geometry_mesh_hash}; volume ${r.geometry_volume_hash}")?
+                emit_line("Analysis ${r.analysis.solver_version}; model ${r.analysis.model_hash}")?
+                for warning in r.analysis.warnings { emit_line("Warning: $warning")? }
+            }
+        }
+    }
+    for instance in building.entities.instances {
+        let cells = instance.value.cell_count()?
+        let sample = instance.value.sample(0, 0)?
+        emit_line("Instance coverage ${instance.entity_id}: $cells logical cells; bounded sample ${sample.address}; acceleration bounds are not curved-solid claims")?
+    }
+    for entry in building.entities.custom {
+        let value = entry.value.clone()
+        if building.entities.custom(entry.entity_id, value.r#namespace, value.name) is .Some(annotation) {
+            emit_line("Annotation ${entry.entity_id}/${value.r#namespace}/${value.name}: ${annotation_text(annotation)}")?
+        } else {
+            fail .UnknownId { kind: "custom annotation", id: entry.entity_id.clone() }
+        }
+    }
+}
+
+fn model_error_detail(error: scarpa.model.ModelError) -> str {
+    match error {
+        .InvalidModel { detail } => detail.clone(),
+        .UnknownId { kind, id } => "unknown $kind: $id",
+        .InvalidSequence { expected, found } => "invalid event sequence: expected $expected, found $found",
+        .NonMonotonicTick { previous, found } => "non-monotonic journal tick: $previous then $found",
+        .Unsupported { feature, detail } => "unsupported $feature: $detail",
+    }
+}
+
+fn example_building() -> scarpa.model.Building needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
+    let created = try { scarpa.examples.aalto_roof()? }
+    if created is .Err(error) { std.sys.Stdio.eprintln("scarpa example construction: ${model_error_detail(error)}") }
+    let building = created?
+    let validated = try { building.validate()? }
+    if validated is .Err(error) { std.sys.Stdio.eprintln("scarpa example validation: ${model_error_detail(error)}") }
+    building
 }
 
 priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
     emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
     emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
-    emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick inspection")?
+    emit_line("  scarpa example aalto-wave-roof SAVED.json      generate the bounded roof/material-field example")?
+    emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
@@ -52,6 +110,14 @@ priv fn load_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdi
     building.validate()?
     report(building)?
     if arguments.len() == 3 { save_building(arguments[2], building)? }
+}
+
+priv fn example_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let building = example_building()?
+    report(building)?
+    save_building(arguments[2], building)?
+    let analytic = scarpa.examples.analytic_example()?
+    emit_line("Analytic source sample (${analytic.x_m}, ${analytic.y_m}, ${analytic.z_m}) m; outward unit normal (${analytic.outward_normal.x}, ${analytic.outward_normal.y}, ${analytic.outward_normal.z})")?
 }
 
 priv fn run_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
@@ -75,6 +141,14 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     else if arguments[0] == "load" {
         if arguments.len() < 2 || arguments.len() > 3 { reject_input("load needs BUILDING.json and optional SAVED.json") }
         else { load_command(arguments)?; 0 }
+    }
+    else if arguments[0] == "example" {
+        if arguments.len() != 3 || arguments[1] != "aalto-wave-roof" {
+            reject_input("example needs aalto-wave-roof SAVED.json")
+        } else {
+            example_command(arguments)?
+            0
+        }
     }
     else if arguments[0] == "run" {
         if arguments.len() != 4 { reject_input("run needs BUILDING.json, JOURNAL.json and SAVED.json") }

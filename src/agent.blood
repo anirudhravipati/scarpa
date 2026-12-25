@@ -1,5 +1,5 @@
-/// Effect-typed access to the single primitive store. Implementations share one
-/// mutex-protected World; the v0 controller runs sequentially in stable agent order.
+/// Effect-typed access to the ECS component store. Program edits are validated
+/// before they are appended, and contain formulas/hashes rather than triangles.
 namespace scarpa.agent
 
 @derive(std.Json, std.Eq)
@@ -9,11 +9,47 @@ pub enum Reading {
 }
 
 @derive(std.Json, std.Eq)
+pub struct GeometryEdit {
+    pub entity_id: str,
+    pub node_id: u64,
+    pub program_version: u64,
+    pub formula: scarpa.geometry.Formula,
+    pub mesh_hash: str,
+    pub volume_hash: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct MaterialEdit {
+    pub entity_id: str,
+    pub layer_index: u64,
+    pub target: scarpa.fields.FormulaTarget,
+    pub formula: scarpa.fields.Expression,
+    pub mesh_hash: str,
+    pub volume_hash: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct NodeEdit {
+    pub node_id: u64,
+    pub formula: scarpa.geometry.Formula,
+}
+
+@derive(std.Json, std.Eq)
+pub struct AssemblyEdit {
+    pub entity_id: str,
+    pub geometry: Vec<GeometryEdit>,
+    pub material: MaterialEdit,
+    pub policy: scarpa.contracts.LayerPolicy,
+}
+
+@derive(std.Json, std.Eq)
 pub enum Effect {
     Sense { reading: scarpa.agent.Reading },
     Move { to: scarpa.model.Point3 },
     Wait { ticks: u64 },
-    ModifyBoundary { boundary_id: str, layer_index: u64, added_thickness_um: i64 },
+    EditAssembly { edit: AssemblyEdit },
+    EditGeometry { edit: GeometryEdit },
+    EditMaterialFormula { edit: MaterialEdit },
     EmitMetric { name: str, value: f64 },
 }
 
@@ -52,8 +88,10 @@ pub service Wait {
     fn for_ticks(ticks: u64) fails { scarpa.model.ModelError };
 }
 
-pub service ModifyBoundary {
-    fn add_thickness(boundary_id: str, layer_index: u64, added_thickness_um: i64) fails { scarpa.model.ModelError };
+pub service ProgramEdit {
+    fn geometry(entity_id: str, node_id: u64, formula: scarpa.geometry.Formula) fails { scarpa.model.ModelError };
+    fn material(entity_id: str, layer_index: u64, target: scarpa.fields.FormulaTarget, formula: scarpa.fields.Expression) fails { scarpa.model.ModelError };
+    fn assembly(entity_id: str, nodes: Vec<NodeEdit>, layer_index: u64, target: scarpa.fields.FormulaTarget, formula: scarpa.fields.Expression) fails { scarpa.model.ModelError };
 }
 
 pub service EmitMetric {
@@ -67,20 +105,28 @@ priv fn append(mut world: World, agent_id: str, move effect: Effect, expected: O
         agent_id: agent_id.clone(),
         effect,
     }
-    if expected is .Some(recorded) {
-        if recorded != event {
-            fail .InvalidModel { detail: "journal effect diverges at sequence ${event.sequence}" }
-        }
+    if expected is .Some(recorded) && recorded != event {
+        fail .InvalidModel { detail: "journal effect diverges at sequence ${event.sequence}" }
     }
     world.journal.events.push(event)
 }
 
 priv fn agent_id_at(world: World) -> str fails { scarpa.model.ModelError } {
     let index = world.active_agent_index
-    if index >= world.building.agents.len() {
+    if index >= world.building.entities.agents.len() {
         fail .UnknownId { kind: "agent index", id: "$index" }
     }
-    world.building.agents[index].id.clone()
+    world.building.entities.agents[index].entity_id.clone()
+}
+
+fn hashes(building: scarpa.model.Building, entity_id: str) -> (str, str) fails { scarpa.model.ModelError } {
+    let entity = building.entities.entity(entity_id)?
+    let geometry_id = match entity.kind {
+        .Opening => building.entities.opening(entity_id)?.host_entity_id,
+        _ => entity_id.clone(),
+    }
+    let evaluated = building.entities.geometry(geometry_id)?.source.evaluate()?
+    (evaluated.mesh_hash(), evaluated.volume_hash())
 }
 
 pub layer Sense.Journal(
@@ -100,21 +146,13 @@ pub layer Sense.Journal(
                         fail .InvalidModel { detail: "Sense reading diverges from its journal" }
                     }
                     append(mut world, id, move .Sense {
-                        reading: .Boundary {
-                            boundary_id: actual.boundary_id.clone(),
-                            u_value_w_m2k: actual.opaque_u_value_w_m2k,
-                        },
+                        reading: .Boundary { boundary_id: actual.boundary_id.clone(), u_value_w_m2k: actual.opaque_u_value_w_m2k },
                     }, expected)?
-                    .Boundary {
-                        boundary_id: actual.boundary_id.clone(),
-                        u_value_w_m2k: actual.opaque_u_value_w_m2k,
-                    }
+                    .Boundary { boundary_id: actual.boundary_id.clone(), u_value_w_m2k: actual.opaque_u_value_w_m2k }
                 },
                 .Environment { location } => {
-                    let actual = world.building.environment.location
-                    if world.replay && actual != location {
-                        fail .InvalidModel { detail: "Environment reading diverges from journal" }
-                    }
+                    let actual = world.building.site.location
+                    if world.replay && actual != location { fail .InvalidModel { detail: "Environment reading diverges from journal" } }
                     append(mut world, id, move .Sense { reading: .Environment { location: actual.clone() } }, expected)?
                     .Environment { location: actual.clone() }
                 },
@@ -133,8 +171,10 @@ pub layer Move.Journal(
         store.with_mutex { mut world =>
             world.active_agent_index = agent_index
             let id = agent_id_at(world)?
-            world.building.agents[agent_index].position = to
+            let agent = world.building.entities.agent(id)?
+            world.building.entities.validate_agent_position(agent.space_id, to)?
             append(mut world, id, .Move { to }, expected)?
+            world.building.entities.agents[agent_index].value.position = to
         }
     }
 }
@@ -155,31 +195,80 @@ pub layer Wait.Journal(
     }
 }
 
-pub layer ModifyBoundary.Journal(
+pub layer ProgramEdit.Journal(
     store: std.sync.Shared<std.sync.Mutex<World>>,
     agent_index: u64,
     expected: Option<Event>,
-): ModifyBoundary {
+): ProgramEdit {
     let store: std.sync.Shared<std.sync.Mutex<World>> = std.sync.Shared.share(store)
-    fn add_thickness(boundary_id: str, layer_index: u64, added_thickness_um: i64) fails { scarpa.model.ModelError } {
+    fn geometry(entity_id: str, node_id: u64, formula: scarpa.geometry.Formula) fails { scarpa.model.ModelError } {
         store.with_mutex { mut world =>
             world.active_agent_index = agent_index
             let id = agent_id_at(world)?
-            let .Some(boundary_index) = world.building.boundary_index(boundary_id) else {
-                fail .UnknownId { kind: "boundary", id: boundary_id.clone() }
+            let current = world.building.entities.geometry(entity_id)?
+            let version = current.source.tree.program_version
+            if version != 1 { fail .InvalidModel { detail: "geometry edit program_version must be 1" } }
+            let candidate = world.building.clone()
+            candidate.entities.set_geometry_node(entity_id, node_id, formula)?
+            candidate.validate()?
+            let (mesh_hash, volume_hash) = hashes(candidate, entity_id)?
+            append(mut world, id, move .EditGeometry { edit: GeometryEdit {
+                entity_id: entity_id.clone(), node_id, program_version: version, formula: formula.clone(), mesh_hash, volume_hash,
+            } }, expected)?
+            world.building = candidate
+        }
+    }
+    fn assembly(entity_id: str, nodes: Vec<NodeEdit>, layer_index: u64, target: scarpa.fields.FormulaTarget, formula: scarpa.fields.Expression) fails { scarpa.model.ModelError } {
+        store.with_mutex { mut world =>
+            world.active_agent_index = agent_index
+            let id = agent_id_at(world)?
+            if nodes.len() == 0 { fail .InvalidModel { detail: "assembly edit requires at least one geometry node" } }
+            let current = world.building.entities.geometry(entity_id)?
+            if current.source.tree.program_version != 1 { fail .InvalidModel { detail: "assembly edit requires geometry program version 1" } }
+            let edited = Set.new<u64>()
+            for node in nodes {
+                if !edited.insert(node.node_id) { fail .InvalidModel { detail: "assembly edit repeats a geometry node" } }
             }
-            let boundary = world.building.boundaries[boundary_index]
-            if layer_index >= boundary.layers.len() {
-                fail .UnknownId { kind: "material layer index", id: "$layer_index" }
+            let candidate = world.building.clone()
+            for node in nodes { candidate.entities.set_geometry_node(entity_id, node.node_id, node.formula)? }
+            candidate.entities.set_material_formula(entity_id, layer_index, target, formula, candidate.materials)?
+            candidate.validate()?
+            let (mesh_hash, volume_hash) = hashes(candidate, entity_id)?
+            let geometry: Vec<GeometryEdit> = []
+            for node in nodes {
+                geometry.push(GeometryEdit {
+                    entity_id: entity_id.clone(),
+                    node_id: node.node_id,
+                    program_version: 1,
+                    formula: node.formula.clone(),
+                    mesh_hash: mesh_hash.clone(),
+                    volume_hash: volume_hash.clone(),
+                })
             }
-            let old_thickness = boundary.layers[layer_index].thickness_um
-            if old_thickness + added_thickness_um <= 0 {
-                fail .InvalidModel { detail: "modified layer thickness must be positive" }
-            }
-            world.building.boundaries[boundary_index].layers[layer_index].thickness_um = old_thickness + added_thickness_um
-            append(mut world, id, .ModifyBoundary {
-                boundary_id: boundary_id.clone(), layer_index, added_thickness_um,
-            }, expected)?
+            let policy = candidate.entities.assembly(entity_id)?.policy
+            append(mut world, id, move .EditAssembly { edit: AssemblyEdit {
+                entity_id: entity_id.clone(),
+                geometry,
+                material: MaterialEdit {
+                    entity_id: entity_id.clone(), layer_index, target, formula: formula.clone(), mesh_hash, volume_hash,
+                },
+                policy,
+            } }, expected)?
+            world.building = candidate
+        }
+    }
+    fn material(entity_id: str, layer_index: u64, target: scarpa.fields.FormulaTarget, formula: scarpa.fields.Expression) fails { scarpa.model.ModelError } {
+        store.with_mutex { mut world =>
+            world.active_agent_index = agent_index
+            let id = agent_id_at(world)?
+            let candidate = world.building.clone()
+            candidate.entities.set_material_formula(entity_id, layer_index, target, formula, candidate.materials)?
+            candidate.validate()?
+            let (mesh_hash, volume_hash) = hashes(candidate, entity_id)?
+            append(mut world, id, move .EditMaterialFormula { edit: MaterialEdit {
+                entity_id: entity_id.clone(), layer_index, target, formula: formula.clone(), mesh_hash, volume_hash,
+            } }, expected)?
+            world.building = candidate
         }
     }
 }
@@ -191,7 +280,7 @@ pub layer EmitMetric.Journal(
 ): EmitMetric {
     let store: std.sync.Shared<std.sync.Mutex<World>> = std.sync.Shared.share(store)
     fn emit(name: str, value: f64) fails { scarpa.model.ModelError } {
-        if name.is_empty() { fail .InvalidModel { detail: "metric name cannot be empty" } }
+        if name.is_empty() || !value.is_finite() { fail .InvalidModel { detail: "metric requires a nonempty name and finite value" } }
         store.with_mutex { mut world =>
             world.active_agent_index = agent_index
             let id = agent_id_at(world)?

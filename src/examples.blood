@@ -1,0 +1,172 @@
+/// Small, typed reference/example generators used by the CLI and tests.
+namespace scarpa.examples
+
+fn provenance() -> scarpa.analysis.InputProvenance {
+    scarpa.analysis.InputProvenance {
+        source: "Scarpa synthetic example, not a surveyed building",
+        revision: "1",
+        applicability: "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+        uncertainty_fraction: .Some(0.0),
+    }
+}
+
+fn material(id: str, name: str, conductivity: f64, cost: f64, carbon: f64) -> scarpa.fields.Material {
+    scarpa.fields.Material {
+        id: id.clone(),
+        name: name.clone(),
+        conductivity_w_mk: conductivity,
+        cost_per_m2: cost,
+        embodied_carbon_kg_co2e_per_m2: carbon,
+        properties: [
+            scarpa.fields.PropertyMetadata { property: .Conductivity, units: "W/(m.K)", provenance: provenance() },
+            scarpa.fields.PropertyMetadata { property: .Cost, units: "example-cost/m2", provenance: provenance() },
+            scarpa.fields.PropertyMetadata { property: .EmbodiedCarbon, units: "kg CO2e/m2", provenance: provenance() },
+        ],
+    }
+}
+
+fn layer(id: str, thickness_um: i64) -> scarpa.fields.FieldLayer {
+    scarpa.fields.FieldLayer {
+        base: scarpa.fields.MaterialLayer { material_id: id.clone(), thickness_um },
+        thickness_um: .None,
+        material: .None,
+        properties: [],
+    }
+}
+
+fn roof_source() -> scarpa.geometry.SourceRecipe fails { scarpa.model.ModelError } {
+    scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [
+                scarpa.geometry.Node {
+                    id: 0,
+                    operation: .Extrusion {
+                        rectangle: scarpa.geometry.checked_rectangle(0, 0, 12_000_000, 8_000_000)?,
+                        base_z_um: 3_000_000,
+                        height_um: 800_000,
+                    },
+                },
+                scarpa.geometry.Node {
+                    id: 1,
+                    operation: .Wave { input: 0, amplitude_um: 600_000, period_um: 4_000_000, cells_u: 24, cells_v: 4 },
+                },
+            ],
+            root: 1,
+        },
+        frame: scarpa.contracts.Frame.local_frame(),
+        datum: .PositiveZ,
+        representation: .Nominal,
+    }
+}
+
+fn coverage_example(host: scarpa.geometry.SourceRecipe) -> scarpa.contracts.InstanceField fails { scarpa.model.ModelError } {
+    let detail = scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.extrusion(scarpa.geometry.checked_rectangle(0, 0, 150_000, 10_000)?, 0, 1_000)?,
+        frame: scarpa.contracts.Frame.local_frame(),
+        datum: .PositiveZ,
+        representation: .Nominal,
+    }
+    scarpa.contracts.InstanceField {
+        schema_version: 1,
+        id: "synthetic-coverage-field",
+        host: host.clone(),
+        detail: detail.clone(),
+        grid: scarpa.contracts.PatternGrid {
+            rows: 1_000_000,
+            columns: 1,
+            origin_um: scarpa.model.Point3 { x_um: 3_000_000, y_um: 3_000_000, z_um: 3_800_000 },
+            row_step_um: scarpa.model.Point3 { x_um: 200_000, y_um: 0, z_um: 0 },
+            column_step_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+        },
+        detail_acceleration_bounds_um: scarpa.contracts.InstanceBounds {
+            min_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+            max_um: scarpa.model.Point3 { x_um: 150_000, y_um: 10_000, z_um: 1_000 },
+        },
+    }
+}
+
+pub fn aalto_roof() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let source = roof_source()?
+    let shell = layer("roof-shell", 120_000)
+    let insulation = layer("insulation-wool", 160_000)
+    insulation.thickness_um = .Some(scarpa.fields.sinusoid(160_000.0, 40_000.0, 0.5)?)
+    insulation.material = .Some(.Striped { first: "insulation-wool", second: "insulation-dense", frequency_u: 2.0 })
+    let tile = layer("roof-ceramic", 20_000)
+    tile.material = .Some(.Striped { first: "roof-ceramic", second: "roof-ceramic-light", frequency_u: 2.0 })
+    tile.properties.push(scarpa.fields.PropertyDistribution { property: .Conductivity, expression: scarpa.fields.sinusoid(0.65, 0.1, 1.0)? })
+    let stack = scarpa.fields.MaterialStack { layers: [shell, insulation, tile], patch_u: 32, patch_v: 8 }
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "roof-region", kind: .Space, kernels: [] })
+    store.entities.push(scarpa.ecs.Entity { id: "aalto-roof", kind: .Boundary { kind: .Roof }, kernels: [.Geometry, .Quantities, .Energy] })
+    store.entities.push(scarpa.ecs.Entity { id: "synthetic-coverage-field", kind: .Custom, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("roof-region", scarpa.contracts.Space {
+        id: "roof-region", name: "Declared roof region, not a closed room", boundary_ids: ["aalto-roof"], closure: .DeclaredBoundaries,
+    }))
+    store.geometry.push(scarpa.ecs.record("aalto-roof", scarpa.geometry.Component { source: source.clone(), surface: .Plan }))
+    store.material_stacks.push(scarpa.ecs.record("aalto-roof", stack))
+    store.assemblies.push(scarpa.ecs.record("aalto-roof", scarpa.contracts.Assembly {
+        substrate_id: "aalto-roof",
+        layers: [
+            scarpa.contracts.LayerReference { layer_index: 0, material_id: "roof-shell", attachment: .Substrate },
+            scarpa.contracts.LayerReference { layer_index: 1, material_id: "insulation-wool", attachment: .Bonded },
+            scarpa.contracts.LayerReference { layer_index: 2, material_id: "roof-ceramic", attachment: .Bonded },
+        ],
+        policy: scarpa.contracts.LayerPolicy { datum: .PositiveZ, growth: .Inward, build_up: .FixedEnvelope },
+    }))
+    store.thermal.push(scarpa.ecs.record("aalto-roof", scarpa.ecs.Thermal {
+        interior_resistance_m2k_w: 0.13,
+        exterior_resistance_m2k_w: 0.04,
+        condition_id: .Some("roof-air"),
+    }))
+    store.instances.push(scarpa.ecs.record("synthetic-coverage-field", coverage_example(source)?))
+    store.reindex()?
+    let scenario = scarpa.analysis.steady_air("roof-steady-demo", 20_000, -10_000, 10_000, provenance())
+    scenario.conditions[0].id = "roof-air"
+    scarpa.model.Building {
+        schema_version: 2,
+        id: "aalto-wave-demo",
+        name: "Aalto-style undulating roof (sampled material-field fixture)",
+        materials: [
+            material("roof-shell", "Nominal concrete shell", 1.4, 44.0, 6.0),
+            material("insulation-wool", "Mineral wool", 0.035, 9.5, 1.5),
+            material("insulation-dense", "Dense insulation", 0.045, 12.0, 1.8),
+            material("roof-ceramic", "Ceramic tile", 0.65, 24.0, 2.0),
+            material("roof-ceramic-light", "Light ceramic tile", 0.72, 28.0, 2.2),
+        ],
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: "Nominal sample location, not a survey",
+            latitude_microdegrees: 60_000_000,
+            longitude_microdegrees: 24_000_000,
+            north_azimuth_millidegrees: 180_000,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [scenario],
+        budget: scarpa.analysis.ResourceBudget {},
+    }
+}
+
+pub fn analytic_example() -> scarpa.geometry.AnalyticSample fails { scarpa.model.ModelError } {
+    let source = scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [scarpa.geometry.Node {
+                id: 0,
+                operation: .SphericalPatch {
+                    center: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+                    radius_um: 1_000_000,
+                    longitude_min_microrad: 0,
+                    longitude_max_microrad: 1_570_796,
+                    latitude_min_microrad: -785_398,
+                    latitude_max_microrad: 785_398,
+                },
+            }],
+            root: 0,
+        },
+        frame: scarpa.contracts.Frame.local_frame(),
+        datum: .PositiveZ,
+        representation: .Nominal,
+    }
+    source.analytic_sample(0, 0)?
+}

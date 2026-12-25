@@ -1,0 +1,165 @@
+/// Assembly/reference and interface validation over indexed component access.
+/// Geometry never infers a support, room, heat contact or fluid path.
+namespace scarpa.relations
+
+fn uniform_thickness_um(layer: scarpa.fields.FieldLayer) -> i64 fails { scarpa.model.ModelError } {
+    match layer.thickness_um {
+        .None => layer.base.thickness_um,
+        .Some(expression) => {
+            if expression.nodes.len() == 1 && expression.root == 0 && expression.nodes[0].operation is .Constant { value } {
+                value.round().to_i64()
+            } else {
+                fail .Unsupported { feature: "coupled spatial thickness fields", detail: "only a base value or literal uniform formula can generate this layered envelope" }
+            }
+        },
+    }
+}
+
+fn assembly(store: scarpa.ecs.Store, id: str) -> () fails { scarpa.model.ModelError } {
+    let assembly = store.assembly(id)?
+    assembly.validate()?
+    let geometry = store.geometry(assembly.substrate_id)?
+    let stack = store.material_stack(id)?
+    if assembly.policy.datum != geometry.source.datum {
+        fail .InvalidModel { detail: "assembly layer datum differs from its source host datum" }
+    }
+    if assembly.layers.len() != stack.layers.len() { fail .InvalidModel { detail: "assembly and material stack layer counts disagree" } }
+    for layer in assembly.layers {
+        if stack.layers[layer.layer_index].base.material_id != layer.material_id {
+            fail .InvalidModel { detail: "assembly material reference does not match its typed layer" }
+        }
+    }
+    if assembly.policy.build_up == .EnvelopeCoupled {
+        let total_um = 0
+        for layer in stack.layers { total_um += uniform_thickness_um(layer)? }
+        if assembly.substrate_id != id { fail .Unsupported { feature: "cross-entity coupled layer substrate", detail: "use an explicitly authored mixed assembly or attach a component" } }
+        match assembly.policy.growth {
+            .Inward => if geometry.source.datum != .NegativeY { fail .Unsupported { feature: "general inward layer frames", detail: "this coupled backend supports -Y outward/+Y inward" } },
+            .Outward => fail .Unsupported { feature: "outward-growing layers", detail: "current hosted example grows inward in +Y" },
+        }
+        let outer = outer_prism(geometry)?
+        if outer.rectangle.max.y_um - outer.rectangle.min.y_um != total_um {
+                    fail .InvalidModel { detail: "coupled substrate depth and ordered material thickness disagree" }
+                }
+    }
+}
+
+pub fn outer_prism(component: scarpa.geometry.Component) -> scarpa.geometry.Prism fails { scarpa.model.ModelError } {
+    if component.source.frame.yaw_millidegrees != 0 {
+        fail .Unsupported { feature: "legacy rectangular wall at rotated datum", detail: "opening migration requires an explicit transformed opening recipe" }
+    }
+    match component.source.tree.nodes[0].operation {
+        .Extrusion { rectangle, base_z_um, height_um } => scarpa.geometry.Prism { rectangle, base_z_um, top_z_um: base_z_um + height_um },
+        _ => fail .Unsupported { feature: "non-rectangular coupled host", detail: "the supported substrate starts with an explicit outer prism" },
+    }
+}
+
+pub fn validate_opening(host: scarpa.geometry.Component, opening: scarpa.ecs.Opening) -> () fails { scarpa.model.ModelError } {
+    if opening.min_u_um.abs() > 1_000_000_000_000_000 || opening.min_v_um.abs() > 1_000_000_000_000_000
+        || opening.width_um <= 0 || opening.height_um <= 0
+        || opening.width_um > 1_000_000_000_000_000 || opening.height_um > 1_000_000_000_000_000 {
+        fail .Unsupported { feature: "unreasonable opening bounds", detail: "opening coordinates and dimensions must remain in the supported micrometre range" }
+    }
+    let outer = outer_prism(host)?
+    if opening.min_u_um < outer.rectangle.min.x_um || opening.min_u_um + opening.width_um > outer.rectangle.max.x_um
+        || opening.min_v_um < outer.base_z_um || opening.min_v_um + opening.height_um > outer.top_z_um {
+        fail .InvalidModel { detail: "opening exceeds the declared outer host prism" }
+    }
+    let .Some(node_id) = opening.cut_node_id else {
+        fail .Unsupported { feature: "analytical aperture without a supported cut", detail: "supply cut_node_id for a supported physical opening recipe" }
+    }
+    if node_id >= host.source.tree.nodes.len() { fail .InvalidModel { detail: "opening cut_node_id is out of range" } }
+    let expected_rectangle = scarpa.geometry.checked_rectangle(
+        opening.min_u_um, outer.rectangle.min.y_um,
+        opening.min_u_um + opening.width_um, outer.rectangle.max.y_um,
+    )?
+    match host.source.tree.nodes[node_id].operation {
+        .Extrusion { rectangle, base_z_um, height_um } => {
+            if rectangle != expected_rectangle || base_z_um != opening.min_v_um || height_um != opening.height_um {
+                fail .InvalidModel { detail: "opening dimensions disagree with the referenced cut node" }
+            }
+        },
+        _ => fail .InvalidModel { detail: "opening cut node is not an explicit prism recipe" },
+    }
+    let subtracts = false
+    for node in host.source.tree.nodes {
+        if node.operation is .Subtract { right, .. } && right == node_id { subtracts = true }
+    }
+    if !subtracts { fail .InvalidModel { detail: "opening cut node is not applied by a Subtract operation" } }
+}
+
+fn optional_geometry(store: scarpa.ecs.Store, id: str) -> Option<scarpa.geometry.Component> {
+    store.optional_geometry(id)
+}
+
+fn contains_position(face: scarpa.geometry.TopologyFace, topology: scarpa.geometry.Topology, position: scarpa.model.Point3) -> bool {
+    let first = topology.vertices[face.vertices[0]]
+    let min_x = first.x_um
+    let max_x = first.x_um
+    let min_y = first.y_um
+    let max_y = first.y_um
+    let min_z = first.z_um
+    let max_z = first.z_um
+    for index in face.vertices {
+        let p = topology.vertices[index]
+        if p.x_um < min_x { min_x = p.x_um }
+        if p.x_um > max_x { max_x = p.x_um }
+        if p.y_um < min_y { min_y = p.y_um }
+        if p.y_um > max_y { max_y = p.y_um }
+        if p.z_um < min_z { min_z = p.z_um }
+        if p.z_um > max_z { max_z = p.z_um }
+    }
+    position.x_um >= min_x && position.x_um <= max_x
+        && position.y_um >= min_y && position.y_um <= max_y
+        && position.z_um >= min_z && position.z_um <= max_z
+        && ((face.outward_normal.x_milli != 0 && position.x_um == first.x_um)
+            || (face.outward_normal.y_milli != 0 && position.y_um == first.y_um)
+            || (face.outward_normal.z_milli != 0 && position.z_um == first.z_um))
+}
+
+fn connection_port(store: scarpa.ecs.Store, port: scarpa.contracts.Port) -> () fails { scarpa.model.ModelError } {
+    let .Some(component) = optional_geometry(store, port.owner_id) else {
+        fail .Unsupported { feature: "interface without evaluated geometry", detail: "${port.id} has no supported host face" }
+    }
+    let geometry = component.source.evaluate()?
+    let world_normal = port.frame.world_normal(port.reference_face)
+    for face in geometry.topology.faces {
+        if face.outward_normal == world_normal && contains_position(face, geometry.topology, port.position) { return }
+    }
+    fail .InvalidModel { detail: "${port.id} does not lie on its declared outward host face" }
+}
+
+pub fn validate(store: scarpa.ecs.Store) -> () fails { scarpa.model.ModelError } {
+    for entry in store.assemblies { assembly(store, entry.entity_id)? }
+    let port_ids = Set.new<str>()
+    for port in store.ports {
+        port.validate()?
+        if !port_ids.insert(port.id.clone()) { fail .InvalidModel { detail: "port IDs must be unique" } }
+        let entity = store.entity(port.owner_id)?
+        if optional_geometry(store, port.owner_id) is .Some(component) && component.source.frame != port.frame {
+            fail .InvalidModel { detail: "${port.id} must reference its owner's local frame" }
+        }
+        if entity.kind == .Space { fail .Unsupported { feature: "space interface port without a solid host", detail: "declare an authored volume with an evaluated backend" } }
+    }
+    let relation_ids = Set.new<str>()
+    for relation in store.relations {
+        let from = store.port(relation.from_port)?
+        let to = store.port(relation.to_port)?
+        relation.validate(from, to)?
+        if !relation_ids.insert(relation.id.clone()) { fail .InvalidModel { detail: "relation IDs must be unique" } }
+        if relation.kind == .Connects || relation.kind == .AttachedTo {
+            connection_port(store, from)?
+            connection_port(store, to)?
+        }
+    }
+    for entry in store.instances {
+        if entry.entity_id != entry.value.id { fail .InvalidModel { detail: "instance pattern and registration IDs must agree" } }
+        entry.value.host.validate_metadata()?
+        entry.value.detail.validate_metadata()?
+        let _ = entry.value.cell_count()?
+        let cache = entry.value.detail_acceleration_bounds_um
+        if cache.min_um.x_um > cache.max_um.x_um || cache.min_um.y_um > cache.max_um.y_um || cache.min_um.z_um > cache.max_um.z_um {
+            fail .InvalidModel { detail: "instance acceleration bounds need ordered min/max coordinates" }
+        }
+    }
+}
