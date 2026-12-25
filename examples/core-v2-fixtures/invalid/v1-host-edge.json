@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "scarpa-fixture-invalid-v1-host-edge",
+  "name": "Invalid v1 fixture: nonzero host_edge",
+  "spaces": [
+    { "id": "studio-legacy", "name": "Legacy studio", "boundary_ids": ["wall-north"] }
+  ],
+  "materials": [
+    {
+      "id": "brick",
+      "name": "Brick outer leaf",
+      "conductivity_w_mk": 0.77,
+      "cost_per_m2": 18.0,
+      "embodied_carbon_kg_co2e_per_m2": 4.8
+    }
+  ],
+  "boundaries": [
+    {
+      "id": "wall-north",
+      "kind": { "Wall": {} },
+      "geometry": {
+        "profile": [
+          { "x_um": 0, "y_um": 0 },
+          { "x_um": 4000000, "y_um": 0 },
+          { "x_um": 4000000, "y_um": 315000 },
+          { "x_um": 0, "y_um": 315000 }
+        ],
+        "extrusion_um": 2800000,
+        "position": { "x_um": 0, "y_um": 0, "z_um": 0 },
+        "host_edge": 1
+      },
+      "layers": [
+        { "material_id": "brick", "thickness_um": 120000 }
+      ],
+      "openings": [],
+      "interior_resistance_m2k_w": 0.13,
+      "exterior_resistance_m2k_w": 0.04
+    }
+  ],
+  "environment": {
+    "location": "Invalid fixture site",
+    "latitude_microdegrees": 60000000,
+    "longitude_microdegrees": 10000000,
+    "orientation_millidegrees": 180000,
+    "outdoor_temperature_millic": -5000,
+    "ground_temperature_millic": 6000
+  },
+  "agents": []
+}
