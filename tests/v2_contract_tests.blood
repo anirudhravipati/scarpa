@@ -1,0 +1,219 @@
+namespace scarpa.contract_tests
+
+fn close(actual: f64, expected: f64) -> bool {
+    std.f64.abs(actual - expected) <= 0.000_000_001
+}
+
+fn sphere() -> scarpa.geometry.SourceRecipe {
+    scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [scarpa.geometry.Node {
+                id: 0,
+                operation: .SphericalPatch {
+                    center: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+                    radius_um: 20_000_000,
+                    longitude_min_microrad: 0,
+                    longitude_max_microrad: 1_570_796,
+                    latitude_min_microrad: -785_398,
+                    latitude_max_microrad: 785_398,
+                },
+            }],
+            root: 0,
+        },
+        frame: scarpa.contracts.Frame {
+            id: "spherical-local",
+            convention: .RightHandedZUp,
+            azimuth_convention: .CounterclockwiseFromLocalX,
+            yaw_millidegrees: 0,
+            origin_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+        },
+        datum: .PositiveZ,
+        representation: .AsBuilt {
+            survey_id: "fixture-survey-01",
+            observed_at_utc_epoch_seconds: 1_700_000_000,
+            provenance: scarpa.analysis.InputProvenance {
+                source: "fixture analytic definition",
+                revision: "1",
+                applicability: "analytic source contract only, not an Opera House model",
+                uncertainty_fraction: .Some(0.0),
+            },
+        },
+    }
+}
+
+fn tile() -> scarpa.geometry.SourceRecipe fails { scarpa.model.ModelError } {
+    scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.extrusion(scarpa.geometry.checked_rectangle(0, 0, 150_000, 10_000)?, 0, 1_000)?,
+        frame: scarpa.contracts.Frame.local_frame(),
+        datum: .PositiveZ,
+        representation: .Nominal,
+    }
+}
+
+fn port(owner: str, face: scarpa.contracts.ReferenceFace, y_um: i64) -> scarpa.contracts.Port {
+    let frame = scarpa.contracts.Frame.local_frame()
+    frame.origin_um.y_um = y_um
+    scarpa.contracts.Port {
+        id: "$owner-interface",
+        owner_id: owner.clone(),
+        kind: .Structural,
+        reference_face: face,
+        position: scarpa.model.Point3 { x_um: 2_000_000, y_um: 262_500, z_um: 1_000_000 },
+        outward_normal: scarpa.contracts.face_normal(face),
+        frame: frame.clone(),
+    }
+}
+
+test "analytic source is trim checked and distinct from nominal and tessellation" {
+    let curved = sphere()
+    curved.validate_metadata()?
+    assert std.json.decode<scarpa.geometry.SourceRecipe>(std.json.encode_pretty(curved))? == curved
+    let sample = curved.analytic_sample(0, 0)?
+    assert close(sample.x_m, 20.0)
+    assert close(sample.y_m, 0.0)
+    assert close(sample.z_m, 0.0)
+    assert close(sample.outward_normal.x, 1.0)
+    assert close(sample.outward_normal.y, 0.0)
+    assert close(sample.outward_normal.z, 0.0)
+    assert (try { curved.analytic_sample(2_000_000, 0)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    assert (try { curved.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let nominal = curved
+    nominal.representation = .Nominal
+    assert scarpa.geometry.canonical_hash(nominal) != scarpa.geometry.canonical_hash(curved)
+    let rotated = scarpa.contracts.Frame {
+        id: "oblique",
+        convention: .RightHandedZUp,
+        azimuth_convention: .CounterclockwiseFromLocalX,
+        yaw_millidegrees: 45_000,
+        origin_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+    }
+    assert (try { rotated.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+test "million cell instance field samples bounded stable addresses and bounds" {
+    let field = scarpa.contracts.InstanceField {
+        schema_version: 1,
+        id: "tile-field",
+        host: sphere(),
+        detail: tile()?,
+        grid: scarpa.contracts.PatternGrid {
+            rows: 1_000_000,
+            columns: 1,
+            origin_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+            row_step_um: scarpa.model.Point3 { x_um: 200_000, y_um: 0, z_um: 0 },
+            column_step_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+        },
+        detail_acceleration_bounds_um: scarpa.contracts.InstanceBounds {
+            min_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+            max_um: scarpa.model.Point3 { x_um: 150_000, y_um: 10_000, z_um: 1_000 },
+        },
+    }
+    assert field.cell_count()? == 1_000_000
+    let first = field.sample(0, 0)?
+    let last = field.sample(999_999, 0)?
+    let expected_x = 199_999_800_000
+    assert first.address == "tile-field/0/0"
+    assert last.address == "tile-field/999999/0"
+    assert last.frame.origin_um.x_um == expected_x
+    assert last.acceleration_bounds.min_um.x_um == expected_x
+    assert last.acceleration_bounds.max_um.x_um == expected_x + 150_000
+    assert (try { field.sample(1_000_000, 0)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
+
+test "declared connections validate touching and budgets without inferred rooms" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let panel = building.entities.geometry("wall-south")?
+        panel.source.frame.origin_um.y_um = 262_500
+        building.entities.entities.push(scarpa.ecs.Entity { id: "panel-02", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+        building.entities.geometry.push(scarpa.ecs.record("panel-02", panel))
+        let from = port("wall-south", .PositiveY, 0)
+        let to = port("panel-02", .NegativeY, 262_500)
+        building.entities.ports.push(from)
+        building.entities.ports.push(to)
+        building.entities.relations.push(scarpa.contracts.Relation {
+            id: "fixture-interface", kind: .Connects, from_port: "wall-south-interface", to_port: "panel-02-interface", schema_version: 1,
+        })
+        building.entities.reindex()?
+        building.validate()?
+        assert building.entities.spaces[0].value.closure == .DeclaredBoundaries
+        for port in mut building.entities.ports { port.position.y_um += 1 }
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let smaller = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        smaller.budget.max_entities = smaller.entities.entities.len() - 1
+        assert (try { smaller.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}
+
+test "scenarios own conditions and solver state never overwrites design" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let warm = scarpa.analysis.steady_air("warm-design", 24_000, 40_000, 30_000, scarpa.analysis.InputProvenance.legacy())
+        building.scenarios.push(warm)
+        let cold = scarpa.quantities.quantity_report_for_scenario(building, "wall-south", "legacy-steady")?
+        let hot = scarpa.quantities.quantity_report_for_scenario(building, "wall-south", "warm-design")?
+        assert cold.energy is .Some(_) && hot.energy is .Some(_)
+        let cold_heat = match cold.energy { .Some(energy) => energy.heat_flow_w, .None => 0.0 }
+        let hot_heat = match hot.energy { .Some(energy) => energy.heat_flow_w, .None => 0.0 }
+        assert cold_heat < 0.0
+        assert hot_heat > 0.0
+        assert cold.analysis.model_hash == hot.analysis.model_hash
+        assert cold.analysis.scenario_hash != hot.analysis.scenario_hash
+        assert cold.analysis.analysis_kind == hot.analysis.analysis_kind
+        assert (try { scarpa.quantities.quantity_report(building, "wall-south")? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let design_hash = building.design_hash()
+        building.solver_runs.push(scarpa.analysis.SolverRun {
+            schema_version: 1,
+            id: "future-run",
+            scenario_id: "warm-design",
+            scenario_hash: scarpa.geometry.canonical_hash(building.scenario("warm-design")?),
+            design_hash: design_hash.clone(),
+            solver_version: "declarative-run/0",
+            discretization: "scalar owner state; not a checkpoint",
+            kind: hot.analysis.analysis_kind,
+            status: .Defined,
+            states: [scarpa.analysis.RunState { owner_id: "wall-south", field: .CreepStrain, value: .Float { value: -0.0003 } }],
+            complete_checkpoint: false,
+        })
+        building.validate()?
+        assert building.design_hash() == design_hash
+        let transient = building.scenarios[0].clone()
+        transient.id = "future-transient"
+        transient.kind = .Transient
+        transient.time = .Discrete {
+            start_utc_epoch_seconds: 1_700_000_000,
+            duration_seconds: 259_200,
+            step_seconds: 600,
+            timezone: "Europe/Stockholm",
+            dst_rule: "declared European DST rules; not evaluated by this steady kernel",
+        }
+        building.scenarios.push(transient.clone())
+        assert (try { transient.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        transient.time_series = .Some(scarpa.analysis.IndexedTimeSeries {
+            id: "fixture-hourly-series",
+            units: .SI_v1,
+            interpolation: .Linear,
+            provenance: scarpa.analysis.InputProvenance.legacy(),
+            samples: [scarpa.analysis.IndexedBoundarySample {
+                index: i,
+                sample: building.scenarios[0].conditions[0].sample.clone(),
+            } for i in 0..433],
+        })
+        transient.validate()?
+        assert std.json.decode<Option<scarpa.analysis.IndexedTimeSeries>>(std.json.encode_pretty(transient.time_series))? == transient.time_series
+        let mismatched = transient.clone()
+        mismatched.kind = .Steady
+        assert (try { mismatched.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let missing_samples = transient.clone()
+        missing_samples.time_series = .None
+        assert (try { missing_samples.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        let uncovered = transient.clone()
+        let uncovered_series = uncovered.time_series.clone()
+        if uncovered_series is .Some(series) {
+            series.samples = []
+            uncovered.time_series = .Some(series)
+        }
+        assert (try { uncovered.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}

@@ -1,0 +1,326 @@
+/// Versioned, pure distribution programs for surface materials. Coordinates u/v
+/// are normalized to the selected host face and evaluated at patch midpoints.
+namespace scarpa.fields
+
+@derive(std.Json, std.Eq, Copy)
+pub enum ScalarOperation {
+    Constant { value: f64 },
+    U,
+    V,
+    Add { left: u64, right: u64 },
+    Subtract { left: u64, right: u64 },
+    Multiply { left: u64, right: u64 },
+    Divide { left: u64, right: u64 },
+    Sine { input: u64 },
+    Fract { input: u64 },
+    LessThan { left: u64, right: u64 },
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct ScalarNode {
+    pub id: u64,
+    pub operation: ScalarOperation,
+}
+
+/// A topologically ordered DAG. Inputs always refer to earlier numeric IDs;
+/// defaulting, randomness, wall-clock access and implicit environment reads are forbidden.
+@derive(std.Json, std.Eq)
+pub struct Expression {
+    pub program_version: u64,
+    pub nodes: Vec<ScalarNode>,
+    pub root: u64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct PropertyMetadata {
+    pub schema_version: u64 = 1,
+    pub property: MaterialProperty,
+    pub units: str,
+    pub provenance: scarpa.analysis.InputProvenance,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Material {
+    pub id: str,
+    pub name: str,
+    pub conductivity_w_mk: f64,
+    pub cost_per_m2: f64,
+    pub embodied_carbon_kg_co2e_per_m2: f64,
+    pub schema_version: u64 = 1,
+    pub properties: Vec<PropertyMetadata> = [],
+}
+
+pub fn Material.with_legacy_provenance(move material: Material) -> Material {
+    material.schema_version = 1
+    if material.properties.len() == 0 {
+        material.properties.push(PropertyMetadata { property: .Conductivity, units: "W/(m.K)", provenance: scarpa.analysis.InputProvenance.legacy() })
+        material.properties.push(PropertyMetadata { property: .Cost, units: "example-cost/m2", provenance: scarpa.analysis.InputProvenance.legacy() })
+        material.properties.push(PropertyMetadata { property: .EmbodiedCarbon, units: "kg CO2e/m2", provenance: scarpa.analysis.InputProvenance.legacy() })
+    }
+    material
+}
+
+@derive(std.Json, std.Eq)
+pub struct MaterialLayer {
+    pub material_id: str,
+    pub thickness_um: i64,
+}
+
+@derive(std.Json, std.Eq)
+pub enum MaterialDistribution {
+    Striped { first: str, second: str, frequency_u: f64 },
+}
+
+@derive(std.Json, std.Eq, Copy, std.Hash)
+pub enum MaterialProperty {
+    Conductivity,
+    Cost,
+    EmbodiedCarbon,
+}
+
+@derive(std.Json, std.Eq)
+pub struct PropertyDistribution {
+    pub property: MaterialProperty,
+    pub expression: Expression,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum FormulaTarget {
+    Thickness,
+    Property { property: MaterialProperty },
+}
+
+@derive(std.Json, std.Eq)
+pub struct FieldLayer {
+    pub base: MaterialLayer,
+    pub thickness_um: Option<Expression>,
+    pub material: Option<MaterialDistribution>,
+    pub properties: Vec<PropertyDistribution>,
+}
+
+/// Subdivision of one evaluated geometric patch. Constant layers can use 1 × 1;
+/// non-constant fields must explicitly select a deterministic sampling budget.
+@derive(std.Json, std.Eq)
+pub struct MaterialStack {
+    pub layers: Vec<FieldLayer>,
+    pub patch_u: u64,
+    pub patch_v: u64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct LayerSample {
+    pub material_id: str,
+    pub thickness_um: i64,
+    pub conductivity_w_mk: f64,
+    pub cost_per_m2: f64,
+    pub embodied_carbon_kg_co2e_per_m2: f64,
+}
+
+pub fn scalar_node(id: u64, operation: ScalarOperation) -> ScalarNode {
+    ScalarNode { id, operation }
+}
+
+pub fn constant(value: f64) -> Expression fails { scarpa.model.ModelError } {
+    let expression = Expression { program_version: 1, nodes: [scalar_node(0, .Constant { value })], root: 0 }
+    expression.validate()?
+    expression
+}
+
+/// base + amplitude * sin(2*pi*u/period), with period in normalized-u units.
+pub fn sinusoid(base: f64, amplitude: f64, period: f64) -> Expression fails { scarpa.model.ModelError } {
+    let expression = Expression {
+        program_version: 1,
+        nodes: [
+            scalar_node(0, .U),
+            scalar_node(1, .Constant { value: period }),
+            scalar_node(2, .Divide { left: 0, right: 1 }),
+            scalar_node(3, .Constant { value: std.f64.TAU }),
+            scalar_node(4, .Multiply { left: 2, right: 3 }),
+            scalar_node(5, .Sine { input: 4 }),
+            scalar_node(6, .Constant { value: amplitude }),
+            scalar_node(7, .Multiply { left: 5, right: 6 }),
+            scalar_node(8, .Constant { value: base }),
+            scalar_node(9, .Add { left: 7, right: 8 }),
+        ],
+        root: 9,
+    }
+    expression.validate()?
+    expression
+}
+
+pub fn Expression.validate(expression: Expression) -> () fails { scarpa.model.ModelError } {
+    if expression.program_version != 1 || expression.nodes.len() == 0 || expression.nodes.len() > 256 {
+        fail .InvalidModel { detail: "scalar program must be version 1 with 1..256 nodes" }
+    }
+    if expression.root >= expression.nodes.len() {
+        fail .InvalidModel { detail: "scalar root is out of range" }
+    }
+    for i in 0..expression.nodes.len() {
+        let current = expression.nodes[i]
+        let operation = current.operation
+        if current.id != i {
+            fail .InvalidModel { detail: "scalar node IDs must be dense and topologically ordered" }
+        }
+        match operation {
+            .Constant { value } => {
+                if !value.is_finite() { fail .InvalidModel { detail: "scalar constant must be finite" } }
+            },
+            .U | .V => {},
+            .Add { left, right } | .Subtract { left, right } | .Multiply { left, right } | .Divide { left, right }
+            | .LessThan { left, right } => {
+                if left >= i || right >= i {
+                    fail .InvalidModel { detail: "scalar input must precede its consumer" }
+                }
+                let zero = match operation {
+                    .Divide { .. } => match expression.nodes[right].operation {
+                        .Constant { value } => value == 0.0,
+                        _ => false,
+                    },
+                    _ => false,
+                }
+                if zero {
+                    fail .InvalidModel { detail: "scalar division by a zero constant" }
+                }
+            },
+            .Sine { input } | .Fract { input } => {
+                if input >= i { fail .InvalidModel { detail: "scalar input must precede its consumer" } }
+            },
+        }
+    }
+}
+
+pub fn Expression.evaluate(expression: Expression, u: f64, v: f64) -> f64 fails { scarpa.model.ModelError } {
+    expression.validate()?
+    if !u.is_finite() || !v.is_finite() || u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 {
+        fail .InvalidModel { detail: "surface coordinates must be finite and normalized to 0..1" }
+    }
+    let values: Vec<f64> = []
+    for i in 0..expression.nodes.len() {
+        let operation = expression.nodes[i].operation
+        let value: f64 = match operation {
+            .Constant { value } => value,
+            .U => u,
+            .V => v,
+            .Add { left, right } => values[left] + values[right],
+            .Subtract { left, right } => values[left] - values[right],
+            .Multiply { left, right } => values[left] * values[right],
+            .Divide { left, right } => {
+                if values[right] == 0.0 { fail .InvalidModel { detail: "scalar division by zero at surface coordinate" } }
+                values[left] / values[right]
+            },
+            .Sine { input } => values[input].sin(),
+            .Fract { input } => values[input].fract(),
+            .LessThan { left, right } => if values[left] < values[right] { 1.0 } else { 0.0 },
+        }
+        if !value.is_finite() { fail .InvalidModel { detail: "scalar program produced a non-finite value" } }
+        values.push(value)
+    }
+    values[expression.root]
+}
+
+pub fn Expression.replace_node(mut expression: Expression, node_id: u64, operation: ScalarOperation) -> () fails { scarpa.model.ModelError } {
+    if node_id >= expression.nodes.len() { fail .InvalidModel { detail: "scalar edit node is out of range" } }
+    expression.nodes[node_id].operation = operation
+    expression.validate()?
+}
+
+pub fn MaterialStack.constant(layers: [MaterialLayer]) -> MaterialStack {
+    MaterialStack {
+        layers: [FieldLayer { base: layer.clone(), thickness_um: .None, material: .None, properties: [] } for layer in layers],
+        patch_u: 1,
+        patch_v: 1,
+    }
+}
+
+fn material_at(materials: [Material], id: str) -> Material fails { scarpa.model.ModelError } {
+    for material in materials {
+        if material.id == id { return material.clone() }
+    }
+    fail .UnknownId { kind: "material", id: id.clone() }
+}
+
+pub fn MaterialStack.validate(stack: MaterialStack, materials: [Material]) -> () fails { scarpa.model.ModelError } {
+    if stack.layers.len() == 0 { fail .InvalidModel { detail: "material stack must contain at least one layer" } }
+    if stack.patch_u == 0 || stack.patch_v == 0 || stack.patch_u > 64 || stack.patch_v > 64 {
+        fail .InvalidModel { detail: "material patch counts must be in 1..64" }
+    }
+    for layer in stack.layers {
+        let material = material_at(materials, layer.base.material_id)?
+        let resistance = layer.base.thickness_um.to_f64() / 1_000_000.0 / material.conductivity_w_mk
+        if !resistance.is_finite() { fail .InvalidModel { detail: "base layer resistance is not finite in SI units" } }
+        if layer.base.thickness_um <= 0 { fail .InvalidModel { detail: "base layer thickness must be positive" } }
+        if layer.thickness_um is .Some(expression) { expression.validate()? }
+        if layer.material is .Some(distribution) {
+            match distribution {
+                .Striped { first, second, frequency_u } => {
+                    let _ = material_at(materials, first)?
+                    let _ = material_at(materials, second)?
+                    if !frequency_u.is_finite() || frequency_u <= 0.0 {
+                        fail .InvalidModel { detail: "stripe frequency must be positive and finite" }
+                    }
+                },
+            }
+        }
+        let properties = Set.new<scarpa.fields.MaterialProperty>()
+        for distribution in layer.properties {
+            if !properties.insert(distribution.property) {
+                fail .InvalidModel { detail: "a material property may have only one distribution per layer" }
+            }
+            distribution.expression.validate()?
+        }
+    }
+}
+
+pub fn FieldLayer.evaluate(
+    layer: FieldLayer,
+    materials: [Material],
+    u: f64,
+    v: f64,
+) -> LayerSample fails { scarpa.model.ModelError } {
+    let material_id = if layer.material is .Some(distribution) {
+        match distribution {
+            .Striped { first, second, frequency_u } => {
+                if !frequency_u.is_finite() || frequency_u <= 0.0 {
+                    fail .InvalidModel { detail: "stripe frequency must be positive and finite" }
+                }
+                if (u * frequency_u).fract() < 0.5 { first.clone() } else { second.clone() }
+            },
+        }
+    } else {
+        layer.base.material_id.clone()
+    }
+    let material = material_at(materials, material_id)?
+    if layer.base.thickness_um <= 0 || layer.base.thickness_um > 1_000_000_000_000_000 {
+        fail .Unsupported { feature: "unreasonable layer dimensions", detail: "base thickness must lie in 1..1e15 micrometres" }
+    }
+    let thickness = if layer.thickness_um is .Some(expression) {
+        let value = expression.evaluate(u, v)?.round()
+        if value > 1_000_000_000_000_000.0 { fail .Unsupported { feature: "unreasonable distributed thickness", detail: "distributed thickness is capped at 1e15 micrometres" } }
+        value.to_i64()
+    } else {
+        layer.base.thickness_um
+    }
+    if thickness <= 0 { fail .InvalidModel { detail: "distributed layer thickness must be positive at every patch" } }
+    let conductivity = material.conductivity_w_mk
+    let cost = material.cost_per_m2
+    let carbon = material.embodied_carbon_kg_co2e_per_m2
+    for distribution in layer.properties {
+        let value = distribution.expression.evaluate(u, v)?
+        match distribution.property {
+            .Conductivity => conductivity = value,
+            .Cost => cost = value,
+            .EmbodiedCarbon => carbon = value,
+        }
+    }
+    if !conductivity.is_finite() || conductivity <= 0.0 || !cost.is_finite() || cost < 0.0 || !carbon.is_finite() || carbon < 0.0 {
+        fail .InvalidModel { detail: "distributed material properties must be finite, with positive conductivity" }
+    }
+    LayerSample {
+        material_id: material.id.clone(),
+        thickness_um: thickness,
+        conductivity_w_mk: conductivity,
+        cost_per_m2: cost,
+        embodied_carbon_kg_co2e_per_m2: carbon,
+    }
+}
+

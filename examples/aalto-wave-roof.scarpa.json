@@ -1,0 +1,847 @@
+{
+  "schema_version": 2,
+  "id": "aalto-wave-demo",
+  "name": "Aalto-style undulating roof (sampled material-field fixture)",
+  "materials": [
+    {
+      "id": "roof-shell",
+      "name": "Nominal concrete shell",
+      "conductivity_w_mk": 1.4,
+      "cost_per_m2": 44.0,
+      "embodied_carbon_kg_co2e_per_m2": 6.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "insulation-wool",
+      "name": "Mineral wool",
+      "conductivity_w_mk": 0.035,
+      "cost_per_m2": 9.5,
+      "embodied_carbon_kg_co2e_per_m2": 1.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "insulation-dense",
+      "name": "Dense insulation",
+      "conductivity_w_mk": 0.045,
+      "cost_per_m2": 12.0,
+      "embodied_carbon_kg_co2e_per_m2": 1.8,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "roof-ceramic",
+      "name": "Ceramic tile",
+      "conductivity_w_mk": 0.65,
+      "cost_per_m2": 24.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "roof-ceramic-light",
+      "name": "Light ceramic tile",
+      "conductivity_w_mk": 0.72,
+      "cost_per_m2": 28.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.2,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    }
+  ],
+  "entities": {
+    "entities": [
+      {
+        "id": "roof-region",
+        "kind": "Space",
+        "kernels": []
+      },
+      {
+        "id": "aalto-roof",
+        "kind": {
+          "Boundary": {
+            "kind": "Roof"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities",
+          "Energy"
+        ]
+      },
+      {
+        "id": "synthetic-coverage-field",
+        "kind": "Custom",
+        "kernels": []
+      }
+    ],
+    "geometry": [
+      {
+        "entity_id": "aalto-roof",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 12000000,
+                          "y_um": 8000000
+                        }
+                      },
+                      "base_z_um": 3000000,
+                      "height_um": 800000
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Wave": {
+                      "input": 0,
+                      "amplitude_um": 600000,
+                      "period_um": 4000000,
+                      "cells_u": 24,
+                      "cells_v": 4
+                    }
+                  }
+                }
+              ],
+              "root": 1
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "surface": "Plan"
+        }
+      }
+    ],
+    "material_stacks": [
+      {
+        "entity_id": "aalto-roof",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "roof-shell",
+                "thickness_um": 120000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-wool",
+                "thickness_um": 160000
+              },
+              "thickness_um": {
+                "program_version": 1,
+                "nodes": [
+                  {
+                    "id": 0,
+                    "operation": "U"
+                  },
+                  {
+                    "id": 1,
+                    "operation": {
+                      "Constant": {
+                        "value": 0.5
+                      }
+                    }
+                  },
+                  {
+                    "id": 2,
+                    "operation": {
+                      "Divide": {
+                        "left": 0,
+                        "right": 1
+                      }
+                    }
+                  },
+                  {
+                    "id": 3,
+                    "operation": {
+                      "Constant": {
+                        "value": 6.283185307179586
+                      }
+                    }
+                  },
+                  {
+                    "id": 4,
+                    "operation": {
+                      "Multiply": {
+                        "left": 2,
+                        "right": 3
+                      }
+                    }
+                  },
+                  {
+                    "id": 5,
+                    "operation": {
+                      "Sine": {
+                        "input": 4
+                      }
+                    }
+                  },
+                  {
+                    "id": 6,
+                    "operation": {
+                      "Constant": {
+                        "value": 40000.0
+                      }
+                    }
+                  },
+                  {
+                    "id": 7,
+                    "operation": {
+                      "Multiply": {
+                        "left": 5,
+                        "right": 6
+                      }
+                    }
+                  },
+                  {
+                    "id": 8,
+                    "operation": {
+                      "Constant": {
+                        "value": 160000.0
+                      }
+                    }
+                  },
+                  {
+                    "id": 9,
+                    "operation": {
+                      "Add": {
+                        "left": 7,
+                        "right": 8
+                      }
+                    }
+                  }
+                ],
+                "root": 9
+              },
+              "material": {
+                "Striped": {
+                  "first": "insulation-wool",
+                  "second": "insulation-dense",
+                  "frequency_u": 2.0
+                }
+              },
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "roof-ceramic",
+                "thickness_um": 20000
+              },
+              "thickness_um": null,
+              "material": {
+                "Striped": {
+                  "first": "roof-ceramic",
+                  "second": "roof-ceramic-light",
+                  "frequency_u": 2.0
+                }
+              },
+              "properties": [
+                {
+                  "property": "Conductivity",
+                  "expression": {
+                    "program_version": 1,
+                    "nodes": [
+                      {
+                        "id": 0,
+                        "operation": "U"
+                      },
+                      {
+                        "id": 1,
+                        "operation": {
+                          "Constant": {
+                            "value": 1.0
+                          }
+                        }
+                      },
+                      {
+                        "id": 2,
+                        "operation": {
+                          "Divide": {
+                            "left": 0,
+                            "right": 1
+                          }
+                        }
+                      },
+                      {
+                        "id": 3,
+                        "operation": {
+                          "Constant": {
+                            "value": 6.283185307179586
+                          }
+                        }
+                      },
+                      {
+                        "id": 4,
+                        "operation": {
+                          "Multiply": {
+                            "left": 2,
+                            "right": 3
+                          }
+                        }
+                      },
+                      {
+                        "id": 5,
+                        "operation": {
+                          "Sine": {
+                            "input": 4
+                          }
+                        }
+                      },
+                      {
+                        "id": 6,
+                        "operation": {
+                          "Constant": {
+                            "value": 0.1
+                          }
+                        }
+                      },
+                      {
+                        "id": 7,
+                        "operation": {
+                          "Multiply": {
+                            "left": 5,
+                            "right": 6
+                          }
+                        }
+                      },
+                      {
+                        "id": 8,
+                        "operation": {
+                          "Constant": {
+                            "value": 0.65
+                          }
+                        }
+                      },
+                      {
+                        "id": 9,
+                        "operation": {
+                          "Add": {
+                            "left": 7,
+                            "right": 8
+                          }
+                        }
+                      }
+                    ],
+                    "root": 9
+                  }
+                }
+              ]
+            }
+          ],
+          "patch_u": 32,
+          "patch_v": 8
+        }
+      }
+    ],
+    "optics": [],
+    "thermal": [
+      {
+        "entity_id": "aalto-roof",
+        "value": {
+          "interior_resistance_m2k_w": 0.13,
+          "exterior_resistance_m2k_w": 0.04,
+          "condition_id": "roof-air"
+        }
+      }
+    ],
+    "structure": [],
+    "openings": [],
+    "agents": [],
+    "spaces": [
+      {
+        "entity_id": "roof-region",
+        "value": {
+          "id": "roof-region",
+          "name": "Declared roof region, not a closed room",
+          "boundary_ids": [
+            "aalto-roof"
+          ],
+          "closure": "DeclaredBoundaries"
+        }
+      }
+    ],
+    "assemblies": [
+      {
+        "entity_id": "aalto-roof",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "aalto-roof",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "roof-shell",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "insulation-wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "roof-ceramic",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "PositiveZ",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      }
+    ],
+    "ports": [],
+    "relations": [],
+    "instances": [
+      {
+        "entity_id": "synthetic-coverage-field",
+        "value": {
+          "schema_version": 1,
+          "id": "synthetic-coverage-field",
+          "host": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 12000000,
+                          "y_um": 8000000
+                        }
+                      },
+                      "base_z_um": 3000000,
+                      "height_um": 800000
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Wave": {
+                      "input": 0,
+                      "amplitude_um": 600000,
+                      "period_um": 4000000,
+                      "cells_u": 24,
+                      "cells_v": 4
+                    }
+                  }
+                }
+              ],
+              "root": 1
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "detail": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 150000,
+                          "y_um": 10000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 1000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "grid": {
+            "rows": 1000000,
+            "columns": 1,
+            "origin_um": {
+              "x_um": 3000000,
+              "y_um": 3000000,
+              "z_um": 3800000
+            },
+            "row_step_um": {
+              "x_um": 200000,
+              "y_um": 0,
+              "z_um": 0
+            },
+            "column_step_um": {
+              "x_um": 0,
+              "y_um": 0,
+              "z_um": 0
+            }
+          },
+          "detail_acceleration_bounds_um": {
+            "min_um": {
+              "x_um": 0,
+              "y_um": 0,
+              "z_um": 0
+            },
+            "max_um": {
+              "x_um": 150000,
+              "y_um": 10000,
+              "z_um": 1000
+            }
+          }
+        }
+      }
+    ],
+    "custom": [],
+    "index": {
+      "entities": {
+        "roof-region": 0,
+        "aalto-roof": 1,
+        "synthetic-coverage-field": 2
+      },
+      "geometry": {
+        "aalto-roof": 0
+      },
+      "stacks": {
+        "aalto-roof": 0
+      },
+      "optics": {},
+      "thermal": {
+        "aalto-roof": 0
+      },
+      "structure": {},
+      "openings": {},
+      "agents": {},
+      "assemblies": {
+        "aalto-roof": 0
+      },
+      "spaces": {
+        "roof-region": 0
+      },
+      "custom": {},
+      "ports": {},
+      "relations": {},
+      "instances": {
+        "synthetic-coverage-field": 0
+      },
+      "opening_hosts": {},
+      "port_relations": {}
+    }
+  },
+  "site": {
+    "location": "Nominal sample location, not a survey",
+    "latitude_microdegrees": 60000000,
+    "longitude_microdegrees": 24000000,
+    "north_azimuth_millidegrees": 180000,
+    "azimuth_convention": "ClockwiseFromNorth"
+  },
+  "scenarios": [
+    {
+      "schema_version": 1,
+      "id": "roof-steady-demo",
+      "units": "SI_v1",
+      "kind": "Steady",
+      "time": {
+        "Instant": {
+          "utc_epoch_seconds": 0
+        }
+      },
+      "conditions": [
+        {
+          "id": "roof-air",
+          "sample": {
+            "indoor_air_temperature_millic": 20000,
+            "outdoor_air_temperature_millic": -10000,
+            "ground_temperature_millic": 10000,
+            "outdoor_relative_humidity_ppm": null,
+            "direct_normal_irradiance_w_m2": null,
+            "diffuse_horizontal_irradiance_w_m2": null,
+            "longwave_sky_irradiance_w_m2": null,
+            "wind_pressure_pa": null,
+            "wind_direction_millidegrees": null,
+            "rain_rate_mm_h": null,
+            "snow_load_pa": null,
+            "surface_wetness_fraction": null,
+            "dust_extinction_fraction": null,
+            "occupancy_gain_w_m2": null
+          },
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ],
+      "time_series": null,
+      "graph": {
+        "nodes": [
+          {
+            "id": "boundary-inputs",
+            "kernel": "scarpa.boundary.constant/1",
+            "depends_on": [],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 0.0,
+              "relative": 0.0,
+              "units": "millicelsius"
+            }
+          },
+          {
+            "id": "static-1d",
+            "kernel": "scarpa.quantities.static-1d/1",
+            "depends_on": [
+              "boundary-inputs"
+            ],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 1e-9,
+              "relative": 1e-9,
+              "units": "SI report units"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "solver_runs": [],
+  "budget": {
+    "max_entities": 16384,
+    "max_component_records": 131072,
+    "max_recipe_nodes": 512,
+    "max_evaluated_solids": 16384,
+    "max_material_patch_evaluations": 1048576
+  }
+}

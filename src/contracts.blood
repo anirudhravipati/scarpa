@@ -1,0 +1,356 @@
+/// Authoring contracts shared by geometry, assemblies and spatial interfaces.
+/// Operations never infer supports, room closure, thermal contacts or air paths.
+namespace scarpa.contracts
+
+@derive(std.Json, std.Eq, Copy)
+pub enum WorldConvention {
+    RightHandedZUp,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum AzimuthConvention {
+    CounterclockwiseFromLocalX,
+    ClockwiseFromNorth,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Frame {
+    pub id: str,
+    pub convention: WorldConvention,
+    pub azimuth_convention: AzimuthConvention,
+    pub yaw_millidegrees: i64,
+    pub origin_um: scarpa.model.Point3,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum ReferenceFace {
+    NegativeX,
+    PositiveX,
+    NegativeY,
+    PositiveY,
+    NegativeZ,
+    PositiveZ,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Normal {
+    pub x_milli: i64,
+    pub y_milli: i64,
+    pub z_milli: i64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum LayerGrowth {
+    Inward,
+    Outward,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum LayerBuildUp {
+    /// Uniform physical layers derive and validate the substrate envelope.
+    EnvelopeCoupled,
+    /// An explicitly authored surface recipe is projected for quantities; no
+    /// coupled layer-solid geometry is claimed.
+    FixedEnvelope,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct LayerPolicy {
+    pub datum: ReferenceFace,
+    pub growth: LayerGrowth,
+    pub build_up: LayerBuildUp,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum LayerAttachment {
+    Substrate,
+    Bonded,
+    Attached,
+    ExplicitAirGap,
+}
+
+@derive(std.Json, std.Eq)
+pub struct LayerReference {
+    pub layer_index: u64,
+    pub material_id: str,
+    pub attachment: LayerAttachment,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Assembly {
+    pub schema_version: u64 = 1,
+    pub substrate_id: str,
+    pub layers: Vec<LayerReference>,
+    pub policy: LayerPolicy,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum PortKind {
+    Structural,
+    Thermal,
+    Air,
+    Water,
+    Electrical,
+    Data,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Port {
+    pub id: str,
+    pub owner_id: str,
+    pub kind: PortKind,
+    pub reference_face: ReferenceFace,
+    pub position: scarpa.model.Point3,
+    pub outward_normal: Normal,
+    pub frame: Frame,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum RelationKind {
+    Hosts,
+    Connects,
+    Bounds,
+    AdjacentTo,
+    AttachedTo,
+    FlowsTo,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Relation {
+    pub id: str,
+    pub kind: RelationKind,
+    pub from_port: str,
+    pub to_port: str,
+    pub schema_version: u64 = 1,
+}
+
+@derive(std.Json, std.Eq)
+pub enum SpaceClosure {
+    /// A declared boundary/interface list, not an inferred watertight room.
+    DeclaredBoundaries,
+    /// A volume explicitly authored as a source recipe, not an extruded label.
+    AuthoredVolume { recipe: scarpa.geometry.SourceRecipe },
+}
+
+@derive(std.Json, std.Eq)
+pub struct Space {
+    pub id: str,
+    pub name: str,
+    pub boundary_ids: Vec<str>,
+    pub closure: SpaceClosure,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct InstanceBounds {
+    pub min_um: scarpa.model.Point3,
+    pub max_um: scarpa.model.Point3,
+}
+
+@derive(std.Json, std.Eq)
+pub struct PatternGrid {
+    pub rows: u64,
+    pub columns: u64,
+    pub origin_um: scarpa.model.Point3,
+    pub row_step_um: scarpa.model.Point3,
+    pub column_step_um: scarpa.model.Point3,
+}
+
+@derive(std.Json, std.Eq)
+pub struct InstanceField {
+    pub schema_version: u64 = 1,
+    pub id: str,
+    pub host: scarpa.geometry.SourceRecipe,
+    pub detail: scarpa.geometry.SourceRecipe,
+    pub grid: PatternGrid,
+    /// An acceleration cache, never an assertion that a curved detail is a box.
+    pub detail_acceleration_bounds_um: InstanceBounds,
+}
+
+@derive(std.Json, std.Eq)
+pub struct InstanceSample {
+    pub address: str,
+    pub frame: Frame,
+    pub acceleration_bounds: InstanceBounds,
+}
+
+pub fn InstanceField.cell_count(field: InstanceField) -> u64 fails { scarpa.model.ModelError } {
+    if field.grid.rows == 0 || field.grid.columns == 0 || field.grid.rows > std.u64.MAX / field.grid.columns {
+        fail .InvalidModel { detail: "instance grid must have a nonempty non-overflowing coverage" }
+    }
+    field.grid.rows * field.grid.columns
+}
+
+pub fn InstanceField.sample(field: InstanceField, row: u64, column: u64) -> InstanceSample fails { scarpa.model.ModelError } {
+    let _ = field.cell_count()?
+    if field.schema_version != 1 || field.id.is_empty() || row >= field.grid.rows || column >= field.grid.columns {
+        fail .InvalidModel { detail: "instance sample is outside its declared grid" }
+    }
+    field.host.validate_metadata()?
+    field.detail.validate_metadata()?
+    let volume_m3 = scarpa.geometry.EvaluatedGeometry.volume_m3(field.detail.evaluate()?)
+    if !volume_m3.is_finite() || volume_m3 <= 0.0 {
+        fail .InvalidModel { detail: "bounded instance sampling needs positive finite evaluated detail volume" }
+    }
+    let origin = field.grid.origin_um
+    let row_offset = field.grid.row_step_um
+    let column_offset = field.grid.column_step_um
+    let position = scarpa.model.Point3 {
+        x_um: origin.x_um + row.to_i64() * row_offset.x_um + column.to_i64() * column_offset.x_um,
+        y_um: origin.y_um + row.to_i64() * row_offset.y_um + column.to_i64() * column_offset.y_um,
+        z_um: origin.z_um + row.to_i64() * row_offset.z_um + column.to_i64() * column_offset.z_um,
+    }
+    let frame = field.detail.frame
+    frame.origin_um = position
+    InstanceSample {
+        address: "${field.id}/${row}/${column}",
+        frame: frame.clone(),
+        acceleration_bounds: field.acceleration_bounds(frame),
+    }
+}
+
+pub fn Frame.to_world(frame: Frame, point: scarpa.model.Point3) -> scarpa.model.Point3 {
+    let turn = (frame.yaw_millidegrees % 360_000) / 90_000
+    let turn_normalized = if turn < 0 { turn + 4 } else { turn }
+    let (x, y) = match turn_normalized {
+        0 => (point.x_um, point.y_um),
+        1 => (-point.y_um, point.x_um),
+        2 => (-point.x_um, -point.y_um),
+        _ => (point.y_um, -point.x_um),
+    }
+    scarpa.model.Point3 { x_um: x + frame.origin_um.x_um, y_um: y + frame.origin_um.y_um, z_um: point.z_um + frame.origin_um.z_um }
+}
+
+pub fn InstanceField.acceleration_bounds(field: InstanceField, frame: Frame) -> InstanceBounds {
+    let bounds = field.detail_acceleration_bounds_um
+    let first = frame.to_world(bounds.min_um)
+    let minimum = first
+    let maximum = first
+    for x in [bounds.min_um.x_um, bounds.max_um.x_um] {
+        for y in [bounds.min_um.y_um, bounds.max_um.y_um] {
+            for z in [bounds.min_um.z_um, bounds.max_um.z_um] {
+                let point = frame.to_world(scarpa.model.Point3 { x_um: x, y_um: y, z_um: z })
+                if point.x_um < minimum.x_um { minimum.x_um = point.x_um }
+                if point.x_um > maximum.x_um { maximum.x_um = point.x_um }
+                if point.y_um < minimum.y_um { minimum.y_um = point.y_um }
+                if point.y_um > maximum.y_um { maximum.y_um = point.y_um }
+                if point.z_um < minimum.z_um { minimum.z_um = point.z_um }
+                if point.z_um > maximum.z_um { maximum.z_um = point.z_um }
+            }
+        }
+    }
+    InstanceBounds { min_um: minimum, max_um: maximum }
+}
+
+pub fn face_normal(face: ReferenceFace) -> Normal {
+    match face {
+        .NegativeX => Normal { x_milli: -1000, y_milli: 0, z_milli: 0 },
+        .PositiveX => Normal { x_milli: 1000, y_milli: 0, z_milli: 0 },
+        .NegativeY => Normal { x_milli: 0, y_milli: -1000, z_milli: 0 },
+        .PositiveY => Normal { x_milli: 0, y_milli: 1000, z_milli: 0 },
+        .NegativeZ => Normal { x_milli: 0, y_milli: 0, z_milli: -1000 },
+        .PositiveZ => Normal { x_milli: 0, y_milli: 0, z_milli: 1000 },
+    }
+}
+
+pub fn layer_normal(policy: LayerPolicy) -> Normal {
+    let normal = face_normal(policy.datum)
+    let sign = match policy.growth {
+        .Inward => -1,
+        .Outward => 1,
+    }
+    Normal { x_milli: normal.x_milli * sign, y_milli: normal.y_milli * sign, z_milli: normal.z_milli * sign }
+}
+
+pub fn Frame.validate(frame: Frame) -> () fails { scarpa.model.ModelError } {
+    if frame.id.is_empty() { fail .InvalidModel { detail: "frame ID must be nonempty" } }
+    for coordinate in [frame.origin_um.x_um, frame.origin_um.y_um, frame.origin_um.z_um] {
+        if coordinate.abs() > 1_000_000_000_000_000 {
+            fail .Unsupported { feature: "frame origins outside the supported micrometre range", detail: "use an explicit site transform before this backend" }
+        }
+    }
+    match frame.azimuth_convention {
+        .CounterclockwiseFromLocalX => {},
+        .ClockwiseFromNorth => {},
+    }
+    let quarter_turn = frame.yaw_millidegrees % 90_000
+    if quarter_turn != 0 {
+        fail .Unsupported { feature: "non-axis-aligned local frames", detail: "${frame.id} requires a general 3D frame backend" }
+    }
+}
+
+pub fn Frame.local_frame() -> Frame {
+    Frame {
+        id: "local",
+        convention: .RightHandedZUp,
+        azimuth_convention: .CounterclockwiseFromLocalX,
+        yaw_millidegrees: 0,
+        origin_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+    }
+}
+
+pub fn Frame.world_normal(frame: Frame, face: ReferenceFace) -> Normal {
+    let normal = face_normal(face)
+    let point = frame.to_world(scarpa.model.Point3 { x_um: normal.x_milli, y_um: normal.y_milli, z_um: normal.z_milli })
+    Normal { x_milli: point.x_um - frame.origin_um.x_um, y_milli: point.y_um - frame.origin_um.y_um, z_milli: point.z_um - frame.origin_um.z_um }
+}
+
+pub fn Frame.rotate_face(frame: Frame, face: ReferenceFace) -> ReferenceFace {
+    let normal = frame.world_normal(face)
+    match (normal.x_milli, normal.y_milli, normal.z_milli) {
+        (-1000, 0, 0) => .NegativeX,
+        (1000, 0, 0) => .PositiveX,
+        (0, -1000, 0) => .NegativeY,
+        (0, 1000, 0) => .PositiveY,
+        (0, 0, -1000) => .NegativeZ,
+        _ => .PositiveZ,
+    }
+}
+
+pub fn Port.validate(port: Port) -> () fails { scarpa.model.ModelError } {
+    port.frame.validate()?
+    if port.id.is_empty() || port.owner_id.is_empty() { fail .InvalidModel { detail: "port and owner IDs must be nonempty" } }
+    let expected = face_normal(port.reference_face)
+    if port.outward_normal != expected { fail .InvalidModel { detail: "${port.id} outward normal contradicts its reference face" } }
+}
+
+pub fn Assembly.validate(assembly: Assembly) -> () fails { scarpa.model.ModelError } {
+    if assembly.schema_version != 1 || assembly.substrate_id.is_empty() || assembly.layers.len() == 0 {
+        fail .InvalidModel { detail: "assembly requires v1 schema, substrate and ordered layers" }
+    }
+    for i in 0..assembly.layers.len() {
+        let layer = assembly.layers[i]
+        if layer.layer_index != i || layer.material_id.is_empty() {
+            fail .InvalidModel { detail: "assembly layers must be ordered dense material references" }
+        }
+        if i == 0 && layer.attachment != .Substrate {
+            fail .InvalidModel { detail: "the first reference layer must identify the substrate" }
+        }
+        if i > 0 && layer.attachment == .Substrate {
+            fail .InvalidModel { detail: "only one substrate layer is supported per assembly" }
+        }
+    }
+}
+
+pub fn Relation.validate(relation: Relation, from: Port, to: Port) -> () fails { scarpa.model.ModelError } {
+    if relation.id.is_empty() || relation.schema_version != 1 || relation.from_port == relation.to_port {
+        fail .InvalidModel { detail: "relations need a nonempty ID and distinct declared ports" }
+    }
+    if relation.from_port != from.id || relation.to_port != to.id { fail .InvalidModel { detail: "relation/port identity mismatch" } }
+    match relation.kind {
+        .FlowsTo => if from.kind != to.kind || (from.kind != .Air && from.kind != .Water && from.kind != .Thermal && from.kind != .Electrical && from.kind != .Data) {
+            fail .InvalidModel { detail: "FlowsTo requires matching declared transport ports" }
+        },
+        .Connects | .AttachedTo => {
+            if from.owner_id == to.owner_id { fail .InvalidModel { detail: "connections must join two distinct owners" } }
+            if from.position != to.position { fail .InvalidModel { detail: "${relation.id} requires coincident declared interface ports" } }
+            let from_normal = from.frame.world_normal(from.reference_face)
+            let to_normal = to.frame.world_normal(to.reference_face)
+            if from_normal.x_milli != -to_normal.x_milli
+                || from_normal.y_milli != -to_normal.y_milli
+                || from_normal.z_milli != -to_normal.z_milli {
+                fail .InvalidModel { detail: "${relation.id} requires opposing outward interface normals" }
+            }
+        },
+        .Hosts | .Bounds | .AdjacentTo => {},
+    }
+}

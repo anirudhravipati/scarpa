@@ -1,0 +1,380 @@
+/// Versioned scene storage. Typed entities/components are authoritative; v1
+/// is an explicit migration with declared semantics, never a second live model.
+namespace scarpa.model
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Point2 {
+    pub x_um: i64,
+    pub y_um: i64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub struct Point3 {
+    pub x_um: i64,
+    pub y_um: i64,
+    pub z_um: i64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum BoundaryKind {
+    Wall,
+    Slab,
+    Roof,
+    Partition,
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum OpeningKind {
+    Door,
+    Window,
+}
+
+@derive(std.Json, std.Eq)
+pub enum Behavior {
+    InspectionRound { boundary_id: str, added_insulation_um: i64 },
+}
+
+@derive(std.Json, std.Eq)
+pub struct AgentState {
+    pub space_id: str,
+    pub position: Point3,
+    pub goal: str,
+    pub behavior: Behavior,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Building {
+    pub schema_version: u64,
+    pub id: str,
+    pub name: str,
+    pub materials: Vec<scarpa.fields.Material>,
+    pub entities: scarpa.ecs.Store,
+    pub site: scarpa.analysis.Site,
+    pub scenarios: Vec<scarpa.analysis.Scenario>,
+    pub solver_runs: Vec<scarpa.analysis.SolverRun> = [],
+    pub budget: scarpa.analysis.ResourceBudget = scarpa.analysis.ResourceBudget {},
+}
+
+@derive(std.Eq, std.Show)
+pub enum ModelError {
+    InvalidModel { detail: str },
+    UnknownId { kind: str, id: str },
+    InvalidSequence { expected: u64, found: u64 },
+    NonMonotonicTick { previous: u64, found: u64 },
+    Unsupported { feature: str, detail: str },
+}
+
+@derive(std.Json)
+struct DesignFingerprint {
+    id: str,
+    name: str,
+    materials: Vec<scarpa.fields.Material>,
+    entities: scarpa.ecs.Store,
+    site: scarpa.analysis.Site,
+    budget: scarpa.analysis.ResourceBudget,
+}
+
+pub fn Building.design_hash(building: Building) -> str {
+    scarpa.geometry.canonical_hash(DesignFingerprint {
+        id: building.id.clone(),
+        name: building.name.clone(),
+        materials: building.materials.clone(),
+        entities: building.entities.clone(),
+        site: building.site.clone(),
+        budget: building.budget,
+    })
+}
+
+pub fn Building.scenario(building: Building, id: str) -> scarpa.analysis.Scenario fails { ModelError } {
+    for scenario in building.scenarios {
+        if scenario.id == id { return scenario.clone() }
+    }
+    fail .UnknownId { kind: "scenario", id: id.clone() }
+}
+
+fn validate_material(material: scarpa.fields.Material) -> () fails { ModelError } {
+    if material.schema_version != 1 || material.properties.len() == 0 {
+        fail .InvalidModel { detail: "${material.id} needs versioned property schemas" }
+    }
+    if !material.conductivity_w_mk.is_finite() || material.conductivity_w_mk <= 0.0
+        || !material.cost_per_m2.is_finite() || material.cost_per_m2 < 0.0
+        || !material.embodied_carbon_kg_co2e_per_m2.is_finite() || material.embodied_carbon_kg_co2e_per_m2 < 0.0 {
+        fail .InvalidModel { detail: "${material.id} has invalid thermal or quantity factors" }
+    }
+    let seen = Set.new<scarpa.fields.MaterialProperty>()
+    for property in material.properties {
+        if !seen.insert(property.property) { fail .InvalidModel { detail: "duplicate material property schema" } }
+        if property.schema_version != 1 || property.units.is_empty() {
+            fail .InvalidModel { detail: "${material.id} has an unversioned or unlabeled property" }
+        }
+        property.provenance.validate()?
+        if property.property == .Conductivity && property.units != "W/(m.K)" {
+            fail .InvalidModel { detail: "${material.id} conductivity uses incompatible units" }
+        }
+    }
+}
+
+pub fn Building.validate(building: Building) -> () fails { ModelError } {
+    if building.schema_version != 2 || building.id.is_empty() || building.name.is_empty() {
+        fail .InvalidModel { detail: "current building schema_version must be 2 with a nonempty ID/name" }
+    }
+    building.budget.validate()?
+    let material_ids = Set.new<str>()
+    for material in building.materials {
+        if material.id.is_empty() || !material_ids.insert(material.id.clone()) {
+            fail .InvalidModel { detail: "material IDs must be nonempty and unique" }
+        }
+        validate_material(material)?
+    }
+    if building.site.latitude_microdegrees < -90_000_000 || building.site.latitude_microdegrees > 90_000_000
+        || building.site.longitude_microdegrees < -180_000_000 || building.site.longitude_microdegrees > 180_000_000
+        || building.site.azimuth_convention != .ClockwiseFromNorth {
+        fail .InvalidModel { detail: "site coordinates/azimuth convention are invalid or unsupported" }
+    }
+    building.entities.validate_tables(building.budget)?
+    for space in building.entities.spaces {
+        if space.value.id != space.entity_id || space.value.name.is_empty() {
+            fail .InvalidModel { detail: "space component and entity IDs must agree" }
+        }
+        for boundary_id in space.value.boundary_ids { let _ = building.entities.entity(boundary_id)? }
+        if space.value.closure is .AuthoredVolume { recipe } { recipe.validate_metadata()? }
+    }
+    let scenario_ids = Set.new<str>()
+    let run_ids = Set.new<str>()
+    for scenario in building.scenarios {
+        scenario.validate()?
+        if !scenario_ids.insert(scenario.id.clone()) { fail .InvalidModel { detail: "scenario IDs must be unique" } }
+    }
+    for run in building.solver_runs {
+        if !run_ids.insert(run.id.clone()) { fail .InvalidModel { detail: "solver run IDs must be unique" } }
+        run.validate(building.scenario(run.scenario_id)?, building)?
+    }
+    building.entities.validate_components(building.materials, building)?
+}
+
+@derive(std.Json)
+priv struct LegacyGeometry {
+    profile: Vec<Point2>,
+    extrusion_um: i64,
+    position: Point3,
+    host_edge: u64,
+}
+
+@derive(std.Json)
+priv struct LegacyOpening {
+    id: str,
+    kind: OpeningKind,
+    width_um: i64,
+    height_um: i64,
+    sill_height_um: i64,
+    layers: Vec<scarpa.fields.MaterialLayer>,
+}
+
+@derive(std.Json)
+priv struct LegacyBoundary {
+    id: str,
+    kind: BoundaryKind,
+    geometry: LegacyGeometry,
+    layers: Vec<scarpa.fields.MaterialLayer>,
+    openings: Vec<LegacyOpening>,
+    interior_resistance_m2k_w: f64,
+    exterior_resistance_m2k_w: f64,
+}
+
+@derive(std.Json, Copy)
+priv enum LegacyBehavior {
+    InspectionRound { boundary_index: u64, added_insulation_um: i64 },
+}
+
+@derive(std.Json)
+priv struct LegacyAgent {
+    id: str,
+    space_id: str,
+    position: Point3,
+    goal: str,
+    behavior: LegacyBehavior,
+}
+
+@derive(std.Json)
+priv struct LegacySpace {
+    id: str,
+    name: str,
+    boundary_ids: Vec<str>,
+}
+
+@derive(std.Json)
+priv struct LegacyEnvironment {
+    location: str,
+    latitude_microdegrees: i64,
+    longitude_microdegrees: i64,
+    orientation_millidegrees: i64,
+    outdoor_temperature_millic: i64,
+    ground_temperature_millic: i64,
+}
+
+@derive(std.Json)
+priv struct LegacyBuilding {
+    schema_version: u64,
+    id: str,
+    name: str,
+    spaces: Vec<LegacySpace>,
+    materials: Vec<scarpa.fields.Material>,
+    boundaries: Vec<LegacyBoundary>,
+    environment: LegacyEnvironment,
+    agents: Vec<LegacyAgent>,
+}
+
+fn layer_references(layers: [scarpa.fields.MaterialLayer]) -> Vec<scarpa.contracts.LayerReference> {
+    let result: Vec<scarpa.contracts.LayerReference> = []
+    for i in 0..layers.len() {
+        result.push(scarpa.contracts.LayerReference {
+            layer_index: i,
+            material_id: layers[i].material_id.clone(),
+            attachment: if i == 0 { .Substrate } else { .Bonded },
+        })
+    }
+    result
+}
+
+fn LegacyBuilding.into_current(move legacy: LegacyBuilding) -> Building fails { ModelError } {
+    if legacy.schema_version != 1 { fail .InvalidModel { detail: "legacy schema_version must be 1" } }
+    let store = scarpa.ecs.Store.empty()
+    for space in legacy.spaces {
+        store.entities.push(scarpa.ecs.Entity { id: space.id.clone(), kind: .Space, kernels: [] })
+        store.spaces.push(scarpa.ecs.record(space.id, scarpa.contracts.Space {
+            id: space.id.clone(),
+            name: space.name.clone(),
+            boundary_ids: space.boundary_ids.clone(),
+            closure: .DeclaredBoundaries,
+        }))
+    }
+    for boundary in legacy.boundaries {
+        if boundary.geometry.host_edge != 0 { fail .Unsupported { feature: "legacy nonzero host edges", detail: "explicitly migrate the named reference face before importing" } }
+        let rect = scarpa.geometry.profile_rectangle(boundary.geometry.profile)?
+        let positioned = scarpa.geometry.checked_rectangle(
+            rect.min.x_um + boundary.geometry.position.x_um,
+            rect.min.y_um + boundary.geometry.position.y_um,
+            rect.max.x_um + boundary.geometry.position.x_um,
+            rect.max.y_um + boundary.geometry.position.y_um,
+        )?
+        let tree = scarpa.geometry.extrusion(positioned, boundary.geometry.position.z_um, boundary.geometry.extrusion_um)?
+        store.entities.push(scarpa.ecs.Entity {
+            id: boundary.id.clone(),
+            kind: .Boundary { kind: boundary.kind },
+            kernels: [.Geometry, .Quantities, .Energy, .Appearance],
+        })
+        store.material_stacks.push(scarpa.ecs.record(boundary.id, scarpa.fields.MaterialStack.constant(boundary.layers)))
+        store.assemblies.push(scarpa.ecs.record(boundary.id, scarpa.contracts.Assembly {
+            substrate_id: boundary.id.clone(),
+            layers: layer_references(boundary.layers),
+            policy: scarpa.contracts.LayerPolicy { datum: .NegativeY, growth: .Inward, build_up: .EnvelopeCoupled },
+        }))
+        store.thermal.push(scarpa.ecs.record(boundary.id, scarpa.ecs.Thermal {
+            interior_resistance_m2k_w: boundary.interior_resistance_m2k_w,
+            exterior_resistance_m2k_w: boundary.exterior_resistance_m2k_w,
+            condition_id: .Some("legacy-steady-air"),
+        }))
+        store.optics.push(scarpa.ecs.record(boundary.id, scarpa.ecs.Optics {
+            visible_transmittance: 0.0,
+            solar_transmittance: 0.0,
+            visible_reflectance: 0.5,
+            roughness: 0.8,
+        }))
+        for opening in boundary.openings {
+            let cut_node_id = tree.nodes.len()
+            let min_v_um = boundary.geometry.position.z_um + opening.sill_height_um
+            let cut_rectangle = scarpa.geometry.checked_rectangle(positioned.min.x_um, positioned.min.y_um, positioned.min.x_um + opening.width_um, positioned.max.y_um)?
+            tree.nodes.push(scarpa.geometry.Node {
+                id: cut_node_id,
+                operation: .Extrusion { rectangle: cut_rectangle, base_z_um: min_v_um, height_um: opening.height_um },
+            })
+            tree.nodes.push(scarpa.geometry.Node { id: cut_node_id + 1, operation: .Subtract { left: tree.root, right: cut_node_id } })
+            tree.root = cut_node_id + 1
+            store.entities.push(scarpa.ecs.Entity { id: opening.id.clone(), kind: .Opening, kernels: [.Openings] })
+            store.openings.push(scarpa.ecs.record(opening.id, scarpa.ecs.Opening {
+                host_entity_id: boundary.id.clone(),
+                kind: opening.kind,
+                placement_policy: .LegacyOriginDefault,
+                cut_node_id: .Some(cut_node_id),
+                min_u_um: positioned.min.x_um,
+                min_v_um: boundary.geometry.position.z_um + opening.sill_height_um,
+                width_um: opening.width_um,
+                height_um: opening.height_um,
+            }))
+            store.material_stacks.push(scarpa.ecs.record(opening.id, scarpa.fields.MaterialStack.constant(opening.layers)))
+            let pane_depth = 0
+            for layer in opening.layers { pane_depth += layer.thickness_um }
+            let pane_rectangle = scarpa.geometry.checked_rectangle(positioned.min.x_um, positioned.min.y_um, positioned.min.x_um + opening.width_um, positioned.min.y_um + pane_depth)?
+            store.geometry.push(scarpa.ecs.record(opening.id, scarpa.geometry.Component {
+                source: scarpa.geometry.SourceRecipe {
+                    tree: scarpa.geometry.extrusion(pane_rectangle, min_v_um, opening.height_um)?,
+                    frame: scarpa.contracts.Frame.local_frame(), datum: .NegativeY, representation: .Nominal,
+                },
+                surface: .Vertical,
+            }))
+            store.assemblies.push(scarpa.ecs.record(opening.id, scarpa.contracts.Assembly {
+                substrate_id: opening.id.clone(),
+                layers: layer_references(opening.layers),
+                policy: scarpa.contracts.LayerPolicy { datum: .NegativeY, growth: .Inward, build_up: .EnvelopeCoupled },
+            }))
+        }
+        store.geometry.push(scarpa.ecs.record(boundary.id, scarpa.geometry.Component {
+            source: scarpa.geometry.SourceRecipe { tree, frame: scarpa.contracts.Frame.local_frame(), datum: .NegativeY, representation: .Nominal },
+            surface: .Vertical,
+        }))
+    }
+    for agent in legacy.agents {
+        let (boundary_id, behavior) = match agent.behavior {
+            .InspectionRound { boundary_index, added_insulation_um } => {
+                if boundary_index >= legacy.boundaries.len() { fail .InvalidModel { detail: "legacy inspection boundary is out of range" } }
+                let id = legacy.boundaries[boundary_index].id.clone()
+                (id.clone(), scarpa.model.Behavior.InspectionRound { boundary_id: id, added_insulation_um })
+            },
+        }
+        store.entities.push(scarpa.ecs.Entity { id: agent.id.clone(), kind: .Agent, kernels: [.Agents] })
+        store.agents.push(scarpa.ecs.record(agent.id, scarpa.model.AgentState {
+            space_id: agent.space_id.clone(), position: agent.position, goal: agent.goal.clone(), behavior,
+        }))
+    }
+    let materials: Vec<scarpa.fields.Material> = [material.clone().with_legacy_provenance() for material in legacy.materials]
+    let scenario = scarpa.analysis.steady_air(
+        "legacy-steady",
+        21_000,
+        legacy.environment.outdoor_temperature_millic,
+        legacy.environment.ground_temperature_millic,
+        scarpa.analysis.InputProvenance.legacy(),
+    )
+    Building {
+        schema_version: 2,
+        id: legacy.id,
+        name: legacy.name,
+        materials,
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: legacy.environment.location,
+            latitude_microdegrees: legacy.environment.latitude_microdegrees,
+            longitude_microdegrees: legacy.environment.longitude_microdegrees,
+            north_azimuth_millidegrees: legacy.environment.orientation_millidegrees,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [scenario],
+        budget: scarpa.analysis.ResourceBudget {},
+    }
+}
+
+pub fn Building.from_json(text: str) -> Building fails { std.json.Bad, ModelError } {
+    let version = std.json.Cursor.new(text).field("schema_version")?.as_u64()?
+    let building = match version {
+        1 => std.json.decode<LegacyBuilding>(text)?.into_current()?,
+        2 => std.json.decode<Building>(text)?,
+        _ => fail .InvalidModel { detail: "unsupported building schema_version $version" },
+    }
+    building.entities.reindex()?
+    building.validate()?
+    building
+}
+
+pub fn Building.to_json(b: Building) -> str fails { ModelError } {
+    b.validate()?
+    std.json.encode_pretty(b)
+}

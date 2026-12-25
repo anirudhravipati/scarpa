@@ -1,0 +1,274 @@
+namespace scarpa.core_tests
+
+const EXAMPLE: str = "examples/insulated-wall.scarpa.json"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn fixture() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(EXAMPLE)?)?
+}
+
+fn unchanged(move store: std.sync.Shared<std.sync.Mutex<scarpa.agent.World>>, expected_json: str) fails { scarpa.model.ModelError } {
+    match std.sync.Shared.try_unwrap_mutex(move store) {
+        .Ok(world) => {
+            assert world.building.to_json()? == expected_json
+            assert world.journal.events.len() == 0
+        },
+        .Err(leaked) => {
+            std.sync.Shared.release_mutex(move leaked)
+            fail .InvalidModel { detail: "test effect layer leaked world state" }
+        },
+    }
+}
+
+test "legacy wall imports into typed components and v2 JSON round-trips" {
+    provide { std.sys.SystemFs } {
+        let first = fixture()?
+        assert first.schema_version == 2
+        assert first.entities.geometry.len() == 2
+        assert first.entities.material_stacks.len() == 2
+        assert first.entities.agents.len() == 1
+        assert first.entities.entity_index("wall-south") is .Some
+        let second = scarpa.model.Building.from_json(first.to_json()?)?
+        assert first == second
+        assert first.entities.material_stack("wall-south")?.layers.len() == 3
+    }
+}
+
+test "constant component stacks preserve thermal quantities and integrate energy" {
+    provide { std.sys.SystemFs } {
+        let r = scarpa.quantities.quantity_report(fixture()?, "wall-south")?
+        let resistance = 0.13 + 0.1 / 0.77 + 0.15 / 0.035 + 0.0125 / 0.25 + 0.04
+        let u = 1.0 / resistance
+        let window_r = 0.17 + 0.024 / 0.96
+        let combined = (12.9 * u + 2.1 / window_r) / 15.0
+        assert close(r.opaque_resistance_m2k_w, resistance, 0.000_000_001)
+        assert close(r.opaque_u_value_w_m2k, u, 0.000_000_001)
+        assert close(r.area_weighted_u_value_w_m2k, combined, 0.000_000_001)
+        assert close(r.gross_area_m2, 15.0, 0.000_000_001)
+        assert close(r.opaque_area_m2, 12.9, 0.000_000_001)
+        assert r.layers.len() == 4
+        assert close(r.layers[0].volume_m3, 1.29, 0.000_000_001)
+        assert close(r.layers[1].volume_m3, 1.935, 0.000_000_001)
+        assert close(r.layers[2].volume_m3, 0.16125, 0.000_000_001)
+        assert close(r.layers[3].volume_m3, 0.0504, 0.000_000_001)
+        assert close(r.total_cost, 520.35, 0.000_000_001)
+        assert close(r.total_embodied_carbon_kg_co2e, 133.95, 0.000_000_001)
+        assert r.energy is .Some(scarpa.quantities.Energy { heat_flow_w, .. }) && close(heat_flow_w, combined * 15.0 * -16.0, 0.000_000_001)
+    }
+}
+
+test "custom typed values and per-kernel requirements validate at load" {
+    provide { std.sys.SystemFs } {
+        let building = fixture()?
+        let wall_index = building.entities.entity_index("wall-south")
+        if wall_index is .Some(index) { building.entities.entities[index].kernels.push(.Structure) }
+        building.entities.structure.push(scarpa.ecs.record("wall-south", scarpa.ecs.Structure {
+            elastic_modulus_mpa: 10_000.0, compressive_strength_mpa: 8.0, density_kg_m3: 2_000.0,
+        }))
+        let values: Vec<scarpa.ecs.CustomValue> = [
+            .Int { value: 7 },
+            .Float { value: 2.5 },
+            .Bool { value: true },
+            .Text { value: "brick" },
+            .Unit { value: 62.0, unit: "kg/m3" },
+        ]
+        for i in 0..values.len() {
+            building.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom {
+                r#namespace: "tests.m2", name: "value-${i}", value: values[i].clone(),
+            }))
+        }
+        building.entities.reindex()?
+        building.validate()?
+        match building.entities.custom("wall-south", "tests.m2", "value-4") {
+            .Some(.Unit { value, unit }) => { assert value == 62.0; assert unit == "kg/m3" },
+            _ => assert false,
+        }
+        building.entities.thermal = []
+        building.entities.reindex()?
+        assert building.entities.space("room-01")?.id == "room-01"
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.UnknownId { .. })
+    }
+}
+
+test "six effects update shared assembly fields and log hashes" {
+    provide { std.sys.SystemFs } {
+        let original = fixture()?
+        let result = scarpa.sim.run(original.clone(), 6)?
+        assert result.journal.schema_version == 2
+        assert result.journal.events.len() == 6
+        assert result.journal.events[0].effect is scarpa.agent.Effect.Sense { .. }
+        assert result.journal.events[1].effect is scarpa.agent.Effect.Move { .. }
+        assert result.journal.events[2].effect == scarpa.agent.Effect.Wait { ticks: 1 }
+        assert result.journal.events[3].effect is scarpa.agent.Effect.EmitMetric { .. }
+        assert result.journal.events[4].effect is scarpa.agent.Effect.EditAssembly { .. }
+        assert result.journal.events[5].effect is scarpa.agent.Effect.Sense { .. }
+        assert result.building.entities.agents[0].value.position.x_um == 1_000_000
+        let geometry = result.building.entities.geometry("wall-south")?
+        let tree = geometry.source.tree
+        match tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => {
+                assert rectangle.max.y_um == 312_500
+                assert rectangle.max.y_um - rectangle.min.y_um == 312_500
+            },
+            _ => assert false,
+        }
+        let stack = result.building.entities.material_stack("wall-south")?
+        let thickness = match stack.layers[1].thickness_um {
+            .Some(expression) => expression.evaluate(0.5, 0.5)?.round().to_i64(),
+            .None => stack.layers[1].base.thickness_um,
+        }
+        assert thickness == 200_000
+        assert 100_000 + thickness + 12_500 == 312_500
+        let modified = scarpa.quantities.quantity_report(result.building, "wall-south")?
+        let initial = scarpa.quantities.quantity_report(original, "wall-south")?
+        assert modified.geometry_mesh_hash != initial.geometry_mesh_hash
+        assert modified.geometry_volume_hash != initial.geometry_volume_hash
+        assert close(modified.opaque_u_value_w_m2k, 0.16490341371482417, 0.000_000_001)
+        match result.journal.events[4].effect {
+            .EditAssembly { edit } => {
+                assert edit.geometry[0].program_version == 1
+                assert edit.geometry[0].mesh_hash == modified.geometry_mesh_hash
+                assert edit.geometry[0].volume_hash == modified.geometry_volume_hash
+            },
+            _ => assert false,
+        }
+    }
+}
+
+test "repeat runs exact replay JSON and formula divergence rejection" {
+    provide { std.sys.SystemFs } {
+        let first = scarpa.sim.run(fixture()?, 6)?
+        let second = scarpa.sim.run(fixture()?, 6)?
+        let building_json = first.building.to_json()?
+        assert building_json == second.building.to_json()?
+        let journal_json = scarpa.sim.Journal.to_json(first.journal)?
+        assert journal_json == scarpa.sim.Journal.to_json(second.journal)?
+        let replayed = scarpa.sim.replay(fixture()?, first.journal)?
+        assert replayed.building.to_json()? == building_json
+        assert scarpa.sim.Journal.to_json(replayed.journal)? == journal_json
+        let wait = first.journal
+        let initial_wait = fixture()?
+        wait.events[2].effect = .Wait { ticks: 2 }
+        assert (try { scarpa.sim.replay(initial_wait, wait)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let hashes = first.journal
+        let initial_hashes = fixture()?
+        match hashes.events[4].effect {
+            .EditAssembly { edit } => {
+                let changed = edit.clone()
+                changed.geometry[0].mesh_hash = "diverged"
+                hashes.events[4].effect = .EditAssembly { edit: changed }
+            },
+            _ => assert false,
+        }
+        assert (try { scarpa.sim.replay(initial_hashes, hashes)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let formula = first.journal
+        let initial_formula = fixture()?
+        match formula.events[4].effect {
+            .EditAssembly { edit } => {
+                let changed = edit.clone()
+                changed.material.formula.nodes[0].operation = .Constant { value: 210_000.0 }
+                formula.events[4].effect = .EditAssembly { edit: changed }
+            },
+            _ => assert false,
+        }
+        assert (try { scarpa.sim.replay(initial_formula, formula)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}
+
+test "no-op ticks do not add events or change exact replay state" {
+    provide { std.sys.SystemFs } {
+        let result = scarpa.sim.run(fixture()?, 20)?
+        assert result.journal.events.len() == 6
+        let replayed = scarpa.sim.replay(fixture()?, result.journal)?
+        assert replayed.building == result.building
+        assert replayed.journal == result.journal
+    }
+}
+
+test "invalid relationships positions and properties are rejected explicitly" {
+    provide { std.sys.SystemFs } {
+        let empty = fixture()?
+        empty.entities.material_stacks[0].value.layers = []
+        assert (try { empty.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let negative = fixture()?
+        negative.entities.thermal[0].value.interior_resistance_m2k_w = -0.1
+        assert (try { negative.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let wide = fixture()?
+        wide.entities.openings[0].value.width_um = 6_000_000
+        assert (try { wide.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let duplicate = fixture()?
+        let window = duplicate.entities.entity("window-south-01")?
+        duplicate.entities.entities.push(window)
+        assert (try { duplicate.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let outside = fixture()?
+        outside.entities.agents[0].value.position.y_um = 4_000_000
+        assert (try { outside.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let overlap = fixture()?
+        overlap.entities.entities.push(scarpa.ecs.Entity { id: "overlapping-window", kind: .Opening, kernels: [.Openings] })
+        overlap.entities.openings.push(scarpa.ecs.record("overlapping-window", overlap.entities.openings[0].value))
+        let stack = overlap.entities.material_stack("window-south-01")?
+        overlap.entities.material_stacks.push(scarpa.ecs.record("overlapping-window", stack))
+        assert (try { overlap.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}
+
+test "inconsistent partial edits roll back state and journal" {
+    provide { std.sys.SystemFs } {
+        let original = fixture()?
+        let before = original.to_json()?
+        let geometry = original.entities.geometry("wall-south")?
+        let (base_z_um, height_um) = match geometry.source.tree.nodes[0].operation {
+            .Extrusion { base_z_um, height_um, .. } => (base_z_um, height_um),
+            _ => fail scarpa.model.ModelError.InvalidModel { detail: "test fixture needs an outer extrusion" },
+        }
+        let rectangle = scarpa.geometry.checked_rectangle(0, 0, 5_000_000, 312_500)?
+        let world = std.sync.Shared.new_mutex(scarpa.agent.World {
+            building: original,
+            tick: 0,
+            journal: scarpa.agent.Journal { schema_version: 2, start_tick: 0, events: [] },
+            active_agent_index: 0,
+            replay: false,
+        })
+        let failure = try {
+            provide { scarpa.agent.ProgramEdit.Journal(world, 0, .None) } {
+                scarpa.agent.ProgramEdit.geometry("wall-south", 0, .Extrusion { rectangle, base_z_um, height_um })?
+            }
+        }
+        assert failure is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        unchanged(world, before)?
+
+        let original_material = fixture()?
+        let before_material = original_material.to_json()?
+        let material_world = std.sync.Shared.new_mutex(scarpa.agent.World {
+            building: original_material,
+            tick: 0,
+            journal: scarpa.agent.Journal { schema_version: 2, start_tick: 0, events: [] },
+            active_agent_index: 0,
+            replay: false,
+        })
+        let failure_material = try {
+            provide { scarpa.agent.ProgramEdit.Journal(material_world, 0, .None) } {
+                scarpa.agent.ProgramEdit.material("wall-south", 1, .Thickness, scarpa.fields.constant(200_000.0)?)?
+            }
+        }
+        assert failure_material is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        unchanged(material_world, before_material)?
+    }
+}
+
+test "CLI rejection returns a status and exact captured diagnostic" {
+    provide { std.sys.Stdio.Capture } {
+        assert scarpa.cli.reject_input("unknown command") == 2
+        assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: unknown command\n"
+    }
+}
+
+test "CLI unknown-command dispatch returns a usage-error status" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert scarpa.cli.dispatch(["unknown", "extra"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: unknown command unknown; run scarpa help\n"
+    }
+}

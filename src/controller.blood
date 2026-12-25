@@ -1,0 +1,272 @@
+/// Sequential deterministic ticks and replay of typed, formula-sourced effects.
+namespace scarpa.sim
+
+@derive(Copy)
+pub struct Perception {
+    pub last_opaque_u_value: f64 = 0.0
+}
+
+@derive(std.Json, std.Eq)
+pub struct RunResult {
+    pub building: scarpa.model.Building,
+    pub journal: scarpa.agent.Journal,
+}
+
+pub fn validate_journal(journal: scarpa.agent.Journal) -> () fails { scarpa.model.ModelError } {
+    if journal.schema_version != 2 {
+        fail .InvalidModel { detail: "journal schema_version must be 2" }
+    }
+    if journal.start_tick > std.u64.MAX - 5 {
+        fail .InvalidModel { detail: "journal tick range exceeds the supported integer interval" }
+    }
+    if journal.events.len() != 6 || journal.events[5].tick != journal.start_tick + 5
+        || !(journal.events[5].effect is .Sense { .. }) {
+        fail .InvalidModel { detail: "journal must be a complete six-event inspection through start_tick + 5, not a prefix" }
+    }
+    let previous_tick = journal.start_tick
+    for i in 0..journal.events.len() {
+        let event = journal.events[i]
+        if event.sequence != i + 1 {
+            fail .InvalidSequence { expected: i + 1, found: event.sequence }
+        }
+        if event.tick < previous_tick {
+            fail .NonMonotonicTick { previous: previous_tick, found: event.tick }
+        }
+        previous_tick = event.tick
+    }
+}
+
+pub fn Journal.from_json(text: str) -> scarpa.agent.Journal fails { std.json.Bad, scarpa.model.ModelError } {
+    let journal = std.json.decode<scarpa.agent.Journal>(text)?
+    validate_journal(journal)?
+    journal
+}
+
+pub fn Journal.to_json(journal: scarpa.agent.Journal) -> str fails { scarpa.model.ModelError } {
+    validate_journal(journal)?
+    std.json.encode_pretty(journal)
+}
+
+priv fn inspection_tick(
+    tick: u64,
+    start_tick: u64,
+    boundary_id: str,
+    added_thickness_um: i64,
+    original_position: scarpa.model.Point3,
+    expected_u_value: f64,
+    mut perception: Perception,
+) -> () needs { scarpa.agent.Sense, scarpa.agent.Move, scarpa.agent.Wait, scarpa.agent.EmitMetric } fails { scarpa.model.ModelError } {
+    match tick - start_tick {
+        0 => {
+            let reading = scarpa.agent.Sense.read(move .Boundary { boundary_id: boundary_id.clone(), u_value_w_m2k: expected_u_value })?
+            match reading {
+                .Boundary { u_value_w_m2k, .. } => { perception.last_opaque_u_value = u_value_w_m2k },
+                _ => fail .InvalidModel { detail: "inspection expected a boundary reading" },
+            }
+        },
+        1 => {
+            scarpa.agent.Move.to(scarpa.model.Point3 {
+                x_um: original_position.x_um + 1_000_000,
+                y_um: original_position.y_um,
+                z_um: original_position.z_um,
+            })?
+        },
+        2 => { scarpa.agent.Wait.for_ticks(1)? },
+        3 => { scarpa.agent.EmitMetric.emit("opaque_u_value_w_m2k", perception.last_opaque_u_value)? },
+        // Tick four is handled atomically by ProgramEdit.assembly in drive().
+        4 => {},
+        5 => {
+            let _ = scarpa.agent.Sense.read(move .Boundary { boundary_id: boundary_id.clone(), u_value_w_m2k: expected_u_value })?
+        },
+        // Later stable no-op ticks add no journal events.
+        _ => {},
+    }
+}
+
+priv fn assembly_geometry_edits(building: scarpa.model.Building, id: str, added_thickness_um: i64) -> Vec<scarpa.agent.NodeEdit> fails { scarpa.model.ModelError } {
+    let geometry = building.entities.geometry(id)?
+    let outer = scarpa.relations.outer_prism(geometry)?
+    let next = scarpa.geometry.checked_rectangle(
+        outer.rectangle.min.x_um,
+        outer.rectangle.min.y_um,
+        outer.rectangle.max.x_um,
+        outer.rectangle.max.y_um + added_thickness_um,
+    )?
+    let changes: Vec<scarpa.agent.NodeEdit> = [scarpa.agent.NodeEdit {
+        node_id: 0,
+        formula: .Extrusion {
+            rectangle: next,
+            base_z_um: outer.base_z_um,
+            height_um: outer.top_z_um - outer.base_z_um,
+        },
+    }]
+    for opening in building.entities.openings_for_host(id) {
+        let cut = opening.value.cut_node_id
+        match cut {
+            .Some(node_id) => {
+                match geometry.source.tree.nodes[node_id].operation {
+                    .Extrusion { rectangle, base_z_um, height_um } => {
+                        let cutter = scarpa.geometry.checked_rectangle(
+                            rectangle.min.x_um,
+                            rectangle.min.y_um,
+                            rectangle.max.x_um,
+                            rectangle.max.y_um + added_thickness_um,
+                        )?
+                        changes.push(scarpa.agent.NodeEdit {
+                            node_id,
+                            formula: .Extrusion { rectangle: cutter, base_z_um, height_um },
+                        })
+                    },
+                    _ => fail .Unsupported { feature: "inspection of a non-prismatic aperture", detail: "only explicit prism cuts support this scripted thickness edit" },
+                }
+            },
+            .None => fail .Unsupported { feature: "inspection of an uncut analytical aperture", detail: "author a supported cut before editing its coupled substrate" },
+        }
+    }
+    changes
+}
+
+priv fn material_edit(building: scarpa.model.Building, id: str, added_thickness_um: i64) -> scarpa.fields.Expression fails { scarpa.model.ModelError } {
+    let stack = building.entities.material_stack(id)?
+    if stack.layers.len() < 2 { fail .InvalidModel { detail: "inspection requires an insulation layer at index 1" } }
+    let next = stack.layers[1].base.thickness_um + added_thickness_um
+    if next <= 0 { fail .InvalidModel { detail: "inspection thickness must remain positive" } }
+    scarpa.fields.constant(next.to_f64())?
+}
+
+priv fn drive(
+    move building: scarpa.model.Building,
+    ticks: u64,
+    start_tick: u64,
+    expected_journal: Option<scarpa.agent.Journal>,
+) -> RunResult fails { scarpa.model.ModelError } {
+    building.validate()?
+    if building.entities.agents.len() != 1 {
+        fail .Unsupported { feature: "inspection requires exactly one agent", detail: "this fixed replay program does not yet infer multi-agent schedules or event counts" }
+    }
+    if ticks < 6 || start_tick > std.u64.MAX - ticks {
+        fail .InvalidModel { detail: "inspection needs at least six ticks and a non-overflowing tick range" }
+    }
+    if expected_journal is .Some(expected) {
+        for event in expected.events {
+            if event.tick < start_tick || event.tick >= start_tick + ticks {
+                fail .InvalidModel { detail: "journal tick is outside the replay range" }
+            }
+        }
+    }
+    let perceptions: Vec<Perception> = []
+    for _ in building.entities.agents { perceptions.push(Perception {}) }
+    let store = std.sync.Shared.new_mutex(scarpa.agent.World {
+        building: move building,
+        tick: start_tick,
+        journal: scarpa.agent.Journal { schema_version: 2, start_tick, events: [] },
+        active_agent_index: 0,
+        replay: expected_journal is .Some,
+    })
+    try {
+        for tick in start_tick..start_tick + ticks {
+            store.with_mutex { mut world => world.tick = tick }
+            let agent_count = store.with_mutex(|mut world: scarpa.agent.World| -> u64 { world.building.entities.agents.len() })
+            for agent_index in 0..agent_count {
+                let (behavior, boundary_id, added_thickness_um, position, agent_id) = store.with_mutex(
+                    |mut world: scarpa.agent.World| -> (scarpa.model.Behavior, str, i64, scarpa.model.Point3, str) {
+                        let agent = world.building.entities.agents[agent_index]
+                        let (boundary_id, added_thickness_um) = match agent.value.behavior {
+                            .InspectionRound { boundary_id, added_insulation_um } => (boundary_id.clone(), added_insulation_um),
+                        }
+                        (agent.value.behavior.clone(), boundary_id, added_thickness_um, agent.value.position, agent.entity_id.clone())
+                    },
+                )
+                let next_sequence = store.with_mutex(|mut world: scarpa.agent.World| -> u64 { world.journal.events.len() + 1 })
+                let expected = expected_event(expected_journal, next_sequence, tick, agent_id)?
+                let expected_u_value: f64 = match expected {
+                    .Some(recorded) => match recorded.effect {
+                        .Sense { reading } => match reading {
+                            .Boundary { u_value_w_m2k, .. } => u_value_w_m2k,
+                            _ => 0.0,
+                        },
+                        _ => 0.0,
+                    },
+                    .None => 0.0,
+                }
+                let geometry_formula: Option<Vec<scarpa.agent.NodeEdit>> = if tick - start_tick == 4 {
+                    let snapshot = store.with_mutex(|mut world: scarpa.agent.World| -> scarpa.model.Building { world.building.clone() })
+                    .Some(assembly_geometry_edits(snapshot, boundary_id, added_thickness_um)?)
+                } else { .None }
+                let material_formula: Option<scarpa.fields.Expression> = if tick - start_tick == 4 {
+                    let snapshot = store.with_mutex(|mut world: scarpa.agent.World| -> scarpa.model.Building { world.building.clone() })
+                    .Some(material_edit(snapshot, boundary_id, added_thickness_um)?)
+                } else { .None }
+                match behavior {
+                    .InspectionRound { .. } => {
+                        provide {
+                            scarpa.agent.Sense.Journal(store, agent_index, expected),
+                            scarpa.agent.Move.Journal(store, agent_index, expected),
+                            scarpa.agent.Wait.Journal(store, agent_index, expected),
+                            scarpa.agent.ProgramEdit.Journal(store, agent_index, expected),
+                            scarpa.agent.EmitMetric.Journal(store, agent_index, expected),
+                        } {
+                            if geometry_formula is .Some(geometry) && material_formula is .Some(material) {
+                                scarpa.agent.ProgramEdit.assembly(boundary_id, geometry, 1, .Thickness, material)?
+                            } else {
+                                inspection_tick(tick, start_tick, boundary_id, added_thickness_um, position, expected_u_value, mut perceptions[agent_index])?
+                            }
+                        }
+                    },
+                }
+            }
+        }
+    } catch { e => {
+        std.sync.Shared.release_mutex(move store)
+        fail e
+    } }
+    match std.sync.Shared.try_unwrap_mutex(move store) {
+        .Ok(world) => {
+            validate_journal(world.journal)?
+            if expected_journal is .Some(expected) && world.journal.events.len() != expected.events.len() {
+                fail .InvalidModel { detail: "replay consumed only ${world.journal.events.len()} of ${expected.events.len()} events" }
+            }
+            RunResult { building: move world.building, journal: move world.journal }
+        },
+        .Err(leaked) => {
+            std.sync.Shared.release_mutex(move leaked)
+            fail .InvalidModel { detail: "agent effect layer did not release its state" }
+        },
+    }
+}
+
+priv fn expected_event(
+    journal: Option<scarpa.agent.Journal>,
+    sequence: u64,
+    tick: u64,
+    agent_id: str,
+) -> Option<scarpa.agent.Event> fails { scarpa.model.ModelError } {
+    match journal {
+        .None => .None,
+        .Some(source) => {
+            if sequence > source.events.len() { return .None }
+            let event = source.events[sequence - 1]
+            if event.tick != tick || event.agent_id != agent_id {
+                fail .InvalidModel { detail: "journal order diverges at sequence $sequence" }
+            }
+            .Some(event.clone())
+        },
+    }
+}
+
+/// Simulates one action per scripted inspection tick (six ticks); the assembly edit is atomic.
+pub fn run(move building: scarpa.model.Building, ticks: u64) -> RunResult fails { scarpa.model.ModelError } {
+    drive(move building, ticks, 0, .None)?
+}
+
+/// Recomputes formulas/effects from the original component store and verifies every recorded event.
+pub fn replay(move building: scarpa.model.Building, journal: scarpa.agent.Journal) -> RunResult fails { scarpa.model.ModelError } {
+    validate_journal(journal)?
+    if journal.events.len() == 0 { fail .InvalidModel { detail: "cannot replay an empty journal" } }
+    match journal.events[0].effect {
+        .Sense { .. } => {},
+        _ => fail .InvalidModel { detail: "first effect is not Sense" },
+    }
+    let last_tick = journal.events[journal.events.len() - 1].tick
+    drive(move building, last_tick - journal.start_tick + 1, journal.start_tick, .Some(journal.clone()))?
+}
