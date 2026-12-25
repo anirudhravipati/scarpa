@@ -537,6 +537,19 @@ test "material property units optics and custom annotations validate independent
         let a05 = building.clone()
         assert reindex_rejects_invalid(a05)
 
+        // Site metadata may declare ClockwiseFromNorth; local geometry frames explicitly reject it.
+        let clockwise_frame = scarpa.contracts.Frame {
+            id: "clockwise-local-frame",
+            convention: .RightHandedZUp,
+            azimuth_convention: .ClockwiseFromNorth,
+            yaw_millidegrees: 0,
+            origin_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+        }
+        assert (try { clockwise_frame.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        assert building.site.azimuth_convention == .ClockwiseFromNorth
+        let local_frame = scarpa.contracts.Frame.local_frame()
+        local_frame.validate()?
+
         // A legal discrete time series does not enable a transient solver; even a Quantities-only
         // entity without Energy must reject the non-steady scenario before any energy branch.
         let transient_world = scarpa.core_v2_fixtures.load(LAYERED)?

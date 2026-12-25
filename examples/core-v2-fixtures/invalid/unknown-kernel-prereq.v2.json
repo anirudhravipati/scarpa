@@ -555,14 +555,6 @@
           "exterior_resistance_m2k_w": 0.04,
           "condition_id": null
         }
-      },
-      {
-        "entity_id": "wall-field",
-        "value": {
-          "interior_resistance_m2k_w": 0.13,
-          "exterior_resistance_m2k_w": 0.04,
-          "condition_id": null
-        }
       }
     ],
     "structure": [],
@@ -652,7 +644,9 @@
       "geometry": {},
       "stacks": {},
       "optics": {},
-      "thermal": {},
+      "thermal": {
+        "wall-south": 0
+      },
       "structure": {},
       "openings": {},
       "agents": {},

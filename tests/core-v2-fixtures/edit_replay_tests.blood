@@ -32,22 +32,52 @@ fn write_build_file(name: str, text: str) needs { std.sys.Fs } fails { std.sys.I
     std.sys.write_text("build/$name", text)?
 }
 
-fn journal_parses_via_diagnostic(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let _ = scarpa.cli.load_journal_diagnostic(path)?
-    true
+fn journal_parse_label(text: str) -> str fails { std.json.Bad, scarpa.model.ModelError } {
+    let _ = scarpa.sim.Journal.from_json(text)?
+    "ok"
 }
 
-fn journal_loads(path: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
-    journal_parses_via_diagnostic(path) catch {
-        std.sys.IoError { .. } => false,
-        std.Malformed { .. } => false,
-        std.json.Bad { .. } => false,
-        scarpa.model.ModelError.InvalidModel { .. } => false,
-        scarpa.model.ModelError.UnknownId { .. } => false,
-        scarpa.model.ModelError.Unsupported { .. } => false,
-        scarpa.model.ModelError.InvalidSequence { .. } => false,
-        scarpa.model.ModelError.NonMonotonicTick { .. } => false,
+fn journal_parse_class(text: str) -> str {
+    journal_parse_label(text) catch {
+        std.json.Bad { .. } => "json",
+        scarpa.model.ModelError.InvalidModel { .. } => "invalid",
+        scarpa.model.ModelError.InvalidSequence { .. } => "sequence",
+        scarpa.model.ModelError.NonMonotonicTick { .. } => "tick",
+        scarpa.model.ModelError.UnknownId { .. } => "unknown",
+        scarpa.model.ModelError.Unsupported { .. } => "unsupported",
     }
+}
+
+fn journal_fails_json(text: str) -> bool {
+    journal_parse_class(text) == "json"
+}
+
+fn journal_fails_invalid(text: str) -> bool {
+    journal_parse_class(text) == "invalid"
+}
+
+fn replay_json_label(move building: scarpa.model.Building, text: str) -> str fails { std.json.Bad, scarpa.model.ModelError } {
+    let _ = scarpa.sim.replay_json(move building, text)?
+    "ok"
+}
+
+fn replay_json_class(building: scarpa.model.Building, text: str) -> str {
+    replay_json_label(building.clone(), text) catch {
+        std.json.Bad { .. } => "json",
+        scarpa.model.ModelError.InvalidModel { .. } => "invalid",
+        scarpa.model.ModelError.InvalidSequence { .. } => "sequence",
+        scarpa.model.ModelError.NonMonotonicTick { .. } => "tick",
+        scarpa.model.ModelError.UnknownId { .. } => "unknown",
+        scarpa.model.ModelError.Unsupported { .. } => "unsupported",
+    }
+}
+
+fn replay_json_fails_json(building: scarpa.model.Building, text: str) -> bool {
+    replay_json_class(building, text) == "json"
+}
+
+fn replay_json_fails_invalid(building: scarpa.model.Building, text: str) -> bool {
+    replay_json_class(building, text) == "invalid"
 }
 
 fn thickness_of(layer: scarpa.fields.FieldLayer) -> i64 fails { scarpa.model.ModelError } {
@@ -337,8 +367,17 @@ test "replay rejects divergent truncated subset and overflowing journals" {
         let complete = scarpa.sim.run(original.clone(), 6)?.journal
         let complete_json = scarpa.sim.Journal.to_json(complete)?
         write_build_file("core-v2-fixture-valid-journal.json", complete_json)?
-        let decoded = scarpa.cli.load_journal_diagnostic("build/core-v2-fixture-valid-journal.json")?
+        let decoded = scarpa.sim.Journal.from_json(complete_json)?
         assert decoded == complete
+        assert journal_parse_class(complete_json) == "ok"
+        assert !journal_fails_json(complete_json)
+        assert !journal_fails_invalid(complete_json)
+        assert replay_json_class(original, complete_json) == "ok"
+        // Public JSON replay route agrees with typed deterministic replay.
+        let typed_replay = scarpa.sim.replay(original.clone(), complete)?
+        let json_replay = scarpa.sim.replay_json(original.clone(), complete_json)?
+        assert json_replay.building.to_json()? == typed_replay.building.to_json()?
+        assert scarpa.sim.Journal.to_json(json_replay.journal)? == scarpa.sim.Journal.to_json(typed_replay.journal)?
 
         // Preserved baseline: empty, 1-, 3- and 5-event prefixes are incomplete.
         for count in [0u64, 1, 3, 5] {
@@ -438,20 +477,48 @@ test "replay rejects divergent truncated subset and overflowing journals" {
         assert (try { scarpa.sim.validate_journal(overflow)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
         assert (try { scarpa.sim.Journal.to_json(overflow)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
         assert (try { scarpa.sim.replay(original.clone(), overflow)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
-        // The production diagnostic journal loader rejects malformed or invalid journals with details.
-        write_build_file("core-v2-fixture-malformed-journal.json", "{")?
+        // Public typed decode/replay reject malformed JSON and incomplete journals.
+        let malformed_text = "{"
+        let empty_journal_text = "{\"schema_version\":2,\"start_tick\":0,\"events\":[]}"
+        assert journal_parse_class(malformed_text) == "json"
+        assert journal_parse_class(empty_journal_text) == "invalid"
+        assert journal_fails_json(malformed_text)
+        assert !journal_fails_json(empty_journal_text)
+        assert journal_fails_invalid(empty_journal_text)
+        assert !journal_fails_invalid(malformed_text)
+        assert replay_json_class(original, malformed_text) == "json"
+        assert replay_json_class(original, empty_journal_text) == "invalid"
+        assert replay_json_fails_json(original, malformed_text)
+        assert !replay_json_fails_json(original, empty_journal_text)
+        assert replay_json_fails_invalid(original, empty_journal_text)
+        assert !replay_json_fails_invalid(original, malformed_text)
+        // The production CLI replay diagnostic path reports malformed and incomplete journals with details.
+        write_build_file("core-v2-fixture-malformed-journal.json", malformed_text)?
+        write_build_file("core-v2-fixture-invalid-journal.json", empty_journal_text)?
         std.sys.Stdio.Capture.clear_stderr()
-        assert !journal_loads("build/core-v2-fixture-malformed-journal.json")
+        let malformed_dispatch: Option<u8> = try { scarpa.cli.dispatch([
+            "replay", INSPECTION, "build/core-v2-fixture-malformed-journal.json",
+            "build/core-v2-fixture-malformed-replayed-journal.json", "build/core-v2-fixture-malformed-replayed-building.json",
+        ])? }
+        assert malformed_dispatch.is_none()
         let malformed_detail = std.sys.Stdio.Capture.stderr_text()?
         assert malformed_detail.contains("scarpa invalid journal JSON")
-        write_build_file("core-v2-fixture-invalid-journal.json", "{\"schema_version\":2,\"start_tick\":0,\"events\":[]}")?
         std.sys.Stdio.Capture.clear_stderr()
-        assert !journal_loads("build/core-v2-fixture-invalid-journal.json")
+        let invalid_dispatch: Option<u8> = try { scarpa.cli.dispatch([
+            "replay", INSPECTION, "build/core-v2-fixture-invalid-journal.json",
+            "build/core-v2-fixture-invalid-replayed-journal.json", "build/core-v2-fixture-invalid-replayed-building.json",
+        ])? }
+        assert invalid_dispatch.is_none()
         let invalid_detail = std.sys.Stdio.Capture.stderr_text()?
-        assert invalid_detail.contains("scarpa invalid journal")
+        assert invalid_detail.contains("scarpa inspection replay for")
         assert invalid_detail.contains("six-event inspection")
         std.sys.Stdio.Capture.clear_stderr()
-        assert journal_loads("build/core-v2-fixture-valid-journal.json")
+        write_build_file("core-v2-fixture-valid-journal.json", complete_json)?
+        let valid_dispatch = scarpa.cli.dispatch([
+            "replay", INSPECTION, "build/core-v2-fixture-valid-journal.json",
+            "build/core-v2-fixture-replayed-journal.json", "build/core-v2-fixture-replayed-building.json",
+        ])?
+        assert valid_dispatch == 0
         assert std.sys.Stdio.Capture.stderr_text()? == ""
     }
 }

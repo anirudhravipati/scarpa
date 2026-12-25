@@ -1,11 +1,12 @@
 # Scarpa core v2 fixtures and acceptance contract
 
-**Status:** executable benchmark suite. The current validated core gate is the
-hardened replacement `dc9a9aaed4e9ce1e690711ecd6bb235b4c921295` (merged at
-`16d8ce7`). Prior gates `78ac61102241b922a815165f869ac275c90d9be6` (merged at
-`778f472`) and `dd1c4797e4ad1f7dda966345e9194b873338f0b8` (merged at `49a7083`)
-remain editorial history only, not the current gate. Fixture commits
-`99d0ec0`, `a1c90fb`, `b54f77f`, `7ec49a3` and the doc-only `343d9d1` are
+**Status:** executable benchmark suite. The current validated core gate is
+`eb9db9fdd9ea311562303b236deaa8cb37540193` (merged at `5d520be`). Prior gates
+`dc9a9aaed4e9ce1e690711ecd6bb235b4c921295` (merged at `16d8ce7`),
+`78ac61102241b922a815165f869ac275c90d9be6` (merged at `778f472`) and
+`dd1c4797e4ad1f7dda966345e9194b873338f0b8` (merged at `49a7083`) remain
+editorial history only, not the current gate. Fixture commits `99d0ec0`,
+`a1c90fb`, `b54f77f`, `7ec49a3`, `343d9d1`, `69f4782` and `8d77a73` are
 preserved on this feature branch. Executable tests live in
 `tests/core-v2-fixtures/*_tests.blood` with shared helper
 `tests/core-v2-fixtures/support.blood`; data fixtures live under
@@ -498,14 +499,14 @@ where needed; the fixture intent is fixed here:
 | `invalid/schema-v99.json` | building `schema_version = 99` | reject `InvalidModel` before decoding |
 | `invalid/empty-stack.v2.json` | material stack with no layers | reject `InvalidModel` |
 | `invalid/negative-resistance.v2.json` | thermal interior R = -0.01 | reject `InvalidModel` |
-| `invalid/negative-thickness-field.v2.json` | variable layer thickness constant -1 | evaluates/validates then rejects `InvalidModel` at report/evaluation, no clamping; wall-south remains valid |
+| `invalid/negative-thickness-field.v2.json` | variable layer thickness constant -1 | rejected early at model load/validation with `InvalidModel` detail `layer thickness must remain positive at every patch`; no clamping and no late-report-only acceptance; wall-south remains valid |
 | `invalid/bad-expression.v2.json` | scalar forward reference / constant division by zero | reject `InvalidModel` |
 | `invalid/opening-overlap.v2.json` | two openings on one host with overlapping rectangles | reject `InvalidModel` |
 | `invalid/opening-host-overflow.v2.json` | opening and cut node extend beyond vertical host | reject `InvalidModel`; no clipping |
 | `invalid/opening-repeated-id.v2.json` | duplicate opening entity/component ID | reject `InvalidModel` |
 | `invalid/unknown-material.v2.json` | stack references missing material | reject `UnknownId` |
 | `invalid/assembly-unordered.v2.json` | first layer attachment not `Substrate` | reject `InvalidModel` |
-| `invalid/unknown-kernel-prereq.v2.json` | `.Energy` registered without a thermal component | reject `UnknownId`; annotations never supply prerequisites |
+| `invalid/unknown-kernel-prereq.v2.json` | `wall-field` registers `.Energy` but its required thermal record is absent (wall-south thermal remains) | reject `UnknownId` detail `unknown thermal component: wall-field`; annotations never supply prerequisites |
 | `invalid/optics-out-of-range.v2.json` | visible transmittance 1.2 | reject `InvalidModel` |
 | `invalid/port-normal-mismatch.v2.json` | port normal contradicts its reference face | reject `InvalidModel` |
 | `invalid/port-frame-mismatch.v2.json` | port frame is not its owner component frame | reject `InvalidModel` |
@@ -531,7 +532,7 @@ annotation registrations, non-finite state numbers and unit labels, analysis
 graph/version/tolerance corruption, time-series coverage/index errors, field
 coordinate/division-by-zero runtime errors, and relation kind/owner mismatches.
 
-### 6b. Core `dc9a9aae` hardening semantics exercised externally
+### 6b. Core `dc9a9aae`/`eb9db9f` hardening semantics exercised externally
 
 These are measured policies of the current gate, not assumptions that bounded
 operands imply a legal result:
@@ -546,6 +547,22 @@ operands imply a legal result:
   extremes and positive dimensions before deriving maximum coordinates, classifies
   out-of-domain values as `Unsupported` and nonpositive dimensions as
   `InvalidModel`, and returns inclusive edge results at 1e15 um.
+- At eb9, variable/constant layer thickness expressions are validated at
+  `MaterialStack.validate` endpoints and corners: nonpositive values reject
+  early as `InvalidModel { detail: "layer thickness must remain positive at
+  every patch" }`, oversized/nonfinite values as `Unsupported`; a load of the
+  negative-thickness fixture exits 1 with that model diagnostic rather than
+  loading and failing only in a report.
+- At eb9, local `Frame.validate` explicitly rejects
+  `Frame.azimuth_convention = ClockwiseFromNorth` as `Unsupported` while
+  `Site.azimuth_convention = ClockwiseFromNorth` metadata remains accepted.
+  All fixture local frames/ports use `CounterclockwiseFromLocalX`; tests assert
+  both the rejected local-clockwise case and the valid counterclockwise local
+  frame plus retained clockwise site metadata.
+- At eb9, `InstanceField.validate_grid` range-checks grid origins/steps and
+  extreme grid placements before sampling; replay exposes public
+  `scarpa.sim.Journal.from_json` and `scarpa.sim.replay_json`, and CLI replay
+  diagnostics use the wired `replay_json_diagnostic` route.
 - Geometry validation rejects source nodes unreachable from the tree root,
   enforces `budget.max_recipe_nodes` on reachable geometry/instance recipes at
   building load, and classifies a non-prismatic coupled-host root as
@@ -567,14 +584,59 @@ operands imply a legal result:
   edit", ... }`. Repeated deterministic recomputation remains valid, and
   explicit further consistent `ProgramEdit.assembly` transactions remain
   supported.
-- The production journal-loading diagnostic path
-  (`scarpa.cli.load_journal_diagnostic`) preserves checked six-event validation,
-  malformed JSON detail (`scarpa invalid journal JSON`) and invalid journal
-  model detail (`scarpa invalid journal`). CLI run/replay without an inspection
-  agent report `scarpa inspection run/replay for ...: unsupported inspection
-  requires exactly one agent...` instead of only a generic blood failure.
-  Instance acceleration-bounds arithmetic rejects frame-shifted out-of-domain
-  results as `Unsupported` before rotation/placement.
+- Journal decode/replay fixtures use the public typed
+  `scarpa.sim.Journal.from_json` and `scarpa.sim.replay_json` entry points;
+  malformed/invalid CLI stderr is asserted through the wired CLI replay route
+  (`replay_json_diagnostic`), not by calling an unwired helper. Malformed JSON
+  reports `scarpa invalid journal JSON ... at byte ...`; a six-event incomplete
+  journal reports `scarpa inspection replay for ...: journal must be a complete
+  six-event inspection through start_tick + 5, not a prefix`. CLI run/replay
+  without an inspection agent report `scarpa inspection run/replay for ...:
+  unsupported inspection requires exactly one agent...` instead of only a
+  generic blood failure. Instance acceleration-bounds arithmetic rejects
+  frame-shifted out-of-domain results as `Unsupported` before
+  rotation/placement.
+
+### 6c. Rejection-helper remediation and negative canaries
+
+The earlier helper implementation in `tests/core-v2-fixtures/support.blood`
+was vacuous for negative checks: a parse helper returned `true` on success
+before its `catch`, so `rejects_model_error`, `rejects_invalid_model`,
+`rejects_unsupported` and `rejects_unknown_id` returned true even for valid
+files. That undermined prior negative-fixture evidence and has been replaced,
+not merely inverted:
+
+- `parse_success_label` returns the literal outcome `"ok"` only after a
+  successful `Building.from_json`; `parse_class_text` maps real failures to
+  exact labels (`invalid`, `unknown`, `unsupported`, `json`, `sequence`,
+  `tick`), and `parse_detail_text` maps real failures to their actual detail
+  strings. A valid building therefore classifies as `ok`, details as `ok`, and
+  every rejection guard is false. `rejects_any` is true only when the class is
+  not `ok`.
+- `tests/core-v2-fixtures/rejection_canary_tests.blood` proves for valid
+  `layered-wall.v2.json`, `legacy-wall.v1.json` and
+  `nordic-envelope.v2.json` that all six guards are false and both class/detail
+  are `ok`; then proves exact category behavior: `empty-stack`/negative
+  thickness/assembly/optics/opening overlap/port frame are `InvalidModel`,
+  `unknown-material` and `unknown-kernel-prereq` are `UnknownId`,
+  `unsupported/v1-host-edge`/`v1-nonrect-profile`/legacy height/position/sill
+  are `Unsupported`, and `missing-required-field` is portable `std.json.Bad`.
+  Each positive category assertion is paired with false assertions for other
+  categories and an exact detail-string assertion.
+- `invalid/unknown-kernel-prereq.v2.json` was corrected to actually remove the
+  `wall-field` thermal entry (keeping the `wall-south` thermal record and
+  reindexing the store) so `.Energy` on `wall-field` truly lacks its required
+  thermal prerequisite. CLI load now exits 1 with `scarpa unknown thermal
+  component in ...unknown-kernel-prereq.v2.json: wall-field` instead of exit 0;
+  the fixture/docs/test expectation is the actual `UnknownId` path.
+- Journal/replay guard helpers in `edit_replay_tests.blood` were also written
+  with explicit success label `"ok"` and failure-category classification, and
+  canaried: valid journal class is `ok` while malformed is `json` and empty
+  events is `invalid`; replay-json classes are checked for both positive and
+  wrong-category negatives. No failure/exception is swallowed to make a valid
+  file look negative.
+- No production source was altered to make any fixture pass; the only core
+  merge is eb9 itself.
 
 ### 7. Deterministic bounded generated checks
 
@@ -649,57 +711,56 @@ Modules:
   multi-scenario CLI behavior, and detailed no-inspector run/replay diagnostics
   through captured stdio.
 
-Validation recorded on this branch after merging core `dc9a9aae`
-(`16d8ce7`) and updating fixture assertions to its semantics:
+Validation recorded on this branch after merging core `eb9db9f` (`5d520be`)
+and updating fixture-owned assertions:
 
 - `blood check --all-errors`: `ok: check`, exit 0.
-- `blood test`: 87 picked, 87 passed, 0 failed, 0 refused, 0 skipped, native
-  engine, exit 0 (final recorded run 61 executed + 26 cached; includes the 53
-  core tests from dc9 plus the 34 external fixture tests). Report exact counts
-  from each run, not a cached estimate.
+- `blood test`: 94 picked, 94 passed, 0 failed, 0 refused, 0 skipped, native
+  engine, exit 0 (final recorded run 66 executed + 28 cached; includes the 58
+  core tests from eb9 plus the 36 external fixture tests, including the two
+  rejection canary tests). Prior 92/87 totals are superseded because the
+  corrected negative helpers invalidated earlier negative-only evidence.
 - `blood lint` across all `src/*.blood` and `tests/**/*.blood` (including all
-  new fixture files): `ok: 0 lint findings`, exit 0. Journal loading now goes
-  through the wired `scarpa.cli.load_journal_diagnostic` path, so the raw
-  `scarpa.sim.Journal.from_json` export is no longer kept alive by fixture code.
+  new fixture files): `ok: 0 lint findings`, exit 0.
 - `blood build -o build/scarpa-core-v2-fixtures.exe`: `ok: built
   scarpa.cli.main`, exit 0.
-- Native CLI evidence against dc9 (captured build logs ignored by git):
+- Native CLI evidence against eb9 (captured build logs ignored by git):
   - `help` -> exit 0, 584 bytes stdout, no stderr.
   - unknown command with operand -> exit 2, stderr
     `scarpa: unknown command unknown; run scarpa help`.
-  - `load examples/core-v2-fixtures/layered-wall.v2.json` -> exit 0, stdout
-    matches oracle (`Opaque R 5.10012987012987`, `U 0.19607343841511546`,
-    `Area-weighted U ... 0.8830489237787243`, total cost 537.04, carbon
-    134.172; wall-field total cost 900.0, carbon 243.89999999999998).
+  - `load examples/core-v2-fixtures/layered-wall.v2.json` -> exit 0 with the
+    oracle quantities (`Opaque R 5.10012987012987`, `U 0.19607343841511546`,
+    total cost 537.04, carbon 134.172; wall-field total cost 900.0, carbon
+    243.89999999999998).
+  - `load` negative-thickness-field -> exit 1 with `scarpa invalid model in
+    examples\core-v2-fixtures\invalid\negative-thickness-field.v2.json: layer
+    thickness must remain positive at every patch`.
   - `load` invalid empty-stack -> exit 1 with `scarpa invalid model ...:
     material stack must contain at least one layer`; `load` unsupported v1
     host-edge -> exit 1 with `scarpa unsupported input ...: legacy nonzero host
-    edges...`.
+    edges...`; `load` unknown-kernel-prereq -> exit 1 with `scarpa unknown
+    thermal component in examples\core-v2-fixtures\invalid\unknown-kernel-prereq.v2.json:
+    wall-field` (and not exit 0).
   - `load`/`run`/`replay` legacy inspection fixture -> exits 0; replayed journal
     and saved building SHA-256 compare byte-identical to run artifacts (journal
     SHA-256 `FA44780A5A56D1009950D5A6692F8272A10E88A029E06B9F1E682B2E50DDF4F6`).
   - `example aalto-wave-roof ...` -> exit 0, regenerated file byte-identical to
     committed `examples/aalto-wave-roof.scarpa.json`; report load exit 0.
   - `run` Aalto (no inspection agent) -> exit 1 with detailed stderr
-    `scarpa inspection run for ...: unsupported inspection requires exactly one
-    agent: ...`; `replay` with the absent journal file still exits 1 with
-    `blood failure: std.sys.IoError` (file I/O before journal decoding, not a
-    model rejection). This is honest CLI behavior, not a claimed Aalto replay.
-  - `run` highrise fixture without an inspection agent -> exit 1 with
-    `scarpa inspection run for ...: unsupported inspection requires exactly one
-    agent: ...`.
-  - Existing malformed journal file through CLI `replay` -> exit 1 with
-    `scarpa invalid journal JSON in build\bad-journal.json at byte 3: ...`; a
-    schema-2 empty-events journal -> exit 1 with `scarpa invalid journal in
-    ...: journal must be a complete six-event inspection through start_tick + 5,
-    not a prefix`.
-  - Multi-scenario CLI `load` of `nordic-envelope.v2.json` prints the supported
+    `scarpa inspection run for build\eb9-aalto-regenerated.json: unsupported
+    inspection requires exactly one agent: ...`; highrise run likewise exits 1
+    with the detailed no-inspector message.
+  - Malformed existing journal via CLI replay -> exit 1 with
+    `scarpa invalid journal JSON ... at byte 3: ...`; empty-events schema-2
+    journal -> exit 1 with `scarpa inspection replay for ...: journal must be a
+    complete six-event inspection through start_tick + 5, not a prefix`.
+  - Multi-scenario CLI `load` of `nordic-envelope.v2.json` prints supported
     winter/solar reports, then surfaces
     `scarpa quantity report for facade-south / hot-arid-time-axis: unsupported`
     and exits with the typed model failure rather than inventing a steady
     result for the declared discrete scenario.
 
-Core semantics and remaining gaps at the current dc9 gate (no core source
+Core semantics and remaining gaps at the current eb9 gate (no core source
 edited here):
 
 - Scripted `scarpa.sim.run` is documented and tested as one-shot: a second
@@ -710,7 +771,10 @@ edited here):
 - CLI run/replay without an inspection agent now prints detailed diagnostics.
   A missing journal file at CLI replay still fails with `std.sys.IoError`
   before journal parsing; malformed/invalid existing journal files through the
-  diagnostic helper carry detailed errors.
+  wired CLI replay path carry detailed errors.
+- Malformed/empty journal CLI diagnostics report the building argument path
+  (the path label passed to `replay_json_diagnostic`), as observed; this is a
+  diagnostic label, not a model or fixture failure.
 - No arbitrary mesh/curved CSG, full coupled spatial-layer solids, arbitrary
   frame transforms, certified enclosure/topology inference, structural/daylight
   solvers, transient physics or dynamic resumable checkpoints are claimed or

@@ -27,75 +27,83 @@ pub fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std
     scarpa.model.Building.from_json(read(path)?)?
 }
 
-fn parses_text(text: str) -> bool fails { std.json.Bad, scarpa.model.ModelError } {
+/// Classification of a building-JSON parse outcome. The success path returns
+/// the non-error label "ok"; only a genuine failure can reach a catch arm.
+fn parse_success_label(text: str) -> str fails { std.json.Bad, scarpa.model.ModelError } {
     let _ = scarpa.model.Building.from_json(text)?
-    true
+    "ok"
 }
 
-fn parses(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    parses_text(read(path)?)?
+/// Parse classification: "ok" on any accepted building, otherwise the exact
+/// rejection category. Never returns true just because parsing succeeded.
+pub fn parse_class_text(text: str) -> str {
+    parse_success_label(text) catch {
+        std.json.Bad { .. } => "json",
+        scarpa.model.ModelError.InvalidModel { .. } => "invalid",
+        scarpa.model.ModelError.UnknownId { .. } => "unknown",
+        scarpa.model.ModelError.Unsupported { .. } => "unsupported",
+        scarpa.model.ModelError.InvalidSequence { .. } => "sequence",
+        scarpa.model.ModelError.NonMonotonicTick { .. } => "tick",
+    }
 }
 
-/// True only when loading reports a typed ModelError (not JSON decode/I/O).
+pub fn parse_class(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    parse_class_text(read(path)?)
+}
+
+fn parse_detail_label(text: str) -> str fails { std.json.Bad, scarpa.model.ModelError } {
+    let _ = scarpa.model.Building.from_json(text)?
+    "ok"
+}
+
+/// Actual error detail for a rejected fixture. A valid fixture returns "ok";
+/// it must never satisfy a negative assertion.
+pub fn parse_detail_text(text: str) -> str {
+    parse_detail_label(text) catch {
+        std.json.Bad { at, expected, .. } => "json at $at expected $expected",
+        scarpa.model.ModelError.InvalidModel { detail } => detail.clone(),
+        scarpa.model.ModelError.UnknownId { kind, id } => "unknown $kind: $id",
+        scarpa.model.ModelError.Unsupported { feature, detail } => "unsupported $feature: $detail",
+        scarpa.model.ModelError.InvalidSequence { expected, found } => "sequence expected $expected found $found",
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => "tick $previous then $found",
+    }
+}
+
+pub fn parse_detail(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    parse_detail_text(read(path)?)
+}
+
+/// True only when loading returns a typed ModelError (not JSON decode/I/O).
+/// A valid building yields "ok" and must return false.
 pub fn rejects_model_error(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let text = read(path)?
-    parses_text(text) catch {
-        scarpa.model.ModelError.InvalidModel { .. } => true,
-        scarpa.model.ModelError.UnknownId { .. } => true,
-        scarpa.model.ModelError.Unsupported { .. } => true,
-        scarpa.model.ModelError.InvalidSequence { .. } => true,
-        scarpa.model.ModelError.NonMonotonicTick { .. } => true,
-        std.json.Bad { .. } => false,
-    }
+    let kind = parse_class(path)?
+    kind == "invalid" || kind == "unknown" || kind == "unsupported" || kind == "sequence" || kind == "tick"
 }
 
+/// True only when loading rejects specifically as InvalidModel.
 pub fn rejects_invalid_model(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let text = read(path)?
-    parses_text(text) catch {
-        scarpa.model.ModelError.InvalidModel { .. } => true,
-        scarpa.model.ModelError.UnknownId { .. } => false,
-        scarpa.model.ModelError.Unsupported { .. } => false,
-        scarpa.model.ModelError.InvalidSequence { .. } => false,
-        scarpa.model.ModelError.NonMonotonicTick { .. } => false,
-        std.json.Bad { .. } => false,
-    }
+    parse_class(path)? == "invalid"
 }
 
+/// True only when loading rejects specifically as Unsupported.
 pub fn rejects_unsupported(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let text = read(path)?
-    parses_text(text) catch {
-        scarpa.model.ModelError.InvalidModel { .. } => false,
-        scarpa.model.ModelError.UnknownId { .. } => false,
-        scarpa.model.ModelError.Unsupported { .. } => true,
-        scarpa.model.ModelError.InvalidSequence { .. } => false,
-        scarpa.model.ModelError.NonMonotonicTick { .. } => false,
-        std.json.Bad { .. } => false,
-    }
+    parse_class(path)? == "unsupported"
 }
 
+/// True only when loading rejects specifically as UnknownId.
 pub fn rejects_unknown_id(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let text = read(path)?
-    parses_text(text) catch {
-        scarpa.model.ModelError.InvalidModel { .. } => false,
-        scarpa.model.ModelError.UnknownId { .. } => true,
-        scarpa.model.ModelError.Unsupported { .. } => false,
-        scarpa.model.ModelError.InvalidSequence { .. } => false,
-        scarpa.model.ModelError.NonMonotonicTick { .. } => false,
-        std.json.Bad { .. } => false,
-    }
+    parse_class(path)? == "unknown"
+}
+
+/// True when loading rejects with a portable JSON decode error.
+pub fn rejects_json(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    parse_class(path)? == "json"
 }
 
 /// True when loading fails at all (typed error or portable JSON decode).
+/// A valid building yields "ok" and therefore false here.
 pub fn rejects_any(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let text = read(path)?
-    !(parses_text(text) catch {
-        scarpa.model.ModelError.InvalidModel { .. } => false,
-        scarpa.model.ModelError.UnknownId { .. } => false,
-        scarpa.model.ModelError.Unsupported { .. } => false,
-        scarpa.model.ModelError.InvalidSequence { .. } => false,
-        scarpa.model.ModelError.NonMonotonicTick { .. } => false,
-        std.json.Bad { .. } => false,
-    })
+    parse_class(path)? != "ok"
 }
 
 pub fn fixture_provenance() -> scarpa.analysis.InputProvenance {

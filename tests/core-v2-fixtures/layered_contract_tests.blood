@@ -253,14 +253,28 @@ test "layered v2 reference policy and field invariants reject invalid edits" {
         let transformed_report = try { scarpa.quantities.quantity_report_for_scenario(transformed, "wall-south", "layered-steady")? }
         assert transformed_report is .Err(scarpa.model.ModelError.Unsupported { .. })
 
-        // Variable field negative thickness: syntax validates, evaluation must reject (no clamp).
+        // Variable field negative thickness is rejected early by MaterialStack.validate (no clamp or late report).
         let negative_field = scarpa.core_v2_fixtures.load(FIXED)?
-        negative_field.entities.set_material_formula(
-            "wall-field", 1, .Thickness, scarpa.fields.constant(-1.0)?, negative_field.materials,
-        )?
-        assert (try { negative_field.validate()? }) is .Ok
-        let rejected_report = try { scarpa.quantities.quantity_report(negative_field, "wall-field")? }
-        assert rejected_report is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let rejected_formula = try {
+            negative_field.entities.set_material_formula(
+                "wall-field", 1, .Thickness, scarpa.fields.constant(-1.0)?, negative_field.materials,
+            )?
+        }
+        match rejected_formula {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("layer thickness must remain positive at every patch"),
+            _ => assert false,
+        }
+        // Directly mutated invalid data is also consistently rejected at building validation with a typed reason.
+        let directly_negative = scarpa.core_v2_fixtures.load(FIXED)?
+        directly_negative.entities.material_stacks[1].value.layers[1].thickness_um = .Some(scarpa.fields.constant(-1.0)?)
+        let validated = try { directly_negative.validate()? }
+        match validated {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("layer thickness must remain positive at every patch"),
+            _ => assert false,
+        }
+        // A valid wall component on the same design remains unaffected.
+        let valid_wall = scarpa.quantities.quantity_report_for_scenario(scarpa.core_v2_fixtures.load(FIXED)?, "wall-south", "layered-steady")?
+        assert scarpa.core_v2_fixtures.close(valid_wall.opaque_u_value_w_m2k, 0.1960734384151155)
 
         // Forward references and constant division by zero are scalar-program errors.
         let forward = scarpa.fields.Expression {
@@ -288,7 +302,7 @@ test "layered v2 reference policy and field invariants reject invalid edits" {
 }
 
 test "layered invalid fixtures reject with typed errors instead of crashing" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         assert scarpa.core_v2_fixtures.rejects_unknown_id(UNKNOWN_MATERIAL)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(EMPTY_STACK)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(NEGATIVE_RESISTANCE)?
@@ -301,11 +315,15 @@ test "layered invalid fixtures reject with typed errors instead of crashing" {
         assert scarpa.core_v2_fixtures.rejects_invalid_model(OPTICS_RANGE)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(DUPLICATE_GLOBAL)?
 
-        // Negative field fixture loads syntactically, then the model rejects it during evaluation.
-        let loaded = scarpa.core_v2_fixtures.load(NEGATIVE_FIELD)?
-        let rejected = try { scarpa.quantities.quantity_report_for_scenario(loaded, "wall-field", "layered-steady")? }
-        assert rejected is .Err(scarpa.model.ModelError.InvalidModel { .. })
-        let wall_still_valid = scarpa.quantities.quantity_report_for_scenario(loaded, "wall-south", "layered-steady")?
+        // Negative field fixture is rejected early at model load/validation, with the actual reason diagnostic.
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(NEGATIVE_FIELD)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let negative_load: Option<u8> = try { scarpa.cli.dispatch(["load", NEGATIVE_FIELD])? }
+        assert negative_load.is_none()
+        let negative_detail = std.sys.Stdio.Capture.stderr_text()?
+        assert negative_detail.contains("scarpa invalid model in examples/core-v2-fixtures/invalid/negative-thickness-field.v2.json")
+        assert negative_detail.contains("layer thickness must remain positive at every patch")
+        let wall_still_valid = scarpa.quantities.quantity_report_for_scenario(scarpa.core_v2_fixtures.load(FIXED)?, "wall-south", "layered-steady")?
         assert scarpa.core_v2_fixtures.close(wall_still_valid.opaque_u_value_w_m2k, 0.1960734384151155)
 
         // Repeated opening component under a new entity ID (global ID is unique, component ID repeats).

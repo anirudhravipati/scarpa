@@ -232,8 +232,16 @@ test "interface relations reject mismatched kinds positions normals owners and d
         assert scarpa.core_v2_fixtures.rejects_invalid_model(NOT_COINCIDENT)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(SAME_NORMAL)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(SAME_OWNER)?
+        assert scarpa.core_v2_fixtures.parse_class(DANGLING)? == "unknown"
+        assert scarpa.core_v2_fixtures.rejects_unknown_id(DANGLING)?
         assert scarpa.core_v2_fixtures.rejects_model_error(DANGLING)?
+        assert !scarpa.core_v2_fixtures.rejects_invalid_model(DANGLING)?
+        assert !scarpa.core_v2_fixtures.rejects_unsupported(DANGLING)?
+        assert scarpa.core_v2_fixtures.parse_class(MISSING_FIELD)? == "json"
+        assert scarpa.core_v2_fixtures.rejects_json(MISSING_FIELD)?
         assert scarpa.core_v2_fixtures.rejects_any(MISSING_FIELD)?
+        assert !scarpa.core_v2_fixtures.rejects_model_error(MISSING_FIELD)?
+        assert !scarpa.core_v2_fixtures.rejects_invalid_model(MISSING_FIELD)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(DUPLICATE_ID)?
 
         let origin = scarpa.contracts.Frame.local_frame()
