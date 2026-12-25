@@ -40,6 +40,8 @@ test "layered v2 wall opening and variable material field match oracle" {
         assert wall.source.tree.nodes.len() == 3
         assert wall.source.tree.root == 2
         assert wall.source.tree.nodes[2].operation == .Subtract { left: 0, right: 1 }
+        assert scarpa.relations.outer_node_id(wall)? == 0
+        assert scarpa.relations.outer_prism(wall)?.rectangle.max.y_um == 300_000
         match wall.source.tree.nodes[1].operation {
             .Extrusion { rectangle, base_z_um, height_um } => {
                 assert rectangle.min.x_um == 1_400_000 && rectangle.max.x_um == 2_600_000
@@ -233,6 +235,23 @@ test "layered v2 reference policy and field invariants reject invalid edits" {
         let missing = scarpa.core_v2_fixtures.load(FIXED)?
         missing.entities.material_stacks[1].value.layers[0].base.material_id = "missing-brick"
         assert (try { missing.validate()? }) is .Err(scarpa.model.ModelError.UnknownId { .. })
+
+        // Active cut and outer-node checks walk reachable Subtract chains from the source root.
+        let original_wall = scarpa.core_v2_fixtures.load(FIXED)?.entities.geometry("wall-south")?
+        assert scarpa.geometry.Tree.has_reachable_subtract(original_wall.source.tree, 1)
+        assert !scarpa.geometry.Tree.has_reachable_subtract(original_wall.source.tree, 0)
+        assert scarpa.relations.outer_node_id(original_wall)? == 0
+        // A non-prismatic root is rejected as an unsupported coupled-host family rather than misread.
+        let non_prismatic = scarpa.core_v2_fixtures.load(FIXED)?
+        non_prismatic.entities.geometry[0].value.source.tree.nodes[2].operation = .Union { left: 0, right: 1 }
+        assert (try { non_prismatic.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+
+        // Opening coordinates are local; a transformed host is rejected rather than mixed with world space.
+        let transformed = scarpa.core_v2_fixtures.load(FIXED)?
+        transformed.entities.geometry[0].value.source.frame.origin_um.x_um = 1
+        assert (try { transformed.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        let transformed_report = try { scarpa.quantities.quantity_report_for_scenario(transformed, "wall-south", "layered-steady")? }
+        assert transformed_report is .Err(scarpa.model.ModelError.Unsupported { .. })
 
         // Variable field negative thickness: syntax validates, evaluation must reject (no clamp).
         let negative_field = scarpa.core_v2_fixtures.load(FIXED)?

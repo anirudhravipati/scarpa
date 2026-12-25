@@ -1,11 +1,14 @@
 # Scarpa core v2 fixtures and acceptance contract
 
-**Status:** executable benchmark suite against the immutable core checkpoint
-`78ac61102241b922a815165f869ac275c90d9be6` (merged at `778f472`) and the final
-Core v2 PR commit `dd1c4797e4ad1f7dda966345e9194b873338f0b8` (merged at
-`49a7083`), preserving fixture commits `99d0ec0`, `a1c90fb` and `b54f77f`.
-Executable tests live in `tests/core-v2-fixtures/*_tests.blood` with shared
-helper `tests/core-v2-fixtures/support.blood`; data fixtures live under
+**Status:** executable benchmark suite. The current validated core gate is the
+hardened replacement `dc9a9aaed4e9ce1e690711ecd6bb235b4c921295` (merged at
+`16d8ce7`). Prior gates `78ac61102241b922a815165f869ac275c90d9be6` (merged at
+`778f472`) and `dd1c4797e4ad1f7dda966345e9194b873338f0b8` (merged at `49a7083`)
+remain editorial history only, not the current gate. Fixture commits
+`99d0ec0`, `a1c90fb`, `b54f77f`, `7ec49a3` and the doc-only `343d9d1` are
+preserved on this feature branch. Executable tests live in
+`tests/core-v2-fixtures/*_tests.blood` with shared helper
+`tests/core-v2-fixtures/support.blood`; data fixtures live under
 `examples/core-v2-fixtures/`. No core source, schema writer, existing test,
 existing example or existing docs are modified by this work. This is the
 fixture worker's own branch (`feature/scarpa-core-v2-fixtures`), not an opened
@@ -522,6 +525,51 @@ annotation registrations, non-finite state numbers and unit labels, analysis
 graph/version/tolerance corruption, time-series coverage/index errors, field
 coordinate/division-by-zero runtime errors, and relation kind/owner mismatches.
 
+### 6b. Core `dc9a9aae` hardening semantics exercised externally
+
+These are measured policies of the current gate, not assumptions that bounded
+operands imply a legal result:
+
+- Integer-micrometre arithmetic is **effectively bounded on both operands and
+  results**. `checked_add_um` rejects an operand outside ±1e15 um with
+  `Unsupported`, and also rejects a sum that leaves ±1e15 um (for example
+  `checked_add_um(limit, 1)`), retaining valid in-range additions such as
+  `limit + (-1)`. `checked_offset_um` separately bounds step and index and
+  rejects a product outside the bounded result domain.
+- `checked_opening_rectangle(min_u, min_v, width, height)` checks input
+  extremes and positive dimensions before deriving maximum coordinates, classifies
+  out-of-domain values as `Unsupported` and nonpositive dimensions as
+  `InvalidModel`, and returns inclusive edge results at 1e15 um.
+- Geometry validation rejects source nodes unreachable from the tree root,
+  enforces `budget.max_recipe_nodes` on reachable geometry/instance recipes at
+  building load, and classifies a non-prismatic coupled-host root as
+  `Unsupported` while checking that an opening cut node is an active
+  `Subtract` reachable from the root.
+- Openings are local to the host frame; a transformed host frame origin or
+  rotation rejects opening validation/quantities as `Unsupported` instead of
+  mixing local and world coordinates.
+- Wave height tolerance is reported in local micrometres with the method
+  string `midpoint local-X height with rounded flat-top cell caps` and the
+  same bound under quarter-turn rotation; rotated host frames stay accounted.
+- `BoundaryReport.analysis.analysis_kind` is the computation actually performed
+  (`Steady` or `DesignLoadCase`), while `input_scenario_kind` preserves the
+  supplying scenario classification. A legal discrete series does not enable a
+  transient solver; even a `Quantities`-only entity without `Energy` rejects a
+  non-steady scenario as `Unsupported`.
+- `scarpa.sim.run` is explicitly one-shot: a second scripted inspection on an
+  already-edited building returns `Unsupported { feature: "repeated inspection
+  edit", ... }`. Repeated deterministic recomputation remains valid, and
+  explicit further consistent `ProgramEdit.assembly` transactions remain
+  supported.
+- The production journal-loading diagnostic path
+  (`scarpa.cli.load_journal_diagnostic`) preserves checked six-event validation,
+  malformed JSON detail (`scarpa invalid journal JSON`) and invalid journal
+  model detail (`scarpa invalid journal`). CLI run/replay without an inspection
+  agent report `scarpa inspection run/replay for ...: unsupported inspection
+  requires exactly one agent...` instead of only a generic blood failure.
+  Instance acceleration-bounds arithmetic rejects frame-shifted out-of-domain
+  results as `Unsupported` before rotation/placement.
+
 ### 7. Deterministic bounded generated checks
 
 No PRNG library is invented. In-test closed-form enumeration covers:
@@ -549,55 +597,67 @@ New files only: `tests/core-v2-fixtures/support.blood` and
 `tests/**/*_tests.blood`; verified in a scratch project and in this repository).
 Modules:
 
-- `legacy_migration_tests.blood` ? v1 migration topology/fields/cut, independent
+- `legacy_migration_tests.blood` — v1 migration topology/fields/cut, independent
   v1 oracle, unsupported host-edge/nonrect/schema controls, byte-stable JSON.
-- `layered_contract_tests.blood` ? layered wall and wall-field oracles, opening
+- `layered_contract_tests.blood` — layered wall and wall-field oracles, opening
   preservation, normalized UV/materials, reference policy, coupled/field
-  invariants, invalid fixture rejections, duplicate component/port/relation/
+  invariants, active reachable Subtract/outer-root classification, transformed
+  host rejection, invalid fixture rejections, duplicate component/port/relation/
   annotation index guards.
-- `edit_replay_tests.blood` ? atomic assembly edit oracle, glazing depth
+- `edit_replay_tests.blood` — atomic assembly edit oracle, glazing depth
   preservation, repeated recompute invariant, explicit second atomic edit,
-  deterministic repeat run/replay/20-tick no-ops, truncated/divergent/subset/
-  overflowing journal rejection, rollback on failed geometry/material/duplicate
-  edits.
-- `scenario_time_tests.blood` ? Nordic scenario inputs, indexed 73-sample
+  deterministic repeat run/replay/20-tick no-ops, one-shot repeated inspection
+  `Unsupported`, truncated/divergent/subset/overflowing journal rejection,
+  production diagnostic journal loading, rollback on failed geometry/material/
+  duplicate edits.
+- `scenario_time_tests.blood` — Nordic scenario inputs, indexed 73-sample
   hot-arid time axis, 1D/static energy targets, design/scenario hash separation,
-  unit/guard rejections (boundary, graph, discrete time, series, nested fields),
-  material property/optics/structural/custom annotation validation.
-- `highrise_topology_tests.blood` ? fixture topology/ports/connections, no
+  performed `analysis_kind` versus `input_scenario_kind`, non-steady rejection
+  even without an Energy kernel, unit/guard rejections (boundary, graph,
+  discrete time, series, nested fields), material property/optics/structural/
+  custom annotation validation.
+- `highrise_topology_tests.blood` — fixture topology/ports/connections, no
   inferred links, panel/slab/foundation projections, wind design inputs,
   250-address instance sampling, rotated acceleration bounds, grid bounds,
   interface relation validation (`Connects`/`Hosts`/`AdjacentTo`/`FlowsTo`),
   missing-field/mismatch rejections.
-- `spherical_analytic_tests.blood` ? spec decode, exact analytic area/sample/
+- `spherical_analytic_tests.blood` — spec decode, exact analytic area/sample/
   normal targets, trim rejection, explicit `Unsupported` solid evaluation,
   planar-mesh source honesty, declarative pattern arithmetic, negative-radius
   rejection.
-- `provenance_solver_tests.blood` ? hash-bound static runs, design/scenario hash
+- `provenance_solver_tests.blood` — hash-bound static runs, design/scenario hash
   separation, typed state domains/owner indexing, resumable/complete/dynamic
-  checkpoint guards, budgets, tolerance and provenance unit guards.
-- `arithmetic_overflow_tests.blood` ? oversized `checked_add_um`/
-  `checked_offset_um`/rectangle/extrusion/parametric/wave bounds, frame origin
-  bounds, instance offset traps, legacy height/position/sill overrange fixtures.
-- `generated_checks_tests.blood` ? bounded deterministic CSG sweeps (5 union/
+  checkpoint guards, budgets including `max_recipe_nodes`, tolerance and
+  provenance unit guards.
+- `arithmetic_overflow_tests.blood` — bounded-result `checked_add_um`/
+  `checked_offset_um`/rectangle/extrusion/parametric/wave bounds,
+  `checked_opening_rectangle` domain/edge cases, unreachable-node rejection,
+  frame origin bounds, instance offset and frame-shifted acceleration-bounds
+  traps, legacy height/position/sill overrange fixtures.
+- `generated_checks_tests.blood` — bounded deterministic CSG sweeps (5 union/
   subtract/intersect offsets + 4 clipped-Z subtract cases), pairwise disjoint
-  volumes, projected-area conservation, wave/height-cell conservation and CSG
-  refusal, 17-sample material-field sweep, 6-width extrusion scaling sweep.
-- `cli_fixture_tests.blood` ? public dispatch help/report/load diagnostics and
-  multi-scenario CLI behavior through captured stdio.
+  volumes, projected-area conservation, wave/height-cell conservation, local-X
+  wave tolerance bound and rotation invariance, CSG refusal, 17-sample
+  material-field sweep, 6-width extrusion scaling sweep.
+- `cli_fixture_tests.blood` — public dispatch help/report/load diagnostics,
+  multi-scenario CLI behavior, and detailed no-inspector run/replay diagnostics
+  through captured stdio.
 
-Validation recorded on this branch after merging core `dd1c4797`
-(`49a7083`) and committing fixture updates:
+Validation recorded on this branch after merging core `dc9a9aae`
+(`16d8ce7`) and updating fixture assertions to its semantics:
 
 - `blood check --all-errors`: `ok: check`, exit 0.
-- `blood test`: 68 picked, 68 passed, 0 failed, 0 refused, 0 skipped
-  (native engine; final run 47 executed + 21 cached, exit 0). Includes all
-  pre-existing core tests plus the new fixture tests.
-- `blood lint` across all `src/*.blood` and `tests/**/*.blood` (including the
-  11 new fixture files): `ok: 0 lint findings`, exit 0.
+- `blood test`: 87 picked, 87 passed, 0 failed, 0 refused, 0 skipped, native
+  engine, exit 0 (final recorded run 61 executed + 26 cached; includes the 53
+  core tests from dc9 plus the 34 external fixture tests). Report exact counts
+  from each run, not a cached estimate.
+- `blood lint` across all `src/*.blood` and `tests/**/*.blood` (including all
+  new fixture files): `ok: 0 lint findings`, exit 0. Journal loading now goes
+  through the wired `scarpa.cli.load_journal_diagnostic` path, so the raw
+  `scarpa.sim.Journal.from_json` export is no longer kept alive by fixture code.
 - `blood build -o build/scarpa-core-v2-fixtures.exe`: `ok: built
   scarpa.cli.main`, exit 0.
-- Native CLI evidence (captured outputs in build logs, ignored by git):
+- Native CLI evidence against dc9 (captured build logs ignored by git):
   - `help` -> exit 0, 584 bytes stdout, no stderr.
   - unknown command with operand -> exit 2, stderr
     `scarpa: unknown command unknown; run scarpa help`.
@@ -605,65 +665,66 @@ Validation recorded on this branch after merging core `dd1c4797`
     matches oracle (`Opaque R 5.10012987012987`, `U 0.19607343841511546`,
     `Area-weighted U ... 0.8830489237787243`, total cost 537.04, carbon
     134.172; wall-field total cost 900.0, carbon 243.89999999999998).
-  - `load examples/core-v2-fixtures/invalid/empty-stack.v2.json` -> exit 1,
-    stderr `scarpa invalid model in ...: material stack must contain at least
-    one layer`.
-  - `load examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json` -> exit 1,
-    stderr `scarpa unsupported input in ...: legacy nonzero host edges: ...`.
-  - `load` original legacy inspection -> exit 0 (v2 saved JSON written).
-  - `run` `legacy-inspection.v1.json` -> exit 0, six-event journal written;
-    `replay` against its saved original -> exit 0, replayed journal and replayed
-    saved building SHA-256 compare byte-identical to the run artifacts
-    (journal hash `FA44780A5A56D1009950D5A6692F8272A10E88A029E06B9F1E682B2E50DDF4F6`).
-  - `example aalto-wave-roof build/aalto-regenerated.json` -> exit 0; regenerated
-    file is byte-identical (SHA-256) to committed
-    `examples/aalto-wave-roof.scarpa.json`; analytic sample line prints
-    `(1.0, 0.0, 0.0) m; outward unit normal (1.0, 0.0, 0.0)`.
-  - `load` regenerated Aalto roof -> exit 0, reports 96 m2, six layers, cost
-    7752.0, carbon 936.0, heat flow -701.3220825569995 W and the million-cell
-    instance note.
-  - Aalto `run` -> exit 1, stderr `blood failure: scarpa.model.ModelError`
-    because the Aalto fixture has no inspection agent; `replay` with the
-    resulting absent journal -> exit 1, `blood failure: std.sys.IoError`.
-    This is honest CLI behavior, not a claimed replay of Aalto.
-  - The multi-scenario CLI `load` of `nordic-envelope.v2.json` prints the
-    supported winter/solar reports, then surfaces
+  - `load` invalid empty-stack -> exit 1 with `scarpa invalid model ...:
+    material stack must contain at least one layer`; `load` unsupported v1
+    host-edge -> exit 1 with `scarpa unsupported input ...: legacy nonzero host
+    edges...`.
+  - `load`/`run`/`replay` legacy inspection fixture -> exits 0; replayed journal
+    and saved building SHA-256 compare byte-identical to run artifacts (journal
+    SHA-256 `FA44780A5A56D1009950D5A6692F8272A10E88A029E06B9F1E682B2E50DDF4F6`).
+  - `example aalto-wave-roof ...` -> exit 0, regenerated file byte-identical to
+    committed `examples/aalto-wave-roof.scarpa.json`; report load exit 0.
+  - `run` Aalto (no inspection agent) -> exit 1 with detailed stderr
+    `scarpa inspection run for ...: unsupported inspection requires exactly one
+    agent: ...`; `replay` with the absent journal file still exits 1 with
+    `blood failure: std.sys.IoError` (file I/O before journal decoding, not a
+    model rejection). This is honest CLI behavior, not a claimed Aalto replay.
+  - `run` highrise fixture without an inspection agent -> exit 1 with
+    `scarpa inspection run for ...: unsupported inspection requires exactly one
+    agent: ...`.
+  - Existing malformed journal file through CLI `replay` -> exit 1 with
+    `scarpa invalid journal JSON in build\bad-journal.json at byte 3: ...`; a
+    schema-2 empty-events journal -> exit 1 with `scarpa invalid journal in
+    ...: journal must be a complete six-event inspection through start_tick + 5,
+    not a prefix`.
+  - Multi-scenario CLI `load` of `nordic-envelope.v2.json` prints the supported
+    winter/solar reports, then surfaces
     `scarpa quantity report for facade-south / hot-arid-time-axis: unsupported`
     and exits with the typed model failure rather than inventing a steady
     result for the declared discrete scenario.
 
-Gaps and observations reported to the core owner (no core source edited here):
+Core semantics and remaining gaps at the current dc9 gate (no core source
+edited here):
 
-- A second scripted `scarpa.sim.run` on a building already edited by the first
-  six-event round is rejected because the controller's material edit derives
-  the next thickness from the base layer value rather than the effective
-  formula. Repeated edits are still verifiable through the public
-  `ProgramEdit.assembly` transaction and are tested that way.
-- Native CLI `run`/`replay` failures for a building without an inspection agent
-  (Aalto) print only `blood failure: scarpa.model.ModelError` without the
-  detailed `Unsupported { feature: "inspection requires exactly one agent" }`
-  text; load-time model/JSON diagnostics already include their details.
+- Scripted `scarpa.sim.run` is documented and tested as one-shot: a second
+  round on an already-edited building returns `Unsupported { feature:
+  "repeated inspection edit", ... }`. Repeated recomputation of quantities and
+  hashes is valid, and further consistent explicit `ProgramEdit.assembly`
+  transactions are supported and tested.
+- CLI run/replay without an inspection agent now prints detailed diagnostics.
+  A missing journal file at CLI replay still fails with `std.sys.IoError`
+  before journal parsing; malformed/invalid existing journal files through the
+  diagnostic helper carry detailed errors.
 - No arbitrary mesh/curved CSG, full coupled spatial-layer solids, arbitrary
   frame transforms, certified enclosure/topology inference, structural/daylight
   solvers, transient physics or dynamic resumable checkpoints are claimed or
   tested as implemented.
 
-## Uncovered core follow-ups (outside the 68 tested fixture cases)
+## Core follow-ups status
 
-These were reported by the core/captain review of `dd1c4797` and are **not**
-contradictions of the current 68 passing fixture tests; they are also **not**
-claimed merge-ready fixes here. No fixture or core source is changed for them in
-this doc-only commit; a new core SHA is assigned to address them:
+The previously reported `dd1c4797` follow-ups — unchecked `min_i + width`,
+unguarded `abs` on `i64::MIN`, unreachable root/cut relationships, local-X
+wave tolerance units, transformed-host opening classification, performed
+versus input analysis kind, `max_recipe_nodes`, repeated-inspection wording and
+missing-inspector diagnostics — are closed by `dc9a9aae` and exercised by the
+external fixture assertions and bounded sweeps listed above. Instance
+acceleration-bounds frame-shift arithmetic is also checked outward as
+`Unsupported` in the arithmetic fixture test.
 
-- Known `dd1c4797` opening traps: `ecs.blood:498` computes `min_i + width`
-  without checked-add protection, and `relations.blood:58` passes a value into
-  `abs` without guarding `i64::MIN`. Neither trap is triggered by the small
-  valid fixture openings (or the existing invalid-fixture bounds), so current
-  tests pass; they remain uncovered core follow-ups.
-- Expanded review issues around geometry/root/tree/period accuracy: extended
-  root/tree node-bound and geometry coordinate/arithmetic accuracy cases,
-  plus wave period/amplitude tolerance/accuracy reporting beyond the bounded
-  sweeps exercised here, remain uncovered follow-ups for the new core SHA.
+No known unresolved fixture-uncovered core follow-up remains from this suite at
+dc9; watcher/reviewer adversarial cases remain external. No fixture or core
+source was edited in the earlier doc-only `343d9d1` correction; the current
+branch merge only incorporates dc9 source/docs/tests plus owned fixture updates.
 
 ## Reference context (not executed by this suite)
 

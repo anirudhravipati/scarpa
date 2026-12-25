@@ -233,6 +233,14 @@ test "resource budgets and provenance units guard evaluation limits explicitly" 
         few_records.budget.max_component_records = 2
         assert (try { few_records.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
 
+        // max_recipe_nodes is enforced on reachable geometry source nodes at building load.
+        let few_recipe_nodes = scarpa.core_v2_fixtures.load(LAYERED)?
+        few_recipe_nodes.budget.max_recipe_nodes = 2
+        assert (try { few_recipe_nodes.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let exact_recipe_nodes = scarpa.core_v2_fixtures.load(LAYERED)?
+        exact_recipe_nodes.budget.max_recipe_nodes = 3
+        exact_recipe_nodes.validate()?
+
         let few_solids = scarpa.core_v2_fixtures.load(LAYERED)?
         few_solids.budget.max_evaluated_solids = 1
         assert (try { scarpa.quantities.quantity_report_for_scenario(few_solids, "wall-south", "layered-steady")? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })

@@ -9,6 +9,18 @@ const INVALID_SCHEMA: str = "examples/core-v2-fixtures/invalid/schema-v99.json"
 
 
 
+fn ensure_build_dir() needs { std.sys.Fs } {
+    std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+}
+
+fn no_inspector_paths() -> (str, str, str) {
+    (
+        "build/core-v2-fixture-no-inspector-journal.json",
+        "build/core-v2-fixture-no-inspector-saved.json",
+        "build/core-v2-fixture-no-inspector-journal-input.json",
+    )
+}
+
 test "CLI dispatch reports loaded fixture quantities for the named scenario" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         assert scarpa.cli.dispatch(["help"])? == 0
@@ -80,4 +92,33 @@ test "CLI diagnostics expose typed fixture rejections and argument errors" {
         assert stderr.contains("scarpa unsupported input in examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json")
         assert stderr.contains("legacy nonzero host edges")
     }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        // Run without an inspection agent reports the detailed unsupported reason, not only a generic failure.
+        let (journal_out, saved_out, _) = no_inspector_paths()
+        let attempted: Option<u8> = try { scarpa.cli.dispatch([
+            "run", "examples/core-v2-fixtures/highrise-topology.v2.json", journal_out, saved_out,
+        ])? }
+        assert attempted.is_none()
+        let stderr = std.sys.Stdio.Capture.stderr_text()?
+        assert stderr.contains("scarpa inspection run for examples/core-v2-fixtures/highrise-topology.v2.json")
+        assert stderr.contains("requires exactly one agent")
+        assert !stderr.contains("blood failure: scarpa.model.ModelError")
+    }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        // Replay without an inspection agent also reports the detailed unsupported reason.
+        ensure_build_dir()
+        let (journal_out, saved_out, journal_input) = no_inspector_paths()
+        let inspection = scarpa.core_v2_fixtures.load("examples/core-v2-fixtures/legacy-inspection.v1.json")?
+        let complete = scarpa.sim.run(inspection, 6)?
+        std.sys.write_text(journal_input, scarpa.sim.Journal.to_json(complete.journal)?)?
+        let attempted: Option<u8> = try { scarpa.cli.dispatch([
+            "replay", "examples/core-v2-fixtures/highrise-topology.v2.json", journal_input, journal_out, saved_out,
+        ])? }
+        assert attempted.is_none()
+        let stderr = std.sys.Stdio.Capture.stderr_text()?
+        assert stderr.contains("scarpa inspection replay for examples/core-v2-fixtures/highrise-topology.v2.json")
+        assert stderr.contains("requires exactly one agent")
+        assert !stderr.contains("blood failure: scarpa.model.ModelError")
+    }
+
 }

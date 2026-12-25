@@ -191,6 +191,42 @@ test "height cells conserve volume while CSG over height cells stays unsupported
     assert evaluated.mesh_hash() == tree.evaluate()?.mesh_hash()
     assert evaluated.volume_hash() == tree.evaluate()?.volume_hash()
 
+    // Sampled-height tolerance is reported in local micrometres and keeps the same bound under rotation.
+    let source = scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.Tree { program_version: 1, nodes: tree.nodes.clone(), root: tree.root },
+        frame: scarpa.contracts.Frame.local_frame(),
+        datum: .NegativeY,
+        representation: .Nominal,
+    }
+    let expected_bound = 500_000.0 * std.f64.TAU * 1_000_000.0 / 4_000_000.0 + 0.5
+    let sampled = source.evaluate()?
+    match sampled.tolerance.accuracy {
+        .SampledHeightField { cells, height_error_upper_bound_um, method } => {
+            assert cells == 4
+            assert method.contains("midpoint local-X")
+            match height_error_upper_bound_um {
+                .Some(bound) => assert std.f64.abs(bound - expected_bound) <= 0.000_001,
+                .None => assert false,
+            }
+        },
+        _ => assert false,
+    }
+    let rotated = source.clone()
+    rotated.frame.yaw_millidegrees = 90_000
+    let rotated_evaluated = rotated.evaluate()?
+    match rotated_evaluated.tolerance.accuracy {
+        .SampledHeightField { cells, height_error_upper_bound_um, .. } => {
+            assert cells == 4
+            match height_error_upper_bound_um {
+                .Some(bound) => assert std.f64.abs(bound - expected_bound) <= 0.000_001,
+                .None => assert false,
+            }
+        },
+        _ => assert false,
+    }
+    assert rotated_evaluated.tolerance.numeric_absolute == 0.0 && rotated_evaluated.tolerance.numeric_relative == 0.0
+    assert rotated_evaluated.backend.height_cells.len() == 4
+
     // CSG over height cells must fail explicitly instead of dropping cells or faking boxes.
     let mixed_union = scarpa.geometry.Tree {
         program_version: 1,
@@ -203,11 +239,6 @@ test "height cells conserve volume while CSG over height cells stays unsupported
         root: 3,
     }
     assert (try { mixed_union.evaluate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
-    let mixed_subtract = scarpa.geometry.Tree {
-        program_version: 1,
-        nodes: mixed_union.nodes.clone(),
-        root: 1,
-    }
     // The wave tree alone evaluates; nesting a wave over the wave is rejected.
     let nested_wave = scarpa.geometry.Tree {
         program_version: 1,
@@ -219,7 +250,6 @@ test "height cells conserve volume while CSG over height cells stays unsupported
         root: 2,
     }
     assert (try { nested_wave.evaluate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
-    assert mixed_subtract.root >= 0
     // Wave must remain positive at every cell.
     let negative_wave = scarpa.geometry.Tree {
         program_version: 1,

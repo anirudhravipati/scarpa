@@ -228,6 +228,7 @@ test "nordic envelope scenarios load with indexed time series and 1D targets" {
         assert winter_evaluated.topology.faces.len() == 18
         assert winter_report.geometry_mesh_hash == winter_evaluated.mesh_hash()
         assert winter_report.analysis.analysis_kind == .DesignLoadCase
+        assert winter_report.analysis.input_scenario_kind == .DesignLoadCase
         assert winter_report.analysis.model_hash == building.design_hash()
         assert winter_report.analysis.scenario_hash == scarpa.geometry.canonical_hash(winter)
         assert winter_report.analysis.warnings[0] == "not an annual-energy, transient, enclosure, structural or operating-code result"
@@ -236,6 +237,8 @@ test "nordic envelope scenarios load with indexed time series and 1D targets" {
         // Reusing the same design in a different named scenario changes only scenario inputs/hash.
         let solar_report = scarpa.quantities.quantity_report_for_scenario(building, "facade-south", "solar-noon-facade")?
         assert solar_report.scenario_id == "solar-noon-facade"
+        assert solar_report.analysis.analysis_kind == .DesignLoadCase
+        assert solar_report.analysis.input_scenario_kind == .DesignLoadCase
         assert solar_report.analysis.model_hash == winter_report.analysis.model_hash
         assert solar_report.analysis.scenario_hash == scarpa.geometry.canonical_hash(solar)
         assert solar_report.analysis.scenario_hash != winter_report.analysis.scenario_hash
@@ -533,6 +536,34 @@ test "material property units optics and custom annotations validate independent
         assert unknown_building_for_index(building)?
         let a05 = building.clone()
         assert reindex_rejects_invalid(a05)
+
+        // A legal discrete time series does not enable a transient solver; even a Quantities-only
+        // entity without Energy must reject the non-steady scenario before any energy branch.
+        let transient_world = scarpa.core_v2_fixtures.load(LAYERED)?
+        let dynamic = transient_world.scenarios[0].clone()
+        dynamic.id = "layered-transient-declared"
+        dynamic.kind = .Transient
+        dynamic.time = .Discrete {
+            start_utc_epoch_seconds: 0,
+            duration_seconds: 600,
+            step_seconds: 600,
+            timezone: "UTC",
+            dst_rule: "declared fixture rule; not evaluated",
+        }
+        dynamic.time_series = .Some(scarpa.analysis.IndexedTimeSeries {
+            id: "layered-hourly-declared",
+            units: .SI_v1,
+            interpolation: .Step,
+            provenance: scarpa.core_v2_fixtures.fixture_provenance(),
+            samples: [
+                scarpa.analysis.IndexedBoundarySample { index: 0, sample: dynamic.conditions[0].sample.clone() },
+                scarpa.analysis.IndexedBoundarySample { index: 1, sample: dynamic.conditions[0].sample.clone() },
+            ],
+        })
+        transient_world.scenarios.push(dynamic)
+        transient_world.validate()?
+        let no_energy_transient = try { scarpa.quantities.quantity_report_for_scenario(transient_world, "wall-field", "layered-transient-declared")? }
+        assert no_energy_transient is .Err(scarpa.model.ModelError.Unsupported { .. })
     }
 }
 

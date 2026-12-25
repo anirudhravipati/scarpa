@@ -204,6 +204,7 @@ test "legacy v1 wall quantities match independent closed-form oracle" {
         // Provenance guard fields are present and bound to the actual design/scenario.
         let provenance = report.analysis
         assert provenance.analysis_kind == .Steady
+        assert provenance.input_scenario_kind == .Steady
         assert provenance.model_hash == building.design_hash()
         assert provenance.scenario_hash == scarpa.geometry.canonical_hash(building.scenarios[0])
         assert provenance.solver_version == "scarpa.quantities.static-1d/1"

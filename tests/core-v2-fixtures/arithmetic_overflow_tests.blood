@@ -22,11 +22,11 @@ test "checked micrometre arithmetic rejects oversized operands before overflow" 
     assert scarpa.geometry.checked_add_um(limit - 1, 1)? == limit
     assert scarpa.geometry.checked_add_um(-limit + 1, -1)? == -limit
     assert scarpa.geometry.checked_add_um(0, 0)? == 0
-    // Bounded operands add without i64 overflow; the rectangle validator enforces the coordinate limit on results.
-    assert scarpa.geometry.checked_add_um(limit, 1)? == limit + 1
-    assert scarpa.geometry.checked_add_um(-limit, -1)? == -limit - 1
-    assert scarpa.geometry.checked_add_um(limit, limit)? == 2 * limit
-    assert scarpa.geometry.checked_add_um(-limit, -limit)? == -2 * limit
+    // The hardened core checks the resulting coordinate domain too, not only operands.
+    assert (try { scarpa.geometry.checked_add_um(limit, 1)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_add_um(-limit, -1)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_add_um(limit, limit)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_add_um(-limit, -limit)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
     assert (try { scarpa.geometry.checked_add_um(9_223_372_036_854_775_807, 800_000)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
     assert (try { scarpa.geometry.checked_add_um(-9_223_372_036_854_775_807, 0)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
     assert (try { scarpa.geometry.checked_add_um(1, 9_223_372_036_854_775_807)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
@@ -50,6 +50,19 @@ test "checked micrometre arithmetic rejects oversized operands before overflow" 
     assert (try { scarpa.geometry.checked_rectangle(-9_223_372_036_854_775_807, 0, 1, 1)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
     assert (try { scarpa.geometry.checked_rectangle(0, 0, 0, 1)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
     assert (try { scarpa.geometry.checked_rectangle(1, 0, 0, 1)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+    // Opening domain helper checks input extremes before deriving max coordinates.
+    let opening_edge = scarpa.geometry.checked_opening_rectangle(-limit, -limit, 1, limit)?
+    assert opening_edge.min.x_um == -limit && opening_edge.max.y_um == 0
+    let opening_high = scarpa.geometry.checked_opening_rectangle(limit - 1, -1, 1, 1)?
+    assert opening_high.max.x_um == limit && opening_high.min.y_um == -1
+    assert (try { scarpa.geometry.checked_opening_rectangle(limit, 0, 1, 1)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_opening_rectangle(0, 0, limit + 1, 1)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_opening_rectangle(-limit - 1, 0, 1, 1)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_opening_rectangle(9_223_372_036_854_775_807, 0, 1, 1)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_opening_rectangle(-9_223_372_036_854_775_807 - 1, 0, 1, 1)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { scarpa.geometry.checked_opening_rectangle(0, 0, -1, 1)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    assert (try { scarpa.geometry.checked_opening_rectangle(0, 0, 0, 1)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
 }
 
 test "oversized geometry recipes are explicit unsupported bounds errors" {
@@ -152,6 +165,23 @@ test "oversized geometry recipes are explicit unsupported bounds errors" {
     }
     edge_frame.validate()?
 
+    // A node not reachable from the root is rejected by source metadata even if its own syntax is valid.
+    let unreachable = scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [
+                scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle: rect()?, base_z_um: 0, height_um: 1_000_000 } },
+                scarpa.geometry.Node { id: 1, operation: .Extrusion { rectangle: rect()?, base_z_um: 0, height_um: 1_000_000 } },
+            ],
+            root: 0,
+        },
+        frame: scarpa.contracts.Frame.local_frame(),
+        datum: .NegativeY,
+        representation: .Nominal,
+    }
+    unreachable.tree.validate()?
+    assert (try { unreachable.validate_metadata()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
     // Instance sample checks offset arithmetic before forming world coordinates.
     let detail = scarpa.geometry.SourceRecipe {
         tree: scarpa.geometry.extrusion(rect()?, 0, 100)?,
@@ -181,6 +211,25 @@ test "oversized geometry recipes are explicit unsupported bounds errors" {
     let fine = field.clone()
     fine.grid.rows = 100
     assert fine.sample(99, 0)?.address == "oversize-probe/99/0"
+
+    // Instance acceleration bounds validate their own domain and frame-shifted checked addition.
+    let bad_bounds = field.clone()
+    bad_bounds.detail_acceleration_bounds_um.min_um.x_um = -9_223_372_036_854_775_807 - 1
+    let local_frame = scarpa.contracts.Frame.local_frame()
+    let rotated_frame = scarpa.contracts.Frame.local_frame()
+    rotated_frame.yaw_millidegrees = 90_000
+    assert (try { bad_bounds.acceleration_bounds(local_frame)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { bad_bounds.acceleration_bounds(rotated_frame)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { bad_bounds.sample(0, 0)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let shifted_bounds = field.clone()
+    shifted_bounds.grid.rows = 1
+    shifted_bounds.detail_acceleration_bounds_um.max_um.x_um = limit
+    let shifted_origin = scarpa.contracts.Frame.local_frame()
+    shifted_origin.origin_um.x_um = 1
+    assert (try { shifted_bounds.acceleration_bounds(shifted_origin)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    // Sample places the detail frame at the grid origin; shifting the grid pushes bounds max beyond the domain.
+    shifted_bounds.grid.origin_um.x_um = 1
+    assert (try { shifted_bounds.sample(0, 0)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
 }
 
 test "legacy migration height position and sill range traps reject as unsupported" {
