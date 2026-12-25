@@ -240,3 +240,113 @@ test "recipe node budget is enforced at building load" {
         assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
     }
 }
+
+fn with_grid_coordinate(field: scarpa.contracts.InstanceField, slot: u64, axis: u64, value: i64) -> scarpa.contracts.InstanceField {
+    let changed = field.clone()
+    if slot == 0 {
+        if axis == 0 { changed.grid.origin_um.x_um = value }
+        else if axis == 1 { changed.grid.origin_um.y_um = value }
+        else { changed.grid.origin_um.z_um = value }
+    } else if slot == 1 {
+        if axis == 0 { changed.grid.row_step_um.x_um = value }
+        else if axis == 1 { changed.grid.row_step_um.y_um = value }
+        else { changed.grid.row_step_um.z_um = value }
+    } else {
+        if axis == 0 { changed.grid.column_step_um.x_um = value }
+        else if axis == 1 { changed.grid.column_step_um.y_um = value }
+        else { changed.grid.column_step_um.z_um = value }
+    }
+    changed
+}
+
+test "coupled layer base and total thickness domains reject without trapping" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let v2 = geometry_building()?
+        v2.entities.material_stacks[0].value.layers[0].base.thickness_um = 5_000_000_000_000_000_000
+        v2.entities.material_stacks[0].value.layers[1].base.thickness_um = 5_000_000_000_000_000_000
+        assert (try { v2.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+
+        let v1_text = std.sys.Fs.read_text("examples/insulated-wall.scarpa.json")?
+        let huge = std.text.replace(v1_text, "\"thickness_um\": 100000", "\"thickness_um\": 5000000000000000000")
+        let huge2 = std.text.replace(huge, "\"thickness_um\": 150000", "\"thickness_um\": 5000000000000000000")
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        std.sys.write_text("build/hardening-v1-thick-layers.json", huge2)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let parsed: Option<u8> = try { scarpa.cli.dispatch(["build/hardening-v1-thick-layers.json"])? }
+        assert parsed.is_none()
+        let detail = std.sys.Stdio.Capture.stderr_text()?
+        assert detail.contains("scarpa unsupported input")
+        assert detail.contains("unreasonable layer dimensions")
+        assert detail.contains("base layer thickness")
+
+        let sum_bound = geometry_building()?
+        sum_bound.entities.material_stacks[0].value.layers[0].base.thickness_um = 600_000_000_000_000
+        sum_bound.entities.material_stacks[0].value.layers[1].base.thickness_um = 600_000_000_000_000
+        match (try { sum_bound.validate()? }) {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "coupled layer thickness total"
+                assert detail.contains("cumulative ordered layer thickness")
+            },
+            _ => assert false,
+        }
+
+        let huge_constant = geometry_building()?
+        huge_constant.entities.material_stacks[0].value.layers[0].thickness_um = .Some(scarpa.fields.constant(1.0e300)?)
+        assert (try { huge_constant.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        let evaluated = try { huge_constant.entities.material_stacks[0].value.layers[0].evaluate(huge_constant.materials, 0.5, 0.5)? }
+        assert evaluated is .Err(scarpa.model.ModelError.Unsupported { .. })
+    }
+}
+
+test "clockwise-from-north local geometry frames are explicitly unsupported" {
+    let rectangle = scarpa.geometry.checked_rectangle(0, 0, 1_000_000, 1_000_000)?
+    let source = unit_source(rectangle)?
+    let ccw = source.frame
+    assert ccw.yaw_millidegrees == 0
+    let rotated = ccw.clone()
+    rotated.yaw_millidegrees = 90_000
+    rotated.validate()?
+    let point = rotated.to_world(scarpa.model.Point3 { x_um: 1, y_um: 0, z_um: 0 })?
+    assert point.x_um == 0 && point.y_um == 1
+    let clockwise = rotated.clone()
+    clockwise.azimuth_convention = .ClockwiseFromNorth
+    match (try { clockwise.validate()? }) {
+        .Err(scarpa.model.ModelError.Unsupported { feature, .. }) => assert feature == "clockwise-from-north local frame",
+        _ => assert false,
+    }
+    source.frame.azimuth_convention = .ClockwiseFromNorth
+    assert (try { source.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+test "instance grid rejects bad origins strides and zero counts before sampling" {
+    let maximum = 9_223_372_036_854_775_807
+    let limit = 1_000_000_000_000_000
+    let bad_values: Vec<i64> = [limit + 1, maximum]
+    for value in bad_values {
+        for slot in 0u64..3 {
+            for axis in 0u64..3 {
+                let field = instance_field()?
+                let changed = with_grid_coordinate(field, slot, axis, value)
+                assert (try { changed.validate_grid()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+            }
+        }
+    }
+    let zero_rows = instance_field()?
+    zero_rows.grid.rows = 0
+    assert (try { zero_rows.validate_grid()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    let zero_columns = instance_field()?
+    zero_columns.grid.columns = 0
+    assert (try { zero_columns.validate_grid()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    let placement = instance_field()?
+    placement.grid.origin_um.x_um = limit - 1
+    placement.grid.rows = 3
+    placement.grid.row_step_um.x_um = 1
+    assert (try { placement.validate_grid()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let load_bad_origin = scarpa.examples.aalto_roof()?
+    load_bad_origin.entities.instances[0].value = with_grid_coordinate(load_bad_origin.entities.instances[0].value, 0, 0, maximum)
+    assert (try { load_bad_origin.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let load_bad_step = scarpa.examples.aalto_roof()?
+    load_bad_step.entities.instances[0].value = with_grid_coordinate(load_bad_step.entities.instances[0].value, 1, 0, maximum)
+    assert (try { load_bad_step.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    // PatternGrid rows/columns are u64; negative counts are not representable.
+}

@@ -239,6 +239,26 @@ fn material_at(materials: [Material], id: str) -> Material fails { scarpa.model.
     fail .UnknownId { kind: "material", id: id.clone() }
 }
 
+fn validate_thickness_value(value: f64) -> () fails { scarpa.model.ModelError } {
+    if !value.is_finite() || value > 1_000_000_000_000_000.0 {
+        fail .Unsupported { feature: "unreasonable layer thickness expression", detail: "layer thickness must be finite and at most 1e15 micrometres" }
+    }
+    let rounded = value.round()
+    if rounded < 1.0 { fail .InvalidModel { detail: "layer thickness must remain positive at every patch" } }
+    if rounded > 1_000_000_000_000_000.0 {
+        fail .Unsupported { feature: "unreasonable layer thickness expression", detail: "rounded layer thickness must be at most 1e15 micrometres" }
+    }
+}
+
+fn validate_thickness_expression(expression: Expression) -> () fails { scarpa.model.ModelError } {
+    expression.validate()?
+    validate_thickness_value(expression.evaluate(0.0, 0.0)?)?
+    validate_thickness_value(expression.evaluate(0.0, 1.0)?)?
+    validate_thickness_value(expression.evaluate(1.0, 0.0)?)?
+    validate_thickness_value(expression.evaluate(1.0, 1.0)?)?
+    validate_thickness_value(expression.evaluate(0.5, 0.5)?)?
+}
+
 pub fn MaterialStack.validate(stack: MaterialStack, materials: [Material]) -> () fails { scarpa.model.ModelError } {
     if stack.layers.len() == 0 { fail .InvalidModel { detail: "material stack must contain at least one layer" } }
     if stack.patch_u == 0 || stack.patch_v == 0 || stack.patch_u > 64 || stack.patch_v > 64 {
@@ -246,10 +266,13 @@ pub fn MaterialStack.validate(stack: MaterialStack, materials: [Material]) -> ()
     }
     for layer in stack.layers {
         let material = material_at(materials, layer.base.material_id)?
+        if layer.base.thickness_um <= 0 { fail .InvalidModel { detail: "base layer thickness must be positive" } }
+        if layer.base.thickness_um > 1_000_000_000_000_000 {
+            fail .Unsupported { feature: "unreasonable layer dimensions", detail: "base layer thickness must lie in 1..1e15 micrometres" }
+        }
         let resistance = layer.base.thickness_um.to_f64() / 1_000_000.0 / material.conductivity_w_mk
         if !resistance.is_finite() { fail .InvalidModel { detail: "base layer resistance is not finite in SI units" } }
-        if layer.base.thickness_um <= 0 { fail .InvalidModel { detail: "base layer thickness must be positive" } }
-        if layer.thickness_um is .Some(expression) { expression.validate()? }
+        if layer.thickness_um is .Some(expression) { validate_thickness_expression(expression)? }
         if layer.material is .Some(distribution) {
             match distribution {
                 .Striped { first, second, frequency_u } => {
@@ -290,15 +313,22 @@ pub fn FieldLayer.evaluate(
         layer.base.material_id.clone()
     }
     let material = material_at(materials, material_id)?
-    if layer.base.thickness_um <= 0 || layer.base.thickness_um > 1_000_000_000_000_000 {
-        fail .Unsupported { feature: "unreasonable layer dimensions", detail: "base thickness must lie in 1..1e15 micrometres" }
-    }
     let thickness = if layer.thickness_um is .Some(expression) {
-        let value = expression.evaluate(u, v)?.round()
-        if value > 1_000_000_000_000_000.0 { fail .Unsupported { feature: "unreasonable distributed thickness", detail: "distributed thickness is capped at 1e15 micrometres" } }
-        value.to_i64()
+        let value = expression.evaluate(u, v)?
+        if !value.is_finite() || value > 1_000_000_000_000_000.0 {
+            fail .Unsupported { feature: "unreasonable distributed thickness", detail: "distributed thickness must be finite and at most 1e15 micrometres" }
+        }
+        let rounded = value.round()
+        if rounded < 1.0 { fail .InvalidModel { detail: "distributed layer thickness must be positive at every patch" } }
+        if rounded > 1_000_000_000_000_000.0 {
+            fail .Unsupported { feature: "unreasonable distributed thickness", detail: "distributed thickness must be at most 1e15 micrometres" }
+        }
+        rounded.to_i64()
     } else {
         layer.base.thickness_um
+    }
+    if layer.base.thickness_um <= 0 || layer.base.thickness_um > 1_000_000_000_000_000 {
+        fail .Unsupported { feature: "unreasonable layer dimensions", detail: "base thickness must lie in 1..1e15 micrometres" }
     }
     if thickness <= 0 { fail .InvalidModel { detail: "distributed layer thickness must be positive at every patch" } }
     let conductivity = material.conductivity_w_mk

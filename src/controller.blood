@@ -266,6 +266,16 @@ pub fn run(move building: scarpa.model.Building, ticks: u64) -> RunResult fails 
 /// Recomputes formulas/effects from the original component store and verifies every recorded event.
 pub fn replay(move building: scarpa.model.Building, journal: scarpa.agent.Journal) -> RunResult fails { scarpa.model.ModelError } {
     validate_journal(journal)?
+    replay_validated(move building, journal)?
+}
+
+/// Public JSON route: decode through Journal.from_json and execute replay().
+pub fn replay_json(move building: scarpa.model.Building, text: str) -> RunResult fails { std.json.Bad, scarpa.model.ModelError } {
+    let journal = Journal.from_json(text)?
+    replay(move building, journal)?
+}
+
+priv fn replay_validated(move building: scarpa.model.Building, journal: scarpa.agent.Journal) -> RunResult fails { scarpa.model.ModelError } {
     if journal.events.len() == 0 { fail .InvalidModel { detail: "cannot replay an empty journal" } }
     match journal.events[0].effect {
         .Sense { .. } => {},

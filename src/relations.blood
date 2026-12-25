@@ -4,15 +4,39 @@ namespace scarpa.relations
 
 fn uniform_thickness_um(layer: scarpa.fields.FieldLayer) -> i64 fails { scarpa.model.ModelError } {
     match layer.thickness_um {
-        .None => layer.base.thickness_um,
+        .None => {
+            if layer.base.thickness_um <= 0 || layer.base.thickness_um > 1_000_000_000_000_000 {
+                fail .Unsupported { feature: "unreasonable layer dimensions", detail: "base layer thickness must lie in 1..1e15 micrometres" }
+            }
+            layer.base.thickness_um
+        },
         .Some(expression) => {
-            if expression.nodes.len() == 1 && expression.root == 0 && expression.nodes[0].operation is .Constant { value } {
-                value.round().to_i64()
+            if expression.nodes.len() == 1 && expression.root == 0 {
+                match expression.nodes[0].operation {
+                    .Constant { value } => {
+                        if !value.is_finite() || value > 1_000_000_000_000_000.0 {
+                            fail .Unsupported { feature: "unreasonable layer thickness expression", detail: "uniform layer constant must be finite and at most 1e15 micrometres" }
+                        }
+                        let rounded = value.round()
+                        if rounded < 1.0 || rounded > 1_000_000_000_000_000.0 {
+                            fail .Unsupported { feature: "unreasonable layer thickness expression", detail: "uniform layer constant must round into 1..1e15 micrometres" }
+                        }
+                        rounded.to_i64()
+                    },
+                    _ => fail .Unsupported { feature: "coupled spatial thickness fields", detail: "only a base value or literal uniform formula can generate this layered envelope" },
+                }
             } else {
                 fail .Unsupported { feature: "coupled spatial thickness fields", detail: "only a base value or literal uniform formula can generate this layered envelope" }
             }
         },
     }
+}
+
+fn checked_layer_total_um(first: i64, second: i64) -> i64 fails { scarpa.model.ModelError } {
+    if first < 0 || second <= 0 || second > 1_000_000_000_000_000 || first > 1_000_000_000_000_000 - second {
+        fail .Unsupported { feature: "coupled layer thickness total", detail: "cumulative ordered layer thickness must remain within 1..1e15 micrometres" }
+    }
+    first + second
 }
 
 fn assembly(store: scarpa.ecs.Store, id: str) -> () fails { scarpa.model.ModelError } {
@@ -31,7 +55,7 @@ fn assembly(store: scarpa.ecs.Store, id: str) -> () fails { scarpa.model.ModelEr
     }
     if assembly.policy.build_up == .EnvelopeCoupled {
         let total_um = 0
-        for layer in stack.layers { total_um += uniform_thickness_um(layer)? }
+        for layer in stack.layers { total_um = checked_layer_total_um(total_um, uniform_thickness_um(layer)?)? }
         if assembly.substrate_id != id { fail .Unsupported { feature: "cross-entity coupled layer substrate", detail: "use an explicitly authored mixed assembly or attach a component" } }
         match assembly.policy.growth {
             .Inward => if geometry.source.datum != .NegativeY { fail .Unsupported { feature: "general inward layer frames", detail: "this coupled backend supports -Y outward/+Y inward" } },
@@ -178,5 +202,6 @@ pub fn validate(store: scarpa.ecs.Store) -> () fails { scarpa.model.ModelError }
         entry.value.detail.validate_metadata()?
         let _ = entry.value.cell_count()?
         entry.value.detail_acceleration_bounds_um.validate()?
+        entry.value.validate_grid()?
     }
 }

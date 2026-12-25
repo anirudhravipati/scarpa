@@ -188,11 +188,46 @@ pub fn InstanceBounds.validate(bounds: InstanceBounds) -> () fails { scarpa.mode
     }
 }
 
+fn validate_grid_axis(
+    origin_um: i64,
+    row_step_um: i64,
+    column_step_um: i64,
+    row_index: u64,
+    column_index: u64,
+    axis: str,
+) -> () fails { scarpa.model.ModelError } {
+    if !scarpa.geometry.coordinate_in_range_um(origin_um)
+        || !scarpa.geometry.coordinate_in_range_um(row_step_um)
+        || !scarpa.geometry.coordinate_in_range_um(column_step_um) {
+        fail .Unsupported { feature: "instance grid outside bounded micrometres", detail: "instance grid $axis origin and row/column step must lie within +/-1e15 micrometres" }
+    }
+    let row_delta = scarpa.geometry.checked_offset_um(row_index, row_step_um)?
+    let column_delta = scarpa.geometry.checked_offset_um(column_index, column_step_um)?
+    let _ = scarpa.geometry.checked_add_um(origin_um, row_delta)?
+    let _ = scarpa.geometry.checked_add_um(origin_um, column_delta)?
+    let _ = scarpa.geometry.checked_add_um(origin_um, scarpa.geometry.checked_add_um(row_delta, column_delta)?)?
+}
+
+/// Validate every grid axis and the extreme allowed cell placement before
+/// sampling. u64 counts cannot be negative; zero is rejected by cell_count.
+pub fn InstanceField.validate_grid(field: InstanceField) -> () fails { scarpa.model.ModelError } {
+    let _ = field.cell_count()?
+    if field.grid.rows == 0 || field.grid.columns == 0 {
+        fail .InvalidModel { detail: "instance grid row and column counts must be positive" }
+    }
+    let row_index = field.grid.rows - 1
+    let column_index = field.grid.columns - 1
+    validate_grid_axis(field.grid.origin_um.x_um, field.grid.row_step_um.x_um, field.grid.column_step_um.x_um, row_index, column_index, "x")?
+    validate_grid_axis(field.grid.origin_um.y_um, field.grid.row_step_um.y_um, field.grid.column_step_um.y_um, row_index, column_index, "y")?
+    validate_grid_axis(field.grid.origin_um.z_um, field.grid.row_step_um.z_um, field.grid.column_step_um.z_um, row_index, column_index, "z")?
+}
+
 pub fn InstanceField.sample(field: InstanceField, row: u64, column: u64) -> InstanceSample fails { scarpa.model.ModelError } {
     let _ = field.cell_count()?
     if field.schema_version != 1 || field.id.is_empty() || row >= field.grid.rows || column >= field.grid.columns {
         fail .InvalidModel { detail: "instance sample is outside its declared grid" }
     }
+    field.validate_grid()?
     field.host.validate_metadata()?
     field.detail.validate_metadata()?
     field.detail_acceleration_bounds_um.validate()?
@@ -292,7 +327,7 @@ pub fn Frame.validate(frame: Frame) -> () fails { scarpa.model.ModelError } {
     }
     match frame.azimuth_convention {
         .CounterclockwiseFromLocalX => {},
-        .ClockwiseFromNorth => {},
+        .ClockwiseFromNorth => fail .Unsupported { feature: "clockwise-from-north local frame", detail: "local geometry frames currently support CounterclockwiseFromLocalX only; Site metadata may retain ClockwiseFromNorth" },
     }
     let quarter_turn = frame.yaw_millidegrees % 90_000
     if quarter_turn != 0 {
