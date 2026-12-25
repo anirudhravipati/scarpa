@@ -1,8 +1,10 @@
 # Scarpa core v2 fixtures and acceptance contract
 
 **Status:** executable benchmark suite merged with committed core
-`71b1b86ec35800465d2c5ac97f027c705964c70c` at `7fe801e` (under independent
-review; no final merge claim). Prior sampled core gates
+`71b1b86ec35800465d2c5ac97f027c705964c70c` at `7fe801e`, followed by test-only
+core successor `12328bdd34ceccda69dc626e167a4a754e06e36e` merged at `ebfeb8b`
+(only `tests/contract_fix_tests.blood` changed; source/package/schema untouched;
+under independent review, no final merge claim). Prior sampled core gates
 `eb9db9fdd9ea311562303b236deaa8cb37540193` (merged at `5d520be`),
 `dc9a9aaed4e9ce1e690711ecd6bb235b4c921295` (merged at `16d8ce7`),
 `78ac61102241b922a815165f869ac275c90d9be6` (merged at `778f472`) and
@@ -668,6 +670,12 @@ Added at the 71b merge (owned tests, no fixture-specific weakening):
   origin/steps whose actual coordinate sum stays within bounds; existing grid
   fixtures and arithmetic bounds tests remain valid under this corrected sum
   rule.
+- **Test-only successor 12328bdd:** core's vacuous v1 rejection oracle was
+  corrected to explicit parse outcome codes with positive controls (accepted v1
+  text and ordinary negative temperatures are `V1_ACCEPTED` and
+  `rejects_unsupported_v1` false; extreme values are `V1_UNSUPPORTED` and true
+  with detail assertions). Fixture-owned code unchanged; the corrected core
+  test passes and existing fixture canaries remain true/false as expected.
 - **Dependency pin:** `package.blood`/`package.lock` pin hemostat
   `88920b37b4d49ffcb9f0023375c912fa30352205` (blake3
   `0c6f1543...`); `blood pkg why hemostat` reports `rev=88920b37b4d4` and the
@@ -748,7 +756,7 @@ Modules:
   through captured stdio.
 
 Validation recorded on this branch after merging core `71b1b86e` (`7fe801e`)
-and updating fixture-owned assertions:
+and test-only successor `12328bdd` (`ebfeb8b`), with fixture-owned assertions:
 
 - `blood check --all-errors`: `ok: check`, exit 0.
 - `blood test`: 101 picked, 101 passed, 0 failed, 0 refused, 0 skipped, native
