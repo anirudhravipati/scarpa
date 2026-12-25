@@ -125,13 +125,15 @@ fn normalize_patch(rectangle: scarpa.geometry.Rect2, bounds: (i64, i64, i64, i64
 }
 
 fn opening_rectangle(opening: scarpa.ecs.Opening, frame: scarpa.contracts.Frame) -> scarpa.geometry.Rect2 fails { scarpa.model.ModelError } {
-    if frame.yaw_millidegrees % 360_000 != 0 {
-        fail .Unsupported { feature: "rotated opening frame", detail: "opening quantities require an authored transformed recipe" }
+    if frame.yaw_millidegrees % 360_000 != 0 || frame.origin_um.x_um != 0 || frame.origin_um.y_um != 0 || frame.origin_um.z_um != 0 {
+        fail .Unsupported { feature: "opening on transformed host frame", detail: "opening coordinates are local; an explicit transformed aperture recipe is required" }
     }
-    scarpa.geometry.Rect2 {
-        min: scarpa.model.Point2 { x_um: opening.min_u_um + frame.origin_um.x_um, y_um: opening.min_v_um + frame.origin_um.z_um },
-        max: scarpa.model.Point2 { x_um: opening.min_u_um + frame.origin_um.x_um + opening.width_um, y_um: opening.min_v_um + frame.origin_um.z_um + opening.height_um },
-    }
+    let local = scarpa.geometry.checked_opening_rectangle(opening.min_u_um, opening.min_v_um, opening.width_um, opening.height_um)?
+    let min_x = scarpa.geometry.checked_add_um(local.min.x_um, frame.origin_um.x_um)?
+    let min_y = scarpa.geometry.checked_add_um(local.min.y_um, frame.origin_um.z_um)?
+    let max_x = scarpa.geometry.checked_add_um(local.max.x_um, frame.origin_um.x_um)?
+    let max_y = scarpa.geometry.checked_add_um(local.max.y_um, frame.origin_um.z_um)?
+    scarpa.geometry.checked_rectangle(min_x, min_y, max_x, max_y)?
 }
 
 fn opaque_patches(
@@ -167,6 +169,7 @@ fn stack_at(building: scarpa.model.Building, interior: f64, exterior: f64, owner
 }
 
 fn evaluate_quantities(building: scarpa.model.Building, boundary_id: str, scenario: scarpa.analysis.Scenario) -> BoundaryReport fails { scarpa.model.ModelError } {
+    scarpa.analysis.ensure_static_kind(scenario)?
     let owner = building.entities.entity(boundary_id)?
     if !owner.kernels.contains(.Quantities) { fail .InvalidModel { detail: "$boundary_id has no quantities kernel registration" } }
     building.entities.require(boundary_id, .Quantities)?
@@ -213,7 +216,6 @@ fn evaluate_quantities(building: scarpa.model.Building, boundary_id: str, scenar
     let energy: Option<scarpa.quantities.Energy> = match owner.kernels.contains(.Energy) {
         true => {
             building.entities.require(boundary_id, .Energy)?
-            if scenario.kind != .Steady && scenario.kind != .DesignLoadCase { fail .Unsupported { feature: "non-steady quantities kernel", detail: "this PR implements only explicit steady/static 1D analysis" } }
             let required = building.entities.thermal(boundary_id)?
             let condition = scenario.find_condition(required.condition_id)?
             if condition.sample.indoor_air_temperature_millic is .Some(indoor) && condition.sample.outdoor_air_temperature_millic is .Some(outdoor) {

@@ -180,6 +180,14 @@ pub fn InstanceField.cell_count(field: InstanceField) -> u64 fails { scarpa.mode
     field.grid.rows * field.grid.columns
 }
 
+pub fn InstanceBounds.validate(bounds: InstanceBounds) -> () fails { scarpa.model.ModelError } {
+    scarpa.geometry.validate_point_um(bounds.min_um)?
+    scarpa.geometry.validate_point_um(bounds.max_um)?
+    if bounds.min_um.x_um > bounds.max_um.x_um || bounds.min_um.y_um > bounds.max_um.y_um || bounds.min_um.z_um > bounds.max_um.z_um {
+        fail .InvalidModel { detail: "instance acceleration bounds need ordered min/max coordinates" }
+    }
+}
+
 pub fn InstanceField.sample(field: InstanceField, row: u64, column: u64) -> InstanceSample fails { scarpa.model.ModelError } {
     let _ = field.cell_count()?
     if field.schema_version != 1 || field.id.is_empty() || row >= field.grid.rows || column >= field.grid.columns {
@@ -187,6 +195,7 @@ pub fn InstanceField.sample(field: InstanceField, row: u64, column: u64) -> Inst
     }
     field.host.validate_metadata()?
     field.detail.validate_metadata()?
+    field.detail_acceleration_bounds_um.validate()?
     let volume_m3 = scarpa.geometry.EvaluatedGeometry.volume_m3(field.detail.evaluate()?)
     if !volume_m3.is_finite() || volume_m3 <= 0.0 {
         fail .InvalidModel { detail: "bounded instance sampling needs positive finite evaluated detail volume" }
@@ -210,11 +219,13 @@ pub fn InstanceField.sample(field: InstanceField, row: u64, column: u64) -> Inst
     InstanceSample {
         address: "${field.id}/${row}/${column}",
         frame: frame.clone(),
-        acceleration_bounds: field.acceleration_bounds(frame),
+        acceleration_bounds: field.acceleration_bounds(frame)?,
     }
 }
 
-pub fn Frame.to_world(frame: Frame, point: scarpa.model.Point3) -> scarpa.model.Point3 {
+pub fn Frame.to_world(frame: Frame, point: scarpa.model.Point3) -> scarpa.model.Point3 fails { scarpa.model.ModelError } {
+    frame.validate()?
+    scarpa.geometry.validate_point_um(point)?
     let turn = (frame.yaw_millidegrees % 360_000) / 90_000
     let turn_normalized = if turn < 0 { turn + 4 } else { turn }
     let (x, y) = match turn_normalized {
@@ -223,18 +234,23 @@ pub fn Frame.to_world(frame: Frame, point: scarpa.model.Point3) -> scarpa.model.
         2 => (-point.x_um, -point.y_um),
         _ => (point.y_um, -point.x_um),
     }
-    scarpa.model.Point3 { x_um: x + frame.origin_um.x_um, y_um: y + frame.origin_um.y_um, z_um: point.z_um + frame.origin_um.z_um }
+    scarpa.model.Point3 {
+        x_um: scarpa.geometry.checked_add_um(x, frame.origin_um.x_um)?,
+        y_um: scarpa.geometry.checked_add_um(y, frame.origin_um.y_um)?,
+        z_um: scarpa.geometry.checked_add_um(point.z_um, frame.origin_um.z_um)?,
+    }
 }
 
-pub fn InstanceField.acceleration_bounds(field: InstanceField, frame: Frame) -> InstanceBounds {
+pub fn InstanceField.acceleration_bounds(field: InstanceField, frame: Frame) -> InstanceBounds fails { scarpa.model.ModelError } {
     let bounds = field.detail_acceleration_bounds_um
-    let first = frame.to_world(bounds.min_um)
+    bounds.validate()?
+    let first = frame.to_world(bounds.min_um)?
     let minimum = first
     let maximum = first
     for x in [bounds.min_um.x_um, bounds.max_um.x_um] {
         for y in [bounds.min_um.y_um, bounds.max_um.y_um] {
             for z in [bounds.min_um.z_um, bounds.max_um.z_um] {
-                let point = frame.to_world(scarpa.model.Point3 { x_um: x, y_um: y, z_um: z })
+                let point = frame.to_world(scarpa.model.Point3 { x_um: x, y_um: y, z_um: z })?
                 if point.x_um < minimum.x_um { minimum.x_um = point.x_um }
                 if point.x_um > maximum.x_um { maximum.x_um = point.x_um }
                 if point.y_um < minimum.y_um { minimum.y_um = point.y_um }
@@ -296,8 +312,15 @@ pub fn Frame.local_frame() -> Frame {
 
 pub fn Frame.world_normal(frame: Frame, face: ReferenceFace) -> Normal {
     let normal = face_normal(face)
-    let point = frame.to_world(scarpa.model.Point3 { x_um: normal.x_milli, y_um: normal.y_milli, z_um: normal.z_milli })
-    Normal { x_milli: point.x_um - frame.origin_um.x_um, y_milli: point.y_um - frame.origin_um.y_um, z_milli: point.z_um - frame.origin_um.z_um }
+    let turn = (frame.yaw_millidegrees % 360_000) / 90_000
+    let turn_normalized = if turn < 0 { turn + 4 } else { turn }
+    let (x, y) = match turn_normalized {
+        0 => (normal.x_milli, normal.y_milli),
+        1 => (-normal.y_milli, normal.x_milli),
+        2 => (-normal.x_milli, -normal.y_milli),
+        _ => (normal.y_milli, -normal.x_milli),
+    }
+    Normal { x_milli: x, y_milli: y, z_milli: normal.z_milli }
 }
 
 pub fn Frame.rotate_face(frame: Frame, face: ReferenceFace) -> ReferenceFace {

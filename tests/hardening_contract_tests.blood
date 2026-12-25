@@ -1,0 +1,242 @@
+namespace scarpa.hardening_contract_tests
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn huge_rectangle() -> scarpa.geometry.Rect2 {
+    scarpa.geometry.Rect2 {
+        min: scarpa.model.Point2 { x_um: -5_000_000_000_000_000_000, y_um: -5_000_000_000_000_000_000 },
+        max: scarpa.model.Point2 { x_um: 5_000_000_000_000_000_000, y_um: 5_000_000_000_000_000_000 },
+    }
+}
+
+fn unit_source(rectangle: scarpa.geometry.Rect2) -> scarpa.geometry.SourceRecipe fails { scarpa.model.ModelError } {
+    scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.extrusion(rectangle, 0, 1_000_000)?,
+        frame: scarpa.contracts.Frame.local_frame(),
+        datum: .NegativeY,
+        representation: .Nominal,
+    }
+}
+
+fn instance_field() -> scarpa.contracts.InstanceField fails { scarpa.model.ModelError } {
+    let rectangle = scarpa.geometry.checked_rectangle(0, 0, 1_000_000, 1_000_000)?
+    let source = unit_source(rectangle)?
+    scarpa.contracts.InstanceField {
+        schema_version: 1,
+        id: "probe-field",
+        host: source.clone(),
+        detail: source,
+        grid: scarpa.contracts.PatternGrid {
+            rows: 1,
+            columns: 1,
+            origin_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+            row_step_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+            column_step_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+        },
+        detail_acceleration_bounds_um: scarpa.contracts.InstanceBounds {
+            min_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+            max_um: scarpa.model.Point3 { x_um: 1_000_000, y_um: 1_000_000, z_um: 1_000_000 },
+        },
+    }
+}
+
+fn geometry_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+}
+
+test "huge wave and parametric rectangles reject before any grid arithmetic" {
+    let wave_tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle: huge_rectangle(), base_z_um: 0, height_um: 1_000_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Wave { input: 0, amplitude_um: 100_000, period_um: 4_000_000, cells_u: 4, cells_v: 1 } },
+        ],
+        root: 1,
+    }
+    assert (try { wave_tree.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let parametric_tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [scarpa.geometry.Node {
+            id: 0,
+            operation: .ParametricSurface {
+                rectangle: huge_rectangle(),
+                base_z_um: 0,
+                height_um: scarpa.fields.constant(1_000_000.0)?,
+                cells_u: 4,
+                cells_v: 1,
+            },
+        }],
+        root: 0,
+    }
+    assert (try { parametric_tree.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+test "frame-origin addition and enormous coordinate results reject without trapping" {
+    let max = 1_000_000_000_000_000
+    let rectangle = scarpa.geometry.checked_rectangle(max - 1_000_000, 0, max, 1_000_000)?
+    let frame = scarpa.contracts.Frame.local_frame()
+    frame.origin_um.x_um = 1
+    let shifted = scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.extrusion(rectangle, 0, 1_000_000)?,
+        frame,
+        datum: .NegativeY,
+        representation: .Nominal,
+    }
+    assert (try { shifted.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let enormous = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [scarpa.geometry.Node {
+            id: 0,
+            operation: .Extrusion {
+                rectangle: scarpa.geometry.Rect2 {
+                    min: scarpa.model.Point2 { x_um: -9_223_372_036_854_775_807 - 1, y_um: 0 },
+                    max: scarpa.model.Point2 { x_um: 9_223_372_036_854_775_807, y_um: 1_000_000 },
+                },
+                base_z_um: 0,
+                height_um: 1_000_000,
+            },
+        }],
+        root: 0,
+    }
+    assert (try { enormous.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+test "invalid instance acceleration bounds reject before rotation for yaw 0 and 90" {
+    let field = instance_field()?
+    field.detail_acceleration_bounds_um.min_um.x_um = -9_223_372_036_854_775_807 - 1
+    let yaw0 = scarpa.contracts.Frame.local_frame()
+    let yaw90 = scarpa.contracts.Frame.local_frame()
+    yaw90.yaw_millidegrees = 90_000
+    assert (try { field.acceleration_bounds(yaw0)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { field.acceleration_bounds(yaw90)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    assert (try { field.sample(0, 0)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let valid = instance_field()?
+    valid.detail_acceleration_bounds_um.max_um.x_um = 1_000_000_000_000_000
+    let shifted = scarpa.contracts.Frame.local_frame()
+    shifted.origin_um.x_um = 1
+    assert (try { valid.acceleration_bounds(shifted)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+test "coupled host uses its root and rejects unreachable source nodes" {
+    provide { std.sys.SystemFs } {
+        let building = geometry_building()?
+        let geometry = building.entities.geometry("wall-south")?
+        assert scarpa.relations.outer_node_id(geometry)? == 0
+        let outer = scarpa.relations.outer_prism(geometry)?
+        assert outer.rectangle.max.y_um - outer.rectangle.min.y_um == 262_500
+        let nodes = geometry.source.tree.nodes.clone()
+        nodes.push(scarpa.geometry.Node {
+            id: nodes.len(),
+            operation: .Extrusion {
+                rectangle: scarpa.geometry.checked_rectangle(0, 0, 1_000_000, 1_000_000)?,
+                base_z_um: 0,
+                height_um: 1_000_000,
+            },
+        })
+        for i in 0..building.entities.geometry.len() {
+            if building.entities.geometry[i].entity_id == "wall-south" {
+                building.entities.geometry[i].value.source.tree = scarpa.geometry.Tree {
+                    program_version: 1,
+                    nodes: nodes.clone(),
+                    root: geometry.source.tree.root,
+                }
+            }
+        }
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}
+
+test "transformed host frames reject openings rather than mixing local and world coordinates" {
+    provide { std.sys.SystemFs } {
+        let building = geometry_building()?
+        let component = building.entities.geometry("wall-south")?
+        let shifted = component.clone()
+        shifted.source.frame.origin_um.x_um = 1
+        building.entities.agents[0].value.position.x_um = 1
+        for i in 0..building.entities.geometry.len() {
+            if building.entities.geometry[i].entity_id == "wall-south" {
+                building.entities.geometry[i].value = shifted.clone()
+            }
+        }
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    }
+}
+
+test "wave height bound uses local micrometres and honors orientation" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.examples.aalto_roof()?
+        let geometry = building.entities.geometry("aalto-roof")?
+        let evaluated = geometry.source.evaluate()?
+        let expected = 600_000.0 * std.f64.TAU * 0.5 * 500_000.0 / 4_000_000.0 + 0.5
+        match evaluated.tolerance.accuracy {
+            .SampledHeightField { cells, height_error_upper_bound_um, .. } => {
+                assert cells == 96
+                match height_error_upper_bound_um {
+                    .Some(bound) => assert close(bound, expected, 0.000_001),
+                    .None => assert false,
+                }
+            },
+            _ => assert false,
+        }
+        let rotated_source = geometry.source.clone()
+        rotated_source.frame.yaw_millidegrees = 90_000
+        let rotated = rotated_source.evaluate()?
+        match rotated.tolerance.accuracy {
+            .SampledHeightField { height_error_upper_bound_um, .. } => match height_error_upper_bound_um {
+                .Some(bound) => assert close(bound, expected, 0.000_001),
+                .None => assert false,
+            },
+            _ => assert false,
+        }
+    }
+}
+
+test "static reports label performed analysis separately from input scenario kind without Energy" {
+    provide { std.sys.SystemFs } {
+        let building = geometry_building()?
+        let report = scarpa.quantities.quantity_report(building, "wall-south")?
+        assert report.analysis.analysis_kind == .Steady
+        assert report.analysis.input_scenario_kind == .Steady
+        let stack = building.entities.material_stack("wall-south")?
+        assert stack.layers.len() == 3
+        for i in 0..building.entities.entities.len() {
+            if building.entities.entities[i].id == "wall-south" {
+                let kernels = building.entities.entities[i].kernels.clone()
+                let remaining: Vec<scarpa.ecs.Kernel> = [kernel for kernel in kernels if kernel != .Energy]
+                building.entities.entities[i].kernels = remaining
+            }
+        }
+        let transient = building.scenarios[0].clone()
+        transient.id = "transient-with-series"
+        transient.kind = .Transient
+        transient.time = .Discrete {
+            start_utc_epoch_seconds: 0,
+            duration_seconds: 600,
+            step_seconds: 600,
+            timezone: "UTC",
+            dst_rule: "UTC fixed offset",
+        }
+        transient.time_series = .Some(scarpa.analysis.IndexedTimeSeries {
+            id: "legal-series",
+            units: .SI_v1,
+            interpolation: .Step,
+            provenance: scarpa.analysis.InputProvenance.legacy(),
+            samples: [
+                scarpa.analysis.IndexedBoundarySample { index: 0, sample: transient.conditions[0].sample.clone() },
+                scarpa.analysis.IndexedBoundarySample { index: 1, sample: transient.conditions[0].sample.clone() },
+            ],
+        })
+        building.scenarios = [transient]
+        assert (try { scarpa.quantities.quantity_report_for_scenario(building, "wall-south", "transient-with-series")? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    }
+}
+
+test "recipe node budget is enforced at building load" {
+    provide { std.sys.SystemFs } {
+        let building = geometry_building()?
+        building.budget.max_recipe_nodes = 1
+        assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}

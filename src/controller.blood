@@ -92,8 +92,9 @@ priv fn assembly_geometry_edits(building: scarpa.model.Building, id: str, added_
         outer.rectangle.max.x_um,
         scarpa.geometry.checked_add_um(outer.rectangle.max.y_um, added_thickness_um)?,
     )?
+    let outer_node = scarpa.relations.outer_node_id(geometry)?
     let changes: Vec<scarpa.agent.NodeEdit> = [scarpa.agent.NodeEdit {
-        node_id: 0,
+        node_id: outer_node,
         formula: .Extrusion {
             rectangle: next,
             base_z_um: outer.base_z_um,
@@ -129,6 +130,9 @@ priv fn assembly_geometry_edits(building: scarpa.model.Building, id: str, added_
 priv fn material_edit(building: scarpa.model.Building, id: str, added_thickness_um: i64) -> scarpa.fields.Expression fails { scarpa.model.ModelError } {
     let stack = building.entities.material_stack(id)?
     if stack.layers.len() < 2 { fail .InvalidModel { detail: "inspection requires an insulation layer at index 1" } }
+    if stack.layers[1].thickness_um is .Some(_) {
+        fail .Unsupported { feature: "repeated inspection edit", detail: "this fixed scripted inspection authors one insulation edit per building; use a fresh nominal building for another round" }
+    }
     let next = scarpa.geometry.checked_add_um(stack.layers[1].base.thickness_um, added_thickness_um)?
     if next <= 0 { fail .InvalidModel { detail: "inspection thickness must remain positive" } }
     scarpa.fields.constant(next.to_f64())?

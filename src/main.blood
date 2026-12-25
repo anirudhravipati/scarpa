@@ -151,16 +151,60 @@ priv fn example_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.S
     emit_line("Analytic source sample (${analytic.x_m}, ${analytic.y_m}, ${analytic.z_m}) m; outward unit normal (${analytic.outward_normal.x}, ${analytic.outward_normal.y}, ${analytic.outward_normal.z})")?
 }
 
+pub fn load_journal_diagnostic(path: str) -> scarpa.agent.Journal needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let text = std.sys.Fs.read_text(path)?
+    let journal = std.json.decode<scarpa.agent.Journal>(text) catch {
+        std.json.Bad { at, field, expected, found } => {
+            let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
+            std.sys.Stdio.eprintln("scarpa invalid journal JSON in $path at byte $at: ${std.text.show(error.clone())}")
+            fail error
+        }
+    }
+    let checked = try { scarpa.sim.validate_journal(journal)? }
+    match checked {
+        .Ok(_) => {},
+        .Err(error) => {
+            std.sys.Stdio.eprintln("scarpa invalid journal in $path: ${model_error_detail(error)}")
+            fail error
+        },
+    }
+    journal
+}
+
+pub fn run_diagnostic(path: str, move building: scarpa.model.Building) -> scarpa.sim.RunResult needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
+    let attempted = try { scarpa.sim.run(move building, 6)? }
+    match attempted {
+        .Ok(result) => result,
+        .Err(error) => {
+            std.sys.Stdio.eprintln("scarpa inspection run for $path: ${model_error_detail(error)}")
+            fail error
+        },
+    }
+}
+
+pub fn replay_diagnostic(path: str, move building: scarpa.model.Building, journal: scarpa.agent.Journal) -> scarpa.sim.RunResult needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
+    let attempted = try { scarpa.sim.replay(move building, journal)? }
+    match attempted {
+        .Ok(result) => result,
+        .Err(error) => {
+            std.sys.Stdio.eprintln("scarpa inspection replay for $path: ${model_error_detail(error)}")
+            fail error
+        },
+    }
+}
+
 priv fn run_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let result = scarpa.sim.run(load_diagnostic(arguments[1])?, 6)?
+    let building = load_diagnostic(arguments[1])?
+    let result = run_diagnostic(arguments[1], move building)?
     std.sys.write_text(arguments[2], scarpa.sim.Journal.to_json(result.journal)?)?
     save_building(arguments[3], result.building)?
     report(result.building)?
 }
 
 priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let journal = scarpa.sim.Journal.from_json(std.sys.Fs.read_text(arguments[2])?)?
-    let result = scarpa.sim.replay(load_diagnostic(arguments[1])?, journal)?
+    let journal = load_journal_diagnostic(arguments[2])?
+    let building = load_diagnostic(arguments[1])?
+    let result = replay_diagnostic(arguments[1], move building, journal)?
     std.sys.write_text(arguments[3], scarpa.sim.Journal.to_json(result.journal)?)?
     save_building(arguments[4], result.building)?
     report(result.building)?
