@@ -752,11 +752,11 @@ and updating fixture-owned assertions:
 
 - `blood check --all-errors`: `ok: check`, exit 0.
 - `blood test`: 101 picked, 101 passed, 0 failed, 0 refused, 0 skipped, native
-  engine, exit 0 (final recorded run 83 executed + 18 cached; includes the 65
-  core tests from 71b plus the 36 external fixture tests, including the two
-  rejection canary tests). `tests/property_tests.blood --all-reaching
-  -k property` freshly executed 6/6 hemostat tests, exit 0, at the pinned
-  88920b37 hemostat.
+  engine, exit 0 (observed runs 83 executed + 18 cached after merge and 71
+  executed + 30 cached after fixture assertions; includes the 65 core tests from
+  71b plus the 36 external fixture tests, including the two rejection canary
+  tests). `tests/property_tests.blood --all-reaching -k property` freshly
+  executed 6/6 hemostat tests, exit 0, at the pinned 88920b37 hemostat.
 - `blood lint` across all `src/**/*.blood` and `tests/**/*.blood` (including all
   new fixture files): `ok: 0 lint findings`, exit 0.
 - `blood build -o build/scarpa-core-v2-fixtures.exe`: `ok: built
