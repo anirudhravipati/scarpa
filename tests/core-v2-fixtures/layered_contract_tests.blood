@@ -42,6 +42,9 @@ test "layered v2 wall opening and variable material field match oracle" {
         assert wall.source.tree.nodes[2].operation == .Subtract { left: 0, right: 1 }
         assert scarpa.relations.outer_node_id(wall)? == 0
         assert scarpa.relations.outer_prism(wall)?.rectangle.max.y_um == 300_000
+        let aperture_trace = scarpa.geometry.Tree.prism_subtract_trace(wall.source.tree)?
+        assert aperture_trace.len() == 1 && aperture_trace[0] == 1
+        scarpa.relations.validate_aperture_host(wall, building.entities.openings_for_host("wall-south"))?
         match wall.source.tree.nodes[1].operation {
             .Extrusion { rectangle, base_z_um, height_um } => {
                 assert rectangle.min.x_um == 1_400_000 && rectangle.max.x_um == 2_600_000
@@ -245,6 +248,33 @@ test "layered v2 reference policy and field invariants reject invalid edits" {
         let non_prismatic = scarpa.core_v2_fixtures.load(FIXED)?
         non_prismatic.entities.geometry[0].value.source.tree.nodes[2].operation = .Union { left: 0, right: 1 }
         assert (try { non_prismatic.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+
+        // An extra unattributed host subtraction/cavity is outside the bounded aperture-host accounting
+        // contract and must reject as Unsupported instead of inflating gross area around a declared opening.
+        let with_cavity = scarpa.core_v2_fixtures.load(FIXED)?
+        let cavity_tree = with_cavity.entities.geometry("wall-south")?.source.tree
+        let cavity_cut_id = cavity_tree.nodes.len()
+        cavity_tree.nodes.push(scarpa.geometry.Node {
+            id: cavity_cut_id,
+            operation: .Extrusion {
+                rectangle: scarpa.geometry.checked_rectangle(0, 0, 4_000_000, 300_000)?,
+                base_z_um: 0,
+                height_um: 1_000_000,
+            },
+        })
+        cavity_tree.nodes.push(scarpa.geometry.Node {
+            id: cavity_cut_id + 1,
+            operation: .Subtract { left: cavity_tree.root, right: cavity_cut_id },
+        })
+        cavity_tree.root = cavity_cut_id + 1
+        with_cavity.entities.geometry[0].value.source.tree = cavity_tree
+        let cavity_outcome = try { with_cavity.validate()? }
+        match cavity_outcome {
+            .Err(scarpa.model.ModelError.Unsupported { detail, .. }) => {
+                assert detail.contains("outside the supported aperture-host accounting domain")
+            },
+            _ => assert false,
+        }
 
         // Opening coordinates are local; a transformed host is rejected rather than mixed with world space.
         let transformed = scarpa.core_v2_fixtures.load(FIXED)?

@@ -502,7 +502,8 @@ test "replay rejects divergent truncated subset and overflowing journals" {
         ])? }
         assert malformed_dispatch.is_none()
         let malformed_detail = std.sys.Stdio.Capture.stderr_text()?
-        assert malformed_detail.contains("scarpa invalid journal JSON")
+        assert malformed_detail.contains("scarpa invalid journal JSON in build/core-v2-fixture-malformed-journal.json")
+        assert malformed_detail.contains("at byte")
         std.sys.Stdio.Capture.clear_stderr()
         let invalid_dispatch: Option<u8> = try { scarpa.cli.dispatch([
             "replay", INSPECTION, "build/core-v2-fixture-invalid-journal.json",
@@ -510,7 +511,8 @@ test "replay rejects divergent truncated subset and overflowing journals" {
         ])? }
         assert invalid_dispatch.is_none()
         let invalid_detail = std.sys.Stdio.Capture.stderr_text()?
-        assert invalid_detail.contains("scarpa inspection replay for")
+        assert invalid_detail.contains("scarpa inspection replay for examples/core-v2-fixtures/legacy-inspection.v1.json")
+        assert invalid_detail.contains("with journal build/core-v2-fixture-invalid-journal.json")
         assert invalid_detail.contains("six-event inspection")
         std.sys.Stdio.Capture.clear_stderr()
         write_build_file("core-v2-fixture-valid-journal.json", complete_json)?

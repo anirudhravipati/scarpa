@@ -1,19 +1,20 @@
 # Scarpa core v2 fixtures and acceptance contract
 
-**Status:** executable benchmark suite. The current validated core gate is
-`eb9db9fdd9ea311562303b236deaa8cb37540193` (merged at `5d520be`). Prior gates
+**Status:** executable benchmark suite merged with committed core
+`71b1b86ec35800465d2c5ac97f027c705964c70c` at `7fe801e` (under independent
+review; no final merge claim). Prior sampled core gates
+`eb9db9fdd9ea311562303b236deaa8cb37540193` (merged at `5d520be`),
 `dc9a9aaed4e9ce1e690711ecd6bb235b4c921295` (merged at `16d8ce7`),
 `78ac61102241b922a815165f869ac275c90d9be6` (merged at `778f472`) and
 `dd1c4797e4ad1f7dda966345e9194b873338f0b8` (merged at `49a7083`) remain
-editorial history only, not the current gate. Fixture commits `99d0ec0`,
-`a1c90fb`, `b54f77f`, `7ec49a3`, `343d9d1`, `69f4782` and `8d77a73` are
-preserved on this feature branch. Executable tests live in
-`tests/core-v2-fixtures/*_tests.blood` with shared helper
-`tests/core-v2-fixtures/support.blood`; data fixtures live under
-`examples/core-v2-fixtures/`. No core source, schema writer, existing test,
-existing example or existing docs are modified by this work. This is the
-fixture worker's own branch (`feature/scarpa-core-v2-fixtures`), not an opened
-standalone PR.
+editorial history only. Fixture commits `99d0ec0`, `a1c90fb`, `b54f77f`,
+`7ec49a3`, `343d9d1`, `69f4782`, `8d77a73` and `02cf757` are preserved on this
+feature branch. Executable tests live in `tests/core-v2-fixtures/*_tests.blood`
+with shared helper `tests/core-v2-fixtures/support.blood`; data fixtures live
+under `examples/core-v2-fixtures/`. No fixture-owned core source, schema writer
+or existing test/example/existing doc is modified; the only core/doc changes
+are the committed 71b merge. This is the fixture worker's own branch
+(`feature/scarpa-core-v2-fixtures`), not an opened standalone PR.
 
 This fixture suite exercises the **public contract** of core v2. It is deliberately
 not another set of schema writers and not a physics solver. It checks that the
@@ -638,6 +639,41 @@ not merely inverted:
 - No production source was altered to make any fixture pass; the only core
   merge is eb9 itself.
 
+### 6d. Core `71b1b86e` review-fix semantics exercised externally
+
+Added at the 71b merge (owned tests, no fixture-specific weakening):
+
+- **Temperature bounds and ordinary negative values:** boundary temperatures
+  are validated in -100000..100000 mC (`Unsupported` outside) before any
+  subtraction; ordinary negative outdoor/ground values remain accepted with
+  finite deltas. The scenario fixture test verifies `-25000` outdoor and
+  `-12000` ground produce `temperature_delta_c = -46.0` and heat flow
+  `-221.85734592299158 W` for the fixture UA; boundary the `100000` boundary value validates and
+  the `100001` boundary value rejects `Unsupported`.
+- **Journal path labels:** malformed journal JSON error names the journal path
+  (`scarpa invalid journal JSON in build/... at byte 3`); invalid completed
+  journal diagnostics name both building and journal
+  (`scarpa inspection replay for examples/...legacy-inspection.v1.json with
+  journal build/...invalid-journal.json: ...`). Fixture assertions were updated
+  to require these exact new labels rather than the old single-path format.
+- **Bounded aperture-host accounting:** fixtures keep one outer prism with
+  explicit reachable `Subtract` leaves attributed one-to-one to declared
+  openings; the valid layered fixture asserts `prism_subtract_trace` = `[1]`
+  and successful `validate_aperture_host`. A programmatic extra unattributed
+  whole-width cut added in the same test is rejected `Unsupported` with detail
+  `outside the supported aperture-host accounting domain` instead of inflating
+  gross area or changing opaque U. Core-owner contract tests additionally
+  cover two declared openings and larger enclosing cavities.
+- **Compensated instance grids:** the 71b grid check allows compensated
+  origin/steps whose actual coordinate sum stays within bounds; existing grid
+  fixtures and arithmetic bounds tests remain valid under this corrected sum
+  rule.
+- **Dependency pin:** `package.blood`/`package.lock` pin hemostat
+  `88920b37b4d49ffcb9f0023375c912fa30352205` (blake3
+  `0c6f1543...`); `blood pkg why hemostat` reports `rev=88920b37b4d4` and the
+  six `tests/property_tests.blood` cases run genuine `hemostat.check`/
+  `hemostat.replay` trials against it.
+
 ### 7. Deterministic bounded generated checks
 
 No PRNG library is invented. In-test closed-form enumeration covers:
@@ -711,57 +747,56 @@ Modules:
   multi-scenario CLI behavior, and detailed no-inspector run/replay diagnostics
   through captured stdio.
 
-Validation recorded on this branch after merging core `eb9db9f` (`5d520be`)
+Validation recorded on this branch after merging core `71b1b86e` (`7fe801e`)
 and updating fixture-owned assertions:
 
 - `blood check --all-errors`: `ok: check`, exit 0.
-- `blood test`: 94 picked, 94 passed, 0 failed, 0 refused, 0 skipped, native
-  engine, exit 0 (final recorded run 66 executed + 28 cached; includes the 58
-  core tests from eb9 plus the 36 external fixture tests, including the two
-  rejection canary tests). Prior 92/87 totals are superseded because the
-  corrected negative helpers invalidated earlier negative-only evidence.
-- `blood lint` across all `src/*.blood` and `tests/**/*.blood` (including all
+- `blood test`: 101 picked, 101 passed, 0 failed, 0 refused, 0 skipped, native
+  engine, exit 0 (final recorded run 83 executed + 18 cached; includes the 65
+  core tests from 71b plus the 36 external fixture tests, including the two
+  rejection canary tests). `tests/property_tests.blood --all-reaching
+  -k property` freshly executed 6/6 hemostat tests, exit 0, at the pinned
+  88920b37 hemostat.
+- `blood lint` across all `src/**/*.blood` and `tests/**/*.blood` (including all
   new fixture files): `ok: 0 lint findings`, exit 0.
 - `blood build -o build/scarpa-core-v2-fixtures.exe`: `ok: built
   scarpa.cli.main`, exit 0.
-- Native CLI evidence against eb9 (captured build logs ignored by git):
-  - `help` -> exit 0, 584 bytes stdout, no stderr.
-  - unknown command with operand -> exit 2, stderr
-    `scarpa: unknown command unknown; run scarpa help`.
+- Native CLI evidence against 71b (captured build logs ignored by git):
+  - `help` -> exit 0, 584 bytes stdout, no stderr; unknown command with operand
+    -> exit 2 with `scarpa: unknown command unknown; run scarpa help`.
   - `load examples/core-v2-fixtures/layered-wall.v2.json` -> exit 0 with the
     oracle quantities (`Opaque R 5.10012987012987`, `U 0.19607343841511546`,
     total cost 537.04, carbon 134.172; wall-field total cost 900.0, carbon
-    243.89999999999998).
+    243.89999999999998); highrise fixture load -> exit 0.
   - `load` negative-thickness-field -> exit 1 with `scarpa invalid model in
     examples\core-v2-fixtures\invalid\negative-thickness-field.v2.json: layer
-    thickness must remain positive at every patch`.
-  - `load` invalid empty-stack -> exit 1 with `scarpa invalid model ...:
-    material stack must contain at least one layer`; `load` unsupported v1
-    host-edge -> exit 1 with `scarpa unsupported input ...: legacy nonzero host
-    edges...`; `load` unknown-kernel-prereq -> exit 1 with `scarpa unknown
-    thermal component in examples\core-v2-fixtures\invalid\unknown-kernel-prereq.v2.json:
-    wall-field` (and not exit 0).
+    thickness must remain positive at every patch`; empty-stack -> exit 1
+    `material stack must contain at least one layer`; unknown-kernel-prereq ->
+    exit 1 `scarpa unknown thermal component in ...unknown-kernel-prereq.v2.json:
+    wall-field`; unsupported v1 host-edge -> exit 1 `scarpa unsupported input
+    ...: legacy nonzero host edges...`.
   - `load`/`run`/`replay` legacy inspection fixture -> exits 0; replayed journal
     and saved building SHA-256 compare byte-identical to run artifacts (journal
     SHA-256 `FA44780A5A56D1009950D5A6692F8272A10E88A029E06B9F1E682B2E50DDF4F6`).
   - `example aalto-wave-roof ...` -> exit 0, regenerated file byte-identical to
     committed `examples/aalto-wave-roof.scarpa.json`; report load exit 0.
   - `run` Aalto (no inspection agent) -> exit 1 with detailed stderr
-    `scarpa inspection run for build\eb9-aalto-regenerated.json: unsupported
-    inspection requires exactly one agent: ...`; highrise run likewise exits 1
-    with the detailed no-inspector message.
+    `scarpa inspection run for build\c71-aalto-regenerated.json: unsupported
+    inspection requires exactly one agent: ...`.
   - Malformed existing journal via CLI replay -> exit 1 with
-    `scarpa invalid journal JSON ... at byte 3: ...`; empty-events schema-2
-    journal -> exit 1 with `scarpa inspection replay for ...: journal must be a
-    complete six-event inspection through start_tick + 5, not a prefix`.
+    `scarpa invalid journal JSON in build\c71-malformed-journal.json at byte 3:
+    ...`; empty-events schema-2 journal -> exit 1 with
+    `scarpa inspection replay for examples\core-v2-fixtures\legacy-inspection.v1.json
+    with journal build\c71-empty-journal.json: journal must be a complete
+    six-event inspection through start_tick + 5, not a prefix`.
   - Multi-scenario CLI `load` of `nordic-envelope.v2.json` prints supported
     winter/solar reports, then surfaces
     `scarpa quantity report for facade-south / hot-arid-time-axis: unsupported`
     and exits with the typed model failure rather than inventing a steady
     result for the declared discrete scenario.
 
-Core semantics and remaining gaps at the current eb9 gate (no core source
-edited here):
+Core semantics and remaining gaps at the current 71b gate (no fixture-owned
+core source edited here):
 
 - Scripted `scarpa.sim.run` is documented and tested as one-shot: a second
   round on an already-edited building returns `Unsupported { feature:
@@ -772,29 +807,35 @@ edited here):
   A missing journal file at CLI replay still fails with `std.sys.IoError`
   before journal parsing; malformed/invalid existing journal files through the
   wired CLI replay path carry detailed errors.
-- Malformed/empty journal CLI diagnostics report the building argument path
-  (the path label passed to `replay_json_diagnostic`), as observed; this is a
-  diagnostic label, not a model or fixture failure.
-- No arbitrary mesh/curved CSG, full coupled spatial-layer solids, arbitrary
-  frame transforms, certified enclosure/topology inference, structural/daylight
-  solvers, transient physics or dynamic resumable checkpoints are claimed or
-  tested as implemented.
+- Malformed/empty journal CLI diagnostics now name the journal path and both
+  building/journal paths as fixed in `71b1b86e` (the earlier eb9 label-only
+  path issue is closed and asserted by the fixture tests).
+- Larger unrecorded host cavities/subtractions around declared openings are
+  explicitly `Unsupported` under the bounded aperture-host accounting contract
+  rather than included in misleading gross/U results; two declared opening cuts
+  remain supported. No arbitrary mesh/curved CSG, full coupled spatial-layer
+  solids, arbitrary frame transforms, certified enclosure/topology inference,
+  structural/daylight solvers, transient physics or dynamic resumable
+  checkpoints are claimed or tested as implemented.
 
 ## Core follow-ups status
 
-The previously reported `dd1c4797` follow-ups — unchecked `min_i + width`,
-unguarded `abs` on `i64::MIN`, unreachable root/cut relationships, local-X
-wave tolerance units, transformed-host opening classification, performed
-versus input analysis kind, `max_recipe_nodes`, repeated-inspection wording and
-missing-inspector diagnostics — are closed by `dc9a9aae` and exercised by the
-external fixture assertions and bounded sweeps listed above. Instance
-acceleration-bounds frame-shift arithmetic is also checked outward as
-`Unsupported` in the arithmetic fixture test.
+The earlier `dd1c4797`/`dc9a9aae`/`eb9db9f` follow-ups - opening bounds/reachability,
+local-X wave tolerance, transformed-host and aperture-host classification,
+performed versus input analysis kind, `max_recipe_nodes`, one-shot repeated
+inspection wording, missing-inspector diagnostics, early negative-thickness
+validation, local `ClockwiseFromNorth` rejection, public
+`Journal.from_json`/`replay_json` routes and instance bounds/grid arithmetic -
+are closed or superseded across the sampled core gates and exercised by the
+external fixture assertions and bounded sweeps above. The `71b1b86e` fixes for
+temperature range/difference, journal path labels and bounded aperture-host
+accounting are covered by core-owner contract tests and external fixture
+assertions/canaries listed above.
 
 No known unresolved fixture-uncovered core follow-up remains from this suite at
-dc9; watcher/reviewer adversarial cases remain external. No fixture or core
-source was edited in the earlier doc-only `343d9d1` correction; the current
-branch merge only incorporates dc9 source/docs/tests plus owned fixture updates.
+71b; watcher/reviewer adversarial cases remain external. The current branch
+merge incorporates committed 71b source/docs/tests plus owned fixture updates;
+no owned core source was edited.
 
 ## Reference context (not executed by this suite)
 

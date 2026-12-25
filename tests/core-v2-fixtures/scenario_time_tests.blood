@@ -96,6 +96,22 @@ test "nordic envelope scenarios load with indexed time series and 1D targets" {
         assert winter.conditions[0].provenance.source.contains("synthetic benchmark fixture")
         assert some_f64(winter.conditions[0].provenance.uncertainty_fraction, 0.0)
 
+        // Ordinary negative outdoor/ground temperatures remain accepted within the bounded range.
+        let cold_winter = winter.clone()
+        cold_winter.conditions[0].sample.outdoor_air_temperature_millic = .Some(-25_000)
+        cold_winter.conditions[0].sample.ground_temperature_millic = .Some(-12_000)
+        let cold_building = building.clone()
+        cold_building.scenarios = [cold_winter]
+        cold_building.validate()?
+        let cold_report = scarpa.quantities.quantity_report_for_scenario(cold_building, "facade-south", "nordic-winter-design")?
+        match cold_report.energy {
+            .Some(energy) => {
+                assert scarpa.core_v2_fixtures.close(energy.temperature_delta_c, -46.0)
+                assert scarpa.core_v2_fixtures.close(energy.heat_flow_w, -221.85734592299158)
+            },
+            .None => assert false,
+        }
+
         let solar = building.scenario("solar-noon-facade")?
         assert solar.kind == .DesignLoadCase
         assert solar.time == .Instant { utc_epoch_seconds: 1_718_971_200 }
@@ -310,6 +326,12 @@ test "scenario time axis sample and graph guards reject invalid nested fields" {
         let building = scarpa.core_v2_fixtures.load(NORDIC)?
         let winter = building.scenario("nordic-winter-design")?
         let hot = building.scenario("hot-arid-time-axis")?
+
+        // Temperature bounds: ordinary range accepted, values beyond -100000..100000 mC reject Unsupported.
+        let temp_hi = winter.clone(); temp_hi.conditions[0].sample.outdoor_air_temperature_millic = .Some(100_001); assert unsupported_scenario(temp_hi)
+        let temp_lo = winter.clone(); temp_lo.conditions[0].sample.outdoor_air_temperature_millic = .Some(-100_001); assert unsupported_scenario(temp_lo)
+        let temp_ground = winter.clone(); temp_ground.conditions[0].sample.ground_temperature_millic = .Some(100_001); assert unsupported_scenario(temp_ground)
+        let temp_edge = winter.clone(); temp_edge.conditions[0].sample.outdoor_air_temperature_millic = .Some(-100_000); temp_edge.conditions[0].sample.indoor_air_temperature_millic = .Some(100_000); temp_edge.validate()?
 
         // Boundary sample domains: humidity ppm, nonnegative fluxes/pressures, [0,1] fractions, finiteness.
         let c01 = winter.clone(); c01.conditions[0].sample.outdoor_relative_humidity_ppm = .Some(1_000_001); assert invalid_scenario(c01)
