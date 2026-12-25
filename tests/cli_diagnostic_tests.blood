@@ -1,0 +1,12 @@
+namespace scarpa.cli_diagnostic_tests
+
+test "CLI preserves malformed JSON type and exposes useful token context" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let result: Option<u8> = try { scarpa.cli.dispatch(["tests/malformed-input.scarpa.json"])? }
+        assert result.is_none()
+        let stderr = std.sys.Stdio.Capture.stderr_text()?
+        assert stderr.contains("expected: u64")
+        assert stderr.contains("found: Token.Str")
+        assert stderr.contains("byte 19")
+    }
+}

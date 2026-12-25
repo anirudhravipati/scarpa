@@ -49,7 +49,7 @@ blood test --list
 blood test --all-reaching
 
 # Explicit lint of current implementation and test files.
-blood lint src/model.blood src/ecs.blood src/fields.blood src/geometry.blood src/contracts.blood src/relations.blood src/analysis.blood src/quantities.blood src/agent.blood src/controller.blood src/examples.blood src/main.blood tests/core_tests.blood tests/m2_tests.blood tests/v2_contract_tests.blood tests/analysis_contract_tests.blood tests/replay_completion_tests.blood tests/example_contract_tests.blood tests/property_tests.blood
+blood lint src/model.blood src/ecs.blood src/fields.blood src/geometry.blood src/contracts.blood src/relations.blood src/analysis.blood src/quantities.blood src/agent.blood src/controller.blood src/examples.blood src/main.blood tests/core_tests.blood tests/m2_tests.blood tests/v2_contract_tests.blood tests/arithmetic_contract_tests.blood tests/analysis_contract_tests.blood tests/cli_diagnostic_tests.blood tests/replay_completion_tests.blood tests/example_contract_tests.blood tests/property_tests.blood
 
 # Native CLI.
 New-Item -ItemType Directory -Force build
@@ -130,11 +130,11 @@ The authoritative numerical and command results for the current committed gate a
 The current working implementation was validated before the checkpoint commit:
 
 - `blood check --all-errors` → `ok: check`.
-- `blood test --all-reaching` → **32 executed, 32 passed, 0 refused**.
+- `blood test --all-reaching` → **34 executed, 34 passed, 0 refused**.
 - Full-file `blood lint`, including examples and property/contract tests → **0 findings**.
 - Native `blood build -o build/scarpa-core-v2.exe` → `ok: built scarpa.cli.main`.
 - Native typed Aalto generation and reload succeeded; its 12 m × 8 m projected footprint, 96 positive height cells and integrated material-field quantities were validated.
 - Native run/replay produced byte-identical journal and modified-building JSON. Empty and truncated journals were rejected.
-- Native CLI smoke checks: `help=0`, unknown command with operand `=2`. Model-error diagnostics now include their detailed construction, validation, quantity-report or save-validation message.
+- Native CLI smoke checks: `help=0`, unknown command with operand `=2`. Model-error diagnostics include detailed construction, validation, quantity-report or save-validation messages. Malformed JSON diagnostics preserve byte/field/expected/found payloads; oversized coordinate and instance-offset inputs are rejected before arithmetic.
 
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.

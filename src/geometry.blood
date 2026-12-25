@@ -439,9 +439,36 @@ fn invalid(detail: str) -> scarpa.model.ModelError {
     .InvalidModel { detail: detail.clone() }
 }
 
+pub const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000
+
+/// Reject oversized operands before adding integer-micrometre primitives.
+pub fn checked_add_um(first: i64, second: i64) -> i64 fails { scarpa.model.ModelError } {
+    if first < -COORDINATE_LIMIT_UM || first > COORDINATE_LIMIT_UM
+        || second < -COORDINATE_LIMIT_UM || second > COORDINATE_LIMIT_UM {
+        fail .Unsupported { feature: "coordinate addition outside backend bounds", detail: "relocate/scale source data before integer-micrometre arithmetic" }
+    }
+    // Each operand is bounded before this sum; it cannot overflow i64.
+    first + second
+}
+
+pub fn checked_offset_um(index: u64, step_um: i64) -> i64 fails { scarpa.model.ModelError } {
+    if step_um < -COORDINATE_LIMIT_UM || step_um > COORDINATE_LIMIT_UM {
+        fail .Unsupported { feature: "instance offset outside backend bounds", detail: "scale or relocate the pattern before offset arithmetic" }
+    }
+    if index > 1_000_000_000_000_000 {
+        fail .Unsupported { feature: "instance index outside backend bounds", detail: "indexed sampling must keep representable integer-micrometre offsets" }
+    }
+    if step_um == 0 { return 0 }
+    let magnitude = if step_um < 0 { -step_um } else { step_um }
+    if index.to_i64() > COORDINATE_LIMIT_UM / magnitude {
+        fail .Unsupported { feature: "instance offset multiplication outside backend bounds", detail: "reduce the index/stride before sampling" }
+    }
+    index.to_i64() * step_um
+}
+
 pub fn checked_rectangle(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64) -> Rect2 fails { scarpa.model.ModelError } {
     for coordinate in [min_x_um, min_y_um, max_x_um, max_y_um] {
-        if std.i64.abs(coordinate) > 1_000_000_000_000_000 {
+        if coordinate < -COORDINATE_LIMIT_UM || coordinate > COORDINATE_LIMIT_UM {
             fail .Unsupported { feature: "coordinates beyond 1e15 micrometres", detail: "explicitly relocate or scale the source recipe before using this backend" }
         }
     }
@@ -577,17 +604,24 @@ fn validates_operation(operation: Operation, index: u64) -> () fails { scarpa.mo
         .SphericalPatch { radius_um, longitude_min_microrad, longitude_max_microrad, latitude_min_microrad, latitude_max_microrad, .. } => {
             validate_spherical_patch(radius_um, longitude_min_microrad, longitude_max_microrad, latitude_min_microrad, latitude_max_microrad)?
         },
-        .Extrusion { rectangle, height_um, .. } => {
+        .Extrusion { rectangle, base_z_um, height_um, .. } => {
             partial_rectangle(rectangle)?
-            if height_um <= 0 { fail invalid("extrusion height must be positive") }
+            if height_um <= 0 || height_um > COORDINATE_LIMIT_UM
+                || base_z_um < -COORDINATE_LIMIT_UM || base_z_um > COORDINATE_LIMIT_UM
+                || base_z_um + height_um > COORDINATE_LIMIT_UM {
+                fail .Unsupported { feature: "extrusion outside bounded micrometre coordinates", detail: "base/height/top must be explicit supported dimensions before evaluation" }
+            }
         },
         .Mesh { triangles } => {
             if triangles.len() == 0 || triangles.len() > 1024 {
                 fail invalid("mesh source requires 1..1024 preserved triangles")
             }
         },
-        .ParametricSurface { rectangle, height_um, cells_u, cells_v, .. } => {
+        .ParametricSurface { rectangle, base_z_um, height_um, cells_u, cells_v, .. } => {
             partial_rectangle(rectangle)?
+            if base_z_um < -COORDINATE_LIMIT_UM || base_z_um > COORDINATE_LIMIT_UM {
+                fail .Unsupported { feature: "parametric base outside bounded micrometre coordinates", detail: "explicitly relocate the source datum before evaluation" }
+            }
             height_um.validate()?
             if cells_u == 0 || cells_v == 0 || cells_u > 64 || cells_v > 64 { fail invalid("surface sampling counts must be in 1..64") }
         },
@@ -598,6 +632,9 @@ fn validates_operation(operation: Operation, index: u64) -> () fails { scarpa.mo
             if input >= index { fail invalid("wave input must precede its node") }
             if amplitude_um <= 0 || period_um <= 0 || cells_u == 0 || cells_v == 0 || cells_u > 64 || cells_v > 64 {
                 fail invalid("wave amplitude/period must be positive and counts in 1..64")
+            }
+            if amplitude_um > COORDINATE_LIMIT_UM || period_um > COORDINATE_LIMIT_UM {
+                fail .Unsupported { feature: "wave parameters outside bounded micrometres", detail: "scale or relocate the source before integer wave sampling" }
             }
         },
     }
@@ -673,7 +710,11 @@ fn parametric(rectangle: Rect2, base_z_um: i64, height: scarpa.fields.Expression
             let cell = grid_rectangle(rectangle, i, count_u, j, count_v)?
             let u = (i.to_f64() + 0.5) / count_u.to_f64()
             let v = (j.to_f64() + 0.5) / count_v.to_f64()
-            let top = base_z_um + height.evaluate(u, v)?.round().to_i64()
+            let rounded = height.evaluate(u, v)?.round()
+            if rounded < 1.0 || rounded > COORDINATE_LIMIT_UM.to_f64() {
+                fail .Unsupported { feature: "parametric height outside bounded micrometres", detail: "sampled heights need explicit finite dimensions in the supported range" }
+            }
+            let top = base_z_um + rounded.to_i64()
             if top <= base_z_um { fail invalid("parametric surface must have positive height") }
             cells.push(HeightCell { rectangle: cell, base_z_um, top_z_um: top })
         }
