@@ -24,7 +24,8 @@ test "layered v2 wall opening and variable material field match oracle" {
         assert building.entities.material_stacks.len() == 3
         assert building.entities.openings.len() == 1
         assert building.entities.assemblies.len() == 2
-        assert building.entities.thermal.len() == 1
+        assert building.entities.thermal.len() == 2
+        assert building.entities.optional_thermal("wall-field") is .Some(_)
         assert building.entities.optics.len() == 1
         assert building.entities.ports.len() == 0
         assert building.entities.relations.len() == 0

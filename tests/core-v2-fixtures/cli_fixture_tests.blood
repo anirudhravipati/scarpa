@@ -1,0 +1,83 @@
+/// External CLI-layer fixtures through the public dispatch surface. Native
+/// executable load/run/replay evidence is captured separately in the report.
+namespace scarpa.core_v2_fixtures.cli
+
+const LAYERED: str = "examples/core-v2-fixtures/layered-wall.v2.json"
+const NORDIC: str = "examples/core-v2-fixtures/nordic-envelope.v2.json"
+const INVALID_EMPTY: str = "examples/core-v2-fixtures/invalid/empty-stack.v2.json"
+const INVALID_SCHEMA: str = "examples/core-v2-fixtures/invalid/schema-v99.json"
+
+
+
+test "CLI dispatch reports loaded fixture quantities for the named scenario" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert scarpa.cli.dispatch(["help"])? == 0
+        let help = std.sys.Stdio.Capture.stdout_text()?
+        assert help.contains("scarpa-core: one primitive store")
+        assert help.contains("scarpa run BUILDING.json JOURNAL.json SAVED.json")
+    }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert scarpa.cli.dispatch([LAYERED])? == 0
+        let output = std.sys.Stdio.Capture.stdout_text()?
+        assert output.contains("Layered wall, variable field and opening")
+        assert output.contains("wall-south / layered-steady")
+        assert output.contains("Gross 11.2")
+        assert output.contains("Opaque R 5.10012987012987 m2.K/W; U 0.196073438415115")
+        assert output.contains("Area-weighted U, opaque + openings 0.883048923778724")
+        assert output.contains("Total cost 537.04; embodied carbon 134.172")
+        assert output.contains("Heat flow -257.14384660436457 W at delta T -26.0 C")
+        assert output.contains("wall-field / layered-steady")
+        assert output.contains("Total cost 900.0; embodied carbon")
+        assert output.contains("Analysis scarpa.quantities.static-1d/1")
+        assert output.contains("not an annual-energy, transient, enclosure, structural or operating-code result")
+    }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        // The multi-scenario report prints supported steady/design cases, then surfaces the
+        // declared-but-unsupported discrete scenario as a typed error instead of fabricating a result.
+        let dispatched: Option<u8> = try { scarpa.cli.dispatch([NORDIC])? }
+        assert dispatched.is_none()
+        let output = std.sys.Stdio.Capture.stdout_text()?
+        assert output.contains("facade-south / nordic-winter-design")
+        assert output.contains("Opaque R 6.10012987012987 m2.K/W; U 0.163930936109514")
+        assert output.contains("Heat flow -173.6274881136456 W at delta T -36.0 C")
+        assert output.contains("facade-south / solar-noon-facade")
+        assert output.contains("Heat flow -14.4689573428038 W at delta T -3.0 C")
+        let errors = std.sys.Stdio.Capture.stderr_text()?
+        assert errors.contains("scarpa quantity report for facade-south / hot-arid-time-axis: unsupported")
+    }
+}
+
+test "CLI diagnostics expose typed fixture rejections and argument errors" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert scarpa.cli.dispatch(["unknown", "extra"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: unknown command unknown; run scarpa help\n"
+    }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert scarpa.cli.dispatch(["load"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: load needs BUILDING.json and optional SAVED.json\n"
+    }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert scarpa.cli.dispatch(["example", "wrong-name", "out.json"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: example needs aalto-wave-roof SAVED.json\n"
+    }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(INVALID_EMPTY)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(INVALID_SCHEMA)?
+        assert scarpa.core_v2_fixtures.rejects_unsupported("examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json")?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model("examples/core-v2-fixtures/invalid/opening-host-overflow.v2.json")?
+    }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let attempted: Option<u8> = try { scarpa.cli.dispatch(["load", INVALID_EMPTY])? }
+        assert attempted.is_none()
+        let stderr = std.sys.Stdio.Capture.stderr_text()?
+        assert stderr.contains("scarpa invalid model in examples/core-v2-fixtures/invalid/empty-stack.v2.json")
+        assert stderr.contains("material stack must contain at least one layer")
+    }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        let attempted: Option<u8> = try { scarpa.cli.dispatch(["load", "examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json"])? }
+        assert attempted.is_none()
+        let stderr = std.sys.Stdio.Capture.stderr_text()?
+        assert stderr.contains("scarpa unsupported input in examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json")
+        assert stderr.contains("legacy nonzero host edges")
+    }
+}

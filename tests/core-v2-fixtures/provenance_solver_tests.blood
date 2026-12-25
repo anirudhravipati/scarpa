@@ -1,0 +1,279 @@
+/// External fixtures for hash-bound solver runs, resumable/complete checkpoint
+/// guards, boundary provenance separation and resource budget enforcement.
+namespace scarpa.core_v2_fixtures.provenance
+
+const LAYERED: str = "examples/core-v2-fixtures/layered-wall.v2.json"
+const NORDIC: str = "examples/core-v2-fixtures/nordic-envelope.v2.json"
+
+fn run_valid(building: scarpa.model.Building) -> bool {
+    let outcome = try { building.validate()? }
+    outcome is .Ok(())
+}
+
+fn run_invalid(building: scarpa.model.Building) -> bool {
+    let outcome = try { building.validate()? }
+    outcome is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
+
+fn run_unsupported(building: scarpa.model.Building) -> bool {
+    let outcome = try { building.validate()? }
+    outcome is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+fn run_unknown(building: scarpa.model.Building) -> bool {
+    let outcome = try { building.validate()? }
+    outcome is .Err(scarpa.model.ModelError.UnknownId { .. })
+}
+
+test "static solver runs bind design and scenario hashes plus typed state" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(LAYERED)?
+        let design_hash = building.design_hash()
+        let run = scarpa.core_v2_fixtures.steady_run(building, "layered-steady", "static-run")?
+        assert run.schema_version == 1
+        assert run.scenario_id == "layered-steady"
+        assert run.design_hash == design_hash
+        assert run.scenario_hash == scarpa.geometry.canonical_hash(building.scenario("layered-steady")?)
+        assert run.solver_version == "scarpa.quantities.static-1d/1"
+        assert run.discretization == "explicit static scalar state; not a dynamic checkpoint"
+        assert run.kind == .Steady
+        assert run.status == .Defined
+        assert run.complete_checkpoint == false
+        assert run.checkpoint_step.is_none() && run.iteration.is_none()
+        assert run.integrator_history.len() == 0
+        assert run.states.len() == 1
+        let state = run.states[0]
+        assert state.owner_id == "wall-south"
+        assert state.owner_index is .Some(1)
+        assert state.node_index is .Some(0)
+        assert state.depth_um is .Some(165_000)
+        assert state.field == .LayerTemperature
+        assert state.value == scarpa.analysis.StateValue.Unit { value: 18.5, unit: "celsius" }
+
+        building.solver_runs.push(run.clone())
+        building.validate()?
+        assert building.design_hash() == design_hash
+        assert building.solver_runs.len() == 1
+        let encoded = building.to_json()?
+        let decoded = scarpa.model.Building.from_json(encoded)?
+        assert decoded == building
+        assert decoded.to_json()? == encoded
+        assert decoded.solver_runs[0] == run
+        let encoded_run = std.json.encode_pretty(run)
+        assert std.json.decode<scarpa.analysis.SolverRun>(encoded_run)? == run
+
+        // Adding a scenario or a solver run never changes the design hash; scenario edits change only scenario hashes.
+        let extra_scenario = building.clone()
+        let steady = scarpa.analysis.steady_air("extra-steady", 21_000, 5_000, 6_000, scarpa.core_v2_fixtures.fixture_provenance())
+        extra_scenario.scenarios.push(steady.clone())
+        assert extra_scenario.design_hash() == design_hash
+        assert extra_scenario.scenarios.len() == 2
+        assert scarpa.geometry.canonical_hash(extra_scenario.scenario("extra-steady")?) == scarpa.geometry.canonical_hash(steady)
+        assert scarpa.geometry.canonical_hash(extra_scenario.scenario("layered-steady")?) == scarpa.geometry.canonical_hash(building.scenario("layered-steady")?)
+        // Removing the run returns exact previous design bytes (run state lives only in run tables).
+        let without_run = building.clone()
+        without_run.solver_runs = []
+        assert without_run.to_json()? == scarpa.model.Building.from_json(scarpa.core_v2_fixtures.read(LAYERED)?)?.to_json()?
+        assert without_run.entities == building.entities
+        assert without_run.materials == building.materials
+
+        // All tampered hash/version/identity bindings reject.
+        let d01 = building.clone(); d01.solver_runs[0].design_hash = "not-the-design"; assert run_invalid(d01)
+        let d02 = building.clone(); d02.solver_runs[0].scenario_hash = "not-the-scenario"; assert run_invalid(d02)
+        let d03 = building.clone(); d03.solver_runs[0].solver_version = ""; assert run_invalid(d03)
+        let d04 = building.clone(); d04.solver_runs[0].discretization = ""; assert run_invalid(d04)
+        let d05 = building.clone(); d05.solver_runs[0].schema_version = 2; assert run_invalid(d05)
+        let d06 = building.clone(); d06.solver_runs[0].id = ""; assert run_invalid(d06)
+        let d07 = building.clone(); d07.solver_runs.push(run.clone()); assert run_invalid(d07)
+        let d08 = building.clone(); d08.solver_runs[0].kind = .DesignLoadCase; assert run_invalid(d08)
+        let d09 = building.clone(); d09.solver_runs[0].scenario_id = "missing-scenario"; assert run_unknown(d09)
+        let d10 = building.clone(); d10.solver_runs[0].design_hash = ""; assert run_invalid(d10)
+        let d11 = building.clone(); d11.site.location = "Other site"; assert d11.design_hash() != design_hash; assert run_invalid(d11)
+        let d12 = building.clone(); d12.materials[0].properties[0].provenance.revision = "2"; assert d12.design_hash() != design_hash; assert run_invalid(d12)
+        let d13 = building.clone(); d13.budget.max_entities = 10_000; assert d13.design_hash() != design_hash; assert run_invalid(d13)
+        let d14 = building.clone(); d14.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom { r#namespace: "fixtures.v2", name: "x", value: .Int { value: 1 } })); d14.entities.reindex()?; assert d14.design_hash() != design_hash; assert run_invalid(d14)
+    }
+}
+
+test "run state typed domains indexing and dynamic checkpoint guards reject" {
+    provide { std.sys.SystemFs } {
+        let base = scarpa.core_v2_fixtures.load(LAYERED)?
+        let run = scarpa.core_v2_fixtures.steady_run(base, "layered-steady", "static-run")?
+        base.solver_runs.push(run.clone())
+        base.validate()?
+
+        // Owner binding and layer-index ownership for layer state.
+        let s01 = base.clone(); s01.solver_runs[0].states[0].owner_id = "missing-owner"; assert run_unknown(s01)
+        let s02 = base.clone(); s02.solver_runs[0].states[0].field = .LayerMoisture; s02.solver_runs[0].states[0].owner_index = .None; assert run_unsupported(s02)
+        let s03 = base.clone(); s03.solver_runs[0].states[0].field = .LayerMoisture; s03.solver_runs[0].states[0].owner_index = .Some(1); assert run_valid(s03)
+        let s04 = base.clone(); s04.solver_runs[0].states[0].owner_index = .None; assert run_unsupported(s04)
+        let s05 = base.clone(); s05.solver_runs[0].states[0].owner_index = .Some(3); assert run_invalid(s05)
+        let s06 = base.clone(); s06.solver_runs[0].states[0].owner_index = .Some(std.u64.MAX); assert run_invalid(s06)
+        let s07 = base.clone(); s07.solver_runs[0].states[0].field = .FrostState; s07.solver_runs[0].states[0].owner_index = .None; assert run_valid(s07)
+        let s08 = base.clone(); s08.solver_runs[0].states[0].field = .CreepStrain; s08.solver_runs[0].states[0].owner_index = .None; assert run_valid(s08)
+        let s09 = base.clone(); s09.solver_runs[0].states[0].field = .ControllerMode; s09.solver_runs[0].states[0].owner_index = .None; s09.solver_runs[0].states[0].value = .Int { value: 2 }; assert run_valid(s09)
+        let s10 = base.clone(); s10.solver_runs[0].states[0].field = .OpeningPosition; s10.solver_runs[0].states[0].owner_index = .None; s10.solver_runs[0].states[0].value = .Bool { value: true }; assert run_valid(s10)
+        let s11 = base.clone(); s11.solver_runs[0].states[0].field = .BlindPosition; s11.solver_runs[0].states[0].owner_index = .None; s11.solver_runs[0].states[0].value = .Text { value: "closed" }; assert run_valid(s11)
+        let s12 = base.clone(); s12.solver_runs[0].states[0].field = .Load; s12.solver_runs[0].states[0].owner_index = .None; s12.solver_runs[0].states[0].value = .Float { value: 2.5 }; assert run_valid(s12)
+        let s13 = base.clone(); s13.solver_runs[0].states[0].field = .Pressure; s13.solver_runs[0].states[0].owner_index = .None; s13.solver_runs[0].states[0].value = .Unit { value: 2400.0, unit: "Pa" }; assert run_valid(s13)
+        // Layer state requires resolved owner entity + valid stack index; wall-field stack has 3 layers too.
+        let s14 = base.clone()
+        s14.solver_runs[0].states[0].owner_id = "window-south-01"
+        s14.solver_runs[0].states[0].owner_index = .Some(0)
+        assert run_valid(s14)
+        let s15 = base.clone()
+        s15.solver_runs[0].states[0].owner_id = "window-south-01"
+        s15.solver_runs[0].states[0].owner_index = .Some(1)
+        assert run_invalid(s15)
+
+        // State value finiteness and unit labels.
+        let v01 = base.clone(); v01.solver_runs[0].states[0].value = .Float { value: std.f64.INFINITY }; assert run_invalid(v01)
+        let v02 = base.clone(); v02.solver_runs[0].states[0].value = .Float { value: std.f64.NAN }; assert run_invalid(v02)
+        let v03 = base.clone(); v03.solver_runs[0].states[0].value = .Unit { value: std.f64.INFINITY, unit: "celsius" }; assert run_invalid(v03)
+        let v04 = base.clone(); v04.solver_runs[0].states[0].value = .Unit { value: 21.0, unit: "" }; assert run_invalid(v04)
+        let v05 = base.clone(); v05.solver_runs[0].states[0].value = .Int { value: -7 }; assert run_valid(v05)
+        let v06 = base.clone(); v06.solver_runs[0].states[0].value = .Float { value: -0.0003 }; assert run_valid(v06)
+        let v07 = base.clone(); v07.solver_runs[0].states[0].value = .Unit { value: 0.0, unit: "percent" }; assert run_valid(v07)
+
+        // Resumable requires complete state, checkpoint step, iteration and explicit integrator history.
+        let r00 = base.clone(); r00.solver_runs[0].status = .Resumable; r00.solver_runs[0].complete_checkpoint = false; assert run_invalid(r00)
+        let r01 = base.clone()
+        r01.solver_runs[0].status = .Resumable
+        r01.solver_runs[0].complete_checkpoint = true
+        r01.solver_runs[0].checkpoint_step = .Some(0)
+        r01.solver_runs[0].iteration = .Some(1)
+        r01.solver_runs[0].integrator_history = ["step-0-static"]
+        assert run_valid(r01)
+        let r02 = r01.clone(); r02.solver_runs[0].checkpoint_step = .None; assert run_invalid(r02)
+        let r03 = r01.clone(); r03.solver_runs[0].iteration = .None; assert run_invalid(r03)
+        let r04 = r01.clone(); r04.solver_runs[0].integrator_history = []; assert run_invalid(r04)
+        let r05 = r01.clone(); r05.solver_runs[0].states = []; assert run_invalid(r05)
+        let r06 = r01.clone(); r06.solver_runs[0].complete_checkpoint = false; assert run_invalid(r06)
+
+        // Completed static run with explicit state is metadata; no checkpoint is implied.
+        let c01 = base.clone()
+        c01.solver_runs[0].status = .Completed
+        c01.solver_runs[0].checkpoint_step = .Some(0)
+        assert run_valid(c01)
+        let u01 = base.clone(); u01.solver_runs[0].status = .Unsupported { detail: "not implemented" }; assert run_valid(u01)
+        let u02 = base.clone(); u02.solver_runs[0].status = .Unsupported { detail: "not implemented" }; u02.solver_runs[0].complete_checkpoint = true; assert run_invalid(u02)
+
+        // Dynamic/transient/periodic runs may not claim complete checkpoints or resumable state.
+        let nordic = scarpa.core_v2_fixtures.load(NORDIC)?
+        let nordic_hash = nordic.design_hash()
+        let hot = nordic.scenario("hot-arid-time-axis")?
+        let dynamic_run = scarpa.analysis.SolverRun {
+            schema_version: 1,
+            id: "hot-declared-run",
+            scenario_id: "hot-arid-time-axis",
+            design_hash: nordic_hash.clone(),
+            scenario_hash: scarpa.geometry.canonical_hash(hot),
+            solver_version: "scarpa.quantities.static-1d/1",
+            discretization: "declared time inputs only; not a transient solver",
+            kind: .QuasiSteadyTimeSeries,
+            status: .Defined,
+            checkpoint_step: .None,
+            iteration: .None,
+            integrator_history: [],
+            states: [],
+            complete_checkpoint: false,
+        }
+        let with_dynamic = nordic.clone()
+        with_dynamic.solver_runs.push(dynamic_run.clone())
+        with_dynamic.validate()?
+        assert with_dynamic.design_hash() == nordic_hash
+        let claimed = with_dynamic.clone(); claimed.solver_runs[0].complete_checkpoint = true; assert run_unsupported(claimed)
+        let resumed = with_dynamic.clone()
+        resumed.solver_runs[0].status = .Resumable
+        resumed.solver_runs[0].complete_checkpoint = true
+        resumed.solver_runs[0].checkpoint_step = .Some(0)
+        resumed.solver_runs[0].iteration = .Some(1)
+        resumed.solver_runs[0].integrator_history = ["declared"]
+        resumed.solver_runs[0].states = [scarpa.analysis.RunState {
+            owner_id: "facade-south", owner_index: .Some(1), node_index: .None, depth_um: .None,
+            field: .LayerTemperature, value: .Unit { value: 0.0, unit: "celsius" },
+        }]
+        assert run_unsupported(resumed)
+        let resumed_no_claim = with_dynamic.clone()
+        resumed_no_claim.solver_runs[0].status = .Resumable
+        resumed_no_claim.solver_runs[0].complete_checkpoint = false
+        assert run_unsupported(resumed_no_claim)
+        let wrong_kind = with_dynamic.clone(); wrong_kind.solver_runs[0].kind = .Transient; assert run_invalid(wrong_kind)
+        let wrong_scenario = with_dynamic.clone(); wrong_scenario.solver_runs[0].scenario_id = "nordic-winter-design"; assert run_invalid(wrong_scenario)
+        let missing_state_owner = with_dynamic.clone()
+        missing_state_owner.solver_runs[0].status = .Completed
+        missing_state_owner.solver_runs[0].states = [scarpa.analysis.RunState {
+            owner_id: "ghost", owner_index: .None, node_index: .None, depth_um: .None,
+            field: .Load, value: .Float { value: 1.0 },
+        }]
+        assert run_unknown(missing_state_owner)
+        // Instant dynamic kind without a discrete time axis is already rejected by scenario validation.
+        let illegal_scenario = nordic.scenario("nordic-winter-design")?
+        illegal_scenario.kind = .Transient
+        assert (try { illegal_scenario.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    }
+}
+
+test "resource budgets and provenance units guard evaluation limits explicitly" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(LAYERED)?
+        let zero = building.budget
+        zero.max_entities = 0
+        assert (try { zero.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let z2 = building.budget; z2.max_component_records = 0; assert (try { z2.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let z3 = building.budget; z3.max_recipe_nodes = 0; assert (try { z3.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let z4 = building.budget; z4.max_evaluated_solids = 0; assert (try { z4.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let z5 = building.budget; z5.max_material_patch_evaluations = 0; assert (try { z5.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let few_entities = scarpa.core_v2_fixtures.load(LAYERED)?
+        few_entities.budget.max_entities = few_entities.entities.entities.len() - 1
+        assert (try { few_entities.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let few_records = scarpa.core_v2_fixtures.load(LAYERED)?
+        few_records.budget.max_component_records = 2
+        assert (try { few_records.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let few_solids = scarpa.core_v2_fixtures.load(LAYERED)?
+        few_solids.budget.max_evaluated_solids = 1
+        assert (try { scarpa.quantities.quantity_report_for_scenario(few_solids, "wall-south", "layered-steady")? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let few_patches = scarpa.core_v2_fixtures.load(LAYERED)?
+        few_patches.budget.max_material_patch_evaluations = 1
+        assert (try { scarpa.quantities.quantity_report_for_scenario(few_patches, "wall-field", "layered-steady")? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // Exactly-at-budget remains allowed.
+        let exact = scarpa.core_v2_fixtures.load(LAYERED)?
+        exact.budget.max_entities = exact.entities.entities.len()
+        exact.validate()?
+        let report = scarpa.quantities.quantity_report_for_scenario(exact, "wall-south", "layered-steady")?
+        assert report.opaque_u_value_w_m2k.is_finite()
+
+        // Numeric tolerance metadata mandates named units and finite nonnegative values.
+        let tolerance = scarpa.analysis.NumericTolerance { absolute: 1e-9, relative: 1e-9, units: "SI report units" }
+        tolerance.validate()?
+        let bad_units = tolerance.clone(); bad_units.units = ""; assert (try { bad_units.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let bad_abs = tolerance.clone(); bad_abs.absolute = -1e-9; assert (try { bad_abs.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let bad_rel = tolerance.clone(); bad_rel.relative = std.f64.INFINITY; assert (try { bad_rel.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // Boundary/provenance unit labels and legacy uncertainty remain explicit.
+        let provenance = scarpa.core_v2_fixtures.fixture_provenance()
+        provenance.validate()?
+        let unknown_uncertainty = scarpa.analysis.InputProvenance { source: "fixture", revision: "1", applicability: "unknown uncertainty", uncertainty_fraction: .None }
+        unknown_uncertainty.validate()?
+        let encoded = std.json.encode_pretty(unknown_uncertainty)
+        assert encoded.contains("\"uncertainty_fraction\": null")
+        assert std.json.decode<scarpa.analysis.InputProvenance>(encoded)? == unknown_uncertainty
+        let bad_uncertainty = unknown_uncertainty; bad_uncertainty.uncertainty_fraction = .Some(-0.01)
+        assert (try { bad_uncertainty.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let bad_source = unknown_uncertainty; bad_source.source = ""; assert (try { bad_source.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let bad_revision = unknown_uncertainty; bad_revision.revision = ""; assert (try { bad_revision.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // Material property units are per-material, versioned and rejection-tested elsewhere; check direct validator.
+        let conductive = building.materials[0].properties[0]
+        assert conductive.units == "W/(m.K)"
+        assert conductive.provenance.source == "synthetic benchmark fixture (not measured weather)"
+        assert conductive.provenance.revision == "fixture-1"
+        assert conductive.provenance.uncertainty_fraction is .Some(_)
+        if conductive.provenance.uncertainty_fraction is .Some(value) { assert value == 0.0 }
+    }
+}

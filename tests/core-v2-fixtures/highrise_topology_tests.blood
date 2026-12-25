@@ -1,0 +1,319 @@
+/// External fixtures for high-rise typed topology, interface relations,
+/// stable multiscale instance addresses and declared static design inputs.
+namespace scarpa.core_v2_fixtures.highrise
+
+const HIGHRISE: str = "examples/core-v2-fixtures/highrise-topology.v2.json"
+const PORT_NORMAL: str = "examples/core-v2-fixtures/invalid/port-normal-mismatch.v2.json"
+const PORT_FRAME: str = "examples/core-v2-fixtures/invalid/port-frame-mismatch.v2.json"
+const NOT_COINCIDENT: str = "examples/core-v2-fixtures/invalid/relation-not-coincident.v2.json"
+const SAME_NORMAL: str = "examples/core-v2-fixtures/invalid/relation-same-normal.v2.json"
+const SAME_OWNER: str = "examples/core-v2-fixtures/invalid/relation-same-owner.v2.json"
+const DANGLING: str = "examples/core-v2-fixtures/invalid/relation-dangling-port.v2.json"
+const MISSING_FIELD: str = "examples/core-v2-fixtures/invalid/missing-required-field.v2.json"
+const DUPLICATE_ID: str = "examples/core-v2-fixtures/invalid/duplicate-global-id.v2.json"
+
+fn close(actual: f64, expected: f64) -> bool {
+    std.f64.abs(actual - expected) <= 0.000_000_001
+}
+
+test "highrise topology validates typed connections without inferred load paths" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(HIGHRISE)?
+        assert building.entities.entities.len() == 4
+        assert building.entities.geometry.len() == 3
+        assert building.entities.material_stacks.len() == 1
+        assert building.entities.assemblies.len() == 1
+        assert building.entities.ports.len() == 4
+        assert building.entities.relations.len() == 2
+        assert building.entities.instances.len() == 1
+        assert building.entities.spaces.len() == 0
+        assert building.entities.openings.len() == 0
+        assert building.entities.agents.len() == 0
+        assert building.entities.structure.len() == 0
+        assert building.scenarios.len() == 1
+        assert building.solver_runs.len() == 0
+        let entity_ids = Set.new<str>()
+        for entity in building.entities.entities { assert entity_ids.insert(entity.id.clone()) }
+        assert entity_ids.contains("foundation-pad")
+        assert entity_ids.contains("slab-01")
+        assert entity_ids.contains("facade-panel-01")
+        assert entity_ids.contains("tower-typical")
+        assert building.entities.entity("facade-panel-01")?.kernels == [.Geometry, .Quantities, .Appearance]
+        // No enclosure or structural support was fabricated by geometry or by the connections list.
+        assert building.entities.entity("slab-01")?.kernels == [.Geometry]
+        assert building.entities.entity("foundation-pad")?.kernels == [.Geometry]
+
+        let foundation_port = building.entities.port("foundation-pad:top")?
+        assert foundation_port.owner_id == "foundation-pad"
+        assert foundation_port.reference_face == .PositiveZ
+        assert foundation_port.outward_normal == scarpa.contracts.Normal { x_milli: 0, y_milli: 0, z_milli: 1000 }
+        assert foundation_port.position == scarpa.model.Point3 { x_um: 3_000_000, y_um: 1_500_000, z_um: 500_000 }
+        let slab_bottom = building.entities.port("slab-01:bottom")?
+        assert slab_bottom.reference_face == .NegativeZ
+        assert slab_bottom.outward_normal == scarpa.contracts.Normal { x_milli: 0, y_milli: 0, z_milli: -1000 }
+        assert slab_bottom.position == foundation_port.position
+        let slab_top = building.entities.port("slab-01:top")?
+        assert slab_top.reference_face == .PositiveZ
+        assert slab_top.position == scarpa.model.Point3 { x_um: 3_000_000, y_um: 1_500_000, z_um: 800_000 }
+        let panel_port = building.entities.port("facade-panel-01:bottom")?
+        assert panel_port.reference_face == .NegativeZ
+        assert panel_port.outward_normal == scarpa.contracts.Normal { x_milli: 0, y_milli: 0, z_milli: -1000 }
+        assert panel_port.position == slab_top.position
+        assert panel_port.frame == building.entities.geometry("facade-panel-01")?.source.frame
+
+        let foundation_relation = relation_by_id(building, "foundation-slab-connects")?
+        assert foundation_relation.kind == .Connects
+        assert foundation_relation.from_port == "foundation-pad:top"
+        assert foundation_relation.to_port == "slab-01:bottom"
+        assert foundation_relation.schema_version == 1
+        let slab_relation = relation_by_id(building, "slab-facade-connects")?
+        assert slab_relation.kind == .Connects
+        assert slab_relation.from_port == "slab-01:top"
+        assert slab_relation.to_port == "facade-panel-01:bottom"
+        assert port_relation_count(building, "slab-01:top") == 1
+        assert port_relation_count(building, "slab-01:bottom") == 1
+        assert port_relation_count(building, "facade-panel-01:bottom") == 1
+        assert port_relation_count(building, "foundation-pad:top") == 1
+        assert port_relation_count(building, "slab-01:missing") == 0
+
+        // Removing a declared relation leaves the design valid but unlinked: no connection is inferred.
+        let unlinked = scarpa.core_v2_fixtures.load(HIGHRISE)?
+        let _ = unlinked.entities.relations.pop()?
+        unlinked.entities.reindex()?
+        unlinked.validate()?
+        assert unlinked.entities.relations.len() == 1
+        assert port_relation_count(unlinked, "facade-panel-01:bottom") == 0
+        assert unlinked.entities.ports.len() == 4
+        // Dropping kernel registrations does not let quantities be silently reported for an unbound entity.
+        let unbound = scarpa.core_v2_fixtures.load(HIGHRISE)?
+        match unbound.entities.entity_index("facade-panel-01") {
+            .Some(index) => unbound.entities.entities[index].kernels = [],
+            .None => assert false,
+        }
+        unbound.validate()?
+        let unbound_report = try { scarpa.quantities.quantity_report_for_scenario(unbound, "facade-panel-01", "tower-wind-design")? }
+        assert unbound_report is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // Evaluation of each solid uses explicit geometry only; port positional fields do not create solids.
+        let panel_geometry = building.entities.geometry("facade-panel-01")?
+        let panel_eval = panel_geometry.source.evaluate()?
+        assert panel_eval.backend.prisms.len() == 1
+        assert close(panel_eval.volume_m3(), 6.0 * 3.2 * 0.3)
+        let panel_report = scarpa.quantities.quantity_report_for_scenario(building, "facade-panel-01", "tower-wind-design")?
+        assert close(panel_report.gross_area_m2, 19.2)
+        assert close(panel_report.opaque_area_m2, 19.2)
+        assert close(panel_report.opening_area_m2, 0.0)
+        // No thermal component is registered on this structural panel: no surface-film resistance is invented.
+        let panel_r = 0.12 / 0.77 + 0.165 / 0.035 + 0.015 / 0.25
+        assert close(panel_report.opaque_resistance_m2k_w, panel_r)
+        assert close(panel_report.opaque_resistance_m2k_w, 4.9301298701298695)
+        assert close(panel_report.opaque_u_value_w_m2k, 0.2028344133607292)
+        assert close(panel_report.area_weighted_u_value_w_m2k, 0.2028344133607292)
+        assert close(panel_report.total_cost, 883.2)
+        assert close(panel_report.total_embodied_carbon_kg_co2e, 236.16)
+        assert panel_report.energy is .None
+        assert panel_report.analysis.solver_version == "scarpa.quantities.static-1d/1"
+        assert panel_report.analysis.model_hash == building.design_hash()
+        let slab_eval = building.entities.geometry("slab-01")?.source.evaluate()?
+        assert close(slab_eval.volume_m3(), 30.0 * 30.0 * 0.3)
+        let foundation_eval = building.entities.geometry("foundation-pad")?.source.evaluate()?
+        assert close(foundation_eval.volume_m3(), 30.0 * 30.0 * 0.5)
+
+        // Tower design scenario is static declared input, not a structural calculation.
+        let wind = building.scenario("tower-wind-design")?
+        assert wind.kind == .DesignLoadCase
+        assert wind.time == .Instant { utc_epoch_seconds: 1_704_067_200 }
+        let wind_sample = wind.conditions[0].sample
+        assert wind_sample.wind_pressure_pa is .Some(_)
+        if wind_sample.wind_pressure_pa is .Some(pressure) {
+            assert close(pressure, 2400.0)
+            // Arithmetic acceptance target only: 6.0 x 3.2 m panel at uniform 2400 Pa = 46.08 kN.
+            assert close(6.0 * 3.2 * pressure / 1000.0, 46.08)
+        }
+        assert wind_sample.wind_direction_millidegrees is .Some(270_000)
+        assert wind_sample.snow_load_pa is .Some(_)
+        if wind_sample.snow_load_pa is .Some(snow) { assert close(snow, 1000.0) }
+        assert wind_sample.occupancy_gain_w_m2 is .Some(_)
+        if wind_sample.occupancy_gain_w_m2 is .Some(gain) { assert close(gain, 0.0) }
+        assert wind.time_series.is_none()
+        assert building.entities.structure.len() == 0
+        assert building.solver_runs.len() == 0
+    }
+}
+
+test "instance field samples bounded stable addresses and acceleration bounds only" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(HIGHRISE)?
+        let field = building.entities.instances[0].value
+        assert building.entities.instances[0].entity_id == "tower-typical"
+        assert field.id == "tower-typical"
+        assert field.schema_version == 1
+        assert field.cell_count()? == 250
+        assert field.grid.rows == 50 && field.grid.columns == 5
+        assert field.detail.frame.yaw_millidegrees == 0
+
+        let first = field.sample(0, 0)?
+        assert first.address == "tower-typical/0/0"
+        assert first.frame.origin_um == scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 3_600_000 }
+        assert first.acceleration_bounds.min_um == scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 3_600_000 }
+        assert first.acceleration_bounds.max_um == scarpa.model.Point3 { x_um: 6_000_000, y_um: 300_000, z_um: 6_800_000 }
+
+        let middle = field.sample(24, 2)?
+        assert middle.address == "tower-typical/24/2"
+        assert middle.frame.origin_um == scarpa.model.Point3 { x_um: 12_000_000, y_um: 0, z_um: 80_400_000 }
+        assert middle.acceleration_bounds.min_um == middle.frame.origin_um
+        assert middle.acceleration_bounds.max_um == scarpa.model.Point3 { x_um: 18_000_000, y_um: 300_000, z_um: 83_600_000 }
+
+        let last = field.sample(49, 4)?
+        assert last.address == "tower-typical/49/4"
+        assert last.frame.origin_um == scarpa.model.Point3 { x_um: 24_000_000, y_um: 0, z_um: 160_400_000 }
+        assert last.acceleration_bounds.min_um == last.frame.origin_um
+        assert last.acceleration_bounds.max_um == scarpa.model.Point3 { x_um: 30_000_000, y_um: 300_000, z_um: 163_600_000 }
+
+        // Out-of-grid and zero/overflowing coverage reject without expansion or clipping.
+        assert (try { field.sample(50, 0)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { field.sample(0, 5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { field.sample(50, 5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let zero_rows = field.clone()
+        zero_rows.grid.rows = 0
+        assert (try { zero_rows.cell_count()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { zero_rows.sample(0, 0)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let zero_cols = field.clone()
+        zero_cols.grid.columns = 0
+        assert (try { zero_cols.cell_count()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let overflowing = field.clone()
+        overflowing.grid.rows = std.u64.MAX
+        overflowing.grid.columns = 2
+        assert (try { overflowing.cell_count()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let wrong_schema = field.clone()
+        wrong_schema.schema_version = 2
+        assert (try { wrong_schema.sample(0, 0)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let empty_id = field.clone()
+        empty_id.id = ""
+        assert (try { empty_id.sample(0, 0)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // A rotated detail frame transforms acceleration bounds by corners, still not a curved-shape claim.
+        let rotated = field.clone()
+        rotated.detail.frame = scarpa.contracts.Frame {
+            id: "rotated-panel-local",
+            convention: .RightHandedZUp,
+            azimuth_convention: .CounterclockwiseFromLocalX,
+            yaw_millidegrees: 90_000,
+            origin_um: scarpa.model.Point3 { x_um: 0, y_um: 1_350_000, z_um: 800_000 },
+        }
+        let rotated_sample = rotated.sample(0, 0)?
+        assert rotated_sample.address == "tower-typical/0/0"
+        assert rotated_sample.frame.origin_um == scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 3_600_000 }
+        // Local corners x in [0,6e6], y in [0,300e3] rotated 90 deg CCW -> world x in [-300e3,0], y in [0,6e6].
+        assert rotated_sample.acceleration_bounds.min_um == scarpa.model.Point3 { x_um: -300_000, y_um: 0, z_um: 3_600_000 }
+        assert rotated_sample.acceleration_bounds.max_um == scarpa.model.Point3 { x_um: 0, y_um: 6_000_000, z_um: 6_800_000 }
+        let rotated_last = rotated.sample(49, 4)?
+        assert rotated_last.frame.origin_um == scarpa.model.Point3 { x_um: 24_000_000, y_um: 0, z_um: 160_400_000 }
+        assert rotated_last.acceleration_bounds.min_um == scarpa.model.Point3 { x_um: 23_700_000, y_um: 0, z_um: 160_400_000 }
+        assert rotated_last.acceleration_bounds.max_um == scarpa.model.Point3 { x_um: 24_000_000, y_um: 6_000_000, z_um: 163_600_000 }
+
+        // Non-quarter-turn frames and oversized index arithmetic are explicit capability rejections.
+        let oblique = field.clone()
+        oblique.detail.frame.yaw_millidegrees = 45_000
+        assert (try { oblique.sample(0, 0)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        let oversized = field.clone()
+        oversized.grid.row_step_um = scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 1_000_000_000_000_000 }
+        oversized.grid.rows = 3
+        assert (try { oversized.sample(2, 0)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        // Cell count still bounded and stored as one component record: no eager 250-entity expansion.
+        assert building.entities.entities.len() == 4
+    }
+}
+
+test "interface relations reject mismatched kinds positions normals owners and dangling endpoints" {
+    provide { std.sys.SystemFs } {
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(PORT_NORMAL)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(PORT_FRAME)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(NOT_COINCIDENT)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(SAME_NORMAL)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(SAME_OWNER)?
+        assert scarpa.core_v2_fixtures.rejects_model_error(DANGLING)?
+        assert scarpa.core_v2_fixtures.rejects_any(MISSING_FIELD)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(DUPLICATE_ID)?
+
+        let origin = scarpa.contracts.Frame.local_frame()
+        let port_a = scarpa.contracts.Port {
+            id: "a", owner_id: "owner-a", kind: .Structural, reference_face: .PositiveZ,
+            position: scarpa.model.Point3 { x_um: 1_000, y_um: 2_000, z_um: 3_000 },
+            outward_normal: scarpa.contracts.face_normal(.PositiveZ), frame: origin.clone(),
+        }
+        let port_b = scarpa.contracts.Port {
+            id: "b", owner_id: "owner-b", kind: .Structural, reference_face: .NegativeZ,
+            position: scarpa.model.Point3 { x_um: 1_000, y_um: 2_000, z_um: 3_000 },
+            outward_normal: scarpa.contracts.face_normal(.NegativeZ), frame: origin.clone(),
+        }
+        let connect = scarpa.contracts.Relation { id: "ab", kind: .Connects, from_port: "a", to_port: "b", schema_version: 1 }
+        scarpa.contracts.Relation.validate(connect, port_a, port_b)?
+        assert (try { scarpa.contracts.Relation.validate(connect, port_a, port_a)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let not_coincident = port_b.clone()
+        not_coincident.position.z_um = 3_001
+        assert (try { scarpa.contracts.Relation.validate(connect, port_a, not_coincident)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let same_normal = port_b.clone()
+        same_normal.reference_face = .PositiveZ
+        same_normal.outward_normal = scarpa.contracts.face_normal(.PositiveZ)
+        assert (try { scarpa.contracts.Relation.validate(connect, port_a, same_normal)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let same_owner = port_b.clone()
+        same_owner.owner_id = "owner-a"
+        assert (try { scarpa.contracts.Relation.validate(connect, port_a, same_owner)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let self_link = scarpa.contracts.Relation { id: "self", kind: .Connects, from_port: "a", to_port: "a", schema_version: 1 }
+        assert (try { scarpa.contracts.Relation.validate(self_link, port_a, port_a)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let wrong_endpoint = scarpa.contracts.Relation { id: "ab", kind: .Connects, from_port: "a", to_port: "c", schema_version: 1 }
+        assert (try { scarpa.contracts.Relation.validate(wrong_endpoint, port_a, port_b)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let wrong_version = scarpa.contracts.Relation { id: "ab", kind: .Connects, from_port: "a", to_port: "b", schema_version: 2 }
+        assert (try { scarpa.contracts.Relation.validate(wrong_version, port_a, port_b)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let empty_id = scarpa.contracts.Relation { id: "", kind: .Connects, from_port: "a", to_port: "b", schema_version: 1 }
+        assert (try { scarpa.contracts.Relation.validate(empty_id, port_a, port_b)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // Hosts/AdjacentTo/Bounds declare relations without inferring supports or openings.
+        let adjacent = scarpa.contracts.Relation { id: "adj", kind: .AdjacentTo, from_port: "a", to_port: "b", schema_version: 1 }
+        scarpa.contracts.Relation.validate(adjacent, port_a, port_b)?
+        let hosts = scarpa.contracts.Relation { id: "hosts", kind: .Hosts, from_port: "a", to_port: "b", schema_version: 1 }
+        scarpa.contracts.Relation.validate(hosts, port_a, port_b)?
+
+        // FlowsTo requires matching declared transport kinds and rejects structural-only ports.
+        let air_a = port_a.clone(); air_a.kind = .Air
+        let air_b = port_b.clone(); air_b.kind = .Air
+        let water_b = port_b.clone(); water_b.kind = .Water
+        let flow = scarpa.contracts.Relation { id: "flow", kind: .FlowsTo, from_port: "a", to_port: "b", schema_version: 1 }
+        scarpa.contracts.Relation.validate(flow, air_a, air_b)?
+        assert (try { scarpa.contracts.Relation.validate(flow, air_a, water_b)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let structural_flow = scarpa.contracts.Relation { id: "flow-struct", kind: .FlowsTo, from_port: "a", to_port: "b", schema_version: 1 }
+        assert (try { scarpa.contracts.Relation.validate(structural_flow, port_a, port_b)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        // Port normal must contradict nothing: pattern/identity checks reject corruption.
+        let bad_port = port_a.clone()
+        bad_port.outward_normal = scarpa.contracts.face_normal(.NegativeZ)
+        assert (try { bad_port.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let empty_port = port_a.clone()
+        empty_port.id = ""
+        assert (try { empty_port.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let empty_owner = port_a.clone()
+        empty_owner.owner_id = ""
+        assert (try { empty_owner.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let missing_frame = port_a.clone()
+        missing_frame.frame.id = ""
+        assert (try { missing_frame.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let oblique_frame = port_a.clone()
+        oblique_frame.frame.yaw_millidegrees = 45_000
+        assert (try { oblique_frame.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    }
+}
+
+fn relation_by_id(building: scarpa.model.Building, id: str) -> scarpa.contracts.Relation fails { scarpa.model.ModelError } {
+    for relation in building.entities.relations {
+        if relation.id == id { return relation.clone() }
+    }
+    fail .UnknownId { kind: "fixture relation", id: id.clone() }
+}
+
+fn port_relation_count(building: scarpa.model.Building, port_id: str) -> u64 {
+    let count = 0
+    for relation in building.entities.relations {
+        if relation.from_port == port_id || relation.to_port == port_id { count += 1 }
+    }
+    count
+}

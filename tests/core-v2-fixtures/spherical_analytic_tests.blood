@@ -1,0 +1,230 @@
+/// External fixtures for the trimmed analytic spherical source spec. Analytic
+/// samples are exact source targets; solid evaluation must remain an explicit
+/// capability error, never a bounding prism or height-field approximation.
+namespace scarpa.core_v2_fixtures.spherical
+
+const SPEC: str = "examples/core-v2-fixtures/spherical-shell.spec.json"
+const BAD_RADIUS: str = "examples/core-v2-fixtures/invalid/spherical-negative-radius.spec.json"
+
+@derive(std.Json, std.Eq, Copy)
+struct RangeRad {
+    min: f64,
+    max: f64,
+}
+
+@derive(std.Json, std.Eq, Copy)
+struct SampleSpec {
+    longitude_rad: f64,
+    latitude_rad: f64,
+    x_m: f64,
+    y_m: f64,
+    z_m: f64,
+    normal_x: f64,
+    normal_y: f64,
+    normal_z: f64,
+}
+
+@derive(std.Json)
+struct AnalyticSpec {
+    radius_m: f64,
+    longitude_rad: RangeRad,
+    latitude_rad: RangeRad,
+    area_m2: f64,
+    samples: Vec<SampleSpec>,
+}
+
+@derive(std.Json)
+struct PatternSpec {
+    id: str,
+    rows: u64,
+    columns: u64,
+    tile_width_m: f64,
+    tile_height_m: f64,
+    tile_area_m2: f64,
+    nominal_coverage_m2: f64,
+    nominal_coverage_ratio: f64,
+    evaluated: bool,
+    note: str,
+}
+
+@derive(std.Json)
+struct Spec {
+    spec_version: u64,
+    id: str,
+    description: str,
+    source_recipe: scarpa.geometry.SourceRecipe,
+    analytic: AnalyticSpec,
+    pattern: PatternSpec,
+}
+
+fn close(actual: f64, expected: f64) -> bool {
+    std.f64.abs(actual - expected) <= 0.000_000_001
+}
+
+test "spherical spec preserves exact analytic samples and refuses solid evaluation" {
+    provide { std.sys.SystemFs } {
+        let spec = std.json.decode<Spec>(scarpa.core_v2_fixtures.read(SPEC)?)?
+        assert spec.spec_version == 1
+        assert spec.id == "spherical-shell-rib-segment"
+        assert spec.source_recipe.datum == .NegativeY
+        assert spec.source_recipe.representation == .Nominal
+        assert spec.source_recipe.frame.convention == .RightHandedZUp
+        assert spec.source_recipe.tree.program_version == 1
+        assert spec.source_recipe.tree.nodes.len() == 1
+        assert spec.source_recipe.tree.root == 0
+        match spec.source_recipe.tree.nodes[0].operation {
+            .SphericalPatch { center, radius_um, longitude_min_microrad, longitude_max_microrad, latitude_min_microrad, latitude_max_microrad } => {
+                assert center == scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 }
+                assert radius_um == 20_000_000
+                assert longitude_min_microrad == 0 && longitude_max_microrad == 300_000
+                assert latitude_min_microrad == 350_000 && latitude_max_microrad == 600_000
+            },
+            _ => assert false,
+        }
+        spec.source_recipe.validate_metadata()?
+
+        // Independent closed-form area for the trimmed patch: R^2 (lambda span)(sin phi max - sin phi min).
+        let analytic_area = spec.analytic.radius_m * spec.analytic.radius_m
+            * (spec.analytic.longitude_rad.max - spec.analytic.longitude_rad.min)
+            * (spec.analytic.latitude_rad.max.sin() - spec.analytic.latitude_rad.min.sin())
+        assert close(analytic_area, 26.609359912750083)
+        assert close(spec.analytic.area_m2, analytic_area)
+        assert close(spec.analytic.area_m2, 26.609359912750083)
+
+        // Each analytic sample matches the closed-form point and outward unit normal.
+        assert spec.analytic.samples.len() == 3
+        for sample in spec.analytic.samples {
+            let normal_x = sample.latitude_rad.cos() * sample.longitude_rad.cos()
+            let normal_y = sample.latitude_rad.cos() * sample.longitude_rad.sin()
+            let normal_z = sample.latitude_rad.sin()
+            assert close(sample.normal_x, normal_x)
+            assert close(sample.normal_y, normal_y)
+            assert close(sample.normal_z, normal_z)
+            assert close(sample.x_m, spec.analytic.radius_m * normal_x)
+            assert close(sample.y_m, spec.analytic.radius_m * normal_y)
+            assert close(sample.z_m, spec.analytic.radius_m * normal_z)
+            assert close(normal_x * normal_x + normal_y * normal_y + normal_z * normal_z, 1.0)
+
+            // The public analytic sampler evaluates the same target, within microradian rounding.
+            let longitude_microrad = (sample.longitude_rad * 1_000_000.0).round().to_i64()
+            let latitude_microrad = (sample.latitude_rad * 1_000_000.0).round().to_i64()
+            let evaluated = spec.source_recipe.analytic_sample(longitude_microrad, latitude_microrad)?
+            assert close(evaluated.x_m, sample.x_m)
+            assert close(evaluated.y_m, sample.y_m)
+            assert close(evaluated.z_m, sample.z_m)
+            assert close(evaluated.outward_normal.x, sample.normal_x)
+            assert close(evaluated.outward_normal.y, sample.normal_y)
+            assert close(evaluated.outward_normal.z, sample.normal_z)
+        }
+
+        // Point sample outside the named trim is rejected; no clamping to the boundary.
+        assert (try { spec.source_recipe.analytic_sample(-1, 400_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { spec.source_recipe.analytic_sample(0, 349_999)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { spec.source_recipe.analytic_sample(300_001, 400_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { spec.source_recipe.analytic_sample(150_000, 600_001)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // No trimmed curved solid evaluation exists; the backend must say so explicitly.
+        let unsupported = try { spec.source_recipe.evaluate()? }
+        assert unsupported is .Err(scarpa.model.ModelError.Unsupported { .. })
+
+        // The spec JSON round-trips; the source hash is stable across decode/encode.
+        let encoded = std.json.encode_pretty(spec.source_recipe)
+        let decoded_source = std.json.decode<scarpa.geometry.SourceRecipe>(encoded)?
+        assert decoded_source == spec.source_recipe
+        assert scarpa.geometry.canonical_hash(decoded_source) == scarpa.geometry.canonical_hash(spec.source_recipe)
+        let nominal = spec.source_recipe
+        nominal.representation = .Nominal
+        assert scarpa.geometry.canonical_hash(nominal) == scarpa.geometry.canonical_hash(spec.source_recipe)
+        let as_built = spec.source_recipe.clone()
+        as_built.representation = .AsBuilt {
+            survey_id: "fixture-survey-01",
+            observed_at_utc_epoch_seconds: 1_704_067_200,
+            provenance: scarpa.core_v2_fixtures.fixture_provenance(),
+        }
+        as_built.validate_metadata()?
+        assert scarpa.geometry.canonical_hash(as_built) != scarpa.geometry.canonical_hash(spec.source_recipe)
+
+        // Declarative pattern arithmetic only: no tile-on-curve placement or evaluated geometry claim.
+        let pattern = spec.pattern
+        assert !pattern.evaluated
+        assert pattern.rows == 25 && pattern.columns == 40
+        assert pattern.rows * pattern.columns == 1000
+        assert close(pattern.tile_width_m, 0.12)
+        assert close(pattern.tile_height_m, 0.22)
+        assert close(pattern.tile_area_m2, 0.0264)
+        assert close(pattern.tile_width_m * pattern.tile_height_m, pattern.tile_area_m2)
+        assert close(pattern.nominal_coverage_m2, 26.4)
+        assert pattern.nominal_coverage_m2 < analytic_area
+        let coverage_ratio = pattern.nominal_coverage_m2 / analytic_area
+        assert close(pattern.nominal_coverage_ratio, coverage_ratio)
+        assert close(pattern.nominal_coverage_ratio, 0.9921320951185388)
+        assert pattern.note.contains("no tile placement")
+    }
+}
+
+test "invalid spherical radius and trim variants are rejected explicitly" {
+    provide { std.sys.SystemFs } {
+        let bad = std.json.decode<Spec>(scarpa.core_v2_fixtures.read(BAD_RADIUS)?)?
+        assert bad.id == "spherical-shell-rib-segment-invalid-negative-radius"
+        assert (try { bad.source_recipe.validate_metadata()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { bad.source_recipe.evaluate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { bad.source_recipe.analytic_sample(150_000, 475_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        assert (try { scarpa.geometry.validate_spherical_patch(0, 0, 300_000, 350_000, 600_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { scarpa.geometry.validate_spherical_patch(20_000_000, 300_000, 300_000, 350_000, 600_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { scarpa.geometry.validate_spherical_patch(20_000_000, 0, 300_000, 600_000, 350_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { scarpa.geometry.validate_spherical_patch(20_000_000, -7_000_000, 300_000, 350_000, 600_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { scarpa.geometry.validate_spherical_patch(20_000_000, 0, 7_000_000, 350_000, 600_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { scarpa.geometry.validate_spherical_patch(20_000_000, 0, 300_000, 350_000, 1_600_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { scarpa.geometry.validate_spherical_patch(20_000_000, 0, 300_000, -1_600_000, 600_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // Mesh leaves likewise retain triangles but refuse evaluation; they are never boxed.
+        let mesh_source = scarpa.geometry.SourceRecipe {
+            tree: scarpa.geometry.Tree {
+                program_version: 1,
+                nodes: [scarpa.geometry.Node {
+                    id: 0,
+                    operation: .Mesh { triangles: [scarpa.geometry.Triangle {
+                        a: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+                        b: scarpa.model.Point3 { x_um: 1_000_000, y_um: 0, z_um: 0 },
+                        c: scarpa.model.Point3 { x_um: 0, y_um: 1_000_000, z_um: 1_000_000 },
+                    }] },
+                }],
+                root: 0,
+            },
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        }
+        mesh_source.validate_metadata()?
+        assert (try { mesh_source.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        assert (try { mesh_source.analytic_sample(0, 0)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        let planar_mesh = scarpa.geometry.SourceRecipe {
+            tree: scarpa.geometry.Tree {
+                program_version: 1,
+                nodes: [scarpa.geometry.Node {
+                    id: 0,
+                    operation: .Mesh { triangles: [scarpa.geometry.Triangle {
+                        a: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+                        b: scarpa.model.Point3 { x_um: 1_000_000, y_um: 0, z_um: 0 },
+                        c: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 1_000_000 },
+                    }] },
+                }],
+                root: 0,
+            },
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        }
+        // A planar XZ mesh is valid source data (no fabricated nonzero Y box); evaluation still refuses.
+        planar_mesh.validate_metadata()?
+        assert (try { planar_mesh.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        // Empty or oversized mesh leaves are invalid source data.
+        let empty_mesh = scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [scarpa.geometry.Node { id: 0, operation: .Mesh { triangles: [] } }],
+            root: 0,
+        }
+        assert (try { empty_mesh.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}

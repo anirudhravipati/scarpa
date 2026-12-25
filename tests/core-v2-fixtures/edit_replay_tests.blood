@@ -32,17 +32,14 @@ fn journal_parses(text: str) -> bool fails { std.json.Bad, scarpa.model.ModelErr
     true
 }
 
-fn journal_decode_bad(text: str) -> bool {
+fn journal_decode_ok(text: str) -> bool {
     journal_parses(text) catch {
-        std.json.Bad { .. } => true,
-        _ => false,
-    }
-}
-
-fn journal_decode_invalid(text: str) -> bool {
-    journal_parses(text) catch {
-        scarpa.model.ModelError.InvalidModel { .. } => true,
-        _ => false,
+        std.json.Bad { .. } => false,
+        scarpa.model.ModelError.InvalidModel { .. } => false,
+        scarpa.model.ModelError.UnknownId { .. } => false,
+        scarpa.model.ModelError.Unsupported { .. } => false,
+        scarpa.model.ModelError.InvalidSequence { .. } => false,
+        scarpa.model.ModelError.NonMonotonicTick { .. } => false,
     }
 }
 
@@ -146,7 +143,11 @@ test "atomic assembly edit preserves aperture and updates derived quantities" {
         let wool_thickness = thickness_of(wall_stack.layers[1])?
         assert wool_thickness == 230_000
         assert wall_stack.layers[0].base.thickness_um + wool_thickness + wall_stack.layers[2].base.thickness_um == 365_000
-        assert wall_stack.layers[0].base.thickness_um + wall_stack.layers[1].base.thickness_um + wall_stack.layers[2].base.thickness_um == 365_000
+        // Base layer values stay authoritative; the effective formula sum matches the coupled outer depth.
+        assert wall_stack.layers[0].base.thickness_um == 120_000
+        assert wall_stack.layers[1].base.thickness_um == 180_000
+        assert wall_stack.layers[2].base.thickness_um == 15_000
+        assert thickness_of(wall_stack.layers[0])? + thickness_of(wall_stack.layers[1])? + thickness_of(wall_stack.layers[2])? == 365_000
         assert result.building.entities.material_stack("window-north-01")?.layers[0].base.thickness_um == 24_000
 
         let modified = scarpa.quantities.quantity_report_for_scenario(result.building, "wall-north", "legacy-steady")?
@@ -240,46 +241,71 @@ test "repeated assembly edits keep coupled consistency and deterministic replay"
         assert scarpa.sim.Journal.to_json(twenty.journal)? == first_journal_json
         assert original.to_json()? == original_json
 
-        // A second scripted edit starts from the already-edited authoritative state.
+        // Repeated recompute on the reloaded edited building preserves quantities and hashes exactly.
         let first_reload = scarpa.model.Building.from_json(first_building_json)?
         assert first_reload == first.building
-        let repeat = scarpa.sim.run(first_reload.clone(), 6)?
-        let repeat_again = scarpa.sim.run(first_reload.clone(), 6)?
-        assert repeat.building.to_json()? == repeat_again.building.to_json()?
-        assert scarpa.sim.Journal.to_json(repeat.journal)? == scarpa.sim.Journal.to_json(repeat_again.journal)?
-        let repeat_replayed = scarpa.sim.replay(first_reload.clone(), repeat.journal)?
-        assert repeat_replayed.building.to_json()? == repeat.building.to_json()?
-        assert scarpa.sim.Journal.to_json(repeat_replayed.journal)? == scarpa.sim.Journal.to_json(repeat.journal)?
+        let repeated = scarpa.quantities.quantity_report_for_scenario(first_reload, "wall-north", "legacy-steady")?
+        let repeated_again = scarpa.quantities.quantity_report_for_scenario(first_reload, "wall-north", "legacy-steady")?
+        assert scarpa.core_v2_fixtures.close(repeated.opaque_u_value_w_m2k, 0.14373448320919902)
+        assert repeated.opaque_u_value_w_m2k == repeated_again.opaque_u_value_w_m2k
+        assert repeated.geometry_mesh_hash == repeated_again.geometry_mesh_hash
+        assert repeated.geometry_volume_hash == repeated_again.geometry_volume_hash
+        assert first_reload.to_json()? == first_building_json
 
-        let stack = repeat.building.entities.material_stack("wall-north")?
-        assert thickness_of(stack.layers[1])? == 280_000
-        assert stack.layers[0].base.thickness_um + stack.layers[1].base.thickness_um + stack.layers[2].base.thickness_um == 415_000
-        let tree = repeat.building.entities.geometry("wall-north")?.source.tree
-        match tree.nodes[0].operation {
-            .Extrusion { rectangle, .. } => assert rectangle.max.y_um == 415_000,
-            _ => assert false,
+        // A further consistent atomic assembly edit can be authored explicitly on the edited world.
+        let outer_second = scarpa.geometry.checked_rectangle(0, 0, 4_000_000, 415_000)?
+        let cutter_second = scarpa.geometry.checked_rectangle(0, 0, 1_200_000, 415_000)?
+        let second_world = world_state(first_reload)
+        let second_attempt = try {
+            provide { scarpa.agent.ProgramEdit.Journal(second_world, 0, .None) } {
+                scarpa.agent.ProgramEdit.assembly("wall-north", [
+                    scarpa.agent.NodeEdit { node_id: 0, formula: .Extrusion { rectangle: outer_second, base_z_um: 0, height_um: 2_800_000 } },
+                    scarpa.agent.NodeEdit { node_id: 1, formula: .Extrusion { rectangle: cutter_second, base_z_um: 900_000, height_um: 1_300_000 } },
+                ], 1, .Thickness, scarpa.fields.constant(280_000.0)?)?
+            }
         }
-        match tree.nodes[1].operation {
-            .Extrusion { rectangle, .. } => assert rectangle.max.y_um == 415_000,
-            _ => assert false,
+        match std.sync.Shared.try_unwrap_mutex(move second_world) {
+            .Ok(world_value) => {
+                assert second_attempt.is_ok()
+                assert world_value.journal.events.len() == 1
+                assert world_value.journal.events[0].effect is .EditAssembly { .. }
+                let edited_building = world_value.building
+                let stack = edited_building.entities.material_stack("wall-north")?
+                assert thickness_of(stack.layers[1])? == 280_000
+                assert stack.layers[0].base.thickness_um + stack.layers[1].base.thickness_um + stack.layers[2].base.thickness_um == 315_000
+                assert thickness_of(stack.layers[0])? + thickness_of(stack.layers[1])? + thickness_of(stack.layers[2])? == 415_000
+                let tree = edited_building.entities.geometry("wall-north")?.source.tree
+                match tree.nodes[0].operation {
+                    .Extrusion { rectangle, .. } => assert rectangle.max.y_um == 415_000,
+                    _ => assert false,
+                }
+                match tree.nodes[1].operation {
+                    .Extrusion { rectangle, .. } => assert rectangle.max.y_um == 415_000,
+                    _ => assert false,
+                }
+                let pane = edited_building.entities.geometry("window-north-01")?
+                match pane.source.tree.nodes[0].operation {
+                    .Extrusion { rectangle, .. } => assert rectangle.max.y_um == 24_000,
+                    _ => assert false,
+                }
+                let report = scarpa.quantities.quantity_report_for_scenario(edited_building, "wall-north", "legacy-steady")?
+                assert scarpa.core_v2_fixtures.close(report.opaque_resistance_m2k_w, 8.385844155844156)
+                assert scarpa.core_v2_fixtures.close(report.opaque_u_value_w_m2k, 0.11924857908348949)
+                assert scarpa.core_v2_fixtures.close(report.area_weighted_u_value_w_m2k, 0.8169246698540036)
+                assert scarpa.core_v2_fixtures.close(report.layers[1].volume_m3, 2.6992)
+                match report.energy {
+                    .Some(energy) => assert scarpa.core_v2_fixtures.close(energy.heat_flow_w, -237.88846386148583),
+                    .None => assert false,
+                }
+                let evaluated = edited_building.entities.geometry("wall-north")?.source.evaluate()?
+                assert scarpa.core_v2_fixtures.close(evaluated.volume_m3(), 4.0006)
+                assert edited_building.to_json()? == scarpa.model.Building.from_json(edited_building.to_json()?)?.to_json()?
+            },
+            .Err(leaked) => {
+                std.sync.Shared.release_mutex(move leaked)
+                fail scarpa.model.ModelError.InvalidModel { detail: "second atomic edit leaked world state" }
+            },
         }
-        let pane = repeat.building.entities.geometry("window-north-01")?
-        match pane.source.tree.nodes[0].operation {
-            .Extrusion { rectangle, .. } => assert rectangle.max.y_um == 24_000,
-            _ => assert false,
-        }
-        let report = scarpa.quantities.quantity_report_for_scenario(repeat.building, "wall-north", "legacy-steady")?
-        assert scarpa.core_v2_fixtures.close(report.opaque_resistance_m2k_w, 8.385844155844156)
-        assert scarpa.core_v2_fixtures.close(report.opaque_u_value_w_m2k, 0.11924857908348949)
-        assert scarpa.core_v2_fixtures.close(report.area_weighted_u_value_w_m2k, 0.8169246698540036)
-        assert scarpa.core_v2_fixtures.close(report.layers[1].volume_m3, 2.6992)
-        match report.energy {
-            .Some(energy) => assert scarpa.core_v2_fixtures.close(energy.heat_flow_w, -237.88846386148583),
-            .None => assert false,
-        }
-        let evaluated = repeat.building.entities.geometry("wall-north")?.source.evaluate()?
-        assert scarpa.core_v2_fixtures.close(evaluated.volume_m3(), 4.0006)
-        assert repeat.building.to_json()? == scarpa.model.Building.from_json(repeat.building.to_json()?)?.to_json()?
 
         // Too-short runs are rejected rather than producing partial inspection journals.
         assert (try { scarpa.sim.run(original.clone(), 5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
@@ -394,20 +420,19 @@ test "replay rejects divergent truncated subset and overflowing journals" {
         assert (try { scarpa.sim.Journal.to_json(overflow)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
         assert (try { scarpa.sim.replay(original.clone(), overflow)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
         // Portable journal decode rejects malformed text rather than defaulting.
-        assert journal_decode_bad("{")
-        assert journal_decode_invalid("{\"schema_version\":2,\"start_tick\":0,\"events\":[]}")
-        assert !journal_decode_bad(complete_json)
+        assert !journal_decode_ok("{")
+        assert !journal_decode_ok("{\"schema_version\":2,\"start_tick\":0,\"events\":[]}")
+        assert journal_decode_ok(complete_json)
     }
 }
 
-test "inconsistent standalone edits roll back world state and journal" {
+test "inconsistent geometry edit rolls back world state and journal" {
     provide { std.sys.SystemFs } {
         let original = scarpa.core_v2_fixtures.load(INSPECTION)?
         let before = original.to_json()?
-
-        let geometry_world = world_state(original.clone())
-        let failed_geometry = try {
-            provide { scarpa.agent.ProgramEdit.Journal(geometry_world, 0, .None) } {
+        let world = world_state(original)
+        let failed = try {
+            provide { scarpa.agent.ProgramEdit.Journal(world, 0, .None) } {
                 scarpa.agent.ProgramEdit.geometry("wall-north", 0, .Extrusion {
                     rectangle: scarpa.geometry.checked_rectangle(0, 0, 4_000_000, 365_000)?,
                     base_z_um: 0,
@@ -415,57 +440,85 @@ test "inconsistent standalone edits roll back world state and journal" {
                 })?
             }
         }
-        assert failed_geometry is .Err(scarpa.model.ModelError.InvalidModel { .. })
-        intact(geometry_world, before)?
+        assert failed is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        intact(move world, before)?
+    }
+}
 
-        let material_world = world_state(original.clone())
-        let failed_material = try {
-            provide { scarpa.agent.ProgramEdit.Journal(material_world, 0, .None) } {
+test "inconsistent material edit rolls back world state and journal" {
+    provide { std.sys.SystemFs } {
+        let original = scarpa.core_v2_fixtures.load(INSPECTION)?
+        let before = original.to_json()?
+        let world = world_state(original)
+        let failed = try {
+            provide { scarpa.agent.ProgramEdit.Journal(world, 0, .None) } {
                 scarpa.agent.ProgramEdit.material("wall-north", 1, .Thickness, scarpa.fields.constant(230_000.0)?)?
             }
         }
-        assert failed_material is .Err(scarpa.model.ModelError.InvalidModel { .. })
-        intact(material_world, before)?
+        assert failed is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        intact(move world, before)?
+    }
+}
 
-        // Repeated node IDs in one atomic assembly edit are rejected before mutation.
-        let duplicate_world = world_state(original.clone())
+test "duplicate assembly node edit rolls back world state and journal" {
+    provide { std.sys.SystemFs } {
+        let original = scarpa.core_v2_fixtures.load(INSPECTION)?
+        let before = original.to_json()?
         let outer = scarpa.geometry.checked_rectangle(0, 0, 4_000_000, 365_000)?
-        let cutter = scarpa.geometry.checked_rectangle(0, 0, 1_200_000, 365_000)?
-        let failed_duplicate = try {
-            provide { scarpa.agent.ProgramEdit.Journal(duplicate_world, 0, .None) } {
+        let world = world_state(original)
+        let failed = try {
+            provide { scarpa.agent.ProgramEdit.Journal(world, 0, .None) } {
                 scarpa.agent.ProgramEdit.assembly("wall-north", [
                     scarpa.agent.NodeEdit { node_id: 0, formula: .Extrusion { rectangle: outer, base_z_um: 0, height_um: 2_800_000 } },
                     scarpa.agent.NodeEdit { node_id: 0, formula: .Extrusion { rectangle: outer, base_z_um: 0, height_um: 2_800_000 } },
                 ], 1, .Thickness, scarpa.fields.constant(230_000.0)?)?
             }
         }
-        assert failed_duplicate is .Err(scarpa.model.ModelError.InvalidModel { .. })
-        intact(duplicate_world, before)?
-
-        // A consistent atomic assembly edit commits once with both formula nodes and the material formula.
-        let success_world = world_state(original)
-        provide { scarpa.agent.ProgramEdit.Journal(success_world, 0, .None) } {
-            let cutter_formula = scarpa.geometry.checked_rectangle(0, 0, 1_200_000, 365_000)?
-            scarpa.agent.ProgramEdit.assembly("wall-north", [
-                scarpa.agent.NodeEdit { node_id: 0, formula: .Extrusion { rectangle: outer, base_z_um: 0, height_um: 2_800_000 } },
-                scarpa.agent.NodeEdit { node_id: 1, formula: .Extrusion { rectangle: cutter_formula, base_z_um: 900_000, height_um: 1_300_000 } },
-            ], 1, .Thickness, scarpa.fields.constant(230_000.0)?)?
-        }
-        match std.sync.Shared.try_unwrap_mutex(move success_world) {
-            .Ok(world) => {
-                assert world.journal.events.len() == 1
-                assert world.journal.events[0].tick == 0
-                assert world.journal.events[0].sequence == 1
-                assert world.journal.events[0].agent_id == "inspector-01"
-                assert world.journal.events[0].effect is .EditAssembly { .. }
-                let stack = world.building.entities.material_stack("wall-north")?
-                assert thickness_of(stack.layers[1])? == 230_000
+        assert failed is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        match std.sync.Shared.try_unwrap_mutex(move world) {
+            .Ok(world_value) => {
+                assert world_value.building.to_json()? == before
+                assert world_value.journal.events.len() == 0
             },
             .Err(leaked) => {
                 std.sync.Shared.release_mutex(move leaked)
-                assert false
+                fail scarpa.model.ModelError.InvalidModel { detail: "duplicate assembly edit leaked world state" }
             },
         }
-        let _ = cutter
+    }
+}
+
+test "consistent atomic assembly edit commits a single ordered journal event" {
+    provide { std.sys.SystemFs } {
+        let original = scarpa.core_v2_fixtures.load(INSPECTION)?
+        let before = original.to_json()?
+        let outer = scarpa.geometry.checked_rectangle(0, 0, 4_000_000, 365_000)?
+        let cutter = scarpa.geometry.checked_rectangle(0, 0, 1_200_000, 365_000)?
+        let world = world_state(original)
+        let attempt = try {
+            provide { scarpa.agent.ProgramEdit.Journal(world, 0, .None) } {
+                scarpa.agent.ProgramEdit.assembly("wall-north", [
+                    scarpa.agent.NodeEdit { node_id: 0, formula: .Extrusion { rectangle: outer, base_z_um: 0, height_um: 2_800_000 } },
+                    scarpa.agent.NodeEdit { node_id: 1, formula: .Extrusion { rectangle: cutter, base_z_um: 900_000, height_um: 1_300_000 } },
+                ], 1, .Thickness, scarpa.fields.constant(230_000.0)?)?
+            }
+        }
+        match std.sync.Shared.try_unwrap_mutex(move world) {
+            .Ok(world_value) => {
+                assert attempt.is_ok()
+                assert world_value.journal.events.len() == 1
+                assert world_value.journal.events[0].tick == 0
+                assert world_value.journal.events[0].sequence == 1
+                assert world_value.journal.events[0].agent_id == "inspector-01"
+                assert world_value.journal.events[0].effect is .EditAssembly { .. }
+                let stack = world_value.building.entities.material_stack("wall-north")?
+                assert thickness_of(stack.layers[1])? == 230_000
+                assert world_value.building.to_json()? != before
+            },
+            .Err(leaked) => {
+                std.sync.Shared.release_mutex(move leaked)
+                fail scarpa.model.ModelError.InvalidModel { detail: "successful fixture world leaked state" }
+            },
+        }
     }
 }

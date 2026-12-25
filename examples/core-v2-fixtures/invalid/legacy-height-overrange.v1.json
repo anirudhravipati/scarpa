@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "id": "scarpa-fixture-invalid-legacy-height-overrange",
+  "name": "Invalid v1 fixture: extrusion height beyond bounded coordinate limit",
+  "spaces": [
+    {
+      "id": "studio-legacy",
+      "name": "Legacy studio",
+      "boundary_ids": [
+        "wall-north"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "id": "brick",
+      "name": "Brick outer leaf",
+      "conductivity_w_mk": 0.77,
+      "cost_per_m2": 18.0,
+      "embodied_carbon_kg_co2e_per_m2": 4.8
+    },
+    {
+      "id": "wool",
+      "name": "Mineral wool",
+      "conductivity_w_mk": 0.035,
+      "cost_per_m2": 9.5,
+      "embodied_carbon_kg_co2e_per_m2": 1.5
+    },
+    {
+      "id": "gypsum",
+      "name": "Gypsum lining",
+      "conductivity_w_mk": 0.25,
+      "cost_per_m2": 6.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.7
+    },
+    {
+      "id": "clear-glass",
+      "name": "Clear glazing",
+      "conductivity_w_mk": 0.96,
+      "cost_per_m2": 42.0,
+      "embodied_carbon_kg_co2e_per_m2": 8.5
+    }
+  ],
+  "boundaries": [
+    {
+      "id": "wall-north",
+      "kind": {
+        "Wall": {}
+      },
+      "geometry": {
+        "profile": [
+          {
+            "x_um": 0,
+            "y_um": 0
+          },
+          {
+            "x_um": 4000000,
+            "y_um": 0
+          },
+          {
+            "x_um": 4000000,
+            "y_um": 315000
+          },
+          {
+            "x_um": 0,
+            "y_um": 315000
+          }
+        ],
+        "extrusion_um": 1000000000000001,
+        "position": {
+          "x_um": 0,
+          "y_um": 0,
+          "z_um": 0
+        },
+        "host_edge": 0
+      },
+      "layers": [
+        {
+          "material_id": "brick",
+          "thickness_um": 120000
+        },
+        {
+          "material_id": "wool",
+          "thickness_um": 180000
+        },
+        {
+          "material_id": "gypsum",
+          "thickness_um": 15000
+        }
+      ],
+      "openings": [
+        {
+          "id": "window-north-01",
+          "kind": {
+            "Window": {}
+          },
+          "width_um": 1200000,
+          "height_um": 1300000,
+          "sill_height_um": 900000,
+          "layers": [
+            {
+              "material_id": "clear-glass",
+              "thickness_um": 24000
+            }
+          ]
+        }
+      ],
+      "interior_resistance_m2k_w": 0.13,
+      "exterior_resistance_m2k_w": 0.04
+    }
+  ],
+  "environment": {
+    "location": "Synthetic cold benchmark site (60.00 N, 10.00 E); not measured weather",
+    "latitude_microdegrees": 60000000,
+    "longitude_microdegrees": 10000000,
+    "orientation_millidegrees": 180000,
+    "outdoor_temperature_millic": -5000,
+    "ground_temperature_millic": 6000
+  },
+  "agents": []
+}

@@ -1,11 +1,15 @@
 # Scarpa core v2 fixtures and acceptance contract
 
-**Status:** benchmark contract, independent of the core implementation. Executable
-fixtures under `tests/core-v2-fixtures/` are written against the validated
-`scarpa-core-v2` public checkpoint; until that checkpoint is merged, this file and
-the pure-data fixtures under `examples/core-v2-fixtures/` are the deliverable.
-No core source, schema writer, existing test, existing example or existing docs are
-modified by this work.
+**Status:** executable benchmark suite against the immutable core checkpoint
+`78ac61102241b922a815165f869ac275c90d9be6` (merged at `778f472`) and the final
+Core v2 PR commit `dd1c4797e4ad1f7dda966345e9194b873338f0b8` (merged at
+`49a7083`), preserving fixture commits `99d0ec0`, `a1c90fb` and `b54f77f`.
+Executable tests live in `tests/core-v2-fixtures/*_tests.blood` with shared
+helper `tests/core-v2-fixtures/support.blood`; data fixtures live under
+`examples/core-v2-fixtures/`. No core source, schema writer, existing test,
+existing example or existing docs are modified by this work. This is the
+fixture worker's own branch (`feature/scarpa-core-v2-fixtures`), not an opened
+standalone PR.
 
 This fixture suite exercises the **public contract** of core v2. It is deliberately
 not another set of schema writers and not a physics solver. It checks that the
@@ -345,34 +349,37 @@ Testing scenario separation and provenance:
 
 ### 4. High-rise topology, typed connections, instancing and static wind load
 
-Constructed from public typed API in the separate test module and round-tripped
-through native JSON. It is a tiny representative topology, not a 50-storey
-building database and not an eager expansion:
+Encoded in `examples/core-v2-fixtures/highrise-topology.v2.json` and exercised
+through the public typed API and native JSON round-trip in its test module. It
+is a tiny representative topology, not a 50-storey building database and not an
+eager expansion:
 
-- prototype owners: `foundation-pad` (plan, datum `PositiveZ`, slab 30 m x 30 m x
-  0.5 m with an `EnvelopeCoupled` enclosure stack whose total is 500000 um),
-  `slab-01` (typical floor slab), `facade-panel-01` (vertical faceted panel, 6.0
-  m wide x 3.2 m high x 0.3 m deep, layered brick/wool/gypsum total 0.300 m,
-  substrate datum `NegativeY`, inward growth). All are explicit entities with
-  geometry, material stacks, assemblies; no load path is inferred from CSG.
+- prototype owners in `highrise-topology.v2.json`: `foundation-pad` (plan,
+  datum `PositiveZ`, slab 30 m x 30 m x 0.5 m, Geometry only), `slab-01`
+  (typical floor slab 30 m x 30 m x 0.3 m starting at 0.5 m, Geometry only),
+  `facade-panel-01` (vertical panel 6.0 m wide x 3.2 m high x 0.3 m deep,
+  layered brick/wool/gypsum total 0.300 m, substrate datum `NegativeY`, inward
+  growth; Geometry, Quantities, Appearance). All are explicit entities with
+  geometry/material/assembly records; no load path or support is inferred from
+  CSG.
 - typed ports with `ReferenceFace`, `Position`, `Normal`, `Frame`:
-  - `foundation-pad:top` at (15.0, 15.0, 0.0) m, `PositiveZ`, normal (0,0,1000),
+  - `foundation-pad:top` at (3.0, 1.5, 0.5) m, `PositiveZ`, normal (0,0,1000),
     frame local Z-up; owner `foundation-pad`.
   - `slab-01:bottom` at the same position, `NegativeZ`, normal (0,0,-1000);
     owner `slab-01`.
-  - `slab-01:top` at (15.0, 15.0, 3.2) m, `PositiveZ`, normal (0,0,1000).
+  - `slab-01:top` at (3.0, 1.5, 0.8) m, `PositiveZ`, normal (0,0,1000).
   - `facade-panel-01:bottom` at the same position, `NegativeZ`, normal
-    (0,0,-1000), frame yaw 0; owner `facade-panel-01`.
-  - `facade-panel-01:anchor` at the panel side with a `Hosts`/`AttachedTo`
-    relation to a distinct slab port on a separate interface pair, used to check
-    opposite normals and coincident positions.
+    (0,0,-1000), owner-local panel frame (origin (0,1.35,0.8) m, yaw 0).
 - relations: `foundation-slab-connects` (`Connects`) and
-  `slab-facade-connects` (`Connects`) between the coincident opposing ports;
-  plus one explicit `Hosts`/`AttachedTo` relation with distinct owners. Relation
-  IDs are unique and reference existing declared ports; connect/attach relations
-  require distinct owners, coincident positions and opposing outward normals.
-  Relations do not authorize inferred supports or load paths beyond their typed
-  declaration.
+  `slab-facade-connects` (`Connects`) join the coincident opposing ports.
+  Relation IDs are unique and reference existing declared ports; connect/attach
+  relations require distinct owners, coincident positions, opposing outward
+  normals and evaluated host faces. Relations do not authorize inferred
+  supports or load paths beyond their typed declaration. Programmatic guard
+  tests additionally exercise `Hosts`, `Bounds`, `AdjacentTo`, `FlowsTo`
+  (matching transport kinds only) and malformed relation variants; removing a
+  declared relation leaves a valid but unlinked building rather than creating a
+  connection by inference.
 - multiscale instance field `tower-typical`: host = typical floor slab source
   recipe (30 m x 30 m footprint source), detail = 6.0 m x 3.2 m x 0.3 m facade
   panel source with local acceleration bounds (0,0,0)..(6000000,300000,3200000)
@@ -458,34 +465,42 @@ where needed; the fixture intent is fixed here:
 
 | Fixture | Deliberate defect | Required behavior |
 |---|---|---|
-| `invalid/v1-nonrect-profile.json` | v1 4-point non-corner trapezoid profile | reject; no bounding-rectangle fabrication |
-| `invalid/schema-v99.json` | building `schema_version = 99` | reject unsupported version before decoding |
+| `invalid/v1-nonrect-profile.json` | v1 4-point non-corner trapezoid profile | reject `Unsupported`; no bounding-rectangle fabrication |
+| `invalid/schema-v99.json` | building `schema_version = 99` | reject `InvalidModel` before decoding |
 | `invalid/empty-stack.v2.json` | material stack with no layers | reject `InvalidModel` |
 | `invalid/negative-resistance.v2.json` | thermal interior R = -0.01 | reject `InvalidModel` |
-| `invalid/negative-thickness-field.v2.json` | variable layer thickness constant -1 or negative at midpoint | reject at validate/evaluate, no clamping |
-| `invalid/bad-expression.v2.json` | scalar node references forward / divides by constant zero | reject scalar program |
-| `invalid/opening-overlap.v2.json` | two openings on one host with overlapping rectangles | reject overlap |
-| `invalid/opening-host-overflow.v2.json` | opening extends beyond vertical host | reject; full coverage required, no clipping |
-| `invalid/opening-repeated-id.v2.json` | duplicate opening entity/component ID | reject duplicates |
+| `invalid/negative-thickness-field.v2.json` | variable layer thickness constant -1 | evaluates/validates then rejects `InvalidModel` at report/evaluation, no clamping; wall-south remains valid |
+| `invalid/bad-expression.v2.json` | scalar forward reference / constant division by zero | reject `InvalidModel` |
+| `invalid/opening-overlap.v2.json` | two openings on one host with overlapping rectangles | reject `InvalidModel` |
+| `invalid/opening-host-overflow.v2.json` | opening and cut node extend beyond vertical host | reject `InvalidModel`; no clipping |
+| `invalid/opening-repeated-id.v2.json` | duplicate opening entity/component ID | reject `InvalidModel` |
 | `invalid/unknown-material.v2.json` | stack references missing material | reject `UnknownId` |
-| `invalid/assembly-unordered.v2.json` | layer indices non-dense / substrate not first / second substrate | reject assembly order |
-| `invalid/unknown-kernel-prereq.v2.json` | kernel registered without its typed component (e.g. `.Energy` with no thermal or `.Custom` pretending to supply load-bearing physics) | reject `InvalidModel`/`UnknownId`, annotations never satisfy prerequisites |
-| `invalid/optics-out-of-range.v2.json` | optical transmittance 1.2 | reject |
-| `invalid/large-json-fields-missing.json` | valid structure missing required field (`owner_id` / `outward_normal` / `windspeed` etc.) | decode fails, never defaults silently |
-| `invalid/port-normal-mismatch.v2.json` | port normal contradicts reference face | reject |
-| `invalid/relation-not-coincident.v2.json` | `Connects` ports at different positions | reject |
-| `invalid/relation-same-normal.v2.json` | `Connects` ports have same rather than opposing normals | reject |
-| `invalid/scenario-bad-time.v2.json` | discrete duration/step ≤ 0 or empty timezone/DST rule | reject |
-| `invalid/scenario-bad-sample.v2.json` | RH > 1000000 ppm, negative wind pressure, wetness > 1 | reject |
-| `invalid/resumable-incomplete.v2.json` | `Resumable` run with `complete_checkpoint = false` | reject |
-| `invalid/agent-outside-envelope.v2.json` | agent position 4.0 m outside every evaluated solid | reject |
-| `invalid/duplicate-entity-id.v2.json` | repeated entity ID | reject |
-| `invalid/spherical-negative-radius.spec.json` | spherical patch radius ≤ 0 | reject without samples |
+| `invalid/assembly-unordered.v2.json` | first layer attachment not `Substrate` | reject `InvalidModel` |
+| `invalid/unknown-kernel-prereq.v2.json` | `.Energy` registered without a thermal component | reject `UnknownId`; annotations never supply prerequisites |
+| `invalid/optics-out-of-range.v2.json` | visible transmittance 1.2 | reject `InvalidModel` |
+| `invalid/port-normal-mismatch.v2.json` | port normal contradicts its reference face | reject `InvalidModel` |
+| `invalid/port-frame-mismatch.v2.json` | port frame is not its owner component frame | reject `InvalidModel` |
+| `invalid/relation-not-coincident.v2.json` | `Connects` ports at different positions | reject `InvalidModel` |
+| `invalid/relation-same-normal.v2.json` | `Connects` ports have same rather than opposing normals | reject `InvalidModel` |
+| `invalid/relation-same-owner.v2.json` | `Connects` ports share one owner | reject `InvalidModel` |
+| `invalid/relation-dangling-port.v2.json` | relation endpoint port does not exist | reject `UnknownId` |
+| `invalid/duplicate-global-id.v2.json` | duplicate global entity ID across types (boundary and space) | reject `InvalidModel` |
+| `invalid/missing-required-field.v2.json` | port missing required `outward_normal` | decode rejects (`std.json.Bad`); never defaults |
+| `invalid/scenario-bad-time.v2.json` | discrete scenario with step 0 | reject `InvalidModel` |
+| `invalid/scenario-bad-sample.v2.json` | RH > 1000000 ppm, negative wind pressure, wetness > 1 | reject `InvalidModel` |
+| `invalid/scenario-steady-discrete.v2.json` | `Steady` scenario with discrete time | reject `InvalidModel` |
+| `invalid/scenario-bad-graph.v2.json` | analysis node depends on a later node | reject `InvalidModel` |
+| `invalid/legacy-height-overrange.v1.json` | v1 extrusion height beyond bounded coordinate limit | reject `Unsupported`, no fabricated geometry |
+| `invalid/legacy-position-overrange.v1.json` | v1 positioned coordinate sum beyond limit | reject `Unsupported`, no fabricated geometry |
+| `invalid/legacy-opening-sill-overrange.v1.json` | v1 opening sill pushes cut beyond limit | reject `Unsupported`, no fabricated geometry |
+| `invalid/spherical-negative-radius.spec.json` | spherical patch radius -20,000,000 um | reject `InvalidModel` on validation/evaluate/sample |
 
-Fixtures in the scratch-plan that depend on exact v2 JSON field spelling are
-materialized after the validated checkpoint's public API summary, then verified
-by decoding; the pure v1 and data-spec negative fixtures are already authored
-independently of the core code.
+Additional invalid-domain cases that are constructed programmatically in tests
+(not stored as separate JSON files) include: incomplete `Resumable` runs,
+out-of-envelope agent positions, duplicate entity/kernel/relation/port/custom
+annotation registrations, non-finite state numbers and unit labels, analysis
+graph/version/tolerance corruption, time-series coverage/index errors, field
+coordinate/division-by-zero runtime errors, and relation kind/owner mismatches.
 
 ### 7. Deterministic bounded generated checks
 
@@ -507,27 +522,113 @@ No PRNG library is invented. In-test closed-form enumeration covers:
   computed from expression algebra in the test, independent of implementation).
 - instance address/bounds sampling at selected rows/columns; no eager expansion.
 
-## Planned test layout and validation gates
+## Executable test layout and validation evidence
 
-- New files only under `tests/core-v2-fixtures/` (Blood discovers nested
-  `*_tests.blood`; verified with a scratch project that a test under
-  `tests/sub/probe_tests.blood` is listed by `blood test --list`).
-  Files that *use* core v2 will be created only after merging the validated
-  public checkpoint into this non-default feature branch.
-- Shared fixture-building helpers live in a new non-test support file or a
-  test-namespace helper; no existing source/test/example/doc file is touched.
-- Validation to record with the exact base checkpoint SHA (honestly reporting
-  exit codes, including the known pre-alpha `blood test` exit-status quirk):
-  - `blood check` (whole package plus new tests)
-  - `blood test` (all tests, including existing core/M2 tests, native engine)
-  - `blood lint` on the new files and full project lint with zero findings
-  - `blood build` native executable and CLI load/run/replay diagnostics insofar
-    as the CLI exposes them; JSON round-trip and byte-stability checks
-  - deliberate invalid fixtures produce typed rejections, not crashes/timeouts.
-- API-status/base SHA and pass/failure results are added here after actual
-  execution; no validation result is asserted before it runs.
+New files only: `tests/core-v2-fixtures/support.blood` and
+`tests/core-v2-fixtures/*_tests.blood` (Blood discovers nested
+`tests/**/*_tests.blood`; verified in a scratch project and in this repository).
+Modules:
 
-## Reference context (not executed by this suite)
+- `legacy_migration_tests.blood` ? v1 migration topology/fields/cut, independent
+  v1 oracle, unsupported host-edge/nonrect/schema controls, byte-stable JSON.
+- `layered_contract_tests.blood` ? layered wall and wall-field oracles, opening
+  preservation, normalized UV/materials, reference policy, coupled/field
+  invariants, invalid fixture rejections, duplicate component/port/relation/
+  annotation index guards.
+- `edit_replay_tests.blood` ? atomic assembly edit oracle, glazing depth
+  preservation, repeated recompute invariant, explicit second atomic edit,
+  deterministic repeat run/replay/20-tick no-ops, truncated/divergent/subset/
+  overflowing journal rejection, rollback on failed geometry/material/duplicate
+  edits.
+- `scenario_time_tests.blood` ? Nordic scenario inputs, indexed 73-sample
+  hot-arid time axis, 1D/static energy targets, design/scenario hash separation,
+  unit/guard rejections (boundary, graph, discrete time, series, nested fields),
+  material property/optics/structural/custom annotation validation.
+- `highrise_topology_tests.blood` ? fixture topology/ports/connections, no
+  inferred links, panel/slab/foundation projections, wind design inputs,
+  250-address instance sampling, rotated acceleration bounds, grid bounds,
+  interface relation validation (`Connects`/`Hosts`/`AdjacentTo`/`FlowsTo`),
+  missing-field/mismatch rejections.
+- `spherical_analytic_tests.blood` ? spec decode, exact analytic area/sample/
+  normal targets, trim rejection, explicit `Unsupported` solid evaluation,
+  planar-mesh source honesty, declarative pattern arithmetic, negative-radius
+  rejection.
+- `provenance_solver_tests.blood` ? hash-bound static runs, design/scenario hash
+  separation, typed state domains/owner indexing, resumable/complete/dynamic
+  checkpoint guards, budgets, tolerance and provenance unit guards.
+- `arithmetic_overflow_tests.blood` ? oversized `checked_add_um`/
+  `checked_offset_um`/rectangle/extrusion/parametric/wave bounds, frame origin
+  bounds, instance offset traps, legacy height/position/sill overrange fixtures.
+- `generated_checks_tests.blood` ? bounded deterministic CSG sweeps (5 union/
+  subtract/intersect offsets + 4 clipped-Z subtract cases), pairwise disjoint
+  volumes, projected-area conservation, wave/height-cell conservation and CSG
+  refusal, 17-sample material-field sweep, 6-width extrusion scaling sweep.
+- `cli_fixture_tests.blood` ? public dispatch help/report/load diagnostics and
+  multi-scenario CLI behavior through captured stdio.
+
+Validation recorded on this branch after merging core `dd1c4797`
+(`49a7083`) and committing fixture updates:
+
+- `blood check --all-errors`: `ok: check`, exit 0.
+- `blood test`: 68 picked, 68 passed, 0 failed, 0 refused, 0 skipped
+  (native engine; final run 47 executed + 21 cached, exit 0). Includes all
+  pre-existing core tests plus the new fixture tests.
+- `blood lint` across all `src/*.blood` and `tests/**/*.blood` (including the
+  11 new fixture files): `ok: 0 lint findings`, exit 0.
+- `blood build -o build/scarpa-core-v2-fixtures.exe`: `ok: built
+  scarpa.cli.main`, exit 0.
+- Native CLI evidence (captured outputs in build logs, ignored by git):
+  - `help` -> exit 0, 584 bytes stdout, no stderr.
+  - unknown command with operand -> exit 2, stderr
+    `scarpa: unknown command unknown; run scarpa help`.
+  - `load examples/core-v2-fixtures/layered-wall.v2.json` -> exit 0, stdout
+    matches oracle (`Opaque R 5.10012987012987`, `U 0.19607343841511546`,
+    `Area-weighted U ... 0.8830489237787243`, total cost 537.04, carbon
+    134.172; wall-field total cost 900.0, carbon 243.89999999999998).
+  - `load examples/core-v2-fixtures/invalid/empty-stack.v2.json` -> exit 1,
+    stderr `scarpa invalid model in ...: material stack must contain at least
+    one layer`.
+  - `load examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json` -> exit 1,
+    stderr `scarpa unsupported input in ...: legacy nonzero host edges: ...`.
+  - `load` original legacy inspection -> exit 0 (v2 saved JSON written).
+  - `run` `legacy-inspection.v1.json` -> exit 0, six-event journal written;
+    `replay` against its saved original -> exit 0, replayed journal and replayed
+    saved building SHA-256 compare byte-identical to the run artifacts
+    (journal hash `FA44780A5A56D1009950D5A6692F8272A10E88A029E06B9F1E682B2E50DDF4F6`).
+  - `example aalto-wave-roof build/aalto-regenerated.json` -> exit 0; regenerated
+    file is byte-identical (SHA-256) to committed
+    `examples/aalto-wave-roof.scarpa.json`; analytic sample line prints
+    `(1.0, 0.0, 0.0) m; outward unit normal (1.0, 0.0, 0.0)`.
+  - `load` regenerated Aalto roof -> exit 0, reports 96 m2, six layers, cost
+    7752.0, carbon 936.0, heat flow -701.3220825569995 W and the million-cell
+    instance note.
+  - Aalto `run` -> exit 1, stderr `blood failure: scarpa.model.ModelError`
+    because the Aalto fixture has no inspection agent; `replay` with the
+    resulting absent journal -> exit 1, `blood failure: std.sys.IoError`.
+    This is honest CLI behavior, not a claimed replay of Aalto.
+  - The multi-scenario CLI `load` of `nordic-envelope.v2.json` prints the
+    supported winter/solar reports, then surfaces
+    `scarpa quantity report for facade-south / hot-arid-time-axis: unsupported`
+    and exits with the typed model failure rather than inventing a steady
+    result for the declared discrete scenario.
+
+Gaps and observations reported to the core owner (no core source edited here):
+
+- A second scripted `scarpa.sim.run` on a building already edited by the first
+  six-event round is rejected because the controller's material edit derives
+  the next thickness from the base layer value rather than the effective
+  formula. Repeated edits are still verifiable through the public
+  `ProgramEdit.assembly` transaction and are tested that way.
+- Native CLI `run`/`replay` failures for a building without an inspection agent
+  (Aalto) print only `blood failure: scarpa.model.ModelError` without the
+  detailed `Unsupported { feature: "inspection requires exactly one agent" }`
+  text; load-time model/JSON diagnostics already include their details.
+- No arbitrary mesh/curved CSG, full coupled spatial-layer solids, arbitrary
+  frame transforms, certified enclosure/topology inference, structural/daylight
+  solvers, transient physics or dynamic resumable checkpoints are claimed or
+  tested as implemented.
+
+## Reference context (not executed by this suite)## Reference context (not executed by this suite)
 
 The direction comes from the user-commissioned architect/civil-engineering
 review brief (core v2: hard climates and high-rise). External references such as
