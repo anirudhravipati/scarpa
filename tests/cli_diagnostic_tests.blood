@@ -22,9 +22,10 @@ test "CLI replay preserves malformed journal JSON and model diagnostics" {
         ])? }
         assert bad_json.is_none()
         let json_detail = std.sys.Stdio.Capture.stderr_text()?
-        assert json_detail.contains("scarpa invalid journal JSON")
+        assert json_detail.contains("scarpa invalid journal JSON in $path")
         assert json_detail.contains("expected: u64")
         assert json_detail.contains("found: Token.Str")
+        assert json_detail.contains("at byte ")
         std.sys.write_text(path, "{\"schema_version\":1,\"start_tick\":0,\"events\":[]}")?
         std.sys.Stdio.Capture.clear_stderr()
         let bad_model: Option<u8> = try { scarpa.cli.dispatch([
@@ -33,6 +34,7 @@ test "CLI replay preserves malformed journal JSON and model diagnostics" {
         assert bad_model.is_none()
         let model_detail = std.sys.Stdio.Capture.stderr_text()?
         assert model_detail.contains("scarpa inspection replay for")
+        assert model_detail.contains(path)
         assert model_detail.contains("schema_version must be 2")
     }
 }

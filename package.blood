@@ -2,5 +2,5 @@ Package {
     name: "scarpa-core"
     version: "0.1.0"
     entry: "scarpa.cli.main"
-    test_deps: [Dep { name: "hemostat", source: .Git { url: "https://github.com/anirudhravipati/hemostat.git", rev: "e4fa055c2657777138cd67461a29e40b2e0e28df" } }]
+    test_deps: [Dep { name: "hemostat", source: .Git { url: "https://github.com/anirudhravipati/hemostat.git", rev: "88920b37b4d49ffcb9f0023375c912fa30352205" } }]
 }

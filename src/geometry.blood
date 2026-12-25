@@ -772,6 +772,40 @@ pub fn Tree.has_reachable_subtract(tree: Tree, cut_node_id: u64) -> bool {
     found
 }
 
+/// Return the right-hand prism cut IDs, from root toward outer prism, for a
+/// host that is an extrusion minus a left-nested subtract chain of extrusion
+/// leaves. Any other operation shape is outside the aperture-host contract.
+pub fn Tree.prism_subtract_trace(tree: Tree) -> Vec<u64> fails { scarpa.model.ModelError } {
+    tree.validate_reachable()?
+    let cuts: Vec<u64> = []
+    let seen = Set.new<u64>()
+    let current = tree.root
+    let terminal = false
+    for _step in 0..tree.nodes.len() {
+        if !terminal {
+            if !seen.insert(current) { fail invalid("aperture host subtract chain reuses a node") }
+            match tree.nodes[current].operation {
+                .Extrusion { .. } => { terminal = true },
+                .Subtract { left, right } => {
+                    if right >= tree.nodes.len() { fail invalid("aperture cut node is out of range") }
+                    if !seen.insert(right) { fail invalid("aperture host subtract chain reuses a cut node") }
+                    match tree.nodes[right].operation {
+                        .Extrusion { .. } => { cuts.push(right) },
+                        _ => fail .Unsupported { feature: "general subtraction in aperture host", detail: "hosts with openings support only an outer prism and explicit prism cut leaves" },
+                    }
+                    current = left
+                },
+                _ => fail .Unsupported { feature: "non-prismatic aperture host", detail: "hosts with openings must be an outer prism with a subtract chain of explicit prism cuts" },
+            }
+        }
+    }
+    if !terminal { fail invalid("aperture host subtract chain did not terminate in an outer prism") }
+    if seen.len() != tree.nodes.len() {
+        fail .Unsupported { feature: "additional aperture-host operations", detail: "every host node must belong to the outer prism and opening-cut subtract chain" }
+    }
+    cuts
+}
+
 fn formula_operation(formula: Formula) -> Operation {
     match formula {
         .Extrusion { rectangle, base_z_um, height_um } => .Extrusion { rectangle, base_z_um, height_um },

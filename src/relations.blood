@@ -132,6 +132,61 @@ pub fn validate_opening(host: scarpa.geometry.Component, opening: scarpa.ecs.Ope
     }
 }
 
+/// Bounded aperture-host accounting contract: the host is a single outer prism
+/// minus a subtract chain whose every active cut is exactly one declared,
+/// non-overlapping opening. Extra subtractions (for example a larger cavity or
+/// unrecorded void) are rejected as unsupported rather than included in a
+/// misleading gross-area denominator.
+pub fn validate_aperture_host(host: scarpa.geometry.Component, openings: [scarpa.ecs.Entry<scarpa.ecs.Opening>]) -> () fails { scarpa.model.ModelError } {
+    if openings.len() == 0 { return }
+    let declared = Set.new<u64>()
+    let rectangles: Vec<scarpa.geometry.Rect2> = []
+    for entry in openings {
+        validate_opening(host, entry.value)?
+        let .Some(cut) = entry.value.cut_node_id else {
+            fail .Unsupported { feature: "analytical aperture without a supported cut", detail: "supply cut_node_id for a supported physical opening recipe" }
+        }
+        if !declared.insert(cut) { fail .InvalidModel { detail: "openings on one host must reference distinct cut nodes" } }
+        let rectangle = scarpa.geometry.checked_opening_rectangle(entry.value.min_u_um, entry.value.min_v_um, entry.value.width_um, entry.value.height_um)?
+        for other in rectangles {
+            if scarpa.geometry.intersect_rectangles(other, rectangle) is .Some(_) {
+                fail .InvalidModel { detail: "openings on one host must not overlap" }
+            }
+        }
+        rectangles.push(rectangle)
+    }
+    let trace = scarpa.geometry.Tree.prism_subtract_trace(host.source.tree)?
+    for cut in trace {
+        if !declared.contains(cut) {
+            let detail = match host.source.tree.nodes[cut].operation {
+                .Extrusion { rectangle, base_z_um, height_um } => {
+                    let top = scarpa.geometry.checked_add_um(base_z_um, height_um)?
+                    let encloses = false
+                    for opening_rectangle in rectangles {
+                        if opening_rectangle.min.x_um >= rectangle.min.x_um && opening_rectangle.max.x_um <= rectangle.max.x_um
+                            && opening_rectangle.min.y_um >= base_z_um && opening_rectangle.max.y_um <= top {
+                            encloses = true
+                        }
+                    }
+                    if encloses {
+                        "subtracted prism node $cut encloses a declared opening but is not its attributed cut; larger host cavities/voids are outside the supported aperture-host accounting domain"
+                    } else {
+                        "subtracted prism node $cut is not a declared opening cut; explicit host cavities/voids are outside the supported aperture-host accounting domain"
+                    }
+                },
+                _ => "subtracted host cut node $cut is not a declared opening cut; general cavities/voids are outside the supported aperture-host accounting domain",
+            }
+            fail .Unsupported { feature: "unattributed host subtraction or cavity", detail: detail.clone() }
+        }
+    }
+    for entry in openings {
+        let .Some(cut) = entry.value.cut_node_id else {
+            fail .Unsupported { feature: "analytical aperture without a supported cut", detail: "supply cut_node_id for a supported physical opening recipe" }
+        }
+        if !trace.contains(cut) { fail .InvalidModel { detail: "opening cut node $cut is not active in the aperture-host subtract chain" } }
+    }
+}
+
 fn optional_geometry(store: scarpa.ecs.Store, id: str) -> Option<scarpa.geometry.Component> {
     store.optional_geometry(id)
 }
@@ -175,6 +230,10 @@ fn connection_port(store: scarpa.ecs.Store, port: scarpa.contracts.Port) -> () f
 
 pub fn validate(store: scarpa.ecs.Store) -> () fails { scarpa.model.ModelError } {
     for entry in store.assemblies { assembly(store, entry.entity_id)? }
+    for geometry in store.geometry {
+        let openings = store.openings_for_host(geometry.entity_id)
+        if openings.len() > 0 { validate_aperture_host(geometry.value, openings)? }
+    }
     let port_ids = Set.new<str>()
     for port in store.ports {
         port.validate()?

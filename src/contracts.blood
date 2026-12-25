@@ -188,6 +188,22 @@ pub fn InstanceBounds.validate(bounds: InstanceBounds) -> () fails { scarpa.mode
     }
 }
 
+fn grid_coordinate_sum_um(origin_um: i64, row_delta_um: i64, column_delta_um: i64, axis: str) -> i64 fails { scarpa.model.ModelError } {
+    for value in [origin_um, row_delta_um, column_delta_um] {
+        if !scarpa.geometry.coordinate_in_range_um(value) {
+            fail .Unsupported { feature: "instance grid outside bounded micrometres", detail: "instance grid $axis origin and offsets must each lie within +/-1e15 micrometres" }
+        }
+    }
+    // Each guarded summand is within +/-1e15, so this three-term integer sum
+    // is within +/-3e15 and cannot overflow i64. Check only the final
+    // coordinate, allowing compensated origins/steps that stay in domain.
+    let result = origin_um + row_delta_um + column_delta_um
+    if !scarpa.geometry.coordinate_in_range_um(result) {
+        fail .Unsupported { feature: "instance grid outside bounded micrometres", detail: "grid $axis cell coordinate $result is outside +/-1e15 micrometres" }
+    }
+    result
+}
+
 fn validate_grid_axis(
     origin_um: i64,
     row_step_um: i64,
@@ -203,9 +219,10 @@ fn validate_grid_axis(
     }
     let row_delta = scarpa.geometry.checked_offset_um(row_index, row_step_um)?
     let column_delta = scarpa.geometry.checked_offset_um(column_index, column_step_um)?
-    let _ = scarpa.geometry.checked_add_um(origin_um, row_delta)?
-    let _ = scarpa.geometry.checked_add_um(origin_um, column_delta)?
-    let _ = scarpa.geometry.checked_add_um(origin_um, scarpa.geometry.checked_add_um(row_delta, column_delta)?)?
+    let _ = grid_coordinate_sum_um(origin_um, 0, 0, axis)?
+    let _ = grid_coordinate_sum_um(origin_um, row_delta, 0, axis)?
+    let _ = grid_coordinate_sum_um(origin_um, 0, column_delta, axis)?
+    let _ = grid_coordinate_sum_um(origin_um, row_delta, column_delta, axis)?
 }
 
 /// Validate every grid axis and the extreme allowed cell placement before
@@ -245,9 +262,9 @@ pub fn InstanceField.sample(field: InstanceField, row: u64, column: u64) -> Inst
     let column_y = scarpa.geometry.checked_offset_um(column, column_offset.y_um)?
     let column_z = scarpa.geometry.checked_offset_um(column, column_offset.z_um)?
     let position = scarpa.model.Point3 {
-        x_um: scarpa.geometry.checked_add_um(origin.x_um, scarpa.geometry.checked_add_um(row_x, column_x)?)?,
-        y_um: scarpa.geometry.checked_add_um(origin.y_um, scarpa.geometry.checked_add_um(row_y, column_y)?)?,
-        z_um: scarpa.geometry.checked_add_um(origin.z_um, scarpa.geometry.checked_add_um(row_z, column_z)?)?,
+        x_um: grid_coordinate_sum_um(origin.x_um, row_x, column_x, "x")?,
+        y_um: grid_coordinate_sum_um(origin.y_um, row_y, column_y, "y")?,
+        z_um: grid_coordinate_sum_um(origin.z_um, row_z, column_z, "z")?,
     }
     let frame = field.detail.frame
     frame.origin_um = position
