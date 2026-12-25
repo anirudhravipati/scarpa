@@ -8,19 +8,45 @@ fn v1_text() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed 
     std.sys.Fs.read_text("examples/insulated-wall.scarpa.json")?
 }
 
-fn parses_v1(text: str) -> bool fails { std.json.Bad, scarpa.model.ModelError } {
+const V1_ACCEPTED: u64 = 2
+const V1_UNSUPPORTED: u64 = 1
+const V1_OTHER_FAILURE: u64 = 0
+
+fn v1_accepts(text: str) -> u64 fails { std.json.Bad, scarpa.model.ModelError } {
     let _ = scarpa.model.Building.from_json(text)?
-    true
+    V1_ACCEPTED
+}
+
+/// Explicit outcome code; a successful parse is V1_ACCEPTED and can never
+/// satisfy the Unsupported rejection predicate.
+fn v1_parse_outcome(text: str) -> u64 {
+    v1_accepts(text) catch {
+        scarpa.model.ModelError.Unsupported { .. } => V1_UNSUPPORTED,
+        scarpa.model.ModelError.InvalidModel { .. } => V1_OTHER_FAILURE,
+        scarpa.model.ModelError.UnknownId { .. } => V1_OTHER_FAILURE,
+        scarpa.model.ModelError.InvalidSequence { .. } => V1_OTHER_FAILURE,
+        scarpa.model.ModelError.NonMonotonicTick { .. } => V1_OTHER_FAILURE,
+        std.json.Bad { .. } => V1_OTHER_FAILURE,
+    }
 }
 
 fn rejects_unsupported_v1(text: str) -> bool {
-    parses_v1(text) catch {
-        scarpa.model.ModelError.Unsupported { .. } => true,
-        scarpa.model.ModelError.InvalidModel { .. } => false,
-        scarpa.model.ModelError.UnknownId { .. } => false,
-        scarpa.model.ModelError.InvalidSequence { .. } => false,
-        scarpa.model.ModelError.NonMonotonicTick { .. } => false,
-        std.json.Bad { .. } => false,
+    v1_parse_outcome(text) == V1_UNSUPPORTED
+}
+
+fn v1_accepts_detail(text: str) -> str fails { std.json.Bad, scarpa.model.ModelError } {
+    let _ = scarpa.model.Building.from_json(text)?
+    "accepted"
+}
+
+fn v1_unsupported_detail(text: str) -> str {
+    v1_accepts_detail(text) catch {
+        scarpa.model.ModelError.Unsupported { detail } => detail.clone(),
+        scarpa.model.ModelError.InvalidModel { .. } => "other-failure",
+        scarpa.model.ModelError.UnknownId { .. } => "other-failure",
+        scarpa.model.ModelError.InvalidSequence { .. } => "other-failure",
+        scarpa.model.ModelError.NonMonotonicTick { .. } => "other-failure",
+        std.json.Bad { .. } => "other-failure",
     }
 }
 
@@ -109,18 +135,32 @@ fn two_window_building() -> scarpa.model.Building needs { std.sys.Fs } fails { s
 test "v1 extreme temperatures reject while ordinary negative ground and outdoor values remain valid" {
     provide { std.sys.SystemFs } {
         let text = v1_text()?
+        // Positive controls: a valid v1 input is accepted and must not satisfy
+        // the Unsupported rejection predicate. Malformed text is a separate canary.
+        assert v1_parse_outcome(text) == V1_ACCEPTED
+        assert !rejects_unsupported_v1(text)
+        assert v1_unsupported_detail(text) == "accepted"
+        assert v1_parse_outcome("{") == V1_OTHER_FAILURE
+        assert !rejects_unsupported_v1("{")
+
         let outdoor_min = std.text.replace(
             text,
             "\"outdoor_temperature_millic\": 5000",
             "\"outdoor_temperature_millic\": -9223372036854775808",
         )
+        assert v1_parse_outcome(outdoor_min) == V1_UNSUPPORTED
         assert rejects_unsupported_v1(outdoor_min)
+        assert v1_unsupported_detail(outdoor_min).contains("outdoor air temperature -9223372036854775808 millicelsius")
+        assert v1_unsupported_detail(outdoor_min).contains("outside -100000..100000 mC")
+        assert v1_unsupported_detail(outdoor_min).contains("input is rejected, not clamped")
         let ground_min = std.text.replace(
             text,
             "\"ground_temperature_millic\": 10000",
             "\"ground_temperature_millic\": -9223372036854775808",
         )
+        assert v1_parse_outcome(ground_min) == V1_UNSUPPORTED
         assert rejects_unsupported_v1(ground_min)
+        assert v1_unsupported_detail(ground_min).contains("ground temperature -9223372036854775808 millicelsius")
 
         let ordinary_text = std.text.replace(
             std.text.replace(
@@ -131,6 +171,8 @@ test "v1 extreme temperatures reject while ordinary negative ground and outdoor 
             "\"ground_temperature_millic\": 10000",
             "\"ground_temperature_millic\": -12000",
         )
+        assert v1_parse_outcome(ordinary_text) == V1_ACCEPTED
+        assert !rejects_unsupported_v1(ordinary_text)
         let ordinary = scarpa.model.Building.from_json(ordinary_text)?
         let sample = ordinary.scenarios[0].conditions[0].sample
         assert sample.outdoor_air_temperature_millic is .Some(-25000)
