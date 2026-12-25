@@ -1,6 +1,6 @@
 # Building and verifying Scarpa Core v2
 
-This is the build guide for `feature/scarpa-phase0-foundation`. It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md) and for the SVG backend [docs/render.md](docs/render.md).
+This is the build guide for `feature/scarpa-phase0-foundation`. It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md) and for the public query/command surface [docs/sdk.md](docs/sdk.md).
 
 ## Toolchain
 

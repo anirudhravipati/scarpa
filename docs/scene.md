@@ -168,7 +168,8 @@ declared material order plus whether the neutral role colour was used.
 ## Backends
 
 An SVG backend (`scarpa.render.render_scene`) consumes a Scene and a
-`ViewDefinition`:
+`ViewDefinition` (the CLI render diagnostic reaches it through
+`scarpa.sdk.query(.Render { view })`):
 
 1. checks the view kind, selects visible faces and quads;
 2. projects world quads with the view basis into the fixed 1120 × 760 layout;

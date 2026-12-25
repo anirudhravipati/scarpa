@@ -260,12 +260,26 @@ priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.St
 }
 
 pub fn render_diagnostic(path: str, building: scarpa.model.Building, view: scarpa.render.View) -> scarpa.render.RenderSummary needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
-    let attempted = try { scarpa.render.render_building(building, view)? }
+    // Route through the same public SDK query surface agents and future UI use.
+    let attempted = try { scarpa.sdk.query(building, scarpa.sdk.Capabilities.read_only(), .Render { view: view })? }
     match attempted {
-        .Ok(summary) => summary,
+        .Ok(result) => match result {
+            .Render { summary } => summary,
+            _ => fail .InvalidModel { detail: "SDK render query returned a non-render result" },
+        },
         .Err(error) => {
-            std.sys.Stdio.eprintln("scarpa render for $path: ${model_error_detail(error)}")
-            fail error
+            let described = scarpa.sdk.SdkError.describe(error)
+            match error {
+                .Model { error: cause } => {
+                    std.sys.Stdio.eprintln("scarpa render for $path: ${model_error_detail(cause)}")
+                    fail cause
+                },
+                _ => {
+                    let model_error = scarpa.model.ModelError.InvalidModel { detail: described }
+                    std.sys.Stdio.eprintln("scarpa render for $path: ${model_error_detail(model_error)}")
+                    fail model_error
+                },
+            }
         },
     }
 }

@@ -15,6 +15,7 @@ An agent-native architecture core written in [Blood](https://blood-lang.org/), f
 - Version-2 deterministic journals with exact [replay](docs/journal-v2.md), prefix rejection, formula/hash divergence checks, and rollback of invalid edits.
 - Native unit/integration tests and seeded property tests using pinned [Hemostat](https://github.com/anirudhravipati/hemostat).
 - Core-owned in-memory Scene (`scarpa.scene`) over the shared evaluated data: view ontology (`Axonometric`, `TopProjection`, direction-named `DirectionalElevation`, reserved `Plan`/`Section` cut kinds), semantic face groups and material/layer roles, stable semantic item identity, palette, accuracy/caption facts and core-owned caption vocabulary. See [docs/scene.md](docs/scene.md).
+- Typed public action SDK (`scarpa.sdk`): read queries over the model, evaluated geometry/patches, quantity reports, Scene and render; preview/commit candidate-building transactions (`edit-assembly` v1 and `rename-building` v1) with coarse read/commit capabilities, budgets and typed errors. The scripted inspector's atomic assembly edit and the CLI render diagnostic route through it. See [docs/sdk.md](docs/sdk.md).
 - Deterministic orthographic SVG diagnostic renderer as a backend on the core Scene: `scarpa render BUILDING.json OUTPUT.svg [axonometric|top|elevation]`. See [docs/render.md](docs/render.md) and the committed examples under [`docs/renders/`](docs/renders/).
 
 Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what those statements actually mean and do not mean, and **[BUILD.md](BUILD.md)** for reproducible native commands and validation results.
@@ -47,9 +48,10 @@ Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what thos
 | [`src/controller.blood`](src/controller.blood) | Deterministic inspection ticks and strict replay |
 | [`src/render.blood`](src/render.blood) | Deterministic orthographic SVG backend on the core Scene |
 | [`src/scene.blood`](src/scene.blood) | Core-owned view-neutral Scene: faces, roles, identity, palette, caption facts and vocabulary |
+| [`src/sdk.blood`](src/sdk.blood) | Typed public query/command SDK with preview/commit transactions and capabilities |
 | [`src/main.blood`](src/main.blood) | Native load/save/report/run/replay/render CLI |
 
-See also [`tests/core_tests.blood`](tests/core_tests.blood), [`tests/m2_tests.blood`](tests/m2_tests.blood), [`tests/v2_contract_tests.blood`](tests/v2_contract_tests.blood), [`tests/scene_tests.blood`](tests/scene_tests.blood), [`tests/renderer_tests.blood`](tests/renderer_tests.blood), and [`tests/property_tests.blood`](tests/property_tests.blood).
+See also [`tests/core_tests.blood`](tests/core_tests.blood), [`tests/m2_tests.blood`](tests/m2_tests.blood), [`tests/v2_contract_tests.blood`](tests/v2_contract_tests.blood), [`tests/scene_tests.blood`](tests/scene_tests.blood), [`tests/sdk_tests.blood`](tests/sdk_tests.blood), [`tests/renderer_tests.blood`](tests/renderer_tests.blood), and [`tests/property_tests.blood`](tests/property_tests.blood).
 
 ## Explicit boundaries
 
