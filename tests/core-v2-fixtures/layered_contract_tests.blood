@@ -1,0 +1,316 @@
+/// External fixtures for layered/field components, opening shape preservation,
+/// component field validity and normalized UV/material integration.
+namespace scarpa.core_v2_fixtures.layered
+
+const FIXED: str = "examples/core-v2-fixtures/layered-wall.v2.json"
+const NEGATIVE_FIELD: str = "examples/core-v2-fixtures/invalid/negative-thickness-field.v2.json"
+const BAD_EXPRESSION: str = "examples/core-v2-fixtures/invalid/bad-expression.v2.json"
+const OPENING_OVERLAP: str = "examples/core-v2-fixtures/invalid/opening-overlap.v2.json"
+const OPENING_OVERFLOW: str = "examples/core-v2-fixtures/invalid/opening-host-overflow.v2.json"
+const REPEATED_OPENING: str = "examples/core-v2-fixtures/invalid/opening-repeated-id.v2.json"
+const EMPTY_STACK: str = "examples/core-v2-fixtures/invalid/empty-stack.v2.json"
+const NEGATIVE_RESISTANCE: str = "examples/core-v2-fixtures/invalid/negative-resistance.v2.json"
+const UNKNOWN_MATERIAL: str = "examples/core-v2-fixtures/invalid/unknown-material.v2.json"
+const ASSEMBLY_UNORDERED: str = "examples/core-v2-fixtures/invalid/assembly-unordered.v2.json"
+const UNKNOWN_KERNEL: str = "examples/core-v2-fixtures/invalid/unknown-kernel-prereq.v2.json"
+const OPTICS_RANGE: str = "examples/core-v2-fixtures/invalid/optics-out-of-range.v2.json"
+const DUPLICATE_GLOBAL: str = "examples/core-v2-fixtures/invalid/duplicate-global-id.v2.json"
+
+test "layered v2 wall opening and variable material field match oracle" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(FIXED)?
+        assert building.entities.entities.len() == 3
+        assert building.entities.geometry.len() == 2
+        assert building.entities.material_stacks.len() == 3
+        assert building.entities.openings.len() == 1
+        assert building.entities.assemblies.len() == 2
+        assert building.entities.thermal.len() == 1
+        assert building.entities.optics.len() == 1
+        assert building.entities.ports.len() == 0
+        assert building.entities.relations.len() == 0
+        assert building.entities.spaces.len() == 0
+        assert building.scenarios.len() == 1
+
+        // Host geometry and the explicit cut preserve a valid 1.2 x 1.3 m opening.
+        let wall = building.entities.geometry("wall-south")?
+        assert wall.surface == .Vertical
+        assert wall.source.datum == .NegativeY
+        assert wall.source.frame == scarpa.contracts.Frame.local_frame()
+        assert wall.source.tree.nodes.len() == 3
+        assert wall.source.tree.root == 2
+        assert wall.source.tree.nodes[2].operation == .Subtract { left: 0, right: 1 }
+        match wall.source.tree.nodes[1].operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                assert rectangle.min.x_um == 1_400_000 && rectangle.max.x_um == 2_600_000
+                assert rectangle.min.y_um == 0 && rectangle.max.y_um == 300_000
+                assert base_z_um == 900_000
+                assert height_um == 1_300_000
+            },
+            _ => assert false,
+        }
+        let opening = building.entities.opening("window-south-01")?
+        assert opening.host_entity_id == "wall-south"
+        assert opening.kind == .Window
+        assert opening.placement_policy == .AbsoluteInHostFrame
+        assert opening.cut_node_id is .Some(1)
+        assert opening.min_u_um == 1_400_000
+        assert opening.min_v_um == 900_000
+        assert opening.width_um == 1_200_000
+        assert opening.height_um == 1_300_000
+        let evaluated = wall.source.evaluate()?
+        assert evaluated.backend.prisms.len() == 4
+        assert evaluated.backend.height_cells.len() == 0
+        assert scarpa.core_v2_fixtures.close(evaluated.volume_m3(), 2.892)
+        assert evaluated.topology.faces.len() == 24
+        let patches = evaluated.backend.surface_patches(.Vertical, 1, 1)?
+        assert patches.len() == 4
+        let projected = 0.0
+        let aperture = scarpa.geometry.Rect2 {
+            min: scarpa.model.Point2 { x_um: 1_400_000, y_um: 900_000 },
+            max: scarpa.model.Point2 { x_um: 2_600_000, y_um: 2_200_000 },
+        }
+        let overlapped = 0.0
+        for patch in patches {
+            projected += patch.area_m2
+            let surface = scarpa.geometry.Rect2 {
+                min: scarpa.model.Point2 { x_um: patch.min_u_um, y_um: patch.min_v_um },
+                max: scarpa.model.Point2 { x_um: patch.max_u_um, y_um: patch.max_v_um },
+            }
+            if scarpa.geometry.intersect_rectangles(surface, aperture) is .Some(common) {
+                overlapped += (common.max.x_um - common.min.x_um).to_f64() * (common.max.y_um - common.min.y_um).to_f64()
+            }
+        }
+        assert scarpa.core_v2_fixtures.close(projected, 9.64)
+        assert overlapped == 0.0
+
+        let report = scarpa.quantities.quantity_report_for_scenario(building, "wall-south", "layered-steady")?
+        assert report.boundary_id == "wall-south"
+        assert report.scenario_id == "layered-steady"
+        assert scarpa.core_v2_fixtures.close(report.gross_area_m2, 11.2)
+        assert scarpa.core_v2_fixtures.close(report.opening_area_m2, 1.56)
+        assert scarpa.core_v2_fixtures.close(report.opaque_area_m2, 9.64)
+        assert scarpa.core_v2_fixtures.close(report.opaque_resistance_m2k_w, 5.10012987012987)
+        assert scarpa.core_v2_fixtures.close(report.opaque_u_value_w_m2k, 0.1960734384151155)
+        assert scarpa.core_v2_fixtures.close(report.area_weighted_u_value_w_m2k, 0.8830489237787245)
+        assert scarpa.core_v2_fixtures.close(report.area_weighted_u_value_w_m2k, 9.890147946321713 / 11.2)
+        assert report.layers.len() == 4
+        assert report.layers[0].material_id == "brick"
+        assert scarpa.core_v2_fixtures.close(report.layers[0].area_m2, 9.64)
+        assert scarpa.core_v2_fixtures.close(report.layers[0].mean_thickness_um, 120_000.0)
+        assert scarpa.core_v2_fixtures.close(report.layers[0].volume_m3, 1.1568)
+        assert scarpa.core_v2_fixtures.close(report.layers[0].cost, 212.08)
+        assert scarpa.core_v2_fixtures.close(report.layers[0].embodied_carbon_kg_co2e, 57.84)
+        assert report.layers[1].material_id == "wool"
+        assert scarpa.core_v2_fixtures.close(report.layers[1].volume_m3, 1.5906)
+        assert scarpa.core_v2_fixtures.close(report.layers[1].cost, 144.6)
+        assert scarpa.core_v2_fixtures.close(report.layers[1].embodied_carbon_kg_co2e, 33.74)
+        assert report.layers[2].material_id == "gypsum"
+        assert scarpa.core_v2_fixtures.close(report.layers[2].volume_m3, 0.1446)
+        assert scarpa.core_v2_fixtures.close(report.layers[2].cost, 86.76)
+        assert scarpa.core_v2_fixtures.close(report.layers[2].embodied_carbon_kg_co2e, 26.992)
+        assert report.layers[3].owner_id == "window-south-01"
+        assert report.layers[3].material_id == "clear-glass"
+        assert scarpa.core_v2_fixtures.close(report.layers[3].area_m2, 1.56)
+        assert scarpa.core_v2_fixtures.close(report.layers[3].mean_thickness_um, 24_000.0)
+        assert scarpa.core_v2_fixtures.close(report.layers[3].volume_m3, 0.03744)
+        assert scarpa.core_v2_fixtures.close(report.layers[3].cost, 93.6)
+        assert scarpa.core_v2_fixtures.close(report.layers[3].embodied_carbon_kg_co2e, 15.6)
+        assert scarpa.core_v2_fixtures.close(report.total_cost, 537.04)
+        assert scarpa.core_v2_fixtures.close(report.total_embodied_carbon_kg_co2e, 134.172)
+        match report.energy {
+            .Some(energy) => {
+                assert scarpa.core_v2_fixtures.close(energy.temperature_delta_c, -26.0)
+                assert scarpa.core_v2_fixtures.close(energy.transmittance_w_k, 9.890147946321713)
+                assert scarpa.core_v2_fixtures.close(energy.heat_flow_w, -257.14384660436457)
+            },
+            .None => assert false,
+        }
+        assert report.geometry_mesh_hash == evaluated.mesh_hash()
+        assert report.geometry_volume_hash == evaluated.volume_hash()
+        assert report.analysis.model_hash == building.design_hash()
+        assert report.analysis.scenario_hash == scarpa.geometry.canonical_hash(building.scenarios[0])
+
+        // wall-field: normalized UV over four 4.5 m2 patches with striped material and cost field.
+        let field_report = scarpa.quantities.quantity_report(building, "wall-field")?
+        assert field_report.boundary_id == "wall-field"
+        assert field_report.energy is .None
+        assert scarpa.core_v2_fixtures.close(field_report.gross_area_m2, 18.0)
+        assert scarpa.core_v2_fixtures.close(field_report.opening_area_m2, 0.0)
+        assert scarpa.core_v2_fixtures.close(field_report.opaque_area_m2, 18.0)
+        assert scarpa.core_v2_fixtures.close(field_report.opaque_resistance_m2k_w, 1.260871785606105)
+        assert scarpa.core_v2_fixtures.close(field_report.opaque_u_value_w_m2k, 0.7931020516247788)
+        assert scarpa.core_v2_fixtures.close(field_report.area_weighted_u_value_w_m2k, 0.7931020516247788)
+        assert field_report.layers.len() == 4
+        assert field_report.layers[0].layer_index == 0 && field_report.layers[0].material_id == "brick"
+        assert scarpa.core_v2_fixtures.close(field_report.layers[0].area_m2, 18.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[0].mean_thickness_um, 100_000.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[0].volume_m3, 1.8)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[0].cost, 396.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[0].embodied_carbon_kg_co2e, 108.0)
+        assert field_report.layers[1].layer_index == 1 && field_report.layers[1].material_id == "brick"
+        assert scarpa.core_v2_fixtures.close(field_report.layers[1].area_m2, 9.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[1].mean_thickness_um, 170_000.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[1].volume_m3, 1.53)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[1].cost, 171.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[1].embodied_carbon_kg_co2e, 54.0)
+        assert field_report.layers[2].layer_index == 2 && field_report.layers[2].material_id == "gypsum"
+        assert scarpa.core_v2_fixtures.close(field_report.layers[2].area_m2, 18.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[2].mean_thickness_um, 60_000.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[2].volume_m3, 1.08)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[2].cost, 162.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[2].embodied_carbon_kg_co2e, 50.4)
+        assert field_report.layers[3].layer_index == 1 && field_report.layers[3].material_id == "wool"
+        assert scarpa.core_v2_fixtures.close(field_report.layers[3].area_m2, 9.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[3].mean_thickness_um, 110_000.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[3].volume_m3, 0.99)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[3].cost, 171.0)
+        assert scarpa.core_v2_fixtures.close(field_report.layers[3].embodied_carbon_kg_co2e, 31.5)
+        assert scarpa.core_v2_fixtures.close(field_report.total_cost, 900.0)
+        assert scarpa.core_v2_fixtures.close(field_report.total_embodied_carbon_kg_co2e, 243.9)
+        let evaluated_field = building.entities.geometry("wall-field")?.source.evaluate()?
+        assert evaluated_field.backend.prisms.len() == 1
+        assert scarpa.core_v2_fixtures.close(evaluated_field.volume_m3(), 5.4)
+        assert field_report.geometry_mesh_hash == evaluated_field.mesh_hash()
+        assert field_report.analysis.model_hash == building.design_hash()
+
+        // Direct midpoint field samples, independent of the report aggregation.
+        let field_stack = building.entities.material_stack("wall-field")?
+        assert field_stack.patch_u == 4 && field_stack.patch_v == 1
+        let variable_layer = field_stack.layers[1]
+        let first = variable_layer.evaluate(building.materials, 0.125, 0.5)?
+        assert first.material_id == "brick"
+        assert first.thickness_um == 170_000
+        assert scarpa.core_v2_fixtures.close(first.cost_per_m2, 19.0)
+        assert scarpa.core_v2_fixtures.close(first.conductivity_w_mk, 0.77)
+        assert scarpa.core_v2_fixtures.close(first.embodied_carbon_kg_co2e_per_m2, 6.0)
+        let second = variable_layer.evaluate(building.materials, 0.375, 0.5)?
+        assert second.material_id == "wool"
+        assert second.thickness_um == 110_000
+        assert scarpa.core_v2_fixtures.close(second.cost_per_m2, 19.0)
+        assert scarpa.core_v2_fixtures.close(second.conductivity_w_mk, 0.035)
+        assert scarpa.core_v2_fixtures.close(second.embodied_carbon_kg_co2e_per_m2, 3.5)
+    }
+}
+
+test "layered v2 reference policy and field invariants reject invalid edits" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(FIXED)?
+        let encoded = building.to_json()?
+        let decoded = scarpa.model.Building.from_json(encoded)?
+        assert decoded == building
+        assert decoded.to_json()? == encoded
+
+        // Coupled EnvelopeCoupled requires uniform stack total == substrate envelope depth.
+        let mismatch = scarpa.core_v2_fixtures.load(FIXED)?
+        mismatch.entities.material_stacks[0].value.layers[1].base.thickness_um = 160_000
+        assert (try { mismatch.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let outward = scarpa.core_v2_fixtures.load(FIXED)?
+        outward.entities.assemblies[0].value.policy.growth = .Outward
+        assert (try { outward.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+
+        let datum = scarpa.core_v2_fixtures.load(FIXED)?
+        datum.entities.assemblies[0].value.policy.datum = .PositiveY
+        assert (try { datum.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let attachment = scarpa.core_v2_fixtures.load(FIXED)?
+        attachment.entities.assemblies[0].value.layers[0].attachment = .Bonded
+        assert (try { attachment.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let dense = scarpa.core_v2_fixtures.load(FIXED)?
+        dense.entities.assemblies[0].value.layers[2].layer_index = 7
+        assert (try { dense.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let mixed = scarpa.core_v2_fixtures.load(FIXED)?
+        mixed.entities.assemblies[0].value.layers[1].material_id = "gypsum"
+        assert (try { mixed.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let empty = scarpa.core_v2_fixtures.load(FIXED)?
+        empty.entities.material_stacks[0].value.layers = []
+        assert (try { empty.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        let missing = scarpa.core_v2_fixtures.load(FIXED)?
+        missing.entities.material_stacks[1].value.layers[0].base.material_id = "missing-brick"
+        assert (try { missing.validate()? }) is .Err(scarpa.model.ModelError.UnknownId { .. })
+
+        // Variable field negative thickness: syntax validates, evaluation must reject (no clamp).
+        let negative_field = scarpa.core_v2_fixtures.load(FIXED)?
+        negative_field.entities.set_material_formula(
+            "wall-field", 1, .Thickness, scarpa.fields.constant(-1.0)?, negative_field.materials,
+        )?
+        assert (try { negative_field.validate()? }) is .Ok
+        let rejected_report = try { scarpa.quantities.quantity_report(negative_field, "wall-field")? }
+        assert rejected_report is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // Forward references and constant division by zero are scalar-program errors.
+        let forward = scarpa.fields.Expression {
+            program_version: 1,
+            nodes: [
+                scarpa.fields.ScalarNode { id: 0, operation: .Divide { left: 0, right: 1 } },
+                scarpa.fields.ScalarNode { id: 1, operation: .Constant { value: 1.0 } },
+            ],
+            root: 0,
+        }
+        assert (try { forward.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let zero = scarpa.fields.Expression {
+            program_version: 1,
+            nodes: [
+                scarpa.fields.ScalarNode { id: 0, operation: .Constant { value: 1.0 } },
+                scarpa.fields.ScalarNode { id: 1, operation: .Constant { value: 0.0 } },
+                scarpa.fields.ScalarNode { id: 2, operation: .Divide { left: 0, right: 1 } },
+            ],
+            root: 2,
+        }
+        assert (try { zero.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { scarpa.fields.Expression.evaluate(zero, 0.5, 0.5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { scarpa.fields.Expression.evaluate(scarpa.fields.constant(5.0)?, 1.1, 0.5)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}
+
+test "layered invalid fixtures reject with typed errors instead of crashing" {
+    provide { std.sys.SystemFs } {
+        assert scarpa.core_v2_fixtures.rejects_unknown_id(UNKNOWN_MATERIAL)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(EMPTY_STACK)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(NEGATIVE_RESISTANCE)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_EXPRESSION)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(OPENING_OVERLAP)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(OPENING_OVERFLOW)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(REPEATED_OPENING)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(ASSEMBLY_UNORDERED)?
+        assert scarpa.core_v2_fixtures.rejects_unknown_id(UNKNOWN_KERNEL)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(OPTICS_RANGE)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(DUPLICATE_GLOBAL)?
+
+        // Negative field fixture loads syntactically, then the model rejects it during evaluation.
+        let loaded = scarpa.core_v2_fixtures.load(NEGATIVE_FIELD)?
+        let rejected = try { scarpa.quantities.quantity_report_for_scenario(loaded, "wall-field", "layered-steady")? }
+        assert rejected is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let wall_still_valid = scarpa.quantities.quantity_report_for_scenario(loaded, "wall-south", "layered-steady")?
+        assert scarpa.core_v2_fixtures.close(wall_still_valid.opaque_u_value_w_m2k, 0.1960734384151155)
+
+        // Repeated opening component under a new entity ID (global ID is unique, component ID repeats).
+        let repeated = scarpa.core_v2_fixtures.load(FIXED)?
+        let original_opening = repeated.entities.opening("window-south-01")?
+        repeated.entities.entities.push(scarpa.ecs.Entity { id: "window-south-01-copy", kind: .Opening, kernels: [.Openings] })
+        repeated.entities.openings.push(scarpa.ecs.record("window-south-01", original_opening))
+        assert (try { repeated.entities.reindex()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+
+        // Duplicate port / relation / custom key reject on their derived index.
+        let ports = scarpa.core_v2_fixtures.load("examples/core-v2-fixtures/highrise-topology.v2.json")?
+        let duplicate_port = ports.entities.ports[0].clone()
+        ports.entities.ports.push(duplicate_port)
+        assert (try { ports.entities.reindex()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let relations = scarpa.core_v2_fixtures.load("examples/core-v2-fixtures/highrise-topology.v2.json")?
+        let duplicate_relation = relations.entities.relations[0].clone()
+        relations.entities.relations.push(duplicate_relation)
+        assert (try { relations.entities.reindex()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let annotations = scarpa.core_v2_fixtures.load(FIXED)?
+        annotations.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom {
+            r#namespace: "fixtures.v2", name: "note", value: .Text { value: "annotation only" },
+        }))
+        annotations.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom {
+            r#namespace: "fixtures.v2", name: "note", value: .Text { value: "duplicate" },
+        }))
+        assert (try { annotations.entities.reindex()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    }
+}

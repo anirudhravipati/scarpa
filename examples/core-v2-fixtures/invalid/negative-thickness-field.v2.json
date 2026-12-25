@@ -1,0 +1,682 @@
+{
+  "schema_version": 2,
+  "id": "scarpa-fixture-invalid-negative-thickness-field",
+  "name": "Layered wall, variable field and opening (benchmark fixture)",
+  "materials": [
+    {
+      "id": "brick",
+      "name": "Brick outer leaf",
+      "conductivity_w_mk": 0.77,
+      "cost_per_m2": 22.0,
+      "embodied_carbon_kg_co2e_per_m2": 6.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "wool",
+      "name": "Mineral wool",
+      "conductivity_w_mk": 0.035,
+      "cost_per_m2": 15.0,
+      "embodied_carbon_kg_co2e_per_m2": 3.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "gypsum",
+      "name": "Gypsum lining",
+      "conductivity_w_mk": 0.25,
+      "cost_per_m2": 9.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.8,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "clear-glass",
+      "name": "Clear glazing",
+      "conductivity_w_mk": 0.96,
+      "cost_per_m2": 60.0,
+      "embodied_carbon_kg_co2e_per_m2": 10.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    }
+  ],
+  "entities": {
+    "entities": [
+      {
+        "id": "wall-south",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities",
+          "Energy",
+          "Appearance"
+        ]
+      },
+      {
+        "id": "wall-field",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "window-south-01",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      }
+    ],
+    "geometry": [
+      {
+        "entity_id": "wall-south",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 4000000,
+                          "y_um": 300000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2800000
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 1400000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 2600000,
+                          "y_um": 300000
+                        }
+                      },
+                      "base_z_um": 900000,
+                      "height_um": 1300000
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "operation": {
+                    "Subtract": {
+                      "left": 0,
+                      "right": 1
+                    }
+                  }
+                }
+              ],
+              "root": 2
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "wall-field",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 6000000,
+                          "y_um": 300000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 3000000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      }
+    ],
+    "material_stacks": [
+      {
+        "entity_id": "wall-south",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 120000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "wool",
+                "thickness_um": 165000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 15000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "wall-field",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "wool",
+                "thickness_um": 140000
+              },
+              "thickness_um": {
+                "program_version": 1,
+                "nodes": [
+                  {
+                    "id": 0,
+                    "operation": {
+                      "Constant": {
+                        "value": -1.0
+                      }
+                    }
+                  }
+                ],
+                "root": 0
+              },
+              "material": {
+                "Striped": {
+                  "first": "brick",
+                  "second": "wool",
+                  "frequency_u": 2.0
+                }
+              },
+              "properties": [
+                {
+                  "property": "Cost",
+                  "expression": {
+                    "program_version": 1,
+                    "nodes": [
+                      {
+                        "id": 0,
+                        "operation": {
+                          "Constant": {
+                            "value": 19.0
+                          }
+                        }
+                      }
+                    ],
+                    "root": 0
+                  }
+                }
+              ]
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 60000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 4,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "window-south-01",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      }
+    ],
+    "optics": [
+      {
+        "entity_id": "wall-south",
+        "value": {
+          "visible_transmittance": 0.0,
+          "solar_transmittance": 0.0,
+          "visible_reflectance": 0.55,
+          "roughness": 0.85
+        }
+      }
+    ],
+    "thermal": [
+      {
+        "entity_id": "wall-south",
+        "value": {
+          "interior_resistance_m2k_w": 0.13,
+          "exterior_resistance_m2k_w": 0.04,
+          "condition_id": null
+        }
+      },
+      {
+        "entity_id": "wall-field",
+        "value": {
+          "interior_resistance_m2k_w": 0.13,
+          "exterior_resistance_m2k_w": 0.04,
+          "condition_id": null
+        }
+      }
+    ],
+    "structure": [],
+    "openings": [
+      {
+        "entity_id": "window-south-01",
+        "value": {
+          "host_entity_id": "wall-south",
+          "kind": "Window",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 1,
+          "min_u_um": 1400000,
+          "min_v_um": 900000,
+          "width_um": 1200000,
+          "height_um": 1300000
+        }
+      }
+    ],
+    "agents": [],
+    "spaces": [],
+    "assemblies": [
+      {
+        "entity_id": "wall-south",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "wall-south",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "wall-field",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "wall-field",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      }
+    ],
+    "ports": [],
+    "relations": [],
+    "instances": [],
+    "custom": [],
+    "index": {
+      "entities": {},
+      "geometry": {},
+      "stacks": {},
+      "optics": {},
+      "thermal": {},
+      "structure": {},
+      "openings": {},
+      "agents": {},
+      "assemblies": {},
+      "spaces": {},
+      "custom": {},
+      "ports": {},
+      "relations": {},
+      "instances": {},
+      "opening_hosts": {},
+      "port_relations": {}
+    }
+  },
+  "site": {
+    "location": "Synthetic fixture site (not measured weather)",
+    "latitude_microdegrees": 60000000,
+    "longitude_microdegrees": 10000000,
+    "north_azimuth_millidegrees": 0,
+    "azimuth_convention": "ClockwiseFromNorth"
+  },
+  "scenarios": [
+    {
+      "schema_version": 1,
+      "id": "layered-steady",
+      "units": "SI_v1",
+      "kind": "Steady",
+      "time": {
+        "Instant": {
+          "utc_epoch_seconds": 0
+        }
+      },
+      "conditions": [
+        {
+          "id": "layered-steady-air",
+          "sample": {
+            "indoor_air_temperature_millic": 21000,
+            "outdoor_air_temperature_millic": -5000,
+            "ground_temperature_millic": 6000,
+            "outdoor_relative_humidity_ppm": null,
+            "direct_normal_irradiance_w_m2": null,
+            "diffuse_horizontal_irradiance_w_m2": null,
+            "longwave_sky_irradiance_w_m2": null,
+            "wind_pressure_pa": null,
+            "wind_direction_millidegrees": null,
+            "rain_rate_mm_h": null,
+            "snow_load_pa": null,
+            "surface_wetness_fraction": null,
+            "dust_extinction_fraction": null,
+            "occupancy_gain_w_m2": null
+          },
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ],
+      "time_series": null,
+      "graph": {
+        "nodes": [
+          {
+            "id": "boundary-inputs",
+            "kernel": "scarpa.boundary.constant/1",
+            "depends_on": [],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 0.0,
+              "relative": 0.0,
+              "units": "millicelsius"
+            }
+          },
+          {
+            "id": "static-1d",
+            "kernel": "scarpa.quantities.static-1d/1",
+            "depends_on": [
+              "boundary-inputs"
+            ],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 1e-09,
+              "relative": 1e-09,
+              "units": "SI report units"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "solver_runs": [],
+  "budget": {
+    "max_entities": 16384,
+    "max_component_records": 131072,
+    "max_recipe_nodes": 512,
+    "max_evaluated_solids": 16384,
+    "max_material_patch_evaluations": 1048576
+  }
+}

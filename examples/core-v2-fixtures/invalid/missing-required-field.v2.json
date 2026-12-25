@@ -1,0 +1,751 @@
+{
+  "schema_version": 2,
+  "id": "scarpa-fixture-invalid-missing-required-field",
+  "name": "High-rise topology, connections and instancing (benchmark fixture)",
+  "materials": [
+    {
+      "id": "brick",
+      "name": "Brick outer leaf",
+      "conductivity_w_mk": 0.77,
+      "cost_per_m2": 22.0,
+      "embodied_carbon_kg_co2e_per_m2": 6.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "wool",
+      "name": "Mineral wool",
+      "conductivity_w_mk": 0.035,
+      "cost_per_m2": 15.0,
+      "embodied_carbon_kg_co2e_per_m2": 3.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "gypsum",
+      "name": "Gypsum lining",
+      "conductivity_w_mk": 0.25,
+      "cost_per_m2": 9.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.8,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    }
+  ],
+  "entities": {
+    "entities": [
+      {
+        "id": "foundation-pad",
+        "kind": {
+          "Boundary": {
+            "kind": "Slab"
+          }
+        },
+        "kernels": [
+          "Geometry"
+        ]
+      },
+      {
+        "id": "slab-01",
+        "kind": {
+          "Boundary": {
+            "kind": "Slab"
+          }
+        },
+        "kernels": [
+          "Geometry"
+        ]
+      },
+      {
+        "id": "facade-panel-01",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities",
+          "Appearance"
+        ]
+      },
+      {
+        "id": "tower-typical",
+        "kind": "Custom",
+        "kernels": []
+      }
+    ],
+    "geometry": [
+      {
+        "entity_id": "foundation-pad",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 30000000,
+                          "y_um": 30000000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 500000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "surface": "Plan"
+        }
+      },
+      {
+        "entity_id": "slab-01",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 30000000,
+                          "y_um": 30000000
+                        }
+                      },
+                      "base_z_um": 500000,
+                      "height_um": 300000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "surface": "Plan"
+        }
+      },
+      {
+        "entity_id": "facade-panel-01",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 6000000,
+                          "y_um": 300000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 3200000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "panel-local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 1350000,
+                "z_um": 800000
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      }
+    ],
+    "material_stacks": [
+      {
+        "entity_id": "facade-panel-01",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 120000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "wool",
+                "thickness_um": 165000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 15000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      }
+    ],
+    "optics": [
+      {
+        "entity_id": "facade-panel-01",
+        "value": {
+          "visible_transmittance": 0.0,
+          "solar_transmittance": 0.0,
+          "visible_reflectance": 0.5,
+          "roughness": 0.8
+        }
+      }
+    ],
+    "thermal": [],
+    "structure": [],
+    "openings": [],
+    "agents": [],
+    "spaces": [],
+    "assemblies": [
+      {
+        "entity_id": "facade-panel-01",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "facade-panel-01",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      }
+    ],
+    "ports": [
+      {
+        "id": "foundation-pad:top",
+        "owner_id": "foundation-pad",
+        "kind": "Structural",
+        "reference_face": "PositiveZ",
+        "position": {
+          "x_um": 3000000,
+          "y_um": 1500000,
+          "z_um": 500000
+        },
+        "frame": {
+          "id": "local",
+          "convention": "RightHandedZUp",
+          "azimuth_convention": "CounterclockwiseFromLocalX",
+          "yaw_millidegrees": 0,
+          "origin_um": {
+            "x_um": 0,
+            "y_um": 0,
+            "z_um": 0
+          }
+        }
+      },
+      {
+        "id": "slab-01:bottom",
+        "owner_id": "slab-01",
+        "kind": "Structural",
+        "reference_face": "NegativeZ",
+        "position": {
+          "x_um": 3000000,
+          "y_um": 1500000,
+          "z_um": 500000
+        },
+        "outward_normal": {
+          "x_milli": 0,
+          "y_milli": 0,
+          "z_milli": -1000
+        },
+        "frame": {
+          "id": "local",
+          "convention": "RightHandedZUp",
+          "azimuth_convention": "CounterclockwiseFromLocalX",
+          "yaw_millidegrees": 0,
+          "origin_um": {
+            "x_um": 0,
+            "y_um": 0,
+            "z_um": 0
+          }
+        }
+      },
+      {
+        "id": "slab-01:top",
+        "owner_id": "slab-01",
+        "kind": "Structural",
+        "reference_face": "PositiveZ",
+        "position": {
+          "x_um": 3000000,
+          "y_um": 1500000,
+          "z_um": 800000
+        },
+        "outward_normal": {
+          "x_milli": 0,
+          "y_milli": 0,
+          "z_milli": 1000
+        },
+        "frame": {
+          "id": "local",
+          "convention": "RightHandedZUp",
+          "azimuth_convention": "CounterclockwiseFromLocalX",
+          "yaw_millidegrees": 0,
+          "origin_um": {
+            "x_um": 0,
+            "y_um": 0,
+            "z_um": 0
+          }
+        }
+      },
+      {
+        "id": "facade-panel-01:bottom",
+        "owner_id": "facade-panel-01",
+        "kind": "Structural",
+        "reference_face": "NegativeZ",
+        "position": {
+          "x_um": 3000000,
+          "y_um": 1500000,
+          "z_um": 800000
+        },
+        "outward_normal": {
+          "x_milli": 0,
+          "y_milli": 0,
+          "z_milli": -1000
+        },
+        "frame": {
+          "id": "panel-local",
+          "convention": "RightHandedZUp",
+          "azimuth_convention": "CounterclockwiseFromLocalX",
+          "yaw_millidegrees": 0,
+          "origin_um": {
+            "x_um": 0,
+            "y_um": 1350000,
+            "z_um": 800000
+          }
+        }
+      }
+    ],
+    "relations": [
+      {
+        "id": "foundation-slab-connects",
+        "kind": "Connects",
+        "from_port": "foundation-pad:top",
+        "to_port": "slab-01:bottom",
+        "schema_version": 1
+      },
+      {
+        "id": "slab-facade-connects",
+        "kind": "Connects",
+        "from_port": "slab-01:top",
+        "to_port": "facade-panel-01:bottom",
+        "schema_version": 1
+      }
+    ],
+    "instances": [
+      {
+        "entity_id": "tower-typical",
+        "value": {
+          "schema_version": 1,
+          "id": "tower-typical",
+          "host": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 30000000,
+                          "y_um": 30000000
+                        }
+                      },
+                      "base_z_um": 500000,
+                      "height_um": 300000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "detail": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 6000000,
+                          "y_um": 300000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 3200000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "panel-local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 1350000,
+                "z_um": 800000
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "grid": {
+            "rows": 50,
+            "columns": 5,
+            "origin_um": {
+              "x_um": 0,
+              "y_um": 0,
+              "z_um": 3600000
+            },
+            "row_step_um": {
+              "x_um": 0,
+              "y_um": 0,
+              "z_um": 3200000
+            },
+            "column_step_um": {
+              "x_um": 6000000,
+              "y_um": 0,
+              "z_um": 0
+            }
+          },
+          "detail_acceleration_bounds_um": {
+            "min_um": {
+              "x_um": 0,
+              "y_um": 0,
+              "z_um": 0
+            },
+            "max_um": {
+              "x_um": 6000000,
+              "y_um": 300000,
+              "z_um": 3200000
+            }
+          }
+        }
+      }
+    ],
+    "custom": [],
+    "index": {
+      "entities": {},
+      "geometry": {},
+      "stacks": {},
+      "optics": {},
+      "thermal": {},
+      "structure": {},
+      "openings": {},
+      "agents": {},
+      "assemblies": {},
+      "spaces": {},
+      "custom": {},
+      "ports": {},
+      "relations": {},
+      "instances": {},
+      "opening_hosts": {},
+      "port_relations": {}
+    }
+  },
+  "site": {
+    "location": "Synthetic fixture site (not measured weather)",
+    "latitude_microdegrees": 51507400,
+    "longitude_microdegrees": -127800,
+    "north_azimuth_millidegrees": 0,
+    "azimuth_convention": "ClockwiseFromNorth"
+  },
+  "scenarios": [
+    {
+      "schema_version": 1,
+      "id": "tower-wind-design",
+      "units": "SI_v1",
+      "kind": "DesignLoadCase",
+      "time": {
+        "Instant": {
+          "utc_epoch_seconds": 1704067200
+        }
+      },
+      "conditions": [
+        {
+          "id": "tower-wind",
+          "sample": {
+            "indoor_air_temperature_millic": 21000,
+            "outdoor_air_temperature_millic": -10000,
+            "ground_temperature_millic": 8000,
+            "outdoor_relative_humidity_ppm": 700000,
+            "direct_normal_irradiance_w_m2": 0.0,
+            "diffuse_horizontal_irradiance_w_m2": 0.0,
+            "longwave_sky_irradiance_w_m2": 200.0,
+            "wind_pressure_pa": 2400.0,
+            "wind_direction_millidegrees": 270000,
+            "rain_rate_mm_h": 0.0,
+            "snow_load_pa": 1000.0,
+            "surface_wetness_fraction": 0.0,
+            "dust_extinction_fraction": 0.05,
+            "occupancy_gain_w_m2": 0.0
+          },
+          "provenance": {
+            "source": "synthetic benchmark fixture (not measured weather)",
+            "revision": "fixture-1",
+            "applicability": "declared fixture input for contract and oracle checks only; not measured data or certification",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ],
+      "time_series": null,
+      "graph": {
+        "nodes": [
+          {
+            "id": "boundary-inputs",
+            "kernel": "scarpa.boundary.constant/1",
+            "depends_on": [],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 0.0,
+              "relative": 0.0,
+              "units": "millicelsius"
+            }
+          },
+          {
+            "id": "static-1d",
+            "kernel": "scarpa.quantities.static-1d/1",
+            "depends_on": [
+              "boundary-inputs"
+            ],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 1e-09,
+              "relative": 1e-09,
+              "units": "SI report units"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "solver_runs": [],
+  "budget": {
+    "max_entities": 16384,
+    "max_component_records": 131072,
+    "max_recipe_nodes": 512,
+    "max_evaluated_solids": 16384,
+    "max_material_patch_evaluations": 1048576
+  }
+}

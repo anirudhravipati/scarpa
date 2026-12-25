@@ -1,0 +1,204 @@
+/// Shared helpers for the core v2 external fixture suite. New files only:
+/// this namespace reads data fixtures under examples/core-v2-fixtures and
+/// builds small valid/invalid programmatic variants for contract checks.
+namespace scarpa.core_v2_fixtures
+
+pub const LEGACY_WALL: str = "examples/core-v2-fixtures/legacy-wall.v1.json"
+pub const LEGACY_INSPECTION: str = "examples/core-v2-fixtures/legacy-inspection.v1.json"
+pub const LAYERED_WALL: str = "examples/core-v2-fixtures/layered-wall.v2.json"
+pub const NORDIC_ENVELOPE: str = "examples/core-v2-fixtures/nordic-envelope.v2.json"
+pub const HIGHRISE_TOPOLOGY: str = "examples/core-v2-fixtures/highrise-topology.v2.json"
+pub const SPHERICAL_SPEC: str = "examples/core-v2-fixtures/spherical-shell.spec.json"
+pub const UNSUPPORTED_V1_EDGE: str = "examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json"
+
+pub fn close(actual: f64, expected: f64) -> bool {
+    std.f64.abs(actual - expected) <= 0.000_000_001
+}
+
+pub fn close_within(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+pub fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+pub fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(read(path)?)?
+}
+
+fn parses(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let _ = scarpa.model.Building.from_json(read(path)?)?
+    true
+}
+
+/// True only when loading reports a typed ModelError (not JSON decode/I/O).
+pub fn rejects_model_error(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    parses(path) catch {
+        scarpa.model.ModelError.InvalidModel { .. } => true,
+        scarpa.model.ModelError.UnknownId { .. } => true,
+        scarpa.model.ModelError.Unsupported { .. } => true,
+        scarpa.model.ModelError.InvalidSequence { .. } => true,
+        scarpa.model.ModelError.NonMonotonicTick { .. } => true,
+        _ => false,
+    }
+}
+
+pub fn rejects_invalid_model(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    parses(path) catch {
+        scarpa.model.ModelError.InvalidModel { .. } => true,
+        _ => false,
+    }
+}
+
+pub fn rejects_unsupported(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    parses(path) catch {
+        scarpa.model.ModelError.Unsupported { .. } => true,
+        _ => false,
+    }
+}
+
+pub fn rejects_unknown_id(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    parses(path) catch {
+        scarpa.model.ModelError.UnknownId { .. } => true,
+        _ => false,
+    }
+}
+
+/// True when loading fails at all (typed error or portable JSON decode).
+pub fn rejects_any(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    !(parses(path) catch { error => { let _ = error; false } })
+}
+
+pub fn fixture_provenance() -> scarpa.analysis.InputProvenance {
+    scarpa.analysis.InputProvenance {
+        source: "external fixture runtime metadata",
+        revision: "fixture-1",
+        applicability: "test-constructed metadata for contract guards; no physical confidence or measurement claim",
+        uncertainty_fraction: .Some(0.0),
+    }
+}
+
+pub fn probe_material(id: str, conductivity: f64, cost: f64, carbon: f64) -> scarpa.fields.Material {
+    let provenance = fixture_provenance()
+    scarpa.fields.Material {
+        id: id.clone(),
+        name: id.clone(),
+        conductivity_w_mk: conductivity,
+        cost_per_m2: cost,
+        embodied_carbon_kg_co2e_per_m2: carbon,
+        schema_version: 1,
+        properties: [
+            scarpa.fields.PropertyMetadata { property: .Conductivity, units: "W/(m.K)", provenance: provenance.clone() },
+            scarpa.fields.PropertyMetadata { property: .Cost, units: "example-cost/m2", provenance: provenance.clone() },
+            scarpa.fields.PropertyMetadata { property: .EmbodiedCarbon, units: "kg CO2e/m2", provenance: provenance.clone() },
+        ],
+    }
+}
+
+pub fn graph_nodes() -> scarpa.analysis.AnalysisGraph {
+    scarpa.analysis.AnalysisGraph { nodes: [
+        scarpa.analysis.AnalysisNode {
+            id: "boundary-inputs",
+            kernel: "scarpa.boundary.constant/1",
+            depends_on: [],
+            solver_version: "1",
+            time_step_seconds: .None,
+            tolerance: scarpa.analysis.NumericTolerance { absolute: 0.0, relative: 0.0, units: "millicelsius" },
+        },
+        scarpa.analysis.AnalysisNode {
+            id: "static-1d",
+            kernel: "scarpa.quantities.static-1d/1",
+            depends_on: ["boundary-inputs"],
+            solver_version: "1",
+            time_step_seconds: .None,
+            tolerance: scarpa.analysis.NumericTolerance { absolute: 0.000_000_001, relative: 0.000_000_001, units: "SI report units" },
+        },
+    ] }
+}
+
+pub fn sample(indoor: i64, outdoor: i64, ground: i64) -> scarpa.analysis.BoundarySample {
+    scarpa.analysis.BoundarySample {
+        indoor_air_temperature_millic: .Some(indoor),
+        outdoor_air_temperature_millic: .Some(outdoor),
+        ground_temperature_millic: .Some(ground),
+        outdoor_relative_humidity_ppm: .None,
+        direct_normal_irradiance_w_m2: .None,
+        diffuse_horizontal_irradiance_w_m2: .None,
+        longwave_sky_irradiance_w_m2: .None,
+        wind_pressure_pa: .None,
+        wind_direction_millidegrees: .None,
+        rain_rate_mm_h: .None,
+        snow_load_pa: .None,
+        surface_wetness_fraction: .None,
+        dust_extinction_fraction: .None,
+        occupancy_gain_w_m2: .None,
+    }
+}
+
+pub fn condition(id: str, boundary: scarpa.analysis.BoundarySample) -> scarpa.analysis.BoundaryCondition {
+    scarpa.analysis.BoundaryCondition { id: id.clone(), sample: boundary.clone(), provenance: fixture_provenance() }
+}
+
+pub fn scenario(id: str, kind: scarpa.analysis.AnalysisKind, time: scarpa.analysis.TimeAxis, named_conditions: [scarpa.analysis.BoundaryCondition]) -> scarpa.analysis.Scenario {
+    scarpa.analysis.Scenario {
+        schema_version: 1,
+        id: id.clone(),
+        units: .SI_v1,
+        kind,
+        time: time.clone(),
+        conditions: [item.clone() for item in named_conditions],
+        time_series: .None,
+        graph: graph_nodes(),
+    }
+}
+
+pub fn instant(epoch: i64) -> scarpa.analysis.TimeAxis {
+    .Instant { utc_epoch_seconds: epoch }
+}
+
+pub fn discrete(start: i64, duration: i64, step: i64) -> scarpa.analysis.TimeAxis {
+    .Discrete {
+        start_utc_epoch_seconds: start,
+        duration_seconds: duration,
+        step_seconds: step,
+        timezone: "UTC",
+        dst_rule: "declared fixture rule; not evaluated",
+    }
+}
+
+pub fn steady_run(building: scarpa.model.Building, scenario_id: str, id: str) -> scarpa.analysis.SolverRun fails { scarpa.model.ModelError } {
+    let target = building.scenario(scenario_id)?
+    scarpa.analysis.SolverRun {
+        schema_version: 1,
+        id: id.clone(),
+        scenario_id: scenario_id.clone(),
+        design_hash: building.design_hash(),
+        scenario_hash: scarpa.geometry.canonical_hash(target),
+        solver_version: "scarpa.quantities.static-1d/1",
+        discretization: "explicit static scalar state; not a dynamic checkpoint",
+        kind: target.kind,
+        status: .Defined,
+        checkpoint_step: .None,
+        iteration: .None,
+        integrator_history: [],
+        states: [scarpa.analysis.RunState {
+            owner_id: "wall-south",
+            owner_index: .Some(1),
+            node_index: .Some(0),
+            depth_um: .Some(165_000),
+            field: .LayerTemperature,
+            value: .Unit { value: 18.5, unit: "celsius" },
+        }],
+        complete_checkpoint: false,
+    }
+}
+
+pub fn extrusion_source(rectangle: scarpa.geometry.Rect2, base_z_um: i64, height_um: i64, frame: scarpa.contracts.Frame, datum: scarpa.contracts.ReferenceFace) -> scarpa.geometry.SourceRecipe fails { scarpa.model.ModelError } {
+    scarpa.geometry.SourceRecipe {
+        tree: scarpa.geometry.extrusion(rectangle, base_z_um, height_um)?,
+        frame: frame.clone(),
+        datum,
+        representation: .Nominal,
+    }
+}

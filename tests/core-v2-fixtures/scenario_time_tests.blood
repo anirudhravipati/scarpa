@@ -1,0 +1,574 @@
+/// External fixtures for reusable named scenarios, discrete time axes, indexed
+/// boundary series, unit/guard validation and static-1D quantity targets.
+namespace scarpa.core_v2_fixtures.scenarios
+
+const NORDIC: str = "examples/core-v2-fixtures/nordic-envelope.v2.json"
+const LAYERED: str = "examples/core-v2-fixtures/layered-wall.v2.json"
+const BAD_TIME: str = "examples/core-v2-fixtures/invalid/scenario-bad-time.v2.json"
+const BAD_SAMPLE: str = "examples/core-v2-fixtures/invalid/scenario-bad-sample.v2.json"
+const STEADY_DISCRETE: str = "examples/core-v2-fixtures/invalid/scenario-steady-discrete.v2.json"
+const BAD_GRAPH: str = "examples/core-v2-fixtures/invalid/scenario-bad-graph.v2.json"
+
+fn invalid_scenario(scenario: scarpa.analysis.Scenario) -> bool {
+    let outcome = try { scenario.validate()? }
+    outcome is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
+
+fn unsupported_scenario(scenario: scarpa.analysis.Scenario) -> bool {
+    let outcome = try { scenario.validate()? }
+    outcome is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+fn decode_roundtrip_time_series(series: Option<scarpa.analysis.IndexedTimeSeries>) -> bool {
+    let encoded = std.json.encode_pretty(series)
+    let decoded = try { std.json.decode<Option<scarpa.analysis.IndexedTimeSeries>>(encoded)? }
+    match decoded {
+        .Ok(value) => value == series,
+        .Err(_) => false,
+    }
+}
+
+fn some_f64(value: Option<f64>, expected: f64) -> bool {
+    match value {
+        .Some(actual) => actual == expected,
+        .None => false,
+    }
+}
+
+fn some_u64(value: Option<u64>, expected: u64) -> bool {
+    match value {
+        .Some(actual) => actual == expected,
+        .None => false,
+    }
+}
+
+test "nordic envelope scenarios load with indexed time series and 1D targets" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(NORDIC)?
+        assert building.entities.entities.len() == 2
+        assert building.entities.geometry.len() == 1
+        assert building.entities.material_stacks.len() == 2
+        assert building.entities.openings.len() == 1
+        assert building.entities.assemblies.len() == 1
+        assert building.entities.thermal.len() == 1
+        assert building.entities.optics.len() == 1
+        assert building.entities.ports.len() == 1
+        assert building.entities.relations.len() == 0
+        assert building.entities.instances.len() == 0
+        assert building.scenarios.len() == 3
+        assert building.scenarios[0].id == "nordic-winter-design"
+        assert building.scenarios[1].id == "solar-noon-facade"
+        assert building.scenarios[2].id == "hot-arid-time-axis"
+
+        // Explicit exterior facade port uses the owner's local frame; no inferred orientation.
+        let facade = building.entities.geometry("facade-south")?
+        let port = building.entities.port("facade-south-exterior")?
+        assert port.owner_id == "facade-south"
+        assert port.kind == .Structural
+        assert port.reference_face == .NegativeY
+        assert port.outward_normal == scarpa.contracts.face_normal(.NegativeY)
+        assert port.position == scarpa.model.Point3 { x_um: 4_000_000, y_um: 0, z_um: 1_500_000 }
+        assert port.frame == facade.source.frame
+        port.validate()?
+
+        let winter = building.scenario("nordic-winter-design")?
+        assert winter.units == .SI_v1
+        assert winter.kind == .DesignLoadCase
+        assert winter.time == .Instant { utc_epoch_seconds: 1_704_067_200 }
+        assert winter.conditions.len() == 1
+        let winter_sample = winter.conditions[0].sample
+        assert winter_sample.indoor_air_temperature_millic is .Some(21_000)
+        assert winter_sample.outdoor_air_temperature_millic is .Some(-15_000)
+        assert winter_sample.ground_temperature_millic is .Some(5_000)
+        assert winter_sample.outdoor_relative_humidity_ppm is .Some(850_000)
+        assert some_f64(winter_sample.direct_normal_irradiance_w_m2, 0.0)
+        assert some_f64(winter_sample.diffuse_horizontal_irradiance_w_m2, 0.0)
+        assert some_f64(winter_sample.longwave_sky_irradiance_w_m2, 220.0)
+        assert some_f64(winter_sample.wind_pressure_pa, 1200.0)
+        assert winter_sample.wind_direction_millidegrees is .Some(270_000)
+        assert some_f64(winter_sample.rain_rate_mm_h, 0.0)
+        assert winter_sample.snow_load_pa is .Some(2500.0)
+        assert some_f64(winter_sample.surface_wetness_fraction, 0.0)
+        assert some_f64(winter_sample.dust_extinction_fraction, 0.0)
+        assert some_f64(winter_sample.occupancy_gain_w_m2, 0.0)
+        assert winter.time_series.is_none()
+        assert winter.graph.nodes.len() == 2
+        assert winter.conditions[0].provenance.source.contains("synthetic benchmark fixture")
+        assert some_f64(winter.conditions[0].provenance.uncertainty_fraction, 0.0)
+
+        let solar = building.scenario("solar-noon-facade")?
+        assert solar.kind == .DesignLoadCase
+        assert solar.time == .Instant { utc_epoch_seconds: 1_718_971_200 }
+        let solar_sample = solar.conditions[0].sample
+        assert some_f64(solar_sample.direct_normal_irradiance_w_m2, 800.0)
+        assert some_f64(solar_sample.diffuse_horizontal_irradiance_w_m2, 120.0)
+        assert some_f64(solar_sample.longwave_sky_irradiance_w_m2, 310.0)
+        assert solar_sample.outdoor_air_temperature_millic is .Some(18_000)
+        assert solar_sample.indoor_air_temperature_millic is .Some(21_000)
+
+        let hot = building.scenario("hot-arid-time-axis")?
+        assert hot.kind == .QuasiSteadyTimeSeries
+        match hot.time {
+            .Discrete { start_utc_epoch_seconds, duration_seconds, step_seconds, timezone, dst_rule } => {
+                assert start_utc_epoch_seconds == 1_719_792_000
+                assert duration_seconds == 259_200
+                assert step_seconds == 3600
+                assert timezone == "Africa/Cairo"
+                assert !dst_rule.is_empty()
+                assert duration_seconds % step_seconds == 0
+                assert duration_seconds / step_seconds + 1 == 73
+            },
+            _ => assert false,
+        }
+        assert hot.conditions.len() == 2
+        assert hot.conditions[0].id == "hot-arid-day"
+        assert hot.conditions[1].id == "hot-arid-night"
+        assert hot.conditions[0].sample.outdoor_air_temperature_millic is .Some(48_000)
+        assert hot.conditions[0].sample.indoor_air_temperature_millic is .Some(24_000)
+        assert some_f64(hot.conditions[0].sample.dust_extinction_fraction, 0.35)
+        assert hot.conditions[1].sample.outdoor_air_temperature_millic is .Some(24_000)
+        assert some_f64(hot.conditions[1].sample.direct_normal_irradiance_w_m2, 0.0)
+        assert some_f64(hot.conditions[1].sample.longwave_sky_irradiance_w_m2, 320.0)
+        assert hot.graph.nodes.len() == 2
+        assert hot.graph.nodes[0].time_step_seconds is .Some(3600)
+        assert hot.graph.nodes[1].depends_on == ["hourly-boundary-inputs"]
+
+        // 72 distinct hourly intervals require 73 inclusive indexed samples; no transient solver runs.
+        match hot.time_series {
+            .Some(series) => {
+                assert series.schema_version == 1
+                assert series.id == "hot-arid-hourly"
+                assert series.units == .SI_v1
+                assert series.interpolation == .Step
+                assert series.samples.len() == 73
+                for i in 0..series.samples.len() {
+                    let indexed = series.samples[i]
+                    assert indexed.index == i
+                    assert indexed.sample.indoor_air_temperature_millic is .Some(24_000)
+                    assert indexed.sample.ground_temperature_millic is .Some(30_000)
+                    assert some_f64(indexed.sample.dust_extinction_fraction, 0.35)
+                    assert indexed.sample.outdoor_air_temperature_millic is .Some(24_000)
+                }
+                // Synthetic declared day/night cycle: hours 06..17 are the hot day sample.
+                assert series.samples[6].sample.outdoor_air_temperature_millic is .Some(48_000)
+                assert some_f64(series.samples[6].sample.direct_normal_irradiance_w_m2, 950.0)
+                assert series.samples[12].sample.outdoor_air_temperature_millic is .Some(48_000)
+                assert series.samples[18].sample.outdoor_air_temperature_millic is .Some(24_000)
+                assert some_f64(series.samples[18].sample.direct_normal_irradiance_w_m2, 0.0)
+                assert series.samples[72].sample.outdoor_air_temperature_millic is .Some(24_000)
+            },
+            .None => assert false,
+        }
+
+        // Native JSON round-trip preserves scenario choices and indexed series exactly.
+        let encoded = building.to_json()?
+        let decoded = scarpa.model.Building.from_json(encoded)?
+        assert decoded == building
+        assert decoded.to_json()? == encoded
+        assert decoded.scenario("hot-arid-time-axis")?.time_series == hot.time_series
+        assert decode_roundtrip_time_series(hot.time_series)
+
+        // quantity_report resolves only an explicit scenario for multi-scenario buildings.
+        let ambiguous = try { scarpa.quantities.quantity_report(building, "facade-south")? }
+        assert ambiguous is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let winter_report = scarpa.quantities.quantity_report_for_scenario(building, "facade-south", "nordic-winter-design")?
+        assert winter_report.scenario_id == "nordic-winter-design"
+        assert winter_report.boundary_id == "facade-south"
+        assert scarpa.core_v2_fixtures.close(winter_report.gross_area_m2, 18.0)
+        assert scarpa.core_v2_fixtures.close(winter_report.opening_area_m2, 3.6)
+        assert scarpa.core_v2_fixtures.close(winter_report.opaque_area_m2, 14.4)
+        assert scarpa.core_v2_fixtures.close(winter_report.opaque_resistance_m2k_w, 6.10012987012987)
+        assert scarpa.core_v2_fixtures.close(winter_report.opaque_u_value_w_m2k, 0.16393093610951437)
+        assert scarpa.core_v2_fixtures.close(winter_report.area_weighted_u_value_w_m2k, 0.26794365449636665)
+        assert scarpa.core_v2_fixtures.close(winter_report.total_cost, 1317.6)
+        assert scarpa.core_v2_fixtures.close(winter_report.total_embodied_carbon_kg_co2e, 285.84)
+        assert winter_report.layers.len() == 8
+        assert winter_report.layers[0].material_id == "brick"
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[0].area_m2, 14.4)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[0].volume_m3, 1.728)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[0].cost, 316.8)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[0].embodied_carbon_kg_co2e, 86.4)
+        assert winter_report.layers[1].material_id == "wool"
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[1].volume_m3, 2.88)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[1].cost, 216.0)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[1].embodied_carbon_kg_co2e, 50.4)
+        assert winter_report.layers[2].material_id == "gypsum"
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[2].volume_m3, 0.216)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[2].cost, 129.6)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[2].embodied_carbon_kg_co2e, 40.32)
+        assert winter_report.layers[3].owner_id == "window-south-01" && winter_report.layers[3].material_id == "pane"
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[3].area_m2, 3.6)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[3].mean_thickness_um, 4_000.0)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[3].volume_m3, 0.0144)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[3].cost, 216.0)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[3].embodied_carbon_kg_co2e, 36.0)
+        assert winter_report.layers[4].material_id == "airgap" && winter_report.layers[4].layer_index == 1
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[4].mean_thickness_um, 16_000.0)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[4].volume_m3, 0.0576)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[4].cost, 3.6)
+        assert scarpa.core_v2_fixtures.close(winter_report.layers[4].embodied_carbon_kg_co2e, 0.36)
+        assert winter_report.layers[5].material_id == "pane" && winter_report.layers[5].layer_index == 2
+        assert winter_report.layers[6].material_id == "airgap" && winter_report.layers[6].layer_index == 3
+        assert winter_report.layers[7].material_id == "pane" && winter_report.layers[7].layer_index == 4
+        match winter_report.energy {
+            .Some(energy) => {
+                assert scarpa.core_v2_fixtures.close(energy.temperature_delta_c, -36.0)
+                assert scarpa.core_v2_fixtures.close(energy.transmittance_w_k, 4.8229857809346)
+                assert scarpa.core_v2_fixtures.close(energy.heat_flow_w, -173.6274881136456)
+            },
+            .None => assert false,
+        }
+        let winter_evaluated = facade.source.evaluate()?
+        assert winter_evaluated.backend.prisms.len() == 4
+        assert scarpa.core_v2_fixtures.close(winter_evaluated.volume_m3(), 4.824)
+        assert winter_evaluated.topology.faces.len() == 24
+        assert winter_report.geometry_mesh_hash == winter_evaluated.mesh_hash()
+        assert winter_report.analysis.analysis_kind == .DesignLoadCase
+        assert winter_report.analysis.model_hash == building.design_hash()
+        assert winter_report.analysis.scenario_hash == scarpa.geometry.canonical_hash(winter)
+        assert winter_report.analysis.warnings[0] == "not an annual-energy, transient, enclosure, structural or operating-code result"
+        assert winter_report.analysis.assumptions[0].contains("steady one-dimensional serial resistance")
+
+        // Reusing the same design in a different named scenario changes only scenario inputs/hash.
+        let solar_report = scarpa.quantities.quantity_report_for_scenario(building, "facade-south", "solar-noon-facade")?
+        assert solar_report.scenario_id == "solar-noon-facade"
+        assert solar_report.analysis.model_hash == winter_report.analysis.model_hash
+        assert solar_report.analysis.scenario_hash == scarpa.geometry.canonical_hash(solar)
+        assert solar_report.analysis.scenario_hash != winter_report.analysis.scenario_hash
+        assert scarpa.core_v2_fixtures.close(solar_report.opaque_u_value_w_m2k, winter_report.opaque_u_value_w_m2k)
+        match solar_report.energy {
+            .Some(energy) => {
+                // Static 1D delta-T only: irradiance and occupancy never enter this kernel.
+                assert scarpa.core_v2_fixtures.close(energy.temperature_delta_c, -3.0)
+                assert scarpa.core_v2_fixtures.close(energy.heat_flow_w, -14.4689573428038)
+                assert scarpa.core_v2_fixtures.close(energy.transmittance_w_k, 4.8229857809346)
+            },
+            .None => assert false,
+        }
+
+        // Declared discrete/time-dependent input cannot be reported by the steady 1D kernel.
+        let hot_report = try { scarpa.quantities.quantity_report_for_scenario(building, "facade-south", "hot-arid-time-axis")? }
+        assert hot_report is .Err(scarpa.model.ModelError.Unsupported { .. })
+        let missing_scenario = try { scarpa.quantities.quantity_report_for_scenario(building, "facade-south", "missing-scenario")? }
+        assert missing_scenario is .Err(scarpa.model.ModelError.UnknownId { .. })
+
+        // Design hash excludes scenarios/state; scenario hash excludes other scenario entries.
+        let design_hash = building.design_hash()
+        let with_run = building.clone()
+        with_run.solver_runs.push(scarpa.analysis.SolverRun {
+            schema_version: 1,
+            id: "winter-static-run",
+            scenario_id: "nordic-winter-design",
+            design_hash: design_hash.clone(),
+            scenario_hash: scarpa.geometry.canonical_hash(winter),
+            solver_version: "scarpa.quantities.static-1d/1",
+            discretization: "explicit static scalar state; no dynamic checkpoint",
+            kind: .DesignLoadCase,
+            status: .Defined,
+            checkpoint_step: .None,
+            iteration: .None,
+            integrator_history: [],
+            states: [],
+            complete_checkpoint: false,
+        })
+        with_run.validate()?
+        assert with_run.design_hash() == design_hash
+        let only_winter = building.clone()
+        only_winter.scenarios = [winter.clone()]
+        assert only_winter.design_hash() == design_hash
+        assert scarpa.geometry.canonical_hash(only_winter.scenario("nordic-winter-design")?) == scarpa.geometry.canonical_hash(winter)
+        let other_site = building.clone()
+        other_site.site.location = "Relocated fixture site (not measured weather)"
+        assert other_site.design_hash() != design_hash
+        let changed_material = building.clone()
+        changed_material.materials[0].conductivity_w_mk = 0.78
+        assert changed_material.design_hash() != design_hash
+        let changed_series = hot.clone()
+        match changed_series.time_series {
+            .Some(series) => {
+                series.samples[0].sample.outdoor_air_temperature_millic = .Some(25_000)
+                changed_series.time_series = .Some(series)
+            },
+            .None => assert false,
+        }
+        assert scarpa.geometry.canonical_hash(changed_series) != scarpa.geometry.canonical_hash(hot)
+    }
+}
+
+test "scenario time axis sample and graph guards reject invalid nested fields" {
+    provide { std.sys.SystemFs } {
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_TIME)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_SAMPLE)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(STEADY_DISCRETE)?
+        assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_GRAPH)?
+
+        let building = scarpa.core_v2_fixtures.load(NORDIC)?
+        let winter = building.scenario("nordic-winter-design")?
+        let hot = building.scenario("hot-arid-time-axis")?
+
+        // Boundary sample domains: humidity ppm, nonnegative fluxes/pressures, [0,1] fractions, finiteness.
+        let c01 = winter.clone(); c01.conditions[0].sample.outdoor_relative_humidity_ppm = .Some(1_000_001); assert invalid_scenario(c01)
+        let c02 = winter.clone(); c02.conditions[0].sample.direct_normal_irradiance_w_m2 = .Some(-0.5); assert invalid_scenario(c02)
+        let c03 = winter.clone(); c03.conditions[0].sample.diffuse_horizontal_irradiance_w_m2 = .Some(-0.5); assert invalid_scenario(c03)
+        let c04 = winter.clone(); c04.conditions[0].sample.longwave_sky_irradiance_w_m2 = .Some(-1.0); assert invalid_scenario(c04)
+        let c05 = winter.clone(); c05.conditions[0].sample.wind_pressure_pa = .Some(-2.0); assert invalid_scenario(c05)
+        let c06 = winter.clone(); c06.conditions[0].sample.rain_rate_mm_h = .Some(-0.1); assert invalid_scenario(c06)
+        let c07 = winter.clone(); c07.conditions[0].sample.snow_load_pa = .Some(-1.0); assert invalid_scenario(c07)
+        let c08 = winter.clone(); c08.conditions[0].sample.occupancy_gain_w_m2 = .Some(-0.2); assert invalid_scenario(c08)
+        let c09 = winter.clone(); c09.conditions[0].sample.surface_wetness_fraction = .Some(1.1); assert invalid_scenario(c09)
+        let c10 = winter.clone(); c10.conditions[0].sample.dust_extinction_fraction = .Some(-0.1); assert invalid_scenario(c10)
+        let c11 = winter.clone(); c11.conditions[0].sample.dust_extinction_fraction = .Some(1.5); assert invalid_scenario(c11)
+        let c12 = winter.clone(); c12.conditions[0].sample.wind_pressure_pa = .Some(std.f64.INFINITY); assert invalid_scenario(c12)
+        let c13 = winter.clone(); c13.conditions[0].sample.direct_normal_irradiance_w_m2 = .Some(std.f64.INFINITY); assert invalid_scenario(c13)
+        let c14 = winter.clone(); c14.conditions[0].sample.surface_wetness_fraction = .Some(std.f64.INFINITY); assert invalid_scenario(c14)
+        let c15 = winter.clone(); c15.conditions[0].id = ""; assert invalid_scenario(c15)
+        let c16 = winter.clone(); c16.conditions[0].provenance.source = ""; assert invalid_scenario(c16)
+        let c17 = winter.clone(); c17.conditions[0].provenance.revision = ""; assert invalid_scenario(c17)
+        let c18 = winter.clone(); c18.conditions[0].provenance.uncertainty_fraction = .Some(-0.1); assert invalid_scenario(c18)
+        let c19 = winter.clone(); c19.conditions[0].provenance.uncertainty_fraction = .Some(std.f64.INFINITY); assert invalid_scenario(c19)
+        let c20 = winter.clone(); c20.conditions.push(winter.conditions[0].clone()); assert invalid_scenario(c20)
+
+        // Top-level scenario identity, version, units and edge required fields.
+        let c21 = winter.clone(); c21.id = ""; assert invalid_scenario(c21)
+        let c22 = winter.clone(); c22.schema_version = 2; assert invalid_scenario(c22)
+        let c23 = winter.clone(); c23.conditions = []; assert invalid_scenario(c23)
+
+        // Analysis graph depends on preceding unique nodes with named tolerances and versions.
+        let c24 = winter.clone(); c24.graph.nodes[0].depends_on = ["static-1d"]; assert invalid_scenario(c24)
+        let c25 = winter.clone(); c25.graph.nodes[1].depends_on = ["ghost"]; assert invalid_scenario(c25)
+        let c26 = winter.clone(); c26.graph.nodes[0].id = ""; assert invalid_scenario(c26)
+        let c27 = winter.clone(); c27.graph.nodes[1].id = "boundary-inputs"; assert invalid_scenario(c27)
+        let c28 = winter.clone(); c28.graph.nodes[0].kernel = ""; assert invalid_scenario(c28)
+        let c29 = winter.clone(); c29.graph.nodes[0].solver_version = ""; assert invalid_scenario(c29)
+        let c30 = winter.clone(); c30.graph.nodes[0].tolerance.units = ""; assert invalid_scenario(c30)
+        let c31 = winter.clone(); c31.graph.nodes[0].tolerance.absolute = -1.0; assert invalid_scenario(c31)
+        let c32 = winter.clone(); c32.graph.nodes[0].tolerance.relative = std.f64.INFINITY; assert invalid_scenario(c32)
+
+        // Nested axis/kind/series mismatches.
+        let t01 = hot.clone()
+        t01.time = .Discrete { start_utc_epoch_seconds: 0, duration_seconds: 259_201, step_seconds: 3600, timezone: "Africa/Cairo", dst_rule: "declared" }
+        assert invalid_scenario(t01)
+        let t02 = hot.clone()
+        t02.time = .Discrete { start_utc_epoch_seconds: 0, duration_seconds: 259_200, step_seconds: 0, timezone: "Africa/Cairo", dst_rule: "declared" }
+        assert invalid_scenario(t02)
+        let t03 = hot.clone()
+        t03.time = .Discrete { start_utc_epoch_seconds: 0, duration_seconds: 0, step_seconds: 3600, timezone: "Africa/Cairo", dst_rule: "declared" }
+        assert invalid_scenario(t03)
+        let t04 = hot.clone()
+        t04.time = .Discrete { start_utc_epoch_seconds: 0, duration_seconds: -3600, step_seconds: 3600, timezone: "Africa/Cairo", dst_rule: "declared" }
+        assert invalid_scenario(t04)
+        let t05 = hot.clone()
+        t05.time = .Discrete { start_utc_epoch_seconds: 0, duration_seconds: 3600, step_seconds: 3600, timezone: "", dst_rule: "declared" }
+        assert invalid_scenario(t05)
+        let t06 = hot.clone()
+        t06.time = .Discrete { start_utc_epoch_seconds: 0, duration_seconds: 3600, step_seconds: 3600, timezone: "UTC", dst_rule: "" }
+        assert invalid_scenario(t06)
+        let t07 = hot.clone(); t07.kind = .Steady; assert invalid_scenario(t07)
+        let t08 = hot.clone(); t08.kind = .DesignLoadCase; assert invalid_scenario(t08)
+        let t09 = hot.clone(); t09.kind = .Transient; t09.time_series = .None; assert unsupported_scenario(t09)
+        let t10 = hot.clone(); t10.time_series = .None; assert unsupported_scenario(t10)
+        let t11 = winter.clone(); t11.time_series = hot.time_series; assert invalid_scenario(t11)
+        let t12 = winter.clone(); t12.kind = .Transient; assert unsupported_scenario(t12)
+        let t13 = winter.clone(); t13.kind = .QuasiSteadyTimeSeries; assert unsupported_scenario(t13)
+        let t14 = winter.clone(); t14.kind = .PeriodicSteady; assert unsupported_scenario(t14)
+        let t15 = winter.clone()
+        t15.kind = .Transient
+        t15.time = .Discrete { start_utc_epoch_seconds: 0, duration_seconds: 3600, step_seconds: 3600, timezone: "UTC", dst_rule: "declared" }
+        t15.time_series = .None
+        assert unsupported_scenario(t15)
+
+        // Time-series coverage must be exact 0..duration/step + 1 with contiguous indices.
+        let s01 = hot.clone()
+        match s01.time_series {
+            .Some(series) => {
+                let _ = series.samples.pop()?
+                s01.time_series = .Some(series)
+            },
+            .None => assert false,
+        }
+        assert invalid_scenario(s01)
+        let s02 = hot.clone()
+        match s02.time_series {
+            .Some(series) => {
+                series.samples.push(scarpa.analysis.IndexedBoundarySample { index: 73, sample: series.samples[0].sample.clone() })
+                s02.time_series = .Some(series)
+            },
+            .None => assert false,
+        }
+        assert invalid_scenario(s02)
+        let s03 = hot.clone()
+        match s03.time_series {
+            .Some(series) => {
+                series.samples[1].index = 5
+                s03.time_series = .Some(series)
+            },
+            .None => assert false,
+        }
+        assert invalid_scenario(s03)
+        let s04 = hot.clone()
+        match s04.time_series {
+            .Some(series) => {
+                series.schema_version = 2
+                s04.time_series = .Some(series)
+            },
+            .None => assert false,
+        }
+        assert invalid_scenario(s04)
+        let s05 = hot.clone()
+        match s05.time_series {
+            .Some(series) => {
+                series.id = ""
+                s05.time_series = .Some(series)
+            },
+            .None => assert false,
+        }
+        assert invalid_scenario(s05)
+        let s06 = hot.clone()
+        match s06.time_series {
+            .Some(series) => {
+                series.provenance.source = ""
+                s06.time_series = .Some(series)
+            },
+            .None => assert false,
+        }
+        assert invalid_scenario(s06)
+
+        // Integer overflow guard for discrete coverage intervals.
+        let s07 = hot.clone()
+        s07.time = .Discrete { start_utc_epoch_seconds: 0, duration_seconds: std.i64.MAX, step_seconds: 1, timezone: "UTC", dst_rule: "declared" }
+        assert invalid_scenario(s07)
+
+        // Condition lookup: single-condition scenarios resolve None; multi-condition requires an ID.
+        assert winter.find_condition(.None)?.id == "winter-design"
+        assert winter.find_condition(.Some("winter-design"))?.id == "winter-design"
+        assert (try { winter.find_condition(.Some("missing"))? }) is .Err(scarpa.model.ModelError.UnknownId { .. })
+        assert (try { hot.find_condition(.None)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert hot.find_condition(.Some("hot-arid-night"))?.sample.outdoor_air_temperature_millic is .Some(24_000)
+    }
+}
+
+test "material property units optics and custom annotations validate independently" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.core_v2_fixtures.load(LAYERED)?
+
+        // Material property metadata: versioned, uniquely named, unit-labeled.
+        let m01 = building.clone(); m01.materials[0].properties[0].units = "W/mK"; assert invalid_building(m01)
+        let m02 = building.clone(); m02.materials[0].properties[1].units = ""; assert invalid_building(m02)
+        let m03 = building.clone(); m03.materials[0].properties[2].schema_version = 2; assert invalid_building(m03)
+        let m04 = building.clone(); m04.materials[0].properties.push(m04.materials[0].properties[0].clone()); assert invalid_building(m04)
+        let m05 = building.clone(); m05.materials[0].properties = []; assert invalid_building(m05)
+        let m06 = building.clone(); m06.materials[0].schema_version = 2; assert invalid_building(m06)
+        let m07 = building.clone(); m07.materials[0].conductivity_w_mk = 0.0; assert invalid_building(m07)
+        let m08 = building.clone(); m08.materials[0].conductivity_w_mk = -0.1; assert invalid_building(m08)
+        let m09 = building.clone(); m09.materials[0].conductivity_w_mk = std.f64.INFINITY; assert invalid_building(m09)
+        let m10 = building.clone(); m10.materials[0].cost_per_m2 = -1.0; assert invalid_building(m10)
+        let m11 = building.clone(); m11.materials[0].embodied_carbon_kg_co2e_per_m2 = -0.1; assert invalid_building(m11)
+        let m12 = building.clone(); m12.materials.push(m12.materials[0].clone()); assert invalid_building(m12)
+        let m13 = building.clone(); m13.materials[0].id = ""; assert invalid_building(m13)
+        let m14 = building.clone(); m14.materials[0].properties[0].provenance.source = ""; assert invalid_building(m14)
+
+        // Optics stay finite within [0,1] for every field.
+        let o01 = building.clone(); o01.entities.optics[0].value.visible_transmittance = -0.1; assert invalid_building(o01)
+        let o02 = building.clone(); o02.entities.optics[0].value.visible_transmittance = 1.1; assert invalid_building(o02)
+        let o03 = building.clone(); o03.entities.optics[0].value.solar_transmittance = -0.1; assert invalid_building(o03)
+        let o04 = building.clone(); o04.entities.optics[0].value.solar_transmittance = 1.1; assert invalid_building(o04)
+        let o05 = building.clone(); o05.entities.optics[0].value.visible_reflectance = -0.1; assert invalid_building(o05)
+        let o06 = building.clone(); o06.entities.optics[0].value.visible_reflectance = 1.1; assert invalid_building(o06)
+        let o07 = building.clone(); o07.entities.optics[0].value.roughness = -0.1; assert invalid_building(o07)
+        let o08 = building.clone(); o08.entities.optics[0].value.roughness = 1.1; assert invalid_building(o08)
+        let o09 = building.clone(); o09.entities.optics[0].value.roughness = std.f64.INFINITY; assert invalid_building(o09)
+
+        // Thermal component domains and named condition references across scenarios.
+        let r01 = building.clone(); r01.entities.thermal[0].value.exterior_resistance_m2k_w = -0.1; assert invalid_building(r01)
+        let r02 = building.clone(); r02.entities.thermal[0].value.interior_resistance_m2k_w = std.f64.INFINITY; assert invalid_building(r02)
+        let r03 = building.clone(); r03.entities.thermal[0].value.condition_id = .Some("missing-condition"); assert unknown_building(r03)
+
+        // Structural fields are nominal inputs only, requiring finite positivity and their kernel prerequisite.
+        let st01 = building.clone()
+        match st01.entities.entity_index("wall-south") {
+            .Some(index) => st01.entities.entities[index].kernels.push(.Structure),
+            .None => assert false,
+        }
+        assert unknown_building(st01)
+        let st02 = building.clone()
+        match st02.entities.entity_index("wall-south") {
+            .Some(index) => st02.entities.entities[index].kernels.push(.Structure),
+            .None => assert false,
+        }
+        st02.entities.structure.push(scarpa.ecs.record("wall-south", scarpa.ecs.Structure {
+            elastic_modulus_mpa: 10_000.0, compressive_strength_mpa: 8.0, density_kg_m3: 2_000.0,
+        }))
+        st02.entities.reindex()?
+        st02.validate()?
+        st02.entities.structure[0].value.elastic_modulus_mpa = 0.0
+        assert invalid_building(st02)
+        let st03 = building.clone()
+        match st03.entities.entity_index("wall-south") {
+            .Some(index) => st03.entities.entities[index].kernels.push(.Structure),
+            .None => assert false,
+        }
+        st03.entities.structure.push(scarpa.ecs.record("wall-south", scarpa.ecs.Structure {
+            elastic_modulus_mpa: 10_000.0, compressive_strength_mpa: 8.0, density_kg_m3: 2_000.0,
+        }))
+        st03.entities.reindex()?
+        st03.entities.structure[0].value.compressive_strength_mpa = -1.0
+        assert invalid_building(st03)
+
+        // Custom annotations are namespaced, unique and finite; they never satisfy kernel prerequisites.
+        let annotated = building.clone()
+        annotated.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom { r#namespace: "fixtures.v2", name: "note", value: .Text { value: "annotation only" } }))
+        annotated.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom { r#namespace: "fixtures.v2", name: "measure", value: .Unit { value: 2.5, unit: "m" } }))
+        annotated.entities.reindex()?
+        annotated.validate()?
+        assert annotated.entities.custom("wall-south", "fixtures.v2", "note") is .Some(scarpa.ecs.CustomValue.Text { .. })
+        let untouched_report = scarpa.quantities.quantity_report_for_scenario(annotated, "wall-south", "layered-steady")?
+        assert scarpa.core_v2_fixtures.close(untouched_report.opaque_u_value_w_m2k, 0.1960734384151155)
+
+        let a01 = building.clone()
+        a01.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom { r#namespace: "nodot", name: "note", value: .Text { value: "x" } }))
+        a01.entities.reindex()?
+        assert invalid_building(a01)
+        let a02 = building.clone()
+        a02.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom { r#namespace: "fixtures.v2", name: "", value: .Text { value: "x" } }))
+        a02.entities.reindex()?
+        assert invalid_building(a02)
+        let a03 = building.clone()
+        a03.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom { r#namespace: "fixtures.v2", name: "x", value: .Float { value: std.f64.INFINITY } }))
+        a03.entities.reindex()?
+        assert invalid_building(a03)
+        let a04 = building.clone()
+        a04.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom { r#namespace: "fixtures.v2", name: "x", value: .Unit { value: 1.0, unit: "" } }))
+        a04.entities.reindex()?
+        assert invalid_building(a04)
+        assert unknown_building_for_index(building)?
+        let a05 = building.clone()
+        assert reindex_rejects_invalid(a05)
+    }
+}
+
+fn invalid_building(building: scarpa.model.Building) -> bool {
+    let outcome = try { building.validate()? }
+    outcome is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
+
+fn unknown_building(building: scarpa.model.Building) -> bool {
+    let outcome = try { building.validate()? }
+    outcome is .Err(scarpa.model.ModelError.UnknownId { .. })
+}
+
+fn unknown_building_for_index(building: scarpa.model.Building) -> bool fails { scarpa.model.ModelError } {
+    let bad = building.clone()
+    bad.entities.custom.push(scarpa.ecs.record("missing-entity", scarpa.ecs.Custom { r#namespace: "fixtures.v2", name: "x", value: .Text { value: "x" } }))
+    bad.entities.reindex()?
+    let outcome = try { bad.validate()? }
+    assert outcome is .Err(scarpa.model.ModelError.UnknownId { .. })
+    true
+}
+
+fn reindex_rejects_invalid(building: scarpa.model.Building) -> bool {
+    let duplicate = building.clone()
+    duplicate.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom { r#namespace: "fixtures.v2", name: "x", value: .Text { value: "a" } }))
+    duplicate.entities.custom.push(scarpa.ecs.record("wall-south", scarpa.ecs.Custom { r#namespace: "fixtures.v2", name: "x", value: .Text { value: "b" } }))
+    let outcome = try { duplicate.entities.reindex()? }
+    outcome is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
