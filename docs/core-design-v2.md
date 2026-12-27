@@ -188,13 +188,24 @@ pre-Phase-1 evaluated result:
   geometry reject typed `Unsupported`. Declared door/window `Opening` entities
   cannot host on profile extrusions, and `EnvelopeCoupled` stacks cannot host
   on profile extrusions (typed `Unsupported`); profile faces use the first
-  declared stack material or the neutral role colour. `meshhash` /
+  declared stack material or the neutral role colour. `mesh_hash` /
   `volume_hash` include profiles and are unchanged when profiles are empty.
 - **Derived element reports (`scarpa.quantities`).** `element_report` and
-  `element_reports` report net/gross/removed volume, plan-area sum (footprint
-  sum, not a room or a union), surface area, declared openings (exact removed
-  rectangular cut volume, or profile hole area/volume), arc count, chord
-  sagitta bound, material ids and geometry hashes. The projected 1D thermal
+  `element_reports` report exact evaluated volumes (`gross` = outer leaf only,
+  `removed = gross - net` covers every authored hole, subtract cut and declared
+  opening), the exact **exposed boundary surface** (prism/height-cell
+  fragments dissolve shared contact patches: sum of faces minus twice the
+  shared area; a single profile extrusion is `2*area + perimeter*length` with
+  hole walls in the perimeter and excluded from caps), the exact **projected
+  footprint** (union of overlapping prism/height-cell footprints; profile area
+  for vertical extrusions; extruded length times horizontal profile extent for
+  horizontal extrusions — never a room or inferred space), declared openings
+  (exact removed rectangular cut volume; authored profile holes and profile
+  subtract-chain cuts listed separately with exact area/volume), arc count,
+  chord sagitta bound, material ids and geometry hashes. An opening that
+  reaches an element edge removes the adjacent edge strip and has no reveal on
+  that side; the boundary formula for a strictly interior opening is
+  `box surface - 2*opening area + reveal perimeter * thickness`. The projected 1D thermal
   `quantity_report` rejects profile-extruded hosts with a typed `Unsupported`
   pointing at `ElementReport`; rectangular hosts keep their Phase 0 reports
   unchanged. No emergent room detection exists: `Space` stays a declared
@@ -206,9 +217,12 @@ pre-Phase-1 evaluated result:
   datum/grid annotations. `view_draw(scene, view)` selects what a view draws:
   a horizontal plan cut (`view_plan_cut`) omits everything above the plane,
   keeps evaluated top faces below it and draws cut poche at the plane; an
-  axis-aligned vertical section (`view_section_cut_x/y`) removes the viewer
-  side, keeps the rest and draws cut faces (layer bands for coupled stacks,
-  profile poche or clipped faces for profile regions). Incomplete plan/section
+  axis-aligned vertical section (`view_section_cut_x/y`) has `direction`
+  pointing from the scene toward the viewer: looking toward -X puts the viewer
+  on the +X side, so the viewer side is removed and the looked-toward side
+  (x <= plane for -X, x >= plane for +X) is kept, with cut faces drawn (layer
+  bands for coupled stacks, profile poche or clipped faces for profile
+  regions). Incomplete plan/section
   requests, oblique section planes and an oblique plane through a horizontal
   profile extrusion stay typed `Unsupported`; a cut leaving no visible
   geometry fails typed. Axis-only scenes render cut views through the exact

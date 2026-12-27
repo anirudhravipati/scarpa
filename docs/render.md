@@ -17,20 +17,20 @@ transport between the core and the renderer.
 
 ```powershell
 # Axonometric is the default view.
-.\build\scarpa-phase0.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
+.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
 
 # Top projection (uncut straight-down) and direction-named elevation (direction -Y).
-.\build\scarpa-phase0.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
-.\build\scarpa-phase0.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
+.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
+.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
 
 # Render the post-inspection wall: run first, then render the saved building.
-.\build\scarpa-phase0.exe run examples\insulated-wall.scarpa.json build\journal.json build\after.scarpa.json
-.\build\scarpa-phase0.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
-.\build\scarpa-phase0.exe render build\after.scarpa.json build\wall-after-top.svg top
+.\build\scarpa-phase1.exe run examples\insulated-wall.scarpa.json build\journal.json build\after.scarpa.json
+.\build\scarpa-phase1.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
+.\build\scarpa-phase1.exe render build\after.scarpa.json build\wall-after-top.svg top
 
 # Generate and render the synthetic wave-field roof fixture.
-.\build\scarpa-phase0.exe example wave-field-roof examples\wave-field-roof.scarpa.json
-.\build\scarpa-phase0.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
+.\build\scarpa-phase1.exe example wave-field-roof examples\wave-field-roof.scarpa.json
+.\build\scarpa-phase1.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
 Exit codes keep the existing CLI contract: `0` on success; `2` for a usage
@@ -100,9 +100,12 @@ Header/caption fields:
   code points (C0 controls other than tab/newline/CR, U+FFFE/U+FFFF) are
   rejected as a typed `Unsupported` error with the path diagnostic **before any
   SVG is written**; no malformed XML is ever emitted.
-- Counts: geometry entities, prisms, height cells, evaluated material patches,
-  drawn polygons after coalescing and exact visibility splitting, visible faces
-  and `bbox W x D x H m`.
+- Counts: geometry entities, prisms, height cells, profile regions (when
+  present), evaluated material patches, drawn polygons/fragments, faces and
+  `bbox W x D x H m`. The axis path reports `N drawn polygons after coalescing
+  and exact visibility splitting | M visible faces`; the general path reports
+  `N drawn visible fragments after exact occlusion clipping | M viewer-facing
+  faces` because its faces are counted before occlusion clipping.
 - Core-owned scope caption, generated from Scene facts only:
   - evaluated-geometry diagnostic, orthographic, not a photoreal render and not
     an interactive viewer;
@@ -126,8 +129,12 @@ Header/caption fields:
 | `section:<x\|y>:<off_mm>:<look>` | `Section` | Axis-aligned vertical cut looking toward `<look>` | +Z up; cut poche at the plane, beyond-cut geometry kept |
 | `plan`, `section` | `Plan`, `Section` | Incomplete cut requests (no resolved plane) | typed `Unsupported`, no drawing |
 
-`scale: <n> m along +X (<px> px)` is chosen deterministically as the largest
-1/2/5 x 10^n metre length whose projected +X length fits the strip.
+`scale: <n> m along <axis> (<px> px)` is chosen deterministically as the
+largest 1/2/5 x 10^n metre length whose projected screen-right length fits the
+strip. The axis is the world horizontal axis that projects most strongly onto
+screen right: `+X` for the uncut views (byte-identical to Phase 0), `+Y` or
+`-Y` for a section looking along ±X, `-X` or `+X` for a section looking along
+±Y, so the bar never degenerates to zero pixels.
 
 ## Cut views (Phase 1)
 
@@ -143,9 +150,11 @@ triangulated poche at the plane in their first declared layer colour
 axis lines from declared `grids` are drawn over the plan.
 
 A section cut (`section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`) is an axis-aligned
-vertical plane. It removes the geometry on the viewer side (the side opposite
-the look direction), keeps the geometry it looks toward, and draws a cut cap
-at the plane: a single evaluated layer band when the plane slices a coupled
+vertical plane. The viewer stands on the side opposite the look direction
+(`ViewDefinition.direction` points from the scene toward the viewer), so
+"looking toward -X" puts the viewer on the +X side, removes the viewer side
+and keeps the looked-toward side (`x <= plane`; `x >= plane` when looking
+toward +X). It draws a cut cap at the plane: a single evaluated layer band when the plane slices a coupled
 stack along its layer axis, the layer bands of the wall-end face otherwise,
 and profile poche (triangulated caps for a vertical profile extrusion,
 profile line intervals for a horizontal beam whose plane is parallel or
@@ -233,11 +242,15 @@ renderer never evaluates source formulas independently.
 
 ## Text honesty
 
-- **Glazing**: the wall fixture's 24 mm `clear-glass` infill is one homogeneous
-  conductive layer (a 1D conduction proxy), not a glazed-unit specification;
-  the caption says so, says it is **flush at the exterior datum** (evaluated
-  from the pane and host geometry), and states `no frame, sill, head, jamb or
-  reveal modelled` — none of those exist in the model.
+- **Glazing / door infill**: the wall fixture's 24 mm `clear-glass` infill is
+  one homogeneous conductive layer (a 1D conduction proxy), not a glazed-unit
+  specification; the caption says so, says it is **flush at the declared host
+  datum** (evaluated from the pane and host geometry; the datum is a declared
+  face, never presumed exterior), and states `no frame, sill, head, jamb or
+  reveal modelled` — none of those exist in the model. Declared `Door` infills
+  are worded `Door infill layer ... not a door-leaf specification` rather than
+  glazing. Identical glazing sentences from repeated openings are deduplicated
+  once per distinct composition.
 - **Legend wording**: `datum face = first declared layer`, `opposite face =
   last declared layer`.
 - **Phase 1 caption clauses** (only when the Scene/view contains them): a
@@ -266,7 +279,7 @@ Committed small SVGs live under [`docs/renders/`](renders/):
 - [`wall-axonometric.svg`](renders/wall-axonometric.svg) —
   `examples/insulated-wall.scarpa.json` (`Insulated wall with window
   (benchmark fixture)`); shows the through-cut opening with the glazing layer
-  **flush at the exterior datum** (y = 0..24 mm, wall growing inward), brick
+  **flush at the declared host datum** (y = 0..24 mm, wall growing inward), brick
   exterior at the datum face, and insulation/gypsum bands on the cut faces.
 - [`wall-top.svg`](renders/wall-top.svg) — uncut straight-down top projection:
   layer build-up as bands across the wall thickness.
@@ -299,6 +312,17 @@ Committed small SVGs live under [`docs/renders/`](renders/):
   +0.000 m, Upper floor +3.000 m, Roof +5.700 m). The caption states the
   profile/arc/rotation tolerances and that spaces are declared boundary lists.
   The seven Phase 0 SVGs above are byte-identical to their Phase 0 bytes.
+
+Phrase-level successor changes (Phase 1 review fixes): the wall renders
+(`wall-axonometric.svg`, `wall-top.svg`, `wall-elevation.svg`,
+`wall-after-axonometric.svg`) were regenerated once so the glazing sentence
+reads `flush at declared host datum (-Y)` instead of presuming an exterior
+datum; the wave-field renders are byte-identical. The committed
+`examples/wave-field-roof.scarpa.json` was regenerated at schema version 3 (one
+changed line: `schema_version` 2 → 3; geometry, digests and renders unchanged).
+The five `ordinary-house-*.svg` renders are regenerated after the Phase 1
+review fixes (correct section keep side, scale cue axis, glazing/door wording,
+general-path captions, moved garden room, renamed grids).
 
 Temporary renders from tests/builds stay under the ignored `build/` directory
 (for example `build/wall-axonometric.svg`, `build/wave-field-axonometric.svg`).

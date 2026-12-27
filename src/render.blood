@@ -160,7 +160,7 @@ pub fn View.resolve(view: View, building: scarpa.model.Building) -> scarpa.scene
             let .Some(level) = scarpa.datums.find_level(building.levels, level_id) else {
                 fail .UnknownId { kind: "level", id: level_id.clone() }
             }
-            scarpa.scene.view_plan_cut(level_id, cut_height_um, level.elevation_um)
+            scarpa.scene.view_plan_cut(level_id, cut_height_um, level.elevation_um)?
         },
         .SectionCut { axis, position_um, look } => {
             if axis == 0 { scarpa.scene.view_section_cut_x(position_um, look) }
@@ -179,9 +179,16 @@ pub struct RenderSummary {
     pub prism_count: u64,
     pub height_cell_count: u64,
     pub patch_count: u64,
+    /// Axis path: visible faces. General path: viewer-facing faces before
+    /// exact occlusion clipping (drawn fragments are counted in quad_count).
     pub face_count: u64,
     pub quad_count: u64,
     pub materials: Vec<str>,
+    /// True when the general convex-polygon occlusion path rendered this view.
+    pub general_path: bool,
+    /// `face_count` counts viewer-facing faces rather than visible faces when
+    /// the general path is used.
+    pub viewer_facing_faces: bool = false,
 }
 
 /// Formatting wrappers kept for callers of the previous renderer API.
@@ -1113,25 +1120,40 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         lines.push("<text x=\"852\" y=\"${fmt_fixed(notes_y + LEGEND_NOTES_OFFSET + LEGEND_NOTE_STEP * i.to_f64(), 1)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${xml_escape(words.legend_notes[i])?}</text>")
     }
 
-    // Scale cue: a nice metre length drawn along the projected +X axis.
-    let b_rx = view.right.x
-    let b_ux = view.up.x
+    // Scale cue: a nice metre length drawn along the world horizontal axis
+    // that projects most strongly onto screen +X. Views that already project
+    // +X keep it (byte-identical); a section looking along +/-X falls back to
+    // +Y or -Y so the bar never degenerates to zero pixels.
+    let axis_choice = 0u8
+    let best_w = view.right.x
+    if view.right.y > best_w + 0.000_001 { best_w = view.right.y; axis_choice = 1u8 }
+    if -view.right.x > best_w + 0.000_001 { best_w = -view.right.x; axis_choice = 2u8 }
+    if -view.right.y > best_w + 0.000_001 { best_w = -view.right.y; axis_choice = 3u8 }
+    let wx = if axis_choice == 0 || axis_choice == 2 { if axis_choice == 0 { 1.0 } else { -1.0 } } else { 0.0 }
+    let wy = if axis_choice == 1 || axis_choice == 3 { if axis_choice == 1 { 1.0 } else { -1.0 } } else { 0.0 }
+    let scale_axis_label = if axis_choice == 0 { "+X" } else if axis_choice == 1 { "+Y" } else if axis_choice == 2 { "-X" } else { "-Y" }
+    let b_rx = view.right.x * wx + view.right.y * wy
+    let b_ux = view.up.x * wx + view.up.y * wy
     let axis_factor = sqrt_positive(b_rx * b_rx + b_ux * b_ux)
-    let dir_x = if axis_factor > 0.0 { b_rx / axis_factor } else { 1.0 }
-    let dir_y = if axis_factor > 0.0 { -b_ux / axis_factor } else { 0.0 }
-    let bar_max = if dir_y > 0.05 { 108.0 } else { 180.0 }
-    let (bar_mantissa, bar_power) = nice_scale(scale, axis_factor, bar_max)
-    let bar_px = scale_metres(bar_mantissa, bar_power) * axis_factor * scale
-    let bar_x = 74.0
-    let bar_y = if dir_y > 0.05 { 606.0 } else { 628.0 }
-    let bar_end_x = bar_x + dir_x * bar_px
-    let bar_end_y = bar_y + dir_y * bar_px
-    let tick_x = -dir_y * 4.0
-    let tick_y = dir_x * 4.0
-    lines.push("<line x1=\"${fmt_fixed(bar_x, 2)}\" y1=\"${fmt_fixed(bar_y, 2)}\" x2=\"${fmt_fixed(bar_end_x, 2)}\" y2=\"${fmt_fixed(bar_end_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.8\"/>")
-    lines.push("<line x1=\"${fmt_fixed(bar_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.4\"/>")
-    lines.push("<line x1=\"${fmt_fixed(bar_end_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_end_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_end_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_end_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.4\"/>")
-    lines.push("<text x=\"${fmt_fixed(bar_end_x + 10.0, 2)}\" y=\"${fmt_fixed(bar_end_y + 4.0, 2)}\" font-size=\"10.5\" fill=\"${INK}\">scale: ${scale_label(bar_mantissa, bar_power)} m along +X (${fmt_fixed(bar_px, 1)} px)</text>")
+    if axis_factor > 0.000_001 {
+        let dir_x = b_rx / axis_factor
+        let dir_y = -b_ux / axis_factor
+        let bar_max = if dir_y > 0.05 { 108.0 } else { 180.0 }
+        let (bar_mantissa, bar_power) = nice_scale(scale, axis_factor, bar_max)
+        let bar_px = scale_metres(bar_mantissa, bar_power) * axis_factor * scale
+        let bar_x = 74.0
+        let bar_y = if dir_y > 0.05 { 606.0 } else { 628.0 }
+        let bar_end_x = bar_x + dir_x * bar_px
+        let bar_end_y = bar_y + dir_y * bar_px
+        let tick_x = -dir_y * 4.0
+        let tick_y = dir_x * 4.0
+        lines.push("<line x1=\"${fmt_fixed(bar_x, 2)}\" y1=\"${fmt_fixed(bar_y, 2)}\" x2=\"${fmt_fixed(bar_end_x, 2)}\" y2=\"${fmt_fixed(bar_end_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.8\"/>")
+        lines.push("<line x1=\"${fmt_fixed(bar_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.4\"/>")
+        lines.push("<line x1=\"${fmt_fixed(bar_end_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_end_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_end_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_end_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.4\"/>")
+        lines.push("<text x=\"${fmt_fixed(bar_end_x + 10.0, 2)}\" y=\"${fmt_fixed(bar_end_y + 4.0, 2)}\" font-size=\"10.5\" fill=\"${INK}\">scale: ${scale_label(bar_mantissa, bar_power)} m along ${scale_axis_label} (${fmt_fixed(bar_px, 1)} px)</text>")
+    } else {
+        lines.push("<text x=\"74\" y=\"628\" font-size=\"10.5\" fill=\"${INK}\">scale: no horizontal world axis projects onto this view</text>")
+    }
 
     // Orientation triad.
     let triad_x = 762.0
@@ -1183,6 +1205,8 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         face_count: visible_face_count,
         quad_count: quad_count,
         materials: materials,
+        general_path: general_path,
+        viewer_facing_faces: general_path,
     }
 }
 

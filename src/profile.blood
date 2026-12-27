@@ -277,10 +277,11 @@ pub fn tessellate_ring(ring: ProfileRing) -> TessRing fails { scarpa.model.Model
                         let angle = spec.start_angle_rad + spec.theta_rad * step.to_f64() / n.to_f64()
                         let x = std.f64.round(spec.center_x_um + spec.radius_um * std.f64.cos(angle))
                         let y = std.f64.round(spec.center_y_um + spec.radius_um * std.f64.sin(angle))
-                        if x > -1.0e15 && x < 1.0e15 && y > -1.0e15 && y < 1.0e15 {
-                            let candidate = point(x.to_i64(), y.to_i64())
-                            if candidate != points[points.len() - 1] { points.push(candidate) }
+                        if !x.is_finite() || !y.is_finite() || x < -1.0e15 || x > 1.0e15 || y < -1.0e15 || y > 1.0e15 {
+                            fail unsupported("arc tessellation outside bounded micrometres", "a rounded arc chord vertex leaves the bounded +/-1e15 micrometre domain; relocate or scale the profile or reduce the radius")
                         }
+                        let candidate = point(x.to_i64(), y.to_i64())
+                        if candidate != points[points.len() - 1] { points.push(candidate) }
                     }
                 }
             },
@@ -789,11 +790,18 @@ fn ring_signed_area_lax(ring: ProfileRing) -> f64 {
     sum
 }
 
-/// Non-failing closed-form profile area in m^2 for validated profiles.
+/// Non-failing closed-form net profile area (outer minus holes) in m^2 for
+/// validated profiles.
 pub fn Profile2D.area_m2_lax(profile: Profile2D) -> f64 {
     let sum = ring_signed_area_lax(profile.outer)
     for hole in profile.holes { sum += ring_signed_area_lax(hole) }
     sum / 1_000_000_000_000.0
+}
+
+/// Non-failing closed-form outer-ring area (holes excluded) in m^2: the gross
+/// area of the outer profile leaf before any hole or subtract cut is removed.
+pub fn Profile2D.outer_area_m2_lax(profile: Profile2D) -> f64 {
+    ring_signed_area_lax(profile.outer) / 1_000_000_000_000.0
 }
 
 

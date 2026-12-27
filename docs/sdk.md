@@ -90,7 +90,7 @@ the render CLI diagnostic) can unwrap it exactly.
 | `DesignHash` | `DesignHash { design_hash }` | equals `Building.design_hash()` |
 | `ListLevels` | `Levels { levels }` | declared storey levels in building order (possibly empty) |
 | `ListGrids` | `Grids { grids }` | declared structural grid families (possibly empty) |
-| `ElementReport { entity_id }` | `ElementReport { report }` | derived geometry report (`scarpa.quantities.element_report`): net/gross/removed volume, plan/surface area, openings and holes, arcs and sagitta bound, material ids and geometry hashes; unknown entity → `SdkError.Model(UnknownId { kind: "entity", id })` |
+| `ElementReport { entity_id }` | `ElementReport { report }` | derived geometry report (`scarpa.quantities.element_report`): exact net/gross/removed volume, exact exposed boundary surface, exact projected footprint, openings and holes, arcs and sagitta bound, material ids and geometry hashes (unknown or unsupported geometry keeps its typed model error); unknown entity → `SdkError.Model(UnknownId { kind: "entity", id })` |
 | `ElementReports` | `ElementReports { reports }` | derived reports for every entity owning a geometry component, in declared component order |
 
 Entity-id rule: every query whose input names an entity id validates that the

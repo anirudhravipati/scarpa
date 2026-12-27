@@ -303,7 +303,10 @@ pub fn rotate_xy_um(x_um: i64, y_um: i64, yaw_millidegrees: i64) -> RotatedOffse
             _ => RotatedOffset { x_um: y_um, y_um: -x_um },
         }
     } else {
-        let radians = yaw_millidegrees.to_f64() * std.f64.PI / 180_000.0
+        // Reduce the yaw modulo a full turn before conversion so huge angles
+        // keep full trigonometric precision (declared 1 um rounding).
+        let normalized = ((yaw_millidegrees % 360_000) + 360_000) % 360_000
+        let radians = normalized.to_f64() * std.f64.PI / 180_000.0
         let cosine = std.f64.cos(radians)
         let sine = std.f64.sin(radians)
         let rotated_x = std.f64.round(x_um.to_f64() * cosine - y_um.to_f64() * sine)
@@ -406,7 +409,8 @@ pub fn Frame.world_normal(frame: Frame, face: ReferenceFace) -> Normal {
         }
         Normal { x_milli: x, y_milli: y, z_milli: normal.z_milli }
     } else {
-        let radians = frame.yaw_millidegrees.to_f64() * std.f64.PI / 180_000.0
+        let normalized = ((frame.yaw_millidegrees % 360_000) + 360_000) % 360_000
+        let radians = normalized.to_f64() * std.f64.PI / 180_000.0
         let cosine = std.f64.cos(radians)
         let sine = std.f64.sin(radians)
         let nx = normal.x_milli.to_f64()

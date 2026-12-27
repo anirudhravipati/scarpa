@@ -464,7 +464,7 @@ test "scene caption facts drive an honest, view-specific vocabulary" {
         assert any_line_contains(words.scope_lines, "Glazing layer clear-glass 24 mm")
         assert any_line_contains(words.scope_lines, "homogeneous conduction layer")
         assert any_line_contains(words.scope_lines, "not a glazed-unit specification")
-        assert any_line_contains(words.scope_lines, "flush at exterior datum (-Y)")
+        assert any_line_contains(words.scope_lines, "flush at declared host datum (-Y)")
         assert any_line_contains(words.scope_lines, "no frame, sill, head, jamb or reveal modelled")
         assert any_line_contains(words.scope_lines, "Model representation: nominal — not a surveyed building.")
         assert any_line_contains(words.scope_lines, "Opening cuts are the evaluated subtract-chain fragments of the prism")

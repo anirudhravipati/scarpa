@@ -490,14 +490,15 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
     profile_element(mut store, "porch-beam", .Beam, beam_tree, .Vertical, .NegativeY, ["timber"], [300_000])
 
     // Rotated garden room: a local-frame room whose frame is rotated 30
-    // degrees about +Z at (12.6, 0.6) m. Non-quarter-turn yaw turns the
+    // degrees about +Z at (14.2, 1.5) m, separated from the main east wall
+    // (x = 12.0 m) so all solids are disjoint. Non-quarter-turn yaw turns the
     // rectangular walls and slab into exact rotated profile regions.
     let studio_frame = scarpa.contracts.Frame {
         id: "garden-room-frame",
         convention: .RightHandedZUp,
         azimuth_convention: .CounterclockwiseFromLocalX,
         yaw_millidegrees: 30_000,
-        origin_um: scarpa.model.Point3 { x_um: 12_600_000, y_um: 600_000, z_um: 0 },
+        origin_um: scarpa.model.Point3 { x_um: 14_200_000, y_um: 1_500_000, z_um: 0 },
     }
     rotated_wall(mut store, "garden-wall-south", .Wall, 0, 0, 4_000_000, 200_000, 0, 2_700_000, studio_frame, ["timber"], [200_000])?
     rotated_wall(mut store, "garden-wall-north", .Wall, 0, 2_800_000, 4_000_000, 3_000_000, 0, 2_700_000, studio_frame, ["timber"], [200_000])?
@@ -578,7 +579,7 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
     let grids: Vec<scarpa.datums.Grid> = [
         scarpa.datums.Grid {
             id: "x",
-            name: "Longitudinal grid (A-D)",
+            name: "Grid A-D (lines parallel to Y, x = 0..12 m)",
             direction_millidegrees: 270_000,
             origin_um: level_point(0, 0),
             spacing_um: .Some(4_000_000),
@@ -591,7 +592,7 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
         },
         scarpa.datums.Grid {
             id: "y",
-            name: "Transverse grid (1-3)",
+            name: "Grid 1-3 (lines parallel to X, y = 0..7 m)",
             direction_millidegrees: 0,
             origin_um: level_point(0, 0),
             spacing_um: .Some(3_500_000),

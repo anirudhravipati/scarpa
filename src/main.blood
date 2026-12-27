@@ -50,23 +50,36 @@ pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fai
         }
         instance_lines.push("Instance coverage ${instance.entity_id}: $cells logical cells; bounded sample ${sample.address}; acceleration bounds are not curved-solid claims")
     }
-    // Derived geometry reports for every element owning geometry (exact
-    // profile areas, volumes, openings; independent of thermal kernels).
+    // Derived geometry reports for every element owning geometry (volumes,
+    // exposed boundary surface, projected footprint, openings). Preflight all
+    // of them before printing anything: an element whose geometry is
+    // preserved but not evaluable (for example a mesh source) prints a typed
+    // "not evaluated" note and must not fail the report or leave partial
+    // confident output behind.
+    let element_lines: Vec<str> = []
     for entry in building.entities.geometry {
-        let element = scarpa.quantities.element_report(building, entry.entity_id)?
-        emit_line("Element ${element.entity_id} (${element.element_kind}): net volume ${element.net_volume_m3} m3; gross ${element.gross_volume_m3} m3; removed ${element.removed_volume_m3} m3")?
-        emit_line("  plan area ${element.plan_area_m2} m2; surface area ${element.surface_area_m2} m2; openings ${element.openings.len()} (area ${element.opening_area_m2} m2)")?
-        if element.profile_region_count > 0 {
-            emit_line("  profile regions ${element.profile_region_count}; arcs ${element.arc_count}; arc sagitta bound ${element.arc_sagitta_upper_bound_um} um")?
-        }
-        for opening in element.openings {
-            emit_line("  opening ${opening.opening_id} (${opening.kind}): area ${opening.area_m2} m2; removed volume ${opening.removed_volume_m3} m3")?
-        }
-        if element.material_ids.len() > 0 {
-            let joined_layers = std.text.join(element.material_ids, ", ")
-            emit_line("  declared layers: $joined_layers")?
+        let attempt = try { scarpa.quantities.element_report(building, entry.entity_id)? }
+        match attempt {
+            .Ok(element) => {
+                element_lines.push("Element ${element.entity_id} (${element.element_kind}): net volume ${element.net_volume_m3} m3; gross ${element.gross_volume_m3} m3; removed ${element.removed_volume_m3} m3")
+                element_lines.push("  projected plan area ${element.plan_area_m2} m2; exposed boundary surface ${element.surface_area_m2} m2; openings ${element.openings.len()} (area ${element.opening_area_m2} m2)")
+                if element.profile_region_count > 0 {
+                    element_lines.push("  profile regions ${element.profile_region_count}; arcs ${element.arc_count}; arc sagitta bound ${element.arc_sagitta_upper_bound_um} um")
+                }
+                for opening in element.openings {
+                    element_lines.push("  opening ${opening.opening_id} (${opening.kind}): area ${opening.area_m2} m2; removed volume ${opening.removed_volume_m3} m3")
+                }
+                if element.material_ids.len() > 0 {
+                    let joined_layers = std.text.join(element.material_ids, ", ")
+                    element_lines.push("  declared layers: $joined_layers")
+                }
+            },
+            .Err(error) => {
+                element_lines.push("Element ${entry.entity_id}: not evaluated — ${model_error_detail(error)}")
+            },
         }
     }
+    for line in element_lines { emit_line(line)? }
     for scenario in building.scenarios {
         for entity in building.entities.entities {
             if entity.kernels.contains(.Quantities) {
@@ -365,7 +378,9 @@ priv fn render_command(arguments: Vec<str>, view: scarpa.render.View) -> () need
     let summary = render_diagnostic(arguments[1], building, view)?
     std.sys.write_text(arguments[2], summary.svg)?
     let material_list = std.text.join(summary.materials, ", ")
-    emit_line("Rendered ${building.id} (${summary.view}) to ${arguments[2]}: ${summary.face_count} visible faces, ${summary.quad_count} quads, ${summary.prism_count} prisms, ${summary.height_cell_count} height cells, ${summary.patch_count} evaluated material patches, materials: $material_list")?
+    let face_word = if summary.viewer_facing_faces { "viewer-facing faces (drawn fragments: ${summary.quad_count})" } else { "visible faces" }
+    let quad_fragment = if summary.viewer_facing_faces { "" } else { ", ${summary.quad_count} quads" }
+    emit_line("Rendered ${building.id} (${summary.view}) to ${arguments[2]}: ${summary.face_count} ${face_word}${quad_fragment}, ${summary.prism_count} prisms, ${summary.height_cell_count} height cells, ${summary.patch_count} evaluated material patches, materials: $material_list")?
 }
 
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {

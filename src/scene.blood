@@ -288,7 +288,10 @@ pub fn view_section_reserved() -> ViewDefinition {
 /// Implemented horizontal plan cut: looking down -Z at the plane
 /// z = level elevation + cut height. Geometry at or below the plane is drawn
 /// (evaluated top faces of solids below the cut, cut poche at the plane).
-pub fn view_plan_cut(level_id: str, cut_height_um: i64, level_elevation_um: i64) -> ViewDefinition {
+pub fn view_plan_cut(level_id: str, cut_height_um: i64, level_elevation_um: i64) -> ViewDefinition fails { scarpa.model.ModelError } {
+    // Checked addition: an overflowing or out-of-domain cut height is a typed
+    // Unsupported error, never an integer-overflow trap.
+    let position_um = scarpa.geometry.checked_add_um(level_elevation_um, cut_height_um)?
     ViewDefinition {
         view_id: "plan:${level_id}",
         kind: .Plan,
@@ -296,7 +299,7 @@ pub fn view_plan_cut(level_id: str, cut_height_um: i64, level_elevation_um: i64)
         up: Vec3 { x: 0.0, y: 1.0, z: 0.0 },
         right: Vec3 { x: 1.0, y: 0.0, z: 0.0 },
         projection: .Orthographic,
-        cut: .Some(CutPlane { axis: 2, position_um: level_elevation_um + cut_height_um, look: .TowardPositiveAxis }),
+        cut: .Some(CutPlane { axis: 2, position_um: position_um, look: .TowardPositiveAxis }),
         level_id: .Some(level_id.clone()),
         cut_height_um: .Some(cut_height_um),
         scale_denominator: .None,
@@ -311,15 +314,18 @@ fn look_sign(look: CutLook) -> i64 {
 }
 
 fn view_section_cut(view_id: str, axis: u8, position_um: i64, look: CutLook) -> ViewDefinition {
-    let sign = look_sign(look)
-    let sx = sign.to_f64()
+    // `direction` points from the scene toward the viewer. "Looking toward
+    // -X" puts the viewer on the +X side, so direction is opposite the look
+    // direction; the viewer side is removed and the side looked toward stays.
+    let viewer_sign = -look_sign(look)
+    let sx = viewer_sign.to_f64()
     let direction = if axis == 0 { Vec3 { x: sx, y: 0.0, z: 0.0 } } else { Vec3 { x: 0.0, y: sx, z: 0.0 } }
     let up = Vec3 { x: 0.0, y: 0.0, z: 1.0 }
     // Screen right = up x direction keeps a right-handed orthographic basis.
     let right = if axis == 0 {
-        if sign < 0 { Vec3 { x: 0.0, y: -1.0, z: 0.0 } } else { Vec3 { x: 0.0, y: 1.0, z: 0.0 } }
+        Vec3 { x: 0.0, y: sx, z: 0.0 }
     } else {
-        if sign < 0 { Vec3 { x: 1.0, y: 0.0, z: 0.0 } } else { Vec3 { x: -1.0, y: 0.0, z: 0.0 } }
+        Vec3 { x: -sx, y: 0.0, z: 0.0 }
     }
     ViewDefinition {
         view_id: view_id.clone(),
@@ -347,12 +353,15 @@ pub fn view_section_cut_y(position_um: i64, look: CutLook) -> ViewDefinition {
     view_section_cut("section:y=${label}m", 1, position_um, look)
 }
 
-/// Cut-plane keep sign: geometry kept on the side the section looks toward
-/// (opposite the viewer). For a plan cut, geometry below the plane is kept.
+/// Cut-plane keep side: a section keeps the geometry on the side it looks
+/// toward (the viewer stands on the opposite side, and that viewer side is
+/// removed). Looking toward the negative axis therefore keeps the negative
+/// side; looking toward the positive axis keeps the positive side. A plan cut
+/// keeps geometry below the plane.
 pub fn cut_kept_positive_side(cut: CutPlane) -> bool {
     match cut.look {
-        .TowardNegativeAxis => true,
-        .TowardPositiveAxis => false,
+        .TowardNegativeAxis => false,
+        .TowardPositiveAxis => true,
     }
 }
 
@@ -550,8 +559,14 @@ pub struct AccuracyRecord {
 @derive(std.Eq)
 pub struct DatumFaceFact {
     pub entity_id: str,
+    /// Nearest axis index and sign; only exact when `exact_axis` is true.
     pub axis: u8,
     pub sign: i64,
+    /// True when the world datum normal is exactly one signed unit axis
+    /// (magnitude 1000 milli-units); rotated-frame datums are not exact axes
+    /// and carry their true quantized normal instead.
+    pub exact_axis: bool,
+    pub world_normal: scarpa.contracts.Normal,
     pub has_stack: bool,
     pub coupled: bool,
     pub fixed_envelope: bool,
@@ -565,6 +580,9 @@ pub struct DatumFaceFact {
 pub struct GlazingFact {
     pub opening_id: str,
     pub host_id: str,
+    /// Declared opening kind: window infills report as glazing layers, door
+    /// infills as door infill layers (a door leaf is not a glazed unit).
+    pub kind: scarpa.model.OpeningKind,
     pub material_ids: Vec<str>,
     pub layer_count: u64,
     pub total_thickness_um: Option<i64>,
@@ -801,6 +819,16 @@ fn normal_axis(normal: scarpa.contracts.Normal) -> (u8, i64) {
         let sign: i64 = if normal.z_milli > 0 { 1 } else { -1 }
         (axis, sign)
     }
+}
+
+/// True when the quantized normal is exactly one signed world axis.
+fn normal_is_exact_axis(normal: scarpa.contracts.Normal) -> bool {
+    let nonzero: u64 = (if normal.x_milli != 0 { 1 } else { 0 }) + (if normal.y_milli != 0 { 1 } else { 0 }) + (if normal.z_milli != 0 { 1 } else { 0 })
+    if nonzero != 1 { return false }
+    let ax = std.f64.abs(normal.x_milli.to_f64())
+    let ay = std.f64.abs(normal.y_milli.to_f64())
+    let az = std.f64.abs(normal.z_milli.to_f64())
+    (ax == 0.0 || ax == 1000.0) && (ay == 0.0 || ay == 1000.0) && (az == 0.0 || az == 1000.0)
 }
 
 fn reference_face(normal: scarpa.contracts.Normal) -> Option<scarpa.contracts.ReferenceFace> {
@@ -1243,6 +1271,7 @@ fn glazing_fact(
     GlazingFact {
         opening_id: opening_id.clone(),
         host_id: host_id.clone(),
+        kind: opening.kind,
         material_ids: material_ids,
         layer_count: layer_count,
         total_thickness_um: total_thickness_um,
@@ -1279,7 +1308,8 @@ fn rotate_vector(frame: scarpa.contracts.Frame, x: f64, y: f64, z: f64) -> (f64,
             _ => (y, -x, z),
         }
     } else {
-        let radians = frame.yaw_millidegrees.to_f64() * std.f64.PI / 180_000.0
+        let normalized = ((frame.yaw_millidegrees % 360_000) + 360_000) % 360_000
+        let radians = normalized.to_f64() * std.f64.PI / 180_000.0
         let c = std.f64.cos(radians)
         let s = std.f64.sin(radians)
         (x * c - y * s, x * s + y * c, z)
@@ -1636,6 +1666,8 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
             entity_id: id.clone(),
             axis: datum_axis,
             sign: datum_sign,
+            exact_axis: normal_is_exact_axis(datum_world),
+            world_normal: datum_world,
             has_stack: stack_opt is .Some(_),
             coupled: coupled,
             fixed_envelope: fixed_this,
@@ -1899,7 +1931,10 @@ pub fn axis_section_quads(scene: Scene, cut: CutPlane, view: ViewDefinition) -> 
     let out: Vec<SceneQuad> = []
     let pa = cut.axis
     let kept_positive = cut_kept_positive_side(cut)
-    let toward_sign: i64 = if cut.look == .TowardNegativeAxis { -1 } else { 1 }
+    // Viewer-facing face sign is opposite the look direction (the viewer
+    // stands on the side the section removes).
+    let toward_sign: i64 = -look_sign(cut.look)
+    let _ = view
     for box in scene.boxes {
         let min_c = axis_coord(box.min_um, pa)
         let max_c = axis_coord(box.max_um, pa)
@@ -1928,7 +1963,6 @@ pub fn axis_section_quads(scene: Scene, cut: CutPlane, view: ViewDefinition) -> 
             }
         }
     }
-    let _ = view
     out
 }
 
@@ -2560,7 +2594,10 @@ fn axis_direction(axis: u8, sign: i64) -> str {
 
 fn datum_direction_for(facts: CaptionFacts, entity_id: str) -> str {
     for fact in facts.datum_faces {
-        if fact.entity_id == entity_id { return axis_direction(fact.axis, fact.sign) }
+        if fact.entity_id == entity_id {
+            if fact.exact_axis { return axis_direction(fact.axis, fact.sign) }
+            return "oblique normal (${fmt_fixed(fact.world_normal.x_milli.to_f64() / 1000.0, 3)}, ${fmt_fixed(fact.world_normal.y_milli.to_f64() / 1000.0, 3)}, ${fmt_fixed(fact.world_normal.z_milli.to_f64() / 1000.0, 3)})"
+        }
     }
     "not recorded"
 }
@@ -2573,6 +2610,7 @@ fn shared_datum_direction(facts: CaptionFacts, coupled_only: bool) -> str {
     for fact in facts.datum_faces {
         let matches = if coupled_only { fact.coupled } else { fact.fixed_envelope }
         if matches {
+            if !fact.exact_axis { return "" }
             let current = axis_direction(fact.axis, fact.sign)
             if !found {
                 label = current
@@ -2595,27 +2633,36 @@ fn glazing_sentence(facts: CaptionFacts, glazing: GlazingFact) -> str {
         .Some(um) => " ${fmt_trimmed(um.to_f64() / 1000.0, 3)} mm",
         .None => "",
     }
-    let text: str = "Glazing layer ${material_text}${thickness_text}: "
+    // A door infill is not glazing: no glazed-unit claim is made for it, and
+    // the sentence names it as a door infill layer instead.
+    let (prefix, caveat): (str, str) = match glazing.kind {
+        .Window => ("Glazing layer ", "not a glazed-unit specification"),
+        .Door => ("Door infill layer ", "not a door-leaf specification"),
+    }
+    let text: str = "${prefix}${material_text}${thickness_text}: "
     if glazing.single_homogeneous_layer {
-        text.push("homogeneous conduction layer (1D conduction proxy, not a glazed-unit specification)")
+        text.push("homogeneous conduction layer (1D conduction proxy, ${caveat})")
     } else if glazing.layer_count == 1 {
-        text.push("single layer (1D conduction proxy, not a glazed-unit specification)")
+        text.push("single layer (1D conduction proxy, ${caveat})")
     } else if glazing.layer_count == 0 {
         text.push("no declared infill layers")
     } else {
-        text.push("${glazing.layer_count} layers (1D conduction proxy, not a glazed-unit specification)")
+        text.push("${glazing.layer_count} layers (1D conduction proxy, ${caveat})")
     }
     text.push("; ")
     let direction = datum_direction_for(facts, glazing.host_id)
+    // The host datum is a declared face, not a known exterior side: word it
+    // as the declared host datum so an interior datum face is never called
+    // exterior.
     match glazing.flush_at_datum {
-        .Some(true) => text.push("flush at exterior datum (${direction})"),
+        .Some(true) => text.push("flush at declared host datum (${direction})"),
         .Some(_) => {
             match glazing.datum_offset_um {
                 .Some(offset) => {
                     let magnitude = if offset < 0 { -offset } else { offset }
-                    text.push("offset ${fmt_trimmed(magnitude.to_f64() / 1000.0, 3)} mm from the exterior datum (${direction}), not flush")
+                    text.push("offset ${fmt_trimmed(magnitude.to_f64() / 1000.0, 3)} mm from the declared host datum (${direction}), not flush")
                 },
-                .None => text.push("not flush at the exterior datum (${direction})"),
+                .None => text.push("not flush at the declared host datum (${direction})"),
             }
         },
         .None => text.push("datum offset not evaluated"),
@@ -2650,8 +2697,8 @@ fn wrap_words(text: str, max_chars: u64) -> Vec<str> {
 }
 
 /// One caption line group per sentence: a sentence that fits `max_chars` stays
-/// whole on its own line (so phrases like "flush at exterior datum" are never
-/// split mid-phrase); a longer sentence wraps by words.
+/// whole on its own line (so phrases like "flush at declared host datum" are
+/// never split mid-phrase); a longer sentence wraps by words.
 fn wrap_sentences(sentences: [str], max_chars: u64) -> Vec<str> {
     let out: Vec<str> = []
     for sentence in sentences {
@@ -2678,7 +2725,11 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     let bbox_z = scene.bounds.height_m()
     let profile_fragment = if facts.profile_region_count > 0 { " | ${facts.profile_region_count} profile regions" } else { "" }
     let facts_line = "Static evaluated model | design ${facts.design_digest} | ${facts.entity_count} geometry entities | ${facts.prism_count} prisms | ${facts.height_cell_count} height cells${profile_fragment} | bbox ${fmt_trimmed(bbox_x, 4)} x ${fmt_trimmed(bbox_y, 4)} x ${fmt_trimmed(bbox_z, 4)} m"
-    let faces_line = "Faces from evaluated prisms/height cells after CSG | ${facts.patch_count} evaluated material patches | ${drawn_polygon_count} drawn polygons after coalescing and exact visibility splitting | ${visible_face_count} visible faces"
+    let faces_line = if scene.has_general_geometry {
+        "Faces from evaluated solids after CSG | ${facts.patch_count} evaluated material patches | ${drawn_polygon_count} drawn visible fragments after exact occlusion clipping | ${visible_face_count} viewer-facing faces"
+    } else {
+        "Faces from evaluated prisms/height cells after CSG | ${facts.patch_count} evaluated material patches | ${drawn_polygon_count} drawn polygons after coalescing and exact visibility splitting | ${visible_face_count} visible faces"
+    }
     let sentences: Vec<str> = []
     sentences.push("Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and not an interactive viewer.")
     match facts.register {
@@ -2709,14 +2760,18 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
         },
         _ => {},
     }
+    let seen_glazing = Set.new<str>()
     for glazing in facts.glazing {
-        sentences.push(glazing_sentence(facts, glazing))
+        let sentence = glazing_sentence(facts, glazing)
+        if seen_glazing.insert(sentence.clone()) { sentences.push(sentence) }
     }
     if facts.has_profiles || facts.rotated_frame_any {
         sentences.push("General profile geometry: ${facts.profile_region_count} evaluated profile regions; faces are side polygons and triangulated caps, with far polygons clipped against the screen projections of nearer planar faces (exact for non-intersecting faces; no z-buffer, transparency or depth fade).")
     }
-    if facts.accuracy.exact_profile_polygonal {
+    if facts.accuracy.exact_profile_polygonal && !facts.accuracy.tessellated_arc_profiles {
         sentences.push("Profile extrusion uses straight integer-micrometre edges only (exact polygonal result).")
+    } else if facts.accuracy.exact_profile_polygonal {
+        sentences.push("Polygonal profile regions use straight integer-micrometre edges; circular-arc profile regions are tessellated into chords as stated.")
     }
     if facts.accuracy.tessellated_arc_profiles {
         let sag_text = match facts.accuracy.arc_sagitta_upper_bound_um { .Some(um) => fmt_trimmed(um, 1), .None => "unbounded" }
@@ -2760,12 +2815,18 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
         note_lines.push("coupled build-up; cut faces stay neutral.")
     }
     note_lines.push("Visible edges = evaluated face outlines.")
-    note_lines.push("Draw order = exact BSP splitting of")
-    note_lines.push("axis-aligned faces, far-to-near; no")
-    note_lines.push("transparency or z-buffer approximation is faked.")
+    if facts.has_general_geometry {
+        note_lines.push("Visibility = exact screen-space clipping of")
+        note_lines.push("far polygons against nearer planar faces; no")
+        note_lines.push("transparency or z-buffer approximation is faked.")
+    } else {
+        note_lines.push("Draw order = exact BSP splitting of")
+        note_lines.push("axis-aligned faces, far-to-near; no")
+        note_lines.push("transparency or z-buffer approximation is faked.")
+    }
     note_lines.push("Legend lists emitted colours even where")
     note_lines.push("a nearer face occludes another face.")
-    if facts.has_general_geometry || (view.cut is .Some(_)) {
+    if view.cut is .Some(_) {
         note_lines.push("Cut faces (CutPoche/SectionLayer) show cut-plane")
         note_lines.push("poche: evaluated layer bands where a coupled")
         note_lines.push("stack exists, first declared layer colour for")

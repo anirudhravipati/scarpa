@@ -366,8 +366,9 @@ pub fn quantity_report(building: scarpa.model.Building, boundary_id: str) -> Bou
 @derive(std.Json, std.Eq)
 pub struct OpeningReport {
     pub opening_id: str,
-    /// "door", "window" for declared opening entities; "hole" for authored
-    /// profile holes and declared profile subtract-chain cuts.
+    /// "door" or "window" for declared opening entities; "profile-hole" for a
+    /// hole authored directly in an outer profile; "profile-cut" for a
+    /// declared profile subtract-chain cut leaf.
     pub kind: str,
     /// Cut area: exact width x height for rectangular vertical openings;
     /// closed-form profile hole area (f64 micrometre edges, exact for arcs).
@@ -377,10 +378,27 @@ pub struct OpeningReport {
 }
 
 /// Derived geometry report for one element, independent of thermal/field
-/// kernels. Every number comes from evaluated geometry: volumes and profile
-/// areas are closed-form (arc-exact), tessellated quantities are labelled by
-/// the arc chord count and sagitta bound. `plan_area_m2` is the sum of the
-/// evaluated solids' horizontal footprints (not a union and not a room).
+/// kernels. Every number comes from evaluated geometry:
+///
+/// - `net_volume_m3` is the evaluated volume (closed-form, arc-exact for
+///   profile extrusions and integer-exact for rectangular prisms/cells);
+/// - `gross_volume_m3` is the outer-leaf volume before any hole or cut
+///   (outer prism or outer profile ring only; for plain leaves it equals net);
+/// - `removed_volume_m3 = gross - net`: every hole, cut and opening removed;
+/// - `surface_area_m2` is the true exposed boundary surface of the evaluated
+///   solid arrangement: shared contacts between touching prism/height-cell
+///   fragments are dissolved (sum of faces minus twice the shared contact
+///   area), and for a single profile extrusion the boundary is the exact
+///   2 * profile area + perimeter * length (hole walls included, caps
+///   excluded from the hole area by construction); a single region per
+///   profile entity is the only supported profile arrangement;
+/// - `plan_area_m2` is the true projected XY footprint (union of overlapping
+///   prism/height-cell footprints; profile area for vertical extrusions;
+///   length * horizontal profile extent for horizontal extrusions). It is a
+///   footprint, never a room or an inferred space.
+///
+/// Tessellated quantities (drawing, clipping) are labelled by the arc count
+/// and chord sagitta bound no matter how exact the closed-form areas are.
 @derive(std.Json, std.Eq)
 pub struct ElementReport {
     pub entity_id: str,
@@ -424,6 +442,145 @@ fn opening_kind_label(kind: scarpa.model.OpeningKind) -> str {
         .Door => "door",
         .Window => "window",
     }
+}
+
+@derive(std.Eq, Copy)
+struct RectI {
+    x0: i64,
+    y0: i64,
+    x1: i64,
+    y1: i64,
+}
+
+@derive(std.Eq, Copy)
+struct BoxI {
+    x0: i64,
+    y0: i64,
+    z0: i64,
+    x1: i64,
+    y1: i64,
+    z1: i64,
+}
+
+/// One face rectangle on a plane, tagged with its outward sign.
+@derive(std.Eq, Copy)
+struct FaceRect {
+    plane: i64,
+    sign: i64,
+    rect: RectI,
+}
+
+fn sorted_unique(mut values: Vec<i64>) -> Vec<i64> {
+    values.sort()
+    let out: Vec<i64> = []
+    for v in values {
+        if out.len() == 0 || out[out.len() - 1] != v { out.push(v) }
+    }
+    out
+}
+
+/// Exact union area (um^2) of axis-aligned integer rectangles by coordinate
+/// compression.
+fn rect_union_area_um2(rects: [RectI]) -> f64 {
+    let xs: Vec<i64> = []
+    let ys: Vec<i64> = []
+    for r in rects {
+        if r.x1 > r.x0 && r.y1 > r.y0 {
+            xs.push(r.x0)
+            xs.push(r.x1)
+            ys.push(r.y0)
+            ys.push(r.y1)
+        }
+    }
+    let ux = sorted_unique(mut xs)
+    let uy = sorted_unique(mut ys)
+    if ux.len() < 2 || uy.len() < 2 { return 0.0 }
+    let area = 0.0
+    for i in 0..ux.len() - 1 {
+        for j in 0..uy.len() - 1 {
+            let covered = false
+            for r in rects {
+                if !covered && r.x0 <= ux[i] && ux[i + 1] <= r.x1 && r.y0 <= uy[j] && uy[j + 1] <= r.y1 { covered = true }
+            }
+            if covered {
+                area += (ux[i + 1] - ux[i]).to_f64() * (uy[j + 1] - uy[j]).to_f64()
+            }
+        }
+    }
+    area
+}
+
+/// Total shared contact area (um^2) on all planes of one axis: for each plane,
+/// the union of intersections between positive-sign and negative-sign face
+/// rectangles. Same-sign rectangles never overlap for solids with disjoint
+/// interiors, so this equals the shared boundary patch area exactly.
+fn axis_shared_um2(faces: [FaceRect]) -> f64 {
+    let seen_planes = Set.new<i64>()
+    let shared = 0.0
+    for i in 0..faces.len() {
+        let f = faces[i]
+        if seen_planes.insert(f.plane) {
+            let plus: Vec<RectI> = []
+            let minus: Vec<RectI> = []
+            for j in 0..faces.len() {
+                let g = faces[j]
+                if g.plane == f.plane {
+                    if g.sign > 0 { plus.push(g.rect) } else { minus.push(g.rect) }
+                }
+            }
+            if plus.len() > 0 && minus.len() > 0 {
+                let overlaps: Vec<RectI> = []
+                for p in plus {
+                    for m in minus {
+                        let ox0 = if p.x0 > m.x0 { p.x0 } else { m.x0 }
+                        let ox1 = if p.x1 < m.x1 { p.x1 } else { m.x1 }
+                        let oy0 = if p.y0 > m.y0 { p.y0 } else { m.y0 }
+                        let oy1 = if p.y1 < m.y1 { p.y1 } else { m.y1 }
+                        if ox1 > ox0 && oy1 > oy0 { overlaps.push(RectI { x0: ox0, y0: oy0, x1: ox1, y1: oy1 }) }
+                    }
+                }
+                if overlaps.len() > 0 { shared += rect_union_area_um2(overlaps) }
+            }
+        }
+    }
+    shared
+}
+
+/// True exposed boundary surface (m^2) of a set of axis-aligned boxes with
+/// pairwise disjoint interiors (prism CSG fragments and height cells). Every
+/// face contributes its area, and every shared contact patch between faces
+/// with opposite outward signs on the same plane is dissolved (subtracted
+/// twice, once per side), so internal contacts vanish and partial overlaps
+/// are handled exactly.
+fn boxes_exposed_surface_m2(boxes: [BoxI]) -> f64 {
+    let fx: Vec<FaceRect> = []
+    let fy: Vec<FaceRect> = []
+    let fz: Vec<FaceRect> = []
+    let face_sum_um2 = 0.0
+    for b in boxes {
+        if b.x1 <= b.x0 || b.y1 <= b.y0 || b.z1 <= b.z0 { continue }
+        let dx = (b.x1 - b.x0).to_f64()
+        let dy = (b.y1 - b.y0).to_f64()
+        let dz = (b.z1 - b.z0).to_f64()
+        face_sum_um2 += 2.0 * (dx * dy + dx * dz + dy * dz)
+        let yz = RectI { x0: b.y0, y0: b.z0, x1: b.y1, y1: b.z1 }
+        fx.push(FaceRect { plane: b.x0, sign: -1, rect: yz })
+        fx.push(FaceRect { plane: b.x1, sign: 1, rect: yz })
+        let xz = RectI { x0: b.x0, y0: b.z0, x1: b.x1, y1: b.z1 }
+        fy.push(FaceRect { plane: b.y0, sign: -1, rect: xz })
+        fy.push(FaceRect { plane: b.y1, sign: 1, rect: xz })
+        let xy = RectI { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }
+        fz.push(FaceRect { plane: b.z0, sign: -1, rect: xy })
+        fz.push(FaceRect { plane: b.z1, sign: 1, rect: xy })
+    }
+    let shared_um2 = axis_shared_um2(fx) + axis_shared_um2(fy) + axis_shared_um2(fz)
+    let exposed_um2 = face_sum_um2 - 2.0 * shared_um2
+    if exposed_um2 < 0.0 { 0.0 } else { exposed_um2 / 1_000_000_000_000.0 }
+}
+
+/// Exact union footprint (m^2) of projected XY rectangles.
+fn footprint_union_m2(rects: [RectI]) -> f64 {
+    rect_union_area_um2(rects) / 1_000_000_000_000.0
 }
 
 /// Exact overlap volume of a rectangular cut leaf with the rectangular outer
@@ -484,28 +641,37 @@ pub fn element_report(building: scarpa.model.Building, entity_id: str) -> Elemen
         .None => net_volume,
     }
     let removed = if gross_volume > net_volume { gross_volume - net_volume } else { 0.0 }
-    let plan_area = 0.0
-    let surface_area = 0.0
+    // Axis-aligned prism and height-cell fragments: dissolve shared faces for
+    // the true exposed boundary surface and dedupe footprints for the true
+    // projected plan area.
+    let boxes: Vec<BoxI> = []
+    let footprints: Vec<RectI> = []
     for prism in evaluated.backend.prisms {
-        let dx = (prism.rectangle.max.x_um - prism.rectangle.min.x_um).to_f64() / 1_000_000.0
-        let dy = (prism.rectangle.max.y_um - prism.rectangle.min.y_um).to_f64() / 1_000_000.0
-        let dz = (prism.top_z_um - prism.base_z_um).to_f64() / 1_000_000.0
-        plan_area += dx * dy
-        surface_area += 2.0 * (dx * dy + dx * dz + dy * dz)
+        boxes.push(BoxI {
+            x0: prism.rectangle.min.x_um, y0: prism.rectangle.min.y_um, z0: prism.base_z_um,
+            x1: prism.rectangle.max.x_um, y1: prism.rectangle.max.y_um, z1: prism.top_z_um,
+        })
+        footprints.push(RectI { x0: prism.rectangle.min.x_um, y0: prism.rectangle.min.y_um, x1: prism.rectangle.max.x_um, y1: prism.rectangle.max.y_um })
     }
     for cell in evaluated.backend.height_cells {
-        let dx = (cell.rectangle.max.x_um - cell.rectangle.min.x_um).to_f64() / 1_000_000.0
-        let dy = (cell.rectangle.max.y_um - cell.rectangle.min.y_um).to_f64() / 1_000_000.0
-        let dz = (cell.top_z_um - cell.base_z_um).to_f64() / 1_000_000.0
-        plan_area += dx * dy
-        surface_area += 2.0 * (dx * dy + dx * dz + dy * dz)
+        boxes.push(BoxI {
+            x0: cell.rectangle.min.x_um, y0: cell.rectangle.min.y_um, z0: cell.base_z_um,
+            x1: cell.rectangle.max.x_um, y1: cell.rectangle.max.y_um, z1: cell.top_z_um,
+        })
+        footprints.push(RectI { x0: cell.rectangle.min.x_um, y0: cell.rectangle.min.y_um, x1: cell.rectangle.max.x_um, y1: cell.rectangle.max.y_um })
     }
+    let surface_area = if boxes.len() > 0 { boxes_exposed_surface_m2(boxes) } else { 0.0 }
+    let plan_area = if footprints.len() > 0 { footprint_union_m2(footprints) } else { 0.0 }
+    // Profile regions: one outer extrusion with holes per entity is the
+    // supported arrangement, so the boundary surface and footprint are exact
+    // closed form (arc-exact).
     let arc_count: u64 = 0
     let worst_sagitta: Option<f64> = .None
     let profile_region_count: u64 = 0
     let openings: Vec<OpeningReport> = []
     let opening_area = 0.0
     let cut_ids = component.source.tree.subtract_cut_node_ids()
+    let authored_holes = component.source.tree.outer_profile_authored_holes()
     for solid in evaluated.backend.profiles {
         for part in solid.regions {
             profile_region_count += 1
@@ -513,7 +679,14 @@ pub fn element_report(building: scarpa.model.Building, entity_id: str) -> Elemen
             let area_m2 = profile.area_m2()?
             let perimeter_m = profile.perimeter_um()? / 1_000_000.0
             let length_m = (part.end_um - part.start_um).to_f64() / 1_000_000.0
-            plan_area += area_m2
+            let horizontal = part.axis != .VerticalZ
+            let plan_contribution = if horizontal {
+                let bounds = profile.bounds_um()?
+                length_m * (bounds.2 - bounds.0).to_f64() / 1_000_000.0
+            } else {
+                area_m2
+            }
+            plan_area += plan_contribution
             surface_area += 2.0 * area_m2 + perimeter_m * length_m
             let region_arcs = profile.arc_count()
             arc_count += region_arcs
@@ -528,14 +701,20 @@ pub fn element_report(building: scarpa.model.Building, entity_id: str) -> Elemen
             for h in 0..profile.holes.len() {
                 let hole_area_um2 = -scarpa.profile.ring_signed_area_um2(profile.holes[h])?
                 let hole_area_m2 = hole_area_um2 / 1_000_000_000_000.0
-                let hole_id = if h < cut_ids.len() {
-                    "${entity_id}/cut-node-${cut_ids[h]}"
+                let hole_id = if h < authored_holes {
+                    "${entity_id}/hole-${h}"
                 } else {
-                    "${entity_id}/hole-${h - cut_ids.len()}"
+                    let cut_index = h - authored_holes
+                    if cut_index < cut_ids.len() {
+                        "${entity_id}/cut-node-${cut_ids[cut_index]}"
+                    } else {
+                        "${entity_id}/hole-${h}"
+                    }
                 }
+                let kind = if h < authored_holes { "profile-hole" } else { "profile-cut" }
                 openings.push(OpeningReport {
                     opening_id: hole_id,
-                    kind: "hole",
+                    kind: kind,
                     area_m2: hole_area_m2,
                     removed_volume_m3: hole_area_m2 * length_m,
                 })

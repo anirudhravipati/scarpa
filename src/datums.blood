@@ -166,7 +166,8 @@ pub fn find_grid_axis(grid: Grid, label: str) -> Option<GridAxis> {
 
 /// Unit direction vector (cos, sin) of an angle in millidegrees.
 pub fn direction_unit(millidegrees: i64) -> (f64, f64) {
-    let radians = millidegrees.to_f64() * std.f64.PI / 180_000.0
+    let normalized = ((millidegrees % 360_000) + 360_000) % 360_000
+    let radians = normalized.to_f64() * std.f64.PI / 180_000.0
     (std.f64.cos(radians), std.f64.sin(radians))
 }
 

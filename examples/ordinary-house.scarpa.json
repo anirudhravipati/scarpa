@@ -1856,8 +1856,8 @@
               "azimuth_convention": "CounterclockwiseFromLocalX",
               "yaw_millidegrees": 30000,
               "origin_um": {
-                "x_um": 12600000,
-                "y_um": 600000,
+                "x_um": 14200000,
+                "y_um": 1500000,
                 "z_um": 0
               }
             },
@@ -1902,8 +1902,8 @@
               "azimuth_convention": "CounterclockwiseFromLocalX",
               "yaw_millidegrees": 30000,
               "origin_um": {
-                "x_um": 12600000,
-                "y_um": 600000,
+                "x_um": 14200000,
+                "y_um": 1500000,
                 "z_um": 0
               }
             },
@@ -1948,8 +1948,8 @@
               "azimuth_convention": "CounterclockwiseFromLocalX",
               "yaw_millidegrees": 30000,
               "origin_um": {
-                "x_um": 12600000,
-                "y_um": 600000,
+                "x_um": 14200000,
+                "y_um": 1500000,
                 "z_um": 0
               }
             },
@@ -1994,8 +1994,8 @@
               "azimuth_convention": "CounterclockwiseFromLocalX",
               "yaw_millidegrees": 30000,
               "origin_um": {
-                "x_um": 12600000,
-                "y_um": 600000,
+                "x_um": 14200000,
+                "y_um": 1500000,
                 "z_um": 0
               }
             },
@@ -2040,8 +2040,8 @@
               "azimuth_convention": "CounterclockwiseFromLocalX",
               "yaw_millidegrees": 30000,
               "origin_um": {
-                "x_um": 12600000,
-                "y_um": 600000,
+                "x_um": 14200000,
+                "y_um": 1500000,
                 "z_um": 0
               }
             },
@@ -3625,7 +3625,7 @@
   "grids": [
     {
       "id": "x",
-      "name": "Longitudinal grid (A-D)",
+      "name": "Grid A-D (lines parallel to Y, x = 0..12 m)",
       "direction_millidegrees": 270000,
       "origin_um": {
         "x_um": 0,
@@ -3653,7 +3653,7 @@
     },
     {
       "id": "y",
-      "name": "Transverse grid (1-3)",
+      "name": "Grid 1-3 (lines parallel to X, y = 0..7 m)",
       "direction_millidegrees": 0,
       "origin_um": {
         "x_um": 0,

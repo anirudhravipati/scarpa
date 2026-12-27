@@ -1235,13 +1235,35 @@ pub fn Tree.outer_gross_volume_m3(tree: Tree) -> Option<f64> {
                 return .Some(area_um2 * height_um.to_f64() / 1_000_000_000_000_000_000.0)
             },
             .ProfileExtrusion { profile, length_um, .. } => {
-                return .Some(scarpa.profile.Profile2D.area_m2_lax(profile) * length_um.to_f64() / 1_000_000.0)
+                // Gross is the outer-ring area times length: authored holes and
+                // subtract cuts are part of the removed volume, never folded
+                // into gross.
+                return .Some(scarpa.profile.Profile2D.outer_area_m2_lax(profile) * length_um.to_f64() / 1_000_000.0)
             },
             .Subtract { left, .. } => { current = left },
             _ => return .None,
         }
     }
     .None
+}
+
+/// Number of holes authored directly in the outer profile leaf (0 for a
+/// rectangular Extrusion outer leaf). Evaluated profile holes are the
+/// authored holes followed by the subtract-chain cut holes.
+pub fn Tree.outer_profile_authored_holes(tree: Tree) -> u64 {
+    if tree.root >= tree.nodes.len() { return 0 }
+    let current = tree.root
+    let seen = Set.new<u64>()
+    for _step in 0..tree.nodes.len() {
+        if !seen.insert(current) { return 0 }
+        match tree.nodes[current].operation {
+            .Extrusion { .. } => return 0,
+            .ProfileExtrusion { profile, .. } => return profile.holes.len(),
+            .Subtract { left, .. } => { current = left },
+            _ => return 0,
+        }
+    }
+    0
 }
 
 /// Right-hand leaf ids of a left-nested subtract chain in root-to-outer order;

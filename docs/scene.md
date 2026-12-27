@@ -26,7 +26,7 @@ remains a compatibility wrapper that builds the Scene and renders one view.
 | `ScenePolygon`, `SceneBox`, `SceneProfileRegion`, `SceneAnnotation`, `ViewDraw` | General planar artifact, solid boxes, cut regions, datum/grid annotations and per-view selection |
 | `MaterialSwatch`, `material_palette`, `swatch_colour`, `neutral_colour` | Material palette and role colours |
 | `SceneBounds`, `AccuracyRecord`, `GeometryRegister` | Bounds and accuracy/provenance |
-| `CaptionFacts`, `DatumFaceFact`, `GlazingFact` | View-neutral caption facts |
+| `CaptionFacts`, `DatumFaceFact`, `GlazingFact` | View-neutral caption facts (`DatumFaceFact` carries the nearest axis/sign, `exact_axis` — true only for an exact signed unit axis — and the true quantized `world_normal`; `GlazingFact` carries the declared opening kind) |
 | `Scene`, `build_scene` | The built Scene |
 | `visible_face_indices`, `visible_quads`, `legend` | View selection and legend facts |
 | `caption`, `orientation_text`, `ensure_view_supported` | Core-owned vocabulary and view validation |
@@ -58,10 +58,12 @@ oblique or out-of-axis section plane with typed `Unsupported` errors. No cut
 plane is faked and an uncut projection is never presented as a plan or
 section cut.
 
-`cut_kept_positive_side(cut)` fixes the keep convention: a section cut at an
-axis-aligned plane removes the geometry on the viewer's side and keeps the
-geometry the view looks toward (the opposite side); a plan cut keeps geometry
-at or below the plane (looking down -Z).
+`cut_kept_positive_side(cut)` fixes the keep convention: `ViewDefinition.direction`
+points from the scene toward the viewer, i.e. opposite the look direction.
+Looking toward -X puts the viewer on the +X side; the viewer side is removed
+and the looked-toward side stays (`x <= plane` for -X, `x >= plane` for +X;
+likewise for Y). A plan cut keeps geometry at or below the plane (looking
+down -Z).
 
 The CLI labels map into the ontology as:
 
@@ -106,7 +108,8 @@ adds, for Phase 1 geometry:
   straddling vertical profile region contributes triangulated cut poche at
   the plane; a straddling horizontal beam contributes the profile line
   intervals at the plane. Nothing above the cut plane is drawn.
-- **Section cuts**: an axis-aligned plane removes the viewer side. Solids
+- **Section cuts**: an axis-aligned plane removes the viewer side (the side
+  opposite the look direction) and keeps the looked-toward side. Solids
   wholly kept keep their viewer-facing face; straddling boxes get a cut cap
   at the plane (single layer band when the plane slices a coupled stack along
   its layer axis). Straddling vertical profile regions are clipped to the
@@ -212,16 +215,27 @@ strings. Caption clauses are conditional on Scene facts:
 - glazing sentences are built from each `GlazingFact`: material ids, total
   thickness when constant, whether it is a single homogeneous conduction layer
   (a 1D conduction proxy, not a glazed-unit specification), evaluated flushness
-  (`flush at exterior datum (<axis>)` iff the evaluated datum offset is 0;
-  otherwise the offset is stated as not flush), cut attribution, and always
-  `no frame, sill, head, jamb or reveal modelled`;
+  (`flush at declared host datum (<axis>)` iff the evaluated datum offset is
+  0; otherwise the offset is stated as not flush — the datum is a declared
+  face and is never presumed to be exterior; rotated-frame datums report their
+  true quantized world normal), cut attribution, and always
+  `no frame, sill, head, jamb or reveal modelled`; declared `Door` infills
+  are worded `Door infill layer ... not a door-leaf specification`, identical
+  sentences from repeated openings are deduplicated;
 - opening-cut wording appears only when openings and prisms exist; flat-cell
   wording appears only when height cells exist;
 - legend notes appear only for coupled assemblies (`Coupled datum face = first
   declared layer`, the shared outward datum direction when unique, `opposite
   face = last declared layer`, `EnvelopeCoupled cut faces show the evaluated
   layer build-up as bands`) or FixedEnvelope fields (`FixedEnvelope: projected
-  fields, not a coupled build-up; cut faces stay neutral`);
+  fields, not a coupled build-up; cut faces stay neutral`); the cut-poche note
+  appears only on views with an active cut plane; the axis-path draw-order note
+  (`Draw order = exact BSP splitting ...`) is emitted only for axis scenes and
+  is replaced by the screen-space occlusion note on general scenes; the faces
+  line reports `drawn visible fragments ... viewer-facing faces` on the general
+  path and keeps the Phase 0 `drawn polygons ... visible faces` wording on the
+  axis path; a Scene with both polygonal and arc profile regions reports the
+  arc tessellation clause instead of claiming straight edges only;
 - sentences are word-wrapped deterministically to 200 characters per line;
 - the SVG backend reserves one line per wrapped sentence (never truncating:
   `caption_canvas_height` grows the canvas height to fit every caption and
@@ -237,14 +251,17 @@ An SVG backend (`scarpa.render.render_scene`) consumes a Scene and a
 `ViewDefinition` (the CLI render diagnostic reaches it through
 `scarpa.sdk.query(.Render { view })`):
 
-1. checks the view kind, selects visible faces and quads;
-2. projects world quads with the view basis into the fixed 1120 px wide layout
+1. checks the view kind, selects visible faces and quads (`view_draw`);
+2. projects world faces with the view basis into the fixed 1120 px wide layout
    (760 px tall for the committed examples; the height grows deterministically
    when caption or legend-note lines would otherwise fall outside the canvas);
-3. orders axis-aligned colour quads exactly far-to-near with the BSP over quad
-   planes (split pieces keep parent identity and only stroke sides on the
-   parent face outline);
-4. writes flat material/role colours, the legend, scale cue, triad and the
+3. axis path: orders axis-aligned colour quads exactly far-to-near with the
+   BSP over quad planes (split pieces keep parent identity and only stroke
+   sides on the parent face outline); general path: computes exact visible
+   fragments of convex planar faces by clipping far polygons against the
+   screen projections of nearer faces (ray-plane depth at an overlap sample);
+4. writes flat material/role colours, the legend, scale cue (along the world
+   horizontal axis that projects onto screen right), triad and the
    core-produced caption text.
 
 Any future backend (interactive viewport, raster/GPU) consumes the same

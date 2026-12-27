@@ -105,7 +105,8 @@ For a multi-scenario building, use `quantity_report_for_scenario` at the API lay
 
 - Integer micrometres for coordinates, profiles, extrusions, layer thicknesses, and opening positions. `1_000_000 µm = 1 m`; +Z is up. The supported bounded domain is `±10^15 µm`, heights/positive dimensions up to `10^15 µm`; source transforms, opening extents/overlap, instance grids and bounds are range-checked before addition or rotation. Local frames support `CounterclockwiseFromLocalX` only; `ClockwiseFromNorth` local frames reject explicitly, while `Site` metadata may retain clockwise orientation. Arbitrary yaw about +Z is supported: quarter turns keep the exact integer transform (zero numeric tolerance), other angles rotate in f64 and round to micrometres (declared 1e-6 m tolerance); sloped/tilted 3D frames stay unsupported. Layer base/uniform thicknesses are bounded and coupled totals checked with `Unsupported` on overflow; instance grid origins/steps and extreme placements are validated at load (zero counts invalid; counts are unsigned).
 - Phase 1 profiles (`scarpa.profile`) are closed integer-micrometre rings of line and circular-arc segments (endpoint + signed millidegree sweep, |sweep| < 360°) with clockwise holes. Profile areas, perimeters and extruded volumes are closed-form in the arc geometry; drawing, triangulation and cut clipping tessellate arcs into chords with sagitta at most 500 µm + 1 µm rounding and at most 1024 chords per ring (larger arcs reject typed `Unsupported`). Profile subtract-chain cuts must be full-height and stay strictly inside the outer profile as disjoint holes; partial-height, boundary-crossing, overlapping, nested or oblique-plane cases reject typed `Unsupported` rather than approximating.
-- Levels (`scarpa.datums.Level`) are ordered with strictly increasing elevations and storey heights equal to the next elevation difference; grids are labelled axis families with normalized direction and optional exact spacing. Plan cuts resolve a declared level plus cut height (default 1200 mm); section cuts are axis-aligned vertical planes looking toward a named direction (`section:<x|y>:<offset_mm>:<look>`). Derived `ElementReport`s give exact volumes, plan/surface areas, openings and holes independently of the projected 1D thermal kernel (which rejects profile hosts typed).`Space` stays a declared boundary list: no automatic room detection or inferred areas.
+- The committed `examples/wave-field-roof.scarpa.json` is persisted at schema version 3 (regenerated once from the Phase 0 schema-2 file: the only changed line is the `schema_version` leaf; geometry, design digest, renders and run/replay outputs are unchanged).
+- Levels (`scarpa.datums.Level`) are ordered with strictly increasing elevations and storey heights equal to the next elevation difference; grids are labelled axis families with normalized direction and optional exact spacing. Plan cuts resolve a declared level plus cut height (default 1200 mm); section cuts are axis-aligned vertical planes looking toward a named direction (`section:<x|y>:<offset_mm>:<look>`). Derived `ElementReport`s give exact volumes (gross outer leaf minus holes/cuts), exact exposed boundary surface (shared faces of touching prism/height-cell fragments dissolved; a single profile extrusion as 2*area + perimeter*length) and exact projected footprint (union of overlapping footprints; profile area for vertical extrusions; length * horizontal profile extent for horizontal extrusions), plus openings and holes, independently of the projected 1D thermal kernel (which rejects profile hosts typed). An opening that reaches an element edge removes the adjacent edge strip and has no reveal there. `Space` stays a declared boundary list: no automatic room detection or inferred areas.
 - Right-handed local frames and explicitly named reference faces. Current coupled-wall support uses negative-Y exterior and positive-Y inward growth. Other reference frames and full 3D orientations are not silently approximated.
 - Versioned formulas with normalized surface coordinates `u,v ∈ [0,1]`. Wave and parametric evaluations are midpoint-height cells, not exact NURBS or curved solids. A wave's local midpoint error bound is `amplitude_um * 2π * cell_width_um / (2 * period_um) + 0.5 µm`; the wave-field roof fixture reports about `235619.949 µm`, not an incorrectly unit-scaled value.
 - Thermal resistance is `Rsi + Σ(thickness_m / conductivity) + Rse`. Areas/integrals and heat flow use an explicit steady/static 1D model. The material-property schema and report provenance carry units and revision information.
@@ -139,31 +140,61 @@ The test suite exercises the ordinary behavior plus Hemostat-generated CSG ident
 
 The authoritative numerical and command results for the current committed gate are recorded in the accompanying PR/checkpoint report. They are not inferred from the presence of a test file or an older native binary.
 
-## Checkpoint validation — 2026-12-27 (Phase 1 geometry)
+## Checkpoint validation — 2026-12-27 (Phase 1 geometry, review-fix successor)
 
-Measured on this Windows host with Blood 0.0.23 and LLVM 23.1.7:
+Measured on this Windows host with Blood 0.0.23 and LLVM 23.1.7 after the PR #6
+review-fix successor commit:
 
 - `blood pkg fetch` → `pkg: 2 verified dependencies`.
 - `blood check --all-errors` → `ok: check`.
-- `blood test --all-reaching --engine native --timeout 120` (with `BLOOD_NO_VERDICT_CACHE=1`) → **141 of 141 passed** (`listed=0 picked=141 executed=141 passed=141 failed=0 skipped=0 refused=0`), including the new `tests/phase1_tests.blood` (profiles/arcs/holes, arbitrary yaw, levels/grids, profile extrusion, subtract-chain holes, element reports, plan/section cuts, v2→v3 migration, committed ordinary-house example and renders, wall run/replay determinism) and the updated Phase 0 suites.
+- `blood test --all-reaching --engine native --timeout 120` (with `BLOOD_NO_VERDICT_CACHE=1`) → **147 of 147 passed** (`listed=0 picked=147 executed=147 passed=147 failed=0 skipped=0 refused=0`), including the 22 Phase 1 tests (profiles/arcs/holes, arbitrary yaw, huge-yaw reduction, levels/grids, profile extrusion, subtract-chain holes and authored-hole gross/removed consistency, exact exposed boundary surface and projected footprint closed-form oracles, plan-cut overflow checking, section keep-side convention, plan/section cuts, v2→v3 migration, committed ordinary-house example and renders, preserved-mesh CLI load, wall run/replay determinism) and the updated Phase 0 suites.
 - `blood lint src tests` → **0 findings**.
 - `blood build -o build/scarpa-phase1.exe` → `ok: built scarpa.cli.main`.
-- All seven Phase 0 committed SVGs (`docs/renders/wall-*.svg`, `wave-field-*.svg`) remain byte-identical; the wall/wave design digests `6b222819a37c` / `7577213a4a30` are unchanged. The previously committed `examples/insulated-wall.scarpa.json` (v1) and `examples/wave-field-roof.scarpa.json` migrate through v2 to schema version 3 with no levels/grids emitted.
-- Native `run` / `replay` on `examples/insulated-wall.scarpa.json` produce byte-identical journal and saved-building JSON.
-- Phase 1 CLI smoke: `scarpa example ordinary-house examples\ordinary-house.scarpa.json` exits 0; `render ... plan:ground:1200` and `render ... section:x:6000:-x` write deterministic SVGs identical to the committed renders; unknown level `plan:attic` fails typed with `unknown level: attic` and writes no file; unknown view `front` returns usage exit 2.
-- Measured CLI latency and peak working set (11 runs each after one warm-up, same host, p50/p95/peak; baseline = native executable built from `main` c82ef52 in a separate worktree):
+- Committed SVGs regenerated and byte-checked by tests: the five
+  `docs/renders/ordinary-house-*.svg` were regenerated (corrected section
+  keep side, scale-cue axis, glazing/door wording, general-path captions,
+  moved garden room, renamed grids); `wall-axonometric.svg`, `wall-top.svg`,
+  `wall-elevation.svg` and `wall-after-axonometric.svg` were regenerated once
+  for the wording change `flush at declared host datum` (interior datum faces
+  are no longer called exterior). The three `wave-field-*.svg` renders are
+  byte-identical to Phase 0. `examples/wave-field-roof.scarpa.json` is
+  regenerated at schema version 3 (single changed line `schema_version` 2→3;
+  geometry, design digest and renders unchanged).
+- Wall/wave design digests unchanged (`6b222819a37c` / `7577213a4a30`), as are
+  the layered-wall (`12c091dbb8d0`) and high-rise (`eb6bdb1c8aa1`) fixture
+  digests checked by the native suites.
+- Native `run` / `replay` on `examples/insulated-wall.scarpa.json` produce
+  byte-identical journal and saved-building JSON.
+- Phase 1 CLI smoke: `scarpa example ordinary-house examples\ordinary-house.scarpa.json`
+  exits 0; `render ... plan:ground:1200` and `render ... section:x:6000:-x`
+  write deterministic SVGs identical to the committed renders; `section:x:6000:-x`
+  keeps x <= 6 m (garden room at x >= 12.7 m excluded), `section:x:6000:+x`
+  keeps x >= 6 m (garden room present), and the section scale cue reads
+  `scale: <n> m along +Y (<px> px)` with a positive bar length; unknown level
+  `plan:attic` fails typed with `unknown level: attic` and writes no file;
+  unknown view `front` returns usage exit 2. A building carrying a preserved
+  `Mesh` source still loads (`load` exit 0) and prints
+  `Element synthetic-mesh: not evaluated — unsupported exact triangle-mesh evaluation`.
+- Measured CLI latency and peak working set (11 runs each after one warm-up,
+  same host, p50/p95/peak; baseline = native executable built from `main`
+  c82ef52 in a separate worktree; the baseline reads the schema-2 wave copy
+  because Phase 0 cannot decode schema 3):
 
 | Workload | baseline p50 ms | Phase 1 p50 ms | Phase 1 p95 ms | Phase 1 peak MB |
 | --- | --- | --- | --- | --- |
-| wall report | 39.92 | 44.31 | 52.95 | 2.45 |
-| wall render axonometric | 58.89 | 58.58 | 68.84 | 2.45 |
-| wave report | 88.51 | 95.43 | 104.32 | 2.45 |
-| wave render axonometric | 109.05 | 109.66 | 117.03 | 2.45 |
-| ordinary-house report (new) | n/a | 48.72 | 57.85 | 2.45 |
-| ordinary-house render axonometric (new) | n/a | 75.71 | 86.23 | 2.45 |
-| ordinary-house render plan:ground (new) | n/a | 132.68 | 148.40 | 2.45 |
-| ordinary-house render section (new) | n/a | 65.05 | 78.59 | 4.04 |
+| wall report | 63.38 | 60.43 | 93.18 | 4.96 |
+| wall render axonometric | 61.27 | 64.80 | 84.67 | 2.45 |
+| wave report | 123.42 | 128.09 | 156.00 | 2.45 |
+| wave render axonometric | 155.81 | 146.93 | 180.15 | 2.45 |
+| ordinary-house report (new) | n/a | 63.09 | 95.90 | 2.45 |
+| ordinary-house render axonometric (new) | n/a | 92.77 | 111.94 | 2.45 |
+| ordinary-house render plan:ground (new) | n/a | 165.24 | 220.17 | 2.45 |
+| ordinary-house render section (new) | n/a | 73.90 | 98.60 | 2.45 |
 
-Wall/wave renders are byte-identical between baseline and Phase 1; the overhead on report workloads is within run-to-run noise (a few milliseconds). Peak working set on the baseline run of wall axonometric read 4.21 MB with the other baseline runs at 2.45 MB.
+Wall/wave renders are byte-identical between baseline and Phase 1. This
+second measurement session ran on a busier host than the first PR #6 session
+(p95 spreads are wide and absolute latencies are higher for baseline and new
+alike); paired baseline/new medians differ by within-run noise and show no
+systematic Phase 1 regression.
 
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.
