@@ -275,20 +275,53 @@ pub fn InstanceField.sample(field: InstanceField, row: u64, column: u64) -> Inst
     }
 }
 
+/// True when the frame yaw is an exact multiple of 90 degrees; those frames
+/// keep the exact integer quarter-turn transform. Other yaw angles rotate
+/// about +Z by a floating-point cosine/sine rounded to the nearest micrometre.
+pub fn yaw_is_quarter_turn(yaw_millidegrees: i64) -> bool {
+    yaw_millidegrees % 90_000 == 0
+}
+
+@derive(std.Eq, Copy)
+pub struct RotatedOffset {
+    pub x_um: i64,
+    pub y_um: i64,
+}
+
+/// Rotate a local horizontal offset about +Z by `yaw_millidegrees`
+/// (counterclockwise). Quarter turns stay exact integer arithmetic; other
+/// angles use f64 trigonometry rounded to the nearest micrometre (at most
+/// 0.5 um rounding error per coordinate, declared as numeric tolerance 1e-6 m).
+pub fn rotate_xy_um(x_um: i64, y_um: i64, yaw_millidegrees: i64) -> RotatedOffset fails { scarpa.model.ModelError } {
+    if scarpa.contracts.yaw_is_quarter_turn(yaw_millidegrees) {
+        let turn = (yaw_millidegrees % 360_000) / 90_000
+        let turn_normalized = if turn < 0 { turn + 4 } else { turn }
+        match turn_normalized {
+            0 => RotatedOffset { x_um: x_um, y_um: y_um },
+            1 => RotatedOffset { x_um: -y_um, y_um: x_um },
+            2 => RotatedOffset { x_um: -x_um, y_um: -y_um },
+            _ => RotatedOffset { x_um: y_um, y_um: -x_um },
+        }
+    } else {
+        let radians = yaw_millidegrees.to_f64() * std.f64.PI / 180_000.0
+        let cosine = std.f64.cos(radians)
+        let sine = std.f64.sin(radians)
+        let rotated_x = std.f64.round(x_um.to_f64() * cosine - y_um.to_f64() * sine)
+        let rotated_y = std.f64.round(x_um.to_f64() * sine + y_um.to_f64() * cosine)
+        if !rotated_x.is_finite() || !rotated_y.is_finite() || rotated_x < -1.0e15 || rotated_x > 1.0e15 || rotated_y < -1.0e15 || rotated_y > 1.0e15 {
+            fail .Unsupported { feature: "coordinates beyond bounded micrometres", detail: "rotated offset leaves the bounded micrometre domain" }
+        }
+        RotatedOffset { x_um: rotated_x.to_i64(), y_um: rotated_y.to_i64() }
+    }
+}
+
 pub fn Frame.to_world(frame: Frame, point: scarpa.model.Point3) -> scarpa.model.Point3 fails { scarpa.model.ModelError } {
     frame.validate()?
     scarpa.geometry.validate_point_um(point)?
-    let turn = (frame.yaw_millidegrees % 360_000) / 90_000
-    let turn_normalized = if turn < 0 { turn + 4 } else { turn }
-    let (x, y) = match turn_normalized {
-        0 => (point.x_um, point.y_um),
-        1 => (-point.y_um, point.x_um),
-        2 => (-point.x_um, -point.y_um),
-        _ => (point.y_um, -point.x_um),
-    }
+    let rotated = scarpa.contracts.rotate_xy_um(point.x_um, point.y_um, frame.yaw_millidegrees)?
     scarpa.model.Point3 {
-        x_um: scarpa.geometry.checked_add_um(x, frame.origin_um.x_um)?,
-        y_um: scarpa.geometry.checked_add_um(y, frame.origin_um.y_um)?,
+        x_um: scarpa.geometry.checked_add_um(rotated.x_um, frame.origin_um.x_um)?,
+        y_um: scarpa.geometry.checked_add_um(rotated.y_um, frame.origin_um.y_um)?,
         z_um: scarpa.geometry.checked_add_um(point.z_um, frame.origin_um.z_um)?,
     }
 }
@@ -346,10 +379,8 @@ pub fn Frame.validate(frame: Frame) -> () fails { scarpa.model.ModelError } {
         .CounterclockwiseFromLocalX => {},
         .ClockwiseFromNorth => fail .Unsupported { feature: "clockwise-from-north local frame", detail: "local geometry frames currently support CounterclockwiseFromLocalX only; Site metadata may retain ClockwiseFromNorth" },
     }
-    let quarter_turn = frame.yaw_millidegrees % 90_000
-    if quarter_turn != 0 {
-        fail .Unsupported { feature: "non-axis-aligned local frames", detail: "${frame.id} requires a general 3D frame backend" }
-    }
+    // Arbitrary yaw about +Z is supported since Phase 1: quarter turns use the
+    // exact integer path, other angles rotate in f64 and round to micrometres.
 }
 
 pub fn Frame.local_frame() -> Frame {
@@ -364,15 +395,28 @@ pub fn Frame.local_frame() -> Frame {
 
 pub fn Frame.world_normal(frame: Frame, face: ReferenceFace) -> Normal {
     let normal = face_normal(face)
-    let turn = (frame.yaw_millidegrees % 360_000) / 90_000
-    let turn_normalized = if turn < 0 { turn + 4 } else { turn }
-    let (x, y) = match turn_normalized {
-        0 => (normal.x_milli, normal.y_milli),
-        1 => (-normal.y_milli, normal.x_milli),
-        2 => (-normal.x_milli, -normal.y_milli),
-        _ => (normal.y_milli, -normal.x_milli),
+    if scarpa.contracts.yaw_is_quarter_turn(frame.yaw_millidegrees) {
+        let turn = (frame.yaw_millidegrees % 360_000) / 90_000
+        let turn_normalized = if turn < 0 { turn + 4 } else { turn }
+        let (x, y) = match turn_normalized {
+            0 => (normal.x_milli, normal.y_milli),
+            1 => (-normal.y_milli, normal.x_milli),
+            2 => (-normal.x_milli, -normal.y_milli),
+            _ => (normal.y_milli, -normal.x_milli),
+        }
+        Normal { x_milli: x, y_milli: y, z_milli: normal.z_milli }
+    } else {
+        let radians = frame.yaw_millidegrees.to_f64() * std.f64.PI / 180_000.0
+        let cosine = std.f64.cos(radians)
+        let sine = std.f64.sin(radians)
+        let nx = normal.x_milli.to_f64()
+        let ny = normal.y_milli.to_f64()
+        Normal {
+            x_milli: std.f64.round(nx * cosine - ny * sine).to_i64(),
+            y_milli: std.f64.round(nx * sine + ny * cosine).to_i64(),
+            z_milli: normal.z_milli,
+        }
     }
-    Normal { x_milli: x, y_milli: y, z_milli: normal.z_milli }
 }
 
 pub fn Frame.rotate_face(frame: Frame, face: ReferenceFace) -> ReferenceFace {

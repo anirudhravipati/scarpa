@@ -196,6 +196,9 @@ fn evaluate_quantities(building: scarpa.model.Building, boundary_id: str, scenar
     building.entities.require(boundary_id, .Quantities)?
     let geometry = building.entities.geometry(boundary_id)?
     let evaluated = geometry.source.evaluate()?
+    if evaluated.backend.profiles.len() > 0 {
+        fail .Unsupported { feature: "projected thermal quantity report on profile-extruded geometry", detail: "the 1D projected U/value/cost kernel reads flat rectangular projected patches; profile-extruded elements report exact geometry areas, volumes and layers through ElementReport instead" }
+    }
     let solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len()
     if solid_count > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
     let patches = evaluated.backend.surface_patches(geometry.surface, 1, 1)?
@@ -300,6 +303,11 @@ pub fn evaluated_material_patches(building: scarpa.model.Building, entity_id: st
     let .Some(geometry) = building.entities.optional_geometry(entity_id) else { return [] }
     let .Some(stack) = building.entities.optional_material_stack(entity_id) else { return [] }
     let evaluated = geometry.source.evaluate()?
+    if evaluated.backend.profiles.len() > 0 && evaluated.backend.prisms.len() == 0 && evaluated.backend.height_cells.len() == 0 {
+        // Profile-extruded solids carry no flat projected rectangular patches;
+        // the Scene colours their faces from declared layer order instead.
+        return []
+    }
     let solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len()
     if solid_count > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
     if stack.layers.len() == 0 { return [] }
@@ -349,4 +357,239 @@ pub fn quantity_report_for_scenario(building: scarpa.model.Building, boundary_id
 pub fn quantity_report(building: scarpa.model.Building, boundary_id: str) -> BoundaryReport fails { scarpa.model.ModelError } {
     if building.scenarios.len() != 1 { fail .InvalidModel { detail: "multiple analysis scenarios require an explicit scenario ID" } }
     evaluate_quantities(building, boundary_id, building.scenarios[0].clone())?
+}
+
+// ------------------------------------------------------ element reports ----
+
+/// One cut through an element: a declared door/window opening entity, an
+/// authored profile hole, or a declared profile subtract chain leaf.
+@derive(std.Json, std.Eq)
+pub struct OpeningReport {
+    pub opening_id: str,
+    /// "door", "window" for declared opening entities; "hole" for authored
+    /// profile holes and declared profile subtract-chain cuts.
+    pub kind: str,
+    /// Cut area: exact width x height for rectangular vertical openings;
+    /// closed-form profile hole area (f64 micrometre edges, exact for arcs).
+    pub area_m2: f64,
+    /// Exact volume removed from the host by this cut.
+    pub removed_volume_m3: f64,
+}
+
+/// Derived geometry report for one element, independent of thermal/field
+/// kernels. Every number comes from evaluated geometry: volumes and profile
+/// areas are closed-form (arc-exact), tessellated quantities are labelled by
+/// the arc chord count and sagitta bound. `plan_area_m2` is the sum of the
+/// evaluated solids' horizontal footprints (not a union and not a room).
+@derive(std.Json, std.Eq)
+pub struct ElementReport {
+    pub entity_id: str,
+    pub element_kind: str,
+    pub net_volume_m3: f64,
+    pub gross_volume_m3: f64,
+    pub removed_volume_m3: f64,
+    pub plan_area_m2: f64,
+    pub surface_area_m2: f64,
+    pub prism_count: u64,
+    pub height_cell_count: u64,
+    pub profile_region_count: u64,
+    pub arc_count: u64,
+    pub arc_sagitta_upper_bound_um: Option<f64>,
+    pub openings: Vec<OpeningReport>,
+    pub opening_area_m2: f64,
+    pub material_ids: Vec<str>,
+    pub geometry_mesh_hash: str,
+    pub geometry_volume_hash: str,
+}
+
+fn element_kind_label(kind: scarpa.ecs.EntityKind) -> str {
+    match kind {
+        .Boundary { kind: boundary } => match boundary {
+            .Wall => "boundary:wall",
+            .Slab => "boundary:slab",
+            .Roof => "boundary:roof",
+            .Partition => "boundary:partition",
+            .Column => "boundary:column",
+            .Beam => "boundary:beam",
+        },
+        .Opening => "opening",
+        .Agent => "agent",
+        .Space => "space",
+        .Custom => "custom",
+    }
+}
+
+fn opening_kind_label(kind: scarpa.model.OpeningKind) -> str {
+    match kind {
+        .Door => "door",
+        .Window => "window",
+    }
+}
+
+/// Exact overlap volume of a rectangular cut leaf with the rectangular outer
+/// leaf of the same subtract host, in m^3.
+fn rectangular_cut_volume(building: scarpa.model.Building, entity_id: str, cut_node_id: u64) -> f64 {
+    let host_component = building.entities.optional_geometry(entity_id)
+    let .Some(component) = host_component else { return 0.0 }
+    let tree = component.source.tree
+    if cut_node_id >= tree.nodes.len() { return 0.0 }
+    let cut_op = tree.nodes[cut_node_id].operation
+    let .Extrusion { rectangle: cut_rect, base_z_um: cut_base, height_um: cut_height } = cut_op else { return 0.0 }
+    // Outer leaf: walk the left-nested subtract chain from the root.
+    let outer_rect = scarpa.geometry.Rect2 { min: cut_rect.min, max: cut_rect.max }
+    let outer_base: i64 = 0
+    let outer_top: i64 = 0
+    let has_outer = false
+    let current = tree.root
+    let seen = Set.new<u64>()
+    for _step in 0..tree.nodes.len() {
+        if !has_outer && current < tree.nodes.len() && seen.insert(current) {
+            match tree.nodes[current].operation {
+                .Extrusion { rectangle, base_z_um, height_um } => {
+                    outer_rect.min = rectangle.min
+                    outer_rect.max = rectangle.max
+                    outer_base = base_z_um
+                    outer_top = base_z_um + height_um
+                    has_outer = true
+                },
+                .Subtract { left, .. } => { current = left },
+                _ => {},
+            }
+        }
+    }
+    if !has_outer { return 0.0 }
+    let cut_top = cut_base + cut_height
+    let min_x = if cut_rect.min.x_um > outer_rect.min.x_um { cut_rect.min.x_um } else { outer_rect.min.x_um }
+    let max_x = if cut_rect.max.x_um < outer_rect.max.x_um { cut_rect.max.x_um } else { outer_rect.max.x_um }
+    let min_y = if cut_rect.min.y_um > outer_rect.min.y_um { cut_rect.min.y_um } else { outer_rect.min.y_um }
+    let max_y = if cut_rect.max.y_um < outer_rect.max.y_um { cut_rect.max.y_um } else { outer_rect.max.y_um }
+    let min_z = if cut_base > outer_base { cut_base } else { outer_base }
+    let max_z = if cut_top < outer_top { cut_top } else { outer_top }
+    if max_x <= min_x || max_y <= min_y || max_z <= min_z { return 0.0 }
+    (max_x - min_x).to_f64() * (max_y - min_y).to_f64() * (max_z - min_z).to_f64() / 1_000_000_000_000_000_000.0
+}
+
+/// Derived geometry report for one entity. Fails `UnknownId` when the entity
+/// or its geometry component does not exist; unsupported geometry keeps its
+/// typed `Unsupported` error.
+pub fn element_report(building: scarpa.model.Building, entity_id: str) -> ElementReport fails { scarpa.model.ModelError } {
+    let entity = building.entities.entity(entity_id)?
+    let component = building.entities.geometry(entity_id)?
+    let evaluated = component.source.evaluate()?
+    let solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len() + evaluated.backend.profiles.len()
+    if solid_count > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
+    let net_volume = evaluated.backend.volume_m3()
+    let gross_volume = match component.source.tree.outer_gross_volume_m3() {
+        .Some(value) => value,
+        .None => net_volume,
+    }
+    let removed = if gross_volume > net_volume { gross_volume - net_volume } else { 0.0 }
+    let plan_area = 0.0
+    let surface_area = 0.0
+    for prism in evaluated.backend.prisms {
+        let dx = (prism.rectangle.max.x_um - prism.rectangle.min.x_um).to_f64() / 1_000_000.0
+        let dy = (prism.rectangle.max.y_um - prism.rectangle.min.y_um).to_f64() / 1_000_000.0
+        let dz = (prism.top_z_um - prism.base_z_um).to_f64() / 1_000_000.0
+        plan_area += dx * dy
+        surface_area += 2.0 * (dx * dy + dx * dz + dy * dz)
+    }
+    for cell in evaluated.backend.height_cells {
+        let dx = (cell.rectangle.max.x_um - cell.rectangle.min.x_um).to_f64() / 1_000_000.0
+        let dy = (cell.rectangle.max.y_um - cell.rectangle.min.y_um).to_f64() / 1_000_000.0
+        let dz = (cell.top_z_um - cell.base_z_um).to_f64() / 1_000_000.0
+        plan_area += dx * dy
+        surface_area += 2.0 * (dx * dy + dx * dz + dy * dz)
+    }
+    let arc_count: u64 = 0
+    let worst_sagitta: Option<f64> = .None
+    let profile_region_count: u64 = 0
+    let openings: Vec<OpeningReport> = []
+    let opening_area = 0.0
+    let cut_ids = component.source.tree.subtract_cut_node_ids()
+    for solid in evaluated.backend.profiles {
+        for part in solid.regions {
+            profile_region_count += 1
+            let profile = part.profile
+            let area_m2 = profile.area_m2()?
+            let perimeter_m = profile.perimeter_um()? / 1_000_000.0
+            let length_m = (part.end_um - part.start_um).to_f64() / 1_000_000.0
+            plan_area += area_m2
+            surface_area += 2.0 * area_m2 + perimeter_m * length_m
+            let region_arcs = profile.arc_count()
+            arc_count += region_arcs
+            if region_arcs > 0 {
+                let tess = profile.tessellate()?
+                let sagitta = scarpa.profile.tess_profile_sagitta_um(tess)
+                worst_sagitta = match worst_sagitta {
+                    .Some(existing) => .Some(if sagitta > existing { sagitta } else { existing }),
+                    .None => .Some(sagitta),
+                }
+            }
+            for h in 0..profile.holes.len() {
+                let hole_area_um2 = -scarpa.profile.ring_signed_area_um2(profile.holes[h])?
+                let hole_area_m2 = hole_area_um2 / 1_000_000_000_000.0
+                let hole_id = if h < cut_ids.len() {
+                    "${entity_id}/cut-node-${cut_ids[h]}"
+                } else {
+                    "${entity_id}/hole-${h - cut_ids.len()}"
+                }
+                openings.push(OpeningReport {
+                    opening_id: hole_id,
+                    kind: "hole",
+                    area_m2: hole_area_m2,
+                    removed_volume_m3: hole_area_m2 * length_m,
+                })
+                opening_area += hole_area_m2
+            }
+        }
+    }
+    for entry in building.entities.openings_for_host(entity_id) {
+        let opening = entry.value
+        let rectangle = scarpa.geometry.checked_opening_rectangle(opening.min_u_um, opening.min_v_um, opening.width_um, opening.height_um)?
+        let area_m2 = (rectangle.max.x_um - rectangle.min.x_um).to_f64() * (rectangle.max.y_um - rectangle.min.y_um).to_f64() / 1_000_000_000_000.0
+        let removed_volume = match opening.cut_node_id {
+            .Some(node_id) => rectangular_cut_volume(building, entity_id, node_id),
+            .None => 0.0,
+        }
+        openings.push(OpeningReport {
+            opening_id: entry.entity_id.clone(),
+            kind: opening_kind_label(opening.kind),
+            area_m2: area_m2,
+            removed_volume_m3: removed_volume,
+        })
+        opening_area += area_m2
+    }
+    let material_ids: Vec<str> = []
+    if building.entities.optional_material_stack(entity_id) is .Some(stack) {
+        for layer in stack.layers { material_ids.push(layer.base.material_id.clone()) }
+    }
+    ElementReport {
+        entity_id: entity_id.clone(),
+        element_kind: element_kind_label(entity.kind),
+        net_volume_m3: net_volume,
+        gross_volume_m3: gross_volume,
+        removed_volume_m3: removed,
+        plan_area_m2: plan_area,
+        surface_area_m2: surface_area,
+        prism_count: evaluated.backend.prisms.len(),
+        height_cell_count: evaluated.backend.height_cells.len(),
+        profile_region_count: profile_region_count,
+        arc_count: arc_count,
+        arc_sagitta_upper_bound_um: worst_sagitta,
+        openings: openings,
+        opening_area_m2: opening_area,
+        material_ids: material_ids,
+        geometry_mesh_hash: evaluated.mesh_hash(),
+        geometry_volume_hash: evaluated.volume_hash(),
+    }
+}
+
+/// Derived geometry reports for every entity that owns a geometry component,
+/// in declared component order.
+pub fn element_reports(building: scarpa.model.Building) -> Vec<ElementReport> fails { scarpa.model.ModelError } {
+    let reports: Vec<ElementReport> = []
+    for entry in building.entities.geometry {
+        reports.push(element_report(building, entry.entity_id)?)
+    }
+    reports
 }

@@ -1,0 +1,799 @@
+/// First-class 2D profiles for the Phase 1 geometry layer.
+///
+/// A profile is one closed outer ring of straight and circular-arc segments
+/// (counterclockwise, positive signed area) plus optional circular-arc/line
+/// holes (clockwise, negative signed area). Coordinates are integer
+/// micrometres in the local profile plane, matching the building's bounded
+/// micrometre domain.
+///
+/// Exactness contract:
+/// - areas, perimeter and centroid-free plan quantities of profiles with line
+///   and circular-arc edges are evaluated in closed form (f64 in micrometres,
+///   exact for the declared integer edges up to floating-point rounding);
+/// - drawing, triangulation and planar clipping use the conforming
+///   tessellation produced by `tessellate`, which replaces every arc with
+///   chords so that the worst chord sagitta does not exceed
+///   `ARC_SAGITTA_TOLERANCE_UM` (500 um) unless the declared chord budget per
+///   ring is exhausted, in which case validation fails typed as `Unsupported`.
+namespace scarpa.profile
+
+pub const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000
+pub const MAX_RING_SEGMENTS: u64 = 256
+pub const MAX_HOLES: u64 = 32
+pub const MAX_CHORDS_PER_RING: u64 = 1024
+/// Worst allowed chord sagitta (micrometres) for tessellated arcs.
+pub const ARC_SAGITTA_TOLERANCE_UM: f64 = 500.0
+pub const TESSELLATION_METHOD: str = "circular arcs replaced by straight chords; chord sagitta at most the declared tolerance plus 1 um endpoint rounding"
+
+fn invalid(detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+}
+
+fn unsupported(feature: str, detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+}
+
+pub fn point(x_um: i64, y_um: i64) -> scarpa.model.Point2 {
+    scarpa.model.Point2 { x_um, y_um }
+}
+
+fn coordinate_in_range(value: i64) -> bool {
+    value >= -COORDINATE_LIMIT_UM && value <= COORDINATE_LIMIT_UM
+}
+
+@derive(std.Json, std.Eq, Copy)
+pub enum RingSegment {
+    Line { to: scarpa.model.Point2 },
+    /// Circular arc from the current point to `to`. The sweep angle is signed
+    /// in millidegrees: positive is counterclockwise, negative clockwise, and
+    /// |sweep| must be strictly less than a full turn (author full circles as
+    /// two arcs). The centre and radius are derived from the endpoints and
+    /// the sweep; nothing else is stored.
+    Arc { to: scarpa.model.Point2, sweep_millidegrees: i64 },
+}
+
+@derive(std.Json, std.Eq)
+pub struct ProfileRing {
+    pub start: scarpa.model.Point2,
+    pub segments: Vec<RingSegment>,
+}
+
+/// Closed 2D region: one counterclockwise outer ring and clockwise holes.
+@derive(std.Json, std.Eq)
+pub struct Profile2D {
+    pub outer: ProfileRing,
+    pub holes: Vec<ProfileRing> = [],
+}
+
+@derive(std.Eq, Copy)
+pub struct ArcSpec {
+    pub center_x_um: f64,
+    pub center_y_um: f64,
+    pub radius_um: f64,
+    pub theta_rad: f64,
+    pub start_angle_rad: f64,
+    pub chord_count: u64,
+    pub sagitta_um: f64,
+}
+
+/// One tessellated ring: closed polygon vertices (no repeated closing vertex).
+@derive(std.Eq)
+pub struct TessRing {
+    pub points: Vec<scarpa.model.Point2>,
+    pub arc_count: u64,
+    pub chord_count: u64,
+    pub sagitta_um: f64,
+}
+
+@derive(std.Eq)
+pub struct TessProfile {
+    pub outer: TessRing,
+    pub holes: Vec<TessRing>,
+}
+
+@derive(std.Eq, Copy)
+pub struct Tri2 {
+    pub a: scarpa.model.Point2,
+    pub b: scarpa.model.Point2,
+    pub c: scarpa.model.Point2,
+}
+
+pub fn ring_segment_end(segment: RingSegment) -> scarpa.model.Point2 {
+    match segment {
+        .Line { to } => to,
+        .Arc { to, .. } => to,
+    }
+}
+
+/// Non-failing arc geometry: (center_x, center_y, radius, theta_rad).
+/// Degenerate operands yield non-finite values that callers reject.
+fn raw_arc(from: scarpa.model.Point2, to: scarpa.model.Point2, sweep_millidegrees: i64) -> (f64, f64, f64, f64) {
+    let dx = to.x_um.to_f64() - from.x_um.to_f64()
+    let dy = to.y_um.to_f64() - from.y_um.to_f64()
+    let chord = std.f64.hypot(dx, dy)
+    let theta = sweep_millidegrees.to_f64() * std.f64.PI / 180_000.0
+    let abs_theta = std.f64.abs(theta)
+    let half_sin = std.f64.sin(abs_theta * 0.5)
+    let radius = chord / (2.0 * half_sin)
+    let half_tan = std.f64.tan(theta * 0.5)
+    // Center = midpoint + perpendicular(chord) * chord / (2 tan(theta/2)),
+    // where perpendicular rotates the chord direction by +90 degrees.
+    let offset = chord / (2.0 * half_tan)
+    let perp_x = -dy / chord
+    let perp_y = dx / chord
+    let mid_x = (from.x_um.to_f64() + to.x_um.to_f64()) * 0.5
+    let mid_y = (from.y_um.to_f64() + to.y_um.to_f64()) * 0.5
+    (mid_x + perp_x * offset, mid_y + perp_y * offset, radius, theta)
+}
+
+/// Derive the centre, radius and sweep of one arc from endpoints and the
+/// signed millidegree sweep. Fails invalid for degenerate operands.
+pub fn arc_spec(from: scarpa.model.Point2, to: scarpa.model.Point2, sweep_millidegrees: i64) -> ArcSpec fails { scarpa.model.ModelError } {
+    if sweep_millidegrees == 0 || sweep_millidegrees <= -360_000 || sweep_millidegrees >= 360_000 {
+        fail invalid("arc sweep must be a nonzero signed angle strictly between -360 and +360 degrees")
+    }
+    if from == to { fail invalid("arc endpoints must be distinct points") }
+    let (center_x, center_y, radius, theta) = raw_arc(from, to, sweep_millidegrees)
+    let abs_theta = std.f64.abs(theta)
+    let half_tan = std.f64.tan(theta * 0.5)
+    if !radius.is_finite() || radius <= 0.0 || std.f64.abs(half_tan) < 0.000_000_001 || !center_x.is_finite() || !center_y.is_finite() {
+        fail invalid("arc sweep and chord cannot define a finite circular arc")
+    }
+    let start_angle = std.f64.atan2(from.y_um.to_f64() - center_y, from.x_um.to_f64() - center_x)
+    if !start_angle.is_finite() {
+        fail invalid("arc start angle is not finite")
+    }
+    let chords = arc_chord_count(radius, abs_theta, ARC_SAGITTA_TOLERANCE_UM)
+    if chords > MAX_CHORDS_PER_RING {
+        fail unsupported("arc chord tessellation budget", "an arc needs $chords chords to stay within ${ARC_SAGITTA_TOLERANCE_UM} um sagitta, exceeding the per-ring budget of ${MAX_CHORDS_PER_RING}; split the profile or increase the radius tolerance in a future explicit setting")
+    }
+    let sagitta = radius * (1.0 - std.f64.cos(abs_theta / (2.0 * chords.to_f64()))) + 1.0
+    ArcSpec {
+        center_x_um: center_x,
+        center_y_um: center_y,
+        radius_um: radius,
+        theta_rad: theta,
+        start_angle_rad: start_angle,
+        chord_count: chords,
+        sagitta_um: sagitta,
+    }
+}
+
+/// Chords needed so a circular arc of `radius` and sweep `abs_theta` stays
+/// within `tolerance` sagitta (at least one).
+pub fn arc_chord_count(radius_um: f64, abs_theta_rad: f64, tolerance_um: f64) -> u64 {
+    if abs_theta_rad <= 0.0 || radius_um <= 0.0 || tolerance_um <= 0.0 { return 1 }
+    if tolerance_um >= radius_um { return 1 }
+    let ratio = 1.0 - tolerance_um / radius_um
+    if ratio <= -1.0 { return 1 }
+    let max_half = std.f64.acos(ratio)
+    if max_half <= 0.0 || !max_half.is_finite() { return 1 }
+    let needed = std.f64.ceil(abs_theta_rad / (2.0 * max_half))
+    if !needed.is_finite() || needed < 1.0 { return 1 }
+    if needed > 1_000_000.0 { return MAX_CHORDS_PER_RING + 1 }
+    needed.to_u64()
+}
+
+/// Validate ring syntax and closure without tessellating.
+pub fn validate_ring_syntax(ring: ProfileRing, label: str) -> () fails { scarpa.model.ModelError } {
+    if ring.segments.len() == 0 || ring.segments.len() > MAX_RING_SEGMENTS {
+        fail invalid("$label ring needs 1..${MAX_RING_SEGMENTS} segments")
+    }
+    if !coordinate_in_range(ring.start.x_um) || !coordinate_in_range(ring.start.y_um) {
+        fail unsupported("profile coordinates outside bounded micrometres", "$label ring start lies outside +/-1e15 micrometres")
+    }
+    let current = ring.start
+    for index in 0..ring.segments.len() {
+        let segment = ring.segments[index]
+        let to = ring_segment_end(segment)
+        if !coordinate_in_range(to.x_um) || !coordinate_in_range(to.y_um) {
+            fail unsupported("profile coordinates outside bounded micrometres", "$label ring segment $index endpoint lies outside +/-1e15 micrometres")
+        }
+        if to == current {
+            fail invalid("$label ring segment $index has zero length (endpoint equals its start)")
+        }
+        match segment {
+            .Line { .. } => {},
+            .Arc { sweep_millidegrees, .. } => {
+                let _ = arc_spec(current, to, sweep_millidegrees)?
+            },
+        }
+        current = to
+    }
+    if current != ring.start {
+        fail invalid("$label ring is not closed: last segment ends at (${current.x_um}, ${current.y_um}) but the ring starts at (${ring.start.x_um}, ${ring.start.y_um})")
+    }
+}
+
+/// Closed-form signed area (um^2) of one ring: shoelace over chord closures
+/// plus the circular segment area 1/2 r^2 (theta - sin theta) per arc.
+pub fn ring_signed_area_um2(ring: ProfileRing) -> f64 fails { scarpa.model.ModelError } {
+    validate_ring_syntax(ring, "profile")?
+    let sum = 0.0
+    let current = ring.start
+    for segment in ring.segments {
+        let to = ring_segment_end(segment)
+        sum += (current.x_um.to_f64() * to.y_um.to_f64() - to.x_um.to_f64() * current.y_um.to_f64()) * 0.5
+        match segment {
+            .Line { .. } => {},
+            .Arc { sweep_millidegrees, .. } => {
+                let spec = arc_spec(current, to, sweep_millidegrees)?
+                sum += 0.5 * spec.radius_um * spec.radius_um * (spec.theta_rad - std.f64.sin(spec.theta_rad))
+            },
+        }
+        current = to
+    }
+    sum
+}
+
+/// Closed-form perimeter (um): chord length for lines, r * |theta| for arcs.
+pub fn ring_perimeter_um(ring: ProfileRing) -> f64 fails { scarpa.model.ModelError } {
+    validate_ring_syntax(ring, "profile")?
+    let total = 0.0
+    let current = ring.start
+    for segment in ring.segments {
+        let to = ring_segment_end(segment)
+        match segment {
+            .Line { .. } => {
+                total += std.f64.hypot(to.x_um.to_f64() - current.x_um.to_f64(), to.y_um.to_f64() - current.y_um.to_f64())
+            },
+            .Arc { sweep_millidegrees, .. } => {
+                let spec = arc_spec(current, to, sweep_millidegrees)?
+                total += spec.radius_um * std.f64.abs(spec.theta_rad)
+            },
+        }
+        current = to
+    }
+    total
+}
+
+/// Tessellate one ring into a closed polygon of integer-micrometre vertices
+/// (no repeated closing vertex). Each arc becomes `chord_count` chords; the
+/// last arc endpoint is exactly the declared ring point.
+pub fn tessellate_ring(ring: ProfileRing) -> TessRing fails { scarpa.model.ModelError } {
+    validate_ring_syntax(ring, "profile")?
+    let points: Vec<scarpa.model.Point2> = [ring.start]
+    let chords_used: u64 = 0
+    let arc_count: u64 = 0
+    let worst_sagitta = 0.0
+    let current = ring.start
+    for segment in ring.segments {
+        let to = ring_segment_end(segment)
+        match segment {
+            .Line { .. } => { points.push(to) },
+            .Arc { sweep_millidegrees, .. } => {
+                let spec = arc_spec(current, to, sweep_millidegrees)?
+                if chords_used + spec.chord_count > MAX_CHORDS_PER_RING {
+                    fail unsupported("arc chord tessellation budget", "ring needs ${chords_used + spec.chord_count} chords to stay within ${ARC_SAGITTA_TOLERANCE_UM} um sagitta, exceeding the per-ring budget of ${MAX_CHORDS_PER_RING}")
+                }
+                arc_count += 1
+                chords_used += spec.chord_count
+                if spec.sagitta_um > worst_sagitta { worst_sagitta = spec.sagitta_um }
+                let n = spec.chord_count
+                for step in 1..=n {
+                    if step == n {
+                        points.push(to)
+                    } else {
+                        let angle = spec.start_angle_rad + spec.theta_rad * step.to_f64() / n.to_f64()
+                        let x = std.f64.round(spec.center_x_um + spec.radius_um * std.f64.cos(angle))
+                        let y = std.f64.round(spec.center_y_um + spec.radius_um * std.f64.sin(angle))
+                        if x > -1.0e15 && x < 1.0e15 && y > -1.0e15 && y < 1.0e15 {
+                            let candidate = point(x.to_i64(), y.to_i64())
+                            if candidate != points[points.len() - 1] { points.push(candidate) }
+                        }
+                    }
+                }
+            },
+        }
+        current = to
+    }
+    // The loop pushes the closing endpoint equal to `start`; drop the duplicate.
+    if points.len() > 1 && points[points.len() - 1] == points[0] {
+        let kept: Vec<scarpa.model.Point2> = []
+        for index in 0..points.len() - 1 { kept.push(points[index]) }
+        points = kept
+    }
+    if points.len() < 3 { fail invalid("profile ring tessellates to fewer than three distinct vertices") }
+    for index in 0..points.len() {
+        if points[index] == points[(if index + 1 == points.len() { 0 } else { index + 1 })] {
+            fail invalid("profile ring has consecutive duplicate vertices after tessellation")
+        }
+    }
+    TessRing { points: points, arc_count: arc_count, chord_count: chords_used, sagitta_um: worst_sagitta }
+}
+
+pub fn polygon_signed_area_um2(points: [scarpa.model.Point2]) -> f64 {
+    let sum = 0.0
+    let count = points.len()
+    for index in 0..count {
+        let a = points[index]
+        let b = points[(if index + 1 == count { 0 } else { index + 1 })]
+        sum += a.x_um.to_f64() * b.y_um.to_f64() - b.x_um.to_f64() * a.y_um.to_f64()
+    }
+    sum * 0.5
+}
+
+fn cross_f64(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    ax * by - ay * bx
+}
+
+fn orientation_f64(a: scarpa.model.Point2, b: scarpa.model.Point2, c: scarpa.model.Point2) -> f64 {
+    cross_f64(b.x_um.to_f64() - a.x_um.to_f64(), b.y_um.to_f64() - a.y_um.to_f64(), c.x_um.to_f64() - a.x_um.to_f64(), c.y_um.to_f64() - a.y_um.to_f64())
+}
+
+fn between_f64(value: f64, end_a: f64, end_b: f64) -> bool {
+    let lo = if end_a < end_b { end_a } else { end_b }
+    let hi = if end_a > end_b { end_a } else { end_b }
+    value >= lo && value <= hi
+}
+
+/// Closed-segment intersection test (touching and collinear overlap count).
+pub fn segments_intersect(a1: scarpa.model.Point2, a2: scarpa.model.Point2, b1: scarpa.model.Point2, b2: scarpa.model.Point2) -> bool {
+    // Fast integer bounding-box rejection.
+    let a_min_x = if a1.x_um < a2.x_um { a1.x_um } else { a2.x_um }
+    let a_max_x = if a1.x_um > a2.x_um { a1.x_um } else { a2.x_um }
+    let a_min_y = if a1.y_um < a2.y_um { a1.y_um } else { a2.y_um }
+    let a_max_y = if a1.y_um > a2.y_um { a1.y_um } else { a2.y_um }
+    let b_min_x = if b1.x_um < b2.x_um { b1.x_um } else { b2.x_um }
+    let b_max_x = if b1.x_um > b2.x_um { b1.x_um } else { b2.x_um }
+    let b_min_y = if b1.y_um < b2.y_um { b1.y_um } else { b2.y_um }
+    let b_max_y = if b1.y_um > b2.y_um { b1.y_um } else { b2.y_um }
+    if a_max_x < b_min_x || b_max_x < a_min_x || a_max_y < b_min_y || b_max_y < a_min_y { return false }
+    let o1 = orientation_f64(a1, a2, b1)
+    let o2 = orientation_f64(a1, a2, b2)
+    let o3 = orientation_f64(b1, b2, a1)
+    let o4 = orientation_f64(b1, b2, a2)
+    if ((o1 > 0.0 && o2 < 0.0) || (o1 < 0.0 && o2 > 0.0)) && ((o3 > 0.0 && o4 < 0.0) || (o3 < 0.0 && o4 > 0.0)) { return true }
+    // Touch / collinear cases (exact integer coordinates: zero cross is exact).
+    if o1 == 0.0 && between_f64(b1.x_um.to_f64(), a1.x_um.to_f64(), a2.x_um.to_f64()) && between_f64(b1.y_um.to_f64(), a1.y_um.to_f64(), a2.y_um.to_f64()) { return true }
+    if o2 == 0.0 && between_f64(b2.x_um.to_f64(), a1.x_um.to_f64(), a2.x_um.to_f64()) && between_f64(b2.y_um.to_f64(), a1.y_um.to_f64(), a2.y_um.to_f64()) { return true }
+    if o3 == 0.0 && between_f64(a1.x_um.to_f64(), b1.x_um.to_f64(), b2.x_um.to_f64()) && between_f64(a1.y_um.to_f64(), b1.y_um.to_f64(), b2.y_um.to_f64()) { return true }
+    if o4 == 0.0 && between_f64(a2.x_um.to_f64(), b1.x_um.to_f64(), b2.x_um.to_f64()) && between_f64(a2.y_um.to_f64(), b1.y_um.to_f64(), b2.y_um.to_f64()) { return true }
+    false
+}
+
+/// Strict point-in-polygon for a tessellated ring: 1 inside, 0 on boundary,
+/// -1 outside. Points are exact integer micrometres.
+pub fn point_in_polygon(points: [scarpa.model.Point2], probe: scarpa.model.Point2) -> i64 {
+    let count = points.len()
+    if count < 3 { return -1 }
+    for index in 0..count {
+        let a = points[index]
+        let b = points[(if index + 1 == count { 0 } else { index + 1 })]
+        if orientation_f64(a, b, probe) == 0.0
+            && between_f64(probe.x_um.to_f64(), a.x_um.to_f64(), b.x_um.to_f64())
+            && between_f64(probe.y_um.to_f64(), a.y_um.to_f64(), b.y_um.to_f64()) {
+            return 0
+        }
+    }
+    let px = probe.x_um.to_f64()
+    let py = probe.y_um.to_f64()
+    let inside = false
+    for index in 0..count {
+        let a = points[index]
+        let b = points[(if index + 1 == count { 0 } else { index + 1 })]
+        let ay = a.y_um.to_f64()
+        let by = b.y_um.to_f64()
+        if (ay > py) != (by > py) {
+            let x_cross = a.x_um.to_f64() + (py - ay) * (b.x_um.to_f64() - a.x_um.to_f64()) / (by - ay)
+            if px < x_cross { inside = !inside }
+        }
+    }
+    if inside { 1 } else { -1 }
+}
+
+fn validate_simple_ring(points: [scarpa.model.Point2], label: str) -> () fails { scarpa.model.ModelError } {
+    let count = points.len()
+    if count < 3 { fail invalid("$label has fewer than three vertices") }
+    for i in 0..count {
+        let a1 = points[i]
+        let a2 = points[(if i + 1 == count { 0 } else { i + 1 })]
+        for j in i + 2..count {
+            // Adjacent edges share a vertex; skip the closing pair adjacency.
+            if i == 0 && j + 1 == count { continue }
+            let b1 = points[j]
+            let b2 = points[(if j + 1 == count { 0 } else { j + 1 })]
+            if segments_intersect(a1, a2, b1, b2) {
+                fail invalid("$label is self-intersecting or self-touching at edges $i and $j")
+            }
+        }
+    }
+}
+
+/// Public edge-intersection test between two tessellated rings.
+pub fn rings_edges_intersect(a: [scarpa.model.Point2], b: [scarpa.model.Point2]) -> bool {
+    rings_intersect(a, b)
+}
+
+fn rings_intersect(a: [scarpa.model.Point2], b: [scarpa.model.Point2]) -> bool {
+    for i in 0..a.len() {
+        let a1 = a[i]
+        let a2 = a[(if i + 1 == a.len() { 0 } else { i + 1 })]
+        for j in 0..b.len() {
+            let b1 = b[j]
+            let b2 = b[(if j + 1 == b.len() { 0 } else { j + 1 })]
+            if segments_intersect(a1, a2, b1, b2) { return true }
+        }
+    }
+    false
+}
+
+/// Validate syntax, closure, orientation, simplicity, hole containment and
+/// arc tessellation budget. Outer must be counterclockwise (positive signed
+/// area); every hole must be clockwise, strictly inside the outer ring and
+/// disjoint from all other rings.
+pub fn Profile2D.validate(profile: Profile2D) -> () fails { scarpa.model.ModelError } {
+    validate_ring_syntax(profile.outer, "outer")?
+    if profile.holes.len() > MAX_HOLES { fail invalid("profile supports at most ${MAX_HOLES} holes") }
+    for h in 0..profile.holes.len() { validate_ring_syntax(profile.holes[h], "hole $h")? }
+    let outer_area = ring_signed_area_um2(profile.outer)?
+    if outer_area <= 0.0 {
+        fail invalid("outer profile ring must be counterclockwise (positive signed area) to define a region boundary; author it counterclockwise or reverse its point order")
+    }
+    for h in 0..profile.holes.len() {
+        let hole_area = ring_signed_area_um2(profile.holes[h])?
+        if hole_area >= 0.0 {
+            fail invalid("profile hole $h must be clockwise (negative signed area) so the region lies outside it; reverse its point order")
+        }
+    }
+    let tess = tessellate_ring(profile.outer)?
+    validate_simple_ring(tess.points, "outer ring")?
+    let hole_points: Vec<Vec<scarpa.model.Point2>> = []
+    for h in 0..profile.holes.len() {
+        let hole_tess = tessellate_ring(profile.holes[h])?
+        validate_simple_ring(hole_tess.points, "hole $h")?
+        hole_points.push(hole_tess.points)
+    }
+    for h in 0..hole_points.len() {
+        let probe = hole_points[h][0]
+        let location = point_in_polygon(tess.points, probe)
+        if location != 1 {
+            fail invalid("profile hole $h is not strictly inside the outer ring (its first vertex is on the outer boundary or outside it)")
+        }
+        if rings_intersect(tess.points, hole_points[h]) {
+            fail invalid("profile hole $h touches or crosses the outer ring boundary; the region must be separated by a positive gap")
+        }
+        for other in h + 1..hole_points.len() {
+            if rings_intersect(hole_points[h], hole_points[other]) {
+                fail invalid("profile holes $h and $other touch or cross")
+            }
+            if point_in_polygon(hole_points[other], hole_points[h][0]) != -1 || point_in_polygon(hole_points[h], hole_points[other][0]) != -1 {
+                fail invalid("profile holes $h and $other are nested or overlapping; nested islands are unsupported")
+            }
+        }
+    }
+}
+
+/// Closed-form profile area in um^2 (outer area minus hole areas).
+pub fn Profile2D.area_um2(profile: Profile2D) -> f64 fails { scarpa.model.ModelError } {
+    let total = ring_signed_area_um2(profile.outer)?
+    for hole in profile.holes { total += ring_signed_area_um2(hole)? }
+    total
+}
+
+pub fn Profile2D.area_m2(profile: Profile2D) -> f64 fails { scarpa.model.ModelError } {
+    let scaled = profile.area_um2()? / 1_000_000_000_000.0
+    if scaled <= 0.0 || !scaled.is_finite() { fail invalid("profile must have positive finite area") }
+    scaled
+}
+
+/// Total closed-form boundary length in um (outer plus every hole).
+pub fn Profile2D.perimeter_um(profile: Profile2D) -> f64 fails { scarpa.model.ModelError } {
+    let total = ring_perimeter_um(profile.outer)?
+    for hole in profile.holes { total += ring_perimeter_um(hole)? }
+    total
+}
+
+pub fn Profile2D.arc_count(profile: Profile2D) -> u64 {
+    let count = 0
+    for segment in profile.outer.segments { match segment { .Arc { .. } => count += 1, .Line { .. } => {} } }
+    for hole in profile.holes { for segment in hole.segments { match segment { .Arc { .. } => count += 1, .Line { .. } => {} } } }
+    count
+}
+
+/// Tessellate every ring. Fails typed when the chord budget is exceeded.
+pub fn Profile2D.tessellate(profile: Profile2D) -> TessProfile fails { scarpa.model.ModelError } {
+    profile.validate()?
+    let outer = tessellate_ring(profile.outer)?
+    let holes: Vec<TessRing> = []
+    for hole in profile.holes { holes.push(tessellate_ring(hole)?) }
+    TessProfile { outer: outer, holes: holes }
+}
+
+pub fn tess_profile_sagitta_um(tess: TessProfile) -> f64 {
+    let worst = tess.outer.sagitta_um
+    for hole in tess.holes { if hole.sagitta_um > worst { worst = hole.sagitta_um } }
+    worst
+}
+
+pub fn tess_profile_chords(tess: TessProfile) -> u64 {
+    let total = tess.outer.chord_count
+    for hole in tess.holes { total += hole.chord_count }
+    total
+}
+
+/// Integer bounding box of the tessellated profile (min_x, min_y, max_x, max_y).
+pub fn Profile2D.bounds_um(profile: Profile2D) -> (i64, i64, i64, i64) fails { scarpa.model.ModelError } {
+    let tess = profile.tessellate()?
+    let first = tess.outer.points[0]
+    let min_x = first.x_um
+    let max_x = first.x_um
+    let min_y = first.y_um
+    let max_y = first.y_um
+    for ring in [tess.outer] {
+        for p in ring.points {
+            if p.x_um < min_x { min_x = p.x_um }
+            if p.x_um > max_x { max_x = p.x_um }
+            if p.y_um < min_y { min_y = p.y_um }
+            if p.y_um > max_y { max_y = p.y_um }
+        }
+    }
+    for ring in tess.holes {
+        for p in ring.points {
+            if p.x_um < min_x { min_x = p.x_um }
+            if p.x_um > max_x { max_x = p.x_um }
+            if p.y_um < min_y { min_y = p.y_um }
+            if p.y_um > max_y { max_y = p.y_um }
+        }
+    }
+    (min_x, min_y, max_x, max_y)
+}
+
+fn insert_sorted_f64(values: Vec<f64>, value: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let placed = false
+    for existing in values {
+        if !placed && value < existing {
+            out.push(value)
+            placed = true
+        }
+        out.push(existing)
+    }
+    if !placed { out.push(value) }
+    out
+}
+
+@derive(std.Eq, Copy)
+struct Crossing {
+    mid_x: f64,
+    x0: f64,
+    x1: f64,
+}
+
+fn insert_crossing(values: Vec<Crossing>, value: Crossing) -> Vec<Crossing> {
+    let out: Vec<Crossing> = []
+    let placed = false
+    for existing in values {
+        if !placed && value.mid_x < existing.mid_x {
+            out.push(value)
+            placed = true
+        }
+        out.push(existing)
+    }
+    if !placed { out.push(value) }
+    out
+}
+
+fn push_tri(mut tris: Vec<Tri2>, a: scarpa.model.Point2, b: scarpa.model.Point2, c: scarpa.model.Point2) -> () {
+    let area2 = orientation_f64(a, b, c)
+    if area2 > 0.5 {
+        tris.push(Tri2 { a: a, b: b, c: c })
+    } else if area2 < -0.5 {
+        tris.push(Tri2 { a: a, b: c, c: b })
+    }
+}
+
+/// Trapezoid-decomposition triangulation of the tessellated profile
+/// (outer minus holes). Every emitted triangle is counterclockwise and lies
+/// inside the profile; triangles are exact integer vertices derived from the
+/// tessellated outline. Used for poche drawing and projected material patches.
+pub fn Profile2D.triangulate(profile: Profile2D) -> Vec<Tri2> fails { scarpa.model.ModelError } {
+    let tess = profile.tessellate()?
+    let all_rings: Vec<TessRing> = []
+    all_rings.push(tess.outer.clone())
+    for hole in tess.holes { all_rings.push(hole.clone()) }
+    let ys: Vec<i64> = []
+    for ring in all_rings {
+        for p in ring.points { ys.push(p.y_um) }
+    }
+    ys.sort()
+    let levels: Vec<i64> = []
+    for y in ys {
+        if levels.len() == 0 || levels[levels.len() - 1] != y { levels.push(y) }
+    }
+    let tris: Vec<Tri2> = []
+    for s in 0..levels.len() {
+        if s + 1 >= levels.len() { continue }
+        let y0 = levels[s].to_f64()
+        let y1 = levels[s + 1].to_f64()
+        let crossings: Vec<Crossing> = []
+        for ring in all_rings {
+            let count = ring.points.len()
+            for index in 0..count {
+                let a = ring.points[index]
+                let b = ring.points[(if index + 1 == count { 0 } else { index + 1 })]
+                if a.y_um == b.y_um { continue }
+                let spans = (a.y_um <= levels[s] && b.y_um >= levels[s + 1]) || (b.y_um <= levels[s] && a.y_um >= levels[s + 1])
+                if spans {
+                    let ax = a.x_um.to_f64()
+                    let bx = b.x_um.to_f64()
+                    let ay = a.y_um.to_f64()
+                    let by = b.y_um.to_f64()
+                    let x0 = ax + (bx - ax) * (y0 - ay) / (by - ay)
+                    let x1 = ax + (bx - ax) * (y1 - ay) / (by - ay)
+                    let next = insert_crossing(crossings, Crossing { mid_x: (x0 + x1) * 0.5, x0: x0, x1: x1 })
+                    crossings = next
+                }
+            }
+        }
+        if crossings.len() % 2 != 0 { continue }
+        let pairs = crossings.len() / 2
+        for pair in 0..pairs {
+            let l = pair * 2
+            let r = pair * 2 + 1
+            let b_l = point(std.f64.round(crossings[l].x0).to_i64(), levels[s])
+            let b_r = point(std.f64.round(crossings[r].x0).to_i64(), levels[s])
+            let t_r = point(std.f64.round(crossings[r].x1).to_i64(), levels[s + 1])
+            let t_l = point(std.f64.round(crossings[l].x1).to_i64(), levels[s + 1])
+            push_tri(mut tris, b_l, b_r, t_r)
+            push_tri(mut tris, b_l, t_r, t_l)
+        }
+    }
+    tris
+}
+
+/// Crossing intervals of the tessellated profile with the oriented line
+/// n_x*u + n_y*v = d, where (n_x, n_y) is a unit vector. Returns intervals
+/// [t0, t1] along T = (-n_y, n_x) measured from the foot point d*n; the
+/// returned list is ordered by t0 and paired by even-odd parity.
+pub fn line_intervals(profile: Profile2D, n_x: f64, n_y: f64, d: f64) -> Vec<(f64, f64)> fails { scarpa.model.ModelError } {
+    let tess = profile.tessellate()?
+    let intervals: Vec<(f64, f64)> = []
+    let crossings: Vec<f64> = []
+    let tx = -n_y
+    let ty = n_x
+    let all_rings: Vec<TessRing> = []
+    all_rings.push(tess.outer)
+    for hole in tess.holes { all_rings.push(hole.clone()) }
+    for ring in all_rings {
+        let count = ring.points.len()
+        for index in 0..count {
+            let a = ring.points[index]
+            let b = ring.points[(if index + 1 == count { 0 } else { index + 1 })]
+            let fa = n_x * a.x_um.to_f64() + n_y * a.y_um.to_f64() - d
+            let fb = n_x * b.x_um.to_f64() + n_y * b.y_um.to_f64() - d
+            let crossing = (fa <= 0.0 && fb > 0.0) || (fb <= 0.0 && fa > 0.0)
+            if crossing {
+                let parameter = (0.0 - fa) / (fb - fa)
+                let px = a.x_um.to_f64() + (b.x_um.to_f64() - a.x_um.to_f64()) * parameter
+                let py = a.y_um.to_f64() + (b.y_um.to_f64() - a.y_um.to_f64()) * parameter
+                let t = tx * px + ty * py
+                let sorted = insert_sorted_f64(crossings, t)
+                crossings = sorted
+            }
+        }
+    }
+    if crossings.len() % 2 != 0 { return [] }
+    let pairs = crossings.len() / 2
+    for pair in 0..pairs {
+        let t0 = crossings[pair * 2]
+        let t1 = crossings[pair * 2 + 1]
+        if t1 > t0 + 0.000_001 { intervals.push((t0, t1)) }
+    }
+    intervals
+}
+
+// ------------------------------------------------------------- constructors ----
+
+/// Counterclockwise rectangle ring starting at (min_x, min_y).
+pub fn rect_ring_ccw(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64) -> ProfileRing fails { scarpa.model.ModelError } {
+    if min_x_um >= max_x_um || min_y_um >= max_y_um { fail invalid("rectangle profile ring needs ordered positive sides") }
+    for value in [min_x_um, min_y_um, max_x_um, max_y_um] {
+        if !coordinate_in_range(value) { fail unsupported("profile coordinates outside bounded micrometres", "rectangle ring lies outside +/-1e15 micrometres") }
+    }
+    ProfileRing {
+        start: point(min_x_um, min_y_um),
+        segments: [
+            .Line { to: point(max_x_um, min_y_um) },
+            .Line { to: point(max_x_um, max_y_um) },
+            .Line { to: point(min_x_um, max_y_um) },
+            .Line { to: point(min_x_um, min_y_um) },
+        ],
+    }
+}
+
+/// Clockwise rectangle ring (for rectangular holes).
+pub fn rect_ring_cw(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64) -> ProfileRing fails { scarpa.model.ModelError } {
+    if min_x_um >= max_x_um || min_y_um >= max_y_um { fail invalid("rectangle hole ring needs ordered positive sides") }
+    for value in [min_x_um, min_y_um, max_x_um, max_y_um] {
+        if !coordinate_in_range(value) { fail unsupported("profile coordinates outside bounded micrometres", "rectangle ring lies outside +/-1e15 micrometres") }
+    }
+    ProfileRing {
+        start: point(min_x_um, min_y_um),
+        segments: [
+            .Line { to: point(min_x_um, max_y_um) },
+            .Line { to: point(max_x_um, max_y_um) },
+            .Line { to: point(max_x_um, min_y_um) },
+            .Line { to: point(min_x_um, min_y_um) },
+        ],
+    }
+}
+
+pub fn rect_profile(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64) -> Profile2D fails { scarpa.model.ModelError } {
+    Profile2D { outer: rect_ring_ccw(min_x_um, min_y_um, max_x_um, max_y_um)?, holes: [] }
+}
+
+/// Counterclockwise circle ring as two half-turn arcs.
+pub fn circle_ring_ccw(center_x_um: i64, center_y_um: i64, radius_um: i64) -> ProfileRing fails { scarpa.model.ModelError } {
+    if radius_um <= 0 { fail invalid("circle ring needs a positive radius") }
+    if !coordinate_in_range(center_x_um) || !coordinate_in_range(center_y_um) { fail unsupported("profile coordinates outside bounded micrometres", "circle centre lies outside +/-1e15 micrometres") }
+    if center_x_um < -COORDINATE_LIMIT_UM + radius_um || center_x_um > COORDINATE_LIMIT_UM - radius_um
+        || center_y_um < -COORDINATE_LIMIT_UM + radius_um || center_y_um > COORDINATE_LIMIT_UM - radius_um {
+        fail unsupported("profile coordinates outside bounded micrometres", "circle ring would exceed +/-1e15 micrometres")
+    }
+    let right = point(center_x_um + radius_um, center_y_um)
+    let left = point(center_x_um - radius_um, center_y_um)
+    ProfileRing {
+        start: right,
+        segments: [
+            .Arc { to: left, sweep_millidegrees: 180_000 },
+            .Arc { to: right, sweep_millidegrees: 180_000 },
+        ],
+    }
+}
+
+pub fn circle_profile(center_x_um: i64, center_y_um: i64, radius_um: i64) -> Profile2D fails { scarpa.model.ModelError } {
+    Profile2D { outer: circle_ring_ccw(center_x_um, center_y_um, radius_um)?, holes: [] }
+}
+
+/// Reverse a validated ring's traversal direction (negating every sweep), so
+/// a counterclockwise region ring becomes a clockwise hole ring with the
+/// same geometry.
+pub fn reversed_ring(ring: ProfileRing) -> ProfileRing {
+    let count = ring.segments.len()
+    let reversed: Vec<RingSegment> = []
+    let points: Vec<scarpa.model.Point2> = [ring.start]
+    for index in 0..count { points.push(ring_segment_end(ring.segments[index])) }
+    for offset in 0..count {
+        let index = count - 1 - offset
+        // The reversed traversal currently stands at points[index + 1] and
+        // walks back to points[index].
+        let target = points[index]
+        match ring.segments[index] {
+            .Line { .. } => reversed.push(.Line { to: target }),
+            .Arc { sweep_millidegrees, .. } => reversed.push(.Arc { to: target, sweep_millidegrees: -sweep_millidegrees }),
+        }
+    }
+    ProfileRing { start: ring.start, segments: reversed }
+}
+
+/// Non-failing signed ring area used only for volume/hash aggregation over
+/// already-validated profiles (degenerate unvalidated input contributes 0).
+fn ring_signed_area_lax(ring: ProfileRing) -> f64 {
+    let sum = 0.0
+    let current = ring.start
+    for segment in ring.segments {
+        let to = ring_segment_end(segment)
+        sum += (current.x_um.to_f64() * to.y_um.to_f64() - to.x_um.to_f64() * current.y_um.to_f64()) * 0.5
+        match segment {
+            .Line { .. } => {},
+            .Arc { sweep_millidegrees, .. } => {
+                let (_, _, radius, theta) = raw_arc(current, to, sweep_millidegrees)
+                if radius.is_finite() && theta.is_finite() {
+                    sum += 0.5 * radius * radius * (theta - std.f64.sin(theta))
+                }
+            },
+        }
+        current = to
+    }
+    sum
+}
+
+/// Non-failing closed-form profile area in m^2 for validated profiles.
+pub fn Profile2D.area_m2_lax(profile: Profile2D) -> f64 {
+    let sum = ring_signed_area_lax(profile.outer)
+    for hole in profile.holes { sum += ring_signed_area_lax(hole) }
+    sum / 1_000_000_000_000.0
+}
+
+

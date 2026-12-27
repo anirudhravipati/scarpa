@@ -50,9 +50,39 @@ pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fai
         }
         instance_lines.push("Instance coverage ${instance.entity_id}: $cells logical cells; bounded sample ${sample.address}; acceleration bounds are not curved-solid claims")
     }
+    // Derived geometry reports for every element owning geometry (exact
+    // profile areas, volumes, openings; independent of thermal kernels).
+    for entry in building.entities.geometry {
+        let element = scarpa.quantities.element_report(building, entry.entity_id)?
+        emit_line("Element ${element.entity_id} (${element.element_kind}): net volume ${element.net_volume_m3} m3; gross ${element.gross_volume_m3} m3; removed ${element.removed_volume_m3} m3")?
+        emit_line("  plan area ${element.plan_area_m2} m2; surface area ${element.surface_area_m2} m2; openings ${element.openings.len()} (area ${element.opening_area_m2} m2)")?
+        if element.profile_region_count > 0 {
+            emit_line("  profile regions ${element.profile_region_count}; arcs ${element.arc_count}; arc sagitta bound ${element.arc_sagitta_upper_bound_um} um")?
+        }
+        for opening in element.openings {
+            emit_line("  opening ${opening.opening_id} (${opening.kind}): area ${opening.area_m2} m2; removed volume ${opening.removed_volume_m3} m3")?
+        }
+        if element.material_ids.len() > 0 {
+            let joined_layers = std.text.join(element.material_ids, ", ")
+            emit_line("  declared layers: $joined_layers")?
+        }
+    }
     for scenario in building.scenarios {
         for entity in building.entities.entities {
             if entity.kernels.contains(.Quantities) {
+                let skip_profile = match building.entities.optional_geometry(entity.id) {
+                    .Some(component) => {
+                        let evaluated = try { component.source.evaluate()? }
+                        match evaluated {
+                            .Ok(value) => value.backend.profiles.len() > 0,
+                            .Err(_) => false,
+                        }
+                    },
+                    .None => false,
+                }
+                if skip_profile {
+                    emit_line("\n${building.name} / ${entity.id} / ${scenario.id}: projected U/cost kernel skipped — profile-extruded element reports through the Element report above")?
+                } else {
                 let quantity_result = try { scarpa.quantities.quantity_report_for_scenario(building, entity.id, scenario.id)? }
                 if quantity_result is .Err(error) {
                     std.sys.Stdio.eprintln("scarpa quantity report for ${entity.id} / ${scenario.id}: ${model_error_detail(error)}")
@@ -74,6 +104,7 @@ pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fai
                 emit_line("Geometry mesh ${r.geometry_mesh_hash}; volume ${r.geometry_volume_hash}")?
                 emit_line("Analysis ${r.analysis.solver_version}; model ${r.analysis.model_hash}")?
                 for warning in r.analysis.warnings { emit_line("Warning: $warning")? }
+                }
             }
         }
     }
@@ -98,8 +129,12 @@ fn model_error_detail(error: scarpa.model.ModelError) -> str {
     }
 }
 
-fn example_building() -> scarpa.model.Building needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
-    let created = try { scarpa.examples.wave_field_roof()? }
+fn example_building(name: str) -> scarpa.model.Building needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
+    let created = if name == "wave-field-roof" {
+        try { scarpa.examples.wave_field_roof()? }
+    } else {
+        try { scarpa.examples.ordinary_house()? }
+    }
     if created is .Err(error) { std.sys.Stdio.eprintln("scarpa example construction: ${model_error_detail(error)}") }
     let building = created?
     let validated = try { building.validate()? }
@@ -111,10 +146,11 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
     emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
     emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
-    emit_line("  scarpa example wave-field-roof SAVED.json   generate the bounded roof/material-field example")?
+    emit_line("  scarpa example wave-field-roof|ordinary-house SAVED.json  generate a bounded example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
-    emit_line("  scarpa render BUILDING.json OUTPUT.svg [axonometric|top|elevation] deterministic orthographic SVG")?
+    emit_line("  scarpa render BUILDING.json OUTPUT.svg [VIEW] deterministic orthographic SVG")?
+    emit_line("    VIEW: axonometric | top | elevation | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -163,11 +199,13 @@ priv fn load_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdi
 }
 
 priv fn example_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, scarpa.model.ModelError } {
-    let building = example_building()?
+    let building = example_building(arguments[1])?
     report(building)?
     save_building(arguments[2], building)?
-    let analytic = scarpa.examples.analytic_example()?
-    emit_line("Analytic source sample (${analytic.x_m}, ${analytic.y_m}, ${analytic.z_m}) m; outward unit normal (${analytic.outward_normal.x}, ${analytic.outward_normal.y}, ${analytic.outward_normal.z})")?
+    if arguments[1] == "wave-field-roof" {
+        let analytic = scarpa.examples.analytic_example()?
+        emit_line("Analytic source sample (${analytic.x_m}, ${analytic.y_m}, ${analytic.z_m}) m; outward unit normal (${analytic.outward_normal.x}, ${analytic.outward_normal.y}, ${analytic.outward_normal.z})")?
+    }
 }
 
 pub fn load_journal_diagnostic(path: str) -> scarpa.agent.Journal needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
@@ -261,7 +299,7 @@ priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.St
 
 pub fn render_diagnostic(path: str, building: scarpa.model.Building, view: scarpa.render.View) -> scarpa.render.RenderSummary needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
     // Route through the same public SDK query surface agents and future UI use.
-    let attempted = try { scarpa.sdk.query(building, scarpa.sdk.Capabilities.read_only(), .Render { view: view })? }
+    let attempted = try { scarpa.sdk.query(building, scarpa.sdk.Capabilities.read_only(), .Render { view: view.clone() })? }
     match attempted {
         .Ok(result) => match result {
             .Render { summary } => summary,
@@ -338,8 +376,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         else { load_command(arguments)?; 0 }
     }
     else if arguments[0] == "example" {
-        if arguments.len() != 3 || arguments[1] != "wave-field-roof" {
-            reject_input("example needs wave-field-roof SAVED.json")
+        if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house") {
+            reject_input("example needs wave-field-roof|ordinary-house SAVED.json")
         } else {
             example_command(arguments)?
             0
@@ -355,11 +393,11 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     }
     else if arguments[0] == "render" {
         if arguments.len() < 3 || arguments.len() > 4 {
-            reject_input("render needs BUILDING.json, OUTPUT.svg and optional view axonometric|top|elevation")
+            reject_input("render needs BUILDING.json, OUTPUT.svg and optional view VIEW")
         } else if arguments.len() == 4 {
-            match scarpa.render.parse_view(arguments[3]) {
+            match scarpa.render.parse_view_spec(arguments[3]) {
                 .Some(view) => { render_command(arguments, view)?; 0 },
-                .None => reject_input("render view must be axonometric, top or elevation (plan and section cuts are not implemented)"),
+                .None => reject_input("render view must be axonometric, top, elevation, plan:<level_id>[:<cut_height_mm>] or section:<x|y>:<offset_mm>:<+x|-x|+y|-y>"),
             }
         } else {
             render_command(arguments, scarpa.render.View.Axonometric)?

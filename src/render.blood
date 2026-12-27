@@ -36,19 +36,87 @@ const FRAME: str = "#CBC4B6"
 
 /// Orthographic view requests. `Axonometric`, `Top` (the uncut straight-down
 /// `TopProjection`) and `Elevation` (the direction -Y `DirectionalElevation`)
-/// are implemented. `Plan` and `Section` are reserved cut view kinds: they
-/// never draw an uncut projection and fail typed as not implemented.
-@derive(std.Eq, Copy)
+/// are uncut projections. `PlanCut` and `SectionCut` are real cut views
+/// resolved against declared levels/grids; bare `Plan`/`Section` are
+/// incomplete reserved requests that fail typed and are never drawn.
+@derive(std.Eq)
 pub enum View {
     Axonometric,
     Top,
     Elevation,
     Plan,
     Section,
+    PlanCut { level_id: str, cut_height_um: i64 },
+    SectionCut { axis: u8, position_um: i64, look: scarpa.scene.CutLook },
 }
 
 pub fn parse_view(name: str) -> Option<View> {
-    if name == View.Axonometric.label() { .Some(.Axonometric) } else if name == View.Top.label() { .Some(.Top) } else if name == View.Elevation.label() { .Some(.Elevation) } else if name == View.Plan.label() { .Some(.Plan) } else if name == View.Section.label() { .Some(.Section) } else { .None }
+    if name == View.Axonometric.label() { .Some(.Axonometric) } else if name == View.Top.label() { .Some(.Top) } else if name == View.Elevation.label() { .Some(.Elevation) } else if name == "plan" { .Some(.Plan) } else if name == "section" { .Some(.Section) } else { .None }
+}
+
+/// Parse a CLI render view specification:
+/// - `axonometric`, `top`, `elevation`
+/// - `plan:<level_id>[:<cut_height_mm>]` (default cut height 1200 mm)
+/// - `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>` (look direction)
+///   where the section keeps geometry beyond the plane from the viewer and
+///   the cut face looks toward the named direction.
+/// Bare `plan`/`section` parse to the incomplete reserved requests, which
+/// fail typed at render time. Unknown names return None.
+pub fn parse_view_spec(spec: str) -> Option<View> {
+    match parse_view(spec) {
+        .Some(view) => return .Some(view),
+        .None => {},
+    }
+    let parts = spec.split(":")
+    if parts.len() == 2 || parts.len() == 3 {
+        if parts[0] == "plan" {
+            let level_id = parts[1].clone()
+            if level_id.is_empty() { return .None }
+            let cut_height_mm: i64 = 1200
+            if parts.len() == 3 {
+                match parse_mm(parts[2]) {
+                    .Some(value) => cut_height_mm = value,
+                    .None => return .None,
+                }
+            }
+            if spec.len() > 2 && parts.len() == 2 && parts[1] == "" { return .None }
+            return .Some(.PlanCut { level_id: level_id, cut_height_um: cut_height_mm * 1000 })
+        }
+        return .None
+    }
+    if parts.len() == 4 && parts[0] == "section" {
+        let axis: u8 = 0
+        if parts[1] == "x" { axis = 0 } else if parts[1] == "y" { axis = 1 } else { return .None }
+        let .Some(offset_mm) = parse_mm(parts[2]) else { return .None }
+        let look_text = parts[3]
+        let look = scarpa.scene.CutLook.TowardNegativeAxis
+        if parts[1] == "x" && (look_text == "-x" || look_text == "-X") { look = .TowardNegativeAxis }
+        else if parts[1] == "x" && (look_text == "+x" || look_text == "+X") { look = .TowardPositiveAxis }
+        else if parts[1] == "y" && (look_text == "-y" || look_text == "-Y") { look = .TowardNegativeAxis }
+        else if parts[1] == "y" && (look_text == "+y" || look_text == "+Y") { look = .TowardPositiveAxis }
+        else { return .None }
+        return .Some(.SectionCut { axis: axis, position_um: offset_mm * 1000, look: look })
+    }
+    .None
+}
+
+/// Parse a millimetre integer (optional sign) without trapping.
+fn parse_mm(text: str) -> Option<i64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .None }
+    let negative = trimmed.starts_with("-")
+    let digits = if negative || trimmed.starts_with("+") { trimmed[1..trimmed.len()].clone() } else { trimmed.clone() }
+    if digits.is_empty() { return .None }
+    let magnitude: i64 = 0
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+        if magnitude > 100_000_000_000 { return .None }
+        magnitude = magnitude * 10 + (b - 48u8).to_i64()
+    }
+    if magnitude > 1_000_000_000_000 { return .None }
+    let value = magnitude
+    if negative { .Some(-value) } else { .Some(value) }
 }
 
 pub fn View.label(view: View) -> str {
@@ -58,10 +126,19 @@ pub fn View.label(view: View) -> str {
         .Elevation => "elevation",
         .Plan => "plan",
         .Section => "section",
+        .PlanCut { level_id, cut_height_um } => "plan:${level_id}:${cut_height_um / 1000}mm",
+        .SectionCut { axis, position_um, look } => {
+            let axis_text = if axis == 0 { "x" } else { "y" }
+            let look_text = match look {
+                .TowardNegativeAxis => "-",
+                .TowardPositiveAxis => "+",
+            }
+            "section:${axis_text}:${position_um}m:${look_text}${axis_text}"
+        },
     }
 }
 
-/// Map a view request to the core Scene view definition.
+/// Map a non-cut view request to the core Scene view definition.
 pub fn View.definition(view: View) -> scarpa.scene.ViewDefinition {
     match view {
         .Axonometric => scarpa.scene.view_axonometric(),
@@ -69,6 +146,28 @@ pub fn View.definition(view: View) -> scarpa.scene.ViewDefinition {
         .Elevation => scarpa.scene.view_directional_elevation_negative_y(),
         .Plan => scarpa.scene.view_plan_reserved(),
         .Section => scarpa.scene.view_section_reserved(),
+        .PlanCut { .. } => scarpa.scene.view_plan_reserved(),
+        .SectionCut { .. } => scarpa.scene.view_section_reserved(),
+    }
+}
+
+/// Resolve a view request against the building (levels/grids) into the core
+/// Scene view definition. Plan cuts need a declared level; unknown level ids
+/// fail as typed `UnknownId { kind: "level" }`.
+pub fn View.resolve(view: View, building: scarpa.model.Building) -> scarpa.scene.ViewDefinition fails { scarpa.model.ModelError } {
+    match view {
+        .PlanCut { level_id, cut_height_um } => {
+            let .Some(level) = scarpa.datums.find_level(building.levels, level_id) else {
+                fail .UnknownId { kind: "level", id: level_id.clone() }
+            }
+            scarpa.scene.view_plan_cut(level_id, cut_height_um, level.elevation_um)
+        },
+        .SectionCut { axis, position_um, look } => {
+            if axis == 0 { scarpa.scene.view_section_cut_x(position_um, look) }
+            else if axis == 1 { scarpa.scene.view_section_cut_y(position_um, look) }
+            else { fail .Unsupported { feature: "section cut view", detail: "a vertical section plane must be axis-aligned: x = const (axis 0) or y = const (axis 1); oblique section planes are not implemented" } }
+        },
+        _ => view.definition(),
     }
 }
 
@@ -405,12 +504,16 @@ fn sqrt_positive(value: f64) -> f64 {
 
 /// Ordered visible quads of the Scene for a view, exact far-to-near by BSP.
 /// Split pieces carry the parent `item_id`; used by the SVG backend and by
-/// selection/picking queries.
+/// selection/picking queries. Only axis-aligned scenes are ordered here;
+/// general geometry uses the convex-polygon BSP in `render_scene`.
 pub fn ordered_quads(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition) -> Vec<scarpa.scene.SceneQuad> fails { scarpa.model.ModelError } {
     scarpa.scene.ensure_view_supported(view)?
-    let quads = scene.visible_quads(view)
-    if quads.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
-    bsp_order(move quads, view)
+    let draw = scarpa.scene.view_draw(scene, view)?
+    if draw.general_path {
+        fail .Unsupported { feature: "axis-aligned quad ordering for general geometry", detail: "this scene contains profile/arbitrary-yaw geometry; render it through render_scene, which uses the convex-polygon BSP" }
+    }
+    if draw.quads.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
+    bsp_order(move draw.quads, view)
 }
 
 /// Vertical layout of the text blocks beneath the drawing. Caption lines start
@@ -429,38 +532,480 @@ pub fn caption_canvas_height(scope_line_count: u64, legend_swatch_count: u64, le
     if required <= 760 { CANVAS_HEIGHT } else { required.to_u64() }
 }
 
+// ------------------------------------ general-path hidden surface removal ----
+//
+// General geometry (profile extrusions, arbitrary-yaw boxes and cut faces)
+// produces convex planar world polygons. For an orthographic view the
+// renderer computes the exact visible part of every polygon: each convex
+// polygon is reduced in screen space by the projections of every polygon
+// that lies in front of it (determined by ray-plane depth at an interior
+// sample point of their overlap). Visible fragments are emitted as filled
+// SVG polygons with their surviving original outline edges stroked. This is
+// exact for non-intersecting planar faces; depth ties (coplanar faces) keep
+// deterministic Scene order and overlapping faces are never blended.
+
+const FRAGMENT_BUDGET: u64 = 8192
+
+@derive(std.Eq, Copy)
+struct ScreenPoint {
+    x: f64,
+    y: f64,
+}
+
+struct ScreenPoly {
+    item_id: str,
+    entity_id: str,
+    colour: str,
+    material_id: str,
+    role: scarpa.scene.MaterialRole,
+    pts: Vec<ScreenPoint>,
+    edge_outline: Vec<bool>,
+    /// Depth along the view direction at screen (u, v): t = depth_const + depth_u * u + depth_v * v.
+    depth_u: f64,
+    depth_v: f64,
+    depth_const: f64,
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+}
+
+fn screen_signed_area(pts: [ScreenPoint]) -> f64 {
+    let sum = 0.0
+    let n = pts.len()
+    for i in 0..n {
+        let a = pts[i]
+        let b = pts[(if i + 1 == n { 0 } else { i + 1 })]
+        sum += a.x * b.y - b.x * a.y
+    }
+    sum * 0.5
+}
+
+/// Project one world-unit polygon into screen space and build its linear
+/// depth function. Returns None for degenerate projections.
+fn screen_poly_from_scene(poly: scarpa.scene.ScenePolygon, view: scarpa.scene.ViewDefinition, projector: Projector) -> Option<ScreenPoly> {
+    let n = poly.vertices.len()
+    if n < 3 { return .None }
+    let pts: Vec<ScreenPoint> = []
+    let flags: Vec<bool> = []
+    for i in 0..n {
+        let v = poly.vertices[i]
+        let px = v.x_um.to_f64() / 1_000_000.0
+        let py = v.y_um.to_f64() / 1_000_000.0
+        let pz = v.z_um.to_f64() / 1_000_000.0
+        let p = ScreenPoint {
+            x: projector.ox + (px * projector.rx + py * projector.ry + pz * projector.rz - projector.min_u) * projector.scale,
+            y: projector.oy + (projector.max_v - (px * projector.ux + py * projector.uy + pz * projector.uz)) * projector.scale,
+        }
+        pts.push(p)
+        flags.push(poly.edge_outline[i])
+    }
+    let area = screen_signed_area(pts)
+    if std.f64.abs(area) <= 0.000_000_000_1 { return .None }
+    if area < 0.0 {
+        let reversed: Vec<ScreenPoint> = []
+        let reversed_flags: Vec<bool> = []
+        for i in 0..n {
+            reversed.push(pts[n - 1 - i])
+            reversed_flags.push(flags[(2 * n - 2 - i) % n])
+        }
+        pts = reversed
+        flags = reversed_flags
+    }
+    // Plane from the world polygon: unit normal and offset.
+    let nx = poly.normal.x_milli.to_f64() / 1000.0
+    let ny = poly.normal.y_milli.to_f64() / 1000.0
+    let nz = poly.normal.z_milli.to_f64() / 1000.0
+    let first = poly.vertices[0]
+    let plane_c = nx * first.x_um.to_f64() / 1_000_000.0 + ny * first.y_um.to_f64() / 1_000_000.0 + nz * first.z_um.to_f64() / 1_000_000.0
+    let n_dir = nx * view.direction.x + ny * view.direction.y + nz * view.direction.z
+    if n_dir <= 0.000_000_001 { return .None }
+    // World point on the ray through screen (x, y) is r*u0 + u*u0'y + ...;
+    // express in metres along the orthonormal basis (right, up, direction):
+    // world = u_world*right + v_world*up + t*direction.
+    // screen x = ox + (u_world - min_u) * scale; y = oy + (max_v - v_world) * scale.
+    // So u_world = (x - ox)/scale + min_u, v_world = max_v - (y - oy)/scale.
+    // Solve n·(u_world*right + v_world*up + t*direction) = plane_c for t.
+    let inv_scale = 1.0 / projector.scale
+    let nr = nx * view.right.x + ny * view.right.y + nz * view.right.z
+    let nu = nx * view.up.x + ny * view.up.y + nz * view.up.z
+    let depth_u = -(nr * inv_scale) / n_dir
+    let depth_v = (nu * inv_scale) / n_dir
+    // Depth constant at screen origin (0, 0):
+    let u0 = (0.0 - projector.ox) * inv_scale + projector.min_u
+    let v0 = projector.max_v - (0.0 - projector.oy) * inv_scale
+    let const_exact = (plane_c - nr * u0 - nu * v0) / n_dir
+    let min_x = pts[0].x
+    let max_x = pts[0].x
+    let min_y = pts[0].y
+    let max_y = pts[0].y
+    for p in pts {
+        if p.x < min_x { min_x = p.x }
+        if p.x > max_x { max_x = p.x }
+        if p.y < min_y { min_y = p.y }
+        if p.y > max_y { max_y = p.y }
+    }
+    .Some(ScreenPoly {
+        item_id: poly.item_id.clone(),
+        entity_id: poly.entity_id.clone(),
+        colour: poly.colour.clone(),
+        material_id: poly.material_id.clone(),
+        role: poly.role,
+        pts: pts,
+        edge_outline: flags,
+        depth_u: depth_u,
+        depth_v: depth_v,
+        depth_const: const_exact,
+        min_x: min_x,
+        max_x: max_x,
+        min_y: min_y,
+        max_y: max_y,
+    })
+}
+
+fn screen_depth(poly: ScreenPoly, x: f64, y: f64) -> f64 {
+    poly.depth_const + poly.depth_u * x + poly.depth_v * y
+}
+
+fn screen_bbox_overlap(a: ScreenPoly, b: ScreenPoly) -> bool {
+    a.min_x <= b.max_x && b.min_x <= a.max_x && a.min_y <= b.max_y && b.min_y <= a.max_y
+}
+
+/// Clip a convex screen polygon to the half-plane n·(p - origin) >= 0.
+/// Returns None when nothing of positive area remains. Edge outline flags
+/// are recomputed against the source polygon afterwards (see outline_flag).
+fn clip_screen_halfplane(pts: [ScreenPoint], ox: f64, oy: f64, nx: f64, ny: f64) -> Vec<ScreenPoint> {
+    let out: Vec<ScreenPoint> = []
+    let n = pts.len()
+    if n < 3 { return out }
+    for i in 0..n {
+        let a = pts[i]
+        let b = pts[(if i + 1 == n { 0 } else { i + 1 })]
+        let sa = (a.x - ox) * nx + (a.y - oy) * ny
+        let sb = (b.x - ox) * nx + (b.y - oy) * ny
+        if sa >= 0.0 {
+            if out.len() == 0 || out[out.len() - 1].x != a.x || out[out.len() - 1].y != a.y { out.push(a) }
+        }
+        if (sa > 0.0 && sb < 0.0) || (sa < 0.0 && sb > 0.0) {
+            let t = sa / (sa - sb)
+            out.push(ScreenPoint { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+        }
+    }
+    if out.len() > 1 && out[out.len() - 1].x == out[0].x && out[out.len() - 1].y == out[0].y {
+        let trimmed: Vec<ScreenPoint> = []
+        for i in 0..out.len() - 1 { trimmed.push(out[i]) }
+        out = trimmed
+    }
+    out
+}
+
+/// Intersection polygon of two convex counterclockwise screen polygons.
+fn screen_convex_intersection(a: ScreenPoly, b: ScreenPoly) -> Vec<ScreenPoint> {
+    let pieces: Vec<ScreenPoint> = a.pts.clone()
+    let n = b.pts.len()
+    for i in 0..n {
+        let p = b.pts[i]
+        let q = b.pts[(if i + 1 == n { 0 } else { i + 1 })]
+        // Edge p->q of a CCW polygon keeps the left side inside: normal (-dy, dx).
+        let ex = q.x - p.x
+        let ey = q.y - p.y
+        let nxv = -ey
+        let nyv = ex
+        pieces = clip_screen_halfplane(pieces, p.x, p.y, nxv, nyv)
+        if pieces.len() < 3 { return [] }
+    }
+    pieces
+}
+
+/// Outline flag of the screen edge a->b against the source polygon edges:
+/// a sub-segment of a flagged source edge keeps its flag; any other edge
+/// (from clipping) is a seam and is not outlined.
+fn outline_flag_for(ax: f64, ay: f64, bx: f64, by: f64, source: ScreenPoly) -> bool {
+    let ex = bx - ax
+    let ey = by - ay
+    let length = std.f64.hypot(ex, ey)
+    if length <= 0.000_000_001 { return false }
+    let mx = (ax + bx) * 0.5
+    let my = (ay + by) * 0.5
+    let n = source.pts.len()
+    for i in 0..n {
+        if source.edge_outline[i] {
+            let p = source.pts[i]
+            let q = source.pts[(if i + 1 == n { 0 } else { i + 1 })]
+            let ox = q.x - p.x
+            let oy = q.y - p.y
+            let olen = std.f64.hypot(ox, oy)
+            if olen > 0.000_000_001 {
+                let cross = std.f64.abs(ox * ey - oy * ex) / olen
+                if cross <= 0.000_1 {
+                    // Collinear: the midpoint must lie within the source edge.
+                    let mx_off = mx - p.x
+                    let my_off = my - p.y
+                    if mx_off * mx_off + my_off * my_off <= olen * olen + 0.000_001 {
+                        return true
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Compute the visible fragments of every screen polygon: each polygon minus
+/// the screen projection of every polygon in front of it over their overlap.
+/// Fragments keep the source identity and colour; outline flags are inherited
+/// only by surviving original edges.
+fn visible_screen_fragments(polys: [ScreenPoly]) -> Vec<ScreenPoly> fails { scarpa.model.ModelError } {
+    let out: Vec<ScreenPoly> = []
+    let count = polys.len()
+    if count > 4096 { fail .Unsupported { feature: "general-path visibility budget", detail: "the view has $count general faces, exceeding the deterministic hidden-surface budget of 4096" } }
+    for pi in 0..count {
+        let p = polys[pi]
+        let fragments: Vec<ScreenPoly> = [ScreenPoly {
+            item_id: p.item_id.clone(), entity_id: p.entity_id.clone(), colour: p.colour.clone(), material_id: p.material_id.clone(),
+            role: p.role, pts: p.pts.clone(), edge_outline: p.edge_outline.clone(),
+            depth_u: p.depth_u, depth_v: p.depth_v, depth_const: p.depth_const,
+            min_x: p.min_x, max_x: p.max_x, min_y: p.min_y, max_y: p.max_y,
+        }]
+        for qi in 0..count {
+            if qi != pi && fragments.len() > 0 {
+                let q = polys[qi]
+                if screen_bbox_overlap(p, q) {
+                    // Decide whether q is in front of p over their overlap.
+                    let overlap = screen_convex_intersection(p, q)
+                    if overlap.len() >= 3 {
+                        let sx = 0.0
+                        let sy = 0.0
+                        for v in overlap { sx += v.x; sy += v.y }
+                        let cx = sx / overlap.len().to_f64()
+                        let cy = sy / overlap.len().to_f64()
+                        let dp = screen_depth(p, cx, cy)
+                        let dq = screen_depth(q, cx, cy)
+                        if dq > dp + 0.000_000_1 {
+                            let kept: Vec<ScreenPoly> = []
+                            for fragment in fragments {
+                                if screen_bbox_overlap(fragment, q) {
+                                    // A \ Q = union over q edges ei of (A inside e0..e(i-1) and outside ei).
+                                    let qn = q.pts.len()
+                                    let visible_pieces: Vec<Vec<ScreenPoint>> = []
+                                    let inside_so_far: Vec<Vec<ScreenPoint>> = [fragment.pts.clone()]
+                                    for ei in 0..qn {
+                                        let a = q.pts[ei]
+                                        let b = q.pts[(if ei + 1 == qn { 0 } else { ei + 1 })]
+                                        let ex = b.x - a.x
+                                        let ey = b.y - a.y
+                                        let out_nx = ey
+                                        let out_ny = -ex
+                                        let in_nx = -ey
+                                        let in_ny = ex
+                                        let next_inside: Vec<Vec<ScreenPoint>> = []
+                                        for piece in inside_so_far {
+                                            let outside = clip_screen_halfplane(piece, a.x, a.y, out_nx, out_ny)
+                                            if outside.len() >= 3 {
+                                                let area_o = screen_signed_area(outside)
+                                                if area_o < 0.0 { area_o = -area_o }
+                                                if area_o > 0.000_001 { visible_pieces.push(outside) }
+                                            }
+                                            let inside = clip_screen_halfplane(piece, a.x, a.y, in_nx, in_ny)
+                                            if inside.len() >= 3 { next_inside.push(inside) }
+                                        }
+                                        inside_so_far = next_inside
+                                        if inside_so_far.len() == 0 { break; }
+                                    }
+                                    for piece in visible_pieces {
+                                        let flags: Vec<bool> = []
+                                        let pn = piece.len()
+                                        for k in 0..pn {
+                                            let a2 = piece[k]
+                                            let b2 = piece[(if k + 1 == pn { 0 } else { k + 1 })]
+                                            flags.push(outline_flag_for(a2.x, a2.y, b2.x, b2.y, fragment))
+                                        }
+                                        let px0 = piece[0].x
+                                        let px1 = px0
+                                        let py0 = piece[0].y
+                                        let py1 = py0
+                                        for v in piece {
+                                            if v.x < px0 { px0 = v.x }
+                                            if v.x > px1 { px1 = v.x }
+                                            if v.y < py0 { py0 = v.y }
+                                            if v.y > py1 { py1 = v.y }
+                                        }
+                                        kept.push(ScreenPoly {
+                                            item_id: fragment.item_id.clone(), entity_id: fragment.entity_id.clone(), colour: fragment.colour.clone(),
+                                            material_id: fragment.material_id.clone(), role: fragment.role, pts: piece.clone(), edge_outline: flags,
+                                            depth_u: fragment.depth_u, depth_v: fragment.depth_v, depth_const: fragment.depth_const,
+                                            min_x: px0, max_x: px1, min_y: py0, max_y: py1,
+                                        })
+                                    }
+                                } else {
+                                    kept.push(fragment.clone())
+                                }
+                            }
+                            fragments = kept
+                        }
+                    }
+                }
+            }
+        }
+        for fragment in fragments {
+            if out.len() >= FRAGMENT_BUDGET { fail .Unsupported { feature: "general-path visibility budget", detail: "visible-fragment count exceeds the deterministic budget of ${FRAGMENT_BUDGET}" } }
+            out.push(fragment.clone())
+        }
+    }
+    out
+}
+
+fn screen_polygon_lines(poly: ScreenPoly) -> Vec<str> {
+    let out: Vec<str> = []
+    let text: str = ""
+    let n = poly.pts.len()
+    for i in 0..n {
+        if i > 0 { text.push(" ") }
+        text.push("${fmt_fixed(poly.pts[i].x, 2)},${fmt_fixed(poly.pts[i].y, 2)}")
+    }
+    out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.45\" stroke-linejoin=\"round\"/>")
+    for i in 0..n {
+        if poly.edge_outline[i] {
+            let a = poly.pts[i]
+            let b = poly.pts[(if i + 1 == n { 0 } else { i + 1 })]
+            out.push("<line x1=\"${fmt_fixed(a.x, 2)}\" y1=\"${fmt_fixed(a.y, 2)}\" x2=\"${fmt_fixed(b.x, 2)}\" y2=\"${fmt_fixed(b.y, 2)}\" stroke=\"${EDGE}\" stroke-width=\"0.9\" stroke-linecap=\"round\"/>")
+        }
+    }
+    out
+}
+
+fn project_point_m(x: f64, y: f64, z: f64, projector: Projector) -> (f64, f64) {
+    let pu = x * projector.rx + y * projector.ry + z * projector.rz
+    let pv = x * projector.ux + y * projector.uy + z * projector.uz
+    (projector.ox + (pu - projector.min_u) * projector.scale, projector.oy + (projector.max_v - pv) * projector.scale)
+}
+
+/// Liang-Barsky segment clip against an axis-aligned rectangle.
+fn clip_segment_to_rect(ax: f64, ay: f64, bx: f64, by: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> Option<(f64, f64, f64, f64)> {
+    let dx = bx - ax
+    let dy = by - ay
+    let t0 = 0.0
+    let t1 = 1.0
+    let p = [-dx, dx, -dy, dy]
+    let q = [ax - x0, x1 - ax, ay - y0, y1 - ay]
+    for i in 0..4 {
+        if p[i] == 0.0 {
+            if q[i] < 0.0 { return .None }
+        } else {
+            let r = q[i] / p[i]
+            if p[i] < 0.0 {
+                if r > t1 { return .None }
+                if r > t0 { t0 = r }
+            } else {
+                if r < t0 { return .None }
+                if r < t1 { t1 = r }
+            }
+        }
+    }
+    if t0 > t1 { return .None }
+    .Some((ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy))
+}
+
+fn annotation_svg_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector) -> Vec<str> fails { scarpa.model.ModelError } {
+    let out: Vec<str> = []
+    let x0 = PLOT_X + 2.0
+    let y0 = PLOT_Y + 2.0
+    let x1 = PLOT_X + PLOT_WIDTH - 2.0
+    let y1 = PLOT_Y + PLOT_HEIGHT - 2.0
+    for ann in annotations {
+        let (ax, ay) = project_point_m(ann.a.x_um.to_f64() / 1_000_000.0, ann.a.y_um.to_f64() / 1_000_000.0, ann.a.z_um.to_f64() / 1_000_000.0, projector)
+        let (bx, by) = project_point_m(ann.b.x_um.to_f64() / 1_000_000.0, ann.b.y_um.to_f64() / 1_000_000.0, ann.b.z_um.to_f64() / 1_000_000.0, projector)
+        if clip_segment_to_rect(ax, ay, bx, by, x0, y0, x1, y1) is .Some(seg) {
+            out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"#7B8590\" stroke-width=\"0.9\" stroke-dasharray=\"4 3\"/>")
+            let label_x = if seg.0 < x0 + 30.0 { seg.0 + 4.0 } else { seg.0 - 4.0 }
+            let label_y = if seg.1 < y0 + 16.0 { seg.1 + 12.0 } else { seg.1 - 4.0 }
+            out.push("<text x=\"${fmt_fixed(label_x, 2)}\" y=\"${fmt_fixed(label_y, 2)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+        }
+    }
+    out
+}
+
 /// Render a core Scene and view definition as a deterministic orthographic SVG
 /// document: 1120 px wide, 760 px tall for the committed fixtures and taller
 /// only when caption or legend text needs more vertical room.
 pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition) -> RenderSummary fails { scarpa.model.ModelError } {
     scarpa.scene.ensure_view_supported(view)?
-    let visible_indices = scene.visible_face_indices(view)
-    if visible_indices.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
+    let draw = scarpa.scene.view_draw(scene, view)?
+    let general_path = draw.general_path
+    let visible_face_count = draw.visible_face_count
 
-    // Projection bounds over visible face outlines (all quads lie inside them).
+    // Projection bounds over the visible draw items.
     let min_u = 0.0
     let max_u = 0.0
     let min_v = 0.0
     let max_v = 0.0
     let proj_init = false
-    for vi in 0..visible_indices.len() {
-        let face = scene.faces[visible_indices[vi]]
-        let corners = rquad_corners(face.lo, face.hi, face.axis)
-        for k in 0..corners.len() {
-            let p = corners[k]
-            let pu = (p.x_um.to_f64() * view.right.x + p.y_um.to_f64() * view.right.y + p.z_um.to_f64() * view.right.z) / 1_000_000.0
-            let pv = (p.x_um.to_f64() * view.up.x + p.y_um.to_f64() * view.up.y + p.z_um.to_f64() * view.up.z) / 1_000_000.0
-            if !proj_init {
-                min_u = pu
-                max_u = pu
-                min_v = pv
-                max_v = pv
-                proj_init = true
-            } else {
-                if pu < min_u { min_u = pu }
-                if pu > max_u { max_u = pu }
-                if pv < min_v { min_v = pv }
-                if pv > max_v { max_v = pv }
+    if general_path {
+        if draw.polygons.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
+        for poly in draw.polygons {
+            for p in poly.vertices {
+                let px = p.x_um.to_f64() / 1_000_000.0
+                let py = p.y_um.to_f64() / 1_000_000.0
+                let pz = p.z_um.to_f64() / 1_000_000.0
+                let pu = px * view.right.x + py * view.right.y + pz * view.right.z
+                let pv = px * view.up.x + py * view.up.y + pz * view.up.z
+                if !proj_init {
+                    min_u = pu
+                    max_u = pu
+                    min_v = pv
+                    max_v = pv
+                    proj_init = true
+                } else {
+                    if pu < min_u { min_u = pu }
+                    if pu > max_u { max_u = pu }
+                    if pv < min_v { min_v = pv }
+                    if pv > max_v { max_v = pv }
+                }
+            }
+        }
+    } else if draw.cut_active {
+        if draw.quads.len() == 0 { fail .InvalidModel { detail: "cut plane leaves no visible geometry for this view" } }
+        for q in draw.quads {
+            let corners = rquad_corners(q.lo, q.hi, q.axis)
+            for p in corners {
+                let pu = (p.x_um.to_f64() * view.right.x + p.y_um.to_f64() * view.right.y + p.z_um.to_f64() * view.right.z) / 1_000_000.0
+                let pv = (p.x_um.to_f64() * view.up.x + p.y_um.to_f64() * view.up.y + p.z_um.to_f64() * view.up.z) / 1_000_000.0
+                if !proj_init {
+                    min_u = pu
+                    max_u = pu
+                    min_v = pv
+                    max_v = pv
+                    proj_init = true
+                } else {
+                    if pu < min_u { min_u = pu }
+                    if pu > max_u { max_u = pu }
+                    if pv < min_v { min_v = pv }
+                    if pv > max_v { max_v = pv }
+                }
+            }
+        }
+    } else {
+        let visible_indices = scene.visible_face_indices(view)
+        if visible_indices.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
+        for vi in 0..visible_indices.len() {
+            let face = scene.faces[visible_indices[vi]]
+            let corners = rquad_corners(face.lo, face.hi, face.axis)
+            for k in 0..corners.len() {
+                let p = corners[k]
+                let pu = (p.x_um.to_f64() * view.right.x + p.y_um.to_f64() * view.right.y + p.z_um.to_f64() * view.right.z) / 1_000_000.0
+                let pv = (p.x_um.to_f64() * view.up.x + p.y_um.to_f64() * view.up.y + p.z_um.to_f64() * view.up.z) / 1_000_000.0
+                if !proj_init {
+                    min_u = pu
+                    max_u = pu
+                    min_v = pv
+                    max_v = pv
+                    proj_init = true
+                } else {
+                    if pu < min_u { min_u = pu }
+                    if pu > max_u { max_u = pu }
+                    if pv < min_v { min_v = pv }
+                    if pv > max_v { max_v = pv }
+                }
             }
         }
     }
@@ -479,13 +1024,48 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         min_u: min_u, max_v: max_v, scale: scale, ox: ox, oy: oy,
     }
 
-    // Exact visibility order for axis-aligned colour quads (BSP splitting).
-    let ordered = ordered_quads(scene, view)?
-    let quad_count = ordered.len()
-    let legend = scarpa.scene.legend(scene, ordered)
-    let words = scarpa.scene.caption(scene, view, visible_indices.len(), quad_count)
+    // Shape emission: axis path keeps the exact integer BSP; the general path
+    // computes exact visible fragments of convex planar faces by screen-space
+    // occlusion against nearer faces (ray-plane depth at overlap samples).
+    let shape_lines: Vec<str> = []
+    let legend_swatches: Vec<scarpa.scene.MaterialSwatch> = []
+    let legend_neutral_used = false
+    let quad_count: u64 = 0
+    if general_path {
+        let screen_polys: Vec<ScreenPoly> = []
+        for p in draw.polygons {
+            if screen_poly_from_scene(p, view, projector) is .Some(sp) { screen_polys.push(sp) }
+        }
+        let fragments = visible_screen_fragments(screen_polys)?
+        quad_count = fragments.len()
+        let used = Set.new<str>()
+        for poly in fragments {
+            let lines = screen_polygon_lines(poly)
+            for line in lines { shape_lines.push(line.clone()) }
+            if !poly.material_id.is_empty() { let _ = used.insert(poly.material_id.clone()) }
+            if poly.material_id.is_empty() || poly.role == .NeutralUnmapped || poly.colour == scarpa.scene.POCHE_COLOUR.clone() { legend_neutral_used = true }
+        }
+        for swatch in scene.palette {
+            if used.contains(swatch.id.clone()) { legend_swatches.push(swatch.clone()) }
+        }
+    } else {
+        let ordered = ordered_quads(scene, view)?
+        quad_count = ordered.len()
+        let legend = scarpa.scene.legend(scene, ordered)
+        for swatch in legend.swatches { legend_swatches.push(swatch.clone()) }
+        legend_neutral_used = legend.neutral_used
+        for k in 0..ordered.len() {
+            let poly = ordered[k].clone()
+            let points = polygon_points(poly.lo, poly.hi, poly.axis, projector)
+            shape_lines.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.45\" stroke-linejoin=\"round\"/>")
+            let edges = boundary_svg(poly, projector)
+            for e in 0..edges.len() { shape_lines.push(edges[e].clone()) }
+        }
+    }
+    let words = scarpa.scene.caption(scene, view, visible_face_count, quad_count)
     let view_label = words.view_label.clone()
-    let canvas_height = caption_canvas_height(words.scope_lines.len(), legend.swatches.len(), words.legend_notes.len(), legend.neutral_used)
+    let canvas_height = caption_canvas_height(words.scope_lines.len(), legend_swatches.len(), words.legend_notes.len(), legend_neutral_used)
+    let ann_lines = annotation_svg_lines(draw.annotations, projector)?
 
     // --- SVG document ---
     let escaped_title = xml_escape(words.title)?
@@ -507,28 +1087,23 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     lines.push("<rect x=\"36\" y=\"${fmt_fixed(STRIP_Y, 1)}\" width=\"788\" height=\"${fmt_fixed(STRIP_HEIGHT, 1)}\" fill=\"${PANEL}\"/>")
     lines.push("<line x1=\"36\" y1=\"${fmt_fixed(STRIP_Y, 1)}\" x2=\"824\" y2=\"${fmt_fixed(STRIP_Y, 1)}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
 
-    for k in 0..ordered.len() {
-        let poly = ordered[k].clone()
-        let points = polygon_points(poly.lo, poly.hi, poly.axis, projector)
-        lines.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.45\" stroke-linejoin=\"round\"/>")
-        let edges = boundary_svg(poly, projector)
-        for e in 0..edges.len() { lines.push(edges[e].clone()) }
-    }
+    for line in shape_lines { lines.push(line.clone()) }
+    for line in ann_lines { lines.push(line.clone()) }
 
     // Legend panel: entries come from the Scene palette and the materials drawn.
     lines.push("<text x=\"852\" y=\"136\" font-size=\"13\" font-weight=\"700\" fill=\"${INK}\">${xml_escape(words.legend_title)?}</text>")
     lines.push("<text x=\"852\" y=\"152\" font-size=\"10\" fill=\"${MUTED_INK}\">${xml_escape(words.legend_subtitle)?}</text>")
     let legend_y = LEGEND_TOP_Y
-    for i in 0..legend.swatches.len() {
-        let colour = legend.swatches[i].colour.clone()
+    for i in 0..legend_swatches.len() {
+        let colour = legend_swatches[i].colour.clone()
         let text_y = legend_y + LEGEND_ROW_STEP * i.to_f64()
         lines.push("<rect x=\"852\" y=\"${fmt_fixed(text_y - 9.0, 1)}\" width=\"16\" height=\"11\" fill=\"${colour}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
-        let escaped_material = xml_escape(legend.swatches[i].id)?
+        let escaped_material = xml_escape(legend_swatches[i].id)?
         lines.push("<text x=\"876\" y=\"${fmt_fixed(text_y, 1)}\" font-size=\"11.5\" fill=\"${INK}\">${escaped_material}</text>")
     }
-    let notes_y = legend_y + LEGEND_ROW_STEP * legend.swatches.len().to_f64() + 2.0
+    let notes_y = legend_y + LEGEND_ROW_STEP * legend_swatches.len().to_f64() + 2.0
     let neutral = scarpa.scene.neutral_colour()
-    if legend.neutral_used {
+    if legend_neutral_used {
         lines.push("<rect x=\"852\" y=\"${fmt_fixed(notes_y - 9.0, 1)}\" width=\"16\" height=\"11\" fill=\"${neutral}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
         lines.push("<text x=\"876\" y=\"${fmt_fixed(notes_y, 1)}\" font-size=\"11.5\" fill=\"${INK}\">${xml_escape(words.neutral_label)?}</text>")
         notes_y += NEUTRAL_ROW_STEP
@@ -596,7 +1171,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
 
     let svg = std.text.join(lines, "\n")
     let materials: Vec<str> = []
-    for swatch in legend.swatches { materials.push(swatch.id.clone()) }
+    for swatch in legend_swatches { materials.push(swatch.id.clone()) }
     let facts = scene.facts
     RenderSummary {
         svg: svg,
@@ -605,16 +1180,17 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         prism_count: facts.prism_count,
         height_cell_count: facts.height_cell_count,
         patch_count: facts.patch_count,
-        face_count: visible_indices.len(),
+        face_count: visible_face_count,
         quad_count: quad_count,
         materials: materials,
     }
 }
 
-/// Render one building as a deterministic fixed-size orthographic SVG through
-/// the core Scene. Kept as the public compatibility wrapper.
+/// Render one building as a deterministic orthographic SVG through the core
+/// Scene. Kept as the public compatibility wrapper. Canvas height grows
+/// deterministically when captions or legend notes need more room.
 pub fn render_building(building: scarpa.model.Building, view: View) -> RenderSummary fails { scarpa.model.ModelError } {
-    let definition = view.definition()
+    let definition = view.resolve(building)?
     let scene = scarpa.scene.build_scene(building)?
     render_scene(scene, definition)?
 }

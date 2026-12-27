@@ -21,6 +21,11 @@ const PALETTE_LENGTH: u64 = 16
 /// Role colour for faces with no evaluated material mapping.
 const NEUTRAL_COLOUR: str = "#B9C0C7"
 
+/// Role colour of cut poche for elements without an evaluated material
+/// mapping (no material stack). Elements with a declared material stack use
+/// their evaluated layer colours instead.
+pub const POCHE_COLOUR: str = "#3E4752"
+
 @derive(std.Eq)
 pub struct MaterialSwatch {
     pub id: str,
@@ -246,8 +251,8 @@ pub fn view_directional_elevation_negative_y() -> ViewDefinition {
     }
 }
 
-/// Reserved `Plan` cut request: horizontal cut at a level datum and cut
-/// height. No cut plane is applied or faked; renderers reject this view kind.
+/// Incomplete `Plan` request without a resolved cut plane: rejected typed,
+/// never drawn as an uncut projection.
 pub fn view_plan_reserved() -> ViewDefinition {
     ViewDefinition {
         view_id: "plan",
@@ -263,8 +268,8 @@ pub fn view_plan_reserved() -> ViewDefinition {
     }
 }
 
-/// Reserved `Section` cut request: vertical cut plane. No cut plane is applied
-/// or faked; renderers reject this view kind.
+/// Incomplete `Section` request without a resolved cut plane: rejected typed,
+/// never drawn as an uncut projection.
 pub fn view_section_reserved() -> ViewDefinition {
     ViewDefinition {
         view_id: "section",
@@ -277,6 +282,77 @@ pub fn view_section_reserved() -> ViewDefinition {
         level_id: .None,
         cut_height_um: .None,
         scale_denominator: .None,
+    }
+}
+
+/// Implemented horizontal plan cut: looking down -Z at the plane
+/// z = level elevation + cut height. Geometry at or below the plane is drawn
+/// (evaluated top faces of solids below the cut, cut poche at the plane).
+pub fn view_plan_cut(level_id: str, cut_height_um: i64, level_elevation_um: i64) -> ViewDefinition {
+    ViewDefinition {
+        view_id: "plan:${level_id}",
+        kind: .Plan,
+        direction: Vec3 { x: 0.0, y: 0.0, z: 1.0 },
+        up: Vec3 { x: 0.0, y: 1.0, z: 0.0 },
+        right: Vec3 { x: 1.0, y: 0.0, z: 0.0 },
+        projection: .Orthographic,
+        cut: .Some(CutPlane { axis: 2, position_um: level_elevation_um + cut_height_um, look: .TowardPositiveAxis }),
+        level_id: .Some(level_id.clone()),
+        cut_height_um: .Some(cut_height_um),
+        scale_denominator: .None,
+    }
+}
+
+fn look_sign(look: CutLook) -> i64 {
+    match look {
+        .TowardNegativeAxis => -1,
+        .TowardPositiveAxis => 1,
+    }
+}
+
+fn view_section_cut(view_id: str, axis: u8, position_um: i64, look: CutLook) -> ViewDefinition {
+    let sign = look_sign(look)
+    let sx = sign.to_f64()
+    let direction = if axis == 0 { Vec3 { x: sx, y: 0.0, z: 0.0 } } else { Vec3 { x: 0.0, y: sx, z: 0.0 } }
+    let up = Vec3 { x: 0.0, y: 0.0, z: 1.0 }
+    // Screen right = up x direction keeps a right-handed orthographic basis.
+    let right = if axis == 0 {
+        if sign < 0 { Vec3 { x: 0.0, y: -1.0, z: 0.0 } } else { Vec3 { x: 0.0, y: 1.0, z: 0.0 } }
+    } else {
+        if sign < 0 { Vec3 { x: 1.0, y: 0.0, z: 0.0 } } else { Vec3 { x: -1.0, y: 0.0, z: 0.0 } }
+    }
+    ViewDefinition {
+        view_id: view_id.clone(),
+        kind: .Section,
+        direction: direction,
+        up: up,
+        right: right,
+        projection: .Orthographic,
+        cut: .Some(CutPlane { axis: axis, position_um: position_um, look: look }),
+        level_id: .None,
+        cut_height_um: .None,
+        scale_denominator: .None,
+    }
+}
+
+/// Implemented axis-aligned vertical section cut at x = position_um.
+pub fn view_section_cut_x(position_um: i64, look: CutLook) -> ViewDefinition {
+    let label = fmt_trimmed(position_um.to_f64() / 1_000_000.0, 4)
+    view_section_cut("section:x=${label}m", 0, position_um, look)
+}
+
+/// Implemented axis-aligned vertical section cut at y = position_um.
+pub fn view_section_cut_y(position_um: i64, look: CutLook) -> ViewDefinition {
+    let label = fmt_trimmed(position_um.to_f64() / 1_000_000.0, 4)
+    view_section_cut("section:y=${label}m", 1, position_um, look)
+}
+
+/// Cut-plane keep sign: geometry kept on the side the section looks toward
+/// (opposite the viewer). For a plan cut, geometry below the plane is kept.
+pub fn cut_kept_positive_side(cut: CutPlane) -> bool {
+    match cut.look {
+        .TowardNegativeAxis => true,
+        .TowardPositiveAxis => false,
     }
 }
 
@@ -302,8 +378,25 @@ pub fn orientation_text(view: ViewDefinition) -> str {
         .Axonometric => "viewer at +X, -Y, +Z; +X right-down, +Y right-up, +Z up",
         .TopProjection => "looking down -Z; +X right, +Y up; uncut top projection, not a plan cut",
         .DirectionalElevation => "looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)",
-        .Plan => "reserved plan cut kind (not implemented)",
-        .Section => "reserved section cut kind (not implemented)",
+        .Plan => {
+            match view.cut {
+                .Some(cut) => "looking down -Z; +X right, +Y up; horizontal plan cut at z=${fmt_trimmed(cut.position_um.to_f64() / 1_000_000.0, 4)} m; cut poche at the plane, evaluated surfaces below",
+                .None => "incomplete plan cut request: a level and cut height are required",
+            }
+        },
+        .Section => {
+            match view.cut {
+                .Some(cut) => {
+                    let axis_name = if cut.axis == 0 { "X" } else { "Y" }
+                    let look_name = match cut.look {
+                        .TowardNegativeAxis => "-",
+                        .TowardPositiveAxis => "+",
+                    }
+                    "looking toward ${look_name}${axis_name}; up +Z; vertical section at ${axis_name}=${fmt_trimmed(cut.position_um.to_f64() / 1_000_000.0, 4)} m; geometry on the viewer side removed, cut faces drawn as poche"
+                },
+                .None => "incomplete section cut request: an axis-aligned vertical cut plane is required",
+            }
+        },
     }
 }
 
@@ -352,6 +445,9 @@ pub enum MaterialRole {
     ProjectedField,
     NeutralUnmapped,
     BeyondCut,
+    /// Cut-plane poche of an element with no evaluated material mapping
+    /// (plain solid or profile extrusion without a declared material stack).
+    CutPoche,
 }
 
 pub fn MaterialRole.key(role: MaterialRole) -> str {
@@ -361,6 +457,7 @@ pub fn MaterialRole.key(role: MaterialRole) -> str {
         .ProjectedField => "projected-field",
         .NeutralUnmapped => "neutral-unmapped",
         .BeyondCut => "beyond-cut",
+        .CutPoche => "cut-poche",
     }
 }
 
@@ -441,6 +538,13 @@ pub struct AccuracyRecord {
     pub height_error_upper_bound_um: Option<f64>,
     pub numeric_absolute_zero: bool,
     pub numeric_relative_zero: bool,
+    /// Exact polygonal profile extrusion (straight profile edges, integer vertices).
+    pub exact_profile_polygonal: bool = false,
+    /// Circular arcs tessellated into chords for drawing/clipping.
+    pub tessellated_arc_profiles: bool = false,
+    pub arc_count: u64 = 0,
+    pub arc_chord_segments: u64 = 0,
+    pub arc_sagitta_upper_bound_um: Option<f64> = .None,
 }
 
 @derive(std.Eq)
@@ -470,6 +574,81 @@ pub struct GlazingFact {
     pub cut_attributed: bool,
 }
 
+/// One general convex face piece in world micrometres: profile extrusions,
+/// arbitrary-yaw boxes and general cut faces. Vertices are counterclockwise
+/// seen from outside along `normal`; `edge_outline[i]` marks whether edge i
+/// (`vertices[i]` to the next vertex) belongs to the semantic face outline.
+@derive(std.Eq)
+pub struct ScenePolygon {
+    pub item_id: str,
+    pub entity_id: str,
+    pub solid_index: u64,
+    pub face_group: FaceGroup,
+    pub role: MaterialRole,
+    pub material_id: str,
+    pub layer_index: Option<u64>,
+    pub colour: str,
+    pub normal: scarpa.contracts.Normal,
+    pub vertices: Vec<scarpa.model.Point3>,
+    pub edge_outline: Vec<bool>,
+}
+
+/// Axis-aligned world box of one evaluated prism/height-cell solid, kept on
+/// the Scene so cut views can classify and clamp solids without re-evaluating
+/// recipes.
+@derive(std.Eq)
+pub struct SceneBox {
+    pub entity_id: str,
+    pub solid_index: u64,
+    pub min_um: scarpa.model.Point3,
+    pub max_um: scarpa.model.Point3,
+}
+
+/// One evaluated profile part kept for cut-plane planning (plan poche and
+/// vertical section cut faces) with its contiguous polygon range in
+/// `Scene.polygons`.
+@derive(std.Eq)
+pub struct SceneProfileRegion {
+    pub entity_id: str,
+    pub solid_index: u64,
+    pub frame: scarpa.contracts.Frame,
+    pub axis: scarpa.geometry.ExtrudeAxis,
+    pub profile: scarpa.profile.Profile2D,
+    pub start_um: i64,
+    pub end_um: i64,
+    pub polygon_start: u64,
+    pub polygon_end: u64,
+}
+
+@derive(std.Eq, Copy)
+pub enum AnnotationKind {
+    LevelDatum,
+    GridAxis,
+}
+
+/// A view annotation line in world micrometres with a core-owned label. Only
+/// produced from declared levels and grids; never inferred.
+@derive(std.Eq)
+pub struct SceneAnnotation {
+    pub kind: AnnotationKind,
+    pub label: str,
+    pub a: scarpa.model.Point3,
+    pub b: scarpa.model.Point3,
+}
+
+/// Result of selecting a Scene for one view: exact axis draw quads (the axis
+/// path) OR general convex polygons (the field of general geometry), plus
+/// annotations. Never both quads and polygons filled.
+@derive(std.Eq)
+pub struct ViewDraw {
+    pub quads: Vec<SceneQuad>,
+    pub polygons: Vec<ScenePolygon>,
+    pub annotations: Vec<SceneAnnotation>,
+    pub general_path: bool,
+    pub cut_active: bool,
+    pub visible_face_count: u64,
+}
+
 /// View-neutral caption facts. A core-owned vocabulary turns these into text;
 /// backends only lay the text out.
 @derive(std.Eq)
@@ -492,6 +671,12 @@ pub struct CaptionFacts {
     pub glazing: Vec<GlazingFact>,
     pub register: GeometryRegister,
     pub accuracy: AccuracyRecord,
+    pub profile_region_count: u64 = 0,
+    pub has_profiles: bool = false,
+    pub has_general_geometry: bool = false,
+    pub rotated_frame_any: bool = false,
+    pub level_count: u64 = 0,
+    pub grid_count: u64 = 0,
 }
 
 /// Core-owned in-memory Scene: view-neutral flat draw artifact plus palette,
@@ -505,6 +690,15 @@ pub struct Scene {
     pub design_hash: str,
     pub accuracy: AccuracyRecord,
     pub register: GeometryRegister,
+    /// Axis-aligned boxes of prism/height-cell solids (cut classification).
+    pub boxes: Vec<SceneBox>,
+    /// General convex face pieces (profile extrusions, rotated boxes).
+    pub polygons: Vec<ScenePolygon>,
+    /// Evaluated profile regions (cut poche and section cut faces).
+    pub regions: Vec<SceneProfileRegion>,
+    pub levels: Vec<scarpa.datums.Level>,
+    pub grids: Vec<scarpa.datums.Grid>,
+    pub has_general_geometry: bool,
 }
 
 /// Indices into `scene.faces` visible in `view`, in canonical Scene order.
@@ -1067,6 +1261,245 @@ fn axis_max(rect: scarpa.geometry.Rect2, top_z_um: i64, axis: u8) -> i64 {
     if axis == 0 { rect.max.x_um } else if axis == 1 { rect.max.y_um } else { top_z_um }
 }
 
+// ------------------------------------------------- general geometry build ----
+
+fn point3(x_um: i64, y_um: i64, z_um: i64) -> scarpa.model.Point3 {
+    scarpa.model.Point3 { x_um, y_um, z_um }
+}
+
+/// Rotate a local direction vector by a frame's yaw about +Z (no translation).
+fn rotate_vector(frame: scarpa.contracts.Frame, x: f64, y: f64, z: f64) -> (f64, f64, f64) {
+    if scarpa.contracts.yaw_is_quarter_turn(frame.yaw_millidegrees) {
+        let turn = (frame.yaw_millidegrees % 360_000) / 90_000
+        let t = if turn < 0 { turn + 4 } else { turn }
+        match t {
+            0 => (x, y, z),
+            1 => (-y, x, z),
+            2 => (-x, -y, z),
+            _ => (y, -x, z),
+        }
+    } else {
+        let radians = frame.yaw_millidegrees.to_f64() * std.f64.PI / 180_000.0
+        let c = std.f64.cos(radians)
+        let s = std.f64.sin(radians)
+        (x * c - y * s, x * s + y * c, z)
+    }
+}
+
+/// Local 3D point of profile coordinate (u, v) at extrusion coordinate w.
+fn local_extrude_point(axis: scarpa.geometry.ExtrudeAxis, u_um: i64, v_um: i64, w_um: i64) -> scarpa.model.Point3 {
+    match axis {
+        .VerticalZ => scarpa.model.Point3 { x_um: u_um, y_um: v_um, z_um: w_um },
+        .HorizontalX => scarpa.model.Point3 { x_um: w_um, y_um: u_um, z_um: v_um },
+        .HorizontalY => scarpa.model.Point3 { x_um: u_um, y_um: w_um, z_um: v_um },
+    }
+}
+
+fn local_extrude_vector(axis: scarpa.geometry.ExtrudeAxis, u: f64, v: f64, w: f64) -> (f64, f64, f64) {
+    match axis {
+        .VerticalZ => (u, v, w),
+        .HorizontalX => (w, u, v),
+        .HorizontalY => (u, w, v),
+    }
+}
+
+fn quantize_normal(x: f64, y: f64, z: f64) -> scarpa.contracts.Normal {
+    let magnitude = std.f64.sqrt(x * x + y * y + z * z)
+    if magnitude <= 0.000_000_001 { return scarpa.contracts.Normal { x_milli: 0, y_milli: 0, z_milli: 0 } }
+    scarpa.contracts.Normal {
+        x_milli: std.f64.round(x / magnitude * 1000.0).to_i64(),
+        y_milli: std.f64.round(y / magnitude * 1000.0).to_i64(),
+        z_milli: std.f64.round(z / magnitude * 1000.0).to_i64(),
+    }
+}
+
+/// Newell polygon normal in milli units; degenerate polygons yield zero.
+fn polygon_normal_milli(vertices: [scarpa.model.Point3]) -> scarpa.contracts.Normal {
+    let nx = 0.0
+    let ny = 0.0
+    let nz = 0.0
+    let count = vertices.len()
+    for i in 0..count {
+        let a = vertices[i]
+        let b = vertices[(if i + 1 == count { 0 } else { i + 1 })]
+        let ax = a.x_um.to_f64()
+        let ay = a.y_um.to_f64()
+        let az = a.z_um.to_f64()
+        let bx = b.x_um.to_f64()
+        let by = b.y_um.to_f64()
+        let bz = b.z_um.to_f64()
+        nx += (ay - by) * (az + bz)
+        ny += (az - bz) * (ax + bx)
+        nz += (ax - bx) * (ay + by)
+    }
+    quantize_normal(nx, ny, nz)
+}
+
+/// Append one cleaned, consistently oriented convex polygon to a general
+/// polygon list. Vertices are reordered (with their outline flags) so the
+/// polygon is counterclockwise seen from outside along the desired normal;
+/// degenerate rounded-away polygons are dropped.
+fn push_general_polygon(
+    mut polygons: Vec<ScenePolygon>,
+    entity_id: str,
+    solid_index: u64,
+    material_id: str,
+    colour: str,
+    layer_index: Option<u64>,
+    role: MaterialRole,
+    group: FaceGroup,
+    vertices_in: [scarpa.model.Point3],
+    outlines_in: [bool],
+    desired: (f64, f64, f64),
+) -> () {
+    let cleaned_v: Vec<scarpa.model.Point3> = []
+    let cleaned_f: Vec<bool> = []
+    for i in 0..vertices_in.len() {
+        let p = vertices_in[i]
+        if cleaned_v.len() == 0 || cleaned_v[cleaned_v.len() - 1] != p {
+            cleaned_v.push(p)
+            cleaned_f.push(outlines_in[i])
+        }
+    }
+    if cleaned_v.len() > 1 && cleaned_v[cleaned_v.len() - 1] == cleaned_v[0] {
+        let n = cleaned_v.len() - 1
+        let trimmed_v: Vec<scarpa.model.Point3> = []
+        let trimmed_f: Vec<bool> = []
+        for j in 0..n { trimmed_v.push(cleaned_v[j]); trimmed_f.push(cleaned_f[j]) }
+        cleaned_v = trimmed_v
+        cleaned_f = trimmed_f
+    }
+    if cleaned_v.len() < 3 { return }
+    let normal = polygon_normal_milli(cleaned_v)
+    if normal.x_milli == 0 && normal.y_milli == 0 && normal.z_milli == 0 { return }
+    let dot = normal.x_milli.to_f64() * desired.0 + normal.y_milli.to_f64() * desired.1 + normal.z_milli.to_f64() * desired.2
+    let final_v: Vec<scarpa.model.Point3> = []
+    let final_f: Vec<bool> = []
+    let n = cleaned_v.len()
+    if dot < 0.0 {
+        for j in 0..n {
+            final_v.push(cleaned_v[n - 1 - j])
+            let flag_index = (2 * n - 2 - j) % n
+            final_f.push(cleaned_f[flag_index])
+        }
+    } else {
+        for j in 0..n { final_v.push(cleaned_v[j]); final_f.push(cleaned_f[j]) }
+    }
+    let final_normal = polygon_normal_milli(final_v)
+    if final_normal.x_milli == 0 && final_normal.y_milli == 0 && final_normal.z_milli == 0 { return }
+    let material_key = if material_id.is_empty() { "-" } else { material_id.clone() }
+    let layer_key = match layer_index { .Some(index) => "$index", .None => "-" }
+    let ordinal = polygons.len()
+    let item_id = "${entity_id}/s${solid_index}/${group.key()}/gen/${role.key()}/${material_key}/${layer_key}/${ordinal}"
+    polygons.push(ScenePolygon {
+        item_id: item_id,
+        entity_id: entity_id.clone(),
+        solid_index: solid_index,
+        face_group: group,
+        role: role,
+        material_id: material_id.clone(),
+        layer_index: layer_index,
+        colour: colour.clone(),
+        normal: final_normal,
+        vertices: final_v,
+        edge_outline: final_f,
+    })
+}
+
+fn edge_key(a: scarpa.model.Point2, b: scarpa.model.Point2) -> str {
+    let first_onward = a.x_um < b.x_um || (a.x_um == b.x_um && a.y_um < b.y_um)
+    if first_onward { "${a.x_um},${a.y_um}|${b.x_um},${b.y_um}" } else { "${b.x_um},${b.y_um}|${a.x_um},${a.y_um}" }
+}
+
+fn group_for_direction(desired: (f64, f64, f64)) -> FaceGroup {
+    if desired.2 > 0.5 { .Top } else if desired.2 < -0.5 { .Bottom } else { .End }
+}
+
+/// Build all general faces of one extruded profile part: lateral quads per
+/// tessellated ring edge and triangulated end caps (outer minus holes). The
+/// first declared stack material colours every face as a single colour when a
+/// material stack exists; otherwise faces are neutral.
+fn push_profile_polygons(
+    mut polygons: Vec<ScenePolygon>,
+    entity_id: str,
+    solid_index: u64,
+    frame: scarpa.contracts.Frame,
+    axis: scarpa.geometry.ExtrudeAxis,
+    profile: scarpa.profile.Profile2D,
+    start_um: i64,
+    end_um: i64,
+    material_id: str,
+    colour: str,
+    layer_index: Option<u64>,
+    role: MaterialRole,
+) -> () fails { scarpa.model.ModelError } {
+    let tess = profile.tessellate()?
+    let rings: Vec<scarpa.profile.TessRing> = []
+    rings.push(tess.outer.clone())
+    for hole in tess.holes { rings.push(hole.clone()) }
+    let boundary_edges = Set.new<str>()
+    for ring in rings {
+        let count = ring.points.len()
+        for i in 0..count {
+            let a = ring.points[i]
+            let b = ring.points[(if i + 1 == count { 0 } else { i + 1 })]
+            let _ = boundary_edges.insert(edge_key(a, b))
+            let du = (b.x_um - a.x_um).to_f64()
+            let dv = (b.y_um - a.y_um).to_f64()
+            // Right-hand outward normal in the profile plane: (dv, -du).
+            let local_vec = local_extrude_vector(axis, dv, -du, 0.0)
+            let desired = rotate_vector(frame, local_vec.0, local_vec.1, local_vec.2)
+            let p0 = scarpa.geometry.transform_point(local_extrude_point(axis, a.x_um, a.y_um, start_um), frame)?
+            let p1 = scarpa.geometry.transform_point(local_extrude_point(axis, b.x_um, b.y_um, start_um), frame)?
+            let p2 = scarpa.geometry.transform_point(local_extrude_point(axis, b.x_um, b.y_um, end_um), frame)?
+            let p3 = scarpa.geometry.transform_point(local_extrude_point(axis, a.x_um, a.y_um, end_um), frame)?
+            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group_for_direction(desired), [p0, p1, p2, p3], [true, true, true, true], desired)
+        }
+    }
+    let tris = profile.triangulate()?
+    for cap_index in 0..2 {
+        let w = if cap_index == 0 { start_um } else { end_um }
+        let sign = if cap_index == 0 { -1.0 } else { 1.0 }
+        let local_vec = local_extrude_vector(axis, 0.0, 0.0, sign)
+        let desired = rotate_vector(frame, local_vec.0, local_vec.1, local_vec.2)
+        let group = group_for_direction(desired)
+        for tri in tris {
+            let v0 = scarpa.geometry.transform_point(local_extrude_point(axis, tri.a.x_um, tri.a.y_um, w), frame)?
+            let v1 = scarpa.geometry.transform_point(local_extrude_point(axis, tri.b.x_um, tri.b.y_um, w), frame)?
+            let v2 = scarpa.geometry.transform_point(local_extrude_point(axis, tri.c.x_um, tri.c.y_um, w), frame)?
+            let o0 = boundary_edges.contains(edge_key(tri.a, tri.b))
+            let o1 = boundary_edges.contains(edge_key(tri.b, tri.c))
+            let o2 = boundary_edges.contains(edge_key(tri.c, tri.a))
+            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group, [v0, v1, v2], [o0, o1, o2], desired)
+        }
+    }
+}
+
+/// World bounding box of one extruded profile part.
+fn region_world_bounds(frame: scarpa.contracts.Frame, axis: scarpa.geometry.ExtrudeAxis, profile: scarpa.profile.Profile2D, start_um: i64, end_um: i64) -> (scarpa.model.Point3, scarpa.model.Point3) fails { scarpa.model.ModelError } {
+    let tess = profile.tessellate()?
+    let rings: Vec<scarpa.profile.TessRing> = []
+    rings.push(tess.outer.clone())
+    for hole in tess.holes { rings.push(hole.clone()) }
+    let first = scarpa.geometry.transform_point(local_extrude_point(axis, rings[0].points[0].x_um, rings[0].points[0].y_um, start_um), frame)?
+    let minimum = first
+    let maximum = first
+    for ring in rings {
+        for p in ring.points {
+            for w in [start_um, end_um] {
+                let world = scarpa.geometry.transform_point(local_extrude_point(axis, p.x_um, p.y_um, w), frame)?
+                if world.x_um < minimum.x_um { minimum.x_um = world.x_um }
+                if world.x_um > maximum.x_um { maximum.x_um = world.x_um }
+                if world.y_um < minimum.y_um { minimum.y_um = world.y_um }
+                if world.y_um > maximum.y_um { maximum.y_um = world.y_um }
+                if world.z_um < minimum.z_um { minimum.z_um = world.z_um }
+                if world.z_um > maximum.z_um { maximum.z_um = world.z_um }
+            }
+        }
+    }
+    (minimum, maximum)
+}
+
 /// Build the view-neutral Scene from the shared evaluated model.
 pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.model.ModelError } {
     let swatches = material_palette(building.materials)
@@ -1086,17 +1519,45 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
     let height_bound = 0.0
     let numeric_zero = true
     let register = GeometryRegister.Nominal
+    let boxes: Vec<SceneBox> = []
+    let polygons: Vec<ScenePolygon> = []
+    let regions: Vec<SceneProfileRegion> = []
+    let profile_region_count: u64 = 0
+    let exact_profile_polygonal = false
+    let tessellated_arc_profiles = false
+    let arc_count: u64 = 0
+    let arc_chord_segments: u64 = 0
+    let has_arc_sagitta = false
+    let arc_sagitta_bound = 0.0
+    let rotated_frame_any = false
     for g in 0..building.entities.geometry.len() {
         let id = building.entities.geometry[g].entity_id.clone()
         let component = building.entities.geometry[g].value.clone()
         let evaluated = component.source.evaluate()?
-        let solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len()
+        let raster_solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len()
+        let solid_count = raster_solid_count + evaluated.backend.profiles.len()
         if solid_count > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
         entity_count += 1
         prism_count += evaluated.backend.prisms.len()
         height_cell_count += evaluated.backend.height_cells.len()
+        if !scarpa.contracts.yaw_is_quarter_turn(component.source.frame.yaw_millidegrees) { rotated_frame_any = true }
         match evaluated.tolerance.accuracy {
             .ExactPrismatic => { exact_prismatic = true },
+            .ExactProfilePolygonal => { exact_profile_polygonal = true },
+            .TessellatedArcProfiles { arc_count: arcs, chord_segments, sagitta_upper_bound_um, .. } => {
+                tessellated_arc_profiles = true
+                arc_count += arcs
+                arc_chord_segments += chord_segments
+                match sagitta_upper_bound_um {
+                    .Some(bound) => {
+                        if !has_arc_sagitta || bound > arc_sagitta_bound {
+                            arc_sagitta_bound = bound
+                            has_arc_sagitta = true
+                        }
+                    },
+                    .None => {},
+                }
+            },
             .SampledHeightField { height_error_upper_bound_um, .. } => {
                 sampled_height_field = true
                 match height_error_upper_bound_um {
@@ -1136,10 +1597,10 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         // only its own solid's patch range instead of rescanning every patch.
         let patch_start: Vec<u64> = []
         let patch_len: Vec<u64> = []
-        for _ in 0..solid_count { patch_start.push(0); patch_len.push(0) }
+        for _ in 0..raster_solid_count { patch_start.push(0); patch_len.push(0) }
         for p in 0..patches.len() {
             let si = patches[p].solid_index
-            if si < solid_count {
+            if si < raster_solid_count {
                 if patch_len[si] == 0 { patch_start[si] = p }
                 patch_len[si] += 1
             }
@@ -1186,7 +1647,7 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         let bu1: i64 = 0
         let bv0: i64 = 0
         let bv1: i64 = 0
-        if stack_opt is .Some(_) {
+        if stack_opt is .Some(_) && raster_solid_count > 0 {
             let (bound_u0, bound_u1, bound_v0, bound_v1) = evaluated.backend.surface_bounds(component.surface)?
             bu0 = bound_u0
             bu1 = bound_u1
@@ -1212,6 +1673,12 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
             let si = i
             let start = patch_start[si]
             push_solid_faces(mut faces, id, si, ctx, stack_opt, patches, building.materials, swatches, start, start + patch_len[si], prism.rectangle.min.x_um, prism.rectangle.max.x_um, prism.rectangle.min.y_um, prism.rectangle.max.y_um, prism.base_z_um, prism.top_z_um)?
+            boxes.push(SceneBox {
+                entity_id: id.clone(),
+                solid_index: si,
+                min_um: point3(prism.rectangle.min.x_um, prism.rectangle.min.y_um, prism.base_z_um),
+                max_um: point3(prism.rectangle.max.x_um, prism.rectangle.max.y_um, prism.top_z_um),
+            })
         }
         let cell_base = evaluated.backend.prisms.len()
         for i in 0..evaluated.backend.height_cells.len() {
@@ -1219,6 +1686,45 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
             let si = cell_base + i
             let start = patch_start[si]
             push_solid_faces(mut faces, id, si, ctx, stack_opt, patches, building.materials, swatches, start, start + patch_len[si], cell.rectangle.min.x_um, cell.rectangle.max.x_um, cell.rectangle.min.y_um, cell.rectangle.max.y_um, cell.base_z_um, cell.top_z_um)?
+            boxes.push(SceneBox {
+                entity_id: id.clone(),
+                solid_index: si,
+                min_um: point3(cell.rectangle.min.x_um, cell.rectangle.min.y_um, cell.base_z_um),
+                max_um: point3(cell.rectangle.max.x_um, cell.rectangle.max.y_um, cell.top_z_um),
+            })
+        }
+        // Profile-extruded solids: one declared stack material colour (first
+        // layer) when a stack exists; otherwise the neutral role colour.
+        let profile_material: str = match stack_opt {
+            .Some(stack) => if stack.layers.len() > 0 { stack.layers[0].base.material_id.clone() } else { "" },
+            .None => "",
+        }
+        let profile_colour: str = if profile_material.is_empty() { NEUTRAL_COLOUR.clone() } else { swatch_colour(swatches, profile_material) }
+        let profile_role: MaterialRole = if profile_material.is_empty() { .NeutralUnmapped } else { .SurfaceFace }
+        let profile_layer: Option<u64> = if profile_material.is_empty() { .None } else { .Some(0) }
+        for pi in 0..evaluated.backend.profiles.len() {
+            let solid = evaluated.backend.profiles[pi]
+            let si = raster_solid_count + pi
+            for ri in 0..solid.regions.len() {
+                let part = solid.regions[ri]
+                let poly_start = polygons.len()
+                push_profile_polygons(mut polygons, id, si, solid.frame, part.axis, part.profile, part.start_um, part.end_um, profile_material, profile_colour, profile_layer, profile_role)?
+                let poly_end = polygons.len()
+                regions.push(SceneProfileRegion {
+                    entity_id: id.clone(),
+                    solid_index: si,
+                    frame: solid.frame.clone(),
+                    axis: part.axis,
+                    profile: part.profile.clone(),
+                    start_um: part.start_um,
+                    end_um: part.end_um,
+                    polygon_start: poly_start,
+                    polygon_end: poly_end,
+                })
+                profile_region_count += 1
+                let bounds_pair = region_world_bounds(solid.frame, part.axis, part.profile, part.start_um, part.end_um)?
+                bounds = bound_update(bounds, bounds_pair.0.x_um, bounds_pair.1.x_um, bounds_pair.0.y_um, bounds_pair.1.y_um, bounds_pair.0.z_um, bounds_pair.1.z_um)
+            }
         }
     }
     if entity_count == 0 { fail .InvalidModel { detail: "building has no geometry components to render" } }
@@ -1230,7 +1736,13 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         height_error_upper_bound_um: if has_height_bound { .Some(height_bound) } else { .None },
         numeric_absolute_zero: numeric_zero,
         numeric_relative_zero: numeric_zero,
+        exact_profile_polygonal: exact_profile_polygonal,
+        tessellated_arc_profiles: tessellated_arc_profiles,
+        arc_count: arc_count,
+        arc_chord_segments: arc_chord_segments,
+        arc_sagitta_upper_bound_um: if has_arc_sagitta { .Some(arc_sagitta_bound) } else { .None },
     }
+    let has_general = profile_region_count > 0 || rotated_frame_any
     let facts = CaptionFacts {
         building_id: building.id.clone(),
         building_name: building.name.clone(),
@@ -1250,6 +1762,12 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         glazing: glazing,
         register: register,
         accuracy: accuracy,
+        profile_region_count: profile_region_count,
+        has_profiles: profile_region_count > 0,
+        has_general_geometry: has_general,
+        rotated_frame_any: rotated_frame_any,
+        level_count: building.levels.len(),
+        grid_count: building.grids.len(),
     }
     Scene {
         facts: facts,
@@ -1259,7 +1777,699 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         design_hash: design,
         accuracy: accuracy,
         register: register,
+        boxes: boxes,
+        polygons: polygons,
+        regions: regions,
+        levels: building.levels.clone(),
+        grids: building.grids.clone(),
+        has_general_geometry: has_general,
     }
+}
+
+// ---------------------------------------------------------- view selection ----
+
+fn axis_coord(p: scarpa.model.Point3, axis: u8) -> i64 {
+    if axis == 0 { p.x_um } else if axis == 1 { p.y_um } else { p.z_um }
+}
+
+fn set_point_axis(p: scarpa.model.Point3, axis: u8, value: i64) -> scarpa.model.Point3 {
+    let result = p
+    if axis == 0 { result.x_um = value } else if axis == 1 { result.y_um = value } else { result.z_um = value }
+    result
+}
+
+/// Clone a SceneQuad with its constant plane coordinate moved to `plane_um`.
+fn quad_shifted_plane(quad_in: SceneQuad, plane_axis: u8, plane_um: i64) -> SceneQuad {
+    let quad = quad_in.clone()
+    quad.lo = set_point_axis(quad.lo, plane_axis, plane_um)
+    quad.hi = set_point_axis(quad.hi, plane_axis, plane_um)
+    quad.face_lo = set_point_axis(quad.face_lo, plane_axis, plane_um)
+    quad.face_hi = set_point_axis(quad.face_hi, plane_axis, plane_um)
+    quad
+}
+
+/// All quads of one evaluated face (entity, solid, axis, outward sign).
+fn face_quads(scene: Scene, entity_id: str, solid_index: u64, axis: u8, sign: i64) -> Vec<SceneQuad> {
+    let out: Vec<SceneQuad> = []
+    for face in scene.faces {
+        if face.entity_id == entity_id && face.solid_index == solid_index && face.axis == axis && face.sign == sign {
+            for q in face.quads { out.push(q.clone()) }
+        }
+    }
+    out
+}
+
+/// Axis-path horizontal plan cut: solids above the plane vanish, solids below
+/// keep their evaluated +Z faces, straddling solids contribute a cut poche
+/// cap at the plane cloned from their evaluated top-face style (layer bands
+/// for coupled stacks, projected fields for FixedEnvelope, neutral
+/// otherwise).
+pub fn axis_plan_quads(scene: Scene, cut_position_um: i64) -> Vec<SceneQuad> {
+    let out: Vec<SceneQuad> = []
+    for box in scene.boxes {
+        if box.min_um.z_um >= cut_position_um { continue }
+        let source = face_quads(scene, box.entity_id, box.solid_index, 2, 1)
+        if box.max_um.z_um <= cut_position_um {
+            for q in source { out.push(q.clone()) }
+        } else {
+            for qi in 0..source.len() {
+                let shifted = quad_shifted_plane(source[qi].clone(), 2, cut_position_um)
+                shifted.face_group = .Cut
+                shifted.item_id = make_item_id(box.entity_id, box.solid_index, .Cut, 2, 1, shifted.role, shifted.material_id, shifted.layer_index, qi)
+                out.push(shifted)
+            }
+        }
+    }
+    out
+}
+
+/// A single full-face quad styled as one evaluated layer band, used when a
+/// vertical section plane slices a coupled stack along its layer axis
+/// (parallel to the wall faces). Returns None when no band style exists.
+fn single_band_cap_q(scene: Scene, box: SceneBox, cut: CutPlane, face_axis: u8, face_sign: i64) -> Option<SceneQuad> {
+    let layer_axis: u8 = 1
+    // Band extents along the layer axis come from the solid's +Z top face,
+    // whose quads are the evaluated layer bands for coupled stacks.
+    let top_source = face_quads(scene, box.entity_id, box.solid_index, 2, 1)
+    let chosen_material: str = ""
+    let chosen_colour: str = NEUTRAL_COLOUR.clone()
+    let chosen_layer: u64 = 0
+    let found = false
+    for q in top_source {
+        if q.role == .SectionLayer {
+            let lo_c = axis_coord(q.lo, layer_axis)
+            let hi_c = axis_coord(q.hi, layer_axis)
+            if cut.position_um >= lo_c && cut.position_um <= hi_c {
+                chosen_material = q.material_id.clone()
+                chosen_colour = q.colour.clone()
+                match q.layer_index { .Some(index) => chosen_layer = index, .None => chosen_layer = 0 }
+                found = true
+            }
+        }
+    }
+    if !found { return .None }
+    let lo = set_point_axis(box.min_um, face_axis, cut.position_um)
+    let hi = set_point_axis(box.max_um, face_axis, cut.position_um)
+    .Some(SceneQuad {
+        item_id: make_item_id(box.entity_id, box.solid_index, .Cut, face_axis, face_sign, .SectionLayer, chosen_material, .Some(chosen_layer), 0),
+        entity_id: box.entity_id.clone(),
+        solid_index: box.solid_index,
+        face_group: .Cut,
+        face_axis: face_axis,
+        face_sign: face_sign,
+        role: .SectionLayer,
+        material_id: chosen_material,
+        layer_index: .Some(chosen_layer),
+        colour: chosen_colour,
+        lo: lo,
+        hi: hi,
+        axis: face_axis,
+        face_lo: lo,
+        face_hi: hi,
+    })
+}
+
+/// Axis-path vertical section cut: an axis-aligned vertical plane facing the
+/// viewer. Solids completely on the removed side vanish, solids wholly on the
+/// kept side draw their viewer-facing face, and straddling solids draw a cut
+/// face at the plane cloned from that face style (or the single layer band
+/// crossing the plane when the cut slices a coupled stack along its layer
+/// axis).
+pub fn axis_section_quads(scene: Scene, cut: CutPlane, view: ViewDefinition) -> Vec<SceneQuad> {
+    let out: Vec<SceneQuad> = []
+    let pa = cut.axis
+    let kept_positive = cut_kept_positive_side(cut)
+    let toward_sign: i64 = if cut.look == .TowardNegativeAxis { -1 } else { 1 }
+    for box in scene.boxes {
+        let min_c = axis_coord(box.min_um, pa)
+        let max_c = axis_coord(box.max_um, pa)
+        if kept_positive && max_c <= cut.position_um { continue }
+        if !kept_positive && min_c >= cut.position_um { continue }
+        let whole = if kept_positive { min_c >= cut.position_um } else { max_c <= cut.position_um }
+        if whole {
+            for q in face_quads(scene, box.entity_id, box.solid_index, pa, toward_sign) { out.push(q.clone()) }
+        } else {
+            let source = face_quads(scene, box.entity_id, box.solid_index, pa, toward_sign)
+            let surface_only = source.len() > 0 && source[0].role == .SurfaceFace
+            if surface_only {
+                // Slicing a coupled stack along its layer axis: one evaluated
+                // band crosses the plane; other axis-aligned stacks keep their
+                // edge face style.
+                if single_band_cap_q(scene, box, cut, pa, toward_sign) is .Some(cap) {
+                    out.push(cap)
+                }
+            } else {
+                for qi in 0..source.len() {
+                    let shifted = quad_shifted_plane(source[qi].clone(), pa, cut.position_um)
+                    shifted.face_group = .Cut
+                    shifted.item_id = make_item_id(box.entity_id, box.solid_index, .Cut, pa, toward_sign, shifted.role, shifted.material_id, shifted.layer_index, qi)
+                    out.push(shifted)
+                }
+            }
+        }
+    }
+    let _ = view
+    out
+}
+
+fn side_on_face_bound(axis: u8, side: u64, p_lo: scarpa.model.Point3, p_hi: scarpa.model.Point3, f_lo: scarpa.model.Point3, f_hi: scarpa.model.Point3) -> bool {
+    if axis == 0 {
+        if side == 0 { p_lo.z_um == f_lo.z_um } else if side == 1 { p_hi.y_um == f_hi.y_um } else if side == 2 { p_hi.z_um == f_hi.z_um } else { p_lo.y_um == f_lo.y_um }
+    } else if axis == 1 {
+        if side == 0 { p_lo.z_um == f_lo.z_um } else if side == 1 { p_hi.x_um == f_hi.x_um } else if side == 2 { p_hi.z_um == f_hi.z_um } else { p_lo.x_um == f_lo.x_um }
+    } else {
+        if side == 0 { p_lo.y_um == f_lo.y_um } else if side == 1 { p_hi.x_um == f_hi.x_um } else if side == 2 { p_hi.y_um == f_hi.y_um } else { p_lo.x_um == f_lo.x_um }
+    }
+}
+
+/// World corner cycle of an axis-aligned quad (same cycle order as the
+/// renderer's rectangle utility).
+fn axis_quad_corners(lo: scarpa.model.Point3, hi: scarpa.model.Point3, axis: u8) -> Vec<scarpa.model.Point3> {
+    let corners: Vec<scarpa.model.Point3> = []
+    if axis == 0 {
+        corners.push(point3(lo.x_um, lo.y_um, lo.z_um))
+        corners.push(point3(lo.x_um, hi.y_um, lo.z_um))
+        corners.push(point3(lo.x_um, hi.y_um, hi.z_um))
+        corners.push(point3(lo.x_um, lo.y_um, hi.z_um))
+    } else if axis == 1 {
+        corners.push(point3(lo.x_um, lo.y_um, lo.z_um))
+        corners.push(point3(hi.x_um, lo.y_um, lo.z_um))
+        corners.push(point3(hi.x_um, lo.y_um, hi.z_um))
+        corners.push(point3(lo.x_um, lo.y_um, hi.z_um))
+    } else {
+        corners.push(point3(lo.x_um, lo.y_um, lo.z_um))
+        corners.push(point3(hi.x_um, lo.y_um, lo.z_um))
+        corners.push(point3(hi.x_um, hi.y_um, lo.z_um))
+        corners.push(point3(lo.x_um, hi.y_um, lo.z_um))
+    }
+    corners
+}
+
+/// Convert one axis quad into a general ScenePolygon with the same identity
+/// prefix and real-outline flags.
+fn quad_to_polygon(mut polygons: Vec<ScenePolygon>, quad: SceneQuad) -> () {
+    let corners = axis_quad_corners(quad.lo, quad.hi, quad.axis)
+    let outlines: Vec<bool> = []
+    for side in 0..4u64 { outlines.push(side_on_face_bound(quad.axis, side, quad.lo, quad.hi, quad.face_lo, quad.face_hi)) }
+    let desired: (f64, f64, f64) = (0.0, 0.0, 0.0)
+    if quad.face_axis == 0 { desired = (quad.face_sign.to_f64(), 0.0, 0.0) }
+    else if quad.face_axis == 1 { desired = (0.0, quad.face_sign.to_f64(), 0.0) }
+    else { desired = (0.0, 0.0, quad.face_sign.to_f64()) }
+    let before = polygons.len()
+    push_general_polygon(mut polygons, quad.entity_id, quad.solid_index, quad.material_id, quad.colour, quad.layer_index, quad.role, quad.face_group, corners, outlines, desired)
+    if polygons.len() > before {
+        polygons[polygons.len() - 1].item_id = quad.item_id.clone()
+    }
+}
+
+/// Material role of a cut poche for a profile part: the first declared
+/// stack material when the element is layered, otherwise the neutral poche
+/// role colour.
+fn region_poche(scene: Scene, part: SceneProfileRegion) -> (str, str, Option<u64>, MaterialRole) {
+    if part.polygon_start < part.polygon_end {
+        let first = scene.polygons[part.polygon_start]
+        if first.role == .SurfaceFace {
+            return (first.material_id.clone(), first.colour.clone(), first.layer_index, .CutPoche)
+        }
+    }
+    ("", POCHE_COLOUR.clone(), .None, .CutPoche)
+}
+
+fn ring_boundary_edge_keys(tess: scarpa.profile.TessProfile) -> Set<str> {
+    let keys = Set.new<str>()
+    let rings: Vec<scarpa.profile.TessRing> = []
+    rings.push(tess.outer.clone())
+    for hole in tess.holes { rings.push(hole.clone()) }
+    for ring in rings {
+        let count = ring.points.len()
+        for i in 0..count {
+            let _ = keys.insert(edge_key(ring.points[i], ring.points[(if i + 1 == count { 0 } else { i + 1 })]))
+        }
+    }
+    keys
+}
+
+/// Emit triangulated cut poche polygons of a vertical profile part at the
+/// world horizontal plane `world_z_um` (plan cut cap) or at a local extrusion
+/// coordinate for a perpendicular section cut.
+fn push_region_cap_at_plane(
+    mut polygons: Vec<ScenePolygon>,
+    part: SceneProfileRegion,
+    role: MaterialRole,
+    material_id: str,
+    colour: str,
+    layer_index: Option<u64>,
+    vertical_local_w: i64,
+    horizontal_plane: bool,
+    desired: (f64, f64, f64),
+) -> () fails { scarpa.model.ModelError } {
+    let tess = part.profile.tessellate()?
+    let keys = ring_boundary_edge_keys(tess)
+    let tris = part.profile.triangulate()?
+    for tri in tris {
+        let v0 = scarpa.geometry.transform_point(local_extrude_point(part.axis, tri.a.x_um, tri.a.y_um, vertical_local_w), part.frame)?
+        let v1 = scarpa.geometry.transform_point(local_extrude_point(part.axis, tri.b.x_um, tri.b.y_um, vertical_local_w), part.frame)?
+        let v2 = scarpa.geometry.transform_point(local_extrude_point(part.axis, tri.c.x_um, tri.c.y_um, vertical_local_w), part.frame)?
+        let o0 = keys.contains(edge_key(tri.a, tri.b))
+        let o1 = keys.contains(edge_key(tri.b, tri.c))
+        let o2 = keys.contains(edge_key(tri.c, tri.a))
+        let _ = horizontal_plane
+        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [v0, v1, v2], [o0, o1, o2], desired)
+    }
+}
+
+/// Clip one convex world polygon to the half-space coordinate(pa) >= c (when
+/// kept_positive) or <= c. Returns None when nothing of positive area stays.
+fn clip_polygon_to_halfspace(poly: ScenePolygon, pa: u8, c: i64, kept_positive: bool) -> Option<ScenePolygon> {
+    let n = poly.vertices.len()
+    if n < 3 { return .None }
+    let s: Vec<i64> = []
+    let any_kept = false
+    let any_removed = false
+    for v in poly.vertices {
+        let delta = axis_coord(v, pa) - c
+        let val = if kept_positive { delta } else { -delta }
+        s.push(val)
+        if val > 0 { any_kept = true }
+        if val < 0 { any_removed = true }
+    }
+    if !any_removed {
+        if !any_kept { return .None }
+        return .Some(poly.clone())
+    }
+    if !any_kept { return .None }
+    // Output vertices with the flag of their incoming edge.
+    let out_v: Vec<scarpa.model.Point3> = []
+    let out_in: Vec<bool> = []
+    let first_incoming = false
+    for i in 0..n {
+        let j = if i + 1 == n { 0 } else { i + 1 }
+        let a = poly.vertices[i]
+        let b = poly.vertices[j]
+        let sa = s[i]
+        let sb = s[j]
+        let flag = poly.edge_outline[i]
+        if sa >= 0 && sb >= 0 {
+            out_v.push(b)
+            out_in.push(flag)
+        } else if sa >= 0 && sb < 0 {
+            if sa > 0 {
+                let t = sa.to_f64() / (sa - sb).to_f64()
+                let p = b
+                let ix = a.x_um.to_f64() + (b.x_um.to_f64() - a.x_um.to_f64()) * t
+                let iy = a.y_um.to_f64() + (b.y_um.to_f64() - a.y_um.to_f64()) * t
+                let iz = a.z_um.to_f64() + (b.z_um.to_f64() - a.z_um.to_f64()) * t
+                for other in [0u8, 1u8, 2u8] {
+                    if other != pa {
+                        let value = if other == 0 { ix } else if other == 1 { iy } else { iz }
+                        p = set_point_axis(p, other, std.f64.round(value).to_i64())
+                    }
+                }
+                p = set_point_axis(p, pa, c)
+                out_v.push(p)
+                out_in.push(flag)
+            }
+        } else if sa < 0 && sb >= 0 {
+            let t = (-sa).to_f64() / (sb - sa).to_f64()
+            let p = a
+            let ix = a.x_um.to_f64() + (b.x_um.to_f64() - a.x_um.to_f64()) * t
+            let iy = a.y_um.to_f64() + (b.y_um.to_f64() - a.y_um.to_f64()) * t
+            let iz = a.z_um.to_f64() + (b.z_um.to_f64() - a.z_um.to_f64()) * t
+            for other in [0u8, 1u8, 2u8] {
+                if other != pa {
+                    let value = if other == 0 { ix } else if other == 1 { iy } else { iz }
+                    p = set_point_axis(p, other, std.f64.round(value).to_i64())
+                }
+            }
+            p = set_point_axis(p, pa, c)
+            // Seam edge where the polygon meets the cut plane is not an outline.
+            if out_v.len() > 0 && out_v[out_v.len() - 1] == p {
+                // duplicate of the last exit point: the next inside vertex closes it
+            } else {
+                out_v.push(p)
+                out_in.push(false)
+            }
+            out_v.push(b)
+            out_in.push(flag)
+        }
+    }
+    // Drop consecutive duplicates keeping the first incoming flag.
+    let clean_v: Vec<scarpa.model.Point3> = []
+    let clean_in: Vec<bool> = []
+    for i in 0..out_v.len() {
+        let p = out_v[i]
+        if clean_v.len() == 0 || clean_v[clean_v.len() - 1] != p {
+            clean_v.push(p)
+            clean_in.push(out_in[i])
+        }
+    }
+    if clean_v.len() > 1 && clean_v[clean_v.len() - 1] == clean_v[0] {
+        first_incoming = clean_in[clean_in.len() - 1]
+        let trimmed_v: Vec<scarpa.model.Point3> = []
+        let trimmed_in: Vec<bool> = []
+        for i in 0..clean_v.len() - 1 { trimmed_v.push(clean_v[i]); trimmed_in.push(clean_in[i]) }
+        clean_v = trimmed_v
+        clean_in = trimmed_in
+    } else if clean_v.len() > 0 {
+        first_incoming = clean_in[0]
+    }
+    if clean_v.len() < 3 { return .None }
+    // Outgoing edge flag at vertex i = incoming flag of the next vertex.
+    let outlines: Vec<bool> = []
+    for i in 0..clean_v.len() {
+        let next = if i + 1 == clean_v.len() { 0 } else { i + 1 }
+        outlines.push(if next == 0 { first_incoming } else { clean_in[next] })
+    }
+    let normal = polygon_normal_milli(clean_v)
+    if normal.x_milli == 0 && normal.y_milli == 0 && normal.z_milli == 0 { return .None }
+    let result = poly.clone()
+    result.vertices = clean_v
+    result.edge_outline = outlines
+    result.normal = normal
+    .Some(result)
+}
+
+fn facing_viewer(normal: scarpa.contracts.Normal, view: ViewDefinition) -> bool {
+    let dot = normal.x_milli.to_f64() * view.direction.x + normal.y_milli.to_f64() * view.direction.y + normal.z_milli.to_f64() * view.direction.z
+    dot > 0.0
+}
+
+fn append_region_polygons_filtered(mut out: Vec<ScenePolygon>, scene: Scene, part: SceneProfileRegion, view: ViewDefinition) -> () {
+    for pi in part.polygon_start..part.polygon_end {
+        let p = scene.polygons[pi]
+        if facing_viewer(p.normal, view) { out.push(p.clone()) }
+    }
+}
+
+/// Kept-side-clipped copies of a part's facing polygons.
+fn append_region_polygons_clipped(mut out: Vec<ScenePolygon>, scene: Scene, part: SceneProfileRegion, view: ViewDefinition, pa: u8, c: i64, kept_positive: bool) -> () {
+    for pi in part.polygon_start..part.polygon_end {
+        let p = scene.polygons[pi]
+        if facing_viewer(p.normal, view) {
+            if clip_polygon_to_halfspace(p, pa, c, kept_positive) is .Some(clipped) { out.push(clipped) }
+        }
+    }
+}
+
+/// Local (u, v) coordinates of the point at parameter t on the profile line
+/// with unit normal (n_u, n_v) at distance d from the origin.
+fn line_point(n_u: f64, n_v: f64, d: f64, t: f64) -> (i64, i64) {
+    let u = d * n_u - t * n_v
+    let v = d * n_v + t * n_u
+    (std.f64.round(u).to_i64(), std.f64.round(v).to_i64())
+}
+
+/// General-path cut selection and view filtering for scenes containing
+/// profile extrusions, arbitrary-yaw boxes or rotated frames.
+pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePolygon> fails { scarpa.model.ModelError } {
+    let polygons: Vec<ScenePolygon> = []
+    match view.kind {
+        .Plan => {
+            let .Some(cut) = view.cut else { return polygons }
+            let c = cut.position_um
+            for q in axis_plan_quads(scene, c) { quad_to_polygon(mut polygons, q) }
+            for part in scene.regions {
+                let (material_id, colour, layer_index, poche_role) = region_poche(scene, part)
+                if part.axis == .VerticalZ {
+                    let ws = part.frame.origin_um.z_um + part.start_um
+                    let we = part.frame.origin_um.z_um + part.end_um
+                    if ws >= c { continue }
+                    if we <= c {
+                        for pi in part.polygon_start..part.polygon_end {
+                            let p = scene.polygons[pi]
+                            if p.normal.z_milli > 500 { polygons.push(p.clone()) }
+                        }
+                    } else {
+                        let local_w = c - part.frame.origin_um.z_um
+                        push_region_cap_at_plane(mut polygons, part, poche_role, material_id, colour, layer_index, local_w, true, (0.0, 0.0, 1.0))?
+                    }
+                } else {
+                    // Horizontal beam: world z = origin.z + profile v.
+                    let tess = part.profile.tessellate()?
+                    let vmin = tess.outer.points[0].y_um
+                    let vmax = vmin
+                    let rings: Vec<scarpa.profile.TessRing> = []
+                    rings.push(tess.outer.clone())
+                    for hole in tess.holes { rings.push(hole.clone()) }
+                    for ring in rings {
+                        for p in ring.points {
+                            if p.y_um < vmin { vmin = p.y_um }
+                            if p.y_um > vmax { vmax = p.y_um }
+                        }
+                    }
+                    let wmin = part.frame.origin_um.z_um + vmin
+                    let wmax = part.frame.origin_um.z_um + vmax
+                    if wmin >= c { continue }
+                    if wmax <= c {
+                        for pi in part.polygon_start..part.polygon_end {
+                            let p = scene.polygons[pi]
+                            if p.normal.z_milli > 500 { polygons.push(p.clone()) }
+                        }
+                    } else {
+                        let v_target = (c - part.frame.origin_um.z_um).to_f64()
+                        let intervals = scarpa.profile.line_intervals(part.profile, 0.0, 1.0, v_target)?
+                        for pair in intervals {
+                            // T = (-1, 0) so u = -t; profile point = (-t, v_target).
+                            let u0 = std.f64.round(-pair.1).to_i64()
+                            let u1 = std.f64.round(-pair.0).to_i64()
+                            let vv = std.f64.round(v_target).to_i64()
+                            if u1 <= u0 { continue }
+                            let a = scarpa.geometry.transform_point(local_extrude_point(part.axis, u0, vv, part.start_um), part.frame)?
+                            let b = scarpa.geometry.transform_point(local_extrude_point(part.axis, u1, vv, part.start_um), part.frame)?
+                            let cc = scarpa.geometry.transform_point(local_extrude_point(part.axis, u1, vv, part.end_um), part.frame)?
+                            let d = scarpa.geometry.transform_point(local_extrude_point(part.axis, u0, vv, part.end_um), part.frame)?
+                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [a, b, cc, d], [true, true, true, true], (0.0, 0.0, 1.0))
+                        }
+                    }
+                }
+            }
+        },
+        .Section => {
+            let .Some(cut) = view.cut else { return polygons }
+            let pa = cut.axis
+            let c = cut.position_um
+            let kept_positive = cut_kept_positive_side(cut)
+            for q in axis_section_quads(scene, cut, view) { quad_to_polygon(mut polygons, q) }
+            // Unit local x/y directions in world coordinates for this frame.
+            for part in scene.regions {
+                let (material_id, colour, layer_index, poche_role) = region_poche(scene, part)
+                let frame = part.frame
+                let x_world = rotate_vector(frame, 1.0, 0.0, 0.0)
+                let y_world = rotate_vector(frame, 0.0, 1.0, 0.0)
+                // World plane coefficients on local x and y axes.
+                let clx = if pa == 0 { x_world.0 } else { x_world.1 }
+                let cly = if pa == 0 { y_world.0 } else { y_world.1 }
+                let origin_coord = if pa == 0 { frame.origin_um.x_um } else { frame.origin_um.y_um }
+                let target = (c - origin_coord).to_f64()
+                let side_sign = if kept_positive { 1.0 } else { -1.0 }
+                // Plane scalar on local (x, y, z): wx/lx etc; then mapped to profile (u, v, w).
+                let (a_u, a_v, a_w): (f64, f64, f64) = match part.axis {
+                    .VerticalZ => (clx, cly, 0.0),
+                    .HorizontalX => (cly, 0.0, clx),
+                    .HorizontalY => (clx, 0.0, cly),
+                }
+                let tess = part.profile.tessellate()?
+                let min_g = 1.0e300
+                let max_g = -1.0e300
+                for p in tess.outer.points {
+                    for w in [part.start_um, part.end_um] {
+                        let g = side_sign * (a_u * p.x_um.to_f64() + a_v * p.y_um.to_f64() + a_w * w.to_f64() - target)
+                        if g < min_g { min_g = g }
+                        if g > max_g { max_g = g }
+                    }
+                }
+                if min_g >= 0.0 {
+                    append_region_polygons_filtered(mut polygons, scene, part, view)
+                } else if max_g <= 0.0 {
+                    // dropped
+                } else {
+                    let eps = 0.000_000_001
+                    if part.axis == .VerticalZ {
+                        append_region_polygons_clipped(mut polygons, scene, part, view, pa, c, kept_positive)
+                        let d = target
+                        let intervals = scarpa.profile.line_intervals(part.profile, clx, cly, d)?
+                        for pair in intervals {
+                            let l0 = line_point(clx, cly, d, pair.0)
+                            let l1 = line_point(clx, cly, d, pair.1)
+                            let w0 = part.start_um
+                            let w1 = part.end_um
+                            let wa = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, w0), frame)?
+                            let wb = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w0), frame)?
+                            let wc = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w1), frame)?
+                            let wd = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, w1), frame)?
+                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [wa, wb, wc, wd], [true, true, true, true], (view.direction.x, view.direction.y, view.direction.z))
+                        }
+                    } else if std.f64.abs(a_u) < eps && std.f64.abs(a_v) < eps {
+                        // Plane perpendicular to the horizontal extrusion axis.
+                        if std.f64.abs(a_w) > eps {
+                            let w_cut = std.f64.round(target / a_w).to_i64()
+                            if w_cut > part.start_um && w_cut < part.end_um {
+                                push_region_cap_at_plane(mut polygons, part, poche_role, material_id, colour, layer_index, w_cut, false, (view.direction.x, view.direction.y, view.direction.z))?
+                            }
+                        }
+                    } else if std.f64.abs(a_w) < eps {
+                        // Plane parallel to the extrusion axis: profile intervals
+                        // along the cut line, extruded across the part length.
+                        append_region_polygons_clipped(mut polygons, scene, part, view, pa, c, kept_positive)
+                        let m = std.f64.hypot(a_u, a_v)
+                        let nu = a_u / m
+                        let nv = a_v / m
+                        let dd = target / m
+                        let intervals = scarpa.profile.line_intervals(part.profile, nu, nv, dd)?
+                        for pair in intervals {
+                            let l0 = line_point(nu, nv, dd, pair.0)
+                            let l1 = line_point(nu, nv, dd, pair.1)
+                            let wa = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, part.start_um), frame)?
+                            let wb = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, part.start_um), frame)?
+                            let wc = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, part.end_um), frame)?
+                            let wd = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, part.end_um), frame)?
+                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [wa, wb, wc, wd], [true, true, true, true], (view.direction.x, view.direction.y, view.direction.z))
+                        }
+                    } else {
+                        fail .Unsupported { feature: "oblique section through a horizontal profile extrusion", detail: "a vertical section plane must be perpendicular or parallel to a horizontal extrusion axis; oblique plane and beam are not intersected" }
+                    }
+                }
+            }
+        },
+        _ => {
+            // Uncut projections of a general scene: axis boxes keep their
+            // viewer-facing faces; profile polygons are kept when facing.
+            for face in scene.faces {
+                if face_toward_viewer(face.axis, face.sign, view) {
+                    for q in face.quads { quad_to_polygon(mut polygons, q) }
+                }
+            }
+            for p in scene.polygons {
+                if facing_viewer(p.normal, view) { polygons.push(p.clone()) }
+            }
+        },
+    }
+    polygons
+}
+
+fn level_label(level: scarpa.datums.Level) -> str {
+    let elevation_m = level.elevation_um.to_f64() / 1_000_000.0
+    let sign_prefix = if level.elevation_um >= 0 { "+" } else { "" }
+    "${level.name} ${sign_prefix}${fmt_fixed(elevation_m, 3)} m"
+}
+
+fn bounds_corner(bounds: SceneBounds, index: u8) -> scarpa.model.Point3 {
+    let x = if index & 1u8 == 0 { bounds.min_x_um } else { bounds.max_x_um }
+    let y = if index & 2u8 == 0 { bounds.min_y_um } else { bounds.max_y_um }
+    let z = if index & 4u8 == 0 { bounds.min_z_um } else { bounds.max_z_um }
+    point3(x, y, z)
+}
+
+/// Annotation lines from declared levels (datum lines on elevations and
+/// sections) and grids (axis lines on plans). Nothing is inferred.
+pub fn view_annotations(scene: Scene, view: ViewDefinition) -> Vec<SceneAnnotation> {
+    let out: Vec<SceneAnnotation> = []
+    if !scene.bounds.has_geometry { return out }
+    match view.kind {
+        .DirectionalElevation | .Section => {
+            if scene.levels.len() == 0 { return out }
+            let min_u = 1.0e30
+            let max_u = -1.0e30
+            for i in 0..8u8 {
+                let c = bounds_corner(scene.bounds, i)
+                let u = c.x_um.to_f64() * view.right.x + c.y_um.to_f64() * view.right.y + c.z_um.to_f64() * view.right.z
+                if u < min_u { min_u = u }
+                if u > max_u { max_u = u }
+            }
+            let centre_x = ((scene.bounds.min_x_um + scene.bounds.max_x_um) / 2).to_f64()
+            let centre_y = ((scene.bounds.min_y_um + scene.bounds.max_y_um) / 2).to_f64()
+            let half = (max_u - min_u) * 0.56
+            for level in scene.levels {
+                let z = level.elevation_um.to_f64()
+                let a = point3(std.f64.round(centre_x - view.right.x * half).to_i64(), std.f64.round(centre_y - view.right.y * half).to_i64(), std.f64.round(z).to_i64())
+                let b = point3(std.f64.round(centre_x + view.right.x * half).to_i64(), std.f64.round(centre_y + view.right.y * half).to_i64(), std.f64.round(z).to_i64())
+                out.push(SceneAnnotation { kind: .LevelDatum, label: level_label(level), a: a, b: b })
+            }
+        },
+        .Plan => {
+            if scene.grids.len() == 0 { return out }
+            let z = match view.cut {
+                .Some(cut) => cut.position_um,
+                .None => scene.bounds.max_z_um,
+            }
+            let min_x = scene.bounds.min_x_um.to_f64()
+            let max_x = scene.bounds.max_x_um.to_f64()
+            let min_y = scene.bounds.min_y_um.to_f64()
+            let max_y = scene.bounds.max_y_um.to_f64()
+            let cx = (min_x + max_x) * 0.5
+            let cy = (min_y + max_y) * 0.5
+            for grid in scene.grids {
+                let frame = scarpa.datums.grid_frame(grid)
+                let (nx, ny) = frame.0
+                let (dx, dy) = frame.1
+                let ox = grid.origin_um.x_um.to_f64()
+                let oy = grid.origin_um.y_um.to_f64()
+                // Projected extent of the model bounding box along the axis direction.
+                let min_s = 1.0e30
+                let max_s = -1.0e30
+                for corner in [point3(scene.bounds.min_x_um, scene.bounds.min_y_um, 0), point3(scene.bounds.max_x_um, scene.bounds.min_y_um, 0), point3(scene.bounds.max_x_um, scene.bounds.max_y_um, 0), point3(scene.bounds.min_x_um, scene.bounds.max_y_um, 0)] {
+                    let s = corner.x_um.to_f64() * dx + corner.y_um.to_f64() * dy
+                    if s < min_s { min_s = s }
+                    if s > max_s { max_s = s }
+                }
+                let centre_s = cx * dx + cy * dy
+                let half = (max_s - min_s) * 0.56
+                for axis in grid.axes {
+                    let centre_n = (cx - ox) * nx + (cy - oy) * ny
+                    let shift = axis.offset_um.to_f64() - centre_n
+                    let fx = cx + nx * shift
+                    let fy = cy + ny * shift
+                    let a = point3(std.f64.round(fx - dx * half).to_i64(), std.f64.round(fy - dy * half).to_i64(), z)
+                    let b = point3(std.f64.round(fx + dx * half).to_i64(), std.f64.round(fy + dy * half).to_i64(), z)
+                    let _ = centre_s
+                    out.push(SceneAnnotation { kind: .GridAxis, label: axis.label.clone(), a: a, b: b })
+                }
+            }
+        },
+        _ => {},
+    }
+    out
+}
+
+fn visible_face_key_set(quads: [SceneQuad]) -> u64 {
+    let keys = Set.new<str>()
+    for q in quads {
+        let _ = keys.insert("${q.entity_id}|${q.solid_index}|${q.face_axis}|${q.face_sign}|${q.face_group.key()}|${q.role.key()}")
+    }
+    keys.len()
+}
+
+/// Select what one view draws from the view-neutral Scene.
+pub fn view_draw(scene: Scene, view: ViewDefinition) -> ViewDraw fails { scarpa.model.ModelError } {
+    ensure_view_supported(view)?
+    let annotations = view_annotations(scene, view)
+    let cut_active = view.cut is .Some(_)
+    if scene.has_general_geometry {
+        let polygons = general_view_polygons(scene, view)?
+        let face_count = polygons.len()
+        return ViewDraw { quads: [], polygons: polygons, annotations: annotations, general_path: true, cut_active: cut_active, visible_face_count: face_count }
+    }
+    let quads: Vec<SceneQuad> = []
+    let visible_face_count: u64 = 0
+    if cut_active {
+        match view.kind {
+            .Plan => {
+                let .Some(cut) = view.cut else { fail .Unsupported { feature: "plan cut view", detail: "missing cut plane" } }
+                quads = axis_plan_quads(scene, cut.position_um)
+                visible_face_count = visible_face_key_set(quads)
+            },
+            .Section => {
+                let .Some(cut) = view.cut else { fail .Unsupported { feature: "section cut view", detail: "missing cut plane" } }
+                quads = axis_section_quads(scene, cut, view)
+                visible_face_count = visible_face_key_set(quads)
+            },
+            _ => {},
+        }
+    } else {
+        quads = scene.visible_quads(view)
+        visible_face_count = scene.visible_face_indices(view).len()
+    }
+    ViewDraw { quads: quads, polygons: [], annotations: annotations, general_path: false, cut_active: cut_active, visible_face_count: visible_face_count }
 }
 
 // ------------------------------------------------------------- vocabulary ----
@@ -1290,12 +2500,39 @@ pub fn legend(scene: Scene, drawn: [SceneQuad]) -> SceneLegend {
     SceneLegend { swatches: swatches, neutral_used: neutral_used }
 }
 
-/// Checked view request: reserved cut kinds (Plan, Section) fail typed and are
-/// never drawn as an uncut projection.
+/// Checked view request. A `Plan` or `Section` view must carry a resolved,
+/// supported cut plane; an incomplete reserved request still fails typed and
+/// is never drawn as an uncut projection. Supported cuts are horizontal plan
+/// planes (normal +Z, look +Z) and axis-aligned vertical section planes
+/// (normal ±X or ±Y); oblique planes return typed Unsupported.
 pub fn ensure_view_supported(view: ViewDefinition) -> () fails { scarpa.model.ModelError } {
     match view.kind {
-        .Plan => fail .Unsupported { feature: "plan cut view", detail: "plan cuts are not implemented; 'top' is the uncut straight-down projection and 'elevation' is the direction -Y view" },
-        .Section => fail .Unsupported { feature: "section cut view", detail: "section cuts are not implemented; no vertical cut plane is applied" },
+        .Plan => {
+            match view.cut {
+                .Some(cut) => {
+                    if cut.axis != 2 || cut.look != .TowardPositiveAxis {
+                        fail .Unsupported { feature: "plan cut view", detail: "a plan cut is the horizontal plane z = const looking down -Z with cut look TowardPositiveAxis" }
+                    }
+                    if cut.position_um < -1_000_000_000_000_000 || cut.position_um > 1_000_000_000_000_000 {
+                        fail .Unsupported { feature: "plan cut view", detail: "the plan cut height lies outside the bounded micrometre domain" }
+                    }
+                },
+                .None => fail .Unsupported { feature: "plan cut view", detail: "a plan cut needs a level and cut height (resolve them into a cut plane); 'top' is the uncut straight-down projection and 'elevation' is the direction -Y view" },
+            }
+        },
+        .Section => {
+            match view.cut {
+                .Some(cut) => {
+                    if cut.axis != 0 && cut.axis != 1 {
+                        fail .Unsupported { feature: "section cut view", detail: "a vertical section plane must be axis-aligned: x = const (axis 0) or y = const (axis 1); oblique section planes are not implemented" }
+                    }
+                    if cut.position_um < -1_000_000_000_000_000 || cut.position_um > 1_000_000_000_000_000 {
+                        fail .Unsupported { feature: "section cut view", detail: "the section cut position lies outside the bounded micrometre domain" }
+                    }
+                },
+                .None => fail .Unsupported { feature: "section cut view", detail: "a section cut needs an axis-aligned vertical cut plane; resolve one from x/y offset and direction before rendering" },
+            }
+        },
         _ => {},
     }
 }
@@ -1439,7 +2676,8 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     let bbox_x = scene.bounds.width_m()
     let bbox_y = scene.bounds.depth_m()
     let bbox_z = scene.bounds.height_m()
-    let facts_line = "Static evaluated model | design ${facts.design_digest} | ${facts.entity_count} geometry entities | ${facts.prism_count} prisms | ${facts.height_cell_count} height cells | bbox ${fmt_trimmed(bbox_x, 4)} x ${fmt_trimmed(bbox_y, 4)} x ${fmt_trimmed(bbox_z, 4)} m"
+    let profile_fragment = if facts.profile_region_count > 0 { " | ${facts.profile_region_count} profile regions" } else { "" }
+    let facts_line = "Static evaluated model | design ${facts.design_digest} | ${facts.entity_count} geometry entities | ${facts.prism_count} prisms | ${facts.height_cell_count} height cells${profile_fragment} | bbox ${fmt_trimmed(bbox_x, 4)} x ${fmt_trimmed(bbox_y, 4)} x ${fmt_trimmed(bbox_z, 4)} m"
     let faces_line = "Faces from evaluated prisms/height cells after CSG | ${facts.patch_count} evaluated material patches | ${drawn_polygon_count} drawn polygons after coalescing and exact visibility splitting | ${visible_face_count} visible faces"
     let sentences: Vec<str> = []
     sentences.push("Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and not an interactive viewer.")
@@ -1447,8 +2685,48 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
         .Nominal => sentences.push("Model representation: nominal — not a surveyed building."),
         .AsBuilt => sentences.push("Model representation: as-built survey geometry."),
     }
+    match view.kind {
+        .Plan => match view.cut {
+            .Some(cut) => {
+                let z_text = fmt_trimmed(cut.position_um.to_f64() / 1_000_000.0, 4)
+                let height_text = match view.cut_height_um {
+                    .Some(height) => " (cut height ${fmt_trimmed(height.to_f64() / 1000.0, 1)} mm above the declared level)",
+                    .None => "",
+                }
+                sentences.push("Horizontal plan cut at z = ${z_text} m${height_text}: elements crossing the plane show cut poche; elements below show evaluated top surfaces; everything above the plane is omitted.")
+            },
+            .None => {},
+        },
+        .Section => match view.cut {
+            .Some(cut) => {
+                let axis_text = if cut.axis == 0 { "x" } else { "y" }
+                let axis_name = if cut.axis == 0 { "X" } else { "Y" }
+                let look_text = match cut.look { .TowardNegativeAxis => "-", .TowardPositiveAxis => "+" }
+                let v_text = fmt_trimmed(cut.position_um.to_f64() / 1_000_000.0, 4)
+                sentences.push("Vertical section cut at ${axis_text} = ${v_text} m looking toward ${look_text}${axis_name}: geometry on the viewer side is removed; cut faces show poche; beyond-cut geometry is drawn opaque without depth fade.")
+            },
+            .None => {},
+        },
+        _ => {},
+    }
     for glazing in facts.glazing {
         sentences.push(glazing_sentence(facts, glazing))
+    }
+    if facts.has_profiles || facts.rotated_frame_any {
+        sentences.push("General profile geometry: ${facts.profile_region_count} evaluated profile regions; faces are side polygons and triangulated caps, with far polygons clipped against the screen projections of nearer planar faces (exact for non-intersecting faces; no z-buffer, transparency or depth fade).")
+    }
+    if facts.accuracy.exact_profile_polygonal {
+        sentences.push("Profile extrusion uses straight integer-micrometre edges only (exact polygonal result).")
+    }
+    if facts.accuracy.tessellated_arc_profiles {
+        let sag_text = match facts.accuracy.arc_sagitta_upper_bound_um { .Some(um) => fmt_trimmed(um, 1), .None => "unbounded" }
+        sentences.push("Circular arcs are tessellated into chords for drawing and cut clipping with sagitta at most ${sag_text} um; profile areas, perimeters and extruded volumes stay closed-form in the arc geometry.")
+    }
+    if facts.rotated_frame_any {
+        sentences.push("Arbitrary-yaw frames rotate about +Z; non-quarter-turn rotations round coordinates to integer micrometres (declared numeric tolerance 1e-6 m).")
+    }
+    if facts.level_count > 0 || facts.grid_count > 0 {
+        sentences.push("Dashed annotation lines are declared datums: ${facts.level_count} named levels and ${facts.grid_count} grid families; nothing is inferred.")
     }
     if facts.has_openings && facts.has_prisms {
         sentences.push("Opening cuts are the evaluated subtract-chain fragments of the prism, not a rectangular fallback.")
@@ -1487,6 +2765,15 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     note_lines.push("transparency or z-buffer approximation is faked.")
     note_lines.push("Legend lists emitted colours even where")
     note_lines.push("a nearer face occludes another face.")
+    if facts.has_general_geometry || (view.cut is .Some(_)) {
+        note_lines.push("Cut faces (CutPoche/SectionLayer) show cut-plane")
+        note_lines.push("poche: evaluated layer bands where a coupled")
+        note_lines.push("stack exists, first declared layer colour for")
+        note_lines.push("profile extrusions with a stack, neutral poche otherwise.")
+    }
+    if facts.level_count > 0 || facts.grid_count > 0 {
+        note_lines.push("Dashed datum/grid lines are declared levels and grids.")
+    }
     CaptionLines {
         view_label: view_label,
         title: title,

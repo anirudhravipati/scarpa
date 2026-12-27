@@ -115,6 +115,14 @@ pub enum Query {
     Scene,
     Render { view: scarpa.render.View },
     DesignHash,
+    /// Declared storey levels in building order (possibly empty).
+    ListLevels,
+    /// Declared structural grid families (possibly empty).
+    ListGrids,
+    /// Derived geometry report for one element (volumes, areas, openings).
+    ElementReport { entity_id: str },
+    /// Derived geometry reports for every entity owning geometry.
+    ElementReports,
 }
 
 /// Typed query result; every variant carries the model's own typed value or
@@ -135,6 +143,10 @@ pub enum QueryResult {
     Scene { scene: scarpa.scene.Scene },
     Render { summary: scarpa.render.RenderSummary },
     DesignHash { design_hash: str },
+    Levels { levels: Vec<scarpa.datums.Level> },
+    Grids { grids: Vec<scarpa.datums.Grid> },
+    ElementReport { report: scarpa.quantities.ElementReport },
+    ElementReports { reports: Vec<scarpa.quantities.ElementReport> },
 }
 
 fn opening_view(building: scarpa.model.Building, entry: scarpa.ecs.Entry<scarpa.ecs.Opening>) -> OpeningView {
@@ -231,6 +243,16 @@ fn run_query(building: scarpa.model.Building, request: Query) -> QueryResult fai
             .Render { summary: summary }
         },
         .DesignHash => .DesignHash { design_hash: building.design_hash() },
+        .ListLevels => .Levels { levels: building.levels.clone() },
+        .ListGrids => .Grids { grids: building.grids.clone() },
+        .ElementReport { entity_id } => {
+            let report = scarpa.quantities.element_report(building, entity_id)?
+            .ElementReport { report: report }
+        },
+        .ElementReports => {
+            let reports = scarpa.quantities.element_reports(building)?
+            .ElementReports { reports: reports }
+        },
     }
 }
 
@@ -349,7 +371,7 @@ pub struct CommitResult {
 fn component_record_count(store: scarpa.ecs.Store) -> u64 {
     store.entities.len() + store.geometry.len() + store.material_stacks.len() + store.optics.len() + store.thermal.len() + store.structure.len()
         + store.openings.len() + store.agents.len() + store.spaces.len() + store.assemblies.len() + store.instances.len() + store.custom.len()
-        + store.ports.len() + store.relations.len()
+        + store.ports.len() + store.relations.len() + store.level_refs.len() + store.grid_refs.len()
 }
 
 fn enforce_budget(caps: Capabilities, candidate: scarpa.model.Building) -> () fails { SdkError } {
