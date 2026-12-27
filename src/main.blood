@@ -114,7 +114,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("  scarpa example wave-field-roof SAVED.json   generate the bounded roof/material-field example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
-    emit_line("  scarpa render BUILDING.json OUTPUT.svg [axonometric|plan|front] deterministic orthographic SVG")?
+    emit_line("  scarpa render BUILDING.json OUTPUT.svg [axonometric|top|elevation] deterministic orthographic SVG")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -260,12 +260,26 @@ priv fn replay_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.St
 }
 
 pub fn render_diagnostic(path: str, building: scarpa.model.Building, view: scarpa.render.View) -> scarpa.render.RenderSummary needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
-    let attempted = try { scarpa.render.render_building(building, view)? }
+    // Route through the same public SDK query surface agents and future UI use.
+    let attempted = try { scarpa.sdk.query(building, scarpa.sdk.Capabilities.read_only(), .Render { view: view })? }
     match attempted {
-        .Ok(summary) => summary,
+        .Ok(result) => match result {
+            .Render { summary } => summary,
+            _ => fail .InvalidModel { detail: "SDK render query returned a non-render result" },
+        },
         .Err(error) => {
-            std.sys.Stdio.eprintln("scarpa render for $path: ${model_error_detail(error)}")
-            fail error
+            let described = scarpa.sdk.SdkError.describe(error)
+            match error {
+                .Model { error: cause } => {
+                    std.sys.Stdio.eprintln("scarpa render for $path: ${model_error_detail(cause)}")
+                    fail cause
+                },
+                _ => {
+                    let model_error = scarpa.model.ModelError.InvalidModel { detail: described }
+                    std.sys.Stdio.eprintln("scarpa render for $path: ${model_error_detail(model_error)}")
+                    fail model_error
+                },
+            }
         },
     }
 }
@@ -341,11 +355,11 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     }
     else if arguments[0] == "render" {
         if arguments.len() < 3 || arguments.len() > 4 {
-            reject_input("render needs BUILDING.json, OUTPUT.svg and optional view axonometric|plan|front")
+            reject_input("render needs BUILDING.json, OUTPUT.svg and optional view axonometric|top|elevation")
         } else if arguments.len() == 4 {
             match scarpa.render.parse_view(arguments[3]) {
                 .Some(view) => { render_command(arguments, view)?; 0 },
-                .None => reject_input("render view must be axonometric, plan or front"),
+                .None => reject_input("render view must be axonometric, top or elevation (plan and section cuts are not implemented)"),
             }
         } else {
             render_command(arguments, scarpa.render.View.Axonometric)?

@@ -1,0 +1,483 @@
+/// Typed public action SDK over the one building model and the core Scene.
+///
+/// This is a thin, typed query/command surface — not a second model. Queries
+/// read the existing `scarpa.model.Building` tables, shared evaluated geometry
+/// and patches, quantity reports and the core Scene/render path. Commands are
+/// typed, named, versioned candidate-building transactions: `preview` validates
+/// a candidate without mutating the original value and returns the candidate
+/// plus a typed change record; `commit` returns the validated new building plus
+/// that same record. Buildings are Blood values, so a failed command returns a
+/// typed error and leaves the caller's original untouched (atomic failure).
+///
+/// Phase 0 contract (evolving, not a full permission system):
+/// - `Capabilities.can_read` is required for queries and preview;
+/// - `Capabilities.can_commit` is required for commit (and implies read);
+/// - `Capabilities.budget` caps candidate entities, component records and
+///   recipe nodes on preview/commit using the existing `ResourceBudget`;
+/// - there is no privileged backdoor: the SDK only calls the same public
+///   Building/Scene/quantities/render functions every caller uses.
+namespace scarpa.sdk
+
+// -------------------------------------------------------------- capabilities ----
+
+@derive(std.Eq, Copy)
+pub enum Capability {
+    ReadOnly,
+    Commit,
+}
+
+@derive(std.Eq, Copy)
+pub struct Capabilities {
+    pub can_read: bool,
+    pub can_commit: bool,
+    pub budget: scarpa.analysis.ResourceBudget,
+}
+
+/// Read-only capability: queries and preview allowed, commits denied.
+pub fn Capabilities.read_only() -> Capabilities {
+    Capabilities { can_read: true, can_commit: false, budget: scarpa.analysis.ResourceBudget {} }
+}
+
+/// Commit capability with an explicit candidate-size budget.
+pub fn Capabilities.committing(budget: scarpa.analysis.ResourceBudget) -> Capabilities {
+    Capabilities { can_read: true, can_commit: true, budget: budget }
+}
+
+// -------------------------------------------------------------------- errors ----
+
+@derive(std.Eq, std.Show)
+pub enum SdkError {
+    Forbidden { operation: str, capability: str },
+    BudgetExceeded { resource: str, limit: u64, actual: u64 },
+    InvalidCommand { command: str, detail: str },
+    Model { error: scarpa.model.ModelError },
+}
+
+/// Human-readable description of an SDK error (model errors keep their own
+/// typed value when unwrapped by the caller).
+pub fn SdkError.describe(error: SdkError) -> str {
+    match error {
+        .Forbidden { operation, capability } => "forbidden: $operation requires the $capability capability",
+        .BudgetExceeded { resource, limit, actual } => "budget exceeded for $resource: $actual > $limit",
+        .InvalidCommand { command, detail } => "invalid command $command: $detail",
+        .Model { error: cause } => "$cause",
+    }
+}
+
+// -------------------------------------------------------------------- queries ----
+
+@derive(std.Eq)
+pub struct BuildingSummary {
+    pub id: str,
+    pub name: str,
+    pub schema_version: u64,
+    pub design_hash: str,
+    pub entity_count: u64,
+    pub material_count: u64,
+    pub scenario_count: u64,
+}
+
+@derive(std.Eq)
+pub struct OpeningView {
+    pub opening_id: str,
+    pub host_id: str,
+    pub kind: scarpa.model.OpeningKind,
+    pub cut_node_id: Option<u64>,
+    pub min_u_um: i64,
+    pub min_v_um: i64,
+    pub width_um: i64,
+    pub height_um: i64,
+    pub infill_layer_count: u64,
+}
+
+@derive(std.Eq)
+pub struct AssemblyView {
+    pub entity_id: str,
+    pub assembly: scarpa.contracts.Assembly,
+}
+
+/// Typed read request. New queries add variants; they never widen raw table
+/// access or bypass validation/evaluation.
+@derive(std.Eq)
+pub enum Query {
+    Building,
+    ListEntities,
+    GetEntity { entity_id: str },
+    GetGeometry { entity_id: str },
+    GetMaterialStack { entity_id: str },
+    ListOpenings,
+    OpeningsForHost { host_id: str },
+    GetAssembly { entity_id: str },
+    ListAssemblies,
+    EvaluatedGeometry { entity_id: str },
+    MaterialPatches { entity_id: str },
+    QuantityReport { boundary_id: str, scenario_id: Option<str> },
+    Scene,
+    Render { view: scarpa.render.View },
+    DesignHash,
+}
+
+/// Typed query result; every variant carries the model's own typed value or
+/// the core Scene/render summary, never an untyped blob.
+@derive(std.Eq)
+pub enum QueryResult {
+    Building { summary: BuildingSummary },
+    Entities { entities: Vec<scarpa.ecs.Entity> },
+    Entity { entity: scarpa.ecs.Entity },
+    Geometry { entity_id: str, component: Option<scarpa.geometry.Component> },
+    MaterialStack { entity_id: str, stack: Option<scarpa.fields.MaterialStack> },
+    Openings { openings: Vec<OpeningView> },
+    Assembly { entity_id: str, assembly: Option<scarpa.contracts.Assembly> },
+    Assemblies { assemblies: Vec<AssemblyView> },
+    EvaluatedGeometry { entity_id: str, evaluated: scarpa.geometry.EvaluatedGeometry },
+    MaterialPatches { entity_id: str, patches: Vec<scarpa.quantities.EvaluatedMaterialPatch> },
+    QuantityReport { report: scarpa.quantities.BoundaryReport },
+    Scene { scene: scarpa.scene.Scene },
+    Render { summary: scarpa.render.RenderSummary },
+    DesignHash { design_hash: str },
+}
+
+fn opening_view(building: scarpa.model.Building, entry: scarpa.ecs.Entry<scarpa.ecs.Opening>) -> OpeningView {
+    let infill_layer_count: u64 = match building.entities.optional_material_stack(entry.entity_id) {
+        .Some(stack) => stack.layers.len(),
+        .None => 0,
+    }
+    OpeningView {
+        opening_id: entry.entity_id.clone(),
+        host_id: entry.value.host_entity_id.clone(),
+        kind: entry.value.kind,
+        cut_node_id: entry.value.cut_node_id,
+        min_u_um: entry.value.min_u_um,
+        min_v_um: entry.value.min_v_um,
+        width_um: entry.value.width_um,
+        height_um: entry.value.height_um,
+        infill_layer_count: infill_layer_count,
+    }
+}
+
+fn run_query(building: scarpa.model.Building, request: Query) -> QueryResult fails { scarpa.model.ModelError } {
+    match request {
+        .Building => .Building { summary: BuildingSummary {
+            id: building.id.clone(),
+            name: building.name.clone(),
+            schema_version: building.schema_version,
+            design_hash: building.design_hash(),
+            entity_count: building.entities.entities.len(),
+            material_count: building.materials.len(),
+            scenario_count: building.scenarios.len(),
+        } },
+        .ListEntities => .Entities { entities: building.entities.entities.clone() },
+        .GetEntity { entity_id } => .Entity { entity: building.entities.entity(entity_id)? },
+        // Every query naming an entity id validates that the entity exists
+        // first: an unknown id is a typed UnknownId (kind "entity") model error,
+        // while an existing entity with an absent component returns None/empty.
+        .GetGeometry { entity_id } => {
+            let _ = building.entities.entity(entity_id)?
+            .Geometry { entity_id: entity_id.clone(), component: building.entities.optional_geometry(entity_id) }
+        },
+        .GetMaterialStack { entity_id } => {
+            let _ = building.entities.entity(entity_id)?
+            .MaterialStack { entity_id: entity_id.clone(), stack: building.entities.optional_material_stack(entity_id) }
+        },
+        .ListOpenings => {
+            let openings: Vec<OpeningView> = []
+            for entry in building.entities.openings { openings.push(opening_view(building, entry)) }
+            .Openings { openings: openings }
+        },
+        .OpeningsForHost { host_id } => {
+            let _ = building.entities.entity(host_id)?
+            let openings: Vec<OpeningView> = []
+            for entry in building.entities.openings_for_host(host_id) { openings.push(opening_view(building, entry)) }
+            .Openings { openings: openings }
+        },
+        .GetAssembly { entity_id } => {
+            let _ = building.entities.entity(entity_id)?
+            let assembly: Option<scarpa.contracts.Assembly> = .None
+            if building.entities.index.assemblies.lookup(entity_id) is .Some(_) {
+                assembly = .Some(building.entities.assembly(entity_id)?)
+            }
+            .Assembly { entity_id: entity_id.clone(), assembly: assembly }
+        },
+        .ListAssemblies => {
+            let assemblies: Vec<AssemblyView> = []
+            for entry in building.entities.assemblies {
+                assemblies.push(AssemblyView { entity_id: entry.entity_id.clone(), assembly: entry.value.clone() })
+            }
+            .Assemblies { assemblies: assemblies }
+        },
+        .EvaluatedGeometry { entity_id } => {
+            let component = building.entities.geometry(entity_id)?
+            let evaluated = component.source.evaluate()?
+            .EvaluatedGeometry { entity_id: entity_id.clone(), evaluated: evaluated }
+        },
+        .MaterialPatches { entity_id } => {
+            let _ = building.entities.entity(entity_id)?
+            let patches = scarpa.quantities.evaluated_material_patches(building, entity_id)?
+            .MaterialPatches { entity_id: entity_id.clone(), patches: patches }
+        },
+        .QuantityReport { boundary_id, scenario_id } => {
+            let report = match scenario_id {
+                .Some(id) => scarpa.quantities.quantity_report_for_scenario(building, boundary_id, id)?,
+                .None => scarpa.quantities.quantity_report(building, boundary_id)?,
+            }
+            .QuantityReport { report: report }
+        },
+        .Scene => {
+            let scene = scarpa.scene.build_scene(building)?
+            .Scene { scene: scene }
+        },
+        .Render { view } => {
+            let summary = scarpa.render.render_building(building, view)?
+            .Render { summary: summary }
+        },
+        .DesignHash => .DesignHash { design_hash: building.design_hash() },
+    }
+}
+
+/// Execute a typed read query under a capability. An unknown entity id fails
+/// with the model's typed `UnknownId { kind: "entity", id }`; an existing
+/// entity with an absent component returns `None` (or an empty list) inside
+/// the typed result. Unsupported evaluation and render failures keep their
+/// typed `ModelError` inside `SdkError.Model`.
+pub fn query(building: scarpa.model.Building, caps: Capabilities, request: Query) -> QueryResult fails { SdkError } {
+    if !caps.can_read { fail .Forbidden { operation: "query", capability: "read" } }
+    let attempt = try { run_query(building, request)? }
+    match attempt {
+        .Ok(result) => result,
+        .Err(error) => fail .Model { error: error },
+    }
+}
+
+// ------------------------------------------------------------------- commands ----
+
+pub const COMMAND_EDIT_ASSEMBLY: str = "edit-assembly"
+pub const COMMAND_EDIT_ASSEMBLY_VERSION: u64 = 1
+pub const COMMAND_RENAME_BUILDING: str = "rename-building"
+pub const COMMAND_RENAME_BUILDING_VERSION: u64 = 1
+
+/// One geometry formula edit addressed by stable geometry node id.
+@derive(std.Eq)
+pub struct NodeFormula {
+    pub node_id: u64,
+    pub formula: scarpa.geometry.Formula,
+}
+
+/// Command (a) `edit-assembly` v1: candidate-building transaction equivalent
+/// to the scripted inspector's `EditAssembly` — applies geometry formulas to
+/// existing tree nodes (for example the outer prism and aperture cutters) and
+/// a material formula to one declared layer, then validates the candidate.
+@derive(std.Eq)
+pub struct EditAssembly {
+    pub entity_id: str,
+    pub nodes: Vec<NodeFormula>,
+    pub layer_index: u64,
+    pub target: scarpa.fields.FormulaTarget,
+    pub formula: scarpa.fields.Expression,
+}
+
+/// Command (b) `rename-building` v1: changes the building name through a
+/// validated candidate building.
+@derive(std.Eq)
+pub struct RenameBuilding {
+    pub new_name: str,
+}
+
+/// Typed command. Names and versions are part of the replayable contract.
+@derive(std.Eq)
+pub enum Command {
+    EditAssembly { edit: EditAssembly },
+    RenameBuilding { edit: RenameBuilding },
+}
+
+pub fn Command.name(command: Command) -> str {
+    match command {
+        .EditAssembly { .. } => COMMAND_EDIT_ASSEMBLY,
+        .RenameBuilding { .. } => COMMAND_RENAME_BUILDING,
+    }
+}
+
+pub fn Command.version(command: Command) -> u64 {
+    match command {
+        .EditAssembly { .. } => COMMAND_EDIT_ASSEMBLY_VERSION,
+        .RenameBuilding { .. } => COMMAND_RENAME_BUILDING_VERSION,
+    }
+}
+
+/// Typed change detail of one command; new commands add variants here.
+@derive(std.Eq)
+pub enum ChangeDetail {
+    EditAssembly {
+        entity_id: str,
+        mesh_hash: str,
+        volume_hash: str,
+        policy: scarpa.contracts.LayerPolicy,
+        node_ids: Vec<u64>,
+        layer_index: u64,
+        target: scarpa.fields.FormulaTarget,
+        formula: scarpa.fields.Expression,
+    },
+    RenameBuilding { before_name: str, after_name: str },
+}
+
+@derive(std.Eq)
+pub struct ChangeSummary {
+    pub command: str,
+    pub command_version: u64,
+    pub target_id: str,
+    pub before_design_hash: str,
+    pub after_design_hash: str,
+    pub design_hash_changed: bool,
+    pub detail: ChangeDetail,
+}
+
+/// Result of validating a candidate building without committing it. The
+/// original building value is untouched; `candidate` is the validated new
+/// building the command would commit.
+@derive(std.Eq)
+pub struct Preview {
+    pub candidate: scarpa.model.Building,
+    pub summary: ChangeSummary,
+}
+
+/// Result of an atomic commit: the validated new building plus the change record.
+@derive(std.Eq)
+pub struct CommitResult {
+    pub building: scarpa.model.Building,
+    pub record: ChangeSummary,
+}
+
+fn component_record_count(store: scarpa.ecs.Store) -> u64 {
+    store.entities.len() + store.geometry.len() + store.material_stacks.len() + store.optics.len() + store.thermal.len() + store.structure.len()
+        + store.openings.len() + store.agents.len() + store.spaces.len() + store.assemblies.len() + store.instances.len() + store.custom.len()
+        + store.ports.len() + store.relations.len()
+}
+
+fn enforce_budget(caps: Capabilities, candidate: scarpa.model.Building) -> () fails { SdkError } {
+    if candidate.entities.entities.len() > caps.budget.max_entities {
+        fail .BudgetExceeded { resource: "entities", limit: caps.budget.max_entities, actual: candidate.entities.entities.len() }
+    }
+    let records = component_record_count(candidate.entities)
+    if records > caps.budget.max_component_records {
+        fail .BudgetExceeded { resource: "component records", limit: caps.budget.max_component_records, actual: records }
+    }
+    for entry in candidate.entities.geometry {
+        if entry.value.source.tree.nodes.len() > caps.budget.max_recipe_nodes {
+            fail .BudgetExceeded { resource: "recipe nodes", limit: caps.budget.max_recipe_nodes, actual: entry.value.source.tree.nodes.len() }
+        }
+    }
+}
+
+fn target_hashes(building: scarpa.model.Building, entity_id: str) -> (str, str) fails { scarpa.model.ModelError } {
+    let entity = building.entities.entity(entity_id)?
+    let geometry_id = match entity.kind {
+        .Opening => building.entities.opening(entity_id)?.host_entity_id,
+        _ => entity_id.clone(),
+    }
+    let evaluated = building.entities.geometry(geometry_id)?.source.evaluate()?
+    (evaluated.mesh_hash(), evaluated.volume_hash())
+}
+
+fn preflight_command(command: Command) -> () fails { SdkError } {
+    match command {
+        .EditAssembly { .. } => {},
+        .RenameBuilding { edit } => {
+            if edit.new_name.trim().is_empty() {
+                fail .InvalidCommand { command: COMMAND_RENAME_BUILDING, detail: "new building name must be nonempty and not whitespace-only" }
+            }
+        },
+    }
+}
+
+fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.model.Building, ChangeSummary) fails { scarpa.model.ModelError } {
+    let command_name = Command.name(command)
+    let command_version = Command.version(command)
+    let before = building.design_hash()
+    match command {
+        .EditAssembly { edit } => {
+            // Validation order and messages match the scripted inspector's
+            // ProgramEdit.assembly exactly so replay events stay identical.
+            if edit.nodes.len() == 0 { fail .InvalidModel { detail: "assembly edit requires at least one geometry node" } }
+            let current = building.entities.geometry(edit.entity_id)?
+            if current.source.tree.program_version != 1 { fail .InvalidModel { detail: "assembly edit requires geometry program version 1" } }
+            let edited = Set.new<u64>()
+            for node in edit.nodes {
+                if !edited.insert(node.node_id) { fail .InvalidModel { detail: "assembly edit repeats a geometry node" } }
+            }
+            let candidate = building.clone()
+            let node_ids: Vec<u64> = []
+            for node in edit.nodes {
+                candidate.entities.set_geometry_node(edit.entity_id, node.node_id, node.formula)?
+                node_ids.push(node.node_id)
+            }
+            candidate.entities.set_material_formula(edit.entity_id, edit.layer_index, edit.target, edit.formula, candidate.materials)?
+            candidate.validate()?
+            let (mesh_hash, volume_hash) = target_hashes(candidate, edit.entity_id)?
+            let policy = candidate.entities.assembly(edit.entity_id)?.policy
+            let after = candidate.design_hash()
+            let changed = after != before
+            let summary = ChangeSummary {
+                command: command_name,
+                command_version: command_version,
+                target_id: edit.entity_id.clone(),
+                before_design_hash: before,
+                after_design_hash: after,
+                design_hash_changed: changed,
+                detail: .EditAssembly {
+                    entity_id: edit.entity_id,
+                    mesh_hash: mesh_hash,
+                    volume_hash: volume_hash,
+                    policy: policy,
+                    node_ids: node_ids,
+                    layer_index: edit.layer_index,
+                    target: edit.target,
+                    formula: edit.formula,
+                },
+            }
+            (candidate, summary)
+        },
+        .RenameBuilding { edit } => {
+            let candidate = building.clone()
+            candidate.name = edit.new_name.clone()
+            candidate.validate()?
+            let after = candidate.design_hash()
+            let changed = after != before
+            let summary = ChangeSummary {
+                command: command_name,
+                command_version: command_version,
+                target_id: candidate.id.clone(),
+                before_design_hash: before,
+                after_design_hash: after,
+                design_hash_changed: changed,
+                detail: .RenameBuilding { before_name: building.name.clone(), after_name: edit.new_name.clone() },
+            }
+            (candidate, summary)
+        },
+    }
+}
+
+/// Preview a command: validates a candidate building and returns it with a
+/// typed change summary. The original building value is never mutated. Fails
+/// typed (capability, budget, invalid command or model error) with no state.
+pub fn preview(caps: Capabilities, building: scarpa.model.Building, command: Command) -> Preview fails { SdkError } {
+    if !caps.can_read { fail .Forbidden { operation: "preview", capability: "read" } }
+    preflight_command(command)?
+    let attempt = try { apply_command(building, command)? }
+    match attempt {
+        .Ok(result) => {
+            let (candidate, summary) = result
+            enforce_budget(caps, candidate)?
+            Preview { candidate: candidate, summary: summary }
+        },
+        .Err(error) => fail .Model { error: error },
+    }
+}
+
+/// Commit a command atomically, returning the validated new building plus the
+/// change record. It goes through the same preview path, so preview and commit
+/// records are identical for the same input. Any failure returns a typed error
+/// and the caller keeps the original building value unchanged.
+pub fn commit(caps: Capabilities, building: scarpa.model.Building, command: Command) -> CommitResult fails { SdkError } {
+    if !caps.can_commit || !caps.can_read { fail .Forbidden { operation: "commit", capability: "commit" } }
+    let previewed = preview(caps, building, command)?
+    CommitResult { building: previewed.candidate, record: previewed.summary }
+}

@@ -24,7 +24,7 @@ fn count_occurrences(text: str, needle: str) -> u64 {
     pieces.len() - 1
 }
 
-fn palette_colour_for(palette: [scarpa.render.MaterialSwatch], id: str) -> str {
+fn palette_colour_for(palette: [scarpa.scene.MaterialSwatch], id: str) -> str {
     for swatch in palette {
         if swatch.id == id { return swatch.colour.clone() }
     }
@@ -108,6 +108,111 @@ fn two_wall_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std
     }
     building.validate()?
     building
+}
+
+/// Valid v2 wall fixture with three non-overlapping openings: the migrated
+/// benchmark wall's subtract chain gains two more attributed cut nodes and the
+/// opening/pane/stack/assembly components are cloned for them. Used to check
+/// caption layout for multi-opening buildings.
+fn three_opening_wall() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = load(EXAMPLE)?
+    let outer = scarpa.geometry.checked_rectangle(0, 0, 5_000_000, 262_500)?
+    let cut1 = scarpa.geometry.checked_rectangle(0, 0, 1_500_000, 262_500)?
+    let cut2 = scarpa.geometry.checked_rectangle(2_000_000, 0, 3_500_000, 262_500)?
+    let cut3 = scarpa.geometry.checked_rectangle(3_600_000, 0, 4_900_000, 262_500)?
+    let host = building.entities.geometry("wall-south")?
+    host.source.tree.nodes = [
+        scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle: outer, base_z_um: 0, height_um: 3_000_000 } },
+        scarpa.geometry.Node { id: 1, operation: .Extrusion { rectangle: cut1, base_z_um: 800_000, height_um: 1_400_000 } },
+        scarpa.geometry.Node { id: 2, operation: .Extrusion { rectangle: cut2, base_z_um: 800_000, height_um: 1_400_000 } },
+        scarpa.geometry.Node { id: 3, operation: .Extrusion { rectangle: cut3, base_z_um: 800_000, height_um: 1_400_000 } },
+        scarpa.geometry.Node { id: 4, operation: .Subtract { left: 0, right: 1 } },
+        scarpa.geometry.Node { id: 5, operation: .Subtract { left: 4, right: 2 } },
+        scarpa.geometry.Node { id: 6, operation: .Subtract { left: 5, right: 3 } },
+    ]
+    host.source.tree.root = 6
+    for i in 0..building.entities.geometry.len() {
+        if building.entities.geometry[i].entity_id == "wall-south" { building.entities.geometry[i].value = host.clone() }
+    }
+    let opening_template = building.entities.opening("window-south-01")?
+    let pane_template = building.entities.geometry("window-south-01")?
+    let stack_template = building.entities.material_stack("window-south-01")?
+    let assembly_template = building.entities.assembly("window-south-01")?
+    // Opening 2: min_u 2.0 m, width 1.5 m, cut node 2.
+    building.entities.entities.push(scarpa.ecs.Entity { id: "window-south-02", kind: .Opening, kernels: [.Openings] })
+    let opening2 = opening_template.clone()
+    opening2.cut_node_id = .Some(2)
+    opening2.min_u_um = 2_000_000
+    opening2.width_um = 1_500_000
+    building.entities.openings.push(scarpa.ecs.record("window-south-02", opening2))
+    let pane2 = pane_template.clone()
+    match pane2.source.tree.nodes[0].operation {
+        .Extrusion { base_z_um, height_um, .. } => {
+            pane2.source.tree.nodes[0].operation = .Extrusion {
+                rectangle: scarpa.geometry.checked_rectangle(2_000_000, 0, 3_500_000, 24_000)?,
+                base_z_um: base_z_um,
+                height_um: height_um,
+            }
+        },
+        _ => assert false,
+    }
+    building.entities.geometry.push(scarpa.ecs.record("window-south-02", pane2))
+    building.entities.material_stacks.push(scarpa.ecs.record("window-south-02", stack_template.clone()))
+    let assembly2 = assembly_template.clone()
+    assembly2.substrate_id = "window-south-02"
+    building.entities.assemblies.push(scarpa.ecs.record("window-south-02", assembly2))
+    // Opening 3: min_u 3.6 m, width 1.3 m, cut node 3.
+    building.entities.entities.push(scarpa.ecs.Entity { id: "window-south-03", kind: .Opening, kernels: [.Openings] })
+    let opening3 = opening_template.clone()
+    opening3.cut_node_id = .Some(3)
+    opening3.min_u_um = 3_600_000
+    opening3.width_um = 1_300_000
+    building.entities.openings.push(scarpa.ecs.record("window-south-03", opening3))
+    let pane3 = pane_template.clone()
+    match pane3.source.tree.nodes[0].operation {
+        .Extrusion { base_z_um, height_um, .. } => {
+            pane3.source.tree.nodes[0].operation = .Extrusion {
+                rectangle: scarpa.geometry.checked_rectangle(3_600_000, 0, 4_900_000, 24_000)?,
+                base_z_um: base_z_um,
+                height_um: height_um,
+            }
+        },
+        _ => assert false,
+    }
+    building.entities.geometry.push(scarpa.ecs.record("window-south-03", pane3))
+    building.entities.material_stacks.push(scarpa.ecs.record("window-south-03", stack_template))
+    let assembly3 = assembly_template.clone()
+    assembly3.substrate_id = "window-south-03"
+    building.entities.assemblies.push(scarpa.ecs.record("window-south-03", assembly3))
+    building.entities.reindex()?
+    building.validate()?
+    building
+}
+
+/// Canvas height declared by the root `<svg ... height="...">` element.
+fn svg_canvas_height(svg: str) -> f64 {
+    for line in svg.split("\n") {
+        if line.starts_with("<svg ") { return std.num.parse_f64(attr_between(line, "height=\"")) ?? 0.0 }
+    }
+    0.0
+}
+
+/// Every emitted `<text>` baseline y lies inside the canvas height (>= 760) and
+/// every text element has a parseable baseline; at least one text line exists.
+fn text_within_canvas(svg: str) -> bool {
+    let height = svg_canvas_height(svg)
+    if height < 760.0 { return false }
+    let text_count: u64 = 0
+    for line in svg.split("\n") {
+        if line.starts_with("<text ") {
+            let y_text = attr_between(line, " y=\"")
+            if y_text.is_empty() { return false }
+            let y = std.num.parse_f64(y_text) ?? -1000.0
+            if y < 0.0 || y > height { return false }
+            text_count += 1
+        }
+    }
+    text_count > 0
 }
 
 /// Byte search without std.text.find's NotFound failure.
@@ -259,26 +364,54 @@ test "renderer projects the same model to byte-identical SVG in each supported v
         assert first.svg.contains(" m along +X (")
         assert first.svg.contains("axes")
         assert scarpa.render.parse_view("axonometric") is .Some(.Axonometric)
+        assert scarpa.render.parse_view("top") is .Some(.Top)
+        assert scarpa.render.parse_view("elevation") is .Some(.Elevation)
         assert scarpa.render.parse_view("plan") is .Some(.Plan)
-        assert scarpa.render.parse_view("front") is .Some(.Front)
+        assert scarpa.render.parse_view("section") is .Some(.Section)
+        assert scarpa.render.parse_view("front") is .None
         assert scarpa.render.parse_view("isometric") is .None
+        assert scarpa.render.View.label(.Top) == "top"
+        assert scarpa.render.View.label(.Elevation) == "elevation"
         assert scarpa.render.View.label(.Plan) == "plan"
-        let plan = scarpa.render.render_building(building, .Plan)?
-        let plan_again = scarpa.render.render_building(load(EXAMPLE)?, .Plan)?
-        let front = scarpa.render.render_building(building, .Front)?
-        let front_again = scarpa.render.render_building(load(EXAMPLE)?, .Front)?
-        assert plan.svg == plan_again.svg
-        assert front.svg == front_again.svg
-        assert plan.svg != first.svg
-        assert front.svg != first.svg
-        assert plan.svg != front.svg
-        assert plan.svg.contains("plan view") && plan.svg.contains("looking down -Z; +X right, +Y up")
-        assert front.svg.contains("front view") && front.svg.contains("looking toward +Y from -Y; +X right, +Z up")
-        assert plan.svg.contains("Z toward viewer")
-        assert front.svg.contains("Y into page")
+        let top = scarpa.render.render_building(building, .Top)?
+        let top_again = scarpa.render.render_building(load(EXAMPLE)?, .Top)?
+        let elevation = scarpa.render.render_building(building, .Elevation)?
+        let elevation_again = scarpa.render.render_building(load(EXAMPLE)?, .Elevation)?
+        assert top.svg == top_again.svg
+        assert elevation.svg == elevation_again.svg
+        assert top.view == "top"
+        assert elevation.view == "elevation"
+        assert top.svg != first.svg
+        assert elevation.svg != first.svg
+        assert top.svg != elevation.svg
+        assert top.svg.contains("top view") && top.svg.contains("looking down -Z; +X right, +Y up; uncut top projection, not a plan cut")
+        assert elevation.svg.contains("elevation view") && elevation.svg.contains("looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)")
+        assert top.svg.contains("Z toward viewer")
+        assert elevation.svg.contains("Y into page")
+        // No uncut projection is labelled a plan view, and no front view survives.
+        assert !top.svg.contains("plan view") && !top.svg.contains("front view")
+        assert !elevation.svg.contains("plan view") && !elevation.svg.contains("front view")
+        // Reserved cut kinds are typed failures, never an uncut drawing.
+        let plan_fail = try { scarpa.render.render_building(building, .Plan)? }
+        match plan_fail {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "plan cut view"
+                assert detail.contains("plan cuts are not implemented")
+            },
+            _ => assert false,
+        }
+        let section_building = load(EXAMPLE)?
+        let section_fail = try { scarpa.render.render_building(section_building, .Section)? }
+        match section_fail {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "section cut view"
+                assert detail.contains("section cuts are not implemented")
+            },
+            _ => assert false,
+        }
         assert first.svg.contains("width=\"1120\" height=\"760\"")
-        assert plan.svg.contains("width=\"1120\" height=\"760\"")
-        assert front.svg.contains("width=\"1120\" height=\"760\"")
+        assert top.svg.contains("width=\"1120\" height=\"760\"")
+        assert elevation.svg.contains("width=\"1120\" height=\"760\"")
     }
 }
 
@@ -309,7 +442,7 @@ test "wall render uses shared evaluated patches, stable legend colours and a rea
         assert axonometric.materials[1] == "insulation-wool"
         assert axonometric.materials[2] == "gypsum"
         assert axonometric.materials[3] == "clear-glass"
-        let palette = scarpa.render.material_palette(building.materials)
+        let palette = scarpa.scene.material_palette(building.materials)
         assert palette.len() == 4
         let brick = palette_colour_for(palette, "brick")
         let wool = palette_colour_for(palette, "insulation-wool")
@@ -325,36 +458,58 @@ test "wall render uses shared evaluated patches, stable legend colours and a rea
         assert axonometric.svg.contains(">insulation-wool</text>")
         assert axonometric.svg.contains(">gypsum</text>")
         assert axonometric.svg.contains(">clear-glass</text>")
-        assert axonometric.svg.contains("Coupled datum face = substrate (first)")
-        assert axonometric.svg.contains("EnvelopeCoupled cut faces show the")
+        // Legend wording: datum face = first declared layer; the word substrate is retired from Scene labels.
+        assert axonometric.svg.contains("Coupled datum face = first declared layer")
+        assert axonometric.svg.contains("(outward -Y here); opposite face =")
+        assert axonometric.svg.contains("last declared layer. EnvelopeCoupled cut")
+        assert axonometric.svg.contains("faces show the evaluated layer build-up")
+        assert !axonometric.svg.contains("substrate")
+        // Title names the neutral benchmark fixture; no typological or real-building claim.
+        assert axonometric.svg.contains("scarpa-small - Insulated wall with window (benchmark fixture)")
+        assert !axonometric.svg.contains("courtyard") && !axonometric.svg.contains("Studio")
+        assert !axonometric.svg.contains("Aalto") && !axonometric.svg.contains("recessed")
+        assert !axonometric.svg.contains("plan view")
+        // Glazing honesty: one homogeneous 24 mm conduction layer, flush at the exterior datum, no frame/sill/head/jamb/reveal.
+        assert axonometric.svg.contains("Glazing layer clear-glass 24 mm")
+        assert axonometric.svg.contains("homogeneous conduction layer")
+        assert axonometric.svg.contains("not a glazed-unit specification")
+        assert axonometric.svg.contains("flush at exterior datum (-Y)")
+        assert axonometric.svg.contains("no frame, sill, head, jamb or reveal modelled")
+        assert axonometric.svg.contains("Model representation: nominal — not a surveyed building.")
+        // Caption clauses are conditional: a wall render does not mention sampled height cells.
+        assert axonometric.svg.contains("Opening cuts are the evaluated subtract-chain fragments of the prism")
+        assert !axonometric.svg.contains("Sampled heights stay flat cells")
+        assert !axonometric.svg.contains("not a smoothed curve")
         // Per prism the visible faces are: +X and +Z cut faces (3 evaluated
-        // layer bands each) and the -Y datum face (substrate brick). The pane
+        // layer bands each) and the -Y datum face (first declared layer brick). The infill
         // contributes 3 one-layer clear-glass quads. Total 9 + 6 + 6 + 3 = 24.
         assert count_occurrences(axonometric.svg, "stroke=\"$brick\"") == 9
         assert count_occurrences(axonometric.svg, "stroke=\"$wool\"") == 6
         assert count_occurrences(axonometric.svg, "stroke=\"$gypsum\"") == 6
         assert count_occurrences(axonometric.svg, "stroke=\"$glass\"") == 3
-        // Front elevation shows only the three opaque host datum patches around
-        // the cut opening plus the glazing pane: no rectangular fallback face.
-        let front = scarpa.render.render_building(building, .Front)?
-        assert front.face_count == 4
-        assert front.quad_count == 4
-        assert front.materials.len() == 2
-        assert front.materials[0] == "brick"
-        assert front.materials[1] == "clear-glass"
-        assert front.svg.contains(">clear-glass</text>")
-        assert !front.svg.contains(">insulation-wool</text>")
+        // Elevation (direction -Y) shows only the three opaque host datum patches around
+        // the cut opening plus the glazing layer: no rectangular fallback face.
+        let elevation = scarpa.render.render_building(building, .Elevation)?
+        assert elevation.face_count == 4
+        assert elevation.quad_count == 4
+        assert elevation.materials.len() == 2
+        assert elevation.materials[0] == "brick"
+        assert elevation.materials[1] == "clear-glass"
+        assert elevation.svg.contains(">clear-glass</text>")
+        assert !elevation.svg.contains(">insulation-wool</text>")
+        assert elevation.svg.contains("elevation view")
         assert scarpa.render.nice_scale(122.5, 0.8165, 108.0) == (1, 0)
         assert scarpa.render.nice_scale(60.0, 1.0, 180.0) == (2, 0)
         assert axonometric.svg.contains("scale: ")
-        // Plan view cuts across the layer build-up: three bands plus glazing.
-        let plan = scarpa.render.render_building(building, .Plan)?
-        assert plan.face_count == 4
-        assert plan.quad_count == 10
-        assert plan.materials.len() == 4
+        // Top projection cuts across the layer build-up: three bands plus glazing.
+        let top = scarpa.render.render_building(building, .Top)?
+        assert top.face_count == 4
+        assert top.quad_count == 10
+        assert top.materials.len() == 4
+        assert top.svg.contains("uncut top projection, not a plan cut")
         // Palette assignment is stable across calls and distinct here (inside
         // the fixed 16-colour palette limit).
-        let again = scarpa.render.material_palette(building.materials)
+        let again = scarpa.scene.material_palette(building.materials)
         for i in 0..palette.len() {
             assert palette[i].colour == again[i].colour
         }
@@ -383,29 +538,43 @@ test "wave-field roof render keeps flat stepped cells and evaluated material str
         assert axonometric.face_count == 288
         assert axonometric.quad_count == 288
         assert axonometric.materials.len() == 2
-        assert axonometric.materials[0] == "insulation-wool"
-        assert axonometric.materials[1] == "insulation-dense"
-        let palette = scarpa.render.material_palette(building.materials)
-        let wool = palette_colour_for(palette, "insulation-wool")
-        let dense = palette_colour_for(palette, "insulation-dense")
-        // Striped material field: 48 flat wool cells and 48 flat dense cells.
-        assert count_occurrences(axonometric.svg, "stroke=\"$wool\"") == 48
-        assert count_occurrences(axonometric.svg, "stroke=\"$dense\"") == 48
-        assert axonometric.svg.contains("FixedEnvelope")
-        assert axonometric.svg.contains("cut faces stay neutral")
+        assert axonometric.materials[0] == "field-material-b"
+        assert axonometric.materials[1] == "field-material-c"
+        let palette = scarpa.scene.material_palette(building.materials)
+        let stripe_b = palette_colour_for(palette, "field-material-b")
+        let stripe_c = palette_colour_for(palette, "field-material-c")
+        assert stripe_b == "#B07AA1" && stripe_c == "#76B7B2"
+        // Striped material field: 48 flat field-material-b cells and 48 flat field-material-c cells.
+        assert count_occurrences(axonometric.svg, "stroke=\"$stripe_b\"") == 48
+        assert count_occurrences(axonometric.svg, "stroke=\"$stripe_c\"") == 48
+        assert axonometric.svg.contains("FixedEnvelope datum = thickest layer.")
+        assert axonometric.svg.contains("FixedEnvelope: projected fields, not a")
+        assert axonometric.svg.contains("coupled build-up; cut faces stay neutral.")
         assert axonometric.svg.contains("unmapped / neutral face")
         assert axonometric.svg.contains("96 height cells")
         assert axonometric.svg.contains("bbox 12 x 8 x ")
         assert axonometric.svg.contains("wave-field-roof-demo - Wave-field roof (sampled material-field demo)")
+        // Neutral field-material identifiers: no real construction assembly is claimed.
+        assert !axonometric.svg.contains("roof-shell") && !axonometric.svg.contains("roof-ceramic")
+        assert !axonometric.svg.contains("insulation") && !axonometric.svg.contains("concrete")
+        assert !axonometric.svg.contains("ceramic") && !axonometric.svg.contains("Mineral wool")
+        // Conditional caption clauses: a height-field demo mentions flat sampled cells, not opening cuts.
+        assert axonometric.svg.contains("Sampled heights stay flat cells, not a smoothed curve.")
+        assert !axonometric.svg.contains("Opening cuts are the evaluated")
+        assert !axonometric.svg.contains("EnvelopeCoupled")
+        assert !axonometric.svg.contains("datum face = first declared layer")
+        assert axonometric.svg.contains("Model representation: nominal — not a surveyed building.")
         assert !axonometric.svg.contains("Aalto")
         assert !axonometric.svg.contains("recessed")
-        // Front elevation shows only neutral FixedEnvelope side faces: no claim
+        assert !axonometric.svg.contains("plan view") && !axonometric.svg.contains("substrate")
+        // Elevation shows only neutral FixedEnvelope side faces: no claim
         // that the projected surface field is a coupled solid.
-        let front = scarpa.render.render_building(building, .Front)?
-        assert front.face_count == 96
-        assert front.materials.len() == 0
-        assert front.svg.contains(">unmapped / neutral face</text>")
-        assert !front.svg.contains(">insulation-wool</text>")
+        let elevation = scarpa.render.render_building(building, .Elevation)?
+        assert elevation.face_count == 96
+        assert elevation.materials.len() == 0
+        assert elevation.svg.contains(">unmapped / neutral face</text>")
+        assert elevation.svg.contains("elevation view")
+        assert !elevation.svg.contains(">field-material-b</text>")
     }
 }
 
@@ -443,11 +612,11 @@ test "post-inspection wall render shows the 50 mm envelope change with opening a
         assert pane_after.rectangle.min.y_um == 0 && pane_after.rectangle.max.y_um == 24_000
         assert pane_before.rectangle.max.y_um - pane_before.rectangle.min.y_um == 24_000
         assert pane_after.rectangle.max.y_um - pane_after.rectangle.min.y_um == 24_000
-        // Plan view also shows the thicker envelope (262.5 -> 312.5 mm depth).
-        let plan_before = scarpa.render.render_building(scarpa.cli.load(EXAMPLE)?, .Plan)?
-        let plan_after = scarpa.render.render_building(result.building, .Plan)?
-        assert plan_before.svg != plan_after.svg
-        assert plan_after.svg.contains("bbox 5 x 0.3125 x 3 m")
+        // Top projection also shows the thicker envelope (262.5 -> 312.5 mm depth).
+        let top_before = scarpa.render.render_building(scarpa.cli.load(EXAMPLE)?, .Top)?
+        let top_after = scarpa.render.render_building(result.building, .Top)?
+        assert top_before.svg != top_after.svg
+        assert top_after.svg.contains("bbox 5 x 0.3125 x 3 m")
     }
 }
 
@@ -518,7 +687,7 @@ test "renderer rejects unsupported mesh, curved and empty geometry without recta
 test "material palette keeps first 16 materials distinct and repeats hues beyond the 16 slots" {
     let materials: Vec<scarpa.fields.Material> = []
     for i in 0..18 { materials.push(probe_material("probe-material-$i")) }
-    let palette = scarpa.render.material_palette(materials)
+    let palette = scarpa.scene.material_palette(materials)
     assert palette.len() == 18
     let first_hues = Set.new<str>()
     for i in 0..16 { assert first_hues.insert(palette[i].colour.clone()) }
@@ -538,12 +707,12 @@ test "native render command writes identical deterministic SVG and keeps exit co
         let path = "build/renderer-cli-wall.svg"
         std.sys.Stdio.Capture.clear_stdout()
         std.sys.Stdio.Capture.clear_stderr()
-        let code = scarpa.cli.dispatch(["render", EXAMPLE, path.clone(), "plan"])?
+        let code = scarpa.cli.dispatch(["render", EXAMPLE, path.clone(), "top"])?
         assert code == 0
         let stdout = std.sys.Stdio.Capture.stdout_text()?
-        assert stdout.contains("Rendered scarpa-small (plan)")
+        assert stdout.contains("Rendered scarpa-small (top)")
         let written = std.sys.Fs.read_text(path)?
-        let expected = scarpa.render.render_building(scarpa.cli.load(EXAMPLE)?, .Plan)?.svg
+        let expected = scarpa.render.render_building(scarpa.cli.load(EXAMPLE)?, .Top)?.svg
         assert written == expected
         assert written == std.sys.Fs.read_text(path)?
         let default_path = "build/renderer-cli-wall-default.svg"
@@ -552,14 +721,33 @@ test "native render command writes identical deterministic SVG and keeps exit co
         let default_written = std.sys.Fs.read_text(default_path)?
         let default_expected = scarpa.render.render_building(scarpa.cli.load(EXAMPLE)?, .Axonometric)?.svg
         assert default_written == default_expected
-        let front_path = "build/renderer-cli-wall-front.svg"
-        assert scarpa.cli.dispatch(["render", EXAMPLE, front_path.clone(), "front"])? == 0
-        assert std.sys.Fs.read_text(front_path)? == scarpa.render.render_building(scarpa.cli.load(EXAMPLE)?, .Front)?.svg
-        // Usage and unknown-view errors keep exit status 2.
+        let elevation_path = "build/renderer-cli-wall-elevation.svg"
+        assert scarpa.cli.dispatch(["render", EXAMPLE, elevation_path.clone(), "elevation"])? == 0
+        assert std.sys.Fs.read_text(elevation_path)? == scarpa.render.render_building(scarpa.cli.load(EXAMPLE)?, .Elevation)?.svg
+        // Usage and unknown-view errors keep exit status 2; the renamed front view is no longer a view name.
         assert scarpa.cli.dispatch(["render", EXAMPLE])? == 2
-        assert scarpa.cli.dispatch(["render", EXAMPLE, path.clone(), "plan", "extra"])? == 2
+        assert scarpa.cli.dispatch(["render", EXAMPLE, path.clone(), "elevation", "extra"])? == 2
         assert scarpa.cli.dispatch(["render", EXAMPLE, path.clone(), "isometric"])? == 2
+        assert scarpa.cli.dispatch(["render", EXAMPLE, path.clone(), "front"])? == 2
         assert scarpa.cli.dispatch(["render"])? == 2
+        // Reserved cut requests fail with a clear typed diagnostic and write no file.
+        let plan_out = "build/renderer-cli-wall-plan.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let plan_code: Option<u8> = try { scarpa.cli.dispatch(["render", EXAMPLE, plan_out.clone(), "plan"])? }
+        assert plan_code.is_none()
+        let plan_err = std.sys.Stdio.Capture.stderr_text()?
+        assert plan_err.contains("scarpa render for $EXAMPLE")
+        assert plan_err.contains("unsupported plan cut view")
+        assert plan_err.contains("plan cuts are not implemented")
+        assert !std.sys.Fs.exists(plan_out)?
+        let section_out = "build/renderer-cli-wall-section.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let section_code: Option<u8> = try { scarpa.cli.dispatch(["render", EXAMPLE, section_out.clone(), "section"])? }
+        assert section_code.is_none()
+        let section_err = std.sys.Stdio.Capture.stderr_text()?
+        assert section_err.contains("unsupported section cut view")
+        assert section_err.contains("section cuts are not implemented")
+        assert !std.sys.Fs.exists(section_out)?
     }
 }
 
@@ -610,7 +798,7 @@ test "two disjoint walls with overlapping projections paint the nearest face at 
         let building = two_wall_building()?
         std.sys.write_text("build/renderer-two-wall.scarpa.json", building.to_json()?)?
         let summary = scarpa.render.render_building(building, .Axonometric)?
-        let palette = scarpa.render.material_palette(building.materials)
+        let palette = scarpa.scene.material_palette(building.materials)
         let wool_colour = palette_colour_for(palette, "insulation-wool")
         let brick_colour = palette_colour_for(palette, "brick")
         assert wool_colour != brick_colour
@@ -621,11 +809,11 @@ test "two disjoint walls with overlapping projections paint the nearest face at 
         assert top_fill_at(summary.svg, 361.43, 295.85) == wool_colour
         // A point where wall-b's brick face is nearest must show brick instead.
         assert top_fill_at(summary.svg, 470.00, 382.00) == brick_colour
-        // Plan view needs no visibility splits here: both wall tops show their
+        // Top projection needs no visibility splits here: both wall tops show their
         // -Y datum face strips (brick + insulation) without hiding each other.
-        let plan = scarpa.render.render_building(building, .Plan)?
-        assert plan.face_count == 2
-        assert xml_well_formed(plan.svg)
+        let top = scarpa.render.render_building(building, .Top)?
+        assert top.face_count == 2
+        assert xml_well_formed(top.svg)
     }
 }
 
@@ -708,5 +896,127 @@ test "missing render input names the path and writes no output" {
         assert detail.contains("scarpa render for $missing")
         assert detail.contains("cannot read building input")
         assert !std.sys.Fs.exists(output_path)?
+    }
+}
+
+test "honest vocabulary: committed renders, examples and docs avoid misleading terms" {
+    provide { std.sys.SystemFs } {
+        let banned: Vec<str> = ["Aalto", "recessed", "plan view", "substrate", "courtyard", "courtyard room", "Studio"]
+        let files: Vec<str> = [
+            "docs/renders/wall-axonometric.svg",
+            "docs/renders/wall-top.svg",
+            "docs/renders/wall-elevation.svg",
+            "docs/renders/wall-after-axonometric.svg",
+            "docs/renders/wave-field-axonometric.svg",
+            "docs/renders/wave-field-top.svg",
+            "docs/renders/wave-field-elevation.svg",
+            "docs/render.md",
+            "docs/scene.md",
+            "docs/sdk.md",
+            "README.md",
+            "BUILD.md",
+        ]
+        for path in files {
+            let text = std.sys.Fs.read_text(path)?
+            for term in banned {
+                assert find_text(text, term) is .None
+            }
+        }
+        // Example JSON keeps the core schema field names (substrate_id / Substrate attachment)
+        // but must not carry typological or real-building claims.
+        let json_banned: Vec<str> = ["Aalto", "recessed", "plan view", "courtyard", "courtyard room", "Studio"]
+        let json_files: Vec<str> = ["examples/insulated-wall.scarpa.json", "examples/wave-field-roof.scarpa.json"]
+        for path in json_files {
+            let text = std.sys.Fs.read_text(path)?
+            for term in json_banned {
+                assert find_text(text, term) is .None
+            }
+        }
+        // The synthetic field demo uses neutral material identifiers, not construction names.
+        let wave_banned: Vec<str> = ["roof-shell", "roof-ceramic", "insulation-wool", "insulation-dense", "concrete", "ceramic", "Mineral wool", "Dense insulation"]
+        let wave_files: Vec<str> = [
+            "docs/renders/wave-field-axonometric.svg",
+            "docs/renders/wave-field-top.svg",
+            "docs/renders/wave-field-elevation.svg",
+            "examples/wave-field-roof.scarpa.json",
+        ]
+        for path in wave_files {
+            let text = std.sys.Fs.read_text(path)?
+            for term in wave_banned {
+                assert find_text(text, term) is .None
+            }
+        }
+        // Positive controls: the helper and golden files really carry the honest terms.
+        let wall_text = std.sys.Fs.read_text("docs/renders/wall-axonometric.svg")?
+        assert find_text(wall_text, "Insulated wall with window (benchmark fixture)") is .Some(_)
+        assert find_text(wall_text, "flush at exterior datum (-Y)") is .Some(_)
+        assert find_text(wall_text, "homogeneous conduction layer") is .Some(_)
+        assert find_text(wall_text, "no frame, sill, head, jamb or reveal modelled") is .Some(_)
+        assert find_text(wall_text, "Coupled datum face = first declared layer") is .Some(_)
+        let wave_text = std.sys.Fs.read_text("docs/renders/wave-field-axonometric.svg")?
+        assert find_text(wave_text, "field-material-b") is .Some(_)
+        assert find_text(wave_text, "FixedEnvelope: projected fields, not a") is .Some(_)
+        assert find_text(wave_text, "coupled build-up; cut faces stay neutral.") is .Some(_)
+        assert find_text(wave_text, "Sampled heights stay flat cells, not a smoothed curve.") is .Some(_)
+    }
+}
+
+test "multi-opening captions grow the SVG canvas and keep every text baseline inside it" {
+    provide { std.sys.SystemFs } {
+        // Pure layout: the 760 px canvas is kept while text fits and grows
+        // deterministically only when caption or legend-note lines need room.
+        // Caption baselines: 678.0 + 14.5 * i; height = round(lowest + 9.25).
+        assert scarpa.render.caption_canvas_height(5, 4, 13, false) == 760
+        assert scarpa.render.caption_canvas_height(6, 4, 13, false) == 760
+        assert scarpa.render.caption_canvas_height(7, 4, 13, false) == 774
+        assert scarpa.render.caption_canvas_height(8, 4, 13, false) == 789
+        assert scarpa.render.caption_canvas_height(12, 4, 13, false) == 847
+        // Sixteen swatches plus the neutral row push the legend notes below the
+        // caption block: 554 + 13 + 13.5 * 15 = 769.5 -> 779.
+        assert scarpa.render.caption_canvas_height(4, 16, 16, true) == 779
+        assert scarpa.render.caption_canvas_height(4, 4, 13, false) == 760
+
+        // Three-opening wall: seven caption lines (eval, register, 3 glazing,
+        // opening cuts, deterministic) no longer fit 760 px, so the canvas grows.
+        let building = three_opening_wall()?
+        assert building.entities.openings.len() == 3
+        assert building.entities.openings_for_host("wall-south").len() == 3
+        let scene = scarpa.scene.build_scene(building)?
+        assert scene.facts.glazing.len() == 3
+        let axonometric = scarpa.render.render_building(building, .Axonometric)?
+        assert axonometric.face_count > 12
+        assert axonometric.svg.contains("width=\"1120\" height=\"774\" viewBox=\"0 0 1120 774\"")
+        assert svg_canvas_height(axonometric.svg) == 774.0
+        assert text_within_canvas(axonometric.svg)
+        // Every caption line is complete (nothing truncated or dropped): the
+        // 7th baseline at y=765.0 now lies inside the 774 px canvas.
+        assert axonometric.svg.contains("y=\"765.0\" font-size=\"10.5\"")
+        assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 24 mm: homogeneous conduction layer") == 3
+        assert count_occurrences(axonometric.svg, "no frame, sill, head, jamb or reveal modelled") == 3
+        assert count_occurrences(axonometric.svg, "Opening cuts are the evaluated subtract-chain fragments") == 1
+        assert !axonometric.svg.contains("…")
+        // Top and elevation views carry the same 7 caption lines and grow too.
+        let top = scarpa.render.render_building(building, .Top)?
+        let elevation = scarpa.render.render_building(building, .Elevation)?
+        assert svg_canvas_height(top.svg) == 774.0 && text_within_canvas(top.svg)
+        assert svg_canvas_height(elevation.svg) == 774.0 && text_within_canvas(elevation.svg)
+        // The JSON route round-trips and the CLI renders the multi-opening model.
+        let reloaded = scarpa.model.Building.from_json(building.to_json()?)?
+        assert text_within_canvas(scarpa.render.render_building(reloaded, .Axonometric)?.svg)
+
+        // Existing fixtures keep the fixed 760 px canvas and satisfy the bound.
+        let wall = scarpa.render.render_building(load(EXAMPLE)?, .Axonometric)?
+        assert wall.svg.contains("width=\"1120\" height=\"760\" viewBox=\"0 0 1120 760\"")
+        assert text_within_canvas(wall.svg)
+        let wave = scarpa.render.render_building(scarpa.examples.wave_field_roof()?, .Axonometric)?
+        assert wave.svg.contains("width=\"1120\" height=\"760\" viewBox=\"0 0 1120 760\"")
+        assert text_within_canvas(wave.svg)
+
+        // Positive/negative controls for the canvas helper: an inside baseline is
+        // accepted, a baseline beyond the declared canvas height is rejected.
+        let inside = "<svg width=\"1120\" height=\"760\" viewBox=\"0 0 1120 760\">\n<text x=\"36\" y=\"750.5\" font-size=\"10.5\">ok</text>\n</svg>"
+        let outside = "<svg width=\"1120\" height=\"760\" viewBox=\"0 0 1120 760\">\n<text x=\"36\" y=\"765.0\" font-size=\"10.5\">overflow</text>\n</svg>"
+        assert text_within_canvas(inside)
+        assert !text_within_canvas(outside)
     }
 }

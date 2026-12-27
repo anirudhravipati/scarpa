@@ -1,0 +1,672 @@
+/// Native checks for the public action SDK: typed queries over the shared
+/// model/evaluated data/Scene, command preview/commit equivalence over the
+/// scripted inspector's assembly edit, rename command, atomic typed failures,
+/// capabilities and budgets, and inspector/replay identity through the SDK.
+namespace scarpa.sdk_tests
+
+const WALL: str = "examples/insulated-wall.scarpa.json"
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn close(actual: f64, expected: f64) -> bool {
+    std.f64.abs(actual - expected) <= 0.000_000_001
+}
+
+/// The same candidate-building transaction the scripted inspector performs:
+/// grow the outer prism and every opening cutter by 50 mm along +Y and set the
+/// insulated layer (index 1) thickness to 200 mm.
+fn inspector_command(building: scarpa.model.Building) -> scarpa.sdk.Command fails { scarpa.model.ModelError } {
+    let geometry = building.entities.geometry("wall-south")?
+    let outer = scarpa.relations.outer_prism(geometry)?
+    let added_um: i64 = 50_000
+    let next = scarpa.geometry.checked_rectangle(
+        outer.rectangle.min.x_um,
+        outer.rectangle.min.y_um,
+        outer.rectangle.max.x_um,
+        scarpa.geometry.checked_add_um(outer.rectangle.max.y_um, added_um)?,
+    )?
+    let nodes: Vec<scarpa.sdk.NodeFormula> = [scarpa.sdk.NodeFormula {
+        node_id: scarpa.relations.outer_node_id(geometry)?,
+        formula: .Extrusion { rectangle: next, base_z_um: outer.base_z_um, height_um: outer.top_z_um - outer.base_z_um },
+    }]
+    for opening in building.entities.openings_for_host("wall-south") {
+        match opening.value.cut_node_id {
+            .Some(node_id) => {
+                match geometry.source.tree.nodes[node_id].operation {
+                    .Extrusion { rectangle, base_z_um, height_um } => {
+                        let cutter = scarpa.geometry.checked_rectangle(
+                            rectangle.min.x_um,
+                            rectangle.min.y_um,
+                            rectangle.max.x_um,
+                            scarpa.geometry.checked_add_um(rectangle.max.y_um, added_um)?,
+                        )?
+                        nodes.push(scarpa.sdk.NodeFormula { node_id: node_id, formula: .Extrusion { rectangle: cutter, base_z_um: base_z_um, height_um: height_um } })
+                    },
+                    _ => assert false,
+                }
+            },
+            .None => assert false,
+        }
+    }
+    scarpa.sdk.Command.EditAssembly { edit: scarpa.sdk.EditAssembly {
+        entity_id: "wall-south",
+        nodes: nodes,
+        layer_index: 1,
+        target: .Thickness,
+        formula: scarpa.fields.constant(200_000.0)?,
+    } }
+}
+
+test "SDK queries read the same model, evaluated data and Scene as core APIs" {
+    provide { std.sys.SystemFs } {
+        let building = load(WALL)?
+        let caps = scarpa.sdk.Capabilities.read_only()
+        // Building summary and design hash.
+        match scarpa.sdk.query(building, caps, .Building)? {
+            .Building { summary } => {
+                assert summary.id == "scarpa-small"
+                assert summary.name == "Insulated wall with window (benchmark fixture)"
+                assert summary.schema_version == 2
+                assert summary.design_hash == building.design_hash()
+                assert summary.entity_count == building.entities.entities.len()
+                assert summary.material_count == 4 && summary.scenario_count == 1
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .DesignHash)? {
+            .DesignHash { design_hash } => assert design_hash == building.design_hash(),
+            _ => assert false,
+        }
+        // Entity and typed component queries.
+        match scarpa.sdk.query(building, caps, .ListEntities)? {
+            .Entities { entities } => {
+                assert entities.len() == building.entities.entities.len()
+                let ids = Set.new<str>()
+                for entity in entities { let _ = ids.insert(entity.id.clone()) }
+                assert ids.contains("wall-south") && ids.contains("window-south-01") && ids.contains("inspector-01")
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetEntity { entity_id: "wall-south" })? {
+            .Entity { entity } => {
+                assert entity.id == "wall-south"
+                match entity.kind {
+                    .Boundary { kind: .Wall } => {},
+                    _ => assert false,
+                }
+                assert entity.kernels.contains(.Geometry) && entity.kernels.contains(.Quantities)
+            },
+            _ => assert false,
+        }
+        let missing_entity = try { scarpa.sdk.query(building, caps, .GetEntity { entity_id: "missing-entity" })? }
+        match missing_entity {
+            .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+                .UnknownId { kind, id } => {
+                    assert kind == "entity"
+                    assert id == "missing-entity"
+                },
+                _ => assert false,
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetGeometry { entity_id: "wall-south" })? {
+            .Geometry { entity_id, component } => {
+                assert entity_id == "wall-south"
+                match component {
+                    .Some(value) => assert value.surface == .Vertical && value.source.datum == .NegativeY,
+                    .None => assert false,
+                }
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetGeometry { entity_id: "inspector-01" })? {
+            .Geometry { entity_id, component } => {
+                assert entity_id == "inspector-01"
+                assert component is .None
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetMaterialStack { entity_id: "wall-south" })? {
+            .MaterialStack { stack, .. } => match stack {
+                .Some(value) => {
+                    assert value.layers.len() == 3
+                    assert value.layers[0].base.material_id == "brick" && value.layers[0].base.thickness_um == 100_000
+                    assert value.layers[1].base.material_id == "insulation-wool" && value.layers[1].base.thickness_um == 150_000
+                    assert value.layers[1].thickness_um is .None
+                    assert value.layers[2].base.material_id == "gypsum" && value.layers[2].base.thickness_um == 12_500
+                },
+                .None => assert false,
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetMaterialStack { entity_id: "window-south-01" })? {
+            .MaterialStack { stack, .. } => match stack {
+                .Some(value) => {
+                    assert value.layers.len() == 1
+                    assert value.layers[0].base.material_id == "clear-glass" && value.layers[0].base.thickness_um == 24_000
+                },
+                .None => assert false,
+            },
+            _ => assert false,
+        }
+        // Openings and assemblies.
+        match scarpa.sdk.query(building, caps, .ListOpenings)? {
+            .Openings { openings } => {
+                assert openings.len() == 1
+                let opening = openings[0].clone()
+                assert opening.opening_id == "window-south-01" && opening.host_id == "wall-south"
+                assert opening.kind == .Window
+                assert opening.cut_node_id is .Some(1)
+                assert opening.min_u_um == 0 && opening.min_v_um == 800_000
+                assert opening.width_um == 1_500_000 && opening.height_um == 1_400_000
+                assert opening.infill_layer_count == 1
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .OpeningsForHost { host_id: "wall-south" })? {
+            .Openings { openings } => assert openings.len() == 1,
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .OpeningsForHost { host_id: "window-south-01" })? {
+            .Openings { openings } => assert openings.len() == 0,
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetAssembly { entity_id: "wall-south" })? {
+            .Assembly { entity_id, assembly } => {
+                assert entity_id == "wall-south"
+                match assembly {
+                    .Some(value) => {
+                        assert value.policy == scarpa.contracts.LayerPolicy { datum: .NegativeY, growth: .Inward, build_up: .EnvelopeCoupled }
+                        assert value.layers.len() == 3
+                        assert value.layers[0].material_id == "brick" && value.layers[0].attachment == .Substrate
+                    },
+                    .None => assert false,
+                }
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetAssembly { entity_id: "room-01" })? {
+            .Assembly { assembly, .. } => assert assembly is .None,
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .ListAssemblies)? {
+            .Assemblies { assemblies } => {
+                assert assemblies.len() == building.entities.assemblies.len()
+                assert assemblies.len() == 2
+            },
+            _ => assert false,
+        }
+        // Shared evaluated geometry, patches and quantity reports.
+        match scarpa.sdk.query(building, caps, .EvaluatedGeometry { entity_id: "wall-south" })? {
+            .EvaluatedGeometry { entity_id, evaluated } => {
+                assert entity_id == "wall-south"
+                assert evaluated.backend.prisms.len() == 3
+                let direct = building.entities.geometry("wall-south")?.source.evaluate()?
+                assert evaluated.mesh_hash() == direct.mesh_hash()
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .MaterialPatches { entity_id: "wall-south" })? {
+            .MaterialPatches { patches, .. } => {
+                let direct = scarpa.quantities.evaluated_material_patches(building, "wall-south")?
+                assert patches.len() == direct.len() && patches.len() == 3
+                let area = 0.0
+                for patch in patches { area += patch.patch.area_m2 }
+                assert close(area, 12.9)
+            },
+            _ => assert false,
+        }
+        let direct_report = scarpa.quantities.quantity_report(building, "wall-south")?
+        match scarpa.sdk.query(building, caps, .QuantityReport { boundary_id: "wall-south", scenario_id: .None })? {
+            .QuantityReport { report } => {
+                assert close(report.gross_area_m2, 15.0) && close(report.opaque_area_m2, 12.9)
+                assert close(report.opaque_u_value_w_m2k, direct_report.opaque_u_value_w_m2k)
+                assert report.scenario_id == building.scenarios[0].id
+            },
+            _ => assert false,
+        }
+        let scenario_id = building.scenarios[0].id.clone()
+        match scarpa.sdk.query(building, caps, .QuantityReport { boundary_id: "wall-south", scenario_id: .Some(scenario_id) })? {
+            .QuantityReport { report } => assert report == direct_report,
+            _ => assert false,
+        }
+        // Core Scene and Scene-backed render.
+        match scarpa.sdk.query(building, caps, .Scene)? {
+            .Scene { scene } => {
+                assert scene.design_hash == building.design_hash()
+                assert scene.faces.len() == 24
+                assert scene.facts.coupled_any && !scene.facts.fixed_any
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .Render { view: .Axonometric })? {
+            .Render { summary } => {
+                assert summary.svg == scarpa.render.render_building(building, .Axonometric)?.svg
+                assert summary.materials == ["brick", "insulation-wool", "gypsum", "clear-glass"]
+                assert summary.face_count == 12 && summary.quad_count == 24
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .Render { view: .Top })? {
+            .Render { summary } => assert summary.view == "top" && summary.face_count == 4,
+            _ => assert false,
+        }
+        // Reserved cut view fails typed through the same query surface.
+        let plan_query = try { scarpa.sdk.query(building, caps, .Render { view: .Plan })? }
+        match plan_query {
+            .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+                .Unsupported { feature, detail } => {
+                    assert feature == "plan cut view"
+                    assert detail.contains("plan cuts are not implemented")
+                },
+                _ => assert false,
+            },
+            _ => assert false,
+        }
+        // No-capability session is denied reads with a typed error.
+        let none_caps = scarpa.sdk.Capabilities { can_read: false, can_commit: false, budget: scarpa.analysis.ResourceBudget {} }
+        let denied = try { scarpa.sdk.query(building, none_caps, .DesignHash)? }
+        match denied {
+            .Err(scarpa.sdk.SdkError.Forbidden { operation, capability }) => {
+                assert operation == "query" && capability == "read"
+            },
+            _ => assert false,
+        }
+    }
+}
+
+test "SDK preview and commit are equivalent and leave the original building untouched" {
+    provide { std.sys.SystemFs } {
+        let building = load(WALL)?
+        let before_json = building.to_json()?
+        let before_hash = building.design_hash()
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let command = inspector_command(building)?
+        let previewed = scarpa.sdk.preview(caps, building, command)?
+        // Preview never mutates the original building value.
+        assert building.to_json()? == before_json
+        assert building.design_hash() == before_hash
+        let summary = previewed.summary.clone()
+        assert summary.command == "edit-assembly" && summary.command_version == 1
+        assert summary.target_id == "wall-south"
+        assert summary.before_design_hash == before_hash
+        assert summary.after_design_hash == previewed.candidate.design_hash()
+        assert summary.after_design_hash != before_hash
+        assert summary.design_hash_changed
+        let preview_after_hash = summary.after_design_hash.clone()
+        let preview_mesh = ""
+        let preview_volume = ""
+        let preview_policy = scarpa.contracts.LayerPolicy { datum: .NegativeY, growth: .Inward, build_up: .EnvelopeCoupled }
+        match summary.detail {
+            .EditAssembly { entity_id, mesh_hash, volume_hash, policy, node_ids, layer_index, target, formula } => {
+                assert entity_id == "wall-south"
+                assert node_ids == [0, 1]
+                assert layer_index == 1 && target == .Thickness
+                match try { formula.evaluate(0.5, 0.5)? } { .Ok(value) => assert close(value, 200_000.0), .Err(_) => assert false }
+                let evaluated = previewed.candidate.entities.geometry("wall-south")?.source.evaluate()?
+                assert mesh_hash == evaluated.mesh_hash() && volume_hash == evaluated.volume_hash()
+                assert policy == preview_policy
+                preview_mesh = mesh_hash
+                preview_volume = volume_hash
+            },
+            _ => assert false,
+        }
+        let committed = scarpa.sdk.commit(caps, building, command)?
+        // Commit returns the validated candidate and exactly the preview record.
+        assert committed.record == previewed.summary
+        assert committed.building == previewed.candidate
+        assert committed.building.design_hash() == preview_after_hash
+        // The original value is untouched after commit too.
+        assert building.to_json()? == before_json
+        assert building.design_hash() == before_hash
+        // The committed edit equals the scripted inspector's atomic edit on every
+        // edited component. (The inspector also moves the agent one metre.)
+        let inspection = scarpa.sim.run(building.clone(), 6)?
+        assert committed.building.entities.geometry("wall-south")? == inspection.building.entities.geometry("wall-south")?
+        assert committed.building.entities.geometry("window-south-01")? == inspection.building.entities.geometry("window-south-01")?
+        assert committed.building.entities.material_stack("wall-south")? == inspection.building.entities.material_stack("wall-south")?
+        assert committed.building.entities.material_stack("window-south-01")? == inspection.building.entities.material_stack("window-south-01")?
+        assert committed.building.entities.assembly("wall-south")? == inspection.building.entities.assembly("wall-south")?
+        let committed_eval = committed.building.entities.geometry("wall-south")?.source.evaluate()?
+        let inspection_eval = inspection.building.entities.geometry("wall-south")?.source.evaluate()?
+        assert committed_eval.mesh_hash() == inspection_eval.mesh_hash()
+        assert committed_eval.volume_hash() == inspection_eval.volume_hash()
+        assert inspection.building.entities.agents[0].value.position.x_um == 1_000_000
+        assert committed.building.entities.agents[0].value.position.x_um == 0
+        let stack = committed.building.entities.material_stack("wall-south")?
+        assert stack.layers[1].evaluate(committed.building.materials, 0.5, 0.5)?.thickness_um == 200_000
+        let outer = scarpa.relations.outer_prism(committed.building.entities.geometry("wall-south")?)?
+        assert outer.rectangle.max.y_um == 312_500
+        let report = scarpa.quantities.quantity_report(committed.building, "wall-south")?
+        assert close(report.opaque_u_value_w_m2k, 0.16490341371482417)
+        // Commit records match the inspector's journaled EditAssembly hashes/policy.
+        match inspection.journal.events[4].effect {
+            .EditAssembly { edit } => {
+                assert edit.material.layer_index == 1 && edit.material.target == .Thickness
+                assert edit.material.mesh_hash == preview_mesh && edit.material.volume_hash == preview_volume
+                assert edit.policy == preview_policy
+                assert edit.geometry.len() == 2
+                assert edit.geometry[0].node_id == 0 && edit.geometry[1].node_id == 1
+                assert edit.geometry[0].mesh_hash == preview_mesh && edit.geometry[1].volume_hash == preview_volume
+            },
+            _ => assert false,
+        }
+        // Read-only sessions cannot commit and stay atomic.
+        let read_only = scarpa.sdk.Capabilities.read_only()
+        let refused_command = inspector_command(building)?
+        let refused = try { scarpa.sdk.commit(read_only, building, refused_command)? }
+        match refused {
+            .Err(scarpa.sdk.SdkError.Forbidden { operation, capability }) => {
+                assert operation == "commit" && capability == "commit"
+            },
+            _ => assert false,
+        }
+        assert building.to_json()? == before_json
+    }
+}
+
+test "SDK command validation fails atomically with typed errors" {
+    provide { std.sys.SystemFs } {
+        let building = load(WALL)?
+        let before_json = building.to_json()?
+        let before_hash = building.design_hash()
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let geometry = building.entities.geometry("wall-south")?
+        let outer = scarpa.relations.outer_prism(geometry)?
+        let outer_formula = scarpa.geometry.Formula.Extrusion { rectangle: outer.rectangle, base_z_um: outer.base_z_um, height_um: outer.top_z_um - outer.base_z_um }
+        // Empty node list.
+        let empty_nodes = scarpa.sdk.Command.EditAssembly { edit: scarpa.sdk.EditAssembly {
+            entity_id: "wall-south", nodes: [], layer_index: 1, target: .Thickness, formula: scarpa.fields.constant(200_000.0)?,
+        } }
+        match try { scarpa.sdk.commit(caps, building, empty_nodes)? } {
+            .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+                .InvalidModel { detail } => assert detail.contains("assembly edit requires at least one geometry node"),
+                _ => assert false,
+            },
+            _ => assert false,
+        }
+        // Repeated node ids.
+        let repeated = scarpa.sdk.Command.EditAssembly { edit: scarpa.sdk.EditAssembly {
+            entity_id: "wall-south",
+            nodes: [scarpa.sdk.NodeFormula { node_id: 0, formula: outer_formula.clone() }, scarpa.sdk.NodeFormula { node_id: 0, formula: outer_formula.clone() }],
+            layer_index: 1, target: .Thickness, formula: scarpa.fields.constant(200_000.0)?,
+        } }
+        match try { scarpa.sdk.commit(caps, building, repeated)? } {
+            .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+                .InvalidModel { detail } => assert detail.contains("assembly edit repeats a geometry node"),
+                _ => assert false,
+            },
+            _ => assert false,
+        }
+        // Unknown entity.
+        let unknown_entity = scarpa.sdk.Command.EditAssembly { edit: scarpa.sdk.EditAssembly {
+            entity_id: "missing-wall", nodes: [scarpa.sdk.NodeFormula { node_id: 0, formula: outer_formula.clone() }],
+            layer_index: 1, target: .Thickness, formula: scarpa.fields.constant(200_000.0)?,
+        } }
+        match try { scarpa.sdk.commit(caps, building, unknown_entity)? } {
+            .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+                .UnknownId { kind, id } => {
+                    assert kind == "entity"
+                    assert id == "missing-wall"
+                },
+                _ => assert false,
+            },
+            _ => assert false,
+        }
+        // Out-of-range geometry node id.
+        let bad_node = scarpa.sdk.Command.EditAssembly { edit: scarpa.sdk.EditAssembly {
+            entity_id: "wall-south", nodes: [scarpa.sdk.NodeFormula { node_id: 99, formula: outer_formula.clone() }],
+            layer_index: 1, target: .Thickness, formula: scarpa.fields.constant(200_000.0)?,
+        } }
+        match try { scarpa.sdk.commit(caps, building, bad_node)? } {
+            .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+                .InvalidModel { detail } => assert detail.contains("geometry edit node is out of range"),
+                _ => assert false,
+            },
+            _ => assert false,
+        }
+        // Out-of-range layer index.
+        let bad_layer = scarpa.sdk.Command.EditAssembly { edit: scarpa.sdk.EditAssembly {
+            entity_id: "wall-south", nodes: [scarpa.sdk.NodeFormula { node_id: 0, formula: outer_formula.clone() }],
+            layer_index: 9, target: .Thickness, formula: scarpa.fields.constant(200_000.0)?,
+        } }
+        match try { scarpa.sdk.commit(caps, building, bad_layer)? } {
+            .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+                .UnknownId { kind, id } => {
+                    assert kind == "field layer"
+                    assert id == "9"
+                },
+                _ => assert false,
+            },
+            _ => assert false,
+        }
+        // Invalid rename is a typed command error.
+        let bad_rename = scarpa.sdk.Command.RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: "" } }
+        match try { scarpa.sdk.commit(caps, building, bad_rename)? } {
+            .Err(scarpa.sdk.SdkError.InvalidCommand { command, detail }) => {
+                assert command == "rename-building"
+                assert detail.contains("must be nonempty")
+            },
+            _ => assert false,
+        }
+        // Whitespace-only names are rejected too (preview and commit), atomically.
+        let blank_rename = scarpa.sdk.Command.RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: "   " } }
+        match try { scarpa.sdk.preview(caps, building, blank_rename)? } {
+            .Err(scarpa.sdk.SdkError.InvalidCommand { command, detail }) => {
+                assert command == "rename-building"
+                assert detail.contains("not whitespace-only")
+            },
+            _ => assert false,
+        }
+        match try { scarpa.sdk.commit(caps, building, blank_rename)? } {
+            .Err(scarpa.sdk.SdkError.InvalidCommand { command, detail }) => {
+                assert command == "rename-building"
+                assert detail.contains("must be nonempty")
+            },
+            _ => assert false,
+        }
+        assert building.name == "Insulated wall with window (benchmark fixture)"
+        // Positive control: a name with internal spaces is still accepted.
+        let spaced_rename = scarpa.sdk.Command.RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: "Wall with internal spaces" } }
+        let spaced_preview = scarpa.sdk.preview(caps, building, spaced_rename)?
+        assert spaced_preview.candidate.name == "Wall with internal spaces"
+        // Every failure left the original building value and hash unchanged (no partial state).
+        assert building.to_json()? == before_json
+        assert building.design_hash() == before_hash
+        // Capability budget rejects over-budget candidates atomically.
+        let tiny_entities = scarpa.sdk.Capabilities.committing(scarpa.analysis.ResourceBudget { max_entities: 1 })
+        let valid_command = inspector_command(building)?
+        match try { scarpa.sdk.preview(tiny_entities, building, valid_command)? } {
+            .Err(scarpa.sdk.SdkError.BudgetExceeded { resource, limit, actual }) => {
+                assert resource == "entities" && limit == 1 && actual == building.entities.entities.len()
+            },
+            _ => assert false,
+        }
+        match try { scarpa.sdk.commit(tiny_entities, building, valid_command)? } {
+            .Err(scarpa.sdk.SdkError.BudgetExceeded { resource, .. }) => assert resource == "entities",
+            _ => assert false,
+        }
+        let tiny_records = scarpa.sdk.Capabilities.committing(scarpa.analysis.ResourceBudget { max_entities: 16_384, max_component_records: 1 })
+        match try { scarpa.sdk.preview(tiny_records, building, valid_command)? } {
+            .Err(scarpa.sdk.SdkError.BudgetExceeded { resource, .. }) => assert resource == "component records",
+            _ => assert false,
+        }
+        let tiny_nodes = scarpa.sdk.Capabilities.committing(scarpa.analysis.ResourceBudget { max_entities: 16_384, max_component_records: 131_072, max_recipe_nodes: 1 })
+        match try { scarpa.sdk.preview(tiny_nodes, building, valid_command)? } {
+            .Err(scarpa.sdk.SdkError.BudgetExceeded { resource, .. }) => assert resource == "recipe nodes",
+            _ => assert false,
+        }
+        // Preview also needs a readable capability.
+        let none_caps = scarpa.sdk.Capabilities { can_read: false, can_commit: false, budget: scarpa.analysis.ResourceBudget {} }
+        let none_command = inspector_command(building)?
+        match try { scarpa.sdk.preview(none_caps, building, none_command)? } {
+            .Err(scarpa.sdk.SdkError.Forbidden { operation, capability }) => {
+                assert operation == "preview" && capability == "read"
+            },
+            _ => assert false,
+        }
+        assert building.to_json()? == before_json
+        assert building.design_hash() == before_hash
+    }
+}
+
+test "SDK rename-building validates and commits a candidate" {
+    provide { std.sys.SystemFs } {
+        let building = load(WALL)?
+        let original_name = building.name.clone()
+        let before_hash = building.design_hash()
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let command = scarpa.sdk.Command.RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: "Renamed wall benchmark" } }
+        let previewed = scarpa.sdk.preview(caps, building, command)?
+        assert building.name == original_name
+        assert previewed.summary.command == "rename-building" && previewed.summary.command_version == 1
+        assert previewed.summary.target_id == building.id
+        assert previewed.summary.before_design_hash == before_hash
+        assert previewed.summary.after_design_hash == previewed.candidate.design_hash()
+        assert previewed.summary.after_design_hash != before_hash && previewed.summary.design_hash_changed
+        match previewed.summary.detail {
+            .RenameBuilding { before_name, after_name } => {
+                assert before_name == original_name
+                assert after_name == "Renamed wall benchmark"
+            },
+            _ => assert false,
+        }
+        assert previewed.candidate.name == "Renamed wall benchmark" && previewed.candidate.id == "scarpa-small"
+        let committed = scarpa.sdk.commit(caps, building, command)?
+        assert committed.record == previewed.summary
+        assert committed.building == previewed.candidate
+        assert committed.building.name == "Renamed wall benchmark"
+        assert committed.building.design_hash() == committed.record.after_design_hash
+        assert building.name == original_name && building.design_hash() == before_hash
+        // A no-op rename validates and reports an unchanged design hash.
+        let same = scarpa.sdk.Command.RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: original_name.clone() } }
+        let noop = scarpa.sdk.commit(caps, building, same)?
+        assert noop.building == building && !noop.record.design_hash_changed
+        assert noop.record.before_design_hash == noop.record.after_design_hash
+    }
+}
+
+test "scripted inspector routes through the SDK and replay stays byte-identical" {
+    provide { std.sys.SystemFs } {
+        let building = load(WALL)?
+        let first = scarpa.sim.run(building.clone(), 6)?
+        let second = scarpa.sim.run(building.clone(), 6)?
+        let journal_json = scarpa.sim.Journal.to_json(first.journal)?
+        let building_json = first.building.to_json()?
+        assert first.journal.schema_version == 2 && first.journal.events.len() == 6
+        assert journal_json == scarpa.sim.Journal.to_json(second.journal)?
+        assert building_json == second.building.to_json()?
+        let replayed = scarpa.sim.replay(building.clone(), first.journal)?
+        assert replayed.building.to_json()? == building_json
+        assert scarpa.sim.Journal.to_json(replayed.journal)? == journal_json
+        // The inspector's edited components equal the public SDK commit of the same command.
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let committed = scarpa.sdk.commit(caps, building, inspector_command(building)?)?
+        assert committed.building.entities.geometry("wall-south")? == first.building.entities.geometry("wall-south")?
+        assert committed.building.entities.geometry("window-south-01")? == first.building.entities.geometry("window-south-01")?
+        assert committed.building.entities.material_stack("wall-south")? == first.building.entities.material_stack("wall-south")?
+        assert committed.building.entities.assembly("wall-south")? == first.building.entities.assembly("wall-south")?
+        let committed_mesh = committed.building.entities.geometry("wall-south")?.source.evaluate()?.mesh_hash()
+        let inspected_mesh = first.building.entities.geometry("wall-south")?.source.evaluate()?.mesh_hash()
+        assert committed_mesh == inspected_mesh
+        assert committed.record.command == "edit-assembly"
+        // Replay of the SDK-produced journal identity: a second run is identical.
+        let again = scarpa.sim.replay(building.clone(), first.journal)?
+        assert again.building == first.building
+        assert scarpa.sim.Journal.to_json(again.journal)? == journal_json
+    }
+}
+
+/// True only when the query failed with Model(UnknownId { kind: "entity", id })
+/// carrying the expected id. Used as a non-vacuous rejection helper: valid
+/// results and other error kinds both return false.
+fn is_unknown_entity(attempted: Result<scarpa.sdk.QueryResult, scarpa.sdk.SdkError>, expected_id: str) -> bool {
+    match attempted {
+        .Err(scarpa.sdk.SdkError.Model { error }) => match error {
+            .UnknownId { kind, id } => kind == "entity" && id == expected_id,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+test "SDK queries reject unknown entity ids and return None for absent components on known entities" {
+    provide { std.sys.SystemFs } {
+        let building = load(WALL)?
+        let caps = scarpa.sdk.Capabilities.read_only()
+        let unknown = "missing-entity"
+        // Unknown entity ids fail with the typed model UnknownId (kind "entity").
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetEntity { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetGeometry { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetMaterialStack { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetAssembly { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .OpeningsForHost { host_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .MaterialPatches { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .EvaluatedGeometry { entity_id: unknown.clone() })? }, unknown)
+        let scenario_id = building.scenarios[0].id.clone()
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .QuantityReport { boundary_id: unknown.clone(), scenario_id: .Some(scenario_id) })? }, unknown)
+        // Positive controls for the rejection helper: a successful query and a
+        // different failure kind both return false.
+        assert !is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetGeometry { entity_id: "wall-south" })? }, unknown)
+        assert !is_unknown_entity(try { scarpa.sdk.query(building, caps, .Render { view: .Plan })? }, unknown)
+        assert !is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetEntity { entity_id: unknown.clone() })? }, "other-id")
+        // Existing entities without the component return None/empty, never an error.
+        match scarpa.sdk.query(building, caps, .GetGeometry { entity_id: "inspector-01" })? {
+            .Geometry { entity_id, component } => { assert entity_id == "inspector-01" && component is .None },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetMaterialStack { entity_id: "inspector-01" })? {
+            .MaterialStack { entity_id, stack } => { assert entity_id == "inspector-01" && stack is .None },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetAssembly { entity_id: "inspector-01" })? {
+            .Assembly { entity_id, assembly } => { assert entity_id == "inspector-01" && assembly is .None },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetAssembly { entity_id: "room-01" })? {
+            .Assembly { assembly, .. } => assert assembly is .None,
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .MaterialPatches { entity_id: "inspector-01" })? {
+            .MaterialPatches { entity_id, patches } => { assert entity_id == "inspector-01" && patches.len() == 0 },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .OpeningsForHost { host_id: "room-01" })? {
+            .Openings { openings } => assert openings.len() == 0,
+            _ => assert false,
+        }
+        // A known entity with the component still returns it.
+        match scarpa.sdk.query(building, caps, .GetGeometry { entity_id: "wall-south" })? {
+            .Geometry { component, .. } => assert component is .Some(_),
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetMaterialStack { entity_id: "wall-south" })? {
+            .MaterialStack { stack, .. } => assert stack is .Some(_),
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetAssembly { entity_id: "wall-south" })? {
+            .Assembly { assembly, .. } => assert assembly is .Some(_),
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .MaterialPatches { entity_id: "wall-south" })? {
+            .MaterialPatches { patches, .. } => assert patches.len() == 3,
+            _ => assert false,
+        }
+        // EvaluatedGeometry on a known entity with no geometry component keeps
+        // the model's typed "geometry component" UnknownId (distinct from
+        // "entity" for an unknown id).
+        let no_geometry = try { scarpa.sdk.query(building, caps, .EvaluatedGeometry { entity_id: "inspector-01" })? }
+        match no_geometry {
+            .Err(scarpa.sdk.SdkError.Model { error }) => match error {
+                .UnknownId { kind, id } => {
+                    assert kind == "geometry component"
+                    assert id == "inspector-01"
+                },
+                _ => assert false,
+            },
+            _ => assert false,
+        }
+    }
+}

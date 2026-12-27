@@ -14,20 +14,22 @@ An agent-native architecture core written in [Blood](https://blood-lang.org/), f
 - Named scenarios, validated integer-step time-series compatibility, provenance, static 1D thermal/quantity reports, and separate typed solver-run state. Unsupported dynamic checkpoint claims are rejected explicitly.
 - Version-2 deterministic journals with exact [replay](docs/journal-v2.md), prefix rejection, formula/hash divergence checks, and rollback of invalid edits.
 - Native unit/integration tests and seeded property tests using pinned [Hemostat](https://github.com/anirudhravipati/hemostat).
-- Deterministic orthographic SVG diagnostic renderer over the evaluated geometry and material fields: `scarpa render BUILDING.json OUTPUT.svg [axonometric|plan|front]`. See [docs/render.md](docs/render.md) and the committed examples under [`docs/renders/`](docs/renders/).
+- Core-owned in-memory Scene (`scarpa.scene`) over the shared evaluated data: view ontology (`Axonometric`, `TopProjection`, direction-named `DirectionalElevation`, reserved `Plan`/`Section` cut kinds), semantic face groups and material/layer roles, stable semantic item identity, palette, accuracy/caption facts and core-owned caption vocabulary. See [docs/scene.md](docs/scene.md).
+- Typed public action SDK (`scarpa.sdk`): read queries over the model, evaluated geometry/patches, quantity reports, Scene and render; preview/commit candidate-building transactions (`edit-assembly` v1 and `rename-building` v1) with coarse read/commit capabilities, budgets and typed errors. The scripted inspector's atomic assembly edit and the CLI render diagnostic route through it. See [docs/sdk.md](docs/sdk.md).
+- Deterministic orthographic SVG diagnostic renderer as a backend on the core Scene: `scarpa render BUILDING.json OUTPUT.svg [axonometric|top|elevation]`. See [docs/render.md](docs/render.md) and the committed examples under [`docs/renders/`](docs/renders/).
 
 Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what those statements actually mean and do not mean, and **[BUILD.md](BUILD.md)** for reproducible native commands and validation results.
 
 ## Examples
 
-[`examples/insulated-wall.scarpa.json`](examples/insulated-wall.scarpa.json) is the original version-1 insulated wall with a window. Import converts it to typed v2 primitives:
+[`examples/insulated-wall.scarpa.json`](examples/insulated-wall.scarpa.json) is a benchmark fixture: one version-1 insulated wall with a window (5 m × 3 m; not an enclosed room, and its declared space is a boundary-list placeholder, not a room). Import converts it to typed v2 primitives:
 
 - A 5 m × 3 m outer rectangular wall with negative-Y host datum and inward-growing layers.
-- A physical 1.5 m × 1.4 m through-cut opening and separate glazing recipe.
+- A physical 1.5 m × 1.4 m through-cut opening and a separate 24 mm `clear-glass` glazing infill layer: one homogeneous conductive layer used as a 1D conduction proxy, flush at the exterior datum, not a glazed-unit specification; no frame, sill, head, jamb or reveal is modelled.
 - Ordered brick, 150 mm insulation, and lining, with the old area/cost/carbon hand checks preserved.
 - A scripted inspector which atomically changes insulation to 200 mm and total wall depth from 262.5 mm to 312.5 mm, updating the outer prism and cutter in the same journal event.
 
-[`examples/wave-field-roof.scarpa.json`](examples/wave-field-roof.scarpa.json) contains a synthetic 12 m × 8 m rectangular roof fixture with a wave modifier (`600 mm` amplitude, `4 m` period, `24 × 4` height cells). Its fields include sinusoidal insulation thickness, striped materials, and a varying conductivity property. It explicitly uses projected `FixedEnvelope` semantics, not a claimed coupled construction shell or a surveyed real building.
+[`examples/wave-field-roof.scarpa.json`](examples/wave-field-roof.scarpa.json) contains a synthetic 12 m × 8 m rectangular wave/material-field demo (`600 mm` amplitude, `4 m` period, `24 × 4` height cells). Its fields include a sinusoidal thickness distribution, striped neutral field materials (`field-material-a` ... `field-material-e`, "Field material A" ... "Field material E"), and a varying conductivity property. It explicitly uses projected `FixedEnvelope` semantics, not a claimed coupled construction build-up or a surveyed real building.
 
 ## Module map
 
@@ -44,10 +46,12 @@ Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what thos
 | [`src/examples.blood`](src/examples.blood) | Typed bounded example generation and analytic source sampling |
 | [`src/agent.blood`](src/agent.blood) | Typed sense/move/wait/metric/program-edit services and journal payloads |
 | [`src/controller.blood`](src/controller.blood) | Deterministic inspection ticks and strict replay |
-| [`src/render.blood`](src/render.blood) | Deterministic orthographic SVG diagnostic renderer over evaluated geometry/materials |
+| [`src/render.blood`](src/render.blood) | Deterministic orthographic SVG backend on the core Scene |
+| [`src/scene.blood`](src/scene.blood) | Core-owned view-neutral Scene: faces, roles, identity, palette, caption facts and vocabulary |
+| [`src/sdk.blood`](src/sdk.blood) | Typed public query/command SDK with preview/commit transactions and capabilities |
 | [`src/main.blood`](src/main.blood) | Native load/save/report/run/replay/render CLI |
 
-See also [`tests/core_tests.blood`](tests/core_tests.blood), [`tests/m2_tests.blood`](tests/m2_tests.blood), [`tests/v2_contract_tests.blood`](tests/v2_contract_tests.blood), [`tests/renderer_tests.blood`](tests/renderer_tests.blood), and [`tests/property_tests.blood`](tests/property_tests.blood).
+See also [`tests/core_tests.blood`](tests/core_tests.blood), [`tests/m2_tests.blood`](tests/m2_tests.blood), [`tests/v2_contract_tests.blood`](tests/v2_contract_tests.blood), [`tests/scene_tests.blood`](tests/scene_tests.blood), [`tests/sdk_tests.blood`](tests/sdk_tests.blood), [`tests/renderer_tests.blood`](tests/renderer_tests.blood), and [`tests/property_tests.blood`](tests/property_tests.blood).
 
 ## Explicit boundaries
 

@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>wave-field-roof-demo - Wave-field roof (sampled material-field demo) (front evaluated-geometry diagnostic)</title>
+<title>wave-field-roof-demo - Wave-field roof (sampled material-field demo) (elevation evaluated-geometry diagnostic)</title>
 <desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>
 <rect x="0" y="0" width="1120" height="760" fill="#F1EEE7"/>
 <text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">wave-field-roof-demo - Wave-field roof (sampled material-field demo)</text>
-<text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | front view | orthographic | looking toward +Y from -Y; +X right, +Z up</text>
-<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 194cdb4256a4 | 1 geometry entities | 0 prisms | 96 height cells | bbox 12 x 8 x 1.3543 m</text>
+<text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | elevation view | orthographic | looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)</text>
+<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 7577213a4a30 | 1 geometry entities | 0 prisms | 96 height cells | bbox 12 x 8 x 1.3543 m</text>
 <text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated prisms/height cells after CSG | 24576 evaluated material patches | 96 drawn polygons after coalescing and exact visibility splitting | 96 visible faces</text>
 <rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
@@ -498,8 +498,8 @@
 <text x="852" y="215.0" font-size="9.5" fill="#4B5560">Surface patches: colour = evaluated</text>
 <text x="852" y="228.5" font-size="9.5" fill="#4B5560">material at the patch midpoint.</text>
 <text x="852" y="242.0" font-size="9.5" fill="#4B5560">FixedEnvelope datum = thickest layer.</text>
-<text x="852" y="255.5" font-size="9.5" fill="#4B5560">FixedEnvelope: layers are projected</text>
-<text x="852" y="269.0" font-size="9.5" fill="#4B5560">surface fields, cut faces stay neutral.</text>
+<text x="852" y="255.5" font-size="9.5" fill="#4B5560">FixedEnvelope: projected fields, not a</text>
+<text x="852" y="269.0" font-size="9.5" fill="#4B5560">coupled build-up; cut faces stay neutral.</text>
 <text x="852" y="282.5" font-size="9.5" fill="#4B5560">Visible edges = evaluated face outlines.</text>
 <text x="852" y="296.0" font-size="9.5" fill="#4B5560">Draw order = exact BSP splitting of</text>
 <text x="852" y="309.5" font-size="9.5" fill="#4B5560">axis-aligned faces, far-to-near; no</text>
@@ -519,7 +519,8 @@
 <circle cx="762.00" cy="646.00" r="6" fill="#FBFAF7" stroke="#1B222A" stroke-width="1.1"/>
 <text x="746.00" y="664.00" font-size="9.5" fill="#1B222A">Y into page</text>
 <text x="704" y="612" font-size="9.5" fill="#4B5560">axes</text>
-<text x="36" y="690" font-size="11" fill="#4B5560">Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and</text>
-<text x="36" y="707" font-size="11" fill="#4B5560">not an interactive viewer. Opening cuts and wall thickness are the evaluated prism/height-cell CSG, not a rectangular fallback; sampled heights stay flat cells.</text>
-<text x="36" y="724" font-size="11" fill="#4B5560">Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.</text>
+<text x="36" y="678.0" font-size="10.5" fill="#4B5560">Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and not an interactive viewer.</text>
+<text x="36" y="692.5" font-size="10.5" fill="#4B5560">Model representation: nominal — not a surveyed building.</text>
+<text x="36" y="707.0" font-size="10.5" fill="#4B5560">Sampled heights stay flat cells, not a smoothed curve.</text>
+<text x="36" y="721.5" font-size="10.5" fill="#4B5560">Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.</text>
 </svg>

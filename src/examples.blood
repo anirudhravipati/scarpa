@@ -88,14 +88,14 @@ fn coverage_example(host: scarpa.geometry.SourceRecipe) -> scarpa.contracts.Inst
 
 pub fn wave_field_roof() -> scarpa.model.Building fails { scarpa.model.ModelError } {
     let source = roof_source()?
-    let shell = layer("roof-shell", 120_000)
-    let insulation = layer("insulation-wool", 160_000)
-    insulation.thickness_um = .Some(scarpa.fields.sinusoid(160_000.0, 40_000.0, 0.5)?)
-    insulation.material = .Some(.Striped { first: "insulation-wool", second: "insulation-dense", frequency_u: 2.0 })
-    let tile = layer("roof-ceramic", 20_000)
-    tile.material = .Some(.Striped { first: "roof-ceramic", second: "roof-ceramic-light", frequency_u: 2.0 })
-    tile.properties.push(scarpa.fields.PropertyDistribution { property: .Conductivity, expression: scarpa.fields.sinusoid(0.65, 0.1, 1.0)? })
-    let stack = scarpa.fields.MaterialStack { layers: [shell, insulation, tile], patch_u: 32, patch_v: 8 }
+    let field_a = layer("field-material-a", 120_000)
+    let field_b = layer("field-material-b", 160_000)
+    field_b.thickness_um = .Some(scarpa.fields.sinusoid(160_000.0, 40_000.0, 0.5)?)
+    field_b.material = .Some(.Striped { first: "field-material-b", second: "field-material-c", frequency_u: 2.0 })
+    let field_d = layer("field-material-d", 20_000)
+    field_d.material = .Some(.Striped { first: "field-material-d", second: "field-material-e", frequency_u: 2.0 })
+    field_d.properties.push(scarpa.fields.PropertyDistribution { property: .Conductivity, expression: scarpa.fields.sinusoid(0.65, 0.1, 1.0)? })
+    let stack = scarpa.fields.MaterialStack { layers: [field_a, field_b, field_d], patch_u: 32, patch_v: 8 }
     let store = scarpa.ecs.Store.empty()
     store.entities.push(scarpa.ecs.Entity { id: "roof-region", kind: .Space, kernels: [] })
     store.entities.push(scarpa.ecs.Entity { id: "wave-field-roof", kind: .Boundary { kind: .Roof }, kernels: [.Geometry, .Quantities, .Energy] })
@@ -108,9 +108,9 @@ pub fn wave_field_roof() -> scarpa.model.Building fails { scarpa.model.ModelErro
     store.assemblies.push(scarpa.ecs.record("wave-field-roof", scarpa.contracts.Assembly {
         substrate_id: "wave-field-roof",
         layers: [
-            scarpa.contracts.LayerReference { layer_index: 0, material_id: "roof-shell", attachment: .Substrate },
-            scarpa.contracts.LayerReference { layer_index: 1, material_id: "insulation-wool", attachment: .Bonded },
-            scarpa.contracts.LayerReference { layer_index: 2, material_id: "roof-ceramic", attachment: .Bonded },
+            scarpa.contracts.LayerReference { layer_index: 0, material_id: "field-material-a", attachment: .Substrate },
+            scarpa.contracts.LayerReference { layer_index: 1, material_id: "field-material-b", attachment: .Bonded },
+            scarpa.contracts.LayerReference { layer_index: 2, material_id: "field-material-d", attachment: .Bonded },
         ],
         policy: scarpa.contracts.LayerPolicy { datum: .PositiveZ, growth: .Inward, build_up: .FixedEnvelope },
     }))
@@ -128,11 +128,11 @@ pub fn wave_field_roof() -> scarpa.model.Building fails { scarpa.model.ModelErro
         id: "wave-field-roof-demo",
         name: "Wave-field roof (sampled material-field demo)",
         materials: [
-            material("roof-shell", "Nominal concrete shell", 1.4, 44.0, 6.0),
-            material("insulation-wool", "Mineral wool", 0.035, 9.5, 1.5),
-            material("insulation-dense", "Dense insulation", 0.045, 12.0, 1.8),
-            material("roof-ceramic", "Ceramic tile", 0.65, 24.0, 2.0),
-            material("roof-ceramic-light", "Light ceramic tile", 0.72, 28.0, 2.2),
+            material("field-material-a", "Field material A", 1.4, 44.0, 6.0),
+            material("field-material-b", "Field material B", 0.035, 9.5, 1.5),
+            material("field-material-c", "Field material C", 0.045, 12.0, 1.8),
+            material("field-material-d", "Field material D", 0.65, 24.0, 2.0),
+            material("field-material-e", "Field material E", 0.72, 28.0, 2.2),
         ],
         entities: store,
         site: scarpa.analysis.Site {

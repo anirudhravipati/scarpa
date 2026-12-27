@@ -222,39 +222,50 @@ pub layer ProgramEdit.Journal(
         store.with_mutex { mut world =>
             world.active_agent_index = agent_index
             let id = agent_id_at(world)?
-            if nodes.len() == 0 { fail .InvalidModel { detail: "assembly edit requires at least one geometry node" } }
-            let current = world.building.entities.geometry(entity_id)?
-            if current.source.tree.program_version != 1 { fail .InvalidModel { detail: "assembly edit requires geometry program version 1" } }
-            let edited = Set.new<u64>()
-            for node in nodes {
-                if !edited.insert(node.node_id) { fail .InvalidModel { detail: "assembly edit repeats a geometry node" } }
-            }
-            let candidate = world.building.clone()
-            for node in nodes { candidate.entities.set_geometry_node(entity_id, node.node_id, node.formula)? }
-            candidate.entities.set_material_formula(entity_id, layer_index, target, formula, candidate.materials)?
-            candidate.validate()?
-            let (mesh_hash, volume_hash) = hashes(candidate, entity_id)?
-            let geometry: Vec<GeometryEdit> = []
-            for node in nodes {
-                geometry.push(GeometryEdit {
-                    entity_id: entity_id.clone(),
-                    node_id: node.node_id,
-                    program_version: 1,
-                    formula: node.formula.clone(),
-                    mesh_hash: mesh_hash.clone(),
-                    volume_hash: volume_hash.clone(),
-                })
-            }
-            let policy = candidate.entities.assembly(entity_id)?.policy
-            append(mut world, id, move .EditAssembly { edit: AssemblyEdit {
+            // The scripted inspector's atomic assembly edit routes through the
+            // public SDK command transaction so agent and API share one path.
+            let sdk_nodes: Vec<scarpa.sdk.NodeFormula> = []
+            for node in nodes { sdk_nodes.push(scarpa.sdk.NodeFormula { node_id: node.node_id, formula: node.formula.clone() }) }
+            let caps = scarpa.sdk.Capabilities.committing(world.building.budget)
+            let attempted = try { scarpa.sdk.commit(caps, world.building, .EditAssembly { edit: scarpa.sdk.EditAssembly {
                 entity_id: entity_id.clone(),
-                geometry,
-                material: MaterialEdit {
-                    entity_id: entity_id.clone(), layer_index, target, formula: formula.clone(), mesh_hash, volume_hash,
+                nodes: sdk_nodes,
+                layer_index: layer_index,
+                target: target,
+                formula: formula.clone(),
+            } })? }
+            let committed = match attempted {
+                .Ok(result) => result,
+                .Err(error) => {
+                    let detail = scarpa.sdk.SdkError.describe(error)
+                    match error {
+                        .Model { error: cause } => fail cause,
+                        _ => fail .InvalidModel { detail: detail },
+                    }
                 },
-                policy,
-            } }, expected)?
-            world.building = candidate
+            }
+            let candidate = committed.building
+            let record = committed.record
+            match record.detail {
+                .EditAssembly { entity_id: edited_id, mesh_hash, volume_hash, policy, node_ids, layer_index: edited_layer, .. } => {
+                    let geometry: Vec<GeometryEdit> = []
+                    for node in nodes {
+                        geometry.push(GeometryEdit {
+                            entity_id: edited_id.clone(), node_id: node.node_id, program_version: 1, formula: node.formula.clone(), mesh_hash: mesh_hash.clone(), volume_hash: volume_hash.clone(),
+                        })
+                    }
+                    append(mut world, id, move .EditAssembly { edit: AssemblyEdit {
+                        entity_id: edited_id.clone(),
+                        geometry: geometry,
+                        material: MaterialEdit {
+                            entity_id: edited_id.clone(), layer_index: edited_layer, target: target, formula: formula.clone(), mesh_hash: mesh_hash.clone(), volume_hash: volume_hash.clone(),
+                        },
+                        policy: policy,
+                    } }, expected)?
+                    world.building = candidate
+                },
+                .RenameBuilding { .. } => fail .InvalidModel { detail: "assembly edit returned a non-assembly commit record" },
+            }
         }
     }
     fn material(entity_id: str, layer_index: u64, target: scarpa.fields.FormulaTarget, formula: scarpa.fields.Expression) fails { scarpa.model.ModelError } {

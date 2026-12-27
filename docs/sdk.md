@@ -1,0 +1,227 @@
+# Public action SDK (`scarpa.sdk`)
+
+`src/sdk.blood` is the first version of Scarpa's public Blood query/command
+surface. Future CLI paths, UI actions and agents read and change the model
+through this thin typed layer instead of reaching into internals. It is **not a
+second model**: queries read the existing `Building` tables, shared evaluated
+geometry/patches, quantity reports and the core Scene/render path; commands are
+candidate-building transactions over the same types and validation.
+
+Everything is a Blood value. Building operations take the current building by
+borrow and return a new validated building; the caller's original value is
+never mutated in place, so a failed command is atomic by construction.
+
+## Capabilities and budgets
+
+Phase 0 has a coarse, evolving capability contract — not a full permission
+system, no per-entity ACLs:
+
+```blood
+@derive(std.Eq, Copy)
+pub enum Capability { ReadOnly, Commit }
+
+@derive(std.Eq, Copy)
+pub struct Capabilities {
+    pub can_read: bool,
+    pub can_commit: bool,
+    pub budget: scarpa.analysis.ResourceBudget,
+}
+```
+How to construct sessions:
+
+- `Capabilities.read_only()` — `can_read = true`, `can_commit = false`,
+  default `ResourceBudget`. Queries and preview are allowed; commit is denied.
+- `Capabilities.committing(budget)` — `can_read = true`, `can_commit = true`,
+  with an explicit candidate-size budget. Commit is allowed.
+- `Capabilities { can_read: false, can_commit: false, budget: ... }` — a
+  no-capability session; every query and command is denied.
+
+Rules:
+
+- `query` and `preview` require `can_read`; `commit` requires both
+  `can_commit` and `can_read`.
+- `preview`/`commit` enforce `caps.budget` on the candidate building after
+  model validation: `max_entities` (entity count), `max_component_records`
+  (entities + component/relation records) and `max_recipe_nodes` (per geometry
+  recipe tree). Exceeding a limit fails with `SdkError.BudgetExceeded`; the
+  original building is unchanged.
+- Denials are typed: `SdkError.Forbidden { operation, capability }`.
+
+These capabilities and budget checks are deliberately minimal and expected to
+evolve; they do not replace `Building.validate()` or `ResourceBudget` checks
+already performed by the model.
+
+## Typed errors
+
+```blood
+@derive(std.Eq, std.Show)
+pub enum SdkError {
+    Forbidden { operation: str, capability: str },
+    BudgetExceeded { resource: str, limit: u64, actual: u64 },
+    InvalidCommand { command: str, detail: str },
+    Model { error: scarpa.model.ModelError },
+}
+```
+`SdkError.describe(error) -> str` renders a human-readable description; model
+failures keep their original typed `scarpa.model.ModelError` inside
+`SdkError.Model` so callers that need the model error (the agent journal layer,
+the render CLI diagnostic) can unwrap it exactly.
+
+## Queries
+
+`query(building, caps, request) -> QueryResult fails { SdkError }`.
+
+| `Query` | `QueryResult` variant | Notes |
+| --- | --- | --- |
+| `Building` | `Building { summary }` | `BuildingSummary`: id, name, schema version, design hash, entity/material/scenario counts |
+| `ListEntities` | `Entities { entities }` | typed `Entity` list in declared order |
+| `GetEntity { entity_id }` | `Entity { entity }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })` |
+| `GetGeometry { entity_id }` | `Geometry { entity_id, component }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry → `None` |
+| `GetMaterialStack { entity_id }` | `MaterialStack { entity_id, stack }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without a stack → `None` |
+| `ListOpenings` | `Openings { openings }` | typed `OpeningView` list |
+| `OpeningsForHost { host_id }` | `Openings { openings }` | unknown `host_id` → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity hosting none → empty list |
+| `GetAssembly { entity_id }` | `Assembly { entity_id, assembly }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without an assembly → `None` |
+| `ListAssemblies` | `Assemblies { assemblies }` | `AssemblyView { entity_id, assembly }` |
+| `EvaluatedGeometry { entity_id }` | `EvaluatedGeometry { entity_id, evaluated }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry → `UnknownId { kind: "geometry component" }`; unsupported geometry stays a typed `Unsupported` model error |
+| `MaterialPatches { entity_id }` | `MaterialPatches { entity_id, patches }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry/stack → empty list; otherwise shared `quantities.evaluated_material_patches()` |
+| `QuantityReport { boundary_id, scenario_id }` | `QuantityReport { report }` | unknown `boundary_id` → `SdkError.Model(UnknownId { kind: "entity", id })`; `scenario_id: Option<str>`; `None` uses the single declared scenario (`quantity_report`), `Some(id)` uses `quantity_report_for_scenario` |
+| `Scene` | `Scene { scene }` | view-neutral core Scene (`scarpa.scene.build_scene`) |
+| `Render { view }` | `Render { summary }` | Scene-backed SVG render (`scarpa.render.render_building`); `View.Plan`/`View.Section` fail as typed `Unsupported` model errors |
+| `DesignHash` | `DesignHash { design_hash }` | equals `Building.design_hash()` |
+
+Entity-id rule: every query whose input names an entity id validates that the
+entity exists first. An unknown id fails with
+`SdkError.Model(UnknownId { kind: "entity", id })`; an existing entity with an
+absent component is not an error and returns `None` (or an empty list), so
+callers can tell "no such entity" apart from "nothing attached".
+
+Example:
+
+```blood
+let caps = scarpa.sdk.Capabilities.read_only()
+let entities = match scarpa.sdk.query(building, caps, .ListEntities)? {
+    .Entities { entities } => entities,
+    _ => [],
+}
+let hash = match scarpa.sdk.query(building, caps, .DesignHash)? {
+    .DesignHash { design_hash } => design_hash,
+    _ => "",
+}
+```
+
+## Commands
+
+Commands are typed, named and versioned:
+
+| Command | Name | Version | Input | Change record |
+| --- | --- | --- | --- | --- |
+| `Command.EditAssembly { edit }` | `edit-assembly` | `1` | `EditAssembly { entity_id, nodes: Vec<NodeFormula>, layer_index, target, formula }` | `ChangeDetail.EditAssembly { entity_id, mesh_hash, volume_hash, policy, node_ids, layer_index, target, formula }` |
+| `Command.RenameBuilding { edit }` | `rename-building` | `1` | `RenameBuilding { new_name }` | `ChangeDetail.RenameBuilding { before_name, after_name }` |
+
+`Command.name(command)` and `Command.version(command)` return these constants.
+`ChangeSummary` carries `command`, `command_version`, `target_id`,
+`before_design_hash`, `after_design_hash`, `design_hash_changed` and the typed
+`detail`.
+
+### `edit-assembly` v1
+
+Equivalent to the scripted inspector's `EditAssembly` transaction:
+
+1. requires at least one `NodeFormula`; the target entity's geometry recipe
+   must be program version 1; duplicate node ids reject;
+2. clones the building into a candidate and applies each geometry formula to
+   its existing tree node (`Store.set_geometry_node` — for example the outer
+   prism formula and aperture cutter formulas);
+3. applies the material formula to the declared layer and target
+   (`Store.set_material_formula`, e.g. layer 1 `.Thickness`);
+4. validates the whole candidate (`Building.validate`);
+5. evaluates the target entity (an opening resolves to its host for hashing)
+   and records the evaluated `mesh_hash` and `volume_hash` plus the assembly
+   `policy`.
+
+Validation order and messages match `scarpa.agent.ProgramEdit.assembly`, so the
+existing journal v2 `EditAssembly` events and replay outputs are unchanged.
+
+### `rename-building` v1
+
+Requires a nonempty, non-whitespace-only `new_name` (empty or whitespace-only
+names are rejected as `SdkError.InvalidCommand` in both preview and commit),
+sets the candidate name, validates the candidate and records before/after
+names and design hashes.
+
+### Preview and commit
+
+```blood
+let caps = scarpa.sdk.Capabilities.committing(building.budget)
+let command = scarpa.sdk.Command.RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: "Benchmark wall" } }
+
+let previewed = scarpa.sdk.preview(caps, building, command)?
+// previewed.candidate is the validated new building; previewed.summary is the
+// typed change record. `building` is unchanged.
+
+let committed = scarpa.sdk.commit(caps, building, command)?
+// committed.building is the validated new building; committed.record equals
+// previewed.summary. `building` is still unchanged.
+```
+
+Transaction semantics:
+
+- **Preview** validates a cloned candidate and returns `Preview { candidate,
+  summary }`. The original value is untouched. Preview requires `can_read`,
+  runs the same command preflight/validation/hashing as commit and enforces the
+  capability budget.
+- **Commit** requires `can_commit` and `can_read`, delegates to the same
+  preview path and returns `CommitResult { building, record }`. For the same
+  inputs, `record` is exactly the preview summary.
+- **Atomic failure**: every rejection (capability, command preflight, budget,
+  model validation/evaluation) returns a typed `SdkError`; no candidate is
+  returned and the caller's building value is unchanged. There is no partial
+  state or mutation of inputs.
+
+## Real paths on the SDK
+
+No dead API: the SDK is on real execution paths.
+
+- The scripted inspector's `ProgramEdit.assembly` in `src/agent.blood` now
+  builds an `EditAssembly` command with a commit capability bounded by the
+  building budget and calls `scarpa.sdk.commit`. The resulting building, the
+  journal schema v2 `EditAssembly` event and replay output are byte-identical
+  to the previous direct implementation.
+- `scarpa.cli.render_diagnostic` in `src/main.blood` renders through
+  `scarpa.sdk.query(.Render { view })` with `Capabilities.read_only()`, keeping
+  the existing CLI diagnostics and exit codes.
+
+## Versioning and extension rules
+
+- A command is identified by its string name and numeric version. Changing
+  the meaning or inputs of an existing command requires a new version; v1
+  semantics stay stable so journal/replay and recorded records remain
+  understandable.
+- Adding a command means adding a `Command` variant, a typed input struct, a
+  `ChangeDetail` variant and constants/names; add a `docs/sdk.md` entry and
+  preview/commit tests. Existing command records are not reinterpreted.
+- Adding a query means adding a `Query` variant and a typed `QueryResult`
+  variant carrying model/core types (never an untyped string blob). It must
+  follow the entity-id rule: validate any named entity id first (unknown id →
+  typed `UnknownId { kind: "entity", id }`), and return `None`/an empty list
+  for an existing entity whose component is absent.
+- Capabilities and budgets are an evolving contract: Phase 0 offers only
+  read/commit booleans plus one `ResourceBudget`; later phases may add scoped
+  capabilities, per-entity permissions and additional budget dimensions without
+  changing the transaction shape (`preview` / `commit`).
+- There is no privileged backdoor: the SDK composes the same public functions
+  as every other caller and adds no hidden table writes.
+
+## Phase 0 limits
+
+- Two commands only: `edit-assembly` and `rename-building`. No commands yet for
+  views, levels/grids, annotations, openings, scenarios or solver runs.
+- Commands are limited to existing geometry tree nodes/layers/material formula
+  targets; they do not create or delete entities, add profiles or add levels.
+- No JSON serialisation of commands, previews or commit records yet; they are
+  in-memory Blood values. Journals remain the replay format for agent effects.
+- No undo/redo stack beyond the existing journal/replay; no async/streaming;
+  single-threaded synchronous execution.
+- Capabilities are coarse (read/commit) with one shared budget; no identity,
+  authentication, audit log or per-entity restriction.
+- Queries are read-only snapshots; there are no incremental caches yet.

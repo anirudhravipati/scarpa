@@ -1,0 +1,561 @@
+/// Native checks for the core-owned Scene: view-neutral world-space artifact,
+/// deterministic extraction, semantic face groups and material/layer roles,
+/// stable item identity and BSP inheritance, caption facts, palette equality
+/// with the previous renderer, unchanged design hashes and byte-identical SVG.
+namespace scarpa.scene_tests
+
+const WALL: str = "examples/insulated-wall.scarpa.json"
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn palette_colour_for(palette: [scarpa.scene.MaterialSwatch], id: str) -> str {
+    for swatch in palette {
+        if swatch.id == id { return swatch.colour.clone() }
+    }
+    ""
+}
+
+fn count_role(quads: [scarpa.scene.SceneQuad], role: scarpa.scene.MaterialRole) -> u64 {
+    let count: u64 = 0
+    for quad in quads {
+        if quad.role == role { count += 1 }
+    }
+    count
+}
+
+fn any_line_contains(lines: [str], needle: str) -> bool {
+    for line in lines {
+        if line.contains(needle) { return true }
+    }
+    false
+}
+
+fn lines_avoid(lines: [str], banned: [str]) -> bool {
+    for line in lines {
+        for term in banned {
+            if line.contains(term) { return false }
+        }
+    }
+    true
+}
+
+fn find_scene_item(scene: scarpa.scene.Scene, item_id: str) -> Option<scarpa.scene.SceneQuad> {
+    for face in scene.faces {
+        for quad in face.quads {
+            if quad.item_id == item_id { return .Some(quad.clone()) }
+        }
+    }
+    .None
+}
+
+fn close(actual: f64, expected: f64) -> bool {
+    std.f64.abs(actual - expected) <= 0.000_000_001
+}
+
+fn find_text(haystack: str, needle: str) -> bool {
+    if needle.len() == 0 { return true }
+    if haystack.len() < needle.len() { return false }
+    let i: u64 = 0
+    let limit = haystack.len() - needle.len()
+    while i <= limit {
+        if std.text.matches_at(haystack, i, needle) { return true }
+        i += 1
+    }
+    false
+}
+
+/// Two valid coupled brick+insulation walls, disjoint in Y, overlapping in
+/// projection: the axonometric BSP splits a straddling face plane.
+fn two_wall_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let base = load(WALL)?
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "wall-a", kind: .Boundary { kind: .Wall }, kernels: [.Geometry, .Quantities] })
+    store.entities.push(scarpa.ecs.Entity { id: "wall-b", kind: .Boundary { kind: .Wall }, kernels: [.Geometry, .Quantities] })
+    let rect_a = scarpa.geometry.checked_rectangle(3_256_800, 1_317_300, 5_930_400, 3_060_000)?
+    let rect_b = scarpa.geometry.checked_rectangle(4_316_300, 3_162_600, 8_157_100, 8_016_000)?
+    store.geometry.push(scarpa.ecs.record("wall-a", scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: scarpa.geometry.extrusion(rect_a, 1_271_400, 4_695_100)?,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        },
+        surface: .Vertical,
+    }))
+    store.geometry.push(scarpa.ecs.record("wall-b", scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: scarpa.geometry.extrusion(rect_b, 4_026_400, 1_755_400)?,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record("wall-a", scarpa.fields.MaterialStack.constant([
+        scarpa.fields.MaterialLayer { material_id: "brick", thickness_um: 600_000 },
+        scarpa.fields.MaterialLayer { material_id: "insulation-wool", thickness_um: 1_142_700 },
+    ])))
+    store.material_stacks.push(scarpa.ecs.record("wall-b", scarpa.fields.MaterialStack.constant([
+        scarpa.fields.MaterialLayer { material_id: "brick", thickness_um: 2_000_000 },
+        scarpa.fields.MaterialLayer { material_id: "insulation-wool", thickness_um: 2_853_400 },
+    ])))
+    let policy = scarpa.contracts.LayerPolicy { datum: .NegativeY, growth: .Inward, build_up: .EnvelopeCoupled }
+    store.assemblies.push(scarpa.ecs.record("wall-a", scarpa.contracts.Assembly {
+        substrate_id: "wall-a",
+        layers: [
+            scarpa.contracts.LayerReference { layer_index: 0, material_id: "brick", attachment: .Substrate },
+            scarpa.contracts.LayerReference { layer_index: 1, material_id: "insulation-wool", attachment: .Bonded },
+        ],
+        policy: policy,
+    }))
+    store.assemblies.push(scarpa.ecs.record("wall-b", scarpa.contracts.Assembly {
+        substrate_id: "wall-b",
+        layers: [
+            scarpa.contracts.LayerReference { layer_index: 0, material_id: "brick", attachment: .Substrate },
+            scarpa.contracts.LayerReference { layer_index: 1, material_id: "insulation-wool", attachment: .Bonded },
+        ],
+        policy: policy,
+    }))
+    store.reindex()?
+    let building = scarpa.model.Building {
+        schema_version: 2,
+        id: "two-wall-overlap",
+        name: "Disjoint walls with overlapping screen projections",
+        materials: base.materials.clone(),
+        entities: store,
+        site: base.site.clone(),
+        scenarios: base.scenarios.clone(),
+        budget: scarpa.analysis.ResourceBudget {},
+    }
+    building.validate()?
+    building
+}
+
+test "scene extracts a deterministic view-neutral world-space artifact from shared evaluated data" {
+    provide { std.sys.SystemFs } {
+        let building = load(WALL)?
+        let before_hash = building.design_hash()
+        let scene = scarpa.scene.build_scene(building)?
+        // The Scene never enters the design hash.
+        assert scene.design_hash == before_hash
+        assert scene.facts.design_hash == before_hash
+        assert scene.facts.design_digest == "6b222819a37c"
+        assert building.design_hash() == before_hash
+        assert scene == scarpa.scene.build_scene(load(WALL)?)?
+        // Counts and bounds come from the same evaluated solids the renderer used.
+        assert scene.facts.entity_count == 2
+        assert scene.facts.prism_count == 4
+        assert scene.facts.height_cell_count == 0
+        assert scene.facts.patch_count == 4
+        assert scene.bounds.has_geometry
+        assert close(scene.bounds.width_m(), 5.0)
+        assert close(scene.bounds.depth_m(), 0.2625)
+        assert close(scene.bounds.height_m(), 3.0)
+        // View-neutral: every solid carries all six axis-aligned faces in world micrometres.
+        assert scene.faces.len() == 24
+        let axis0_neg: u64 = 0
+        let axis0_pos: u64 = 0
+        let axis1_neg: u64 = 0
+        let axis1_pos: u64 = 0
+        let axis2_neg: u64 = 0
+        let axis2_pos: u64 = 0
+        for face in scene.faces {
+            assert face.quads.len() > 0
+            if face.axis == 0 && face.sign < 0 { axis0_neg += 1 }
+            if face.axis == 0 && face.sign > 0 { axis0_pos += 1 }
+            if face.axis == 1 && face.sign < 0 { axis1_neg += 1 }
+            if face.axis == 1 && face.sign > 0 { axis1_pos += 1 }
+            if face.axis == 2 && face.sign < 0 { axis2_neg += 1 }
+            if face.axis == 2 && face.sign > 0 { axis2_pos += 1 }
+            for quad in face.quads {
+                // World geometry: every quad lies inside the Scene bounds and has positive area.
+                assert quad.lo.x_um >= scene.bounds.min_x_um && quad.hi.x_um <= scene.bounds.max_x_um
+                assert quad.lo.y_um >= scene.bounds.min_y_um && quad.hi.y_um <= scene.bounds.max_y_um
+                assert quad.lo.z_um >= scene.bounds.min_z_um && quad.hi.z_um <= scene.bounds.max_z_um
+                assert quad.axis == face.axis && quad.face_axis == face.axis && quad.face_sign == face.sign
+                let sign_key = if quad.face_sign < 0 { "-" } else { "+" }
+                let prefix = "${quad.entity_id}/s${quad.solid_index}/${quad.face_group.key()}/a${quad.face_axis}${sign_key}/"
+                assert quad.item_id.starts_with(prefix)
+                assert quad.item_id.contains(quad.role.key())
+                if !quad.material_id.is_empty() { assert quad.item_id.contains(quad.material_id) }
+                if quad.axis == 0 { assert quad.lo.x_um == quad.hi.x_um }
+                if quad.axis == 1 { assert quad.lo.y_um == quad.hi.y_um }
+                if quad.axis == 2 { assert quad.lo.z_um == quad.hi.z_um }
+                let extent_x = quad.hi.x_um - quad.lo.x_um
+                let extent_y = quad.hi.y_um - quad.lo.y_um
+                let extent_z = quad.hi.z_um - quad.lo.z_um
+                assert extent_x >= 0 && extent_y >= 0 && extent_z >= 0
+                let positive_axes: u64 = (if extent_x > 0 { 1 } else { 0 }) + (if extent_y > 0 { 1 } else { 0 }) + (if extent_z > 0 { 1 } else { 0 })
+                assert positive_axes == 2
+                // Semantic lookup recovers the same world item by identity.
+                assert find_scene_item(scene, quad.item_id) is .Some(found) && found.item_id == quad.item_id
+            }
+        }
+        assert axis0_neg == 4 && axis0_pos == 4 && axis1_neg == 4 && axis1_pos == 4 && axis2_neg == 4 && axis2_pos == 4
+        // Views select faces from the same view-neutral artifact; no view rebuilds world geometry.
+        let axo = scarpa.scene.view_axonometric()
+        let top = scarpa.scene.view_top_projection()
+        let elevation = scarpa.scene.view_directional_elevation_negative_y()
+        assert top.kind == .TopProjection && top.cut is .None
+        assert elevation.kind == .DirectionalElevation && elevation.direction.y == -1.0 && elevation.cut is .None
+        assert axo.kind == .Axonometric && axo.cut is .None
+        assert scene.visible_face_indices(axo).len() == 12
+        assert scene.visible_face_indices(top).len() == 4
+        assert scene.visible_face_indices(elevation).len() == 4
+        assert scene.visible_quads(axo).len() == 24
+        assert scene.visible_quads(top).len() == 10
+        assert scene.visible_quads(elevation).len() == 4
+        let datum_ids: Vec<str> = []
+        for quad in scene.visible_quads(axo) {
+            assert find_scene_item(scene, quad.item_id) is .Some(_)
+            if quad.face_group == .Datum && quad.entity_id == "wall-south" { datum_ids.push(quad.item_id.clone()) }
+        }
+        assert datum_ids.len() == 3
+        for quad in scene.visible_quads(elevation) {
+            if quad.face_group == .Datum && quad.entity_id == "wall-south" {
+                assert datum_ids.contains(quad.item_id.clone())
+                assert quad.material_id == "brick" && quad.role == .SurfaceFace
+                let ref = find_scene_item(scene, quad.item_id) ?? quad
+                assert ref.lo == quad.lo && ref.hi == quad.hi && ref.material_id == quad.material_id
+            }
+        }
+    }
+}
+
+test "scene classifies face groups, roles and evaluated material mapping for coupled and fixed envelopes" {
+    provide { std.sys.SystemFs } {
+        let wall_building = load(WALL)?
+        let wall = scarpa.scene.build_scene(wall_building)?
+        let palette = wall.palette
+        // Palette equals the previous renderer palette and its committed colours.
+        let render_palette = scarpa.scene.material_palette(wall_building.materials)
+        assert palette.len() == 4 && render_palette.len() == 4
+        for i in 0..palette.len() {
+            assert palette[i].id == render_palette[i].id && palette[i].colour == render_palette[i].colour
+        }
+        assert palette_colour_for(palette, "brick") == "#8E7CC3"
+        assert palette_colour_for(palette, "insulation-wool") == "#2F8E8E"
+        assert palette_colour_for(palette, "gypsum") == "#59A14F"
+        assert palette_colour_for(palette, "clear-glass") == "#9C755F"
+        let brick = palette_colour_for(palette, "brick")
+        let wool = palette_colour_for(palette, "insulation-wool")
+        let gypsum = palette_colour_for(palette, "gypsum")
+        let glass = palette_colour_for(palette, "clear-glass")
+        let all_quads: Vec<scarpa.scene.SceneQuad> = []
+        for face in wall.faces {
+            for quad in face.quads { all_quads.push(quad.clone()) }
+            if face.entity_id == "wall-south" {
+                // Host solids carry an EnvelopeCoupled assembly with datum -Y.
+                if face.axis == 1 && face.sign < 0 {
+                    assert face.face_group == .Datum
+                    for quad in face.quads {
+                        assert quad.role == .SurfaceFace && quad.material_id == "brick" && quad.layer_index is .Some(0) && quad.colour == brick
+                    }
+                } else if face.axis == 1 && face.sign > 0 {
+                    assert face.face_group == .Opposite
+                    for quad in face.quads {
+                        assert quad.role == .SurfaceFace && quad.material_id == "gypsum" && quad.layer_index is .Some(2) && quad.colour == gypsum
+                    }
+                } else {
+                    assert face.face_group == .Cut
+                    // Cut faces show the evaluated hostile layer bands: brick, wool, gypsum.
+                    assert face.quads.len() == 3
+                    assert face.quads[0].role == .SectionLayer && face.quads[0].material_id == "brick" && face.quads[0].layer_index is .Some(0) && face.quads[0].colour == brick
+                    assert face.quads[1].role == .SectionLayer && face.quads[1].material_id == "insulation-wool" && face.quads[1].layer_index is .Some(1) && face.quads[1].colour == wool
+                    assert face.quads[2].role == .SectionLayer && face.quads[2].material_id == "gypsum" && face.quads[2].layer_index is .Some(2) && face.quads[2].colour == gypsum
+                }
+            } else {
+                // The window infill has its own one-layer coupled stack.
+                assert face.entity_id == "window-south-01"
+                if face.axis == 1 && face.sign < 0 {
+                    assert face.face_group == .Datum
+                    for quad in face.quads { assert quad.role == .SurfaceFace && quad.material_id == "clear-glass" && quad.layer_index is .Some(0) && quad.colour == glass }
+                } else if face.axis == 1 && face.sign > 0 {
+                    assert face.face_group == .Opposite
+                    for quad in face.quads { assert quad.role == .SurfaceFace && quad.material_id == "clear-glass" && quad.layer_index is .Some(0) && quad.colour == glass }
+                } else {
+                    assert face.face_group == .Cut
+                    assert face.quads.len() == 1
+                    assert face.quads[0].role == .SectionLayer && face.quads[0].material_id == "clear-glass" && face.quads[0].layer_index is .Some(0) && face.quads[0].colour == glass
+                }
+            }
+        }
+        assert count_role(all_quads, .SectionLayer) == 3 * (4 * 3) + 4
+        assert count_role(all_quads, .SectionLayer) == 40
+        assert count_role(all_quads, .BeyondCut) == 0
+        assert count_role(all_quads, .NeutralUnmapped) == 0
+        assert count_role(all_quads, .ProjectedField) == 0
+        let surface_quads = count_role(all_quads, .SurfaceFace)
+        assert surface_quads == 3 * 2 + 2 // 3 host solids x (datum + opposite) + pane (datum + opposite)
+        assert all_quads.len() == 48
+
+        // FixedEnvelope wave-field demo: projected field on the +Z datum, neutral elsewhere.
+        let wave_building = scarpa.examples.wave_field_roof()?
+        let wave = scarpa.scene.build_scene(wave_building)?
+        assert wave.design_hash == wave_building.design_hash()
+        assert wave.facts.design_digest == "7577213a4a30"
+        assert wave.palette.len() == 5
+        assert palette_colour_for(wave.palette, "field-material-b") == "#B07AA1"
+        assert palette_colour_for(wave.palette, "field-material-c") == "#76B7B2"
+        assert wave.faces.len() == 96 * 6
+        let wave_quads: Vec<scarpa.scene.SceneQuad> = []
+        for face in wave.faces {
+            for quad in face.quads { wave_quads.push(quad.clone()) }
+            if face.axis == 2 && face.sign > 0 {
+                assert face.face_group == .Datum
+                assert face.quads.len() == 1
+                assert face.quads[0].role == .ProjectedField && face.quads[0].layer_index is .None
+                assert face.quads[0].material_id == "field-material-b" || face.quads[0].material_id == "field-material-c"
+            } else {
+                // FixedEnvelope faces are neutral; no coupled solid is claimed.
+                assert face.quads.len() == 1
+                assert face.quads[0].role == .NeutralUnmapped && face.quads[0].material_id == ""
+                assert face.quads[0].colour == scarpa.scene.neutral_colour()
+                if face.axis == 2 { assert face.face_group == .Opposite } else { assert face.face_group == .Cut }
+            }
+        }
+        assert wave_quads.len() == 96 * 6
+        assert count_role(wave_quads, .ProjectedField) == 96
+        assert count_role(wave_quads, .NeutralUnmapped) == 96 * 5
+        assert count_role(wave_quads, .SectionLayer) == 0
+        assert count_role(wave_quads, .SurfaceFace) == 0
+    }
+}
+
+test "scene item identity survives BSP splits without minting new items" {
+    provide { std.sys.SystemFs } {
+        let building = two_wall_building()?
+        let scene = scarpa.scene.build_scene(building)?
+        let view = scarpa.scene.view_axonometric()
+        let visible = scene.visible_quads(view)
+        assert visible.len() == 10
+        let ordered = scarpa.render.ordered_quads(scene, view)?
+        // Straddling faces are split; every piece keeps its parent identity.
+        assert ordered.len() > visible.len()
+        let visible_ids = Set.new<str>()
+        for quad in visible { assert visible_ids.insert(quad.item_id.clone()) }
+        let ordered_ids = Set.new<str>()
+        let split_found = false
+        for quad in ordered {
+            assert visible_ids.contains(quad.item_id.clone())
+            let _ = ordered_ids.insert(quad.item_id.clone())
+            assert find_scene_item(scene, quad.item_id) is .Some(_)
+            let occurrences = count_item(ordered, quad.item_id)
+            if occurrences > 1 { split_found = true }
+        }
+        // No new identity is minted by splitting.
+        assert ordered_ids.len() == visible_ids.len()
+        assert split_found
+        // Split pieces of one item share face group, role, material and face outline.
+        let split_id = first_split_item(ordered)
+        let pieces = items_matching(ordered, split_id)
+        assert pieces.len() >= 2
+        let original = match find_scene_item(scene, split_id) {
+            .Some(item) => item,
+            .None => pieces[0].clone(),
+        }
+        let piece_area: i64 = 0
+        for piece in pieces {
+            assert piece.entity_id == original.entity_id
+            assert piece.face_group == original.face_group
+            assert piece.role == original.role && piece.material_id == original.material_id
+            assert piece.face_lo == original.face_lo && piece.face_hi == original.face_hi
+            piece_area += quad_area_um2(piece)
+        }
+        assert piece_area == quad_area_um2(original)
+        // The unsplit wall render has no BSP splits: 24 visible quads, 24 drawn polygons.
+        let wall = scarpa.scene.build_scene(load(WALL)?)?
+        let wall_ordered = scarpa.render.ordered_quads(wall, view)?
+        assert wall_ordered.len() == 24
+        let wall_ids = Set.new<str>()
+        for quad in wall_ordered { wall_ids.insert(quad.item_id.clone()) }
+        assert wall_ids.len() == 24
+    }
+}
+
+fn quad_area_um2(quad: scarpa.scene.SceneQuad) -> i64 {
+    (quad.hi.x_um - quad.lo.x_um) * (quad.hi.y_um - quad.lo.y_um) + (quad.hi.y_um - quad.lo.y_um) * (quad.hi.z_um - quad.lo.z_um) + (quad.hi.x_um - quad.lo.x_um) * (quad.hi.z_um - quad.lo.z_um)
+}
+
+fn count_item(quads: [scarpa.scene.SceneQuad], item_id: str) -> u64 {
+    let count: u64 = 0
+    for quad in quads {
+        if quad.item_id == item_id { count += 1 }
+    }
+    count
+}
+
+fn first_split_item(quads: [scarpa.scene.SceneQuad]) -> str {
+    let candidate = ""
+    for quad in quads {
+        if count_item(quads, quad.item_id) > 1 { return quad.item_id.clone() }
+    }
+    candidate
+}
+
+fn items_matching(quads: [scarpa.scene.SceneQuad], item_id: str) -> Vec<scarpa.scene.SceneQuad> {
+    let out: Vec<scarpa.scene.SceneQuad> = []
+    for quad in quads {
+        if quad.item_id == item_id { out.push(quad.clone()) }
+    }
+    out
+}
+
+test "scene caption facts drive an honest, view-specific vocabulary" {
+    provide { std.sys.SystemFs } {
+        let wall_building = load(WALL)?
+        let wall = scarpa.scene.build_scene(wall_building)?
+        let facts = wall.facts.clone()
+        assert facts.coupled_any && !facts.fixed_any
+        assert facts.has_openings && facts.has_prisms && !facts.has_height_cells
+        assert facts.register == .Nominal
+        assert facts.accuracy.exact_prismatic && !facts.accuracy.sampled_height_field
+        assert facts.accuracy.numeric_absolute_zero && facts.accuracy.numeric_relative_zero
+        assert facts.accuracy.height_error_upper_bound_um is .None
+        assert facts.datum_faces.len() == 2
+        let wall_fact_found = false
+        let pane_fact_found = false
+        for fact in facts.datum_faces {
+            if fact.entity_id == "wall-south" {
+                wall_fact_found = true
+                assert fact.axis == 1 && fact.sign == -1
+                assert fact.has_stack && fact.coupled && !fact.fixed_envelope
+            }
+            if fact.entity_id == "window-south-01" {
+                pane_fact_found = true
+                assert fact.axis == 1 && fact.sign == -1 && fact.coupled
+            }
+        }
+        assert wall_fact_found && pane_fact_found
+        assert facts.glazing.len() == 1
+        let glazing = facts.glazing[0].clone()
+        assert glazing.opening_id == "window-south-01" && glazing.host_id == "wall-south"
+        assert glazing.material_ids.len() == 1 && glazing.material_ids[0] == "clear-glass"
+        assert glazing.layer_count == 1
+        assert glazing.total_thickness_um is .Some(24_000)
+        assert glazing.single_homogeneous_layer
+        assert glazing.flush_at_datum is .Some(true)
+        assert glazing.datum_offset_um is .Some(0)
+        assert glazing.cut_attributed
+        let axo = scarpa.scene.view_axonometric()
+        let words = scarpa.scene.caption(wall, axo, 12, 24)
+        assert words.view_label == "axonometric"
+        assert words.title == "scarpa-small - Insulated wall with window (benchmark fixture)"
+        assert words.header_line.contains("Scarpa evaluated-geometry diagnostic | axonometric view | orthographic | viewer at +X, -Y, +Z")
+        assert words.facts_line.contains("design 6b222819a37c")
+        assert words.facts_line.contains("2 geometry entities")
+        assert words.facts_line.contains("4 prisms | 0 height cells")
+        assert words.facts_line.contains("bbox 5 x 0.2625 x 3 m")
+        assert words.faces_line.contains("4 evaluated material patches")
+        assert words.faces_line.contains("24 drawn polygons")
+        assert words.faces_line.contains("12 visible faces")
+        assert words.legend_title == "Materials"
+        // Legend wording: datum face = first declared layer, no substrate language.
+        assert words.legend_notes.contains("Coupled datum face = first declared layer")
+        assert words.legend_notes.contains("(outward -Y here); opposite face =")
+        assert words.legend_notes.contains("last declared layer. EnvelopeCoupled cut")
+        assert words.legend_notes.contains("faces show the evaluated layer build-up")
+        assert words.legend_notes.contains("as bands.")
+        assert !words.legend_notes.contains("substrate")
+        assert !words.legend_notes.contains("FixedEnvelope datum = thickest layer.")
+        // Conditional caption clauses, glazing honesty and neutral register from facts.
+        assert any_line_contains(words.scope_lines, "Glazing layer clear-glass 24 mm")
+        assert any_line_contains(words.scope_lines, "homogeneous conduction layer")
+        assert any_line_contains(words.scope_lines, "not a glazed-unit specification")
+        assert any_line_contains(words.scope_lines, "flush at exterior datum (-Y)")
+        assert any_line_contains(words.scope_lines, "no frame, sill, head, jamb or reveal modelled")
+        assert any_line_contains(words.scope_lines, "Model representation: nominal — not a surveyed building.")
+        assert any_line_contains(words.scope_lines, "Opening cuts are the evaluated subtract-chain fragments of the prism")
+        assert !any_line_contains(words.scope_lines, "Sampled heights stay flat cells")
+        assert !any_line_contains(words.scope_lines, "not a smoothed curve")
+        assert words.scope_lines.len() >= 3 && words.scope_lines.len() <= 6
+        for line in words.scope_lines {
+            assert line.len() <= 200
+            assert !line.contains("Aalto") && !line.contains("recessed") && !line.contains("plan view")
+            assert !line.contains("substrate") && !line.contains("courtyard") && !line.contains("Studio")
+        }
+        assert lines_avoid(words.legend_notes, ["Aalto", "recessed", "plan view", "substrate", "courtyard", "Studio"])
+
+        let wave_building = scarpa.examples.wave_field_roof()?
+        let wave = scarpa.scene.build_scene(wave_building)?
+        let wave_facts = wave.facts.clone()
+        assert !wave_facts.coupled_any && wave_facts.fixed_any
+        assert !wave_facts.has_openings && !wave_facts.has_prisms && wave_facts.has_height_cells
+        assert wave_facts.glazing.len() == 0
+        assert wave_facts.accuracy.sampled_height_field && !wave_facts.accuracy.exact_prismatic
+        match wave_facts.accuracy.height_error_upper_bound_um {
+            .Some(bound) => assert bound > 235_000.0 && bound < 236_000.0,
+            .None => assert false,
+        }
+        assert wave_facts.datum_faces[0].axis == 2 && wave_facts.datum_faces[0].sign == 1
+        assert !wave_facts.datum_faces[0].coupled && wave_facts.datum_faces[0].fixed_envelope
+        let wave_words = scarpa.scene.caption(wave, axo, 288, 288)
+        assert wave_words.facts_line.contains("96 height cells")
+        assert wave_words.legend_notes.contains("FixedEnvelope datum = thickest layer.")
+        assert wave_words.legend_notes.contains("FixedEnvelope: projected fields, not a")
+        assert wave_words.legend_notes.contains("coupled build-up; cut faces stay neutral.")
+        assert !wave_words.legend_notes.contains("EnvelopeCoupled cut")
+        assert !wave_words.legend_notes.contains("datum face = first declared layer")
+        assert any_line_contains(wave_words.scope_lines, "Model representation: nominal — not a surveyed building.")
+        assert any_line_contains(wave_words.scope_lines, "Sampled heights stay flat cells, not a smoothed curve.")
+        assert !any_line_contains(wave_words.scope_lines, "Opening cuts")
+        assert !any_line_contains(wave_words.scope_lines, "Glazing layer")
+        assert lines_avoid(wave_words.scope_lines, ["Aalto", "recessed", "plan view", "substrate", "courtyard", "Studio"])
+    }
+}
+
+test "scene-backed renderer re-emits committed SVGs byte-identically" {
+    provide { std.sys.SystemFs } {
+        let wall = load(WALL)?
+        let wall_scene = scarpa.scene.build_scene(wall)?
+        let axo = scarpa.scene.view_axonometric()
+        let top = scarpa.scene.view_top_projection()
+        let elevation = scarpa.scene.view_directional_elevation_negative_y()
+        assert top.view_id == "top" && top.kind == .TopProjection && top.cut is .None
+        assert elevation.view_id == "elevation" && elevation.kind == .DirectionalElevation && elevation.cut is .None
+        assert scarpa.scene.orientation_text(top).contains("uncut top projection, not a plan cut")
+        assert scarpa.scene.orientation_text(elevation).contains("direction -Y (south side when +Y is north)")
+        let direct = scarpa.render.render_scene(wall_scene, axo)?
+        let wrapped = scarpa.render.render_building(wall, .Axonometric)?
+        assert direct.svg == wrapped.svg
+        assert direct.materials == ["brick", "insulation-wool", "gypsum", "clear-glass"]
+        assert std.sys.Fs.read_text("docs/renders/wall-axonometric.svg")? == direct.svg
+        assert std.sys.Fs.read_text("docs/renders/wall-top.svg")? == scarpa.render.render_scene(wall_scene, top)?.svg
+        assert std.sys.Fs.read_text("docs/renders/wall-elevation.svg")? == scarpa.render.render_scene(wall_scene, elevation)?.svg
+        // Post-inspection wall matches its committed render.
+        let result = scarpa.sim.run(wall.clone(), 6)?
+        let after_svg = scarpa.render.render_building(result.building, .Axonometric)?.svg
+        assert std.sys.Fs.read_text("docs/renders/wall-after-axonometric.svg")? == after_svg
+        assert scarpa.scene.build_scene(result.building)?.design_hash != wall_scene.design_hash
+        // Wave-field renders match their committed SVG bytes through the Scene.
+        let wave = scarpa.examples.wave_field_roof()?
+        let wave_scene = scarpa.scene.build_scene(wave)?
+        assert std.sys.Fs.read_text("docs/renders/wave-field-axonometric.svg")? == scarpa.render.render_scene(wave_scene, axo)?.svg
+        assert std.sys.Fs.read_text("docs/renders/wave-field-top.svg")? == scarpa.render.render_scene(wave_scene, top)?.svg
+        assert std.sys.Fs.read_text("docs/renders/wave-field-elevation.svg")? == scarpa.render.render_scene(wave_scene, elevation)?.svg
+        // Reserved Plan/Section cut kinds are wired as typed failures, never an uncut drawing.
+        assert scarpa.render.parse_view("plan") is .Some(.Plan)
+        assert scarpa.render.parse_view("section") is .Some(.Section)
+        assert scarpa.render.parse_view("front") is .None
+        let plan_view = scarpa.scene.view_plan_reserved()
+        assert plan_view.kind == .Plan && plan_view.cut is .None
+        let plan_render = try { scarpa.render.render_building(wall, .Plan)? }
+        match plan_render {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "plan cut view"
+                assert detail.contains("plan cuts are not implemented")
+            },
+            _ => assert false,
+        }
+        let section_render = try { scarpa.render.ordered_quads(wall_scene, scarpa.scene.view_section_reserved())? }
+        match section_render {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "section cut view"
+                assert detail.contains("section cuts are not implemented")
+            },
+            _ => assert false,
+        }
+    }
+}

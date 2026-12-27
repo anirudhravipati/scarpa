@@ -1,6 +1,6 @@
 # Building and verifying Scarpa Core v2
 
-This is the build guide for `feature/scarpa-core-m2`. It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md).
+This is the build guide for `feature/scarpa-phase0-foundation`. It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md) and for the public query/command surface [docs/sdk.md](docs/sdk.md).
 
 ## Toolchain
 
@@ -49,11 +49,11 @@ blood test --list
 blood test --all-reaching
 
 # Explicit lint of current implementation and test files.
-blood lint src/model.blood src/ecs.blood src/fields.blood src/geometry.blood src/contracts.blood src/relations.blood src/analysis.blood src/quantities.blood src/agent.blood src/controller.blood src/examples.blood src/render.blood src/main.blood tests/core_tests.blood tests/m2_tests.blood tests/v2_contract_tests.blood tests/arithmetic_contract_tests.blood tests/analysis_contract_tests.blood tests/cli_diagnostic_tests.blood tests/cli_simulation_tests.blood tests/replay_completion_tests.blood tests/example_contract_tests.blood tests/opening_bounds_tests.blood tests/hardening_contract_tests.blood tests/contract_fix_tests.blood tests/renderer_tests.blood tests/property_tests.blood
+blood lint src tests
 
 # Native CLI.
 New-Item -ItemType Directory -Force build
-blood build -o build/scarpa-core-v2.exe
+blood build -o build/scarpa-phase0.exe
 ```
 
 Do not substitute the VM test engine for the native suite: this branch uses host-backed shared world state and deterministic native effects. WebAssembly and other compiler/toolchain versions are not part of the validation claim.
@@ -67,27 +67,28 @@ The commands operate on building JSON. Version-1 rectangular inputs are migrated
 blood run -- examples/insulated-wall.scarpa.json
 
 # Use the built executable.
-.\build\scarpa-core-v2.exe help
-.\build\scarpa-core-v2.exe load examples\insulated-wall.scarpa.json build\wall-v2.scarpa.json
+.\build\scarpa-phase0.exe help
+.\build\scarpa-phase0.exe load examples\insulated-wall.scarpa.json build\wall-v2.scarpa.json
 
 # Six-event inspection: Sense, Move, Wait, metric, atomic assembly edit, Sense.
-.\build\scarpa-core-v2.exe run examples\insulated-wall.scarpa.json build\journal.scarpa.json build\after.scarpa.json
+.\build\scarpa-phase0.exe run examples\insulated-wall.scarpa.json build\journal.scarpa.json build\after.scarpa.json
 
 # Re-solve from the original building and compare the complete replay.
-.\build\scarpa-core-v2.exe replay build\wall-v2.scarpa.json build\journal.scarpa.json build\replayed-journal.scarpa.json build\replayed-after.scarpa.json
+.\build\scarpa-phase0.exe replay build\wall-v2.scarpa.json build\journal.scarpa.json build\replayed-journal.scarpa.json build\replayed-after.scarpa.json
 
 # Generate and then reload the synthetic wave-field roof fixture (rectangle + wave/material fields).
-.\build\scarpa-core-v2.exe example wave-field-roof examples\wave-field-roof.scarpa.json
-.\build\scarpa-core-v2.exe examples\wave-field-roof.scarpa.json
+.\build\scarpa-phase0.exe example wave-field-roof examples\wave-field-roof.scarpa.json
+.\build\scarpa-phase0.exe examples\wave-field-roof.scarpa.json
 
-# Deterministic orthographic SVG diagnostic of the evaluated model.
-.\build\scarpa-core-v2.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
-.\build\scarpa-core-v2.exe render examples\insulated-wall.scarpa.json build\wall-plan.svg plan
-.\build\scarpa-core-v2.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
-.\build\scarpa-core-v2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
+# Deterministic orthographic SVG diagnostic of the evaluated model on the core Scene.
+.\build\scarpa-phase0.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
+.\build\scarpa-phase0.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
+.\build\scarpa-phase0.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
+.\build\scarpa-phase0.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
+.\build\scarpa-phase0.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
-`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [axonometric|plan|front]` writes a fixed-size deterministic orthographic SVG of the evaluated geometry and material fields; see [Diagnostic renderer](docs/render.md) for scope, layout, colour key and committed examples under `docs/renders/`.
+`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [axonometric|top|elevation]` writes a fixed-size deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `plan` and `section` are reserved cut view kinds that fail typed as not implemented (exit 1, clear stderr diagnostic, no output file); unknown view names such as the old `front` return usage error 2. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`.
 
 A valid journal is a completed deterministic inspection round, not an accepted prefix. It must contain the full event sequence generated by that round. A partial or empty journal is not a replayable checkpoint. Subsequent no-op ticks do not add events or change the exact replay result. The scripted inspector is one bounded edit round per nominal building; a second run on an already-edited stack is explicitly rejected as `Unsupported` (fresh nominal building required), and buildings without exactly one scripted inspector are unsupported. Native run/replay errors preserve the detailed model reason in stderr. Malformed journal JSON diagnostics name the actual journal path with byte/field/expected/found details; replay/model diagnostics name both building and journal paths.
 
@@ -138,7 +139,7 @@ The current working implementation was validated before the checkpoint commit:
 - `blood check --all-errors` → `ok: check`.
 - `blood test --all-reaching` (with `BLOOD_NO_VERDICT_CACHE=1`) → **65 of 65 passed** (`listed=0 picked=65 executed=65 passed=65 failed=0 skipped=0 refused=0`), including `tests/contract_fix_tests.blood`, `tests/opening_bounds_tests.blood`, `tests/hardening_contract_tests.blood`, `tests/cli_simulation_tests.blood`, and the Hemostat property tests pinned at `88920b37b4d49ffcb9f0023375c912fa30352205`.
 - Full-file `blood lint`, including examples and property/contract tests → **0 findings**.
-- Native `blood build -o build/scarpa-core-v2.exe` → `ok: built scarpa.cli.main`.
+- Native `blood build -o build/scarpa-phase0.exe` → `ok: built scarpa.cli.main`.
 - Native typed wave-field roof generation and reload succeeded; its 12 m × 8 m projected footprint, 96 positive height cells and integrated material-field quantities were validated.
 - Native run/replay produced byte-identical journal and modified-building JSON. Empty and truncated journals were rejected.
 - Native CLI smoke checks: `help=0`, unknown command with operand `=2`, malformed building JSON `=1`. Model-error diagnostics include detailed construction, validation, quantity-report or save-validation messages. Malformed JSON diagnostics preserve byte/field/expected/found payloads; oversized coordinate and instance-offset inputs are rejected before arithmetic. Native run/replay report missing/repeated inspectors and malformed journal JSON/structure with details. Repeated scripted edits on an already-edited stack return an explicit `Unsupported` one-shot-inspection error; empty/truncated journals fail replay. Instance report preflights samples before writing quantities and reports detailed `scarpa invalid model in instance sample` errors without partial stdout. `scarpa.sim.Journal.from_json` and `scarpa.sim.replay_json` form the public JSON journal route used by native replay; `scarpa.cli.load_journal_diagnostic` is a file wrapper over the same typed parser.
