@@ -420,7 +420,7 @@ pub struct ElementReport {
     pub geometry_volume_hash: str,
 }
 
-fn element_kind_label(kind: scarpa.ecs.EntityKind) -> str {
+pub fn element_kind_label(kind: scarpa.ecs.EntityKind) -> str {
     match kind {
         .Boundary { kind: boundary } => match boundary {
             .Wall => "boundary:wall",

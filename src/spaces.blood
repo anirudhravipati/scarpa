@@ -1,0 +1,225 @@
+/// Declared spaces and their authored floor footprints.
+///
+/// A `Space` is a *declared* boundary list, never an inferred room. A floor
+/// area is reported only when the author declares a closed 2D footprint
+/// profile on the space: the area and perimeter are then closed-form
+/// measurements of that authored profile (arc-exact), and the evaluated
+/// report checks the profile lies within the evaluated XY bounds of the
+/// space's declared boundaries. No room detection, flood fill, wall-loop
+/// tracing or area inference is performed anywhere.
+namespace scarpa.spaces
+
+pub const SPACE_DECLARATION: str = "declared space, not an inferred room"
+pub const BASIS_FOOTPRINT: str = "declared footprint profile (closed form, arc-exact)"
+pub const BASIS_BOUNDARY_LIST: str = "no declared footprint: boundary list only (no floor area claimed)"
+pub const FOOTPRINT_NOTE: str = "floor area and perimeter are measured from the authored footprint profile; declared space, not an inferred room"
+pub const BOUNDARY_LIST_NOTE: str = "declared boundary list only; no floor area is claimed or inferred"
+
+@derive(std.Json, std.Eq)
+pub struct SpaceReport {
+    pub space_id: str,
+    pub name: str,
+    pub level_id: Option<str>,
+    pub boundary_count: u64,
+    pub declared_footprint: bool,
+    pub floor_area_m2: Option<f64>,
+    pub floor_perimeter_m: Option<f64>,
+    pub profile_holes: u64,
+    pub arc_count: u64,
+    pub basis: str,
+    pub declaration: str,
+    pub note: str,
+}
+
+/// World-axis bounding box of one evaluated element in integer micrometres.
+@derive(std.Eq, Copy)
+pub struct WorldBounds {
+    pub min_x_um: i64,
+    pub max_x_um: i64,
+    pub min_y_um: i64,
+    pub max_y_um: i64,
+    pub min_z_um: i64,
+    pub max_z_um: i64,
+}
+
+@derive(std.Eq, Copy)
+struct BoundsAccum {
+    has: bool,
+    min_x_um: i64,
+    max_x_um: i64,
+    min_y_um: i64,
+    max_y_um: i64,
+    min_z_um: i64,
+    max_z_um: i64,
+}
+
+fn empty_accum() -> BoundsAccum {
+    BoundsAccum { has: false, min_x_um: 0, max_x_um: 0, min_y_um: 0, max_y_um: 0, min_z_um: 0, max_z_um: 0 }
+}
+
+fn include_box(mut accum: BoundsAccum, x0: i64, x1: i64, y0: i64, y1: i64, z0: i64, z1: i64) -> BoundsAccum {
+    if !accum.has {
+        return BoundsAccum { has: true, min_x_um: x0, max_x_um: x1, min_y_um: y0, max_y_um: y1, min_z_um: z0, max_z_um: z1 }
+    }
+    if x0 < accum.min_x_um { accum.min_x_um = x0 }
+    if x1 > accum.max_x_um { accum.max_x_um = x1 }
+    if y0 < accum.min_y_um { accum.min_y_um = y0 }
+    if y1 > accum.max_y_um { accum.max_y_um = y1 }
+    if z0 < accum.min_z_um { accum.min_z_um = z0 }
+    if z1 > accum.max_z_um { accum.max_z_um = z1 }
+    accum
+}
+
+fn include_point(mut accum: BoundsAccum, p: scarpa.model.Point3) -> BoundsAccum {
+    include_box(mut accum, p.x_um, p.x_um, p.y_um, p.y_um, p.z_um, p.z_um)
+}
+
+fn local_profile_point(axis: scarpa.geometry.ExtrudeAxis, u_um: i64, v_um: i64, w_um: i64) -> scarpa.model.Point3 {
+    match axis {
+        .VerticalZ => scarpa.model.Point3 { x_um: u_um, y_um: v_um, z_um: w_um },
+        .HorizontalX => scarpa.model.Point3 { x_um: w_um, y_um: u_um, z_um: v_um },
+        .HorizontalY => scarpa.model.Point3 { x_um: u_um, y_um: w_um, z_um: v_um },
+    }
+}
+
+/// World-axis bounds of one evaluated element's solids (prisms, height cells
+/// and profile regions). None when the element evaluates to no solids. Fails
+/// typed when the geometry itself is unsupported (never a bounding-box
+/// substitute).
+pub fn evaluated_world_bounds(component: scarpa.geometry.Component) -> Option<WorldBounds> fails { scarpa.model.ModelError } {
+    let evaluated = component.source.evaluate()?
+    let accum = empty_accum()
+    for prism in evaluated.backend.prisms {
+        accum = include_box(mut accum, prism.rectangle.min.x_um, prism.rectangle.max.x_um, prism.rectangle.min.y_um, prism.rectangle.max.y_um, prism.base_z_um, prism.top_z_um)
+    }
+    for cell in evaluated.backend.height_cells {
+        accum = include_box(mut accum, cell.rectangle.min.x_um, cell.rectangle.max.x_um, cell.rectangle.min.y_um, cell.rectangle.max.y_um, cell.base_z_um, cell.top_z_um)
+    }
+    for solid in evaluated.backend.profiles {
+        for part in solid.regions {
+            let tess = part.profile.tessellate()?
+            let rings: Vec<scarpa.profile.TessRing> = []
+            rings.push(tess.outer.clone())
+            for hole in tess.holes { rings.push(hole.clone()) }
+            for ring in rings {
+                for p in ring.points {
+                    for w in [part.start_um, part.end_um] {
+                        let local = local_profile_point(part.axis, p.x_um, p.y_um, w)
+                        let world = scarpa.geometry.transform_point(local, solid.frame)?
+                        accum = include_point(mut accum, world)
+                    }
+                }
+            }
+        }
+    }
+    if !accum.has {
+        return .None
+    }
+    .Some(WorldBounds {
+        min_x_um: accum.min_x_um,
+        max_x_um: accum.max_x_um,
+        min_y_um: accum.min_y_um,
+        max_y_um: accum.max_y_um,
+        min_z_um: accum.min_z_um,
+        max_z_um: accum.max_z_um,
+    })
+}
+
+/// Structural validation of one declared space declaration: an authored
+/// footprint must be a valid closed profile (open rings, self-intersection,
+/// crossing/nested holes and arc-chord budget limits fail typed with the
+/// space id), a footprint requires at least one declared boundary reference,
+/// and a declared level binding must name a declared level.
+pub fn validate_space_declaration(building: scarpa.model.Building, space_id: str, space: scarpa.contracts.Space) -> () fails { scarpa.model.ModelError } {
+    if space.level_id is .Some(level_id) {
+        if scarpa.datums.find_level(building.levels, level_id) is .None {
+            fail .UnknownId { kind: "level", id: level_id.clone() }
+        }
+    }
+    if space.footprint is .Some(profile) {
+        if space.boundary_ids.len() == 0 {
+            fail .InvalidModel { detail: "declared space $space_id footprint requires at least one declared boundary reference; a footprint without declared boundaries is not a declared space" }
+        }
+        profile.validate() catch {
+            scarpa.model.ModelError.InvalidModel { detail } => fail .InvalidModel { detail: "declared space $space_id footprint: $detail" },
+            scarpa.model.ModelError.Unsupported { feature, detail } => fail .Unsupported { feature: feature.clone(), detail: "declared space $space_id footprint: $detail" },
+            _ => ?,
+        }
+    }
+}
+
+/// Derived report of one declared space. `floor_area_m2` and
+/// `floor_perimeter_m` are Some only when the space declares a footprint
+/// profile; they are closed-form measurements of that authored profile.
+/// For a declared footprint the space's declared boundaries are evaluated and
+/// the profile must lie inside their combined XY bounds (a containment sanity
+/// check, not room detection): unsupported boundary geometry fails typed and
+/// boundaries with no evaluable geometry fail typed, never silently skipped.
+pub fn space_report(building: scarpa.model.Building, space_id: str) -> SpaceReport fails { scarpa.model.ModelError } {
+    let space = building.entities.space(space_id)?
+    let level_id: Option<str> = space.level_id.clone()
+    let boundary_count = space.boundary_ids.len()
+    match space.footprint {
+        .None => SpaceReport {
+            space_id: space.id.clone(),
+            name: space.name.clone(),
+            level_id: level_id,
+            boundary_count: boundary_count,
+            declared_footprint: false,
+            floor_area_m2: .None,
+            floor_perimeter_m: .None,
+            profile_holes: 0,
+            arc_count: 0,
+            basis: BASIS_BOUNDARY_LIST,
+            declaration: SPACE_DECLARATION,
+            note: BOUNDARY_LIST_NOTE,
+        },
+        .Some(profile) => {
+            validate_space_declaration(building, space_id, space)?
+            let area_m2 = profile.area_m2()?
+            let perimeter_m = profile.perimeter_um()? / 1_000_000.0
+            let (foot_min_x, foot_min_y, foot_max_x, foot_max_y) = profile.bounds_um()?
+            let accum = empty_accum()
+            let evaluated_boundaries: Vec<str> = []
+            for boundary_id in space.boundary_ids {
+                let _ = building.entities.entity(boundary_id)?
+                if building.entities.optional_geometry(boundary_id) is .Some(component) {
+                    let bounds_opt = evaluated_world_bounds(component)?
+                    if bounds_opt is .Some(bounds) {
+                        accum = include_box(mut accum, bounds.min_x_um, bounds.max_x_um, bounds.min_y_um, bounds.max_y_um, bounds.min_z_um, bounds.max_z_um)
+                        evaluated_boundaries.push(boundary_id.clone())
+                    }
+                }
+            }
+            if !accum.has {
+                fail .Unsupported { feature: "space boundary geometry", detail: "declared space $space_id footprint cannot be checked: none of its declared boundaries carries evaluable geometry" }
+            }
+            if foot_min_x < accum.min_x_um || foot_max_x > accum.max_x_um || foot_min_y < accum.min_y_um || foot_max_y > accum.max_y_um {
+                fail .InvalidModel { detail: "declared space $space_id footprint lies outside the evaluated XY bounds of its declared boundaries (footprint x ${foot_min_x}..${foot_max_x} um, y ${foot_min_y}..${foot_max_y} um; boundaries span x ${accum.min_x_um}..${accum.max_x_um} um, y ${accum.min_y_um}..${accum.max_y_um} um)" }
+            }
+            SpaceReport {
+                space_id: space.id.clone(),
+                name: space.name.clone(),
+                level_id: level_id,
+                boundary_count: boundary_count,
+                declared_footprint: true,
+                floor_area_m2: .Some(area_m2),
+                floor_perimeter_m: .Some(perimeter_m),
+                profile_holes: profile.holes.len(),
+                arc_count: profile.arc_count(),
+                basis: BASIS_FOOTPRINT,
+                declaration: SPACE_DECLARATION,
+                note: FOOTPRINT_NOTE,
+            }
+        },
+    }
+}
+
+/// Derived reports for every declared space, in declared space order.
+pub fn space_reports(building: scarpa.model.Building) -> Vec<SpaceReport> fails { scarpa.model.ModelError } {
+    let reports: Vec<SpaceReport> = []
+    for entry in building.entities.spaces {
+        reports.push(space_report(building, entry.entity_id)?)
+    }
+    reports
+}

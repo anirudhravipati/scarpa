@@ -138,6 +138,16 @@ pub struct Space {
     pub name: str,
     pub boundary_ids: Vec<str>,
     pub closure: SpaceClosure,
+    /// Optional authored 2D floor footprint in world XY (integer micrometres):
+    /// a counterclockwise outer ring with clockwise holes. It is the ONLY
+    /// floor-area basis: the declared space's closed-form area and perimeter
+    /// are measured from this profile (arc-exact), never inferred from
+    /// surrounding walls. Omitted from JSON when None, so a boundary list
+    /// alone claims no floor area and old designs keep their hashes.
+    @std.Json(omit_empty) pub footprint: Option<scarpa.profile.Profile2D> = .None,
+    /// Optional declared level binding for schedules (must name a declared
+    /// level). Omitted from JSON when None: unassigned, never inferred.
+    @std.Json(omit_empty) pub level_id: Option<str> = .None,
 }
 
 @derive(std.Json, std.Eq, Copy)

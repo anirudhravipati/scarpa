@@ -97,7 +97,7 @@ fn two_wall_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std
     }))
     store.reindex()?
     let building = scarpa.model.Building {
-        schema_version: 3,
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
         id: "two-wall-overlap",
         name: "Disjoint walls with overlapping screen projections",
         materials: base.materials.clone(),
