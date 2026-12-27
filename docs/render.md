@@ -35,15 +35,25 @@ transport between the core and the renderer.
 
 Exit codes keep the existing CLI contract: `0` on success; `2` for a usage
 error, wrong argument count, unknown view name or unknown command; `1` for a
-malformed/unsupported model, I/O failure or render failure. `plan` and
-`section` are reserved cut view kinds, not view names: requesting them fails
-typed with `unsupported plan cut view` / `unsupported section cut view`
-(exit `1`, clear message that cuts are not implemented, no output file).
-`front` is no longer a view name (exit `2`). A failed render writes a
-`scarpa render for <path>: ...` diagnostic to stderr and does not write the
-output file; a missing or unreadable input names the path and the I/O reason,
-and a model/XML rejection names the path with the typed reason. `help` lists
-the `render` command and its arguments (`axonometric|top|elevation`).
+malformed/unsupported model, I/O failure or render failure. `VIEW` is one of:
+
+- `axonometric` (default), `top`, `elevation` — uncut projections;
+- `plan:<level_id>[:<cut_height_mm>]` — horizontal plan cut at the named
+  declared level plus cut height (default `1200` mm);
+- `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>` — axis-aligned vertical section
+  cut at `x` or `y` = offset (millimetres, signed) looking toward the named
+  direction (the viewer is on the opposite side; that side is removed as
+  beyond-cut).
+
+Bare `plan` or `section` (no resolved cut plane) and an unknown `level_id`
+in `plan:<level>` fail typed (`unsupported plan cut view` /
+`unsupported section cut view` / `unknown level: <id>`) with exit `1`, a
+clear message and no output file. `front` is no longer a view name (exit `2`).
+A failed render writes a `scarpa render for <path>: ...` diagnostic to stderr
+and does not write the output file; a missing or unreadable input names the
+path and the I/O reason, and a model/XML rejection names the path with the
+typed reason. `help` lists the `render` command and its arguments;
+`render VIEW` syntax is parsed only by `scarpa.render.parse_view_spec`.
 
 ### Deliberate vocabulary change
 
@@ -59,11 +69,14 @@ direction. The honest names are now:
   (`ViewKind.DirectionalElevation`; direction −Y, south side when +Y is north,
   no surveyed-north compass claim).
 
-`plan` and `section` now name reserved **cut** view kinds (`ViewKind.Plan`,
-`ViewKind.Section`): they fail typed as not implemented instead of drawing an
-uncut projection. The committed SVGs under `docs/renders/` were regenerated and
-renamed accordingly (`wall-plan.svg` → `wall-top.svg`, `wall-front.svg` →
-`wall-elevation.svg`, and the wave-field equivalents).
+`plan` and `section` now name **cut** views (`ViewKind.Plan`, `ViewKind.Section`):
+Phase 0 reserved them and failed typed; Phase 1 implements horizontal plan cuts
+(`plan:<level>[:<height_mm>]`) and axis-aligned vertical section cuts
+(`section:<x|y>:<offset_mm>:<look>`), while incomplete bare requests still
+fail typed and are never drawn as uncut projections. The committed SVGs under
+`docs/renders/` were regenerated and renamed accordingly (`wall-plan.svg` →
+`wall-top.svg`, `wall-front.svg` → `wall-elevation.svg`, and the wave-field
+equivalents); their bytes are unchanged by Phase 1.
 
 ## Output and layout
 
@@ -109,10 +122,44 @@ Header/caption fields:
 | `axonometric` (default) | `Axonometric` | Isometric, viewer at +X, -Y, +Z | +X right-down, +Y right-up, +Z up |
 | `top` | `TopProjection` | Looking down -Z, uncut; `cut = None` | +X right, +Y up, Z toward viewer |
 | `elevation` | `DirectionalElevation` | Looking toward +Y from -Y; direction -Y | +X right, +Z up, Y into page |
-| `plan`, `section` | `Plan`, `Section` | Reserved cut kinds; no cut plane applied | typed `Unsupported`, no drawing |
+| `plan:<level>[:<mm>]` | `Plan` | Horizontal cut at the declared level + height, looking down -Z | +X right, +Y up; cut poche at the plane |
+| `section:<x\|y>:<off_mm>:<look>` | `Section` | Axis-aligned vertical cut looking toward `<look>` | +Z up; cut poche at the plane, beyond-cut geometry kept |
+| `plan`, `section` | `Plan`, `Section` | Incomplete cut requests (no resolved plane) | typed `Unsupported`, no drawing |
 
 `scale: <n> m along +X (<px> px)` is chosen deterministically as the largest
 1/2/5 x 10^n metre length whose projected +X length fits the strip.
+
+## Cut views (Phase 1)
+
+A plan cut (`plan:<level_id>[:<cut_height_mm>]`) resolves the level from the
+building's declared `levels` (unknown id → typed `UnknownId { kind: "level" }`)
+and cuts at `level.elevation_um + cut_height_um` (default cut height 1200 mm).
+Everything above the plane is omitted; solids below keep their evaluated top
+surfaces; solids crossing the plane draw a cut cap at the plane cloned from
+their evaluated top-face style (coupled layer bands, FixedEnvelope projected
+fields, or neutral). Profile-extruded elements crossing the plane draw
+triangulated poche at the plane in their first declared layer colour
+(`CutPoche`) or the neutral poche colour `#3E4752` when unlayered. Dashed grid
+axis lines from declared `grids` are drawn over the plan.
+
+A section cut (`section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`) is an axis-aligned
+vertical plane. It removes the geometry on the viewer side (the side opposite
+the look direction), keeps the geometry it looks toward, and draws a cut cap
+at the plane: a single evaluated layer band when the plane slices a coupled
+stack along its layer axis, the layer bands of the wall-end face otherwise,
+and profile poche (triangulated caps for a vertical profile extrusion,
+profile line intervals for a horizontal beam whose plane is parallel or
+perpendicular to its axis). Dashed level datum lines from declared `levels`
+are drawn across elevations and sections.
+
+Honest limits: cut caps are flat planes at the cut; openings declared as
+full-height profile holes/cuts are genuinely absent from the cut, while
+partial-height openings on rectangular walls are absent only where the cut
+plane crosses them because the evaluated solids are the real CSG fragments.
+Oblique section planes and an oblique plane through a horizontal profile
+extrusion return typed `Unsupported` rather than an approximated cut. A cut
+that leaves no visible geometry fails typed (`cut plane leaves no visible
+geometry for this view`).
 
 ## What is drawn (and from what data)
 
@@ -154,7 +201,20 @@ renderer never evaluates source formulas independently.
   striped neutral field materials, arriving as four flat cell-top levels and
   alternating stripes). Legend wording: `FixedEnvelope: projected fields, not a
   coupled build-up; cut faces stay neutral.`
-- **Edges/order**: visible world-axis face outlines are stroked; axis-aligned
+- **General geometry (Phase 1)**: profile extrusions (lines, arcs, holes),
+  arbitrary-yaw boxes and cut faces become convex planar Scene polygons (side
+  quads per tessellated ring edge, triangulated caps, rotated rectangles).
+  Hidden surfaces are removed exactly for non-intersecting planar faces by
+  clipping each far polygon in screen space against the projection of every
+  nearer polygon (ray-plane depth compared at an interior point of their
+  overlap). Visible fragments keep the source identity/colour; surviving
+  original outline edges are stroked and clip seams are not. There is no
+  z-buffer, no transparency and no depth fade. The general path is used for any
+  scene containing profile regions or a non-quarter-turn frame; the axis path
+  is unchanged byte-for-byte for rectangular scenes. Bounded budgets: at most
+  4096 general faces and 8192 visible fragments per view (`Unsupported`
+  otherwise).
+- **Edges/order (axis path)**: visible world-axis face outlines are stroked; axis-aligned
   colour quads are ordered exactly far-to-near by a deterministic **binary space
   partitioning (BSP)** over quad planes. Pivot planes are quad planes; quads
   parallel to the pivot go to the back/front subtree by side, straddling quads
@@ -180,9 +240,20 @@ renderer never evaluates source formulas independently.
   reveal modelled` — none of those exist in the model.
 - **Legend wording**: `datum face = first declared layer`, `opposite face =
   last declared layer`.
+- **Phase 1 caption clauses** (only when the Scene/view contains them): a
+  plan cut states its plane `z = <v> m` and cut height and that poche is drawn
+  at the plane; a section states its plane, look direction and that the viewer
+  side is removed; general profile geometry reports its profile-region count
+  and that far faces are clipped against nearer planar faces exactly for
+  non-intersecting faces; circular arcs report their chord tessellation
+  sagitta bound and that areas/perimeters/volumes stay closed-form; arbitrary
+  yaw states the 1 µm rotation rounding tolerance; declared datums report
+  level and grid counts; the legend notes explain `CutPoche`/`SectionLayer`
+  poche colour sources and that dashed lines are declared levels/grids.
 - **Conditional clauses**: scope caption clauses and legend notes are emitted
   only for features the Scene actually contains (height cells, openings,
-  coupled layers, FixedEnvelope fields, glazing).
+  coupled layers, FixedEnvelope fields, glazing, profiles, arcs, rotations,
+  levels/grids, cuts).
 - **Examples**: names describe exactly what the synthetic fixtures contain. The
   wave-field demo uses neutral material identifiers (`field-material-a` ...
   `field-material-e`, names `Field material A` ... `E`); no construction
@@ -212,6 +283,22 @@ Committed small SVGs live under [`docs/renders/`](renders/):
   or historical building): 96 sampled height cells at four flat levels (no
   smooth curve) and evaluated striped neutral field materials on the datum
   face; neutral cut faces honest to `FixedEnvelope`.
+- [`ordinary-house-axonometric.svg`](renders/ordinary-house-axonometric.svg),
+  [`ordinary-house-top.svg`](renders/ordinary-house-top.svg),
+  [`ordinary-house-elevation.svg`](renders/ordinary-house-elevation.svg),
+  [`ordinary-house-plan-ground.svg`](renders/ordinary-house-plan-ground.svg),
+  [`ordinary-house-section-x6m.svg`](renders/ordinary-house-section-x6m.svg) —
+  the authored synthetic Phase 1 ordinary-house example
+  (`examples/ordinary-house.scarpa.json`; "authored synthetic Phase 1 example,
+  not a surveyed building"): two storeys with declared levels/grids, coupled
+  and projected wall stacks with openings and 24 mm glazing panes, a
+  circular-hole upper slab, a curved screen wall, circular columns, a
+  horizontal porch beam and a 30° rotated garden room. The plan cut is at
+  ground level + 1.200 m with dashed grid lines A–D / 1–3; the section cuts at
+  x = 6 m looking toward −X with dashed level datum lines (Ground floor
+  +0.000 m, Upper floor +3.000 m, Roof +5.700 m). The caption states the
+  profile/arc/rotation tolerances and that spaces are declared boundary lists.
+  The seven Phase 0 SVGs above are byte-identical to their Phase 0 bytes.
 
 Temporary renders from tests/builds stay under the ignored `build/` directory
 (for example `build/wall-axonometric.svg`, `build/wave-field-axonometric.svg`).
@@ -220,10 +307,18 @@ Temporary renders from tests/builds stay under the ignored `build/` directory
 
 - Orthographic projections only; no perspective, arbitrary camera, animation,
   interactive UI, raster/GPU engine, external assets or lighting.
-- Three implemented views (`axonometric`, `top`, `elevation`); `Plan` and
-  `Section` cut kinds are reserved types only — no cut-plane clipping exists.
-- Faces are world-axis planar rectangles from evaluated prisms/height cells;
-  there is no general mesh, curved-surface or NURBS tessellation.
+- Uncut `axonometric`, `top`, `elevation` plus horizontal `plan:<level>` cuts
+  and axis-aligned vertical `section:x|y:` cuts; oblique section planes and
+  an oblique plane through a horizontal profile extrusion return typed
+  `Unsupported`.
+- Axis-only scenes draw world-axis rectangles with an exact integer BSP;
+  scenes with profile extrusions or rotated frames draw general convex planar
+  faces with exact screen-space occlusion clipping (bounded at 4096 faces and
+  8192 visible fragments). Coplanar overlapping faces keep deterministic
+  Scene order and are never blended. There is no general mesh,
+  curved-surface tessellation beyond the declared arc chord sagitta, or NURBS.
+- Beyond-cut geometry is drawn opaque with no depth fade (`BeyondCut` is
+  reserved and never produced); cut caps are flat planes at the cut.
 - Face order is exact for disjoint/overlapping axis-aligned rectangular faces
   via BSP splitting (see Edges/order above); there is no general triangle-mesh
   z-buffer, curved-surface tessellation or transparent blending.

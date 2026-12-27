@@ -8,6 +8,8 @@ An agent-native architecture core written in [Blood](https://blood-lang.org/), f
 
 - Typed ECS-style components, IDs, per-kernel prerequisites, and validated lookup indexes.
 - Versioned geometry/material programs, rectangular CSG with Z clipping, midpoint wave cells, face/edge topology, frames and outward normals.
+- **Phase 1 ordinary-building geometry**: first-class 2D profiles with straight and circular-arc segments and holes (`scarpa.profile`), arbitrary yaw about +Z for placed elements (quarter turns stay exact integer transforms; other angles rotate in f64 with a declared 1 um rounding tolerance), profile-extrusion elements along vertical and horizontal axes (`ProfileExtrusion`), full-height profile subtract-chain cuts as real holes, derived element reports (exact volumes, plan/surface areas, openings, closed-form arc quantities), and **cut-plane Plan and Section views** resolved from declared levels and grids (horizontal plan cuts with poche; axis-aligned vertical section cuts; dashed level/grid annotations).
+- First-class **levels** (ordered datums with elevations/storey heights) and **grids** (labelled axis families with direction/spacing) in schema version 3, with an explicit v2→v3 migration; element level/grid references are declared, never inferred.
 - Preserved mesh and analytic spherical sources with explicit unsupported-evaluator diagnostics; no bounding-box masquerade.
 - Ordered layer/reference assemblies, ports and declared interfaces. Atomic geometry/material transactions update coupled wall depth and aperture cutters together.
 - Pure material distributions for thickness, material identity, and numeric properties, integrated at evaluated patches.
@@ -16,7 +18,7 @@ An agent-native architecture core written in [Blood](https://blood-lang.org/), f
 - Native unit/integration tests and seeded property tests using pinned [Hemostat](https://github.com/anirudhravipati/hemostat).
 - Core-owned in-memory Scene (`scarpa.scene`) over the shared evaluated data: view ontology (`Axonometric`, `TopProjection`, direction-named `DirectionalElevation`, reserved `Plan`/`Section` cut kinds), semantic face groups and material/layer roles, stable semantic item identity, palette, accuracy/caption facts and core-owned caption vocabulary. See [docs/scene.md](docs/scene.md).
 - Typed public action SDK (`scarpa.sdk`): read queries over the model, evaluated geometry/patches, quantity reports, Scene and render; preview/commit candidate-building transactions (`edit-assembly` v1 and `rename-building` v1) with coarse read/commit capabilities, budgets and typed errors. The scripted inspector's atomic assembly edit and the CLI render diagnostic route through it. See [docs/sdk.md](docs/sdk.md).
-- Deterministic orthographic SVG diagnostic renderer as a backend on the core Scene: `scarpa render BUILDING.json OUTPUT.svg [axonometric|top|elevation]`. See [docs/render.md](docs/render.md) and the committed examples under [`docs/renders/`](docs/renders/).
+- Deterministic orthographic SVG diagnostic renderer as a backend on the core Scene: `scarpa render BUILDING.json OUTPUT.svg [VIEW]` with `axonometric|top|elevation` uncut views and `plan:<level>[:<cut_height_mm>]` / `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>` cut views. See [docs/render.md](docs/render.md) and the committed examples under [`docs/renders/`](docs/renders/).
 
 Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what those statements actually mean and do not mean, and **[BUILD.md](BUILD.md)** for reproducible native commands and validation results.
 
@@ -31,11 +33,15 @@ Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what thos
 
 [`examples/wave-field-roof.scarpa.json`](examples/wave-field-roof.scarpa.json) contains a synthetic 12 m × 8 m rectangular wave/material-field demo (`600 mm` amplitude, `4 m` period, `24 × 4` height cells). Its fields include a sinusoidal thickness distribution, striped neutral field materials (`field-material-a` ... `field-material-e`, "Field material A" ... "Field material E"), and a varying conductivity property. It explicitly uses projected `FixedEnvelope` semantics, not a claimed coupled construction build-up or a surveyed real building.
 
+[`examples/ordinary-house.scarpa.json`](examples/ordinary-house.scarpa.json) is the **authored synthetic Phase 1 ordinary-building example** (`scarpa example ordinary-house`), not a survey of any real building: two storeys with levels (ground 0.000 m, upper +3.000 m, roof +5.700 m), grids A–D and 1–3, coupled and projected wall stacks with door/window openings and 24 mm glazing panes, a ground slab, an upper slab whose circular atrium is an evaluated profile hole formed by a full-height `ProfileExtrusion` subtract cut, a roof slab overhang profile, a curved quarter-annulus screen wall (two arcs), two circular columns, a horizontal porch beam (`HorizontalX` extrusion), and a garden room in a 30° rotated frame. Its committed renders under `docs/renders/` cover axonometric, top, elevation, `plan:ground` (1.2 m cut) and `section:x=6 m`; declared spaces remain boundary lists (no inferred rooms).
+
 ## Module map
 
 | File | Responsibility |
 | --- | --- |
-| [`src/model.blood`](src/model.blood) | Building/site data, schema validation, design fingerprints, v1→v2 migration |
+| [`src/model.blood`](src/model.blood) | Building/site data, schema v3 validation, design fingerprints, v1/v2→v3 migration |
+| [`src/datums.blood`](src/datums.blood) | Levels (ordered datum stacks) and grids (labelled axis families), validation and frames |
+| [`src/profile.blood`](src/profile.blood) | 2D profiles: line/arc rings, holes, closed-form area/perimeter, conforming arc tessellation, triangulation and line intervals |
 | [`src/ecs.blood`](src/ecs.blood) | Typed entities, component tables, and validated derived indexes |
 | [`src/contracts.blood`](src/contracts.blood) | Frames, datums, assemblies, ports, relations, and instance fields |
 | [`src/geometry.blood`](src/geometry.blood) | Source recipes, bounded backends, analytic points, topology, tolerances, and hashes |
