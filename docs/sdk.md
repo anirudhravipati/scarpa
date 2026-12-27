@@ -75,19 +75,25 @@ the render CLI diagnostic) can unwrap it exactly.
 | --- | --- | --- |
 | `Building` | `Building { summary }` | `BuildingSummary`: id, name, schema version, design hash, entity/material/scenario counts |
 | `ListEntities` | `Entities { entities }` | typed `Entity` list in declared order |
-| `GetEntity { entity_id }` | `Entity { entity }` | unknown id → `SdkError.Model(UnknownId)` |
-| `GetGeometry { entity_id }` | `Geometry { entity_id, component }` | `Option<Component>`: absent component returns `None` |
-| `GetMaterialStack { entity_id }` | `MaterialStack { entity_id, stack }` | `Option<MaterialStack>` |
+| `GetEntity { entity_id }` | `Entity { entity }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })` |
+| `GetGeometry { entity_id }` | `Geometry { entity_id, component }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry → `None` |
+| `GetMaterialStack { entity_id }` | `MaterialStack { entity_id, stack }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without a stack → `None` |
 | `ListOpenings` | `Openings { openings }` | typed `OpeningView` list |
-| `OpeningsForHost { host_id }` | `Openings { openings }` | openings hosted by `host_id` |
-| `GetAssembly { entity_id }` | `Assembly { entity_id, assembly }` | `Option<Assembly>` |
+| `OpeningsForHost { host_id }` | `Openings { openings }` | unknown `host_id` → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity hosting none → empty list |
+| `GetAssembly { entity_id }` | `Assembly { entity_id, assembly }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without an assembly → `None` |
 | `ListAssemblies` | `Assemblies { assemblies }` | `AssemblyView { entity_id, assembly }` |
-| `EvaluatedGeometry { entity_id }` | `EvaluatedGeometry { entity_id, evaluated }` | shared `SourceRecipe.evaluate()` result; unsupported geometry stays a typed `Unsupported` model error |
-| `MaterialPatches { entity_id }` | `MaterialPatches { entity_id, patches }` | shared `quantities.evaluated_material_patches()` |
-| `QuantityReport { boundary_id, scenario_id }` | `QuantityReport { report }` | `scenario_id: Option<str>`; `None` uses the single declared scenario (`quantity_report`), `Some(id)` uses `quantity_report_for_scenario` |
+| `EvaluatedGeometry { entity_id }` | `EvaluatedGeometry { entity_id, evaluated }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry → `UnknownId { kind: "geometry component" }`; unsupported geometry stays a typed `Unsupported` model error |
+| `MaterialPatches { entity_id }` | `MaterialPatches { entity_id, patches }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry/stack → empty list; otherwise shared `quantities.evaluated_material_patches()` |
+| `QuantityReport { boundary_id, scenario_id }` | `QuantityReport { report }` | unknown `boundary_id` → `SdkError.Model(UnknownId { kind: "entity", id })`; `scenario_id: Option<str>`; `None` uses the single declared scenario (`quantity_report`), `Some(id)` uses `quantity_report_for_scenario` |
 | `Scene` | `Scene { scene }` | view-neutral core Scene (`scarpa.scene.build_scene`) |
 | `Render { view }` | `Render { summary }` | Scene-backed SVG render (`scarpa.render.render_building`); `View.Plan`/`View.Section` fail as typed `Unsupported` model errors |
 | `DesignHash` | `DesignHash { design_hash }` | equals `Building.design_hash()` |
+
+Entity-id rule: every query whose input names an entity id validates that the
+entity exists first. An unknown id fails with
+`SdkError.Model(UnknownId { kind: "entity", id })`; an existing entity with an
+absent component is not an error and returns `None` (or an empty list), so
+callers can tell "no such entity" apart from "nothing attached".
 
 Example:
 
@@ -138,9 +144,10 @@ existing journal v2 `EditAssembly` events and replay outputs are unchanged.
 
 ### `rename-building` v1
 
-Requires a nonempty `new_name` (otherwise `SdkError.InvalidCommand`), sets the
-candidate name, validates the candidate and records before/after names and
-design hashes.
+Requires a nonempty, non-whitespace-only `new_name` (empty or whitespace-only
+names are rejected as `SdkError.InvalidCommand` in both preview and commit),
+sets the candidate name, validates the candidate and records before/after
+names and design hashes.
 
 ### Preview and commit
 
@@ -194,8 +201,10 @@ No dead API: the SDK is on real execution paths.
   `ChangeDetail` variant and constants/names; add a `docs/sdk.md` entry and
   preview/commit tests. Existing command records are not reinterpreted.
 - Adding a query means adding a `Query` variant and a typed `QueryResult`
-  variant carrying model/core types (never an untyped string blob). Unknown
-  entities keep returning typed model errors; absent components return `None`.
+  variant carrying model/core types (never an untyped string blob). It must
+  follow the entity-id rule: validate any named entity id first (unknown id →
+  typed `UnknownId { kind: "entity", id }`), and return `None`/an empty list
+  for an existing entity whose component is absent.
 - Capabilities and budgets are an evolving contract: Phase 0 offers only
   read/commit booleans plus one `ResourceBudget`; later phases may add scoped
   capabilities, per-entity permissions and additional budget dimensions without

@@ -451,6 +451,27 @@ test "SDK command validation fails atomically with typed errors" {
             },
             _ => assert false,
         }
+        // Whitespace-only names are rejected too (preview and commit), atomically.
+        let blank_rename = scarpa.sdk.Command.RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: "   " } }
+        match try { scarpa.sdk.preview(caps, building, blank_rename)? } {
+            .Err(scarpa.sdk.SdkError.InvalidCommand { command, detail }) => {
+                assert command == "rename-building"
+                assert detail.contains("not whitespace-only")
+            },
+            _ => assert false,
+        }
+        match try { scarpa.sdk.commit(caps, building, blank_rename)? } {
+            .Err(scarpa.sdk.SdkError.InvalidCommand { command, detail }) => {
+                assert command == "rename-building"
+                assert detail.contains("must be nonempty")
+            },
+            _ => assert false,
+        }
+        assert building.name == "Insulated wall with window (benchmark fixture)"
+        // Positive control: a name with internal spaces is still accepted.
+        let spaced_rename = scarpa.sdk.Command.RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: "Wall with internal spaces" } }
+        let spaced_preview = scarpa.sdk.preview(caps, building, spaced_rename)?
+        assert spaced_preview.candidate.name == "Wall with internal spaces"
         // Every failure left the original building value and hash unchanged (no partial state).
         assert building.to_json()? == before_json
         assert building.design_hash() == before_hash
@@ -555,5 +576,97 @@ test "scripted inspector routes through the SDK and replay stays byte-identical"
         let again = scarpa.sim.replay(building.clone(), first.journal)?
         assert again.building == first.building
         assert scarpa.sim.Journal.to_json(again.journal)? == journal_json
+    }
+}
+
+/// True only when the query failed with Model(UnknownId { kind: "entity", id })
+/// carrying the expected id. Used as a non-vacuous rejection helper: valid
+/// results and other error kinds both return false.
+fn is_unknown_entity(attempted: Result<scarpa.sdk.QueryResult, scarpa.sdk.SdkError>, expected_id: str) -> bool {
+    match attempted {
+        .Err(scarpa.sdk.SdkError.Model { error }) => match error {
+            .UnknownId { kind, id } => kind == "entity" && id == expected_id,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+test "SDK queries reject unknown entity ids and return None for absent components on known entities" {
+    provide { std.sys.SystemFs } {
+        let building = load(WALL)?
+        let caps = scarpa.sdk.Capabilities.read_only()
+        let unknown = "missing-entity"
+        // Unknown entity ids fail with the typed model UnknownId (kind "entity").
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetEntity { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetGeometry { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetMaterialStack { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetAssembly { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .OpeningsForHost { host_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .MaterialPatches { entity_id: unknown.clone() })? }, unknown)
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .EvaluatedGeometry { entity_id: unknown.clone() })? }, unknown)
+        let scenario_id = building.scenarios[0].id.clone()
+        assert is_unknown_entity(try { scarpa.sdk.query(building, caps, .QuantityReport { boundary_id: unknown.clone(), scenario_id: .Some(scenario_id) })? }, unknown)
+        // Positive controls for the rejection helper: a successful query and a
+        // different failure kind both return false.
+        assert !is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetGeometry { entity_id: "wall-south" })? }, unknown)
+        assert !is_unknown_entity(try { scarpa.sdk.query(building, caps, .Render { view: .Plan })? }, unknown)
+        assert !is_unknown_entity(try { scarpa.sdk.query(building, caps, .GetEntity { entity_id: unknown.clone() })? }, "other-id")
+        // Existing entities without the component return None/empty, never an error.
+        match scarpa.sdk.query(building, caps, .GetGeometry { entity_id: "inspector-01" })? {
+            .Geometry { entity_id, component } => { assert entity_id == "inspector-01" && component is .None },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetMaterialStack { entity_id: "inspector-01" })? {
+            .MaterialStack { entity_id, stack } => { assert entity_id == "inspector-01" && stack is .None },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetAssembly { entity_id: "inspector-01" })? {
+            .Assembly { entity_id, assembly } => { assert entity_id == "inspector-01" && assembly is .None },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetAssembly { entity_id: "room-01" })? {
+            .Assembly { assembly, .. } => assert assembly is .None,
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .MaterialPatches { entity_id: "inspector-01" })? {
+            .MaterialPatches { entity_id, patches } => { assert entity_id == "inspector-01" && patches.len() == 0 },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .OpeningsForHost { host_id: "room-01" })? {
+            .Openings { openings } => assert openings.len() == 0,
+            _ => assert false,
+        }
+        // A known entity with the component still returns it.
+        match scarpa.sdk.query(building, caps, .GetGeometry { entity_id: "wall-south" })? {
+            .Geometry { component, .. } => assert component is .Some(_),
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetMaterialStack { entity_id: "wall-south" })? {
+            .MaterialStack { stack, .. } => assert stack is .Some(_),
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .GetAssembly { entity_id: "wall-south" })? {
+            .Assembly { assembly, .. } => assert assembly is .Some(_),
+            _ => assert false,
+        }
+        match scarpa.sdk.query(building, caps, .MaterialPatches { entity_id: "wall-south" })? {
+            .MaterialPatches { patches, .. } => assert patches.len() == 3,
+            _ => assert false,
+        }
+        // EvaluatedGeometry on a known entity with no geometry component keeps
+        // the model's typed "geometry component" UnknownId (distinct from
+        // "entity" for an unknown id).
+        let no_geometry = try { scarpa.sdk.query(building, caps, .EvaluatedGeometry { entity_id: "inspector-01" })? }
+        match no_geometry {
+            .Err(scarpa.sdk.SdkError.Model { error }) => match error {
+                .UnknownId { kind, id } => {
+                    assert kind == "geometry component"
+                    assert id == "inspector-01"
+                },
+                _ => assert false,
+            },
+            _ => assert false,
+        }
     }
 }

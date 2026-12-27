@@ -160,7 +160,11 @@ strings. Caption clauses are conditional on Scene facts:
   face = last declared layer`, `EnvelopeCoupled cut faces show the evaluated
   layer build-up as bands`) or FixedEnvelope fields (`FixedEnvelope: projected
   fields, not a coupled build-up; cut faces stay neutral`);
-- sentences are word-wrapped deterministically to 200 characters per line.
+- sentences are word-wrapped deterministically to 200 characters per line;
+- the SVG backend reserves one line per wrapped sentence (never truncating:
+  `caption_canvas_height` grows the canvas height to fit every caption and
+  legend-note baseline plus a descender margin when the fixed 760 px height is
+  not enough).
 
 `legend(scene, drawn_quads)` returns the materials actually drawn in
 declared material order plus whether the neutral role colour was used.
@@ -172,7 +176,9 @@ An SVG backend (`scarpa.render.render_scene`) consumes a Scene and a
 `scarpa.sdk.query(.Render { view })`):
 
 1. checks the view kind, selects visible faces and quads;
-2. projects world quads with the view basis into the fixed 1120 × 760 layout;
+2. projects world quads with the view basis into the fixed 1120 px wide layout
+   (760 px tall for the committed examples; the height grows deterministically
+   when caption or legend-note lines would otherwise fall outside the canvas);
 3. orders axis-aligned colour quads exactly far-to-near with the BSP over quad
    planes (split pieces keep parent identity and only stroke sides on the
    parent face outline);

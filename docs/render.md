@@ -67,7 +67,13 @@ renamed accordingly (`wall-plan.svg` → `wall-top.svg`, `wall-front.svg` →
 
 ## Output and layout
 
-Fixed 1120 x 760 px vector document. The drawing area is a left plot panel with
+Fixed 1120 px wide vector document, 760 px tall for the committed examples.
+The canvas height grows deterministically (integer px) when caption or
+legend-note text needs more vertical room — the height is computed from the
+emitted line counts so every text baseline stays inside the canvas; caption
+lines are never truncated, dropped or wrapped off-canvas (a valid
+multi-opening building, for example, grows the canvas to fit its glazing
+sentences). The drawing area is a left plot panel with
 the model, a right legend panel, a scale-bar strip, an orientation triad and
 caption lines. Output contains no randomness, wall clock, timestamps or external
 assets (no textures, fonts, images, shadows, gradients or global illumination);

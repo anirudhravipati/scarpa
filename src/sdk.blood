@@ -168,19 +168,30 @@ fn run_query(building: scarpa.model.Building, request: Query) -> QueryResult fai
         } },
         .ListEntities => .Entities { entities: building.entities.entities.clone() },
         .GetEntity { entity_id } => .Entity { entity: building.entities.entity(entity_id)? },
-        .GetGeometry { entity_id } => .Geometry { entity_id: entity_id.clone(), component: building.entities.optional_geometry(entity_id) },
-        .GetMaterialStack { entity_id } => .MaterialStack { entity_id: entity_id.clone(), stack: building.entities.optional_material_stack(entity_id) },
+        // Every query naming an entity id validates that the entity exists
+        // first: an unknown id is a typed UnknownId (kind "entity") model error,
+        // while an existing entity with an absent component returns None/empty.
+        .GetGeometry { entity_id } => {
+            let _ = building.entities.entity(entity_id)?
+            .Geometry { entity_id: entity_id.clone(), component: building.entities.optional_geometry(entity_id) }
+        },
+        .GetMaterialStack { entity_id } => {
+            let _ = building.entities.entity(entity_id)?
+            .MaterialStack { entity_id: entity_id.clone(), stack: building.entities.optional_material_stack(entity_id) }
+        },
         .ListOpenings => {
             let openings: Vec<OpeningView> = []
             for entry in building.entities.openings { openings.push(opening_view(building, entry)) }
             .Openings { openings: openings }
         },
         .OpeningsForHost { host_id } => {
+            let _ = building.entities.entity(host_id)?
             let openings: Vec<OpeningView> = []
             for entry in building.entities.openings_for_host(host_id) { openings.push(opening_view(building, entry)) }
             .Openings { openings: openings }
         },
         .GetAssembly { entity_id } => {
+            let _ = building.entities.entity(entity_id)?
             let assembly: Option<scarpa.contracts.Assembly> = .None
             if building.entities.index.assemblies.lookup(entity_id) is .Some(_) {
                 assembly = .Some(building.entities.assembly(entity_id)?)
@@ -200,6 +211,7 @@ fn run_query(building: scarpa.model.Building, request: Query) -> QueryResult fai
             .EvaluatedGeometry { entity_id: entity_id.clone(), evaluated: evaluated }
         },
         .MaterialPatches { entity_id } => {
+            let _ = building.entities.entity(entity_id)?
             let patches = scarpa.quantities.evaluated_material_patches(building, entity_id)?
             .MaterialPatches { entity_id: entity_id.clone(), patches: patches }
         },
@@ -222,9 +234,11 @@ fn run_query(building: scarpa.model.Building, request: Query) -> QueryResult fai
     }
 }
 
-/// Execute a typed read query under a capability. Missing components return
-/// `None` inside the typed result; unknown entities, unsupported evaluation
-/// and render failures keep their typed `ModelError` inside `SdkError.Model`.
+/// Execute a typed read query under a capability. An unknown entity id fails
+/// with the model's typed `UnknownId { kind: "entity", id }`; an existing
+/// entity with an absent component returns `None` (or an empty list) inside
+/// the typed result. Unsupported evaluation and render failures keep their
+/// typed `ModelError` inside `SdkError.Model`.
 pub fn query(building: scarpa.model.Building, caps: Capabilities, request: Query) -> QueryResult fails { SdkError } {
     if !caps.can_read { fail .Forbidden { operation: "query", capability: "read" } }
     let attempt = try { run_query(building, request)? }
@@ -367,8 +381,8 @@ fn preflight_command(command: Command) -> () fails { SdkError } {
     match command {
         .EditAssembly { .. } => {},
         .RenameBuilding { edit } => {
-            if edit.new_name.is_empty() {
-                fail .InvalidCommand { command: COMMAND_RENAME_BUILDING, detail: "new building name must be nonempty" }
+            if edit.new_name.trim().is_empty() {
+                fail .InvalidCommand { command: COMMAND_RENAME_BUILDING, detail: "new building name must be nonempty and not whitespace-only" }
             }
         },
     }

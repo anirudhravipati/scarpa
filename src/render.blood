@@ -19,6 +19,14 @@ const FIT_WIDTH: f64 = 720.0
 const FIT_HEIGHT: f64 = 468.0
 const STRIP_Y: f64 = 594.0
 const STRIP_HEIGHT: f64 = 70.0
+const CAPTION_TOP_Y: f64 = 678.0
+const CAPTION_LINE_STEP: f64 = 14.5
+const LEGEND_TOP_Y: f64 = 176.0
+const LEGEND_ROW_STEP: f64 = 22.0
+const LEGEND_NOTES_OFFSET: f64 = 13.0
+const LEGEND_NOTE_STEP: f64 = 13.5
+const NEUTRAL_ROW_STEP: f64 = 24.0
+const BOTTOM_MARGIN: f64 = 9.25
 const INK: str = "#1B222A"
 const MUTED_INK: str = "#4B5560"
 const EDGE: str = "#20262C"
@@ -405,8 +413,25 @@ pub fn ordered_quads(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinitio
     bsp_order(move quads, view)
 }
 
-/// Render a core Scene and view definition as a deterministic fixed-size
-/// orthographic SVG document.
+/// Vertical layout of the text blocks beneath the drawing. Caption lines start
+/// at `CAPTION_TOP_Y` and step `CAPTION_LINE_STEP`; legend notes start after
+/// the swatch rows (plus the neutral-role row when drawn) and step
+/// `LEGEND_NOTE_STEP`. The canvas height is at least `CANVAS_HEIGHT` (760 px)
+/// and grows deterministically to fit the lowest emitted text baseline plus a
+/// `BOTTOM_MARGIN` descender margin, so no caption or legend line is emitted
+/// outside the SVG canvas and nothing is silently truncated or dropped.
+pub fn caption_canvas_height(scope_line_count: u64, legend_swatch_count: u64, legend_note_count: u64, neutral_used: bool) -> u64 {
+    let caption_bottom = if scope_line_count == 0 { CAPTION_TOP_Y } else { CAPTION_TOP_Y + CAPTION_LINE_STEP * (scope_line_count - 1).to_f64() }
+    let notes_y = LEGEND_TOP_Y + LEGEND_ROW_STEP * legend_swatch_count.to_f64() + 2.0 + (if neutral_used { NEUTRAL_ROW_STEP } else { 0.0 })
+    let notes_bottom = if legend_note_count == 0 { notes_y } else { notes_y + LEGEND_NOTES_OFFSET + LEGEND_NOTE_STEP * (legend_note_count - 1).to_f64() }
+    let bottom = if caption_bottom > notes_bottom { caption_bottom } else { notes_bottom }
+    let required: i64 = (bottom + BOTTOM_MARGIN).round().to_i64()
+    if required <= 760 { CANVAS_HEIGHT } else { required.to_u64() }
+}
+
+/// Render a core Scene and view definition as a deterministic orthographic SVG
+/// document: 1120 px wide, 760 px tall for the committed fixtures and taller
+/// only when caption or legend text needs more vertical room.
 pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition) -> RenderSummary fails { scarpa.model.ModelError } {
     scarpa.scene.ensure_view_supported(view)?
     let visible_indices = scene.visible_face_indices(view)
@@ -460,6 +485,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     let legend = scarpa.scene.legend(scene, ordered)
     let words = scarpa.scene.caption(scene, view, visible_indices.len(), quad_count)
     let view_label = words.view_label.clone()
+    let canvas_height = caption_canvas_height(words.scope_lines.len(), legend.swatches.len(), words.legend_notes.len(), legend.neutral_used)
 
     // --- SVG document ---
     let escaped_title = xml_escape(words.title)?
@@ -468,10 +494,10 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     let escaped_facts = xml_escape(words.facts_line)?
     let escaped_faces = xml_escape(words.faces_line)?
     let lines: Vec<str> = []
-    lines.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${CANVAS_WIDTH}\" height=\"${CANVAS_HEIGHT}\" viewBox=\"0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}\" font-family=\"'Segoe UI', 'Helvetica Neue', Arial, sans-serif\">")
+    lines.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${CANVAS_WIDTH}\" height=\"${canvas_height}\" viewBox=\"0 0 ${CANVAS_WIDTH} ${canvas_height}\" font-family=\"'Segoe UI', 'Helvetica Neue', Arial, sans-serif\">")
     lines.push("<title>${escaped_document_title}</title>")
     lines.push("<desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>")
-    lines.push("<rect x=\"0\" y=\"0\" width=\"${CANVAS_WIDTH}\" height=\"${CANVAS_HEIGHT}\" fill=\"${BACKGROUND}\"/>")
+    lines.push("<rect x=\"0\" y=\"0\" width=\"${CANVAS_WIDTH}\" height=\"${canvas_height}\" fill=\"${BACKGROUND}\"/>")
     lines.push("<text x=\"36\" y=\"38\" font-size=\"21\" font-weight=\"700\" fill=\"${INK}\">${escaped_title}</text>")
     lines.push("<text x=\"36\" y=\"60\" font-size=\"12.5\" fill=\"${MUTED_INK}\">${escaped_header}</text>")
     lines.push("<text x=\"36\" y=\"79\" font-size=\"11.5\" fill=\"${MUTED_INK}\">${escaped_facts}</text>")
@@ -492,24 +518,24 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     // Legend panel: entries come from the Scene palette and the materials drawn.
     lines.push("<text x=\"852\" y=\"136\" font-size=\"13\" font-weight=\"700\" fill=\"${INK}\">${xml_escape(words.legend_title)?}</text>")
     lines.push("<text x=\"852\" y=\"152\" font-size=\"10\" fill=\"${MUTED_INK}\">${xml_escape(words.legend_subtitle)?}</text>")
-    let legend_y = 176.0
+    let legend_y = LEGEND_TOP_Y
     for i in 0..legend.swatches.len() {
         let colour = legend.swatches[i].colour.clone()
-        let text_y = legend_y + 22.0 * i.to_f64()
+        let text_y = legend_y + LEGEND_ROW_STEP * i.to_f64()
         lines.push("<rect x=\"852\" y=\"${fmt_fixed(text_y - 9.0, 1)}\" width=\"16\" height=\"11\" fill=\"${colour}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
         let escaped_material = xml_escape(legend.swatches[i].id)?
         lines.push("<text x=\"876\" y=\"${fmt_fixed(text_y, 1)}\" font-size=\"11.5\" fill=\"${INK}\">${escaped_material}</text>")
     }
-    let notes_y = legend_y + 22.0 * legend.swatches.len().to_f64() + 2.0
+    let notes_y = legend_y + LEGEND_ROW_STEP * legend.swatches.len().to_f64() + 2.0
     let neutral = scarpa.scene.neutral_colour()
     if legend.neutral_used {
         lines.push("<rect x=\"852\" y=\"${fmt_fixed(notes_y - 9.0, 1)}\" width=\"16\" height=\"11\" fill=\"${neutral}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
         lines.push("<text x=\"876\" y=\"${fmt_fixed(notes_y, 1)}\" font-size=\"11.5\" fill=\"${INK}\">${xml_escape(words.neutral_label)?}</text>")
-        notes_y += 24.0
+        notes_y += NEUTRAL_ROW_STEP
     }
     lines.push("<line x1=\"852\" y1=\"${fmt_fixed(notes_y - 6.0, 1)}\" x2=\"1068\" y2=\"${fmt_fixed(notes_y - 6.0, 1)}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
     for i in 0..words.legend_notes.len() {
-        lines.push("<text x=\"852\" y=\"${fmt_fixed(notes_y + 13.0 + 13.5 * i.to_f64(), 1)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${xml_escape(words.legend_notes[i])?}</text>")
+        lines.push("<text x=\"852\" y=\"${fmt_fixed(notes_y + LEGEND_NOTES_OFFSET + LEGEND_NOTE_STEP * i.to_f64(), 1)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${xml_escape(words.legend_notes[i])?}</text>")
     }
 
     // Scale cue: a nice metre length drawn along the projected +X axis.
@@ -560,9 +586,10 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     }
     lines.push("<text x=\"704\" y=\"612\" font-size=\"9.5\" fill=\"${MUTED_INK}\">axes</text>")
 
-    // Caption: core-owned vocabulary, worded from Scene facts.
+    // Caption: core-owned vocabulary, worded from Scene facts. The canvas
+    // height was computed above so every line baseline lies inside the canvas.
     for i in 0..words.scope_lines.len() {
-        let line_y = fmt_fixed(678.0 + 14.5 * i.to_f64(), 1)
+        let line_y = fmt_fixed(CAPTION_TOP_Y + CAPTION_LINE_STEP * i.to_f64(), 1)
         lines.push("<text x=\"36\" y=\"${line_y}\" font-size=\"10.5\" fill=\"${MUTED_INK}\">${xml_escape(words.scope_lines[i])?}</text>")
     }
     lines.push("</svg>")
