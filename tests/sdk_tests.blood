@@ -68,7 +68,7 @@ test "SDK queries read the same model, evaluated data and Scene as core APIs" {
             .Building { summary } => {
                 assert summary.id == "scarpa-small"
                 assert summary.name == "Insulated wall with window (benchmark fixture)"
-                assert summary.schema_version == 2
+                assert summary.schema_version == 3
                 assert summary.design_hash == building.design_hash()
                 assert summary.entity_count == building.entities.entities.len()
                 assert summary.material_count == 4 && summary.scenario_count == 1
@@ -259,7 +259,7 @@ test "SDK queries read the same model, evaluated data and Scene as core APIs" {
             .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
                 .Unsupported { feature, detail } => {
                     assert feature == "plan cut view"
-                    assert detail.contains("plan cuts are not implemented")
+                    assert detail.contains("a plan cut needs a level and cut height")
                 },
                 _ => assert false,
             },

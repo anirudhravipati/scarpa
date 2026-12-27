@@ -120,7 +120,7 @@ fn two_wall_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std
     }))
     store.reindex()?
     let building = scarpa.model.Building {
-        schema_version: 2,
+        schema_version: 3,
         id: "two-wall-overlap",
         name: "Disjoint walls with overlapping screen projections",
         materials: base.materials.clone(),
@@ -535,7 +535,7 @@ test "scene-backed renderer re-emits committed SVGs byte-identically" {
         assert std.sys.Fs.read_text("docs/renders/wave-field-axonometric.svg")? == scarpa.render.render_scene(wave_scene, axo)?.svg
         assert std.sys.Fs.read_text("docs/renders/wave-field-top.svg")? == scarpa.render.render_scene(wave_scene, top)?.svg
         assert std.sys.Fs.read_text("docs/renders/wave-field-elevation.svg")? == scarpa.render.render_scene(wave_scene, elevation)?.svg
-        // Reserved Plan/Section cut kinds are wired as typed failures, never an uncut drawing.
+        // Incomplete Plan/Section requests (no resolved cut plane) stay typed failures, never an uncut drawing.
         assert scarpa.render.parse_view("plan") is .Some(.Plan)
         assert scarpa.render.parse_view("section") is .Some(.Section)
         assert scarpa.render.parse_view("front") is .None
@@ -545,7 +545,7 @@ test "scene-backed renderer re-emits committed SVGs byte-identically" {
         match plan_render {
             .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
                 assert feature == "plan cut view"
-                assert detail.contains("plan cuts are not implemented")
+                assert detail.contains("a plan cut needs a level and cut height")
             },
             _ => assert false,
         }
@@ -553,7 +553,7 @@ test "scene-backed renderer re-emits committed SVGs byte-identically" {
         match section_render {
             .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
                 assert feature == "section cut view"
-                assert detail.contains("section cuts are not implemented")
+                assert detail.contains("a section cut needs an axis-aligned vertical cut plane")
             },
             _ => assert false,
         }

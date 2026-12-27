@@ -97,7 +97,7 @@ fn two_wall_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std
     }))
     store.reindex()?
     let building = scarpa.model.Building {
-        schema_version: 2,
+        schema_version: 3,
         id: "two-wall-overlap",
         name: "Disjoint walls with overlapping screen projections",
         materials: base.materials.clone(),
@@ -396,7 +396,7 @@ test "renderer projects the same model to byte-identical SVG in each supported v
         match plan_fail {
             .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
                 assert feature == "plan cut view"
-                assert detail.contains("plan cuts are not implemented")
+                assert detail.contains("a plan cut needs a level and cut height")
             },
             _ => assert false,
         }
@@ -405,7 +405,7 @@ test "renderer projects the same model to byte-identical SVG in each supported v
         match section_fail {
             .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
                 assert feature == "section cut view"
-                assert detail.contains("section cuts are not implemented")
+                assert detail.contains("a section cut needs an axis-aligned vertical cut plane")
             },
             _ => assert false,
         }
@@ -738,7 +738,7 @@ test "native render command writes identical deterministic SVG and keeps exit co
         let plan_err = std.sys.Stdio.Capture.stderr_text()?
         assert plan_err.contains("scarpa render for $EXAMPLE")
         assert plan_err.contains("unsupported plan cut view")
-        assert plan_err.contains("plan cuts are not implemented")
+        assert plan_err.contains("a plan cut needs a level and cut height")
         assert !std.sys.Fs.exists(plan_out)?
         let section_out = "build/renderer-cli-wall-section.svg"
         std.sys.Stdio.Capture.clear_stderr()
@@ -746,7 +746,7 @@ test "native render command writes identical deterministic SVG and keeps exit co
         assert section_code.is_none()
         let section_err = std.sys.Stdio.Capture.stderr_text()?
         assert section_err.contains("unsupported section cut view")
-        assert section_err.contains("section cuts are not implemented")
+        assert section_err.contains("a section cut needs an axis-aligned vertical cut plane")
         assert !std.sys.Fs.exists(section_out)?
     }
 }
@@ -910,6 +910,11 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
             "docs/renders/wave-field-axonometric.svg",
             "docs/renders/wave-field-top.svg",
             "docs/renders/wave-field-elevation.svg",
+            "docs/renders/ordinary-house-axonometric.svg",
+            "docs/renders/ordinary-house-top.svg",
+            "docs/renders/ordinary-house-elevation.svg",
+            "docs/renders/ordinary-house-plan-ground.svg",
+            "docs/renders/ordinary-house-section-x6m.svg",
             "docs/render.md",
             "docs/scene.md",
             "docs/sdk.md",
@@ -925,7 +930,7 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
         // Example JSON keeps the core schema field names (substrate_id / Substrate attachment)
         // but must not carry typological or real-building claims.
         let json_banned: Vec<str> = ["Aalto", "recessed", "plan view", "courtyard", "courtyard room", "Studio"]
-        let json_files: Vec<str> = ["examples/insulated-wall.scarpa.json", "examples/wave-field-roof.scarpa.json"]
+        let json_files: Vec<str> = ["examples/insulated-wall.scarpa.json", "examples/wave-field-roof.scarpa.json", "examples/ordinary-house.scarpa.json"]
         for path in json_files {
             let text = std.sys.Fs.read_text(path)?
             for term in json_banned {
@@ -953,6 +958,11 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
         assert find_text(wall_text, "homogeneous conduction layer") is .Some(_)
         assert find_text(wall_text, "no frame, sill, head, jamb or reveal modelled") is .Some(_)
         assert find_text(wall_text, "Coupled datum face = first declared layer") is .Some(_)
+        let house_plan_text = std.sys.Fs.read_text("docs/renders/ordinary-house-plan-ground.svg")?
+        assert find_text(house_plan_text, "Horizontal plan cut at z = 1.2 m") is .Some(_)
+        assert find_text(house_plan_text, "authored synthetic Phase 1 example, not a surveyed building") is .Some(_)
+        let house_section_text = std.sys.Fs.read_text("docs/renders/ordinary-house-section-x6m.svg")?
+        assert find_text(house_section_text, "Vertical section cut at x = 6 m looking toward -X") is .Some(_)
         let wave_text = std.sys.Fs.read_text("docs/renders/wave-field-axonometric.svg")?
         assert find_text(wave_text, "field-material-b") is .Some(_)
         assert find_text(wave_text, "FixedEnvelope: projected fields, not a") is .Some(_)
