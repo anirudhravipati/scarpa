@@ -564,7 +564,7 @@ test "sheet composes plan, section and schedule with titleblock, register and de
         scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
         scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
     ]
-    let spec = scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section, door/window schedule", panels: panels }
+    let spec = scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section and door/window schedule", panels: panels }
     let summary = scarpa.sheet.render_sheet(house, spec)?
     assert summary.sheet_id == "A101" && summary.panel_count == 3 && summary.view_count == 2 && summary.schedule_count == 1
     assert summary.design_hash == house.design_hash()
@@ -585,7 +585,7 @@ test "sheet composes plan, section and schedule with titleblock, register and de
     let svg = summary.svg
     assert svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"594mm\" height=\"420mm\" viewBox=\"0 0 594 420\"")
     assert svg.ends_with("</svg>")
-    assert svg.contains("<title>A101 General arrangement: plan, section, door/window schedule — ordinary-house (model-derived documentation sheet)</title>")
+    assert svg.contains("<title>A101 General arrangement: plan, section and door/window schedule — ordinary-house (model-derived documentation sheet)</title>")
     assert svg.contains(">A101</text>")
     assert svg.contains(">SCARPA</text>")
     assert svg.contains(">Plan — Ground floor, horizontal cut at z = 1.200 m · 1:100</text>")
@@ -594,8 +594,9 @@ test "sheet composes plan, section and schedule with titleblock, register and de
     assert svg.contains("exact scale 1:100 — 1:N means 1 m on the model =")
     assert svg.contains("Ground floor +0.000 m; Upper floor +3.000 m; Roof")
     assert svg.contains("FACTS 0 / DERIVED ${summary.derived_values} / ESTIMATES 0; model-derived")
-    assert svg.contains(">drawing from the declared nominal model — not a</text>")
-    assert svg.contains(">surveyed drawing</text>")
+    assert svg.contains(">FACTS 0 / DERIVED ${summary.derived_values} / ESTIMATES 0; model-derived drawing from the declared nominal model —</text>")
+    assert svg.contains(">not a surveyed drawing</text>")
+    assert svg.contains("nominal source, not a surveyed building</text>")
     assert svg.contains(">south-door</text>") && svg.contains(">partition-door-ground</text>")
     assert svg.contains("2 m at 1:100")
     // The sheet never dates itself: no wall clock, no year stamp.
@@ -608,7 +609,7 @@ test "sheet composes plan, section and schedule with titleblock, register and de
         scarpa.sheet.SheetPanel.View { view: .Axonometric, scale_denominator: 200 },
     ]
     let all_summary = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A102", title: "Schedules and axonometric", panels: all_panels.clone() })?
-    assert all_summary.view_count == 1 && all_summary.schedule_count == 2 && all_summary.derived_values == 91
+    assert all_summary.view_count == 1 && all_summary.schedule_count == 2 && all_summary.derived_values == 92
     assert all_summary.svg.contains(">Declared spaces — floor areas (declared spaces, not an inferred room)</text>")
     assert all_summary.svg.contains(">Element takeoff — elevation area and volumes</text>")
     assert all_summary.svg.contains("exact scale 1:200 — 1:N means 1 m on the model =")
@@ -891,7 +892,7 @@ test "CLI schedule and sheet commands write deterministic outputs and fail typed
         // Sheet: exit 0, deterministic bytes, summary carries the register.
         let sheet_path = "build/phase2-sheet.svg"
         std.sys.Stdio.Capture.clear_stdout()
-        assert scarpa.cli.dispatch(["sheet", example_path.clone(), sheet_path.clone(), "A101", "General arrangement: plan, section, door/window schedule", "plan:ground:1200@100", "section:x:6000:-x@100", "schedule:openings"])? == 0
+        assert scarpa.cli.dispatch(["sheet", example_path.clone(), sheet_path.clone(), "A101", "General arrangement: plan, section and door/window schedule", "plan:ground:1200@100", "section:x:6000:-x@100", "schedule:openings"])? == 0
         let sheet_out = std.sys.Stdio.Capture.stdout_text()?
         assert sheet_out.contains("Wrote sheet A101 for ordinary-house (3 panels: 2 views, 1 schedules)")
         let sheet_svg = std.sys.Fs.read_text(sheet_path)?
@@ -900,12 +901,13 @@ test "CLI schedule and sheet commands write deterministic outputs and fail typed
             scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
             scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
         ]
-        assert sheet_svg == scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section, door/window schedule", panels: direct_panels })?.svg
+        assert sheet_svg == scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section and door/window schedule", panels: direct_panels })?.svg
         // Usage errors: too few arguments, unknown panel syntax, bad denominator.
         assert scarpa.cli.dispatch(["sheet", example_path.clone(), "build/phase2-bad.svg", "A101", "Missing panels"])? == 2
         assert scarpa.cli.dispatch(["sheet", example_path.clone(), "build/phase2-bad.svg", "A101", "Bad panel", "plan:ground:1200@0"])? == 2
         assert scarpa.cli.dispatch(["sheet", example_path.clone(), "build/phase2-bad.svg", "A101", "Bad panel", "schedule:sunshine"])? == 2
         assert scarpa.cli.dispatch(["sheet", example_path.clone(), "build/phase2-bad.svg", "A101", "Bad panel", "front"])? == 2
+        assert scarpa.cli.dispatch(["sheet", example_path.clone(), "build/phase2-bad.txt", "A101", "Bad extension", "elevation@200"])? == 2
         // Typed failure: a view that does not fit is reported and writes no file.
         let bad_sheet_path = "build/phase2-too-big.svg"
         std.sys.Stdio.Capture.clear_stderr()
@@ -932,6 +934,314 @@ test "CLI schedule and sheet commands write deterministic outputs and fail typed
     }
 }
 
+// ------------------------------------- review successor: fit and honesty ----
+
+fn find_after(text: str, marker: str) -> u64 {
+    text.find(marker) catch { std.NotFound { .. } => 0 }
+}
+
+fn svg_attr_number(line: str, marker: str) -> f64 {
+    let at = find_after(line, marker)
+    if at == 0 { return 0.0 }
+    let rest = line[at + marker.len()..line.len()].clone()
+    let quote = find_after(rest, "\"")
+    if quote == 0 { return 0.0 }
+    std.num.parse_f64(rest[0..quote].clone()) ?? 0.0
+}
+
+fn svg_text_content(line: str) -> str {
+    let open = find_after(line, ">")
+    if open == 0 || line.len() < open + 8 { return "" }
+    line[open + 1..line.len() - 7].clone()
+}
+
+fn repeated(token: str, count: u64) -> str {
+    let out = ""
+    for _ in 0..count { out.push(token) }
+    out
+}
+
+/// FixedEnvelope pier: 0.8 m long (X) x 3.0 m deep (Y) x 3.0 m tall, with a
+/// 0.4 x 1.3 m declared opening cut through the x-z face (normal Y).
+fn pier_with_opening() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let wall = load(WALL)?
+    let store = scarpa.ecs.Store.empty()
+    let rect = scarpa.geometry.checked_rectangle(0, 0, 800_000, 3_000_000)?
+    let tree = scarpa.geometry.extrusion(rect, 0, 3_000_000)?
+    let cut_rect = scarpa.geometry.checked_rectangle(200_000, 0, 600_000, 3_000_000)?
+    let cut_id = tree.nodes.len()
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id, operation: .Extrusion { rectangle: cut_rect, base_z_um: 500_000, height_um: 1_300_000 } })
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+    tree.root = cut_id + 1
+    store.entities.push(scarpa.ecs.Entity { id: "pier", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("pier", scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: tree, frame: scarpa.contracts.Frame.local_frame(), datum: .NegativeY, representation: .Nominal },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record("pier-opening", scarpa.fields.MaterialStack.constant([scarpa.fields.MaterialLayer { material_id: "clear-glass", thickness_um: 24_000 }])))
+    store.entities.push(scarpa.ecs.Entity { id: "pier-opening", kind: .Opening, kernels: [.Openings] })
+    store.openings.push(scarpa.ecs.record("pier-opening", scarpa.ecs.Opening {
+        host_entity_id: "pier",
+        kind: .Window,
+        placement_policy: .AbsoluteInHostFrame,
+        cut_node_id: .Some(cut_id),
+        min_u_um: 200_000,
+        min_v_um: 500_000,
+        width_um: 400_000,
+        height_um: 1_300_000,
+    }))
+    store.reindex()?
+    let building = empty_building("pier-probe", store)
+    building.materials = wall.materials.clone()
+    building.validate()?
+    building
+}
+
+/// The benchmark wall with its host geometry declared as an as-built survey
+/// representation (so `model_is_nominal` is false).
+fn surveyed_wall() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let wall = load(WALL)?
+    let surveyed = wall.clone()
+    for i in 0..surveyed.entities.geometry.len() {
+        if surveyed.entities.geometry[i].entity_id == "wall-south" {
+            surveyed.entities.geometry[i].value.source.representation = scarpa.geometry.Representation.AsBuilt {
+                survey_id: "test-survey-001",
+                observed_at_utc_epoch_seconds: 1_800_000_000,
+                provenance: scarpa.analysis.InputProvenance { source: "test survey", revision: "r1", applicability: "wall-south", uncertainty_fraction: .None },
+            }
+        }
+    }
+    surveyed.entities.reindex()?
+    surveyed.validate()?
+    surveyed
+}
+
+test "sheet derived count counts every printed numeric value and states model representation honestly" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        // Spaces panel alone: 5 rows x (area, perimeter) = 10 numeric cells +
+        // 4 totals (declared count, with-area, without-area, total area) = 14.
+        let spaces_only: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Spaces }]
+        let spaces_sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "S1", title: "Spaces only", panels: spaces_only.clone() })?
+        assert spaces_sheet.view_count == 0 && spaces_sheet.schedule_count == 1
+        assert spaces_sheet.derived_values == 14
+        assert spaces_sheet.register_line.starts_with("FACTS 0 / DERIVED 14 / ESTIMATES 0")
+        assert spaces_sheet.svg.contains("FACTS 0 / DERIVED 14 / ESTIMATES 0; model-derived")
+        // Openings panel alone: 5 rows x 5 numeric cells + 3 totals = 28.
+        let openings_only: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Openings }]
+        let openings_sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "S2", title: "Openings only", panels: openings_only })?
+        assert openings_sheet.derived_values == 28
+        // Takeoff panel alone: 10 opening-hosting rows with gross+net elevation
+        // (5 numeric cells each = 50) + 8 other rows (3 cells = 24) + 3 totals = 77.
+        let takeoff_only: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Takeoff }]
+        let takeoff_sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "S3", title: "Takeoff only", panels: takeoff_only })?
+        assert takeoff_sheet.derived_values == 77
+        // A schedule-only sheet builds no Scene and works for a geometry-less
+        // building that has no evaluable geometry at all.
+        let store = scarpa.ecs.Store.empty()
+        add_space(mut store, "paper-room", "Paper room", [], .None, .None)
+        store.reindex()?
+        let paper = empty_building("paper-probe", store)
+        paper.validate()?
+        let paper_sheet = scarpa.sheet.render_sheet(paper, scarpa.sheet.SheetSpec { sheet_id: "S4", title: "Paper spaces", panels: spaces_only.clone() })?
+        assert paper_sheet.derived_values == 4
+        assert paper_sheet.svg.contains("not claimed")
+        assert paper_sheet.svg.contains("no view panels (schedules only)")
+        // An AsBuilt model is stated as such in the titleblock Model value and
+        // the Register line; it is never called a nominal source.
+        let surveyed = surveyed_wall()?
+        let surveyed_sheet = scarpa.sheet.render_sheet(surveyed, scarpa.sheet.SheetSpec { sheet_id: "S5", title: "As-built wall", panels: spaces_only })?
+        assert surveyed_sheet.register_line.contains("model includes as-built survey representation; model-derived drawing, surveyed facts not counted")
+        assert !surveyed_sheet.register_line.contains("declared nominal model")
+        assert surveyed_sheet.svg.contains("includes as-built survey representation;")
+        assert surveyed_sheet.svg.contains(">surveyed facts not counted</text>")
+        assert !surveyed_sheet.svg.contains("nominal source")
+        // The standalone schedule text carries the same as-built register note.
+        let surveyed_text = scarpa.schedules.render_schedule_text(surveyed, .Spaces)?
+        assert surveyed_text.contains("FACTS 0 / DERIVED 5 / ESTIMATES 0; model includes as-built survey representation")
+        assert !surveyed_text.contains("declared nominal model")
+        // The nominal house sheet still says nominal (no as-built claim).
+        assert spaces_sheet.svg.contains("nominal source, not a surveyed building")
+        assert !spaces_sheet.svg.contains("as-built survey")
+    }
+}
+
+test "sheet titleblock wraps long tokens inside its column and fails typed when they cannot fit" {
+    let house = scarpa.examples.ordinary_house()?
+    let one_panel: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 }]
+    // 120-character unbroken sheet id: fails typed, never drawn across the page.
+    let long_id = repeated("S", 120)
+    let long_id_attempt = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: long_id.clone(), title: "Title", panels: one_panel.clone() })? }
+    match long_id_attempt {
+        .Err(error) => match error {
+            .Unsupported { feature, detail } => {
+                assert feature == "sheet titleblock fit"
+                assert detail.contains("sheet id")
+                assert detail.contains("exceeds the 120.00 mm titleblock column")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // 104-character unbroken title token: hard-wrapped inside the 120 mm column
+    // (52 uppercase T per line at font 3.0 bold); no single over-wide line.
+    let long_title = repeated("T", 104)
+    let wrapped_title = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "T1", title: long_title.clone(), panels: one_panel.clone() })?
+    assert wrapped_title.svg.contains(">${repeated("T", 52)}</text>")
+    assert !wrapped_title.svg.contains(">${long_title}</text>")
+    // 122-character unbroken building id: hard-wrapped inside the value column.
+    let wide = house.clone()
+    wide.id = repeated("X", 122)
+    wide.validate()?
+    let wide_sheet = scarpa.sheet.render_sheet(wide, scarpa.sheet.SheetSpec { sheet_id: "T2", title: "Wide id", panels: one_panel.clone() })?
+    assert wide_sheet.svg.contains(">${repeated("X", 69)}</text>")
+    assert !wide_sheet.svg.contains(">${repeated("X", 122)}</text>")
+    // Unicode: a long CJK sheet id is measured full-width and fails typed ...
+    let cjk_id = repeated("雨", 40)
+    let cjk_id_attempt = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: cjk_id.clone(), title: "Unicode", panels: one_panel.clone() })? }
+    match cjk_id_attempt {
+        .Err(error) => match error {
+            .Unsupported { feature, detail } => {
+                assert feature == "sheet titleblock fit"
+                assert detail.contains("sheet id")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // ... while a short CJK title is preserved as UTF-8 in the SVG.
+    let cjk_title = "住宅平面图与剖面说明"
+    let cjk_sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "T3", title: cjk_title.clone(), panels: one_panel.clone() })?
+    assert cjk_sheet.svg.contains(">${cjk_title}</text>")
+    // A title that cannot fit vertically fails typed instead of overflowing.
+    let giant_title = repeated("word ", 1200)
+    let giant_attempt = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "T4", title: giant_title, panels: one_panel })? }
+    match giant_attempt {
+        .Err(error) => match error {
+            .Unsupported { feature, .. } => assert feature == "sheet titleblock fit",
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+}
+
+test "standalone schedule SVG columns are measured so headers never overlap" {
+    let house = scarpa.examples.ordinary_house()?
+    for kind in [scarpa.schedules.ScheduleKind.Spaces, .Openings, .Takeoff] {
+        let expected_gaps: u64 = match kind { .Spaces => 6, .Openings => 12, .Takeoff => 11 }
+        let svg = scarpa.schedules.render_schedule_svg(house, kind)?
+        let ys: Vec<f64> = []
+        let xs: Vec<f64> = []
+        let texts: Vec<str> = []
+        for line in svg.split("\n") {
+            if line.starts_with("<text ") && line.contains("font-size=\"11.5\" font-weight=\"700\"") && line.contains("fill=\"#1B222A\"") {
+                ys.push(svg_attr_number(line, "y=\""))
+                xs.push(svg_attr_number(line, "x=\""))
+                texts.push(svg_text_content(line))
+            }
+        }
+        let checked: u64 = 0
+        for i in 0..ys.len() - 1 {
+            if ys[i] == ys[i + 1] {
+                let w = scarpa.scene.text_width_em(texts[i]) * 11.5 * 1.06
+                assert xs[i + 1] >= xs[i] + w
+                checked += 1
+            }
+        }
+        assert checked == expected_gaps
+    }
+    // The former collisions (boundary_count/boundary_count, gross_elev_m2/
+    // openings_m2, host_level/width_m) are now measured, non-overlapping columns.
+    let spaces_svg = scarpa.schedules.render_schedule_svg(house, .Spaces)?
+    assert spaces_svg.contains(">boundary_count</text>") && spaces_svg.contains(">floor_area_m2</text>")
+    assert spaces_svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1120\"")
+    // The takeoff table's measured columns exceed 1064 px, so the canvas
+    // widens deterministically (and the table spans it).
+    let takeoff_svg = scarpa.schedules.render_schedule_svg(house, .Takeoff)?
+    assert takeoff_svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1165\"")
+    // A schedule whose cell text cannot fit the deterministic table budget
+    // fails typed ...
+    let store = scarpa.ecs.Store.empty()
+    add_space(mut store, "wide-space", repeated("a", 450), [], .None, .None)
+    store.reindex()?
+    let wide = empty_building("wide-probe", store)
+    wide.validate()?
+    let wide_attempt = try { scarpa.schedules.render_schedule_svg(wide, .Spaces)? }
+    match wide_attempt {
+        .Err(error) => match error {
+            .Unsupported { feature, detail } => {
+                assert feature == "schedule table width"
+                assert detail.contains("exceeding the deterministic budget of 2600 px")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // ... while the text schedule stays complete and unwrapped.
+    assert scarpa.schedules.render_schedule_text(wide, .Spaces)?.contains(repeated("a", 450))
+}
+
+test "datum labels stay legible: panel knockouts over geometry and left-margin labels on sheets" {
+    let house = scarpa.examples.ordinary_house()?
+    let section = scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
+    // Ground and upper floor datum labels sit over geometry: each gets a
+    // panel-coloured knockout rectangle immediately before its text, above the
+    // dashed datum line.
+    assert section.svg.contains("<rect x=\"65.12\" y=\"570.40\" width=\"106.21\" height=\"9.69\" fill=\"#FBFAF7\"/>\n<text x=\"66.64\" y=\"578.00\" font-size=\"9.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
+    assert section.svg.contains("<rect x=\"65.12\" y=\"330.40\" width=\"100.70\" height=\"9.69\" fill=\"#FBFAF7\"/>\n<text x=\"66.64\" y=\"338.00\" font-size=\"9.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
+    // The roof label sits above the geometry: no knockout rectangle.
+    assert section.svg.contains("<text x=\"66.64\" y=\"122.00\" font-size=\"9.5\" fill=\"#4B5560\">Roof +5.700 m</text>")
+    assert !section.svg.contains("fill=\"#FBFAF7\"/>\n<text x=\"66.64\" y=\"122.00\"")
+    let elevation = scarpa.render.render_building(house, .Elevation)?
+    assert elevation.svg.contains("<rect x=\"40.48\" y=\"459.62\" width=\"106.21\" height=\"9.69\" fill=\"#FBFAF7\"/>\n<text x=\"42.00\" y=\"467.22\" font-size=\"9.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
+    assert elevation.svg.contains("<rect x=\"40.48\" y=\"339.38\" width=\"100.70\" height=\"9.69\" fill=\"#FBFAF7\"/>\n<text x=\"42.00\" y=\"346.98\" font-size=\"9.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
+    assert !elevation.svg.contains("fill=\"#FBFAF7\"/>\n<text x=\"42.00\" y=\"238.77\"")
+    // On the sheet the section datum labels are right-aligned before the
+    // datum line start, entirely outside the section geometry (which starts at
+    // x = 310.25 mm): they need no knockout.
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+    ]
+    let sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "Annotation layout probe", panels: panels })?
+    assert sheet.svg.contains("<text x=\"276.98\" y=\"135.40\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
+    assert sheet.svg.contains("<text x=\"278.43\" y=\"105.40\" font-size=\"2.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
+    assert sheet.svg.contains("<text x=\"286.38\" y=\"78.40\" font-size=\"2.5\" fill=\"#4B5560\">Roof +5.700 m</text>")
+    // Plan grid labels are single characters at the line ends, outside geometry.
+    assert sheet.svg.contains("<text x=\"30.23\" y=\"60.38\" font-size=\"2.5\" fill=\"#4B5560\">A</text>")
+    assert sheet.svg.contains("<text x=\"14.95\" y=\"138.30\" font-size=\"2.5\" fill=\"#4B5560\">1</text>")
+}
+
+test "takeoff deducts a declared opening from the face it cuts, not a larger perpendicular end face" {
+    provide { std.sys.SystemFs } {
+    let pier = pier_with_opening()?
+    let takeoff = scarpa.schedules.takeoff_schedule(pier)?
+    assert takeoff.rows.len() == 1
+    let row = takeoff.rows[0]
+    assert row.entity_id == "pier" && row.basis == "rectangular elevation outer leaf"
+    // Opening cut on the x-z face (normal Y): gross = 0.8 x 3.0 = 2.4 m2, NOT
+    // the larger 3.0 x 3.0 end face; opening 0.4 x 1.3 = 0.52 m2; net 1.88 m2.
+    assert close(opt_f64(row.gross_elevation_area_m2, 0.0), 2.4, 0.000_000_001)
+    assert close(row.opening_area_m2, 0.52, 0.000_000_001)
+    assert close(opt_f64(row.net_elevation_area_m2, 0.0), 1.88, 0.000_000_001)
+    assert close(row.gross_volume_m3, 0.8 * 3.0 * 3.0, 0.000_000_001)
+    assert close(row.net_volume_m3, 7.2 - 0.52 * 3.0, 0.000_000_001)
+    assert row.note.contains("outer face the declared openings are cut in")
+    // A wall without declared openings still reports its largest vertical face;
+    // an opening-hosting wall reports the face the openings are cut in.
+    let house = scarpa.examples.ordinary_house()?
+    let house_takeoff = scarpa.schedules.takeoff_schedule(house)?
+    let east = house_takeoff.rows[2]
+    assert east.entity_id == "east-wall"
+    assert close(opt_f64(east.gross_elevation_area_m2, 0.0), 6.4875 * 5.4, 0.000_000_001)
+    assert !east.note.contains("outer face the declared openings are cut in")
+    let south = house_takeoff.rows[0]
+    assert south.entity_id == "south-wall"
+    assert south.note.contains("outer face the declared openings are cut in")
+    }
+}
+
 // ----------------------------------------------------- committed artifacts ----
 
 test "committed Phase 2 artifacts are byte-identical to regenerated output" {
@@ -949,7 +1259,7 @@ test "committed Phase 2 artifacts are byte-identical to regenerated output" {
             scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
             scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
         ]
-        let spec = scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section, door/window schedule", panels: panels }
+        let spec = scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section and door/window schedule", panels: panels }
         assert std.sys.Fs.read_text("docs/renders/ordinary-house-sheet-a101.svg")? == scarpa.sheet.render_sheet(house, spec)?.svg
         // The committed wave-field example is persisted at schema v4.
         let wave = scarpa.examples.wave_field_roof()?

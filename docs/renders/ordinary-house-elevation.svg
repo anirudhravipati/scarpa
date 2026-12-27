@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="861" viewBox="0 0 1120 861" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>ordinary-house - Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building) (elevation evaluated-geometry diagnostic)</title>
+<title>ordinary-house - Two-storey house with garden room (authored synthetic example, not a surveyed building) (elevation evaluated-geometry diagnostic)</title>
 <desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>
 <rect x="0" y="0" width="1120" height="861" fill="#F1EEE7"/>
-<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">ordinary-house - Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)</text>
+<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">ordinary-house - Two-storey house with garden room (authored synthetic example, not a surveyed building)</text>
 <text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | elevation view | orthographic | looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)</text>
-<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design d0e3ad6c57bc | 23 geometry entities | 26 prisms | 0 height cells | 11 profile regions | bbox 17.9641 x 8.2 x 5.85 m</text>
+<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 13be9e55ca69 | 23 geometry entities | 26 prisms | 0 height cells | 11 profile regions | bbox 17.9641 x 8.2 x 5.85 m</text>
 <text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated solids after CSG | 26 evaluated material patches | 69 drawn visible fragments after exact occlusion clipping | 149 viewer-facing faces</text>
 <rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
@@ -353,8 +353,10 @@
 <line x1="651.16" y1="363.01" x2="591.04" y2="363.01" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <line x1="591.04" y1="363.01" x2="591.04" y2="356.99" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
 <line x1="38.00" y1="471.22" x2="822.00" y2="471.22" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
+<rect x="40.48" y="459.62" width="106.21" height="9.69" fill="#FBFAF7"/>
 <text x="42.00" y="467.22" font-size="9.5" fill="#4B5560">Ground floor +0.000 m</text>
 <line x1="38.00" y1="350.98" x2="822.00" y2="350.98" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
+<rect x="40.48" y="339.38" width="100.70" height="9.69" fill="#FBFAF7"/>
 <text x="42.00" y="346.98" font-size="9.5" fill="#4B5560">Upper floor +3.000 m</text>
 <line x1="38.00" y1="242.77" x2="822.00" y2="242.77" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
 <text x="42.00" y="238.77" font-size="9.5" fill="#4B5560">Roof +5.700 m</text>

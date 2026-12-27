@@ -568,6 +568,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     else if arguments[0] == "sheet" {
         if arguments.len() < 6 {
             reject_input("sheet needs BUILDING.json, OUTPUT.svg, SHEET_ID, TITLE and 1..6 panels (VIEW[@<scale_denominator>] or schedule:spaces|openings|takeoff)")
+        } else if !arguments[2].ends_with(".svg") {
+            reject_input("sheet output must end with .svg (the sheet is written as SVG)")
         } else {
             let panels: Vec<scarpa.sheet.SheetPanel> = []
             let bad_panel = false

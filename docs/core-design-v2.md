@@ -305,13 +305,28 @@ Nothing is inferred and no pre-Phase-2 design hash changes (wall
   units, exact scales, declared level datums, panel list, register line,
   notes and a material colour key. Register: `FACTS 0 / DERIVED n / ESTIMATES
   0; model-derived drawing from the declared nominal model — not a surveyed
-  drawing` (`n` = one per view panel plus embedded schedule numeric cells and
-  totals). No wall clock, date, randomness or external asset: the same
-  building and sheet spec produce byte-identical SVG. Typed failures: empty
-  id/title/no panels or zero scale (`InvalidModel`), more than 6 panels,
-  view not fitting at the requested scale, schedule too tall for its panel,
-  titleblock overflow (`Unsupported`), unknown plan level (`UnknownId`).
-  Nothing is written to the output path before the whole sheet is computed.
+  drawing` (an as-built representation reads `model includes as-built survey
+  representation; model-derived drawing, surveyed facts not counted`, and the
+  titleblock Model value uses the same branch instead of claiming a nominal
+  source); `n` = one per view panel plus embedded schedule numeric cells and
+  totals. No wall clock, date, randomness or external asset: the same
+  building and sheet spec produce byte-identical SVG. Every text width is
+  measured deterministically with `scarpa.scene.text_width_em`: titleblock
+  values wrap inside the column (long tokens hard-wrapped by code point)
+  and any line that cannot fit fails typed; table cells and panel captions
+  are width-checked the same way. Typed failures: empty id/title/no panels or
+  zero scale (`InvalidModel`), more than 6 panels (`sheet panel count`), a
+  view not fitting at the requested scale (`sheet view scale`), a schedule
+  too tall for its panel (`sheet schedule fit`), a caption wider than its
+  cell (`sheet panel caption fit`), a table cell wider than its column
+  (`sheet table cell fit`), titleblock horizontal or vertical overflow
+  (`sheet titleblock fit`), unknown plan level (`UnknownId`). Nothing is
+  written to the output path before the whole sheet is computed; a
+  schedule-only sheet builds no Scene and works without evaluable geometry.
+  Datum labels in the diagnostic renders and sheet panels stay legible:
+  labels that overlap geometry get a panel-coloured knockout rectangle
+  behind them, and panel labels are right-aligned into the left margin when
+  it fits.
 - **CLI and SDK.** `scarpa schedule BUILDING.json OUTPUT.(txt|svg)
   spaces|openings|takeoff` and `scarpa sheet BUILDING.json OUTPUT.svg
   SHEET_ID TITLE PANEL...` (PANEL = `VIEW[@<scale_denominator>]` or

@@ -677,7 +677,7 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
     let house = scarpa.model.Building {
         schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
         id: "ordinary-house",
-        name: "Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)",
+        name: "Two-storey house with garden room (authored synthetic example, not a surveyed building)",
         materials: materials,
         entities: store,
         site: scarpa.analysis.Site {

@@ -1,59 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="354" viewBox="0 0 1120 354" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="337" viewBox="0 0 1120 337" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
 <title>Scarpa schedule — declared spaces (floor areas) — ordinary-house</title>
 <desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
-<rect x="0" y="0" width="1120" height="354" fill="#F1EEE7"/>
-<rect x="16" y="16" width="1088" height="322" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<rect x="0" y="0" width="1120" height="337" fill="#F1EEE7"/>
+<rect x="16" y="16" width="1088" height="305" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — declared spaces (floor areas) [spaces]</text>
-<text x="28" y="57" font-size="12.5" fill="#4B5560">Building: ordinary-house — Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)</text>
-<text x="28" y="75" font-size="11.5" fill="#4B5560">Model: schema v4 | design d0e3ad6c57bc | units: m, m2, m3 | values printed to 0.001</text>
-<text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 19 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
-<text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: floor area and floor perimeter are closed-form measurements of each space&apos;s authored 2D footprint profile; a declared space is not an inferred</text>
-<text x="28" y="122.0" font-size="11" fill="#4B5560">room. Spaces without a declared footprint report no area.</text>
-<text x="28" y="136.0" font-size="11" fill="#4B5560">Note: declared space, not an inferred room; areas are derived from the declared boundary profile geometry, never inferred from surrounding walls and</text>
-<text x="28" y="150.0" font-size="11" fill="#4B5560">not measured on site.</text>
-<text x="28" y="164.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
-<line x1="28.0" y1="175.0" x2="1092.0" y2="175.0" stroke="#9A9484" stroke-width="0.8"/>
-<text x="28.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">space_id</text>
-<text x="198.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">name</text>
-<text x="478.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">level</text>
-<text x="568.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">boundary_count</text>
-<text x="638.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">floor_area_m2</text>
-<text x="738.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">floor_perimeter_m</text>
-<text x="848.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">basis</text>
-<text x="28.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-south-interior</text>
-<text x="198.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">Ground floor south room</text>
-<text x="478.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
-<text x="568.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
-<text x="638.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">44.969</text>
-<text x="738.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">35.338</text>
-<text x="848.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
-<text x="28.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-north-interior</text>
-<text x="198.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">Ground floor north room</text>
-<text x="478.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
-<text x="568.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
-<text x="638.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">27.600</text>
-<text x="738.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">27.800</text>
-<text x="848.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
-<text x="28.0" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">upper-south-interior</text>
-<text x="198.0" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">Upper floor south room</text>
-<text x="478.0" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">upper</text>
-<text x="568.0" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
-<text x="638.0" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">43.271</text>
-<text x="738.0" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">35.902</text>
-<text x="848.0" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
-<text x="28.0" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">upper-north-interior</text>
-<text x="198.0" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">Upper floor north room</text>
-<text x="478.0" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">upper</text>
-<text x="568.0" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
-<text x="638.0" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">27.600</text>
-<text x="738.0" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">27.800</text>
-<text x="848.0" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
-<text x="28.0" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">garden-interior</text>
-<text x="198.0" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">Garden room</text>
-<text x="478.0" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
-<text x="568.0" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
-<text x="638.0" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">9.360</text>
-<text x="738.0" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">12.400</text>
-<text x="848.0" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
-<text x="28.0" y="326.0" font-size="11.5" font-weight="700" fill="#1B222A">Totals: 5 declared spaces; 5 with a declared footprint area; 0 without; total declared floor area 152.800 m2</text>
+<text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: ordinary-house — Two-storey house with garden room (authored synthetic example, not a surveyed building)</text>
+<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v4 | design 13be9e55ca69 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="90.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 19 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
+<text x="28" y="105.0" font-size="11" fill="#4B5560">Basis: floor area and floor perimeter are closed-form measurements of each space&apos;s authored 2D footprint profile; a declared space is not an inferred room. Spaces without a declared footprint</text>
+<text x="28" y="119.0" font-size="11" fill="#4B5560">report no area.</text>
+<text x="28" y="133.0" font-size="11" fill="#4B5560">Note: declared space, not an inferred room; areas are derived from the declared boundary profile geometry, never inferred from surrounding walls and not measured on site.</text>
+<text x="28" y="147.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
+<line x1="28.0" y1="158.0" x2="1092.0" y2="158.0" stroke="#9A9484" stroke-width="0.8"/>
+<text x="28.0" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">space_id</text>
+<text x="149.0" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">name</text>
+<text x="284.7" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">level</text>
+<text x="331.1" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">boundary_count</text>
+<text x="437.5" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">floor_area_m2</text>
+<text x="536.5" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">floor_perimeter_m</text>
+<text x="660.4" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">basis</text>
+<text x="28.0" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-south-interior</text>
+<text x="149.0" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">Ground floor south room</text>
+<text x="284.7" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="331.1" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
+<text x="437.5" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">44.969</text>
+<text x="536.5" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">35.338</text>
+<text x="660.4" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-north-interior</text>
+<text x="149.0" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">Ground floor north room</text>
+<text x="284.7" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="331.1" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="437.5" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">27.600</text>
+<text x="536.5" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">27.800</text>
+<text x="660.4" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">upper-south-interior</text>
+<text x="149.0" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">Upper floor south room</text>
+<text x="284.7" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">upper</text>
+<text x="331.1" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="437.5" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">43.271</text>
+<text x="536.5" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">35.902</text>
+<text x="660.4" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">upper-north-interior</text>
+<text x="149.0" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">Upper floor north room</text>
+<text x="284.7" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">upper</text>
+<text x="331.1" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="437.5" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">27.600</text>
+<text x="536.5" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">27.800</text>
+<text x="660.4" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">garden-interior</text>
+<text x="149.0" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">Garden room</text>
+<text x="284.7" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="331.1" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="437.5" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">9.360</text>
+<text x="536.5" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">12.400</text>
+<text x="660.4" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="309.0" font-size="11.5" font-weight="700" fill="#1B222A">Totals: 5 declared spaces; 5 with a declared footprint area; 0 without; total declared floor area 152.800 m2</text>
 </svg>

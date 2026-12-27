@@ -305,8 +305,8 @@ Committed small SVGs live under [`docs/renders/`](renders/):
   [`ordinary-house-elevation.svg`](renders/ordinary-house-elevation.svg),
   [`ordinary-house-plan-ground.svg`](renders/ordinary-house-plan-ground.svg),
   [`ordinary-house-section-x6m.svg`](renders/ordinary-house-section-x6m.svg) —
-  the authored synthetic Phase 1 ordinary-house example
-  (`examples/ordinary-house.scarpa.json`; "authored synthetic Phase 1 example,
+  the authored synthetic ordinary-house example
+  (`examples/ordinary-house.scarpa.json`; "authored synthetic example,
   not a surveyed building"): two storeys with declared levels/grids, coupled
   and projected wall stacks with openings and 24 mm glazing panes, a
   circular-hole upper slab, a curved screen wall, circular columns, a
@@ -330,11 +330,10 @@ The five `ordinary-house-*.svg` renders are regenerated after the Phase 1
 review fixes (correct section keep side, scale cue axis, glazing/door wording,
 general-path captions, moved garden room, renamed grids).
 
-Phase 2 note: the five ordinary-house renders were regenerated once more
-with exactly one changed line each — the design digest in the facts line
-(`5a7fb77380a2` → `d0e3ad6c57bc`) — because the ordinary-house example now
-declares authored space footprints at schema v4 (the design digest covers the
-declared spaces). Geometry, annotations, captions and every other line are
+Phase 2 note: the five ordinary-house renders were regenerated for schema v4
+declared space footprints and the phase-neutral building name — the title,
+name and facts-line design digest lines (`5a7fb77380a2` → `d0e3ad6c57bc` →
+`13be9e55ca69`). Geometry, annotations, captions and every other line are
 unchanged; the wall and wave-field SVGs are untouched. Phase 2 documentation
 outputs — committed text/SVG schedules under
 [`docs/schedules/`](schedules/) and the A101 sheet with exact-scale panels
@@ -343,9 +342,27 @@ outputs — committed text/SVG schedules under
 document layout described above is unchanged and byte-frozen for the same
 building input.
 
+Datum label legibility (Phase 2 review successor): dashed level-datum labels
+in sections and elevations are long strings placed near the line's left end,
+where they can sit over geometry. Annotation labels are now placed by
+`place_annotation_label`: a horizontal datum line's label is right-aligned
+just before the line's left end when that fits inside the clip rectangle (the
+label then sits beside the geometry — this is what sheet panels do in their
+left margin), and otherwise the label stays at the line start and, when its
+measured box overlaps the drawn geometry box, a panel-coloured knockout
+rectangle (`#FBFAF7` in the diagnostic document, the white sheet cell fill in
+panels) is emitted immediately before the text so the label stays legible
+over any geometry. The knockout stays above the dashed line and is omitted
+when the label does not touch geometry (the roof datum label sits above the
+geometry and has none; the plan grid labels are single characters outside the
+geometry and are unchanged in the plan render). The section and elevation
+renders and the A101 sheet panel geometry/digest lines are otherwise
+byte-identical apart from the label placement.
+
 Phase 2 documentation sheet under [`docs/renders/`](renders/):
 [`ordinary-house-sheet-a101.svg`](renders/ordinary-house-sheet-a101.svg) —
-A2 landscape sheet `A101` composed by `scarpa.sheet` from the ordinary-house
+A2 landscape sheet `A101` "General arrangement: plan, section and door/window
+schedule" composed by `scarpa.sheet` from the ordinary-house
 model: plan cut `plan:ground:1200` and section `section:x:6000:-x` at exact
 1:100, the door/window schedule, titleblock and register line. It is a
 model-derived documentation sheet, not a diagnostic render and not a surveyed

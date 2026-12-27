@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="594mm" height="420mm" viewBox="0 0 594 420" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>A101 General arrangement: plan, section, door/window schedule — ordinary-house (model-derived documentation sheet)</title>
+<title>A101 General arrangement: plan, section and door/window schedule — ordinary-house (model-derived documentation sheet)</title>
 <desc>Deterministic Scarpa documentation sheet composed from the evaluated model: exact-scale views, schedules and titleblock. A model-derived drawing, not a surveyed drawing and not a photoreal render.</desc>
 <rect x="0" y="0" width="594" height="420" fill="#FBFAF7"/>
 <rect x="8" y="8" width="578" height="404" fill="none" stroke="#B9B3A6" stroke-width="0.5"/>
@@ -2180,11 +2180,11 @@
 <line x1="151.43" y1="61.38" x2="151.43" y2="153.22" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
 <text x="150.23" y="60.38" font-size="2.5" fill="#4B5560">D</text>
 <line x1="17.65" y1="139.30" x2="218.85" y2="139.30" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="18.85" y="138.30" font-size="2.5" fill="#4B5560">1</text>
+<text x="14.95" y="138.30" font-size="2.5" fill="#4B5560">1</text>
 <line x1="17.65" y1="104.30" x2="218.85" y2="104.30" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="18.85" y="103.30" font-size="2.5" fill="#4B5560">2</text>
+<text x="14.95" y="103.30" font-size="2.5" fill="#4B5560">2</text>
 <line x1="17.65" y1="69.30" x2="218.85" y2="69.30" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="18.85" y="68.30" font-size="2.5" fill="#4B5560">3</text>
+<text x="14.95" y="68.30" font-size="2.5" fill="#4B5560">3</text>
 <line x1="13.40" y1="205.50" x2="33.40" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="13.40" y1="204.70" x2="13.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="33.40" y1="204.70" x2="33.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
@@ -2547,11 +2547,11 @@
 <line x1="310.25" y1="109.40" x2="313.25" y2="109.40" stroke="#20262C" stroke-width="0.24" stroke-linecap="round"/>
 <line x1="310.25" y1="112.40" x2="310.25" y2="109.40" stroke="#20262C" stroke-width="0.24" stroke-linecap="round"/>
 <line x1="305.33" y1="136.40" x2="397.17" y2="136.40" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="304.13" y="135.40" font-size="2.5" fill="#4B5560">Ground floor +0.000 m</text>
+<text x="276.98" y="135.40" font-size="2.5" fill="#4B5560">Ground floor +0.000 m</text>
 <line x1="305.33" y1="106.40" x2="397.17" y2="106.40" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="304.13" y="105.40" font-size="2.5" fill="#4B5560">Upper floor +3.000 m</text>
+<text x="278.43" y="105.40" font-size="2.5" fill="#4B5560">Upper floor +3.000 m</text>
 <line x1="305.33" y1="79.40" x2="397.17" y2="79.40" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="304.13" y="78.40" font-size="2.5" fill="#4B5560">Roof +5.700 m</text>
+<text x="286.38" y="78.40" font-size="2.5" fill="#4B5560">Roof +5.700 m</text>
 <line x1="235.90" y1="205.50" x2="255.90" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="235.90" y1="204.70" x2="235.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="255.90" y1="204.70" x2="255.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
@@ -2631,35 +2631,26 @@
 <line x1="460.00" y1="27.20" x2="580.00" y2="27.20" stroke="#1B222A" stroke-width="0.45"/>
 <text x="460.00" y="31.60" font-size="2.0" fill="#4B5560">SHEET</text>
 <text x="460.00" y="40.20" font-size="9.0" font-weight="700" fill="#1B222A">A101</text>
-<text x="460.00" y="45.40" font-size="3.0" font-weight="700" fill="#1B222A">General arrangement: plan, section,</text>
-<text x="460.00" y="49.60" font-size="3.0" font-weight="700" fill="#1B222A">door/window schedule</text>
-<line x1="460.00" y1="54.80" x2="580.00" y2="54.80" stroke="#B9B3A6" stroke-width="0.25"/>
-<text x="460.00" y="59.80" font-size="2.0" fill="#4B5560">Project / building</text>
-<text x="460.00" y="63.30" font-size="2.4" fill="#1B222A">ordinary-house — Two-storey house with garden</text>
-<text x="460.00" y="66.80" font-size="2.4" fill="#1B222A">room (authored synthetic Phase 1 example, not a</text>
-<text x="460.00" y="70.30" font-size="2.4" fill="#1B222A">surveyed building)</text>
-<text x="460.00" y="75.40" font-size="2.0" fill="#4B5560">Model</text>
-<text x="460.00" y="78.90" font-size="2.4" fill="#1B222A">schema v4 | design d0e3ad6c57bc | units: m, m2, m3 |</text>
-<text x="460.00" y="82.40" font-size="2.4" fill="#1B222A">nominal source, not a surveyed building</text>
-<text x="460.00" y="87.50" font-size="2.0" fill="#4B5560">Scales</text>
-<text x="460.00" y="91.00" font-size="2.4" fill="#1B222A">exact scale 1:100 — 1:N means 1 m on the model =</text>
-<text x="460.00" y="94.50" font-size="2.4" fill="#1B222A">1000/N mm on the sheet</text>
-<text x="460.00" y="99.60" font-size="2.0" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
-<text x="460.00" y="103.10" font-size="2.4" fill="#1B222A">Ground floor +0.000 m; Upper floor +3.000 m; Roof</text>
-<text x="460.00" y="106.60" font-size="2.4" fill="#1B222A">+5.700 m</text>
-<text x="460.00" y="111.70" font-size="2.0" fill="#4B5560">Panels</text>
-<text x="460.00" y="115.20" font-size="2.4" fill="#1B222A">Plan — Ground floor, horizontal cut at z = 1.200 m</text>
-<text x="460.00" y="118.70" font-size="2.4" fill="#1B222A">— 1:100 | Section — x = 6.000 m, looking toward -X</text>
-<text x="460.00" y="122.20" font-size="2.4" fill="#1B222A">— 1:100 | Door/window schedule — declared openings</text>
-<text x="460.00" y="127.30" font-size="2.0" fill="#4B5560">Register</text>
-<text x="460.00" y="130.80" font-size="2.4" fill="#1B222A">FACTS 0 / DERIVED 30 / ESTIMATES 0; model-derived</text>
-<text x="460.00" y="134.30" font-size="2.4" fill="#1B222A">drawing from the declared nominal model — not a</text>
-<text x="460.00" y="137.80" font-size="2.4" fill="#1B222A">surveyed drawing</text>
-<text x="460.00" y="142.90" font-size="2.0" fill="#4B5560">Notes</text>
-<text x="460.00" y="146.40" font-size="2.4" fill="#1B222A">Deterministic SVG: no date, wall clock, timestamps or</text>
-<text x="460.00" y="149.90" font-size="2.4" fill="#1B222A">external assets. Flat colours are diagnostic</text>
-<text x="460.00" y="153.40" font-size="2.4" fill="#1B222A">evaluated-material colours, not a photoreal rendering;</text>
-<text x="460.00" y="156.90" font-size="2.4" fill="#1B222A">cut poche is a flat cut-plane fill.</text>
+<text x="460.00" y="45.40" font-size="3.0" font-weight="700" fill="#1B222A">General arrangement: plan, section and door/window schedule</text>
+<line x1="460.00" y1="50.60" x2="580.00" y2="50.60" stroke="#B9B3A6" stroke-width="0.25"/>
+<text x="460.00" y="55.60" font-size="2.0" fill="#4B5560">Project / building</text>
+<text x="460.00" y="59.10" font-size="2.4" fill="#1B222A">ordinary-house — Two-storey house with garden room (authored synthetic example, not a surveyed</text>
+<text x="460.00" y="62.60" font-size="2.4" fill="#1B222A">building)</text>
+<text x="460.00" y="67.70" font-size="2.0" fill="#4B5560">Model</text>
+<text x="460.00" y="71.20" font-size="2.4" fill="#1B222A">schema v4 | design 13be9e55ca69 | units: m, m2, m3 | nominal source, not a surveyed building</text>
+<text x="460.00" y="76.30" font-size="2.0" fill="#4B5560">Scales</text>
+<text x="460.00" y="79.80" font-size="2.4" fill="#1B222A">exact scale 1:100 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>
+<text x="460.00" y="84.90" font-size="2.0" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
+<text x="460.00" y="88.40" font-size="2.4" fill="#1B222A">Ground floor +0.000 m; Upper floor +3.000 m; Roof +5.700 m</text>
+<text x="460.00" y="93.50" font-size="2.0" fill="#4B5560">Panels</text>
+<text x="460.00" y="97.00" font-size="2.4" fill="#1B222A">Plan — Ground floor, horizontal cut at z = 1.200 m — 1:100 | Section — x = 6.000 m, looking toward</text>
+<text x="460.00" y="100.50" font-size="2.4" fill="#1B222A">-X — 1:100 | Door/window schedule — declared openings</text>
+<text x="460.00" y="105.60" font-size="2.0" fill="#4B5560">Register</text>
+<text x="460.00" y="109.10" font-size="2.4" fill="#1B222A">FACTS 0 / DERIVED 30 / ESTIMATES 0; model-derived drawing from the declared nominal model —</text>
+<text x="460.00" y="112.60" font-size="2.4" fill="#1B222A">not a surveyed drawing</text>
+<text x="460.00" y="117.70" font-size="2.0" fill="#4B5560">Notes</text>
+<text x="460.00" y="121.20" font-size="2.4" fill="#1B222A">Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are diagnostic</text>
+<text x="460.00" y="124.70" font-size="2.4" fill="#1B222A">evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill.</text>
 <line x1="460.00" y1="370.00" x2="580.00" y2="370.00" stroke="#B9B3A6" stroke-width="0.25"/>
 <text x="460.00" y="373.80" font-size="2.1" fill="#4B5560">Materials — flat diagnostic colour key</text>
 <rect x="460.00" y="375.10" width="3.40" height="2.20" fill="#8E7CC3" stroke="#1B222A" stroke-width="0.12"/>

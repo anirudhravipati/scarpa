@@ -6,14 +6,20 @@
 /// project/building, sheet id and title, scales, declared level datums,
 /// material colour key and the register line
 /// `FACTS 0 / DERIVED n / ESTIMATES 0; model-derived drawing from the
-/// declared nominal model — not a surveyed drawing`.
+/// declared nominal model — not a surveyed drawing` (branched honestly on the
+/// model representation: an as-built survey representation says so and is
+/// not counted as surveyed fact).
 ///
 /// Every value is computed from the evaluated model; there is no wall clock,
 /// date, timestamp, randomness or external asset, so the same building and
 /// sheet spec always produce byte-identical SVG. A view that does not fit its
-/// panel at the requested scale, a schedule that does not fit its panel, or
-/// a titleblock that overflows fails typed rather than being rescaled,
-/// truncated or clipped.
+/// panel at the requested scale, a schedule that does not fit its panel, and
+/// any titleblock or table text that would exceed its column width (measured
+/// deterministically with `scarpa.scene.text_width_em`) fails typed rather
+/// than being rescaled, silently truncated, clipped or drawn across the page:
+/// long tokens wrap within the column where the layout allows it and the
+/// sheet id, the title lines, every label value, every panel caption and
+/// every table cell are width-checked fail-closed.
 namespace scarpa.sheet
 
 pub const PAGE_WIDTH_MM: f64 = 594.0
@@ -26,7 +32,7 @@ const MUTED: str = "#4B5560"
 const FRAME: str = "#B9B3A6"
 const HAIRLINE: str = "#E2DDD0"
 const PAGE_FILL: str = "#FBFAF7"
-const CELL_FILL: str = "#FFFFFF"
+const CELL_FILL: str = scarpa.render.SHEET_CELL_FILL
 
 @derive(std.Eq)
 pub enum SheetPanel {
@@ -142,9 +148,19 @@ fn schedule_panel_caption(kind: scarpa.schedules.ScheduleKind) -> str {
 
 // --------------------------------------------------------- table emission ----
 
-priv fn table_cell_lines(x: f64, y: f64, width: f64, text: str, bold: bool, right_aligned: bool, font: str) -> Vec<str> fails { scarpa.model.ModelError } {
+priv fn table_cell_lines(x: f64, y: f64, width: f64, text: str, bold: bool, right_aligned: bool, font_mm: f64) -> Vec<str> fails { scarpa.model.ModelError } {
     let out: Vec<str> = []
     let weight = if bold { "700" } else { "400" }
+    let font = scarpa.scene.fmt_trimmed(font_mm, 2)
+    // Fail-closed horizontal fit: a cell value that would exceed its column
+    // (measured with the conservative em estimate) never silently overlaps
+    // the next column or the panel border.
+    let inset = if right_aligned { 1.0 } else { 0.0 }
+    let available = width - inset
+    let needed = scarpa.scene.text_width_em(text) * font_mm
+    if needed > available + 0.000_001 {
+        fail .Unsupported { feature: "sheet table cell fit", detail: "cell text needs ${mm(needed)} mm and exceeds its ${mm(available)} mm column; shorten the name or use the standalone schedule output" }
+    }
     let escaped = scarpa.schedules.xml_escape(text)?
     if right_aligned {
         let anchor_x = x + width - 1.0
@@ -162,16 +178,34 @@ priv fn emit_table_row(
     cells: [str],
     right: [bool],
     bold: bool,
-    font: str,
+    font_mm: f64,
 ) -> Vec<str> fails { scarpa.model.ModelError } {
     let out: Vec<str> = []
     let cx = x
     for i in 0..cells.len() {
         if i < widths.len() {
             let right_aligned = i < right.len() && right[i]
-            for line in table_cell_lines(cx, y, widths[i], cells[i], bold, right_aligned, font)? { out.push(line.clone()) }
+            for line in table_cell_lines(cx, y, widths[i], cells[i], bold, right_aligned, font_mm)? { out.push(line.clone()) }
         }
         if i < widths.len() { cx += widths[i] }
+    }
+    out
+}
+
+/// Small muted table note wrapped to the table width (font 2.05 mm).
+fn note_line_count(table_w: f64, text: str) -> u64 {
+    scarpa.scene.wrap_em(text, table_w / 2.05).len()
+}
+
+fn note_lines(left: f64, y: f64, table_w: f64, text: str) -> Vec<str> fails { scarpa.model.ModelError } {
+    let out: Vec<str> = []
+    let yy = y
+    for line in scarpa.scene.wrap_em(text, table_w / 2.05) {
+        if scarpa.scene.text_width_em(line) * 2.05 > table_w + 0.000_001 {
+            fail .Unsupported { feature: "sheet table cell fit", detail: "a schedule note line exceeds the table width; use the standalone schedule output" }
+        }
+        out.push("<text x=\"${mm(left)}\" y=\"${mm(yy)}\" font-size=\"2.05\" fill=\"${MUTED}\">${scarpa.schedules.xml_escape(line)?}</text>")
+        yy += 3.2
     }
     out
 }
@@ -197,7 +231,7 @@ fn schedule_table_panel(building: scarpa.model.Building, kind: scarpa.schedules.
     let table_w = w - 4.8
     let available_h = h - 8.0 - 3.6
     let row_h = 4.4
-    let font = "2.35"
+    let font: f64 = 2.35
     let lines: Vec<str> = []
     let derived: u64 = 0
     match kind {
@@ -206,7 +240,8 @@ fn schedule_table_panel(building: scarpa.model.Building, kind: scarpa.schedules.
             let widths = weighted_widths(table_w, [0.25, 0.33, 0.11, 0.155, 0.155])
             let right: [bool] = [false, false, false, true, true]
             let header: [str] = ["space_id", "name", "level", "area m2", "perimeter m"]
-            let needed_h = row_h * (schedule.len().to_f64() + 1.0) + 9.0
+            let note_text = "Area and perimeter are closed-form measurements of each authored footprint profile; declared space, not an inferred room."
+            let needed_h = row_h * (schedule.len().to_f64() + 1.0) + 9.0 + note_line_count(table_w, note_text).to_f64() * 3.2
             if needed_h > available_h {
                 fail .Unsupported { feature: "sheet schedule fit", detail: "schedule spaces has ${schedule.len()} rows and does not fit its panel (${mm(w)} x ${mm(h)} mm); use the standalone schedule output or fewer panels" }
             }
@@ -253,15 +288,18 @@ fn schedule_table_panel(building: scarpa.model.Building, kind: scarpa.schedules.
             let declared_count = scarpa.schedules.count_word(schedule.len(), "declared space", "declared spaces")
             let totals = "Declared: ${declared_count} (${mut_with} with declared footprint area, ${mut_without} without); total declared floor area ${f3(total)} m2"
             for line in table_cell_lines(left, ty, table_w, totals, true, false, font)? { lines.push(line.clone()) }
-            derived += 3
-            lines.push("<text x=\"${mm(left)}\" y=\"${mm(ty + 4.0)}\" font-size=\"2.05\" fill=\"${MUTED}\">Area and perimeter are closed-form measurements of each authored footprint profile; declared space, not an inferred room.</text>")
+            // Four numeric model-derived totals are printed: declared-space
+            // count, with-area count, without-area count and total floor area.
+            derived += 4
+            for line in note_lines(left, ty + 4.0, table_w, note_text)? { lines.push(line.clone()) }
         },
         .Openings => {
             let schedule = scarpa.schedules.opening_schedule(building)?
             let widths = weighted_widths(table_w, [0.21, 0.07, 0.17, 0.09, 0.075, 0.075, 0.10, 0.07, 0.07, 0.07])
             let right: [bool] = [false, false, false, false, true, true, true, true, true, true]
             let header: [str] = ["opening_id", "kind", "host", "host_level", "W m", "H m", "area m2", "sill m", "head m", "cut"]
-            let needed_h = row_h * (schedule.rows.len().to_f64() + 1.0) + 9.0
+            let note_text = "Declared door/window rectangles; area = width x height; sill/head from the host evaluated base z; no frame, sill, head, jamb or reveal modelled."
+            let needed_h = row_h * (schedule.rows.len().to_f64() + 1.0) + 9.0 + note_line_count(table_w, note_text).to_f64() * 3.2
             if needed_h > available_h {
                 fail .Unsupported { feature: "sheet schedule fit", detail: "schedule openings has ${schedule.rows.len()} rows and does not fit its panel (${mm(w)} x ${mm(h)} mm); use the standalone schedule output or fewer panels" }
             }
@@ -299,14 +337,15 @@ fn schedule_table_panel(building: scarpa.model.Building, kind: scarpa.schedules.
             let totals = "Totals: ${doors}; ${windows}; opening area ${f3(schedule.total_area_m2)} m2"
             for line in table_cell_lines(left, ty, table_w, totals, true, false, font)? { lines.push(line.clone()) }
             derived += 3
-            lines.push("<text x=\"${mm(left)}\" y=\"${mm(ty + 4.0)}\" font-size=\"2.05\" fill=\"${MUTED}\">Declared door/window rectangles; area = width x height; sill/head from the host evaluated base z; no frame, sill, head, jamb or reveal modelled.</text>")
+            for line in note_lines(left, ty + 4.0, table_w, note_text)? { lines.push(line.clone()) }
         },
         .Takeoff => {
             let schedule = scarpa.schedules.takeoff_schedule(building)?
             let widths = weighted_widths(table_w, [0.18, 0.15, 0.085, 0.10, 0.095, 0.10, 0.105, 0.095, 0.09])
             let right: [bool] = [false, false, false, true, true, true, true, true, true]
             let header: [str] = ["entity_id", "kind", "level", "gross m2", "open m2", "net m2", "net vol m3", "plan m2", "basis"]
-            let needed_h = row_h * (schedule.rows.len().to_f64() + 1.0) + 9.0
+            let note_text = "Gross elevation area = the outer face the declared openings are cut in when the element hosts openings, otherwise the largest vertical outer face of a rectangular outer leaf; net deducts declared openings and full-height profile cuts; volumes and plan area from ElementReport."
+            let needed_h = row_h * (schedule.rows.len().to_f64() + 1.0) + 9.0 + note_line_count(table_w, note_text).to_f64() * 3.2
             if needed_h > available_h {
                 fail .Unsupported { feature: "sheet schedule fit", detail: "schedule takeoff has ${schedule.rows.len()} rows and does not fit its panel (${mm(w)} x ${mm(h)} mm); use the standalone schedule output or fewer panels" }
             }
@@ -350,7 +389,7 @@ fn schedule_table_panel(building: scarpa.model.Building, kind: scarpa.schedules.
             let totals = "Totals: ${elements}; net volume ${f3(total_net_volume)} m3; plan area ${f3(total_plan)} m2 (per-level totals in the takeoff schedule)"
             for line in table_cell_lines(left, ty, table_w, totals, true, false, font)? { lines.push(line.clone()) }
             derived += 3
-            lines.push("<text x=\"${mm(left)}\" y=\"${mm(ty + 4.0)}\" font-size=\"2.05\" fill=\"${MUTED}\">Gross elevation area = largest vertical outer face of a rectangular outer leaf; net deducts declared openings and full-height profile cuts; volumes and plan area from ElementReport.</text>")
+            for line in note_lines(left, ty + 4.0, table_w, note_text)? { lines.push(line.clone()) }
         },
     }
     PanelOutput { lines: lines, derived: derived }
@@ -358,14 +397,29 @@ fn schedule_table_panel(building: scarpa.model.Building, kind: scarpa.schedules.
 
 // ------------------------------------------------------------- titleblock ----
 
-fn label_block(mut out: Vec<str>, x: f64, y: f64, width_mm: f64, label: str, value: str, max_chars: u64) -> f64 fails { scarpa.model.ModelError } {
+/// One titleblock label + wrapped value block. The label and every wrapped
+/// value line are width-checked against `width_mm` with the deterministic em
+/// estimate: tokens longer than the column are hard-wrapped inside it
+/// (`scarpa.scene.wrap_em`), and a line that still cannot fit (for example a
+/// single code point wider than the column) fails typed `sheet titleblock
+/// fit` instead of overflowing the titleblock.
+fn label_block(mut out: Vec<str>, x: f64, y: f64, width_mm: f64, label: str, value: str) -> f64 fails { scarpa.model.ModelError } {
+    let label_font: f64 = 2.0
+    let value_font: f64 = 2.4
+    if scarpa.scene.text_width_em(label) * label_font > width_mm + 0.000_001 {
+        fail .Unsupported { feature: "sheet titleblock fit", detail: "titleblock label \"${label}\" is wider than the ${mm(width_mm)} mm titleblock column" }
+    }
     out.push("<text x=\"${mm(x)}\" y=\"${mm(y)}\" font-size=\"2.0\" fill=\"${MUTED}\">${scarpa.schedules.xml_escape(label)?}</text>")
     let cursor = y + 3.5
-    for line in scarpa.schedules.wrap_words(value, max_chars) {
+    let lines = scarpa.scene.wrap_em(value, width_mm / value_font)
+    if lines.len() == 0 { lines.push("") }
+    for line in lines {
+        if scarpa.scene.text_width_em(line) * value_font > width_mm + 0.000_001 {
+            fail .Unsupported { feature: "sheet titleblock fit", detail: "a titleblock ${label} line is wider than the ${mm(width_mm)} mm titleblock column; shorten the value" }
+        }
         out.push("<text x=\"${mm(x)}\" y=\"${mm(cursor)}\" font-size=\"2.4\" fill=\"${INK}\">${scarpa.schedules.xml_escape(line)?}</text>")
         cursor += 3.5
     }
-    let _ = width_mm
     cursor + 1.6
 }
 
@@ -393,10 +447,22 @@ fn check_sheet_spec(spec: SheetSpec) -> () fails { scarpa.model.ModelError } {
 /// asset or randomness is used. See the module comment for the register rule.
 pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSummary fails { scarpa.model.ModelError } {
     check_sheet_spec(spec)?
-    let scene = scarpa.scene.build_scene(building)?
     let nominal = scarpa.schedules.model_is_nominal(building)
     let digest = design_digest(building)
     let design_hash = building.design_hash()
+    // A schedule-only sheet needs no Scene (and must not fail on geometry a
+    // view could not render): the Scene is built only when at least one view
+    // panel is requested. The material palette is a pure function of the
+    // declared materials, identical to `Scene.palette`.
+    let has_view_panels = false
+    for panel in spec.panels {
+        match panel {
+            .View { .. } => { has_view_panels = true },
+            .Schedule { .. } => {},
+        }
+    }
+    let scene_opt: Option<scarpa.scene.Scene> = if has_view_panels { .Some(scarpa.scene.build_scene(building)?) } else { .None }
+    let palette = scarpa.scene.material_palette(building.materials)
 
     // Layout: page border, drawing region (left), titleblock column (right).
     let content_x = 10.0
@@ -432,18 +498,26 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
                 view_count += 1
                 let definition = view.resolve(building)?
                 let caption = view_panel_caption(building, view, definition)
+                let caption_text = "${caption} · 1:${scale_denominator}"
+                let caption_w = scarpa.scene.text_width_em(caption_text) * 2.8 * 1.06
+                if caption_w > cell_w - 4.8 + 0.000_001 {
+                    fail .Unsupported { feature: "sheet panel caption fit", detail: "the view panel caption needs ${mm(caption_w)} mm and exceeds its ${mm(cell_w - 4.8)} mm panel caption width; use a shorter level name or fewer panels" }
+                }
                 let label = "${caption} — 1:${scale_denominator}"
                 panel_labels.push(label.clone())
                 let scale_text = "1:${scale_denominator}"
                 let known_scale = false
                 for existing in scale_summary { if existing == scale_text { known_scale = true } }
                 if !known_scale { scale_summary.push(scale_text) }
-                body_lines.push("<text x=\"${mm(cx + 2.4)}\" y=\"${mm(cy + 4.4)}\" font-size=\"2.8\" font-weight=\"700\" fill=\"${INK}\">${scarpa.schedules.xml_escape(caption)?} · 1:${scale_denominator}</text>")
+                body_lines.push("<text x=\"${mm(cx + 2.4)}\" y=\"${mm(cy + 4.4)}\" font-size=\"2.8\" font-weight=\"700\" fill=\"${INK}\">${scarpa.schedules.xml_escape(caption_text)?}</text>")
                 let dx = cx + 2.0
                 let dy = cy + 6.4
                 let dw = cell_w - 4.0
                 let dh = cell_h - 6.4 - 7.6
-                let panel = scarpa.render.render_view_panel(scene, definition, dx, dy, dw, dh, scale_denominator)?
+                let panel = match scene_opt {
+                    .Some(scene) => scarpa.render.render_view_panel(scene, definition, dx, dy, dw, dh, scale_denominator)?,
+                    .None => fail .InvalidModel { detail: "sheet view panel requires an evaluated Scene" },
+                }
                 for line in panel.lines { body_lines.push(line.clone()) }
                 for material in panel.materials {
                     let present = false
@@ -469,6 +543,10 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
             .Schedule { kind } => {
                 schedule_count += 1
                 let caption = schedule_panel_caption(kind)
+                let caption_w = scarpa.scene.text_width_em(caption) * 2.8 * 1.06
+                if caption_w > cell_w - 4.8 + 0.000_001 {
+                    fail .Unsupported { feature: "sheet panel caption fit", detail: "the schedule panel caption needs ${mm(caption_w)} mm and exceeds its ${mm(cell_w - 4.8)} mm panel caption width; use fewer panels" }
+                }
                 panel_labels.push(caption.clone())
                 body_lines.push("<text x=\"${mm(cx + 2.4)}\" y=\"${mm(cy + 4.4)}\" font-size=\"2.8\" font-weight=\"700\" fill=\"${INK}\">${scarpa.schedules.xml_escape(caption)?}</text>")
                 let table = schedule_table_panel(building, kind, cx, cy, cell_w, cell_h)?
@@ -497,9 +575,21 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
     tb.push("<text x=\"${mm(tx)}\" y=\"24.60\" font-size=\"2.1\" fill=\"${MUTED}\">model-derived building documentation</text>")
     tb.push("<line x1=\"${mm(tx)}\" y1=\"27.20\" x2=\"${mm(tx + tb_inner_w)}\" y2=\"27.20\" stroke=\"${INK}\" stroke-width=\"0.45\"/>")
     tb.push("<text x=\"${mm(tx)}\" y=\"31.60\" font-size=\"2.0\" fill=\"${MUTED}\">SHEET</text>")
+    // Sheet id at font 9.0 bold must fit the titleblock column as one line:
+    // a longer id fails typed rather than running across the page.
+    let id_font: f64 = 9.0
+    let id_w = scarpa.scene.text_width_em(spec.sheet_id) * id_font * 1.06
+    if id_w > tb_inner_w + 0.000_001 {
+        fail .Unsupported { feature: "sheet titleblock fit", detail: "sheet id \"${spec.sheet_id}\" needs ${mm(id_w)} mm at font 9.0 mm and exceeds the ${mm(tb_inner_w)} mm titleblock column; shorten the sheet id" }
+    }
     tb.push("<text x=\"${mm(tx)}\" y=\"40.20\" font-size=\"9.0\" font-weight=\"700\" fill=\"${INK}\">${scarpa.schedules.xml_escape(spec.sheet_id)?}</text>")
     let mut_title_y = 45.4
-    for line in scarpa.schedules.wrap_words(spec.title, 40) {
+    let title_font: f64 = 3.0
+    let title_lines = scarpa.scene.wrap_em(spec.title, tb_inner_w / (title_font * 1.06))
+    for line in title_lines {
+        if scarpa.scene.text_width_em(line) * title_font * 1.06 > tb_inner_w + 0.000_001 {
+            fail .Unsupported { feature: "sheet titleblock fit", detail: "a sheet title line is wider than the ${mm(tb_inner_w)} mm titleblock column; shorten the title" }
+        }
         tb.push("<text x=\"${mm(tx)}\" y=\"${mm(mut_title_y)}\" font-size=\"3.0\" font-weight=\"700\" fill=\"${INK}\">${scarpa.schedules.xml_escape(line)?}</text>")
         mut_title_y += 4.2
     }
@@ -507,13 +597,14 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
     tb.push("<line x1=\"${mm(tx)}\" y1=\"${mm(mut_cursor)}\" x2=\"${mm(tx + tb_inner_w)}\" y2=\"${mm(mut_cursor)}\" stroke=\"${FRAME}\" stroke-width=\"0.25\"/>")
     mut_cursor += 5.0
 
-    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Project / building", "${building.id} — ${building.name}", 50)?
-    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Model", "schema v${building.schema_version} | design ${digest} | units: m, m2, m3 | nominal source, not a surveyed building", 54)?
+    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Project / building", "${building.id} — ${building.name}")?
+    let model_source = if nominal { "nominal source, not a surveyed building" } else { "includes as-built survey representation; surveyed facts not counted" }
+    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Model", "schema v${building.schema_version} | design ${digest} | units: m, m2, m3 | ${model_source}")?
     let scale_value = if scale_summary.len() == 0 { "no view panels (schedules only)" } else {
         let joined = std.text.join(scale_summary, ", ")
         "exact scale ${joined} — 1:N means 1 m on the model = 1000/N mm on the sheet"
     }
-    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Scales", scale_value, 54)?
+    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Scales", scale_value)?
     let levels_text: str = ""
     if building.levels.len() == 0 {
         levels_text = "no declared levels"
@@ -523,15 +614,15 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
             levels_text.push(level_label(building.levels[i]))
         }
     }
-    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Datums (declared levels, +Z up, metres)", levels_text, 54)?
+    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Datums (declared levels, +Z up, metres)", levels_text)?
     let panels_text: str = ""
     for i in 0..panel_labels.len() {
         if i > 0 { panels_text.push(" | ") }
         panels_text.push(panel_labels[i].clone())
     }
-    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Panels", panels_text, 54)?
-    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Register", register_text, 54)?
-    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Notes", "Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are diagnostic evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill.", 54)?
+    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Panels", panels_text)?
+    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Register", register_text)?
+    mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Notes", "Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are diagnostic evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill.")?
 
     // Legend anchored to the bottom of the titleblock column.
     let legend_rows = legend_materials.len() + (if any_neutral { 1 } else { 0 })
@@ -549,8 +640,14 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
         let swatch_w = 3.4
         let swatch_h = 2.2
         let mut_row_y = legend_top + 5.4
+        let material_font: f64 = 2.25
+        let material_w = tb_inner_w - (swatch_w + 1.6)
         for material in legend_materials {
-            let colour = scarpa.scene.swatch_colour(scene.palette, material)
+            let colour = scarpa.scene.swatch_colour(palette, material)
+            let need_w = scarpa.scene.text_width_em(material) * material_font
+            if need_w > material_w + 0.000_001 {
+                fail .Unsupported { feature: "sheet titleblock fit", detail: "material id \"${material}\" needs ${mm(need_w)} mm and exceeds the ${mm(material_w)} mm material colour key column; shorten the material id" }
+            }
             tb.push("<rect x=\"${mm(tx)}\" y=\"${mm(mut_row_y - 1.9)}\" width=\"${mm(swatch_w)}\" height=\"${mm(swatch_h)}\" fill=\"${colour}\" stroke=\"${INK}\" stroke-width=\"0.12\"/>")
             tb.push("<text x=\"${mm(tx + swatch_w + 1.6)}\" y=\"${mm(mut_row_y)}\" font-size=\"2.25\" fill=\"${INK}\">${scarpa.schedules.xml_escape(material)?}</text>")
             mut_row_y += 3.3

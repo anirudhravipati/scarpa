@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "id": "ordinary-house",
-  "name": "Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)",
+  "name": "Two-storey house with garden room (authored synthetic example, not a surveyed building)",
   "materials": [
     {
       "id": "brick",

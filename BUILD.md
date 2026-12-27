@@ -304,4 +304,122 @@ unchanged (within 0.1 MB on every shared workload). The candidate performs
 the explicit schema-3 → v4 migration (an extra validation pass) when reading
 legacy input, which is bounded by the same JSON/validation cost class.
 
+### Phase 2 review-fix successor — 2026-12-28
+
+One clean successor commit on `feature/scarpa-phase2-documentation` (not an
+amend of `0379ce7`) folds in the independent review's HOLD findings and the
+Staff Architect's two legibility defects. No new features and no schema
+change; wall/wave digests unchanged (`6b222819a37c` / `7577213a4a30`), as are
+layered `12c091dbb8d0` and high-rise `eb6bdb1c8aa1`; wall run/replay stays
+byte-identical.
+
+- **F1 sheet DERIVED undercount.** The embedded spaces schedule panel prints
+  four numeric totals (declared-space count, with-area, without-area, total
+  area); the panel now adds `derived += 4` instead of 3. A spaces-only sheet
+  for the ordinary house reports `FACTS 0 / DERIVED 14 / ESTIMATES 0` (was 13
+  for 14 printed values); an openings-only sheet is 28, a takeoff-only sheet
+  77, the A102 sheet (spaces + takeoff + axonometric) 92, A101 stays 30.
+- **F2 as-built honesty in the titleblock.** The Model value branches on
+  `model_is_nominal` exactly like the register line: a nominal model says
+  `nominal source, not a surveyed building`; an as-built representation says
+  `includes as-built survey representation; surveyed facts not counted`
+  (never "nominal source").
+- **F3 titleblock horizontal fit.** New deterministic text-width estimate
+  `scarpa.scene.text_width_em` (conservative per-code-point em table;
+  non-ASCII counts as 1.0 em) and `scarpa.scene.wrap_em` (space wrap plus
+  hard break of over-long tokens by code point). The sheet id at font 9.0,
+  title lines at 3.0, every label value at 2.4 and material ids at 2.25 are
+  wrapped inside the 120 mm titleblock column where the layout allows, and
+  every line is width-checked fail-closed: a 120-character sheet id or a
+  40-character CJK id fails typed `Unsupported` (`sheet titleblock fit`); a
+  104-character unbroken title token or 122-character building id wraps
+  inside the column. Panel captions, schedule table cells and wrapped table
+  notes are width-checked the same way (`sheet panel caption fit`,
+  `sheet table cell fit`).
+- **A1 schedule SVG header collisions.** Standalone schedule SVG tables now
+  measure column widths from the actual header and cell text (11.5 px bold
+  header, 10.5 px cells, 12 px pad), span the 1064 px table width with slack
+  in the last column, wrap header/footer text to the width, and widen the
+  canvas deterministically when measured columns need more room (takeoff
+  canvas 1165 px). Content beyond a 2600 px table budget fails typed
+  (`schedule table width`) instead of overlapping. The three committed
+  schedule SVGs were regenerated; takeoff row values are unchanged and only
+  the opening-hosted walls' note wording changed.
+- **A2 datum label legibility.** `place_annotation_label` in `render.blood`
+  right-aligns a horizontal datum label just before the line's left end when
+  it fits inside the clip rectangle (sheet panels: labels sit in the left
+  panel margin, outside the section geometry); otherwise the label stays at
+  the line start and, when its measured box overlaps the drawn geometry box,
+  a panel-coloured knockout rectangle is emitted before the text (diagnostic
+  `#FBFAF7`, sheet white). Labels that do not touch geometry (roof datum,
+  plan grid labels) get no knockout. `ordinary-house-section-x6m.svg` and
+  `ordinary-house-elevation.svg` were regenerated with two knockout rects
+  each; the A101 sheet's section labels moved into the left margin (its
+  plan "1/2/3" grid labels shifted 3.9 mm left of the line end); the plan
+  render and wheel/wave renders are unaffected by label placement.
+- **Cheap polish.** The ordinary-house building name is now phase-neutral
+  ("Two-storey house with garden room (authored synthetic example, not a
+  surveyed building)"), changing the design digest to **`13be9e55ca69`**
+  (the five renders, schedule outputs and sheet carry the new name/digest).
+  Takeoff gross elevation uses the face the declared openings are cut in
+  when an element hosts openings (host-frame X extent × height), fixing the
+  mixed-face pier case (0.8 × 3.0 m pier with a 0.4 × 1.3 m opening: gross
+  2.4 m², opening 0.52 m², net 1.88 m² — not a 3.0 × 3.0 end face). A
+  schedule-only sheet builds no Scene and works without evaluable geometry.
+  `scarpa sheet` rejects a non-`.svg` output path (exit 2). The sheet CLI
+  example title is "General arrangement: plan, section and door/window
+  schedule"; docs note that schedule totals are computed from unrounded
+  values, that a building with preserved Mesh geometry fails the takeoff
+  typed (exit 1, no file), and that `host_level` is the host element's
+  declared level.
+- **Gate (successor head).** `blood pkg fetch` → `pkg: 2 verified dependencies`;
+  `blood check --all-errors` → `ok: check`; `blood lint src tests` →
+  `ok: 0 lint findings`; `blood build -o build/scarpa-phase2.exe` →
+  `ok: built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test
+  --all-reaching --engine native --timeout 120` → **164 of 164 passed**
+  (`listed=0 picked=164 executed=164 passed=164 failed=0 skipped=0 refused=0`):
+  the 159 previous tests plus 5 new tests in `tests/phase2_tests.blood` (17
+  in the Phase 2 suite) — sheet derived-count/representation honesty
+  (F1/F2), titleblock wrapping and typed fit (F3), measured schedule SVG
+  columns and table-width failure (A1), datum-label knockout and margin
+  placement (A2), and the pier opening-face takeoff.
+- **Committed artifacts changed in the successor.** `examples/ordinary-house.scarpa.json`
+  (name only; digest `13be9e55ca69`); `docs/schedules/ordinary-house-*.{txt,svg}`
+  (name, digest, takeoff note wording, measured SVG columns / wider takeoff
+  canvas); `docs/renders/ordinary-house-{axonometric,top,plan-ground}.svg`
+  (name and digest lines only); `docs/renders/ordinary-house-section-x6m.svg`
+  and `...-elevation.svg` (name, digest, two knockout rects each);
+  `docs/renders/ordinary-house-sheet-a101.svg` (title wording, name, digest,
+  measured titleblock wrapping, section labels in the left margin, plan
+  grid labels shifted left). Regeneration after the final rebuild reproduced
+  every file byte-identically.
+- **Refreshed measurements (successor head; same host; 11 runs after one
+  warm-up; Python `subprocess` + `GetProcessMemoryInfo`; baseline =
+  `build\scarpa-baseline.exe` from main `d06223b`; both executables read the
+  same schema-3 fixture copies for shared workloads):**
+
+| Workload | baseline p50 ms | phase2 p50 ms | phase2 p95 ms | baseline peak WS MB | phase2 peak WS MB | phase2 peak private MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| wall report | 18.23 | 18.11 | 20.95 | 5.84 | 5.88 | 3.40 |
+| wall render axonometric | 29.04 | 25.14 | 32.21 | 6.16 | 6.21 | 3.54 |
+| wave report | 59.32 | 59.07 | 66.69 | 11.80 | 11.85 | 11.39 |
+| wave render axonometric | 77.25 | 77.33 | 91.76 | 10.96 | 11.03 | 10.74 |
+| ordinary-house report | 26.06 | 25.53 | 33.34 | 6.29 | 6.36 | 3.70 |
+| ordinary-house render axonometric | 42.43 | 45.78 | 52.15 | 7.26 | 7.32 | 4.92 |
+| ordinary-house render plan:ground | 91.57 | 102.83 | 127.04 | 8.34 | 8.37 | 6.24 |
+| ordinary-house render section | 26.54 | 27.22 | 30.32 | 6.85 | 6.93 | 4.39 |
+| ordinary-house schedule takeoff (txt, new) | n/a | 20.96 | 22.41 | n/a | 6.54 | 3.68 |
+| ordinary-house schedule spaces (txt, new) | n/a | 29.41 | 33.47 | n/a | 6.51 | 3.68 |
+| ordinary-house schedule openings (svg, new) | n/a | 31.49 | 37.73 | n/a | 6.57 | 3.69 |
+| ordinary-house sheet A101 (svg, new) | n/a | 95.80 | 100.53 | n/a | 8.33 | 6.25 |
+
+Paired interleaved re-run (17 alternating pairs per shared workload):
+ordinary-house report +0.6 ms, render axonometric −3.0 ms, render
+plan:ground −0.9 ms, render section +1.3 ms, wall render axonometric −2.5 ms,
+wave render axonometric −1.3 ms — all inside run-to-run noise; no systematic
+regression. Peak working set is unchanged on shared workloads (within 0.08
+MB); the schedule-only sheet skips Scene construction (95.8 ms p50 vs the
+earlier 135.9 ms session, 8.33 MB peak working set).
+
+
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.

@@ -966,7 +966,7 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
         assert find_text(wall_text, "Coupled datum face = first declared layer") is .Some(_)
         let house_plan_text = std.sys.Fs.read_text("docs/renders/ordinary-house-plan-ground.svg")?
         assert find_text(house_plan_text, "Horizontal plan cut at z = 1.2 m") is .Some(_)
-        assert find_text(house_plan_text, "authored synthetic Phase 1 example, not a surveyed building") is .Some(_)
+        assert find_text(house_plan_text, "authored synthetic example, not a surveyed building") is .Some(_)
         let house_section_text = std.sys.Fs.read_text("docs/renders/ordinary-house-section-x6m.svg")?
         assert find_text(house_section_text, "Vertical section cut at x = 6 m looking toward -X") is .Some(_)
         let wave_text = std.sys.Fs.read_text("docs/renders/wave-field-axonometric.svg")?
