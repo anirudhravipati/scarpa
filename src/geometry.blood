@@ -21,6 +21,37 @@ pub enum Surface {
     Plan,
 }
 
+/// Extrusion axis of a profile-extruded element in its local frame.
+/// `VerticalZ`: profile coordinates are (x, y) and the extrusion runs along +Z.
+/// `HorizontalX`: profile coordinates are (y, z) and the extrusion runs along +X.
+/// `HorizontalY`: profile coordinates are (x, z) and the extrusion runs along +Y.
+@derive(std.Json, std.Eq, Copy)
+pub enum ExtrudeAxis {
+    VerticalZ,
+    HorizontalX,
+    HorizontalY,
+}
+
+/// One extruded profile region in the solid's local frame.
+@derive(std.Json, std.Eq)
+pub struct ExtrudedRegion {
+    pub axis: ExtrudeAxis,
+    pub profile: scarpa.profile.Profile2D,
+    pub start_um: i64,
+    pub end_um: i64,
+}
+
+/// Evaluated profile-extruded solid. `frame` is the world frame the local
+/// profile coordinates are placed by; `regions` are local-coordinate
+/// extrusions. An axis box under a non-quarter-turn yaw frame is carried here
+/// as exact rectangular profile regions instead of being approximated by a
+/// bounding box.
+@derive(std.Json, std.Eq)
+pub struct ProfileSolid {
+    pub frame: scarpa.contracts.Frame,
+    pub regions: Vec<ExtrudedRegion>,
+}
+
 @derive(std.Json, std.Eq)
 pub enum Operation {
     /// Analytic source semantics, never an implicit height field or bounding box.
@@ -33,6 +64,14 @@ pub enum Operation {
         latitude_max_microrad: i64,
     },
     Extrusion { rectangle: Rect2, base_z_um: i64, height_um: i64 },
+    /// Profile-extruded solid: a 2D profile (with optional holes) extruded
+    /// along the named local axis from `base_um` for `length_um`.
+    ProfileExtrusion {
+        profile: scarpa.profile.Profile2D,
+        axis: ExtrudeAxis,
+        base_um: i64,
+        length_um: i64,
+    },
     Mesh { triangles: Vec<Triangle> },
     ParametricSurface {
         rectangle: Rect2,
@@ -52,6 +91,12 @@ pub enum Operation {
 @derive(std.Json, std.Eq)
 pub enum Formula {
     Extrusion { rectangle: Rect2, base_z_um: i64, height_um: i64 },
+    ProfileExtrusion {
+        profile: scarpa.profile.Profile2D,
+        axis: ExtrudeAxis,
+        base_um: i64,
+        length_um: i64,
+    },
     ParametricSurface {
         rectangle: Rect2,
         base_z_um: i64,
@@ -116,6 +161,18 @@ pub struct Component {
 @derive(std.Json, std.Eq)
 pub enum GeometryAccuracy {
     ExactPrismatic,
+    /// Exact integer polygon profile extrusion: straight profile edges only.
+    ExactProfilePolygonal,
+    /// Profile extrusion with circular arcs: plan/volume/cut quantities are
+    /// closed-form in the arc geometry, while drawing, triangulation and
+    /// planar clipping use a conforming chord tessellation with the declared
+    /// sagitta bound.
+    TessellatedArcProfiles {
+        arc_count: u64,
+        chord_segments: u64,
+        sagitta_upper_bound_um: Option<f64>,
+        method: str,
+    },
     SampledHeightField { cells: u64, height_error_upper_bound_um: Option<f64>, method: str },
 }
 
@@ -180,6 +237,9 @@ pub struct HeightCell {
 pub struct Evaluation {
     pub prisms: Vec<Prism>,
     pub height_cells: Vec<HeightCell>,
+    /// Profile-extruded solids. Empty for every pre-Phase-1 recipe and
+    /// omitted from JSON when empty, so existing geometry hashes are unchanged.
+    @std.Json(omit_empty) pub profiles: Vec<ProfileSolid> = [],
 }
 
 @derive(std.Json, std.Eq, Copy)
@@ -237,15 +297,10 @@ fn normalize_turn(yaw_millidegrees: i64) -> i64 {
 pub fn transform_point(point: scarpa.model.Point3, frame: scarpa.contracts.Frame) -> scarpa.model.Point3 fails { scarpa.model.ModelError } {
     validate_point_um(point)?
     frame.validate()?
-    let (rx, ry) = match normalize_turn(frame.yaw_millidegrees) {
-        0 => (point.x_um, point.y_um),
-        1 => (-point.y_um, point.x_um),
-        2 => (-point.x_um, -point.y_um),
-        _ => (point.y_um, -point.x_um),
-    }
+    let rotated = scarpa.contracts.rotate_xy_um(point.x_um, point.y_um, frame.yaw_millidegrees)?
     scarpa.model.Point3 {
-        x_um: checked_add_um(rx, frame.origin_um.x_um)?,
-        y_um: checked_add_um(ry, frame.origin_um.y_um)?,
+        x_um: checked_add_um(rotated.x_um, frame.origin_um.x_um)?,
+        y_um: checked_add_um(rotated.y_um, frame.origin_um.y_um)?,
         z_um: checked_add_um(point.z_um, frame.origin_um.z_um)?,
     }
 }
@@ -381,8 +436,7 @@ pub fn SourceRecipe.analytic_sample(source: SourceRecipe, longitude_microrad: i6
     }
 }
 
-fn height_accuracy(source: SourceRecipe, backend: Evaluation) -> GeometryAccuracy {
-    if backend.height_cells.len() == 0 { return .ExactPrismatic }
+fn height_accuracy_bound(source: SourceRecipe, backend: Evaluation) -> Option<f64> {
     let bound: Option<f64> = .None
     match source.tree.nodes[source.tree.root].operation {
         .Wave { amplitude_um, period_um, .. } => {
@@ -400,32 +454,110 @@ fn height_accuracy(source: SourceRecipe, backend: Evaluation) -> GeometryAccurac
         },
         _ => {},
     }
-    .SampledHeightField { cells: backend.height_cells.len(), height_error_upper_bound_um: bound, method: "midpoint local-X height with rounded flat-top cell caps" }
+    bound
+}
+
+fn profile_tessellation_stats(evaluation: Evaluation) -> (u64, u64, f64) fails { scarpa.model.ModelError } {
+    let arc_count: u64 = 0
+    let chord_segments: u64 = 0
+    let worst_sagitta = 0.0
+    for solid in evaluation.profiles {
+        for part in solid.regions {
+            let tess = part.profile.tessellate()?
+            arc_count += part.profile.arc_count()
+            chord_segments += scarpa.profile.tess_profile_chords(tess)
+            let sagitta = scarpa.profile.tess_profile_sagitta_um(tess)
+            if sagitta > worst_sagitta { worst_sagitta = sagitta }
+        }
+    }
+    (arc_count, chord_segments, worst_sagitta)
+}
+
+/// Tolerance record for one evaluated source. Quarter-turn frames keep exact
+/// integer coordinates (numeric zero); arbitrary yaw declares the 1 um
+/// rotation rounding; circular arcs declare the chord tessellation sagitta
+/// bound for drawing/clipping while volumes and plan areas stay closed-form.
+fn tolerance_for(source: SourceRecipe, local: Evaluation, backend: Evaluation) -> EvaluationTolerance fails { scarpa.model.ModelError } {
+    let rotation_abs: f64 = 0.0
+    if !scarpa.contracts.yaw_is_quarter_turn(source.frame.yaw_millidegrees) { rotation_abs = 0.000_001 }
+    if local.height_cells.len() > 0 {
+        let bound = height_accuracy_bound(source, local)
+        return EvaluationTolerance {
+            accuracy: .SampledHeightField { cells: local.height_cells.len(), height_error_upper_bound_um: bound, method: "midpoint local-X height with rounded flat-top cell caps" },
+            numeric_absolute: rotation_abs,
+            numeric_relative: 0.0,
+        }
+    }
+    if backend.profiles.len() > 0 {
+        let (arc_count, chord_segments, worst_sagitta) = profile_tessellation_stats(backend)?
+        if arc_count == 0 {
+            return EvaluationTolerance { accuracy: .ExactProfilePolygonal, numeric_absolute: rotation_abs, numeric_relative: 0.0 }
+        }
+        let tess_abs = worst_sagitta / 1_000_000.0
+        let numeric_absolute = if tess_abs > rotation_abs { tess_abs } else { rotation_abs }
+        return EvaluationTolerance {
+            accuracy: .TessellatedArcProfiles {
+                arc_count: arc_count,
+                chord_segments: chord_segments,
+                sagitta_upper_bound_um: .Some(worst_sagitta),
+                method: scarpa.profile.TESSELLATION_METHOD,
+            },
+            numeric_absolute: numeric_absolute,
+            numeric_relative: 0.000_000_001,
+        }
+    }
+    EvaluationTolerance { accuracy: .ExactPrismatic, numeric_absolute: rotation_abs, numeric_relative: 0.0 }
 }
 
 pub fn SourceRecipe.evaluate(source: SourceRecipe) -> EvaluatedGeometry fails { scarpa.model.ModelError } {
     source.validate_metadata()?
+    let quarter_turn = scarpa.contracts.yaw_is_quarter_turn(source.frame.yaw_millidegrees)
     let local = source.tree.evaluate()?
-    let transformed = Evaluation { prisms: [], height_cells: [] }
-    for prism in local.prisms {
-        transformed.prisms.push(Prism {
-            rectangle: transform_rectangle(prism.rectangle, source.frame)?,
-            base_z_um: checked_add_um(prism.base_z_um, source.frame.origin_um.z_um)?,
-            top_z_um: checked_add_um(prism.top_z_um, source.frame.origin_um.z_um)?,
-        })
+    let transformed = Evaluation { prisms: [], height_cells: [], profiles: [] }
+    if local.profiles.len() > 0 {
+        // A profile tree evaluates in local coordinates; the source frame places
+        // every local profile point in the world, so the frame is carried on the
+        // solid and consumers transform points through it.
+        for solid in local.profiles {
+            transformed.profiles.push(ProfileSolid { frame: source.frame.clone(), regions: solid.regions.clone() })
+        }
+    } else if !quarter_turn {
+        if local.height_cells.len() > 0 {
+            fail .Unsupported { feature: "sampled height fields under an arbitrary-yaw frame", detail: "wave and parametric height cells are evaluated on the local X axis and need a quarter-turn frame; rotate the sampled recipe explicitly" }
+        }
+        // Axis boxes under an arbitrary yaw stay exact: every evaluated local
+        // prism becomes a rectangular profile region in the rotated frame
+        // instead of a bounding-box approximation.
+        let regions: Vec<ExtrudedRegion> = []
+        for prism in local.prisms {
+            let rect_profile = scarpa.profile.rect_profile(prism.rectangle.min.x_um, prism.rectangle.min.y_um, prism.rectangle.max.x_um, prism.rectangle.max.y_um)?
+            regions.push(ExtrudedRegion { axis: .VerticalZ, profile: rect_profile, start_um: prism.base_z_um, end_um: prism.top_z_um })
+        }
+        if regions.len() > 0 {
+            transformed.profiles.push(ProfileSolid { frame: source.frame.clone(), regions: regions })
+        }
+    } else {
+        for prism in local.prisms {
+            transformed.prisms.push(Prism {
+                rectangle: transform_rectangle(prism.rectangle, source.frame)?,
+                base_z_um: checked_add_um(prism.base_z_um, source.frame.origin_um.z_um)?,
+                top_z_um: checked_add_um(prism.top_z_um, source.frame.origin_um.z_um)?,
+            })
+        }
+        for cell in local.height_cells {
+            transformed.height_cells.push(HeightCell {
+                rectangle: transform_rectangle(cell.rectangle, source.frame)?,
+                base_z_um: checked_add_um(cell.base_z_um, source.frame.origin_um.z_um)?,
+                top_z_um: checked_add_um(cell.top_z_um, source.frame.origin_um.z_um)?,
+            })
+        }
     }
-    for cell in local.height_cells {
-        transformed.height_cells.push(HeightCell {
-            rectangle: transform_rectangle(cell.rectangle, source.frame)?,
-            base_z_um: checked_add_um(cell.base_z_um, source.frame.origin_um.z_um)?,
-            top_z_um: checked_add_um(cell.top_z_um, source.frame.origin_um.z_um)?,
-        })
-    }
+    let tolerance = tolerance_for(source, local, transformed)?
     EvaluatedGeometry {
         source_hash: canonical_hash(source),
         backend_hash: transformed.mesh_hash(),
         frame: source.frame.clone(),
-        tolerance: EvaluationTolerance { accuracy: height_accuracy(source, local), numeric_absolute: 0.0, numeric_relative: 0.0 },
+        tolerance: tolerance,
         topology: topology(local, source.frame)?,
         backend: transformed,
     }
@@ -663,6 +795,17 @@ fn validates_operation(operation: Operation, index: u64) -> () fails { scarpa.mo
                 fail .Unsupported { feature: "extrusion outside bounded micrometre coordinates", detail: "base/height/top must be explicit supported dimensions before evaluation" }
             }
         },
+        .ProfileExtrusion { profile, axis, base_um, length_um } => {
+            scarpa.profile.Profile2D.validate(profile)?
+            if length_um <= 0 || length_um > COORDINATE_LIMIT_UM
+                || !coordinate_in_range_um(base_um)
+                || base_um > COORDINATE_LIMIT_UM - length_um {
+                fail .Unsupported { feature: "profile extrusion outside bounded micrometre coordinates", detail: "profile extrusion base/length must stay within the bounded micrometre domain with a positive length" }
+            }
+            match axis {
+                .VerticalZ | .HorizontalX | .HorizontalY => {},
+            }
+        },
         .Mesh { triangles } => {
             if triangles.len() == 0 || triangles.len() > 1024 {
                 fail invalid("mesh source requires 1..1024 preserved triangles")
@@ -785,12 +928,12 @@ pub fn Tree.prism_subtract_trace(tree: Tree) -> Vec<u64> fails { scarpa.model.Mo
         if !terminal {
             if !seen.insert(current) { fail invalid("aperture host subtract chain reuses a node") }
             match tree.nodes[current].operation {
-                .Extrusion { .. } => { terminal = true },
+                .Extrusion { .. } | .ProfileExtrusion { .. } => { terminal = true },
                 .Subtract { left, right } => {
                     if right >= tree.nodes.len() { fail invalid("aperture cut node is out of range") }
                     if !seen.insert(right) { fail invalid("aperture host subtract chain reuses a cut node") }
                     match tree.nodes[right].operation {
-                        .Extrusion { .. } => { cuts.push(right) },
+                        .Extrusion { .. } | .ProfileExtrusion { .. } => { cuts.push(right) },
                         _ => fail .Unsupported { feature: "general subtraction in aperture host", detail: "hosts with openings support only an outer prism and explicit prism cut leaves" },
                     }
                     current = left
@@ -809,6 +952,7 @@ pub fn Tree.prism_subtract_trace(tree: Tree) -> Vec<u64> fails { scarpa.model.Mo
 fn formula_operation(formula: Formula) -> Operation {
     match formula {
         .Extrusion { rectangle, base_z_um, height_um } => .Extrusion { rectangle, base_z_um, height_um },
+        .ProfileExtrusion { profile, axis, base_um, length_um } => .ProfileExtrusion { profile: profile.clone(), axis, base_um, length_um },
         .ParametricSurface { rectangle, base_z_um, height_um, cells_u, cells_v } => .ParametricSurface { rectangle, base_z_um, height_um: height_um.clone(), cells_u, cells_v },
         .Union { left, right } => .Union { left, right },
         .Subtract { left, right } => .Subtract { left, right },
@@ -886,12 +1030,14 @@ fn evaluate_node(tree: Tree, index: u64) -> Evaluation fails { scarpa.model.Mode
     match tree.nodes[index].operation {
         .SphericalPatch { .. } => fail .Unsupported { feature: "analytic curved-solid CSG", detail: "analytic source and point samples are preserved; curved-solid evaluation is not implemented" },
         .Extrusion { rectangle, base_z_um, height_um } => Evaluation { prisms: [Prism { rectangle, base_z_um, top_z_um: checked_add_um(base_z_um, height_um)? }], height_cells: [] },
+        .ProfileExtrusion { .. } => fail .Unsupported { feature: "profile extrusion inside a mixed CSG tree", detail: "profile extrusions evaluate only as an outer Extrusion/ProfileExtrusion with a left-nested subtract chain of extrusion leaves" },
         .Mesh { triangles } => fail .Unsupported { feature: "exact triangle-mesh evaluation", detail: "source triangles are preserved; this backend cannot evaluate or CSG them" },
         .ParametricSurface { rectangle, base_z_um, height_um, cells_u, cells_v } => parametric(rectangle, base_z_um, height_um, cells_u, cells_v)?,
         .Union { left, right } => {
             let result = evaluate_node(tree, left)?
             let other = evaluate_node(tree, right)?
             if result.height_cells.len() > 0 || other.height_cells.len() > 0 { fail invalid("CSG over height cells is outside M2") }
+            if result.profiles.len() > 0 || other.profiles.len() > 0 { fail .Unsupported { feature: "CSG union over profile extrusions", detail: "profile CSG supports only a subtract chain of explicit cut leaves" } }
             let difference = subtract_shapes(other, result)?
             for prism in difference.prisms { append_prism(mut result.prisms, prism)? }
             result
@@ -900,12 +1046,14 @@ fn evaluate_node(tree: Tree, index: u64) -> Evaluation fails { scarpa.model.Mode
             let a = evaluate_node(tree, left)?
             let b = evaluate_node(tree, right)?
             if a.height_cells.len() > 0 || b.height_cells.len() > 0 { fail invalid("CSG over height cells is outside M2") }
+            if a.profiles.len() > 0 || b.profiles.len() > 0 { fail .Unsupported { feature: "CSG subtraction over profile extrusions", detail: "profile CSG supports only a left-nested subtract chain of explicit cut leaves" } }
             subtract_shapes(a, b)?
         },
         .Intersect { left, right } => {
             let a = evaluate_node(tree, left)?
             let b = evaluate_node(tree, right)?
             if a.height_cells.len() > 0 || b.height_cells.len() > 0 { fail invalid("CSG over height cells is outside M2") }
+            if a.profiles.len() > 0 || b.profiles.len() > 0 { fail .Unsupported { feature: "CSG intersect over profile extrusions", detail: "profile CSG supports only a subtract chain of explicit cut leaves" } }
             let result = empty
             for p in a.prisms {
                 for q in b.prisms {
@@ -927,9 +1075,228 @@ fn evaluate_node(tree: Tree, index: u64) -> Evaluation fails { scarpa.model.Mode
     }
 }
 
+/// Whether any geometry node is a profile extrusion (then the tree evaluates
+/// through the profile-accounting path instead of the prisms/height-cell path).
+pub fn Tree.has_profile_operation(tree: Tree) -> bool {
+    for node in tree.nodes {
+        match node.operation {
+            .ProfileExtrusion { .. } => return true,
+            _ => {},
+        }
+    }
+    false
+}
+
+/// Walk the left-nested subtract chain from the root: returns the outer leaf
+/// node id and the right-hand cut leaf ids (root toward outer).
+fn subtract_chain(tree: Tree, root: u64) -> (u64, Vec<u64>) fails { scarpa.model.ModelError } {
+    let cuts: Vec<u64> = []
+    let seen = Set.new<u64>()
+    let current = root
+    let terminal = false
+    let outer = root
+    for _step in 0..tree.nodes.len() {
+        if !terminal {
+            if !seen.insert(current) { fail invalid("profile subtract chain reuses a node") }
+            match tree.nodes[current].operation {
+                .Extrusion { .. } | .ProfileExtrusion { .. } => {
+                    terminal = true
+                    outer = current
+                },
+                .Subtract { left, right } => {
+                    if right >= tree.nodes.len() { fail invalid("profile cut node is out of range") }
+                    if !seen.insert(right) { fail invalid("profile subtract chain reuses a cut node") }
+                    match tree.nodes[right].operation {
+                        .Extrusion { .. } | .ProfileExtrusion { .. } => cuts.push(right),
+                        _ => fail .Unsupported { feature: "general subtraction in profile host", detail: "profile hosts support only an outer extrusion and explicit extrusion/profile cut leaves" },
+                    }
+                    current = left
+                },
+                _ => fail .Unsupported { feature: "non-extrusion profile host", detail: "profile subtractions support only an outer extrusion/profile with a subtract chain of explicit leaves" },
+            }
+        }
+    }
+    if !terminal { fail invalid("profile subtract chain did not terminate in an outer extrusion") }
+    if seen.len() != tree.nodes.len() {
+        fail .Unsupported { feature: "additional profile-host operations", detail: "every host node must belong to the outer extrusion and cut subtract chain" }
+    }
+    (outer, cuts)
+}
+
+/// Convert one subtract-chain cut leaf into a clockwise hole ring. Only
+/// full-height cuts that leave a single profile with holes are supported;
+/// partial-height, horizontal or nested cuts return typed Unsupported.
+fn cut_hole_ring(operation: Operation, outer_base_um: i64, outer_length_um: i64, outer_axis: ExtrudeAxis) -> scarpa.profile.ProfileRing fails { scarpa.model.ModelError } {
+    match operation {
+        .ProfileExtrusion { profile, axis, base_um, length_um } => {
+            if outer_axis != .VerticalZ || axis != .VerticalZ {
+                fail .Unsupported { feature: "subtraction on a horizontal profile extrusion", detail: "only vertical profile extrusions support subtract cuts" }
+            }
+            if base_um != outer_base_um || length_um != outer_length_um {
+                fail .Unsupported { feature: "partial-height cut through a profile extrusion", detail: "a profile-extrusion subtract cut must span the host height so the result is a single vertical extrusion with a hole; model stepped openings on rectangular Extrusion hosts" }
+            }
+            if profile.holes.len() > 0 {
+                fail .Unsupported { feature: "nested holes in a profile subtract cut", detail: "a cut profile with its own holes would leave an island; only simple cut regions are supported" }
+            }
+            scarpa.profile.reversed_ring(profile.outer)
+        },
+        .Extrusion { rectangle, base_z_um, height_um } => {
+            if outer_axis != .VerticalZ {
+                fail .Unsupported { feature: "subtraction on a horizontal profile extrusion", detail: "only vertical profile extrusions support subtract cuts" }
+            }
+            if base_z_um != outer_base_um || height_um != outer_length_um {
+                fail .Unsupported { feature: "partial-height cut through a profile extrusion", detail: "a rectangular subtract cut in a profile host must span the host height so the result is a single vertical extrusion with a hole; model stepped openings on rectangular Extrusion hosts" }
+            }
+            scarpa.profile.rect_ring_cw(rectangle.min.x_um, rectangle.min.y_um, rectangle.max.x_um, rectangle.max.y_um)?
+        },
+        _ => fail .Unsupported { feature: "unsupported profile cut leaf", detail: "profile subtract cuts must be explicit Extrusion or vertical ProfileExtrusion leaves" },
+    }
+}
+
+/// Check every cut hole ring against the outer ring, authored holes and the
+/// other cut rings; any touch, crossing, overlap or containment is reported
+/// as typed Unsupported (a boundary-crossing notch or overlapping cut cannot
+/// be represented as a single profile with holes).
+fn validate_cut_holes(outer: scarpa.profile.ProfileRing, authored_holes: [scarpa.profile.ProfileRing], cut_holes: [scarpa.profile.ProfileRing]) -> () fails { scarpa.model.ModelError } {
+    let outer_tess = scarpa.profile.tessellate_ring(outer)?
+    let authored_points: Vec<Vec<scarpa.model.Point2>> = []
+    for hole in authored_holes { authored_points.push(scarpa.profile.tessellate_ring(hole)?.points.clone()) }
+    let cut_points: Vec<Vec<scarpa.model.Point2>> = []
+    for hole in cut_holes { cut_points.push(scarpa.profile.tessellate_ring(hole)?.points.clone()) }
+    for c in 0..cut_points.len() {
+        let points = cut_points[c]
+        if scarpa.profile.point_in_polygon(outer_tess.points, points[0]) != 1 || scarpa.profile.rings_edges_intersect(points, outer_tess.points) {
+            fail .Unsupported { feature: "profile subtraction cut does not lie strictly inside the host profile", detail: "cut $c touches, crosses or leaves the host profile boundary; boundary-crossing notches are not supported as profile holes" }
+        }
+        for h in 0..authored_points.len() {
+            if scarpa.profile.rings_edges_intersect(points, authored_points[h]) || scarpa.profile.point_in_polygon(authored_points[h], points[0]) != -1 || scarpa.profile.point_in_polygon(points, authored_points[h][0]) != -1 {
+                fail .Unsupported { feature: "profile subtraction cut overlaps a declared hole", detail: "cut $c touches, overlaps or shares an edge with the host profile's authored hole $h" }
+            }
+        }
+        for other in c + 1..cut_points.len() {
+            if scarpa.profile.rings_edges_intersect(points, cut_points[other]) || scarpa.profile.point_in_polygon(cut_points[other], points[0]) != -1 || scarpa.profile.point_in_polygon(points, cut_points[other][0]) != -1 {
+                fail .Unsupported { feature: "profile subtraction cuts overlap", detail: "cuts $c and $other touch, cross or nest; declared subtract cuts must be disjoint holes" }
+            }
+        }
+    }
+}
+
+fn evaluate_profile_tree(tree: Tree) -> Evaluation fails { scarpa.model.ModelError } {
+    tree.validate_reachable()?
+    let (outer_id, cuts) = subtract_chain(tree, tree.root)?
+    match tree.nodes[outer_id].operation {
+        .ProfileExtrusion { profile, axis, base_um, length_um } => {
+            let cut_holes: Vec<scarpa.profile.ProfileRing> = []
+            for cut_id in cuts { cut_holes.push(cut_hole_ring(tree.nodes[cut_id].operation, base_um, length_um, axis)?) }
+            if cut_holes.len() > 0 { validate_cut_holes(profile.outer, profile.holes, cut_holes)? }
+            let holes: Vec<scarpa.profile.ProfileRing> = []
+            for hole in profile.holes { holes.push(hole.clone()) }
+            for hole in cut_holes { holes.push(hole.clone()) }
+            let combined = scarpa.profile.Profile2D { outer: profile.outer.clone(), holes: holes }
+            combined.validate()?
+            let regions: Vec<ExtrudedRegion> = [ExtrudedRegion { axis: axis, profile: combined, start_um: base_um, end_um: base_um + length_um }]
+            Evaluation { prisms: [], height_cells: [], profiles: [ProfileSolid { frame: scarpa.contracts.Frame.local_frame(), regions: regions }] }
+        },
+        .Extrusion { rectangle, base_z_um, height_um } => {
+            let outer_profile = scarpa.profile.rect_profile(rectangle.min.x_um, rectangle.min.y_um, rectangle.max.x_um, rectangle.max.y_um)?
+            let cut_holes: Vec<scarpa.profile.ProfileRing> = []
+            for cut_id in cuts { cut_holes.push(cut_hole_ring(tree.nodes[cut_id].operation, base_z_um, height_um, .VerticalZ)?) }
+            if cut_holes.len() > 0 { validate_cut_holes(outer_profile.outer, outer_profile.holes, cut_holes)? }
+            let holes: Vec<scarpa.profile.ProfileRing> = []
+            for hole in outer_profile.holes { holes.push(hole.clone()) }
+            for hole in cut_holes { holes.push(hole.clone()) }
+            let combined = scarpa.profile.Profile2D { outer: outer_profile.outer.clone(), holes: holes }
+            combined.validate()?
+            let regions: Vec<ExtrudedRegion> = [ExtrudedRegion { axis: .VerticalZ, profile: combined, start_um: base_z_um, end_um: base_z_um + height_um }]
+            Evaluation { prisms: [], height_cells: [], profiles: [ProfileSolid { frame: scarpa.contracts.Frame.local_frame(), regions: regions }] }
+        },
+        _ => fail .Unsupported { feature: "profile subtraction host", detail: "a tree containing profile extrusions must be an outer Extrusion/ProfileExtrusion with a left-nested subtract chain of extrusion leaves" },
+    }
+}
+
 pub fn Tree.evaluate(tree: Tree) -> Evaluation fails { scarpa.model.ModelError } {
     tree.validate()?
+    if tree.has_profile_operation() { return evaluate_profile_tree(tree)? }
     evaluate_node(tree, tree.root)?
+}
+
+/// Outer (pre-cut) volume of the left-nested subtract host in m^3, when the
+/// tree is a plain extrusion/profile leaf or a subtract chain over one.
+/// Returns None for other tree shapes (the caller then treats net as gross).
+pub fn Tree.outer_gross_volume_m3(tree: Tree) -> Option<f64> {
+    if tree.root >= tree.nodes.len() { return .None }
+    let seen = Set.new<u64>()
+    let current = tree.root
+    for _step in 0..tree.nodes.len() {
+        if !seen.insert(current) { return .None }
+        match tree.nodes[current].operation {
+            .Extrusion { rectangle, height_um, .. } => {
+                let area_um2 = (rectangle.max.x_um - rectangle.min.x_um).to_f64() * (rectangle.max.y_um - rectangle.min.y_um).to_f64()
+                return .Some(area_um2 * height_um.to_f64() / 1_000_000_000_000_000_000.0)
+            },
+            .ProfileExtrusion { profile, length_um, .. } => {
+                // Gross is the outer-ring area times length: authored holes and
+                // subtract cuts are part of the removed volume, never folded
+                // into gross.
+                return .Some(scarpa.profile.Profile2D.outer_area_m2_lax(profile) * length_um.to_f64() / 1_000_000.0)
+            },
+            .Subtract { left, .. } => { current = left },
+            _ => return .None,
+        }
+    }
+    .None
+}
+
+/// Number of holes authored directly in the outer profile leaf (0 for a
+/// rectangular Extrusion outer leaf). Evaluated profile holes are the
+/// authored holes followed by the subtract-chain cut holes.
+pub fn Tree.outer_profile_authored_holes(tree: Tree) -> u64 {
+    if tree.root >= tree.nodes.len() { return 0 }
+    let current = tree.root
+    let seen = Set.new<u64>()
+    for _step in 0..tree.nodes.len() {
+        if !seen.insert(current) { return 0 }
+        match tree.nodes[current].operation {
+            .Extrusion { .. } => return 0,
+            .ProfileExtrusion { profile, .. } => return profile.holes.len(),
+            .Subtract { left, .. } => { current = left },
+            _ => return 0,
+        }
+    }
+    0
+}
+
+/// Right-hand leaf ids of a left-nested subtract chain in root-to-outer order;
+/// empty when the root is not a subtract chain of extrusion/profile leaves.
+pub fn Tree.subtract_cut_node_ids(tree: Tree) -> Vec<u64> {
+    let cuts: Vec<u64> = []
+    if tree.root >= tree.nodes.len() { return cuts }
+    let seen = Set.new<u64>()
+    let current = tree.root
+    let terminal = false
+    for _step in 0..tree.nodes.len() {
+        if !terminal {
+            if !seen.insert(current) { return cuts }
+            match tree.nodes[current].operation {
+                .Extrusion { .. } | .ProfileExtrusion { .. } => { terminal = true },
+                .Subtract { left, right } => {
+                    if right >= tree.nodes.len() { return cuts }
+                    match tree.nodes[right].operation {
+                        .Extrusion { .. } | .ProfileExtrusion { .. } => cuts.push(right),
+                        _ => return cuts,
+                    }
+                    current = left
+                },
+                _ => return cuts,
+            }
+        }
+    }
+    cuts
+}
+
+fn profile_region_volume_m3(extrusion: ExtrudedRegion) -> f64 {
+    let area_m2 = scarpa.profile.Profile2D.area_m2_lax(extrusion.profile)
+    area_m2 * (extrusion.end_um - extrusion.start_um).to_f64() / 1_000_000.0
 }
 
 pub fn Evaluation.volume_m3(evaluation: Evaluation) -> f64 {
@@ -943,6 +1310,9 @@ pub fn Evaluation.volume_m3(evaluation: Evaluation) -> f64 {
         let width = cell.rectangle.max.x_um - cell.rectangle.min.x_um
         let depth = cell.rectangle.max.y_um - cell.rectangle.min.y_um
         total += width.to_f64() * depth.to_f64() * (cell.top_z_um - cell.base_z_um).to_f64() / 1_000_000_000_000_000_000.0
+    }
+    for solid in evaluation.profiles {
+        for part in solid.regions { total += profile_region_volume_m3(part) }
     }
     total
 }
@@ -977,6 +1347,9 @@ pub fn Evaluation.volume_hash(evaluation: Evaluation) -> str {
     }
     for cell in evaluation.height_cells {
         values.push((cell.rectangle.max.x_um - cell.rectangle.min.x_um).to_f64() * (cell.rectangle.max.y_um - cell.rectangle.min.y_um).to_f64() * (cell.top_z_um - cell.base_z_um).to_f64() / 1_000_000_000_000_000_000.0)
+    }
+    for solid in evaluation.profiles {
+        for part in solid.regions { values.push(profile_region_volume_m3(part)) }
     }
     canonical_hash(values)
 }

@@ -97,7 +97,7 @@ fn two_wall_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std
     }))
     store.reindex()?
     let building = scarpa.model.Building {
-        schema_version: 2,
+        schema_version: 3,
         id: "two-wall-overlap",
         name: "Disjoint walls with overlapping screen projections",
         materials: base.materials.clone(),
@@ -145,11 +145,15 @@ fn three_opening_wall() -> scarpa.model.Building needs { std.sys.Fs } fails { st
     opening2.min_u_um = 2_000_000
     opening2.width_um = 1_500_000
     building.entities.openings.push(scarpa.ecs.record("window-south-02", opening2))
+    // Distinct infill thicknesses (30 mm, 40 mm) keep the three glazing
+    // sentences distinct: identical sentences are deduplicated in captions.
+    let stack2 = stack_template.clone()
+    stack2.layers[0].base.thickness_um = 30_000
     let pane2 = pane_template.clone()
     match pane2.source.tree.nodes[0].operation {
         .Extrusion { base_z_um, height_um, .. } => {
             pane2.source.tree.nodes[0].operation = .Extrusion {
-                rectangle: scarpa.geometry.checked_rectangle(2_000_000, 0, 3_500_000, 24_000)?,
+                rectangle: scarpa.geometry.checked_rectangle(2_000_000, 0, 3_500_000, 30_000)?,
                 base_z_um: base_z_um,
                 height_um: height_um,
             }
@@ -157,7 +161,7 @@ fn three_opening_wall() -> scarpa.model.Building needs { std.sys.Fs } fails { st
         _ => assert false,
     }
     building.entities.geometry.push(scarpa.ecs.record("window-south-02", pane2))
-    building.entities.material_stacks.push(scarpa.ecs.record("window-south-02", stack_template.clone()))
+    building.entities.material_stacks.push(scarpa.ecs.record("window-south-02", stack2))
     let assembly2 = assembly_template.clone()
     assembly2.substrate_id = "window-south-02"
     building.entities.assemblies.push(scarpa.ecs.record("window-south-02", assembly2))
@@ -168,11 +172,13 @@ fn three_opening_wall() -> scarpa.model.Building needs { std.sys.Fs } fails { st
     opening3.min_u_um = 3_600_000
     opening3.width_um = 1_300_000
     building.entities.openings.push(scarpa.ecs.record("window-south-03", opening3))
+    let stack3 = stack_template.clone()
+    stack3.layers[0].base.thickness_um = 40_000
     let pane3 = pane_template.clone()
     match pane3.source.tree.nodes[0].operation {
         .Extrusion { base_z_um, height_um, .. } => {
             pane3.source.tree.nodes[0].operation = .Extrusion {
-                rectangle: scarpa.geometry.checked_rectangle(3_600_000, 0, 4_900_000, 24_000)?,
+                rectangle: scarpa.geometry.checked_rectangle(3_600_000, 0, 4_900_000, 40_000)?,
                 base_z_um: base_z_um,
                 height_um: height_um,
             }
@@ -180,7 +186,7 @@ fn three_opening_wall() -> scarpa.model.Building needs { std.sys.Fs } fails { st
         _ => assert false,
     }
     building.entities.geometry.push(scarpa.ecs.record("window-south-03", pane3))
-    building.entities.material_stacks.push(scarpa.ecs.record("window-south-03", stack_template))
+    building.entities.material_stacks.push(scarpa.ecs.record("window-south-03", stack3))
     let assembly3 = assembly_template.clone()
     assembly3.substrate_id = "window-south-03"
     building.entities.assemblies.push(scarpa.ecs.record("window-south-03", assembly3))
@@ -396,7 +402,7 @@ test "renderer projects the same model to byte-identical SVG in each supported v
         match plan_fail {
             .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
                 assert feature == "plan cut view"
-                assert detail.contains("plan cuts are not implemented")
+                assert detail.contains("a plan cut needs a level and cut height")
             },
             _ => assert false,
         }
@@ -405,7 +411,7 @@ test "renderer projects the same model to byte-identical SVG in each supported v
         match section_fail {
             .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
                 assert feature == "section cut view"
-                assert detail.contains("section cuts are not implemented")
+                assert detail.contains("a section cut needs an axis-aligned vertical cut plane")
             },
             _ => assert false,
         }
@@ -469,11 +475,11 @@ test "wall render uses shared evaluated patches, stable legend colours and a rea
         assert !axonometric.svg.contains("courtyard") && !axonometric.svg.contains("Studio")
         assert !axonometric.svg.contains("Aalto") && !axonometric.svg.contains("recessed")
         assert !axonometric.svg.contains("plan view")
-        // Glazing honesty: one homogeneous 24 mm conduction layer, flush at the exterior datum, no frame/sill/head/jamb/reveal.
+        // Glazing honesty: one homogeneous 24 mm conduction layer, flush at the declared host datum, no frame/sill/head/jamb/reveal.
         assert axonometric.svg.contains("Glazing layer clear-glass 24 mm")
         assert axonometric.svg.contains("homogeneous conduction layer")
         assert axonometric.svg.contains("not a glazed-unit specification")
-        assert axonometric.svg.contains("flush at exterior datum (-Y)")
+        assert axonometric.svg.contains("flush at declared host datum (-Y)")
         assert axonometric.svg.contains("no frame, sill, head, jamb or reveal modelled")
         assert axonometric.svg.contains("Model representation: nominal — not a surveyed building.")
         // Caption clauses are conditional: a wall render does not mention sampled height cells.
@@ -599,7 +605,7 @@ test "post-inspection wall render shows the 50 mm envelope change with opening a
         for patch in patches { edited_area += patch.patch.area_m2 }
         assert close(edited_area, 12.9)
         // Evaluated layers: insulation grows 150 -> 200 mm; glazing depth is
-        // 24 mm and the pane stays flush at the exterior datum (y = 0..24 mm).
+        // 24 mm and the pane stays flush at the declared host datum (y = 0..24 mm).
         let stack = result.building.entities.material_stack("wall-south")?
         let original_stack = scarpa.cli.load(EXAMPLE)?.entities.material_stack("wall-south")?
         let edited_wool = stack.layers[1].evaluate(result.building.materials, 0.5, 0.5)?
@@ -738,7 +744,7 @@ test "native render command writes identical deterministic SVG and keeps exit co
         let plan_err = std.sys.Stdio.Capture.stderr_text()?
         assert plan_err.contains("scarpa render for $EXAMPLE")
         assert plan_err.contains("unsupported plan cut view")
-        assert plan_err.contains("plan cuts are not implemented")
+        assert plan_err.contains("a plan cut needs a level and cut height")
         assert !std.sys.Fs.exists(plan_out)?
         let section_out = "build/renderer-cli-wall-section.svg"
         std.sys.Stdio.Capture.clear_stderr()
@@ -746,7 +752,7 @@ test "native render command writes identical deterministic SVG and keeps exit co
         assert section_code.is_none()
         let section_err = std.sys.Stdio.Capture.stderr_text()?
         assert section_err.contains("unsupported section cut view")
-        assert section_err.contains("section cuts are not implemented")
+        assert section_err.contains("a section cut needs an axis-aligned vertical cut plane")
         assert !std.sys.Fs.exists(section_out)?
     }
 }
@@ -910,6 +916,11 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
             "docs/renders/wave-field-axonometric.svg",
             "docs/renders/wave-field-top.svg",
             "docs/renders/wave-field-elevation.svg",
+            "docs/renders/ordinary-house-axonometric.svg",
+            "docs/renders/ordinary-house-top.svg",
+            "docs/renders/ordinary-house-elevation.svg",
+            "docs/renders/ordinary-house-plan-ground.svg",
+            "docs/renders/ordinary-house-section-x6m.svg",
             "docs/render.md",
             "docs/scene.md",
             "docs/sdk.md",
@@ -925,7 +936,7 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
         // Example JSON keeps the core schema field names (substrate_id / Substrate attachment)
         // but must not carry typological or real-building claims.
         let json_banned: Vec<str> = ["Aalto", "recessed", "plan view", "courtyard", "courtyard room", "Studio"]
-        let json_files: Vec<str> = ["examples/insulated-wall.scarpa.json", "examples/wave-field-roof.scarpa.json"]
+        let json_files: Vec<str> = ["examples/insulated-wall.scarpa.json", "examples/wave-field-roof.scarpa.json", "examples/ordinary-house.scarpa.json"]
         for path in json_files {
             let text = std.sys.Fs.read_text(path)?
             for term in json_banned {
@@ -949,10 +960,15 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
         // Positive controls: the helper and golden files really carry the honest terms.
         let wall_text = std.sys.Fs.read_text("docs/renders/wall-axonometric.svg")?
         assert find_text(wall_text, "Insulated wall with window (benchmark fixture)") is .Some(_)
-        assert find_text(wall_text, "flush at exterior datum (-Y)") is .Some(_)
+        assert find_text(wall_text, "flush at declared host datum (-Y)") is .Some(_)
         assert find_text(wall_text, "homogeneous conduction layer") is .Some(_)
         assert find_text(wall_text, "no frame, sill, head, jamb or reveal modelled") is .Some(_)
         assert find_text(wall_text, "Coupled datum face = first declared layer") is .Some(_)
+        let house_plan_text = std.sys.Fs.read_text("docs/renders/ordinary-house-plan-ground.svg")?
+        assert find_text(house_plan_text, "Horizontal plan cut at z = 1.2 m") is .Some(_)
+        assert find_text(house_plan_text, "authored synthetic Phase 1 example, not a surveyed building") is .Some(_)
+        let house_section_text = std.sys.Fs.read_text("docs/renders/ordinary-house-section-x6m.svg")?
+        assert find_text(house_section_text, "Vertical section cut at x = 6 m looking toward -X") is .Some(_)
         let wave_text = std.sys.Fs.read_text("docs/renders/wave-field-axonometric.svg")?
         assert find_text(wave_text, "field-material-b") is .Some(_)
         assert find_text(wave_text, "FixedEnvelope: projected fields, not a") is .Some(_)
@@ -991,7 +1007,11 @@ test "multi-opening captions grow the SVG canvas and keep every text baseline in
         // Every caption line is complete (nothing truncated or dropped): the
         // 7th baseline at y=765.0 now lies inside the 774 px canvas.
         assert axonometric.svg.contains("y=\"765.0\" font-size=\"10.5\"")
-        assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 24 mm: homogeneous conduction layer") == 3
+        // Three distinct infill compositions (24, 30, 40 mm) produce three
+        // distinct sentences; identical sentences would be deduplicated.
+        assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 24 mm: homogeneous conduction layer") == 1
+        assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 30 mm: homogeneous conduction layer") == 1
+        assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 40 mm: homogeneous conduction layer") == 1
         assert count_occurrences(axonometric.svg, "no frame, sill, head, jamb or reveal modelled") == 3
         assert count_occurrences(axonometric.svg, "Opening cuts are the evaluated subtract-chain fragments") == 1
         assert !axonometric.svg.contains("…")

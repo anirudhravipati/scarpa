@@ -21,6 +21,8 @@ pub enum BoundaryKind {
     Slab,
     Roof,
     Partition,
+    Column,
+    Beam,
 }
 
 @derive(std.Json, std.Eq, Copy)
@@ -53,7 +55,17 @@ pub struct Building {
     pub scenarios: Vec<scarpa.analysis.Scenario>,
     pub solver_runs: Vec<scarpa.analysis.SolverRun> = [],
     pub budget: scarpa.analysis.ResourceBudget = scarpa.analysis.ResourceBudget {},
+    /// Ordered storey levels (strictly increasing elevations). Omitted from
+    /// JSON when empty so pre-Phase-1 designs keep their exact hashes.
+    @std.Json(omit_empty) pub levels: Vec<scarpa.datums.Level> = [],
+    /// Named structural grid axis families. Omitted from JSON when empty.
+    @std.Json(omit_empty) pub grids: Vec<scarpa.datums.Grid> = [],
 }
+
+/// Current building schema version. v3 adds optional levels, grids and
+/// element level/grid references (all omitted from JSON when empty, so v3
+/// persistence of a migrated v2 building is byte-compatible and hashes match).
+pub const CURRENT_SCHEMA_VERSION: u64 = 3
 
 @derive(std.Eq, std.Show)
 pub enum ModelError {
@@ -72,6 +84,8 @@ struct DesignFingerprint {
     entities: scarpa.ecs.Store,
     site: scarpa.analysis.Site,
     budget: scarpa.analysis.ResourceBudget,
+    @std.Json(omit_empty) levels: Vec<scarpa.datums.Level> = [],
+    @std.Json(omit_empty) grids: Vec<scarpa.datums.Grid> = [],
 }
 
 pub fn Building.design_hash(building: Building) -> str {
@@ -82,6 +96,8 @@ pub fn Building.design_hash(building: Building) -> str {
         entities: building.entities.clone(),
         site: building.site.clone(),
         budget: building.budget,
+        levels: building.levels.clone(),
+        grids: building.grids.clone(),
     })
 }
 
@@ -115,10 +131,12 @@ fn validate_material(material: scarpa.fields.Material) -> () fails { ModelError 
 }
 
 pub fn Building.validate(building: Building) -> () fails { ModelError } {
-    if building.schema_version != 2 || building.id.is_empty() || building.name.is_empty() {
-        fail .InvalidModel { detail: "current building schema_version must be 2 with a nonempty ID/name" }
+    if building.schema_version != CURRENT_SCHEMA_VERSION || building.id.is_empty() || building.name.is_empty() {
+        fail .InvalidModel { detail: "current building schema_version must be ${CURRENT_SCHEMA_VERSION} with a nonempty ID/name" }
     }
     building.budget.validate()?
+    scarpa.datums.validate_levels(building.levels)?
+    scarpa.datums.validate_grids(building.grids)?
     let material_ids = Set.new<str>()
     for material in building.materials {
         if material.id.is_empty() || !material_ids.insert(material.id.clone()) {
@@ -345,7 +363,7 @@ fn LegacyBuilding.into_current(move legacy: LegacyBuilding) -> Building fails { 
         scarpa.analysis.InputProvenance.legacy(),
     )
     Building {
-        schema_version: 2,
+        schema_version: CURRENT_SCHEMA_VERSION,
         id: legacy.id,
         name: legacy.name,
         materials,
@@ -362,11 +380,29 @@ fn LegacyBuilding.into_current(move legacy: LegacyBuilding) -> Building fails { 
     }
 }
 
+/// Explicit v2 -> v3 migration. Schema 3 adds optional levels, grids and
+/// element level/grid references, all absent from v2 data; the migrated
+/// building validates under the v3 contract with unchanged geometry, hashes
+/// and semantics (nothing is reinterpreted or invented).
+pub fn migrate_v2_to_v3(building: Building) -> Building fails { ModelError } {
+    if building.schema_version != 2 { fail .InvalidModel { detail: "v2 to v3 migration requires schema_version 2 input" } }
+    let upgraded = building.clone()
+    upgraded.schema_version = CURRENT_SCHEMA_VERSION
+    upgraded.entities.reindex()?
+    upgraded.validate()?
+    upgraded
+}
+
 pub fn Building.from_json(text: str) -> Building fails { std.json.Bad, ModelError } {
     let version = std.json.Cursor.new(text).field("schema_version")?.as_u64()?
     let building = match version {
         1 => std.json.decode<LegacyBuilding>(text)?.into_current()?,
-        2 => std.json.decode<Building>(text)?,
+        2 => {
+            let decoded = std.json.decode<Building>(text)?
+            decoded.schema_version = 2
+            migrate_v2_to_v3(decoded)?
+        },
+        3 => std.json.decode<Building>(text)?,
         _ => fail .InvalidModel { detail: "unsupported building schema_version $version" },
     }
     building.entities.reindex()?

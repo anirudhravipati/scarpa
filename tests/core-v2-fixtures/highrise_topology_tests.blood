@@ -212,10 +212,17 @@ test "instance field samples bounded stable addresses and acceleration bounds on
         assert rotated_last.acceleration_bounds.min_um == scarpa.model.Point3 { x_um: 23_700_000, y_um: 0, z_um: 160_400_000 }
         assert rotated_last.acceleration_bounds.max_um == scarpa.model.Point3 { x_um: 24_000_000, y_um: 6_000_000, z_um: 163_600_000 }
 
-        // Non-quarter-turn frames and oversized index arithmetic are explicit capability rejections.
+        // Phase 1: a non-quarter-turn frame samples through the rotated
+        // profile path (declared 1 um rotation rounding), while oversized
+        // index arithmetic stays an explicit capability rejection.
         let oblique = field.clone()
         oblique.detail.frame.yaw_millidegrees = 45_000
-        assert (try { oblique.sample(0, 0)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        let oblique_sample = oblique.sample(0, 0)?
+        assert oblique_sample.address == "tower-typical/0/0"
+        // Local x in [0,6e6], y in [0,300e3] rotated 45 deg CCW: world x and y
+        // span roughly [-0.212e6, 4.454e6] with acceleration bounds enclosing it.
+        assert oblique_sample.acceleration_bounds.min_um.x_um <= -200_000
+        assert oblique_sample.acceleration_bounds.max_um.y_um >= 4_000_000
         let oversized = field.clone()
         oversized.grid.row_step_um = scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 1_000_000_000_000_000 }
         oversized.grid.rows = 3
@@ -305,9 +312,10 @@ test "interface relations reject mismatched kinds positions normals owners and d
         let missing_frame = port_a.clone()
         missing_frame.frame.id = ""
         assert (try { missing_frame.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        // Phase 1 accepts arbitrary yaw about +Z on frames and ports.
         let oblique_frame = port_a.clone()
         oblique_frame.frame.yaw_millidegrees = 45_000
-        assert (try { oblique_frame.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        oblique_frame.validate()?
     }
 }
 

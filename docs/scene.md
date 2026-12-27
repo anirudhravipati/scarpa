@@ -22,10 +22,11 @@ remains a compatibility wrapper that builds the Scene and renders one view.
 | --- | --- |
 | `ViewKind`, `ViewDefinition`, `CutPlane`, `Projection` | View ontology and orthographic basis |
 | `FaceGroup`, `MaterialRole` | Semantic face and material/layer roles |
-| `SceneQuad`, `SceneFace` | View-neutral flat draw artifact in world micrometres |
+| `SceneQuad`, `SceneFace` | View-neutral flat draw artifact in world micrometres (axis path) |
+| `ScenePolygon`, `SceneBox`, `SceneProfileRegion`, `SceneAnnotation`, `ViewDraw` | General planar artifact, solid boxes, cut regions, datum/grid annotations and per-view selection |
 | `MaterialSwatch`, `material_palette`, `swatch_colour`, `neutral_colour` | Material palette and role colours |
 | `SceneBounds`, `AccuracyRecord`, `GeometryRegister` | Bounds and accuracy/provenance |
-| `CaptionFacts`, `DatumFaceFact`, `GlazingFact` | View-neutral caption facts |
+| `CaptionFacts`, `DatumFaceFact`, `GlazingFact` | View-neutral caption facts (`DatumFaceFact` carries the nearest axis/sign, `exact_axis` — true when the quantized `world_normal` is exactly one signed unit axis at 1 milli-unit resolution, so a rotated frame whose normal quantizes to an axis also reads true; `world_normal` always carries the true quantized normal — and `GlazingFact` carries the declared opening kind) |
 | `Scene`, `build_scene` | The built Scene |
 | `visible_face_indices`, `visible_quads`, `legend` | View selection and legend facts |
 | `caption`, `orientation_text`, `ensure_view_supported` | Core-owned vocabulary and view validation |
@@ -39,19 +40,34 @@ remains a compatibility wrapper that builds the Scene and renders one view.
 | `Axonometric` | Orthographic isometric view (viewer at +X, -Y, +Z) | implemented |
 | `TopProjection` | Uncut straight-down projection looking down -Z; `cut = None` | implemented |
 | `DirectionalElevation` | Elevation named by viewing direction; the implemented one views from -Y toward +Y (direction -Y, south side when +Y is north; no surveyed-north compass claim) | implemented |
-| `Plan` | Reserved horizontal cut at a level datum + cut height | reserved, not implemented |
-| `Section` | Reserved vertical cut plane | reserved, not implemented |
+| `Plan` | Horizontal plan cut at a level datum + cut height; `cut` is the plane z = elevation + cut height looking down -Z | implemented with a resolved `CutPlane`; incomplete request fails typed |
+| `Section` | Vertical cut plane; `cut` is an axis-aligned plane x = const or y = const | implemented with a resolved `CutPlane`; incomplete or oblique request fails typed |
 
 `ViewDefinition` carries `view_id`, `kind`, the orthographic basis (`direction`
 from the scene toward the viewer, `up`, `right`), `projection: Orthographic`,
 `cut: Option<CutPlane>`, `level_id`, `cut_height_um` and `scale_denominator`.
-Phase 0 implements three definitions (`view_axonometric`,
-`view_top_projection`, `view_directional_elevation_negative_y`) and two
-reserved cut requests (`view_plan_reserved`, `view_section_reserved`).
+Constructors: `view_axonometric`, `view_top_projection`,
+`view_directional_elevation_negative_y`, `view_plan_cut(level_id,
+cut_height_um, level_elevation_um)`, `view_section_cut_x(position_um, look)`,
+`view_section_cut_y(position_um, look)`; `view_plan_reserved` and
+`view_section_reserved` build the incomplete requests that fail typed.
+`view_plan_cut` adds the level elevation and cut height with checked
+arithmetic and fails typed `Unsupported` when the sum overflows or leaves the
+bounded ±1e15 micrometre domain (never an integer-overflow trap); through
+`View.resolve`, an unknown level id fails typed `UnknownId { kind: "level" }`.
 
-`ensure_view_supported` rejects reserved `Plan` and `Section` requests with a
-typed `Unsupported` error. No cut plane is faked and an uncut projection is
-never presented as a plan or section cut.
+`ensure_view_supported` rejects incomplete `Plan`/`Section` requests (no
+resolved cut plane), a plan cut that is not z = const looking down, and an
+oblique or out-of-axis section plane with typed `Unsupported` errors. No cut
+plane is faked and an uncut projection is never presented as a plan or
+section cut.
+
+`cut_kept_positive_side(cut)` fixes the keep convention: `ViewDefinition.direction`
+points from the scene toward the viewer, i.e. opposite the look direction.
+Looking toward -X puts the viewer on the +X side; the viewer side is removed
+and the looked-toward side stays (`x <= plane` for -X, `x >= plane` for +X;
+likewise for Y). A plan cut keeps geometry at or below the plane (looking
+down -Z).
 
 The CLI labels map into the ontology as:
 
@@ -60,8 +76,56 @@ The CLI labels map into the ontology as:
 | `axonometric` | `Axonometric` | isometric (default) |
 | `top` | `TopProjection` | uncut straight-down top projection, never labelled as an architectural plan and never a cut |
 | `elevation` | `DirectionalElevation` | direction -Y (south side when +Y is north) |
-| `plan` | `Plan` | reserved cut request: fails typed as not implemented, writes no file |
-| `section` | `Section` | reserved cut request: fails typed as not implemented, writes no file |
+| `plan:<level_id>[:<cut_height_mm>]` | `Plan` | horizontal plan cut at the declared level plus cut height (default 1200 mm); unknown level id fails typed `UnknownId` |
+| `section:<x\|y>:<offset_mm>:<+x\|-x\|+y\|-y>` | `Section` | axis-aligned vertical section cut looking toward the named direction |
+| `plan`, `section` | `Plan`, `Section` | incomplete cut requests: fail typed, write no file |
+
+## Cut views, general geometry and annotations
+
+The Scene stays view-neutral. `build_scene` keeps the axis-aligned
+`SceneFace`/`SceneQuad` artifact for rectangular prisms and height cells and
+adds, for Phase 1 geometry:
+
+- `SceneBox` — the world box of each prism/height-cell solid (cut
+  classification and clamping never re-evaluate a recipe);
+- `ScenePolygon` — general convex planar pieces with integer world vertices,
+  f64 milli-unit normal, per-edge outline flags and the same semantic
+  `item_id`/role/material identity. Profile extrusions contribute lateral
+  quads per tessellated ring edge and triangulated end caps (outer minus
+  holes); arbitrary-yaw boxes contribute exact rotated rectangles;
+- `SceneProfileRegion` — each evaluated profile region with its polygon
+  range for cut poche and section cut faces;
+- `SceneAnnotation` — dashed datum lines from declared levels (elevations and
+  sections) and grid axis lines (plans). Nothing is inferred;
+- `Scene.levels` and `Scene.grids` from the building datums.
+
+`view_draw(scene, view)` selects what one view draws as a `ViewDraw`:
+
+- **Uncut views**: axis scenes keep the Phase 0 selection; a scene with
+  `has_general_geometry` (profile regions or any non-quarter-turn rotated
+  frame) draws viewer-facing axis faces converted to polygons plus every
+  viewer-facing Scene polygon.
+- **Plan cuts**: solids above the plane vanish; solids wholly below keep
+  their evaluated +Z faces at their own top elevation; straddling solids
+  contribute a cut cap at the plane cloned from their evaluated top-face
+  style (coupled layer bands, FixedEnvelope projected fields, or neutral). A
+  straddling vertical profile region contributes triangulated cut poche at
+  the plane; a straddling horizontal beam contributes the profile line
+  intervals at the plane. Nothing above the cut plane is drawn.
+- **Section cuts**: an axis-aligned plane removes the viewer side (the side
+  opposite the look direction) and keeps the looked-toward side. Solids
+  wholly kept keep their viewer-facing face; straddling boxes get a cut cap
+  at the plane (single layer band when the plane slices a coupled stack along
+  its layer axis). Straddling vertical profile regions are clipped to the
+  kept half-space (seam edges are not outlines) and gain a cut face from the
+  profile line intervals; a perpendicular plane caps a horizontal extrusion
+  through its profile, a parallel plane extrudes the profile intervals; an
+  oblique plane through a horizontal extrusion returns typed `Unsupported`.
+
+Cut caps use `MaterialRole.CutPoche` for profile extrusions (first declared
+stack material colour when the element is layered, else `POCHE_COLOUR`
+`#3E4752`), `SectionLayer` for coupled layer bands, and keep
+`ProjectedField`/`NeutralUnmapped` for projected fields and unlayered solids.
 
 ## Semantic face groups
 
@@ -88,7 +152,8 @@ Every drawn item carries a `MaterialRole`:
 | `SectionLayer` | One evaluated layer band on a `Cut` face, with `material_id` and `layer_index` | material palette |
 | `ProjectedField` | FixedEnvelope datum field: thickest-layer visualisation, explicitly not a coupled solid | material palette |
 | `NeutralUnmapped` | FixedEnvelope cut faces and any unmapped face | `neutral_colour()` (`#B9C0C7`) |
-| `BeyondCut` | Reserved for future cut views | never produced in Phase 0 |
+| `CutPoche` | Cut-plane poche of a profile extrusion: first declared stack layer colour, or the poche colour when unlayered | material palette / `POCHE_COLOUR` (`#3E4752`) |
+| `BeyondCut` | Reserved beyond-cut styling | never produced |
 
 The 16-slot deterministic material palette (`material_palette`) lives in the
 Scene. A material id hashes to a preferred slot and deterministic forward
@@ -125,15 +190,19 @@ canonical order (`visible_face_indices`, `visible_quads`).
   the hash.
 - `Scene.accuracy` aggregates the evaluated tolerance records:
   `exact_prismatic`, `sampled_height_field`, the maximum recorded height error
-  upper bound, and whether numeric absolute/relative tolerances are zero.
+  upper bound, whether numeric absolute/relative tolerances are zero, and the
+  Phase 1 facts: `exact_profile_polygonal`, `tessellated_arc_profiles`, total
+  `arc_count`, `arc_chord_segments` and the worst `arc_sagitta_upper_bound_um`.
 - `Scene.register` is derived from the geometry source representation:
   `Nominal` (no surveyed claim) or `AsBuilt` (surveyed representation present).
 
 ## Caption facts and core vocabulary
 
 `CaptionFacts` carries building identity, design digest, counts (geometry
-entities, prisms, height cells, evaluated material patches), bounds, flags
-(`coupled_any`, `fixed_any`, `has_openings`, `has_prisms`, `has_height_cells`),
+entities, prisms, height cells, evaluated material patches, profile regions,
+levels, grids), bounds, flags (`coupled_any`, `fixed_any`, `has_openings`,
+`has_prisms`, `has_height_cells`, `has_profiles`, `has_general_geometry`,
+`rotated_frame_any`),
 per-entity datum axis/sign facts (`datum_faces`), evaluated glazing
 composition (`glazing`), register and accuracy. `GlazingFact` records the
 infill layer materials, layer count, total thickness when constant, whether it
@@ -150,16 +219,27 @@ strings. Caption clauses are conditional on Scene facts:
 - glazing sentences are built from each `GlazingFact`: material ids, total
   thickness when constant, whether it is a single homogeneous conduction layer
   (a 1D conduction proxy, not a glazed-unit specification), evaluated flushness
-  (`flush at exterior datum (<axis>)` iff the evaluated datum offset is 0;
-  otherwise the offset is stated as not flush), cut attribution, and always
-  `no frame, sill, head, jamb or reveal modelled`;
+  (`flush at declared host datum (<axis>)` iff the evaluated datum offset is
+  0; otherwise the offset is stated as not flush — the datum is a declared
+  face and is never presumed to be exterior; rotated-frame datums report their
+  true quantized world normal), cut attribution, and always
+  `no frame, sill, head, jamb or reveal modelled`; declared `Door` infills
+  are worded `Door infill layer ... not a door-leaf specification`, identical
+  sentences from repeated openings are deduplicated;
 - opening-cut wording appears only when openings and prisms exist; flat-cell
   wording appears only when height cells exist;
 - legend notes appear only for coupled assemblies (`Coupled datum face = first
   declared layer`, the shared outward datum direction when unique, `opposite
   face = last declared layer`, `EnvelopeCoupled cut faces show the evaluated
   layer build-up as bands`) or FixedEnvelope fields (`FixedEnvelope: projected
-  fields, not a coupled build-up; cut faces stay neutral`);
+  fields, not a coupled build-up; cut faces stay neutral`); the cut-poche note
+  appears only on views with an active cut plane; the axis-path draw-order note
+  (`Draw order = exact BSP splitting ...`) is emitted only for axis scenes and
+  is replaced by the screen-space occlusion note on general scenes; the faces
+  line reports `drawn visible fragments ... viewer-facing faces` on the general
+  path and keeps the Phase 0 `drawn polygons ... visible faces` wording on the
+  axis path; a Scene with both polygonal and arc profile regions reports the
+  arc tessellation clause instead of claiming straight edges only;
 - sentences are word-wrapped deterministically to 200 characters per line;
 - the SVG backend reserves one line per wrapped sentence (never truncating:
   `caption_canvas_height` grows the canvas height to fit every caption and
@@ -175,27 +255,52 @@ An SVG backend (`scarpa.render.render_scene`) consumes a Scene and a
 `ViewDefinition` (the CLI render diagnostic reaches it through
 `scarpa.sdk.query(.Render { view })`):
 
-1. checks the view kind, selects visible faces and quads;
-2. projects world quads with the view basis into the fixed 1120 px wide layout
+1. checks the view kind, selects visible faces and quads (`view_draw`);
+2. projects world faces with the view basis into the fixed 1120 px wide layout
    (760 px tall for the committed examples; the height grows deterministically
    when caption or legend-note lines would otherwise fall outside the canvas);
-3. orders axis-aligned colour quads exactly far-to-near with the BSP over quad
-   planes (split pieces keep parent identity and only stroke sides on the
-   parent face outline);
-4. writes flat material/role colours, the legend, scale cue, triad and the
+3. axis path: orders axis-aligned colour quads exactly far-to-near with the
+   BSP over quad planes (split pieces keep parent identity and only stroke
+   sides on the parent face outline); general path: computes exact visible
+   fragments of convex planar faces by clipping far polygons against the
+   screen projections of nearer faces (ray-plane depth at an overlap sample);
+4. writes flat material/role colours, the legend, scale cue (along the world
+   horizontal axis that projects onto screen right), triad and the
    core-produced caption text.
 
 Any future backend (interactive viewport, raster/GPU) consumes the same
 in-memory Scene; pixels and layout are never part of `design_hash`.
 
-## Phase 0 limits
+## Phase 1 limits
 
-- Axis-aligned rectangular faces from evaluated prisms and flat height cells
-  only; no triangle mesh, curved tessellation or general 3D visibility.
-- Three implemented orthographic view definitions; `Plan` and `Section` cut
-  kinds are reserved types that fail typed.
-- No annotations, levels/grids, cut-plane clipping, beyond-cut styling or
-  selection UI yet; `BeyondCut` is reserved and never produced.
+- Rectangular prisms/height cells keep the exact axis-aligned face artifact;
+  profile extrusions (lines, arcs, holes), arbitrary-yaw boxes and cut faces
+  are carried as convex planar Scene polygons. There is no general triangle
+  mesh, NURBS/B-rep or curved-surface tessellation beyond the declared chord
+  sagitta bound (500 um, at most 1024 chords per ring); triangle-mesh
+  evaluation stays typed `Unsupported`.
+- `Plan` and `Section` views are implemented for horizontal plan cuts and
+  axis-aligned vertical section planes with resolved cut planes; incomplete
+  requests, oblique section planes and an oblique plane through horizontal
+  profile extrusions fail typed. `BeyondCut` is still reserved and never
+  produced: beyond-cut geometry is drawn opaque without depth fade.
+- Annotations are dashed level datum lines (elevations and sections) and grid
+  axis lines (plans) from declared datums only; labels are placed inside the
+  plot panel. Levels/grids are never inferred.
+- Plan-cut caps are flat planes cloned from the evaluated top-face style; a
+  coupled stack sliced along its layer axis shows one evaluated band; a
+  horizontal profile extrusion cut obliquely by a vertical plane is typed
+  `Unsupported`.
 - EnvelopeCoupled cut-face bands are sampled at the face centre; they are not
-  a spatially varying layer solid.
+  a spatially varying layer solid. Profile extrusions cannot host an
+  EnvelopeCoupled build-up (typed `Unsupported`); their faces use the first
+  declared stack material or the neutral poche colour.
+- Room detection/emergent areas are intentionally not implemented: spaces are
+  declared boundary lists, and `ElementReport.plan_area_m2` is the exact
+  projected footprint union of the evaluated prism/height-cell/profile-
+  extrusion solids (deduplicated overlapping fragments; wall before 1.3125 m²,
+  after the inspection edit 1.5625 m²), never a room or a union of rooms.
+  For a mixed entity that has both axis fragments and profile regions the two
+  contributions add (they are evaluated separately, not unioned across
+  types); the supported per-element arrangements keep them separate.
 - No JSON serialization of the Scene; JSON stays Building persistence.

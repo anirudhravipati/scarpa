@@ -81,6 +81,8 @@ test "analytic source is trim checked and distinct from nominal and tessellation
     let nominal = curved
     nominal.representation = .Nominal
     assert scarpa.geometry.canonical_hash(nominal) != scarpa.geometry.canonical_hash(curved)
+    // Phase 1: arbitrary yaw about +Z is supported (quarter turns keep the
+    // exact integer path; 45 degrees rotates in f64 and rounds to micrometres).
     let rotated = scarpa.contracts.Frame {
         id: "oblique",
         convention: .RightHandedZUp,
@@ -88,7 +90,15 @@ test "analytic source is trim checked and distinct from nominal and tessellation
         yaw_millidegrees: 45_000,
         origin_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
     }
-    assert (try { rotated.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    rotated.validate()?
+    let world = rotated.to_world(scarpa.model.Point3 { x_um: 1_000_000, y_um: 0, z_um: 0 })?
+    assert std.f64.abs(world.x_um.to_f64() - 707_106.781) <= 1.0 && std.f64.abs(world.y_um.to_f64() - 707_106.781) <= 1.0
+    let oblique_normal = rotated.world_normal(.NegativeY)
+    assert oblique_normal.x_milli == 707 && oblique_normal.y_milli == -707 && oblique_normal.z_milli == 0
+    // Clockwise-from-north local frames stay typed Unsupported.
+    let clockwise = rotated.clone()
+    clockwise.azimuth_convention = .ClockwiseFromNorth
+    assert (try { clockwise.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
 }
 
 test "million cell instance field samples bounded stable addresses and bounds" {

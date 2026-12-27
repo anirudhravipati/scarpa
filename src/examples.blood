@@ -124,7 +124,7 @@ pub fn wave_field_roof() -> scarpa.model.Building fails { scarpa.model.ModelErro
     let scenario = scarpa.analysis.steady_air("roof-steady-demo", 20_000, -10_000, 10_000, provenance())
     scenario.conditions[0].id = "roof-air"
     scarpa.model.Building {
-        schema_version: 2,
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
         id: "wave-field-roof-demo",
         name: "Wave-field roof (sampled material-field demo)",
         materials: [
@@ -169,4 +169,459 @@ pub fn analytic_example() -> scarpa.geometry.AnalyticSample fails { scarpa.model
         representation: .Nominal,
     }
     source.analytic_sample(0, 0)?
+}
+
+// ---------------------------------------------------------------------------
+// Phase 1 ordinary-building example: an AUTHORED two-storey house with a
+// rotated garden room, curved screen wall, circular columns and a porch beam.
+//
+// Provenance: synthetic authored example. It is NOT a survey of any real
+// building and carries no measured dimensions from a real work; every value
+// is a round design choice made to exercise Phase 1 geometry honestly
+// (profiles, arcs, holes, arbitrary yaw, levels, grids, horizontal
+// extrusion, cut plans and sections).
+// ---------------------------------------------------------------------------
+
+@derive(std.Eq)
+struct HouseOpening {
+    id: str,
+    kind: scarpa.model.OpeningKind,
+    min_u_um: i64,
+    min_v_um: i64,
+    width_um: i64,
+    height_um: i64,
+}
+
+fn house_opening(id: str, kind: scarpa.model.OpeningKind, min_u_um: i64, min_v_um: i64, width_um: i64, height_um: i64) -> HouseOpening {
+    HouseOpening { id: id.clone(), kind, min_u_um, min_v_um, width_um, height_um }
+}
+
+fn stack_of(material_ids: [str], thicknesses: [i64]) -> scarpa.fields.MaterialStack {
+    let layers: Vec<scarpa.fields.MaterialLayer> = []
+    for i in 0..material_ids.len() {
+        layers.push(scarpa.fields.MaterialLayer { material_id: material_ids[i].clone(), thickness_um: thicknesses[i] })
+    }
+    scarpa.fields.MaterialStack.constant(layers)
+}
+
+fn assembly_for(id: str, material_ids: [str], datum: scarpa.contracts.ReferenceFace, coupled: bool) -> scarpa.contracts.Assembly {
+    let refs: Vec<scarpa.contracts.LayerReference> = []
+    for i in 0..material_ids.len() {
+        refs.push(scarpa.contracts.LayerReference {
+            layer_index: i,
+            material_id: material_ids[i].clone(),
+            attachment: if i == 0 { .Substrate } else { .Bonded },
+        })
+    }
+    scarpa.contracts.Assembly {
+        substrate_id: id.clone(),
+        layers: refs,
+        policy: scarpa.contracts.LayerPolicy {
+            datum: datum,
+            growth: .Inward,
+            build_up: if coupled { .EnvelopeCoupled } else { .FixedEnvelope },
+        },
+    }
+}
+
+fn level_point(x_um: i64, y_um: i64) -> scarpa.model.Point2 {
+    scarpa.model.Point2 { x_um, y_um }
+}
+
+/// Rectangular wall element in the local frame; hosts optional rectangular
+/// door/window openings (each with its own glazing infill pane of 24 mm
+/// clear glass, flush at the exterior -Y datum).
+fn opened_wall(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    kind: scarpa.model.BoundaryKind,
+    min_x_um: i64,
+    min_y_um: i64,
+    max_x_um: i64,
+    max_y_um: i64,
+    base_z_um: i64,
+    top_z_um: i64,
+    material_ids: [str],
+    thicknesses: [i64],
+    coupled: bool,
+    openings: [HouseOpening],
+) -> () fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x_um, min_y_um, max_x_um, max_y_um)?
+    let tree = scarpa.geometry.extrusion(rect, base_z_um, top_z_um - base_z_um)?
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind }, kernels: [.Geometry, .Quantities] })
+    for opening in openings {
+        let u0 = opening.min_u_um
+        let u1 = scarpa.geometry.checked_add_um(u0, opening.width_um)?
+        let cut_rect = scarpa.geometry.checked_rectangle(u0, min_y_um, u1, max_y_um)?
+        let cut_id = tree.nodes.len()
+        tree.nodes.push(scarpa.geometry.Node {
+            id: cut_id,
+            operation: .Extrusion { rectangle: cut_rect, base_z_um: opening.min_v_um, height_um: opening.height_um },
+        })
+        tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+        tree.root = cut_id + 1
+        store.entities.push(scarpa.ecs.Entity { id: opening.id.clone(), kind: .Opening, kernels: [.Openings] })
+        store.openings.push(scarpa.ecs.record(opening.id.clone(), scarpa.ecs.Opening {
+            host_entity_id: id.clone(),
+            kind: opening.kind,
+            placement_policy: .AbsoluteInHostFrame,
+            cut_node_id: .Some(cut_id),
+            min_u_um: opening.min_u_um,
+            min_v_um: opening.min_v_um,
+            width_um: opening.width_um,
+            height_um: opening.height_um,
+        }))
+        let pane_y1 = scarpa.geometry.checked_add_um(min_y_um, 24_000)?
+        let pane_rect = scarpa.geometry.checked_rectangle(u0, min_y_um, u1, pane_y1)?
+        let pane_tree = scarpa.geometry.extrusion(pane_rect, opening.min_v_um, opening.height_um)?
+        store.geometry.push(scarpa.ecs.record(opening.id.clone(), scarpa.geometry.Component {
+            source: scarpa.geometry.SourceRecipe {
+                tree: pane_tree,
+                frame: scarpa.contracts.Frame.local_frame(),
+                datum: .NegativeY,
+                representation: .Nominal,
+            },
+            surface: .Vertical,
+        }))
+        store.material_stacks.push(scarpa.ecs.record(opening.id.clone(), stack_of(["clear-glass"], [24_000])))
+        store.assemblies.push(scarpa.ecs.record(opening.id.clone(), assembly_for(opening.id, ["clear-glass"], .NegativeY, true)))
+    }
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: tree,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_of(material_ids, thicknesses)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_for(id, material_ids, .NegativeY, coupled)))
+}
+
+/// Rectangular wall element placed in an arbitrary-yaw frame (no openings).
+fn rotated_wall(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    kind: scarpa.model.BoundaryKind,
+    min_x_um: i64,
+    min_y_um: i64,
+    max_x_um: i64,
+    max_y_um: i64,
+    base_z_um: i64,
+    top_z_um: i64,
+    frame: scarpa.contracts.Frame,
+    material_ids: [str],
+    thicknesses: [i64],
+) -> () fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x_um, min_y_um, max_x_um, max_y_um)?
+    let tree = scarpa.geometry.extrusion(rect, base_z_um, top_z_um - base_z_um)?
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind }, kernels: [.Geometry, .Quantities] })
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: tree, frame: frame.clone(), datum: .NegativeY, representation: .Nominal },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_of(material_ids, thicknesses)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_for(id, material_ids, .NegativeY, false)))
+}
+
+/// Rectangular horizontal slab (datum +Z, Plan surface, projected fields).
+fn plain_slab(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    kind: scarpa.model.BoundaryKind,
+    min_x_um: i64,
+    min_y_um: i64,
+    max_x_um: i64,
+    max_y_um: i64,
+    base_z_um: i64,
+    top_z_um: i64,
+    material_ids: [str],
+    thicknesses: [i64],
+) -> () fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x_um, min_y_um, max_x_um, max_y_um)?
+    let tree = scarpa.geometry.extrusion(rect, base_z_um, top_z_um - base_z_um)?
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind }, kernels: [.Geometry, .Quantities] })
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: tree, frame: scarpa.contracts.Frame.local_frame(), datum: .PositiveZ, representation: .Nominal },
+        surface: .Plan,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_of(material_ids, thicknesses)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_for(id, material_ids, .PositiveZ, false)))
+}
+
+/// Profile-extruded element (FixedEnvelope material layers, local frame).
+fn profile_element(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    kind: scarpa.model.BoundaryKind,
+    tree: scarpa.geometry.Tree,
+    surface: scarpa.geometry.Surface,
+    datum: scarpa.contracts.ReferenceFace,
+    material_ids: [str],
+    thicknesses: [i64],
+) -> () {
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind }, kernels: [.Geometry, .Quantities] })
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: tree.clone(),
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: datum,
+            representation: .Nominal,
+        },
+        surface: surface,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_of(material_ids, thicknesses)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_for(id, material_ids, datum, false)))
+}
+
+fn single_node_tree(operation: scarpa.geometry.Operation) -> scarpa.geometry.Tree fails { scarpa.model.ModelError } {
+    let tree = scarpa.geometry.Tree { program_version: 1, nodes: [scarpa.geometry.Node { id: 0, operation: operation.clone() }], root: 0 }
+    tree.validate_reachable()?
+    tree
+}
+
+fn upper_slab_tree() -> scarpa.geometry.Tree fails { scarpa.model.ModelError } {
+    let slab_rect = scarpa.geometry.checked_rectangle(250_000, 262_500, 11_750_000, 6_750_000)?
+    let tree = scarpa.geometry.extrusion(slab_rect, 2_700_000, 300_000)?
+    let cut_profile = scarpa.profile.circle_profile(8_500_000, 1_600_000, 800_000)?
+    let cut_id = tree.nodes.len()
+    tree.nodes.push(scarpa.geometry.Node {
+        id: cut_id,
+        operation: .ProfileExtrusion { profile: cut_profile, axis: .VerticalZ, base_um: 2_700_000, length_um: 300_000 },
+    })
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+    tree.root = cut_id + 1
+    tree.validate_reachable()?
+    tree
+}
+
+fn curved_screen_profile() -> scarpa.profile.Profile2D {
+    let outer_start = scarpa.profile.point(3_600_000, 1_600_000)
+    let segments: Vec<scarpa.profile.RingSegment> = [
+        scarpa.profile.RingSegment.Arc { to: scarpa.profile.point(2_200_000, 3_000_000), sweep_millidegrees: 90_000 },
+        scarpa.profile.RingSegment.Line { to: scarpa.profile.point(2_200_000, 2_850_000) },
+        scarpa.profile.RingSegment.Arc { to: scarpa.profile.point(3_450_000, 1_600_000), sweep_millidegrees: -90_000 },
+        scarpa.profile.RingSegment.Line { to: outer_start },
+    ]
+    scarpa.profile.Profile2D {
+        outer: scarpa.profile.ProfileRing { start: outer_start, segments: segments },
+        holes: [],
+    }
+}
+
+pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let materials: Vec<scarpa.fields.Material> = [
+        material("brick", "Brick outer leaf", 0.77, 18.0, 4.8),
+        material("insulation-wool", "Mineral-wool insulation", 0.035, 9.5, 1.5),
+        material("gypsum", "Gypsum lining", 0.25, 6.0,2.7),
+        material("clear-glass", "Clear glazing", 0.96, 42.0, 8.5),
+        material("concrete", "In-situ concrete", 1.6, 65.0, 22.0),
+        material("screed", "Floor screed", 0.9, 14.0, 5.0),
+        material("timber", "Structural timber", 0.13, 55.0, 9.0),
+        material("plaster", "Gypsum plaster", 0.5, 12.0, 3.0),
+        material("waterproofing", "Membrane waterproofing", 0.2, 20.0, 6.0),
+    ]
+    let store = scarpa.ecs.Store.empty()
+    let wall_layers: Vec<str> = ["brick", "insulation-wool", "gypsum"]
+    let wall_thicknesses: Vec<i64> = [100_000, 150_000, 12_500]
+    let slab_layers: Vec<str> = ["concrete", "insulation-wool", "screed"]
+    let slab_thicknesses: Vec<i64> = [150_000, 100_000, 50_000]
+    let roof_layers: Vec<str> = ["concrete", "insulation-wool", "waterproofing"]
+    let roof_thicknesses: Vec<i64> = [150_000, 100_000, 50_000]
+
+    // South wall: EnvelopeCoupled brick/insulation/gypsum stack (datum -Y,
+    // inward +Y) hosting a ground-floor door and two windows.
+    let south_openings: Vec<HouseOpening> = [
+        house_opening("south-door", .Door, 1_000_000, 0, 1_000_000, 2_100_000),
+        house_opening("south-window-ground", .Window, 3_200_000, 900_000, 1_800_000, 1_400_000),
+        house_opening("south-window-upper", .Window, 4_900_000, 3_900_000, 1_800_000, 1_400_000),
+    ]
+    opened_wall(mut store, "south-wall", .Wall, 0, 0, 12_000_000, 262_500, 0, 5_400_000, wall_layers, wall_thicknesses, true, south_openings)?
+
+    // North wall: same layered stack declared as projected fields
+    // (FixedEnvelope; EnvelopeCoupled is -Y-datum only in this phase).
+    let north_openings: Vec<HouseOpening> = [
+        house_opening("north-window", .Window, 7_400_000, 900_000, 1_800_000, 1_400_000),
+    ]
+    opened_wall(mut store, "north-wall", .Wall, 0, 6_750_000, 12_000_000, 7_000_000, 0, 5_400_000, wall_layers, wall_thicknesses, false, north_openings)?
+    // East and west walls (no openings; projected field stacks).
+    opened_wall(mut store, "east-wall", .Wall, 11_750_000, 262_500, 12_000_000, 6_750_000, 0, 5_400_000, wall_layers, wall_thicknesses, false, [])?
+    opened_wall(mut store, "west-wall", .Wall, 0, 262_500, 250_000, 6_750_000, 0, 5_400_000, wall_layers, wall_thicknesses, false, [])?
+
+    // Interior partitions: ground storey (up to the upper slab soffit) with a
+    // door, and upper storey (slab top to roof soffit) without an opening.
+    let partition_openings: Vec<HouseOpening> = [
+        house_opening("partition-door-ground", .Door, 5_400_000, 0, 900_000, 2_100_000),
+    ]
+    opened_wall(mut store, "partition-ground", .Partition, 250_000, 4_200_000, 11_750_000, 4_350_000, 0, 2_700_000, wall_layers, wall_thicknesses, false, partition_openings)?
+    opened_wall(mut store, "partition-upper", .Partition, 250_000, 4_200_000, 11_750_000, 4_350_000, 3_000_000, 5_400_000, wall_layers, wall_thicknesses, false, [])?
+
+    // Ground slab (rectangular extrusion) and roof slab (profile extrusion
+    // with overhang), both projected-field layered stacks.
+    plain_slab(mut store, "slab-ground", .Slab, 0, 0, 12_000_000, 7_000_000, -150_000, 0, ["concrete"], [150_000])?
+    let roof_profile = scarpa.profile.rect_profile(-300_000, -300_000, 12_300_000, 7_300_000)?
+    let roof_tree = single_node_tree(scarpa.geometry.Operation.ProfileExtrusion { profile: roof_profile, axis: .VerticalZ, base_um: 5_400_000, length_um: 300_000 })?
+    profile_element(mut store, "slab-roof", .Roof, roof_tree, .Plan, .PositiveZ, roof_layers, roof_thicknesses)
+
+    // Upper slab: rectangular outer extrusion minus a circular full-height
+    // profile cut (subtract chain with a ProfileExtrusion cut leaf) — the
+    // evaluated result is a rectangle profile with a circular hole.
+    profile_element(mut store, "slab-upper", .Slab, upper_slab_tree()?, .Plan, .PositiveZ, slab_layers, slab_thicknesses)
+
+    // Curved screen wall: quarter-annulus plan profile (two circular arcs and
+    // two straight radial ends) extruded vertically, straight integer edges
+    // plus arcs retained analytically.
+    let screen_profile = curved_screen_profile()
+    let screen_tree = single_node_tree(scarpa.geometry.Operation.ProfileExtrusion { profile: screen_profile, axis: .VerticalZ, base_um: 0, length_um: 2_700_000 })?
+    profile_element(mut store, "curved-screen", .Partition, screen_tree, .Vertical, .NegativeY, ["plaster"], [150_000])
+
+    // Porch: two circular columns (arc profiles) at grid B and C on the -Y
+    // facade, topped by a horizontal timber beam extruded along +X from a
+    // (y, z) profile.
+    let column_b_profile = scarpa.profile.circle_profile(4_000_000, -750_000, 120_000)?
+    let column_b_tree = single_node_tree(scarpa.geometry.Operation.ProfileExtrusion { profile: column_b_profile, axis: .VerticalZ, base_um: 0, length_um: 2_400_000 })?
+    profile_element(mut store, "column-b", .Column, column_b_tree, .Vertical, .NegativeY, ["timber"], [240_000])
+    let column_c_profile = scarpa.profile.circle_profile(8_000_000, -750_000, 120_000)?
+    let column_c_tree = single_node_tree(scarpa.geometry.Operation.ProfileExtrusion { profile: column_c_profile, axis: .VerticalZ, base_um: 0, length_um: 2_400_000 })?
+    profile_element(mut store, "column-c", .Column, column_c_tree, .Vertical, .NegativeY, ["timber"], [240_000])
+    let beam_profile = scarpa.profile.rect_profile(-900_000, 2_400_000, -600_000, 2_700_000)?
+    let beam_tree = single_node_tree(scarpa.geometry.Operation.ProfileExtrusion { profile: beam_profile, axis: .HorizontalX, base_um: 3_400_000, length_um: 5_200_000 })?
+    profile_element(mut store, "porch-beam", .Beam, beam_tree, .Vertical, .NegativeY, ["timber"], [300_000])
+
+    // Rotated garden room: a local-frame room whose frame is rotated 30
+    // degrees about +Z at (14.2, 1.5) m, separated from the main east wall
+    // (x = 12.0 m) so all solids are disjoint. Non-quarter-turn yaw turns the
+    // rectangular walls and slab into exact rotated profile regions.
+    let studio_frame = scarpa.contracts.Frame {
+        id: "garden-room-frame",
+        convention: .RightHandedZUp,
+        azimuth_convention: .CounterclockwiseFromLocalX,
+        yaw_millidegrees: 30_000,
+        origin_um: scarpa.model.Point3 { x_um: 14_200_000, y_um: 1_500_000, z_um: 0 },
+    }
+    rotated_wall(mut store, "garden-wall-south", .Wall, 0, 0, 4_000_000, 200_000, 0, 2_700_000, studio_frame, ["timber"], [200_000])?
+    rotated_wall(mut store, "garden-wall-north", .Wall, 0, 2_800_000, 4_000_000, 3_000_000, 0, 2_700_000, studio_frame, ["timber"], [200_000])?
+    rotated_wall(mut store, "garden-wall-west", .Wall, 0, 200_000, 200_000, 2_800_000, 0, 2_700_000, studio_frame, ["timber"], [200_000])?
+    rotated_wall(mut store, "garden-wall-east", .Wall, 3_800_000, 200_000, 4_000_000, 2_800_000, 0, 2_700_000, studio_frame, ["timber"], [200_000])?
+    let garden_slab_rect = scarpa.geometry.checked_rectangle(0, 0, 4_000_000, 3_000_000)?
+    let garden_slab_tree = scarpa.geometry.extrusion(garden_slab_rect, 2_700_000, 150_000)?
+    store.entities.push(scarpa.ecs.Entity { id: "garden-slab", kind: .Boundary { kind: .Slab }, kernels: [.Geometry, .Quantities] })
+    store.geometry.push(scarpa.ecs.record("garden-slab", scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: garden_slab_tree, frame: studio_frame.clone(), datum: .PositiveZ, representation: .Nominal },
+        surface: .Plan,
+    }))
+    store.material_stacks.push(scarpa.ecs.record("garden-slab", stack_of(["timber"], [150_000])))
+    store.assemblies.push(scarpa.ecs.record("garden-slab", assembly_for("garden-slab", ["timber"], .PositiveZ, false)))
+
+    // Declared spaces: boundary lists, NOT inferred watertight rooms; no
+    // automatic room detection or area inference is performed.
+    store.entities.push(scarpa.ecs.Entity { id: "ground-interior", kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("ground-interior", scarpa.contracts.Space {
+        id: "ground-interior",
+        name: "Ground floor interior (declared boundary list, not an inferred room)",
+        boundary_ids: ["south-wall", "north-wall", "east-wall", "west-wall", "partition-ground", "slab-ground", "slab-upper", "curved-screen"],
+        closure: .DeclaredBoundaries,
+    }))
+    store.entities.push(scarpa.ecs.Entity { id: "upper-interior", kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("upper-interior", scarpa.contracts.Space {
+        id: "upper-interior",
+        name: "Upper floor interior (declared boundary list, not an inferred room)",
+        boundary_ids: ["south-wall", "north-wall", "east-wall", "west-wall", "partition-upper", "slab-upper", "slab-roof"],
+        closure: .DeclaredBoundaries,
+    }))
+    store.entities.push(scarpa.ecs.Entity { id: "garden-interior", kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("garden-interior", scarpa.contracts.Space {
+        id: "garden-interior",
+        name: "Garden room interior (declared boundary list, not an inferred room)",
+        boundary_ids: ["garden-wall-south", "garden-wall-north", "garden-wall-west", "garden-wall-east", "garden-slab"],
+        closure: .DeclaredBoundaries,
+    }))
+
+    // Level hosting and grid alignment references (declared, never inferred).
+    let level_refs: Vec<scarpa.ecs.Entry<str>> = [
+        scarpa.ecs.record("south-wall", "ground"),
+        scarpa.ecs.record("north-wall", "ground"),
+        scarpa.ecs.record("east-wall", "ground"),
+        scarpa.ecs.record("west-wall", "ground"),
+        scarpa.ecs.record("partition-ground", "ground"),
+        scarpa.ecs.record("partition-upper", "upper"),
+        scarpa.ecs.record("slab-ground", "ground"),
+        scarpa.ecs.record("slab-upper", "upper"),
+        scarpa.ecs.record("slab-roof", "roof"),
+        scarpa.ecs.record("curved-screen", "ground"),
+        scarpa.ecs.record("column-b", "ground"),
+        scarpa.ecs.record("column-c", "ground"),
+        scarpa.ecs.record("porch-beam", "ground"),
+        scarpa.ecs.record("garden-wall-south", "ground"),
+        scarpa.ecs.record("garden-wall-north", "ground"),
+        scarpa.ecs.record("garden-wall-west", "ground"),
+        scarpa.ecs.record("garden-wall-east", "ground"),
+        scarpa.ecs.record("garden-slab", "ground"),
+    ]
+    for entry in level_refs { store.level_refs.push(entry.clone()) }
+    let grid_refs: Vec<scarpa.ecs.Entry<scarpa.datums.GridRef>> = [
+        scarpa.ecs.record("south-wall", scarpa.datums.GridRef { grid_id: "y", axis_label: "1" }),
+        scarpa.ecs.record("north-wall", scarpa.datums.GridRef { grid_id: "y", axis_label: "3" }),
+        scarpa.ecs.record("east-wall", scarpa.datums.GridRef { grid_id: "x", axis_label: "D" }),
+        scarpa.ecs.record("west-wall", scarpa.datums.GridRef { grid_id: "x", axis_label: "A" }),
+        scarpa.ecs.record("column-b", scarpa.datums.GridRef { grid_id: "x", axis_label: "B" }),
+        scarpa.ecs.record("column-c", scarpa.datums.GridRef { grid_id: "x", axis_label: "C" }),
+    ]
+    for entry in grid_refs { store.grid_refs.push(entry.clone()) }
+    store.reindex()?
+
+    let levels: Vec<scarpa.datums.Level> = [
+        scarpa.datums.Level { id: "ground", name: "Ground floor", elevation_um: 0, storey_height_um: .Some(3_000_000) },
+        scarpa.datums.Level { id: "upper", name: "Upper floor", elevation_um: 3_000_000, storey_height_um: .Some(2_700_000) },
+        scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: 5_700_000, storey_height_um: .None },
+    ]
+    let grids: Vec<scarpa.datums.Grid> = [
+        scarpa.datums.Grid {
+            id: "x",
+            name: "Grid A-D (lines parallel to Y, x = 0..12 m)",
+            direction_millidegrees: 270_000,
+            origin_um: level_point(0, 0),
+            spacing_um: .Some(4_000_000),
+            axes: [
+                scarpa.datums.GridAxis { label: "A", offset_um: 0 },
+                scarpa.datums.GridAxis { label: "B", offset_um: 4_000_000 },
+                scarpa.datums.GridAxis { label: "C", offset_um: 8_000_000 },
+                scarpa.datums.GridAxis { label: "D", offset_um: 12_000_000 },
+            ],
+        },
+        scarpa.datums.Grid {
+            id: "y",
+            name: "Grid 1-3 (lines parallel to X, y = 0..7 m)",
+            direction_millidegrees: 0,
+            origin_um: level_point(0, 0),
+            spacing_um: .Some(3_500_000),
+            axes: [
+                scarpa.datums.GridAxis { label: "1", offset_um: 0 },
+                scarpa.datums.GridAxis { label: "2", offset_um: 3_500_000 },
+                scarpa.datums.GridAxis { label: "3", offset_um: 7_000_000 },
+            ],
+        },
+    ]
+    let scenario = scarpa.analysis.steady_air("house-steady-demo", 21_000, -5_000, 10_000, provenance())
+    let house = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: "ordinary-house",
+        name: "Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)",
+        materials: materials,
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: "Authored synthetic example site, not a survey",
+            latitude_microdegrees: 51_500_000,
+            longitude_microdegrees: -100_000,
+            north_azimuth_millidegrees: 180_000,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [scenario],
+        budget: scarpa.analysis.ResourceBudget {},
+        levels: levels,
+        grids: grids,
+    }
+    house.validate()?
+    house
 }

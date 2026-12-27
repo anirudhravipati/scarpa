@@ -86,8 +86,12 @@ the render CLI diagnostic) can unwrap it exactly.
 | `MaterialPatches { entity_id }` | `MaterialPatches { entity_id, patches }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry/stack → empty list; otherwise shared `quantities.evaluated_material_patches()` |
 | `QuantityReport { boundary_id, scenario_id }` | `QuantityReport { report }` | unknown `boundary_id` → `SdkError.Model(UnknownId { kind: "entity", id })`; `scenario_id: Option<str>`; `None` uses the single declared scenario (`quantity_report`), `Some(id)` uses `quantity_report_for_scenario` |
 | `Scene` | `Scene { scene }` | view-neutral core Scene (`scarpa.scene.build_scene`) |
-| `Render { view }` | `Render { summary }` | Scene-backed SVG render (`scarpa.render.render_building`); `View.Plan`/`View.Section` fail as typed `Unsupported` model errors |
+| `Render { view }` | `Render { summary }` | Scene-backed SVG render (`scarpa.render.render_building`); `View.PlanCut { level_id, cut_height_um }` and `View.SectionCut { axis, position_um, look }` are real cut views; bare `View.Plan`/`View.Section` fail as typed `Unsupported` model errors |
 | `DesignHash` | `DesignHash { design_hash }` | equals `Building.design_hash()` |
+| `ListLevels` | `Levels { levels }` | declared storey levels in building order (possibly empty) |
+| `ListGrids` | `Grids { grids }` | declared structural grid families (possibly empty) |
+| `ElementReport { entity_id }` | `ElementReport { report }` | derived geometry report (`scarpa.quantities.element_report`): exact net/gross/removed volume, exact exposed boundary surface, exact projected footprint, openings and holes, arcs and sagitta bound, material ids and geometry hashes (unknown or unsupported geometry keeps its typed model error); unknown entity → `SdkError.Model(UnknownId { kind: "entity", id })` |
+| `ElementReports` | `ElementReports { reports }` | derived reports for every entity owning a geometry component, in declared component order |
 
 Entity-id rule: every query whose input names an entity id validates that the
 entity exists first. An unknown id fails with
@@ -212,10 +216,12 @@ No dead API: the SDK is on real execution paths.
 - There is no privileged backdoor: the SDK composes the same public functions
   as every other caller and adds no hidden table writes.
 
-## Phase 0 limits
+## Phase 1 limits
 
 - Two commands only: `edit-assembly` and `rename-building`. No commands yet for
-  views, levels/grids, annotations, openings, scenarios or solver runs.
+  views, levels/grids, annotations, openings, scenarios or solver runs; the
+  Phase 1 additions are read queries (levels, grids, element reports) and
+  cut-view render requests.
 - Commands are limited to existing geometry tree nodes/layers/material formula
   targets; they do not create or delete entities, add profiles or add levels.
 - No JSON serialisation of commands, previews or commit records yet; they are

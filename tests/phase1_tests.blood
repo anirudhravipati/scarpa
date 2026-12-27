@@ -1,0 +1,1128 @@
+/// Phase 1 general-geometry contract: 2D profiles with arcs and holes,
+/// arbitrary yaw about +Z, levels and grids, profile extrusion elements,
+/// openings, derived element reports, plan/section cuts through the Scene,
+/// schema v2 -> v3 migration, replay determinism and typed Unsupported paths.
+namespace scarpa.phase1_tests
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn count_occurrences(text: str, needle: str) -> u64 {
+    let pieces = text.split(needle)
+    if pieces.len() == 0 { return 0 }
+    pieces.len() - 1
+}
+
+/// The scale-bar line text (the single caption line starting "scale: ").
+fn scale_bar_line(svg: str) -> str {
+    for line in svg.split("\n") {
+        if line.contains("scale: ") && line.contains(" m along ") { return line.clone() }
+    }
+    ""
+}
+
+fn find_or_zero(text: str, needle: str) -> u64 {
+    text.find(needle) catch {
+        std.NotFound { .. } => 0,
+    }
+}
+
+fn scale_bar_px(svg: str) -> f64 {
+    let line = scale_bar_line(svg)
+    if line.is_empty() { return 0.0 }
+    let open = find_or_zero(line, "px)")
+    if open == 0 { return 0.0 }
+    let prefix = line[0..open].clone()
+    let paren = find_or_zero(prefix, "(")
+    if paren == 0 { return 0.0 }
+    let number = prefix[paren + 1..prefix.len()].trim()
+    std.num.parse_f64(number) ?? 0.0
+}
+
+fn scale_bar_metres(svg: str) -> f64 {
+    let line = scale_bar_line(svg)
+    if line.is_empty() { return 0.0 }
+    let at = find_or_zero(line, " m along ")
+    if at == 0 { return 0.0 }
+    let head = line[0..at].clone()
+    let start = find_or_zero(head, "scale: ")
+    if start == 0 { return 0.0 }
+    let number = head[start + 7..head.len()].trim()
+    std.num.parse_f64(number) ?? 0.0
+}
+
+fn point(x_um: i64, y_um: i64) -> scarpa.model.Point2 {
+    scarpa.model.Point2 { x_um, y_um }
+}
+
+fn rect_with_circle_hole_profile(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64, center_x_um: i64, center_y_um: i64, radius_um: i64) -> scarpa.profile.Profile2D fails { scarpa.model.ModelError } {
+    let outer = scarpa.profile.rect_ring_ccw(min_x_um, min_y_um, max_x_um, max_y_um)?
+    let hole = scarpa.profile.reversed_ring(scarpa.profile.circle_ring_ccw(center_x_um, center_y_um, radius_um)?)
+    scarpa.profile.Profile2D { outer: outer, holes: [hole] }
+}
+
+fn rect_with_rect_hole_profile(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64, hole_min_x_um: i64, hole_min_y_um: i64, hole_max_x_um: i64, hole_max_y_um: i64) -> scarpa.profile.Profile2D fails { scarpa.model.ModelError } {
+    let outer = scarpa.profile.rect_ring_ccw(min_x_um, min_y_um, max_x_um, max_y_um)?
+    let hole = scarpa.profile.reversed_ring(scarpa.profile.rect_ring_ccw(hole_min_x_um, hole_min_y_um, hole_max_x_um, hole_max_y_um)?)
+    scarpa.profile.Profile2D { outer: outer, holes: [hole] }
+}
+
+fn rect_tree(min_x: i64, min_y: i64, max_x: i64, max_y: i64, base_z: i64, height: i64) -> scarpa.geometry.Tree fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x, min_y, max_x, max_y)?
+    scarpa.geometry.extrusion(rect, base_z, height)?
+}
+
+fn profile_tree(profile: scarpa.profile.Profile2D, axis: scarpa.geometry.ExtrudeAxis, base_um: i64, length_um: i64) -> scarpa.geometry.Tree fails { scarpa.model.ModelError } {
+    let tree = scarpa.geometry.Tree { program_version: 1, nodes: [scarpa.geometry.Node { id: 0, operation: .ProfileExtrusion { profile: profile.clone(), axis: axis, base_um: base_um, length_um: length_um } }], root: 0 }
+    tree.validate_reachable()?
+    tree
+}
+
+fn local_source(tree: scarpa.geometry.Tree, datum: scarpa.contracts.ReferenceFace) -> scarpa.geometry.SourceRecipe {
+    scarpa.geometry.SourceRecipe { tree: tree.clone(), frame: scarpa.contracts.Frame.local_frame(), datum: datum, representation: .Nominal }
+}
+
+/// Rectangle minus a circular full-height profile-cut node (subtract chain).
+fn slab_with_circle_hole_tree() -> scarpa.geometry.Tree fails { scarpa.model.ModelError } {
+    let tree = rect_tree(0, 0, 10_000_000, 8_000_000, 0, 200_000)?
+    let hole = scarpa.profile.circle_profile(5_000_000, 4_000_000, 1_000_000)?
+    let cut_id = tree.nodes.len()
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id, operation: .ProfileExtrusion { profile: hole, axis: .VerticalZ, base_um: 0, length_um: 200_000 } })
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+    tree.root = cut_id + 1
+    tree.validate_reachable()?
+    tree
+}
+
+// ------------------------------------------------------------------ profiles ----
+
+test "profiles: line, arc and hole geometry has exact closed-form area and perimeter" {
+    let rect = scarpa.profile.rect_profile(0, 0, 4_000_000, 3_000_000)?
+    rect.validate()?
+    assert close(rect.area_m2()?, 12.0, 0.000_000_000_1)
+    assert close(rect.perimeter_um()?, 14_000_000.0, 0.000_001)
+    // Circle: two half-turn arcs, exact closed-form area and perimeter.
+    let circle = scarpa.profile.circle_profile(10_000_000, 10_000_000, 2_000_000)?
+    circle.validate()?
+    let pi = std.f64.PI
+    assert close(circle.area_m2()?, pi * 4.0, 0.000_000_001)
+    assert close(circle.perimeter_um()?, 2.0 * pi * 2_000_000.0, 0.000_1)
+    assert circle.arc_count() == 2
+    // Rectangle with circular hole: closed-form area subtracts pi r^2.
+    let holed = rect_with_circle_hole_profile(0, 0, 10_000_000, 8_000_000, 5_000_000, 4_000_000, 1_000_000)?
+    holed.validate()?
+    assert close(holed.area_m2()?, 80.0 - pi, 0.000_000_001)
+    // Quarter annulus (curved screen profile): two arcs and two radial ends.
+    let outer_start = point(3_600_000, 1_600_000)
+    let screen = scarpa.profile.Profile2D {
+        outer: scarpa.profile.ProfileRing {
+            start: outer_start,
+            segments: [
+                scarpa.profile.RingSegment.Arc { to: point(2_200_000, 3_000_000), sweep_millidegrees: 90_000 },
+                scarpa.profile.RingSegment.Line { to: point(2_200_000, 2_850_000) },
+                scarpa.profile.RingSegment.Arc { to: point(3_450_000, 1_600_000), sweep_millidegrees: -90_000 },
+                scarpa.profile.RingSegment.Line { to: outer_start },
+            ],
+        },
+        holes: [],
+    }
+    screen.validate()?
+    // Quarter of pi * (1.4^2 - 1.25^2) square metres.
+    assert close(screen.area_m2()?, pi * 0.25 * (1.96 - 1.5625), 0.000_000_001)
+    // Mixed line/arc hole: rectangle outline ring reversed to a hole ring.
+    let reversed = scarpa.profile.reversed_ring(scarpa.profile.rect_ring_ccw(1_000_000, 1_000_000, 2_000_000, 2_000_000)?)
+    assert scarpa.profile.ring_signed_area_um2(reversed)? < 0.0
+}
+
+test "profiles: arc tessellation stays within the declared sagitta bound and triangulates to the region" {
+    let circle = scarpa.profile.circle_profile(0, 0, 1_000_000)?
+    let tess = circle.tessellate()?
+    assert tess.outer.arc_count == 2
+    assert scarpa.profile.tess_profile_sagitta_um(tess) <= 501.0
+    assert scarpa.profile.tess_profile_chords(tess) > 2
+    let tris = circle.triangulate()?
+    let area_um2 = 0.0
+    for tri in tris {
+        let cross = (tri.b.x_um.to_f64() - tri.a.x_um.to_f64()) * (tri.c.y_um.to_f64() - tri.a.y_um.to_f64()) - (tri.b.y_um.to_f64() - tri.a.y_um.to_f64()) * (tri.c.x_um.to_f64() - tri.a.x_um.to_f64())
+        assert cross > 0.0
+        area_um2 += cross * 0.5
+    }
+    let tess_area_m2 = area_um2 / 1_000_000_000_000.0
+    // Chord tessellation under-fills the circle slightly; the gap is bounded
+    // by the sagitta times the arc length (here well under 0.2% of pi).
+    let exact = std.f64.PI
+    assert tess_area_m2 < exact && tess_area_m2 > exact * 0.995
+    // Hole triangulation: rectangle minus circle sums to the tessellated area.
+    let holed = rect_with_circle_hole_profile(0, 0, 10_000_000, 8_000_000, 5_000_000, 4_000_000, 1_000_000)?
+    let holed_tris = holed.triangulate()?
+    let total = 0.0
+    for tri in holed_tris {
+        total += std.f64.abs((tri.b.x_um.to_f64() - tri.a.x_um.to_f64()) * (tri.c.y_um.to_f64() - tri.a.y_um.to_f64()) - (tri.b.y_um.to_f64() - tri.a.y_um.to_f64()) * (tri.c.x_um.to_f64() - tri.a.x_um.to_f64())) * 0.5
+    }
+    let tess_holed = 80.0 - tess_area_m2
+    assert close(total / 1_000_000_000_000.0, tess_holed, 0.001)
+    // Line intervals through the circle at the centre span the diameter.
+    let spans = scarpa.profile.line_intervals(circle, 1.0, 0.0, 0.0)?
+    assert spans.len() == 1
+    assert close(spans[0].1 - spans[0].0, 2_000_000.0, 5_000.0)
+}
+
+test "profiles: malformed rings, holes and arc budgets reject with typed errors" {
+    // Outer ring must be counterclockwise.
+    let clockwise_outer = scarpa.profile.Profile2D { outer: scarpa.profile.rect_ring_cw(0, 0, 1_000_000, 1_000_000)?, holes: [] }
+    assert (try { clockwise_outer.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // Hole must lie strictly inside the outer ring.
+    let outside_hole = scarpa.profile.Profile2D { outer: scarpa.profile.rect_ring_ccw(0, 0, 1_000_000, 1_000_000)?, holes: [scarpa.profile.rect_ring_cw(2_000_000, 0, 3_000_000, 1_000_000)?] }
+    assert (try { outside_hole.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // Hole touching the outer boundary is rejected (no zero-gap notch).
+    let touching_hole = scarpa.profile.Profile2D { outer: scarpa.profile.rect_ring_ccw(0, 0, 2_000_000, 2_000_000)?, holes: [scarpa.profile.rect_ring_cw(0, 0, 1_000_000, 1_000_000)?] }
+    assert (try { touching_hole.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // Zero sweep and full-turn sweep are invalid arcs.
+    assert (try { scarpa.profile.arc_spec(point(0, 0), point(1_000_000, 0), 0)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    assert (try { scarpa.profile.arc_spec(point(0, 0), point(1_000_000, 0), 360_000)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // Open ring is rejected.
+    let open_ring = scarpa.profile.ProfileRing { start: point(0, 0), segments: [scarpa.profile.RingSegment.Line { to: point(1_000_000, 0) }, scarpa.profile.RingSegment.Line { to: point(1_000_000, 1_000_000) }] }
+    assert (try { scarpa.profile.ring_signed_area_um2(open_ring)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // A 500 m radius half-turn needs far more than the 1024-chord ring
+    // budget to stay within 500 um sagitta: typed Unsupported.
+    let tight_start = point(0, 0)
+    let tight_end = point(1_000_000_000, 0)
+    let crowded = scarpa.profile.Profile2D {
+        outer: scarpa.profile.ProfileRing {
+            start: tight_start,
+            segments: [
+                scarpa.profile.RingSegment.Arc { to: tight_end, sweep_millidegrees: 180_000 },
+                scarpa.profile.RingSegment.Line { to: point(0, -2_000_000) },
+                scarpa.profile.RingSegment.Line { to: tight_start },
+            ],
+        },
+        holes: [],
+    }
+    assert (try { crowded.tessellate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+// ------------------------------------------------------------------- yaw ----
+
+test "arbitrary yaw about +Z rotates exact rectangular geometry into profile regions" {
+    let frame = scarpa.contracts.Frame {
+        id: "yaw-30",
+        convention: .RightHandedZUp,
+        azimuth_convention: .CounterclockwiseFromLocalX,
+        yaw_millidegrees: 30_000,
+        origin_um: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+    }
+    frame.validate()?
+    assert !scarpa.contracts.yaw_is_quarter_turn(frame.yaw_millidegrees)
+    assert scarpa.contracts.yaw_is_quarter_turn(90_000)
+    let tree = rect_tree(0, 0, 5_000_000, 200_000, 0, 3_000_000)?
+    let source = scarpa.geometry.SourceRecipe { tree: tree.clone(), frame: frame.clone(), datum: .NegativeY, representation: .Nominal }
+    let evaluated = source.evaluate()?
+    // Exact rectangular profile region in the rotated frame, not a bounding box.
+    assert evaluated.backend.prisms.len() == 0 && evaluated.backend.height_cells.len() == 0
+    assert evaluated.backend.profiles.len() == 1
+    assert evaluated.backend.profiles[0].regions.len() == 1
+    assert evaluated.backend.profiles[0].regions[0].axis == .VerticalZ
+    assert close(evaluated.volume_m3(), 5.0 * 0.2 * 3.0, 0.000_000_001)
+    assert evaluated.tolerance.numeric_absolute == 0.000_001 && evaluated.tolerance.numeric_relative == 0.0
+    // Quarter-turn frames keep the exact integer prism path with zero tolerance.
+    let quarter = frame.clone()
+    quarter.yaw_millidegrees = 90_000
+    let exact = scarpa.geometry.SourceRecipe { tree: tree, frame: quarter, datum: .NegativeY, representation: .Nominal }
+    let exact_eval = exact.evaluate()?
+    assert exact_eval.backend.prisms.len() == 1 && exact_eval.backend.profiles.len() == 0
+    assert exact_eval.tolerance.numeric_absolute == 0.0 && exact_eval.tolerance.accuracy is .ExactPrismatic
+    // Corner rotation: local (5 m, 0.2 m) at 90 deg CCW is (-0.2 m, 5 m) exactly.
+    let corner = scarpa.geometry.transform_point(scarpa.model.Point3 { x_um: 5_000_000, y_um: 200_000, z_um: 0 }, exact.frame)?
+    assert corner.x_um == -200_000 && corner.y_um == 5_000_000
+    // Height cells under arbitrary yaw stay typed Unsupported (no resampling).
+    let wave_tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .Extrusion { rectangle: scarpa.geometry.checked_rectangle(0, 0, 2_000_000, 1_000_000)?, base_z_um: 0, height_um: 500_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Wave { input: 0, amplitude_um: 100_000, period_um: 1_000_000, cells_u: 2, cells_v: 2 } },
+        ],
+        root: 1,
+    }
+    let wave_source = scarpa.geometry.SourceRecipe { tree: wave_tree, frame: frame.clone(), datum: .PositiveZ, representation: .Nominal }
+    assert (try { wave_source.evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+// ----------------------------------------------------------- levels & grids ----
+
+fn sample_levels() -> Vec<scarpa.datums.Level> {
+    [
+        scarpa.datums.Level { id: "ground", name: "Ground floor", elevation_um: 0, storey_height_um: .Some(3_000_000) },
+        scarpa.datums.Level { id: "upper", name: "Upper floor", elevation_um: 3_000_000, storey_height_um: .Some(2_700_000) },
+        scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: 5_700_000, storey_height_um: .None },
+    ]
+}
+
+fn sample_grid() -> scarpa.datums.Grid {
+    scarpa.datums.Grid {
+        id: "x",
+        name: "Longitudinal grid",
+        direction_millidegrees: 270_000,
+        origin_um: point(0, 0),
+        spacing_um: .Some(4_000_000),
+        axes: [
+            scarpa.datums.GridAxis { label: "A", offset_um: 0 },
+            scarpa.datums.GridAxis { label: "B", offset_um: 4_000_000 },
+            scarpa.datums.GridAxis { label: "C", offset_um: 8_000_000 },
+        ],
+    }
+}
+
+test "levels and grids validate order, spacing and references" {
+    let levels = sample_levels()
+    scarpa.datums.validate_levels(levels)?
+    if scarpa.datums.find_level(levels, "upper") is .Some(found_level) { assert found_level.id == "upper" && found_level.elevation_um == 3_000_000 } else { assert false }
+    assert scarpa.datums.find_level(levels, "missing") is .None
+    // Unordered elevations reject.
+    let unordered = levels.clone()
+    unordered[1].elevation_um = -10
+    assert (try { scarpa.datums.validate_levels(unordered)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // Storey height must equal the elevation difference to the next level.
+    let mismatched = levels.clone()
+    mismatched[0].storey_height_um = .Some(3_100_000)
+    assert (try { scarpa.datums.validate_levels(mismatched)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // Duplicate level IDs reject.
+    let repeated = levels.clone()
+    repeated[1].id = "ground"
+    assert (try { scarpa.datums.validate_levels(repeated)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // Grid spacing must divide every axis offset exactly.
+    let grid = sample_grid()
+    grid.validate()?
+    let off_grid = grid.clone()
+    off_grid.axes[1].offset_um = 4_500_000
+    assert (try { off_grid.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    let bad_direction = grid.clone()
+    bad_direction.direction_millidegrees = 360_000
+    assert (try { bad_direction.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    let repeated_label = grid.clone()
+    repeated_label.axes[1].label = "A"
+    assert (try { repeated_label.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+    // Direction 0: axis runs along +X, normal is +Y.
+    let along_x = scarpa.datums.Grid { id: "y", name: "Transverse", direction_millidegrees: 0, origin_um: point(0, 0), spacing_um: .Some(3_500_000), axes: [scarpa.datums.GridAxis { label: "1", offset_um: 0 }] }
+    let frame = scarpa.datums.grid_frame(along_x)
+    assert close(frame.0.0, 0.0, 0.000_000_001) && close(frame.0.1, 1.0, 0.000_000_001)
+    assert close(frame.1.0, 1.0, 0.000_000_001) && close(frame.1.1, 0.0, 0.000_000_001)
+}
+
+// ------------------------------------------------------- profile extrusion ----
+
+test "profile extrusion evaluates exact volumes, holes and subtract-chain cuts" {
+    // Vertical circle column: closed-form volume with declared tessellation.
+    let column = scarpa.profile.circle_profile(0, 0, 500_000)?
+    let column_source = local_source(profile_tree(column, .VerticalZ, 0, 3_000_000)?, .NegativeY)
+    let column_eval = column_source.evaluate()?
+    assert close(column_eval.volume_m3(), std.f64.PI * 0.25 * 3.0, 0.000_000_001)
+    match column_eval.tolerance.accuracy {
+        .TessellatedArcProfiles { arc_count, chord_segments, sagitta_upper_bound_um, .. } => {
+            assert arc_count == 2 && chord_segments > 2
+            match sagitta_upper_bound_um { .Some(bound) => assert bound <= 501.0, .None => assert false }
+        },
+        _ => assert false,
+    }
+    // Rectangular slab minus a circular full-height profile cut = exact hole.
+    let slab_source = local_source(slab_with_circle_hole_tree()?, .PositiveZ)
+    let slab_eval = slab_source.evaluate()?
+    assert slab_eval.backend.profiles.len() == 1 && slab_eval.backend.prisms.len() == 0
+    assert slab_eval.backend.profiles[0].regions[0].profile.holes.len() == 1
+    assert close(slab_eval.volume_m3(), (80.0 - std.f64.PI) * 0.2, 0.000_000_001)
+    // Horizontal beam extrusions carry the axis and the same closed-form volume.
+    let beam_profile = scarpa.profile.rect_profile(0, 0, 300_000, 400_000)?
+    let beam_source = local_source(profile_tree(beam_profile, .HorizontalX, 0, 5_000_000)?, .NegativeY)
+    let beam_eval = beam_source.evaluate()?
+    assert beam_eval.backend.profiles[0].regions[0].axis == .HorizontalX
+    assert close(beam_eval.volume_m3(), 0.3 * 0.4 * 5.0, 0.000_000_001)
+    assert beam_eval.tolerance.accuracy is .ExactProfilePolygonal
+    // Authored holes and subtract cuts together both become evaluated holes.
+    let holed = rect_with_rect_hole_profile(0, 0, 4_000_000, 4_000_000, 500_000, 500_000, 1_000_000, 1_000_000)?
+    let tree = profile_tree(holed, .VerticalZ, 0, 2_000_000)?
+    let cut = scarpa.profile.circle_profile(2_500_000, 2_500_000, 500_000)?
+    let cut_id = tree.nodes.len()
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id, operation: .ProfileExtrusion { profile: cut, axis: .VerticalZ, base_um: 0, length_um: 2_000_000 } })
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+    tree.root = cut_id + 1
+    tree.validate_reachable()?
+    let combined = local_source(tree, .PositiveZ).evaluate()?
+    let expected = (16.0 - 0.25 - std.f64.PI * 0.25) * 2.0
+    assert close(combined.volume_m3(), expected, 0.000_000_001)
+    assert combined.backend.profiles[0].regions[0].profile.holes.len() == 2
+    // Hashes change when the geometry changes and are stable when it does not.
+    let same = local_source(slab_with_circle_hole_tree()?, .PositiveZ).evaluate()?
+    assert same.mesh_hash() == slab_eval.mesh_hash() && same.volume_hash() == slab_eval.volume_hash()
+    let smaller = scarpa.profile.circle_profile(5_000_000, 4_000_000, 500_000)?
+    let smaller_source = local_source(profile_tree(smaller, .VerticalZ, 0, 200_000)?, .PositiveZ)
+    assert smaller_source.evaluate()?.volume_hash() != slab_eval.volume_hash()
+    // JSON round trip preserves the profile recipe exactly.
+    let decoded = try { std.json.decode<scarpa.geometry.SourceRecipe>(std.json.encode_pretty(slab_source))? }
+    match decoded {
+        .Ok(round) => assert round == slab_source,
+        .Err(_) => assert false,
+    }
+}
+
+test "unsupported profile geometry fails typed instead of approximating" {
+    // Partial-height cut through a profile host is not a through hole.
+    let profile = scarpa.profile.rect_profile(0, 0, 2_000_000, 1_000_000)?
+    let tree = profile_tree(profile, .VerticalZ, 0, 3_000_000)?
+    let partial_rect = scarpa.geometry.checked_rectangle(500_000, 250_000, 1_500_000, 750_000)?
+    let cut_id = tree.nodes.len()
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id, operation: .Extrusion { rectangle: partial_rect, base_z_um: 1_000_000, height_um: 1_000_000 } })
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+    tree.root = cut_id + 1
+    tree.validate_reachable()?
+    assert (try { local_source(tree, .PositiveZ).evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    // Boundary-crossing rectangular cut cannot be a hole.
+    let crossing = profile_tree(scarpa.profile.rect_profile(0, 0, 2_000_000, 1_000_000)?, .VerticalZ, 0, 3_000_000)?
+    let edge_rect = scarpa.geometry.checked_rectangle(-500_000, 250_000, 500_000, 750_000)?
+    let cut2 = crossing.nodes.len()
+    crossing.nodes.push(scarpa.geometry.Node { id: cut2, operation: .Extrusion { rectangle: edge_rect, base_z_um: 0, height_um: 3_000_000 } })
+    crossing.nodes.push(scarpa.geometry.Node { id: cut2 + 1, operation: .Subtract { left: crossing.root, right: cut2 } })
+    crossing.root = cut2 + 1
+    crossing.validate_reachable()?
+    assert (try { local_source(crossing, .PositiveZ).evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    // Overlapping subtract cuts reject as Unsupported, not silently merged.
+    let overlap = profile_tree(scarpa.profile.rect_profile(0, 0, 4_000_000, 4_000_000)?, .VerticalZ, 0, 1_000_000)?
+    let c1 = overlap.nodes.len()
+    overlap.nodes.push(scarpa.geometry.Node { id: c1, operation: .ProfileExtrusion { profile: scarpa.profile.circle_profile(1_500_000, 2_000_000, 800_000)?, axis: .VerticalZ, base_um: 0, length_um: 1_000_000 } })
+    overlap.nodes.push(scarpa.geometry.Node { id: c1 + 1, operation: .Subtract { left: overlap.root, right: c1 } })
+    overlap.root = c1 + 1
+    let c2 = overlap.nodes.len()
+    overlap.nodes.push(scarpa.geometry.Node { id: c2, operation: .ProfileExtrusion { profile: scarpa.profile.circle_profile(2_000_000, 2_000_000, 800_000)?, axis: .VerticalZ, base_um: 0, length_um: 1_000_000 } })
+    overlap.nodes.push(scarpa.geometry.Node { id: c2 + 1, operation: .Subtract { left: overlap.root, right: c2 } })
+    overlap.root = c2 + 1
+    overlap.validate_reachable()?
+    assert (try { local_source(overlap, .PositiveZ).evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    // Union and Intersect with profile geometry reject typed.
+    let union_tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .ProfileExtrusion { profile: scarpa.profile.rect_profile(0, 0, 1_000_000, 1_000_000)?, axis: .VerticalZ, base_um: 0, length_um: 1_000_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Extrusion { rectangle: scarpa.geometry.checked_rectangle(0, 0, 1_000_000, 1_000_000)?, base_z_um: 0, height_um: 1_000_000 } },
+            scarpa.geometry.Node { id: 2, operation: .Union { left: 0, right: 1 } },
+        ],
+        root: 2,
+    }
+    union_tree.validate_reachable()?
+    assert (try { local_source(union_tree, .PositiveZ).evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+    let intersect_tree = scarpa.geometry.Tree {
+        program_version: 1,
+        nodes: [
+            scarpa.geometry.Node { id: 0, operation: .ProfileExtrusion { profile: scarpa.profile.rect_profile(0, 0, 1_000_000, 1_000_000)?, axis: .VerticalZ, base_um: 0, length_um: 1_000_000 } },
+            scarpa.geometry.Node { id: 1, operation: .Extrusion { rectangle: scarpa.geometry.checked_rectangle(0, 0, 1_000_000, 1_000_000)?, base_z_um: 0, height_um: 1_000_000 } },
+            scarpa.geometry.Node { id: 2, operation: .Intersect { left: 0, right: 1 } },
+        ],
+        root: 2,
+    }
+    intersect_tree.validate_reachable()?
+    assert (try { local_source(intersect_tree, .PositiveZ).evaluate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+}
+
+// -------------------------------------------------------------- schema v3 ----
+
+test "v2 buildings migrate explicitly to schema v3 with unchanged geometry and hashes" {
+    provide { std.sys.SystemFs } {
+        let v2_text = std.sys.Fs.read_text("examples/core-v2-fixtures/layered-wall.v2.json")?
+        let migrated = scarpa.model.Building.from_json(v2_text)?
+        assert migrated.schema_version == 3
+        assert migrated.levels.len() == 0 && migrated.grids.len() == 0
+        let encoded = migrated.to_json()?
+        assert encoded.contains("\"schema_version\": 3")
+        assert !encoded.contains("\"levels\"") && !encoded.contains("\"grids\"")
+        assert !encoded.contains("level_refs") && !encoded.contains("grid_refs")
+        // Reloading the v3 JSON is stable and equal.
+        let reloaded = scarpa.model.Building.from_json(encoded)?
+        assert reloaded == migrated && reloaded.schema_version == 3
+        // Design hash ignores the optional empty datum fields and schema tag
+        // (compare on canonically reindexed stores: index map order follows
+        // table order after reindex, and the migrated building is reindexed).
+        let raw_v2 = std.json.decode<scarpa.model.Building>(v2_text)?
+        assert raw_v2.schema_version == 2
+        raw_v2.entities.reindex()?
+        assert raw_v2.design_hash() == migrated.design_hash()
+        // Explicit migration entry requires a v2 input.
+        assert (try { scarpa.model.migrate_v2_to_v3(migrated)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        let direct = scarpa.model.migrate_v2_to_v3(raw_v2)?
+        assert direct.schema_version == 3 && direct.design_hash() == raw_v2.design_hash()
+        // A v3 JSON without levels/grids decodes directly.
+        let legacy = scarpa.model.Building.from_json(std.sys.Fs.read_text("examples/insulated-wall.scarpa.json")?)?
+        assert legacy.schema_version == 3
+    }
+}
+
+// ------------------------------------------------- \bevelled ordinary house ----
+
+test "ordinary house example carries levels, grids, profiles and is deterministic through Scene and JSON" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        house.validate()?
+        assert house.schema_version == 3
+        assert house.levels.len() == 3 && house.grids.len() == 2
+        assert house.entities.level_refs.len() > 0 && house.entities.grid_refs.len() > 0
+        assert house.id == "ordinary-house"
+        // JSON round trip preserves datum tables and profile geometry.
+        let text = house.to_json()?
+        let reloaded = scarpa.model.Building.from_json(text)?
+        assert reloaded == house
+        // Scene is deterministic: two builds are equal and keep the design hash.
+        let first = scarpa.scene.build_scene(house)?
+        let second = scarpa.scene.build_scene(reloaded)?
+        assert first == second
+        assert first.design_hash == house.design_hash()
+        assert first.has_general_geometry && first.facts.has_profiles
+        assert first.facts.level_count == 3 && first.facts.grid_count == 2
+        assert first.regions.len() >= 7
+        assert first.accuracy.exact_profile_polygonal && first.accuracy.tessellated_arc_profiles
+        assert first.facts.rotated_frame_any
+        // Datum facts: axis-aligned hosts carry exact axis/sign and true normal;
+        // the 30-degree rotated garden wall is not an exact axis and reports its
+        // true quantized world normal instead of a false "+X".
+        let mut_found_south = false
+        let mut_found_garden = false
+        for fact in first.facts.datum_faces {
+            if fact.entity_id == "south-wall" {
+                mut_found_south = true
+                assert fact.exact_axis && fact.axis == 1 && fact.sign == -1
+                assert fact.world_normal.x_milli == 0 && fact.world_normal.y_milli == -1000 && fact.world_normal.z_milli == 0
+            }
+            if fact.entity_id == "garden-wall-south" {
+                mut_found_garden = true
+                assert !fact.exact_axis
+                assert fact.world_normal.x_milli == 500 && fact.world_normal.y_milli == -866 && fact.world_normal.z_milli == 0
+            }
+        }
+        assert mut_found_south && mut_found_garden
+        // Grid names describe the line direction: A-D lines run along Y, 1-3 along X.
+        assert house.grids[0].id == "x" && house.grids[0].name.contains("parallel to Y")
+        assert house.grids[1].id == "y" && house.grids[1].name.contains("parallel to X")
+        // Disjointness: the rotated garden room is separated from every main
+        // block face (including the roof overhang) by a positive gap.
+        let mut_main_max_x: i64 = -1_000_000_000_000_000
+        let mut_garden_min_x: i64 = 1_000_000_000_000_000
+        for poly in first.polygons {
+            for v in poly.vertices {
+                if poly.entity_id.starts_with("garden-") {
+                    if v.x_um < mut_garden_min_x { mut_garden_min_x = v.x_um }
+                } else if v.x_um > mut_main_max_x { mut_main_max_x = v.x_um }
+            }
+        }
+        assert mut_main_max_x == 12_300_000
+        assert mut_garden_min_x >= mut_main_max_x + 100_000
+        // Element reports: exact volumes, opening areas, exposed boundary
+        // surface and projected footprint (M3/H3).
+        let south = scarpa.quantities.element_report(house, "south-wall")?
+        assert south.openings.len() == 3
+        assert close(south.opening_area_m2, 2.52 + 2.1 + 2.52, 0.000_001)
+        assert close(south.gross_volume_m3 - south.net_volume_m3, south.removed_volume_m3, 0.000_001)
+        // Exact exposed boundary of the evaluated fragment arrangement: the
+        // 12 x 5.4 x 0.2625 box (138.735 m2) loses both faces of every opening
+        // (2 * 7.14 = 14.28) and, because the ground-floor door reaches the
+        // wall bottom edge, the 1.0 x 0.2625 strip of the bottom face under it.
+        // Reveals: door sides 2*2.1*0.2625 + door top 1.0*0.2625 + each window
+        // perimeter 2*(1.8+1.4)*0.2625 (both interior). No reveal exists on the
+        // edge the door touches.
+        assert close(south.surface_area_m2, 138.735 - 14.28 - 1.0 * 0.2625 + (2.0 * 2.1 + 1.0 + 2.0 * (1.8 + 1.4) * 2.0) * 0.2625, 0.000_001)
+        assert close(south.plan_area_m2, 3.15, 0.000_001)
+        // Interior opening closed form: the north wall (12 x 2.7 x 0.25 box,
+        // window strictly inside the face) = box - 2*2.52 + 2*(1.8+1.4)*0.25.
+        let north = scarpa.quantities.element_report(house, "north-wall")?
+        assert close(north.surface_area_m2, 2.0 * (12.0 * 5.4 + 12.0 * 0.25 + 5.4 * 0.25) - 2.0 * 2.52 + 2.0 * (1.8 + 1.4) * 0.25, 0.000_001)
+        assert close(north.plan_area_m2, 3.0, 0.000_001)
+        let slab = scarpa.quantities.element_report(house, "slab-upper")?
+        assert slab.profile_region_count == 1 && slab.arc_count == 2
+        assert slab.openings.len() == 1
+        assert close(slab.openings[0].area_m2, std.f64.PI * 0.64, 0.000_001)
+        let slab_area = 11.5 * 6.4875 - std.f64.PI * 0.64
+        assert close(slab.net_volume_m3, slab_area * 0.3, 0.000_001)
+        // Exposed boundary of one profile region: 2*area + perimeter*length,
+        // with the hole wall counted in the perimeter and excluded from caps.
+        let slab_perimeter = 2.0 * (11.5 + 6.4875) + 2.0 * std.f64.PI * 0.8
+        assert close(slab.surface_area_m2, 2.0 * slab_area + slab_perimeter * 0.3, 0.000_001)
+        assert close(slab.plan_area_m2, slab_area, 0.000_001)
+        // Curved screen: quarter-annulus area times height.
+        let screen = scarpa.quantities.element_report(house, "curved-screen")?
+        assert screen.arc_count == 2
+        let screen_area = std.f64.PI * 0.25 * (1.96 - 1.5625)
+        assert close(screen.net_volume_m3, screen_area * 2.7, 0.000_001)
+        // Two quarter arcs (r 1.4 and 1.25) plus two radial ends of 0.15 m.
+        let screen_perimeter = 0.15 + 0.15 + std.f64.PI * 0.5 * 1.4 + std.f64.PI * 0.5 * 1.25
+        assert close(screen.surface_area_m2, 2.0 * screen_area + screen_perimeter * 2.7, 0.000_001)
+        assert close(screen.plan_area_m2, screen_area, 0.000_001)
+        // Porch columns: circular profiles, exact closed-form volumes and areas.
+        let column = scarpa.quantities.element_report(house, "column-b")?
+        assert column.element_kind == "boundary:column" && column.arc_count == 2
+        assert close(column.net_volume_m3, std.f64.PI * 0.12 * 0.12 * 2.4, 0.000_001)
+        assert close(column.plan_area_m2, std.f64.PI * 0.12 * 0.12, 0.000_001)
+        assert close(column.surface_area_m2, 2.0 * std.f64.PI * 0.0144 + 2.0 * std.f64.PI * 0.12 * 2.4, 0.000_001)
+        // Horizontal porch beam uses the HorizontalX extrusion axis: projected
+        // footprint is extruded length * horizontal profile extent (0.3 m), not
+        // the cross-section area 0.09 m2 (M1).
+        let beam = scarpa.quantities.element_report(house, "porch-beam")?
+        assert beam.element_kind == "boundary:beam"
+        assert close(beam.net_volume_m3, 0.3 * 0.3 * 5.2, 0.000_001)
+        assert close(beam.plan_area_m2, 5.2 * 0.3, 0.000_001)
+        assert close(beam.surface_area_m2, 2.0 * 0.09 + 2.0 * (0.3 + 0.3) * 5.2, 0.000_001)
+        // Rotated garden room keeps exact volume, boundary and footprint under
+        // a non-quarter-turn yaw (rotation about Z preserves lengths/areas).
+        let garden = scarpa.quantities.element_report(house, "garden-slab")?
+        assert close(garden.net_volume_m3, 4.0 * 3.0 * 0.15, 0.000_001)
+        assert close(garden.plan_area_m2, 12.0, 0.000_001)
+        assert close(garden.surface_area_m2, 2.0 * (12.0 + 4.0 * 0.15 + 3.0 * 0.15), 0.000_001)
+        // Projected 1D thermal kernel refuses profile hosts rather than approximating.
+        assert (try { scarpa.quantities.quantity_report(house, "curved-screen")? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        assert (try { scarpa.quantities.element_report(house, "no-such-entity")? }) is .Err(scarpa.model.ModelError.UnknownId { .. })
+        // Declared spaces are boundary lists only; no inferred room areas exist.
+        let space = house.entities.space("ground-interior")?
+        assert space.closure is .DeclaredBoundaries
+    }
+}
+
+// ------------------------------------------------------- plan/section cuts ----
+
+test "plan and section cuts draw poche, openings and annotations from the Scene" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        let scene = scarpa.scene.build_scene(house)?
+        // Plan cut at ground level + 1.2 m.
+        let plan = scarpa.scene.view_plan_cut("ground", 1_200_000, 0)?
+        scarpa.scene.ensure_view_supported(plan)?
+        assert plan.kind == .Plan && plan.cut is .Some(scarpa.scene.CutPlane { axis: 2, position_um: 1_200_000, look: .TowardPositiveAxis })
+        assert scarpa.scene.orientation_text(plan).contains("horizontal plan cut at z=1.2 m")
+        let plan_draw = scarpa.scene.view_draw(scene, plan)?
+        assert plan_draw.general_path && plan_draw.cut_active
+        assert plan_draw.polygons.len() > 20
+        let mut_poche_at_cut: u64 = 0
+        let mut_below_surface: u64 = 0
+        for poly in plan_draw.polygons {
+            assert poly.vertices.len() >= 3
+            // Nothing above the cut plane is drawn: cut poche lies at the
+            // plane, evaluated surfaces below keep their own top elevation.
+            for v in poly.vertices { assert v.z_um <= 1_200_000 }
+            if poly.vertices[0].z_um == 1_200_000 {
+                for v in poly.vertices { assert v.z_um == 1_200_000 }
+                let cut_role = poly.role == .CutPoche || poly.role == .SectionLayer || poly.role == .NeutralUnmapped
+                assert cut_role
+                mut_poche_at_cut += 1
+            } else {
+                assert poly.vertices[0].z_um < 1_200_000
+                mut_below_surface += 1
+            }
+        }
+        assert mut_poche_at_cut > 10
+        // Below-cut evaluated floor surfaces are still drawn.
+        assert mut_below_surface > 0
+        // Grid annotations appear on plans and level datum lines on sections.
+        let mut_grid_labels: Vec<str> = []
+        for ann in plan_draw.annotations { if ann.kind == .GridAxis { mut_grid_labels.push(ann.label.clone()) } }
+        for label in ["A", "B", "C", "D", "1", "2", "3"] { assert mut_grid_labels.contains(label) }
+        // Plan render through the SVG backend carries the cut caption, grid lines and no stale wording.
+        let plan_svg = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+        assert plan_svg.view == "plan:ground"
+        assert plan_svg.svg.contains("Horizontal plan cut at z = 1.2 m")
+        assert plan_svg.svg.contains("stroke-dasharray=\"4 3\"")
+        assert plan_svg.svg.contains(">A</text>") && plan_svg.svg.contains(">D</text>")
+        assert !plan_svg.svg.contains("plan view")
+        // Deterministic byte-identical SVG on repeat.
+        assert plan_svg.svg == scarpa.render.render_building(scarpa.examples.ordinary_house()?, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        // Unknown level fails typed.
+        assert (try { scarpa.render.render_building(house, .PlanCut { level_id: "basement", cut_height_um: 1_200_000 })? }) is .Err(scarpa.model.ModelError.UnknownId { kind: "level", .. })
+        // Vertical section through x = 6 m looking toward -X: the viewer stands
+        // on the +X side (direction points from the scene toward the viewer), so
+        // the +X side is removed and the looked-toward side x <= 6 m is kept.
+        let section = scarpa.scene.view_section_cut_x(6_000_000, .TowardNegativeAxis)
+        scarpa.scene.ensure_view_supported(section)?
+        assert section.direction.x > 0.0 && section.cut is .Some(scarpa.scene.CutPlane { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })
+        let section_draw = scarpa.scene.view_draw(scene, section)?
+        assert section_draw.general_path && section_draw.cut_active
+        assert section_draw.polygons.len() > 10
+        let mut_neg_garden: u64 = 0
+        for poly in section_draw.polygons {
+            // Nothing beyond x = 6 m on the removed viewer side survives.
+            for v in poly.vertices { assert v.x_um <= 6_000_000 }
+            if poly.entity_id.starts_with("garden-") { mut_neg_garden += 1 }
+        }
+        assert mut_neg_garden == 0
+        // Looking toward +X instead keeps x >= 6 m: the garden room survives.
+        let plus_section = scarpa.scene.view_section_cut_x(6_000_000, .TowardPositiveAxis)
+        assert plus_section.direction.x < 0.0
+        let plus_draw = scarpa.scene.view_draw(scene, plus_section)?
+        let mut_plus_garden: u64 = 0
+        for poly in plus_draw.polygons {
+            for v in poly.vertices { assert v.x_um >= 6_000_000 }
+            if poly.entity_id.starts_with("garden-") { mut_plus_garden += 1 }
+        }
+        assert mut_plus_garden > 0
+        let mut_level_labels: Vec<str> = []
+        for ann in section_draw.annotations { if ann.kind == .LevelDatum { mut_level_labels.push(ann.label.clone()) } }
+        assert mut_level_labels.len() == 3
+        assert mut_level_labels[0].contains("Ground floor") && mut_level_labels[2].contains("Roof")
+        // The section slice of the coupled south wall shows layer poche bands.
+        let mut_band_roles: u64 = 0
+        for poly in section_draw.polygons { if poly.role == .SectionLayer { mut_band_roles += 1 } }
+        assert mut_band_roles >= 1
+        let section_svg = scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
+        assert section_svg.view == "section:x=6m"
+        assert section_svg.svg.contains("Vertical section cut at x = 6 m looking toward -X")
+        assert section_svg.svg.contains("Ground floor")
+        // M4: the scale cue follows an axis that actually projects in this
+        // section (looking along X, world +Y is on screen right).
+        assert section_svg.svg.contains(" m along +Y (")
+        assert !section_svg.svg.contains("(0.0 px)")
+        assert scale_bar_metres(section_svg.svg) > 0.0 && scale_bar_metres(section_svg.svg) <= 100.0
+        assert scale_bar_px(section_svg.svg) > 5.0
+        // Captions/legend honesty (M3): uncut general view uses the visibility note.
+        assert section_svg.svg.contains("Cut faces (CutPoche/SectionLayer)")
+        assert section_svg.svg.contains("viewer-facing faces")
+        // Oblique section planes stay typed Unsupported.
+        let oblique = scarpa.scene.view_section_reserved()
+        oblique.cut = .Some(scarpa.scene.CutPlane { axis: 2, position_um: 1_000_000, look: .TowardNegativeAxis })
+        assert (try { scarpa.scene.ensure_view_supported(oblique)? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
+        // Uncut projections of the same general scene still render.
+        let axonometric = scarpa.render.render_building(house, .Axonometric)?
+        assert axonometric.svg.contains("General profile geometry")
+        assert axonometric.svg.contains("Circular arcs are tessellated into chords")
+        assert axonometric.svg.contains("Arbitrary-yaw frames rotate about +Z")
+        // M3.1: the axis-path BSP note is never emitted on a general-path render;
+        // the occlusion visibility note replaces it. M3.3: the cut-poche legend
+        // note only appears on cut views.
+        assert !axonometric.svg.contains("Draw order = exact BSP splitting")
+        assert !axonometric.svg.contains("Cut faces (CutPoche")
+        assert axonometric.svg.contains("Visibility = exact screen-space clipping of")
+        // M3.2: tessellated arc scenes do not claim "straight edges only (exact)".
+        assert !axonometric.svg.contains("straight integer-micrometre edges only (exact polygonal result)")
+        assert axonometric.svg.contains("Polygonal profile regions use straight integer-micrometre edges; circular-arc profile regions are tessellated into chords as stated.")
+        // M3.4: general-path face count is labelled viewer-facing faces.
+        assert axonometric.svg.contains("drawn visible fragments after exact occlusion clipping")
+        assert axonometric.svg.contains("viewer-facing faces")
+        assert !axonometric.svg.contains(" visible faces")
+        // R2/M3.5: identical glazing statements dedupe; doors are door infill
+        // layers, not glazing; the datum is the declared host datum.
+        assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 24 mm: homogeneous conduction layer") == 1
+        assert count_occurrences(axonometric.svg, "Door infill layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a door-leaf specification)") == 1
+        assert axonometric.svg.contains("flush at declared host datum (-Y)")
+        assert !axonometric.svg.contains("exterior datum")
+        assert axonometric.svg.contains("Glazing layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a glazed-unit specification); flush at declared host datum (-Y); no frame, sill, head, jamb or reveal modelled.")
+        let top = scarpa.render.render_building(house, .Top)?
+        assert top.svg.contains("uncut top projection, not a plan cut")
+        let elevation = scarpa.render.render_building(house, .Elevation)?
+        assert elevation.svg.contains("Ground floor +0.000 m")
+        // H1: overflowing cut heights fail typed and never trap.
+        let overflow_direct = try { scarpa.scene.view_plan_cut("ground", 9_223_372_036_854_775_807, 1)? }
+        match overflow_direct {
+            .Err(scarpa.model.ModelError.Unsupported { .. }) => {},
+            _ => assert false,
+        }
+        let overflow_render = try { scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 9_223_372_036_854_775_807 })? }
+        match overflow_render {
+            .Err(scarpa.model.ModelError.Unsupported { .. }) => {},
+            _ => assert false,
+        }
+    }
+}
+
+test "axis-only scenes keep exact rectangle plan/section cuts without the general path" {
+    provide { std.sys.SystemFs } {
+        let wall = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let scene = scarpa.scene.build_scene(wall)?
+        assert !scene.has_general_geometry && scene.polygons.len() == 0 && scene.regions.len() == 0
+        // Plan cut through the coupled wall (z = 1.2 m crosses the window):
+        // the cut face is the evaluated layer build-up band, and the glazing
+        // pane fragment is cut too.
+        let plan = scarpa.scene.view_plan_cut("synthetic", 1_200_000, 0)?
+        let draw = scarpa.scene.view_draw(scene, plan)?
+        assert !draw.general_path && draw.cut_active
+        assert draw.quads.len() > 0
+        let mut_cut_at_plane: u64 = 0
+        let mut_band_quads: u64 = 0
+        let mut_above_cut: u64 = 0
+        for quad in draw.quads {
+            // Nothing above the cut plane; straddling solids contribute caps
+            // at z = 1.2 m carrying the evaluated layer-band style.
+            assert quad.hi.z_um <= 1_200_000 && quad.lo.z_um <= 1_200_000
+            if quad.hi.z_um == 1_200_000 && quad.lo.z_um == 1_200_000 {
+                assert quad.face_group == .Cut
+                mut_cut_at_plane += 1
+                if quad.role == .SectionLayer { mut_band_quads += 1 }
+            } else if quad.hi.z_um > 1_200_000 { mut_above_cut += 1 }
+        }
+        assert mut_cut_at_plane > 0 && mut_band_quads >= 3 && mut_above_cut == 0
+        // Section along X at x = 2.5 m looking toward -X keeps the looked-toward
+        // side x <= 2.5 m: the fragment spanning 1.5..5 m gets a cut cap at the
+        // plane; the fragments and pane wholly at x <= 1.5 m keep their own
+        // viewer-facing +X face.
+        let section = scarpa.scene.view_section_cut_x(2_500_000, .TowardNegativeAxis)
+        let section_draw = scarpa.scene.view_draw(scene, section)?
+        assert section_draw.quads.len() > 0
+        let mut_caps_at_plane: u64 = 0
+        let mut_kept_whole: u64 = 0
+        for quad in section_draw.quads {
+            assert quad.hi.x_um <= 2_500_000
+            if quad.lo.x_um == 2_500_000 && quad.hi.x_um == 2_500_000 {
+                mut_caps_at_plane += 1
+                assert quad.face_group == .Cut
+            } else {
+                mut_kept_whole += 1
+                assert quad.lo.x_um == 1_500_000 && quad.hi.x_um == 1_500_000
+            }
+        }
+        assert mut_caps_at_plane >= 3 && mut_kept_whole >= 1
+        // Looking toward +X keeps x >= 2.5 m: only the cut cap of the spanning
+        // fragment remains, everything at x <= 1.5 m is removed.
+        let plus_section = scarpa.scene.view_section_cut_x(2_500_000, .TowardPositiveAxis)
+        let plus_draw = scarpa.scene.view_draw(scene, plus_section)?
+        assert plus_draw.quads.len() >= 3
+        for quad in plus_draw.quads { assert quad.lo.x_um == 2_500_000 && quad.hi.x_um == 2_500_000 }
+        // Axis-path cut renders through the SVG backend with the cut caption.
+        let svg = scarpa.render.render_building(wall, .SectionCut { axis: 0, position_um: 2_500_000, look: .TowardNegativeAxis })?
+        assert svg.svg.contains("Vertical section cut at x = 2.5 m looking toward -X")
+        assert svg.svg.contains("Cut faces (CutPoche/SectionLayer)")
+        // The untouched uncut views stay byte-identical to the committed SVGs.
+        assert std.sys.Fs.read_text("docs/renders/wall-axonometric.svg")? == scarpa.render.render_building(wall, .Axonometric)?.svg
+        // A plan cut below every solid leaves no geometry: typed failure.
+        let below_plan = scarpa.scene.view_plan_cut("synthetic", -500_000, 0)?
+        let below_draw = scarpa.scene.view_draw(scene, below_plan)?
+        assert below_draw.quads.len() == 0
+        assert (try { scarpa.render.render_scene(scene, below_plan)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        // A plan cut above every solid shows the evaluated top surfaces.
+        let above_plan = scarpa.scene.view_plan_cut("synthetic", 9_000_000, 0)?
+        assert scarpa.scene.view_draw(scene, above_plan)?.quads.len() > 0
+        // Unknown declared level on a plan request fails typed.
+        assert (try { scarpa.render.render_building(wall, .PlanCut { level_id: "synthetic", cut_height_um: 1_200_000 })? }) is .Err(scarpa.model.ModelError.UnknownId { kind: "level", .. })
+    }
+}
+
+// ------------------------------------------------------------------- CLI ----
+
+test "CLI render view specifications parse and resolve typed cut requests" {
+    assert scarpa.render.parse_view_spec("axonometric") is .Some(scarpa.render.View.Axonometric)
+    assert scarpa.render.parse_view_spec("plan") is .Some(scarpa.render.View.Plan)
+    assert scarpa.render.parse_view_spec("section") is .Some(scarpa.render.View.Section)
+    assert scarpa.render.parse_view_spec("plan:ground") is .Some(scarpa.render.View.PlanCut { level_id: "ground", cut_height_um: 1_200_000 })
+    assert scarpa.render.parse_view_spec("plan:ground:900") is .Some(scarpa.render.View.PlanCut { level_id: "ground", cut_height_um: 900_000 })
+    assert scarpa.render.parse_view_spec("section:x:6000:-x") is .Some(scarpa.render.View.SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })
+    assert scarpa.render.parse_view_spec("section:y:-2500:+y") is .Some(scarpa.render.View.SectionCut { axis: 1, position_um: -2_500_000, look: .TowardPositiveAxis })
+    assert scarpa.render.parse_view_spec("plan:ground:abc") is .None
+    assert scarpa.render.parse_view_spec("section:z:0:+x") is .None
+    assert scarpa.render.parse_view_spec("section:x:0:+y") is .None
+    assert scarpa.render.parse_view_spec("unknown") is .None
+    assert scarpa.render.View.label(.PlanCut { level_id: "ground", cut_height_um: 1_200_000 }).contains("plan:ground")
+}
+
+test "SDK exposes levels, grids and element reports with typed errors" {
+    let house = scarpa.examples.ordinary_house()?
+    let caps = scarpa.sdk.Capabilities.read_only()
+    match scarpa.sdk.query(house, caps, .ListLevels)? {
+        .Levels { levels } => {
+            assert levels.len() == 3
+            assert levels[0].id == "ground" && levels[2].id == "roof"
+        },
+        _ => assert false,
+    }
+    match scarpa.sdk.query(house, caps, .ListGrids)? {
+        .Grids { grids } => assert grids.len() == 2 && grids[0].axes.len() == 4,
+        _ => assert false,
+    }
+    match scarpa.sdk.query(house, caps, .ElementReport { entity_id: "south-wall" })? {
+        .ElementReport { report } => {
+            assert report.openings.len() == 3
+            assert report.geometry_volume_hash.len() == 64
+        },
+        _ => assert false,
+    }
+    match scarpa.sdk.query(house, caps, .ElementReports)? {
+        .ElementReports { reports } => assert reports.len() == house.entities.geometry.len(),
+        _ => assert false,
+    }
+    let missing = try { scarpa.sdk.query(house, caps, .ElementReport { entity_id: "nope" })? }
+    match missing {
+        .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+            .UnknownId { kind, .. } => assert kind == "entity",
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // Cut view through the SDK query surface succeeds for the house.
+    match scarpa.sdk.query(house, caps, .Render { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 } })? {
+        .Render { summary } => assert summary.view == "plan:ground" && summary.quad_count > 0,
+        _ => assert false,
+    }
+}
+
+test "CMake-free ordinary house CLI flow writes plan and section SVGs deterministically" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let example_path = "build/phase1-house.json"
+        assert scarpa.cli.dispatch(["example", "ordinary-house", example_path.clone()])? == 0
+        let loaded = scarpa.cli.load(example_path)?
+        assert loaded.levels.len() == 3 && loaded.entities.geometry.len() > 10
+        let plan_path = "build/phase1-house-plan.svg"
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["render", example_path.clone(), plan_path.clone(), "plan:ground:1200"])? == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("(plan:ground)")
+        let plan_svg = std.sys.Fs.read_text(plan_path)?
+        assert plan_svg == scarpa.render.render_building(loaded, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        let section_path = "build/phase1-house-section.svg"
+        assert scarpa.cli.dispatch(["render", example_path.clone(), section_path.clone(), "section:x:6000:-x"])? == 0
+        let section_svg = std.sys.Fs.read_text(section_path)?
+        assert section_svg == scarpa.render.render_building(loaded, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?.svg
+        // Unknown level is a typed model failure with a clear diagnostic and no output file.
+        let bad_path = "build/phase1-house-bad-level.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let failed: Option<u8> = try { scarpa.cli.dispatch(["render", example_path.clone(), bad_path.clone(), "plan:attic"])? }
+        assert failed.is_none()
+        let diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert diagnostic.contains("scarpa render for $example_path: unknown level: attic")
+        assert !std.sys.Fs.exists(bad_path)?
+        // An unknown view word is a usage error (exit 2).
+        assert scarpa.cli.dispatch(["render", example_path.clone(), bad_path.clone(), "front"])? == 2
+    }
+}
+
+test "committed ordinary-house example and Phase 1 renders are byte-identical to regenerated output" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        let committed_json = std.sys.Fs.read_text("examples/ordinary-house.scarpa.json")?
+        assert committed_json == house.to_json()?
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-axonometric.svg")? == scarpa.render.render_building(house, .Axonometric)?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-top.svg")? == scarpa.render.render_building(house, .Top)?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation.svg")? == scarpa.render.render_building(house, .Elevation)?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-plan-ground.svg")? == scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-section-x6m.svg")? == scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?.svg
+    }
+}
+
+test "wall fixture run and replay remain byte-identical with schema v3 datums absent" {
+    provide { std.sys.SystemFs } {
+        let original = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        assert original.schema_version == 3 && original.levels.len() == 0 && original.grids.len() == 0
+        let first = scarpa.sim.run(original.clone(), 6)?
+        let replayed = scarpa.sim.replay(original.clone(), first.journal)?
+        assert scarpa.sim.Journal.to_json(first.journal)? == scarpa.sim.Journal.to_json(replayed.journal)?
+        assert first.building.to_json()? == replayed.building.to_json()?
+        // Rebuilt Scene carries no datum annotations and no general geometry.
+        let scene = scarpa.scene.build_scene(first.building)?
+        assert !scene.has_general_geometry && scene.levels.len() == 0 && scene.grids.len() == 0
+    }
+}
+
+// ------------------------------------------------- HOLD fixes regression ----
+
+fn profile_host_building(tree: scarpa.geometry.Tree) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "host", kind: .Boundary { kind: .Slab }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("host", scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: tree.clone(), frame: scarpa.contracts.Frame.local_frame(), datum: .PositiveZ, representation: .Nominal },
+        surface: .Plan,
+    }))
+    store.reindex()?
+    let building = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: "profile-host-probe",
+        name: "Profile host probe",
+        materials: [],
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: "test site",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+    }
+    building.validate()?
+    building
+}
+
+test "element reports give exact exposed boundary surface and projected footprint (H3)" {
+    provide { std.sys.SystemFs } {
+        // Insulated wall with one 1.5 x 1.4 m through-opening. The legacy
+        // opening starts at the wall end (x = 0), so the opening removes the
+        // adjacent strip of the end face and has no reveal on that side:
+        // exposed = box surface - 2*opening - 1.4*thickness + (1.4 + 2*1.5)*thickness.
+        let wall = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let before = scarpa.quantities.element_report(wall, "wall-south")?
+        assert close(before.surface_area_m2, 2.0 * (5.0 * 3.0 + 5.0 * 0.2625 + 3.0 * 0.2625) - 2.0 * 2.1 - 1.4 * 0.2625 + (1.4 + 2.0 * 1.5) * 0.2625, 0.000_001)
+        assert close(before.surface_area_m2, 30.7875, 0.000_001)
+        assert close(before.plan_area_m2, 1.3125, 0.000_001)
+        assert close(before.net_volume_m3, 15.0 * 0.2625 - 2.1 * 0.2625, 0.000_001)
+        assert close(before.gross_volume_m3, 15.0 * 0.2625, 0.000_001)
+        let pane = scarpa.quantities.element_report(wall, "window-south-01")?
+        assert close(pane.surface_area_m2, 2.0 * (1.5 * 1.4 + 1.5 * 0.024 + 1.4 * 0.024), 0.000_001)
+        assert close(pane.plan_area_m2, 0.036, 0.000_001)
+        // After the inspection edit the wall depth grows to 312.5 mm.
+        let ran = scarpa.sim.run(wall.clone(), 6)?
+        let after = scarpa.quantities.element_report(ran.building, "wall-south")?
+        assert close(after.surface_area_m2, 2.0 * (5.0 * 3.0 + 5.0 * 0.3125 + 3.0 * 0.3125) - 2.0 * 2.1 - 1.4 * 0.3125 + (1.4 + 2.0 * 1.5) * 0.3125, 0.000_001)
+        assert close(after.surface_area_m2, 31.7375, 0.000_001)
+        assert close(after.plan_area_m2, 1.5625, 0.000_001)
+        // The pane entity itself is unchanged by the host edit.
+        let pane_after = scarpa.quantities.element_report(ran.building, "window-south-01")?
+        assert close(pane_after.surface_area_m2, pane.surface_area_m2, 0.000_001)
+
+        // Wave-field roof: 96 height cells on a 24 x 4 grid of 0.5 x 2 m cells.
+        // Independent grid oracle: top + bottom per cell (2 * 1.0 m2 each),
+        // outer perimeter edges carry full height, interior interfaces carry
+        // |height difference|.
+        let wave = scarpa.examples.wave_field_roof()?
+        let report = scarpa.quantities.element_report(wave, "wave-field-roof")?
+        assert report.height_cell_count == 96
+        assert close(report.plan_area_m2, 96.0, 0.000_001)
+        let cells = wave.entities.geometry("wave-field-roof")?.source.evaluate()?.backend.height_cells
+        assert cells.len() == 96
+        let hs: Vec<i64> = []
+        for cell in cells { hs.push(cell.top_z_um - cell.base_z_um) }
+        let expected = 2.0 * 96.0 * 1.0
+        let dy_m = 2.0
+        let dx_m = 0.5
+        // Interfaces along x (columns i and i+1), edge length dy.
+        for i in 0..23 {
+            for j in 0..4 {
+                expected += std.f64.abs((hs[i * 4 + j] - hs[(i + 1) * 4 + j]).to_f64()) / 1_000_000.0 * dy_m
+            }
+        }
+        // Interfaces along y (rows j and j+1), edge length dx.
+        for i in 0..24 {
+            for j in 0..3 {
+                expected += std.f64.abs((hs[i * 4 + j] - hs[i * 4 + j + 1]).to_f64()) / 1_000_000.0 * dx_m
+            }
+        }
+        // Outer perimeter: left/right boundary belongs only to the first and
+        // last column (4 row cells each, edge length dy); front/back boundary
+        // belongs to rows 0 and 3 of every column (edge length dx).
+        for j in 0..4 {
+            expected += hs[0 * 4 + j].to_f64() / 1_000_000.0 * dy_m
+            expected += hs[23 * 4 + j].to_f64() / 1_000_000.0 * dy_m
+        }
+        for i in 0..24 {
+            expected += hs[i * 4 + 0].to_f64() / 1_000_000.0 * dx_m
+            expected += hs[i * 4 + 3].to_f64() / 1_000_000.0 * dx_m
+        }
+        assert close(report.surface_area_m2, expected, 0.000_001)
+        // The naive per-cell sum was 576 m2; the dissolved boundary is far smaller.
+        assert report.surface_area_m2 < 300.0
+    }
+}
+
+test "profile gross volume excludes authored holes and matches removed volume and openings (M2)" {
+    let holed = rect_with_rect_hole_profile(0, 0, 4_000_000, 4_000_000, 500_000, 500_000, 1_000_000, 1_000_000)?
+    let tree = profile_tree(holed, .VerticalZ, 0, 2_000_000)?
+    let cut = scarpa.profile.circle_profile(2_500_000, 2_500_000, 500_000)?
+    let cut_id = tree.nodes.len()
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id, operation: .ProfileExtrusion { profile: cut, axis: .VerticalZ, base_um: 0, length_um: 2_000_000 } })
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+    tree.root = cut_id + 1
+    tree.validate_reachable()?
+    let building = profile_host_building(tree)?
+    let report = scarpa.quantities.element_report(building, "host")?
+    let net_area = 16.0 - 0.25 - std.f64.PI * 0.25
+    assert close(report.gross_volume_m3, 32.0, 0.000_001)
+    assert close(report.net_volume_m3, net_area * 2.0, 0.000_001)
+    assert close(report.removed_volume_m3, 32.0 - net_area * 2.0, 0.000_001)
+    assert close(report.gross_volume_m3 - report.net_volume_m3, report.removed_volume_m3, 0.000_001)
+    // Both cuts appear as openings: the authored hole and the subtract cut.
+    assert report.openings.len() == 2
+    assert report.openings[0].kind == "profile-hole" && report.openings[0].opening_id == "host/hole-0"
+    assert close(report.openings[0].area_m2, 0.25, 0.000_001)
+    assert close(report.openings[0].removed_volume_m3, 0.5, 0.000_001)
+    assert report.openings[1].kind == "profile-cut" && report.openings[1].opening_id == "host/cut-node-${cut_id}"
+    assert close(report.openings[1].area_m2, std.f64.PI * 0.25, 0.000_001)
+    assert close(report.openings[1].removed_volume_m3, std.f64.PI * 0.5, 0.000_001)
+    assert close(report.opening_area_m2, 0.25 + std.f64.PI * 0.25, 0.000_001)
+    let mut_opening_volume = 0.0
+    for opening in report.openings { mut_opening_volume += opening.removed_volume_m3 }
+    assert close(mut_opening_volume, report.removed_volume_m3, 0.000_001)
+    // Boundary: 2*net area + (outer 16 + hole 2 + circle pi) perimeter * 2 m.
+    let perimeter = 16.0 + 2.0 + std.f64.PI
+    assert close(report.surface_area_m2, 2.0 * net_area + perimeter * 2.0, 0.000_001)
+    assert close(report.plan_area_m2, net_area, 0.000_001)
+}
+
+test "CLI report keeps preserved unsupported geometry loadable with a typed note (H4)" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let building = scarpa.examples.wave_field_roof()?
+        building.entities.entities.push(scarpa.ecs.Entity { id: "synthetic-mesh", kind: .Custom, kernels: [.Geometry] })
+        building.entities.geometry.push(scarpa.ecs.record("synthetic-mesh", scarpa.geometry.Component {
+            source: scarpa.geometry.SourceRecipe {
+                tree: scarpa.geometry.Tree {
+                    program_version: 1,
+                    nodes: [scarpa.geometry.Node {
+                        id: 0,
+                        operation: .Mesh { triangles: [scarpa.geometry.Triangle {
+                            a: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+                            b: scarpa.model.Point3 { x_um: 500_000, y_um: 0, z_um: 0 },
+                            c: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 500_000 },
+                        }] },
+                    }],
+                    root: 0,
+                },
+                frame: scarpa.contracts.Frame.local_frame(),
+                datum: .PositiveZ,
+                representation: .Nominal,
+            },
+            surface: .Plan,
+        }))
+        building.entities.reindex()?
+        building.validate()?
+        let path = "build/phase1-preserved-mesh.json"
+        std.sys.write_text(path, building.to_json()?)?
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        let code = scarpa.cli.dispatch(["load", path.clone()])?
+        assert code == 0
+        let stdout = std.sys.Stdio.Capture.stdout_text()?
+        assert stdout.contains("Element synthetic-mesh: not evaluated — unsupported exact triangle-mesh evaluation")
+        // The evaluable wave-field element still reports its exact values.
+        assert stdout.contains("Element wave-field-roof (boundary:roof): net volume")
+        assert stdout.contains("projected plan area 96.0 m2")
+        assert std.sys.Stdio.Capture.stderr_text()?.is_empty()
+    }
+}
+
+test "huge yaw angles reduce modulo a full turn before rotation (L1)" {
+    // 30 degrees plus a huge multiple of 360 degrees must rotate like 30 degrees.
+    let rotated = scarpa.contracts.rotate_xy_um(10_000_000, 0, 3_600_000_000_030_000)?
+    let plain = scarpa.contracts.rotate_xy_um(10_000_000, 0, 30_000)?
+    assert rotated.x_um == plain.x_um && rotated.y_um == plain.y_um
+    let expected_x = 10.0 * std.f64.cos(std.f64.PI / 6.0) * 1_000_000.0
+    let expected_y = 10.0 * std.f64.sin(std.f64.PI / 6.0) * 1_000_000.0
+    assert std.f64.abs(rotated.x_um.to_f64() - expected_x) <= 1.0
+    assert std.f64.abs(rotated.y_um.to_f64() - expected_y) <= 1.0
+    // Negative huge multiples normalize the same way.
+    let negative = scarpa.contracts.rotate_xy_um(10_000_000, 0, -3_599_999_999_970_000)?
+    assert negative.x_um == plain.x_um && negative.y_um == plain.y_um
+}
+
+test "arc tessellation rejects chord vertices outside the bounded domain (L5)" {
+    // A 5 m radius half-turn whose chord lies on the +1e15 um boundary bulges
+    // past it by 5 m: rounded chord vertices leave the domain and must reject
+    // typed instead of being dropped silently.
+    let ring = scarpa.profile.ProfileRing {
+        start: point(1_000_000_000_000_000, 0),
+        segments: [
+            scarpa.profile.RingSegment.Arc { to: point(1_000_000_000_000_000, 10_000_000), sweep_millidegrees: 180_000 },
+            scarpa.profile.RingSegment.Line { to: point(999_999_990_000_000, 10_000_000) },
+            scarpa.profile.RingSegment.Line { to: point(999_999_990_000_000, 0) },
+            scarpa.profile.RingSegment.Line { to: point(1_000_000_000_000_000, 0) },
+        ],
+    }
+    let attempt = try { scarpa.profile.tessellate_ring(ring)? }
+    match attempt {
+        .Err(scarpa.model.ModelError.Unsupported { feature, .. }) => assert feature == "arc tessellation outside bounded micrometres",
+        _ => assert false,
+    }
+}
+
+test "committed wave-field example matches schema v3 generator output (L2)" {
+    provide { std.sys.SystemFs } {
+        let generated = scarpa.examples.wave_field_roof()?
+        assert generated.schema_version == 3
+        assert std.sys.Fs.read_text("examples/wave-field-roof.scarpa.json")? == generated.to_json()?
+    }
+}

@@ -72,6 +72,7 @@ fn walk_outer(tree: scarpa.geometry.Tree, node_id: u64) -> u64 fails { scarpa.mo
     if node_id >= tree.nodes.len() { fail .InvalidModel { detail: "coupled host node is out of range" } }
     match tree.nodes[node_id].operation {
         .Extrusion { .. } => node_id,
+        .ProfileExtrusion { .. } => fail .Unsupported { feature: "coupled layer build-up on a profile extrusion", detail: "EnvelopeCoupled layered solids are rectangular Extrusion hosts; model profile extrusions as explicitly authored FixedEnvelope or unlayered solids" },
         .Subtract { left, .. } => walk_outer(tree, left)?,
         _ => fail .Unsupported { feature: "non-prismatic coupled host", detail: "the root of a coupled envelope must be an extrusion or an explicit subtract chain over one" },
     }
@@ -101,6 +102,9 @@ pub fn outer_prism(component: scarpa.geometry.Component) -> scarpa.geometry.Pris
 }
 
 pub fn validate_opening(host: scarpa.geometry.Component, opening: scarpa.ecs.Opening) -> () fails { scarpa.model.ModelError } {
+    if host.source.tree.has_profile_operation() {
+        fail .Unsupported { feature: "declared opening entities on profile-extrusion hosts", detail: "profile-extruded hosts declare full-height holes in the profile or as profile subtract-chain cuts; rectangular door/window openings with infill require rectangular Extrusion hosts" }
+    }
     let frame = host.source.frame
     if frame.yaw_millidegrees % 360_000 != 0 || frame.origin_um.x_um != 0 || frame.origin_um.y_um != 0 || frame.origin_um.z_um != 0 {
         fail .Unsupported { feature: "opening on transformed host frame", detail: "opening coordinates are local; translate/rotate the source explicitly or author a transformed opening recipe" }

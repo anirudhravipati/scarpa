@@ -1,0 +1,178 @@
+/// First-class building datums: ordered storey levels and structural grids.
+///
+/// Levels are an ordered stack of named datums with elevations in integer
+/// micrometres and optional storey heights. Grids are named families of
+/// parallel axis lines with labels, a direction, an origin and optional
+/// regular spacing. Views use levels for horizontal plan cuts and both for
+/// annotations; nothing here infers rooms, storeys or structure.
+namespace scarpa.datums
+
+pub const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000
+pub const MAX_LEVELS: u64 = 256
+pub const MAX_GRIDS: u64 = 128
+pub const MAX_GRID_AXES: u64 = 128
+
+fn invalid(detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+}
+
+fn unsupported(feature: str, detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+}
+
+fn coordinate_in_range(value: i64) -> bool {
+    value >= -COORDINATE_LIMIT_UM && value <= COORDINATE_LIMIT_UM
+}
+
+/// A named horizontal datum. Declaration order is storey order and
+/// elevations must strictly increase. `storey_height_um`, when present, is
+/// the floor-to-floor height to the next level and must equal the actual
+/// elevation difference; on the top level it is the height above the datum.
+@derive(std.Json, std.Eq)
+pub struct Level {
+    pub id: str,
+    pub name: str,
+    pub elevation_um: i64,
+    pub storey_height_um: Option<i64> = .None,
+}
+
+/// One labelled grid axis line in a grid family.
+@derive(std.Json, std.Eq)
+pub struct GridAxis {
+    pub label: str,
+    pub offset_um: i64,
+}
+
+/// A family of parallel axis lines. `direction_millidegrees` is the axis
+/// line direction measured counterclockwise from +X in millidegrees (must be
+/// normalized to 0..360000). Each axis line is the set of points p in the
+/// horizontal plane with n . (p - origin) = offset, where n is the direction
+/// rotated +90 degrees. `spacing_um`, when present, requires every axis
+/// offset to be an exact multiple of it.
+@derive(std.Json, std.Eq)
+pub struct Grid {
+    pub id: str,
+    pub name: str,
+    pub direction_millidegrees: i64,
+    pub origin_um: scarpa.model.Point2,
+    pub spacing_um: Option<i64> = .None,
+    pub axes: Vec<GridAxis>,
+}
+
+/// An element's alignment reference to one grid axis line.
+@derive(std.Json, std.Eq)
+pub struct GridRef {
+    pub grid_id: str,
+    pub axis_label: str,
+}
+
+pub fn Level.validate(level: Level) -> () fails { scarpa.model.ModelError } {
+    if level.id.is_empty() || level.name.is_empty() { fail invalid("level requires a nonempty id and name") }
+    if !coordinate_in_range(level.elevation_um) {
+        fail unsupported("level elevation outside bounded micrometres", "level ${level.id} elevation must lie within +/-1e15 micrometres")
+    }
+    if level.storey_height_um is .Some(height) {
+        if height <= 0 || height > COORDINATE_LIMIT_UM {
+            fail invalid("level ${level.id} storey height must be positive and at most 1e15 micrometres")
+        }
+    }
+}
+
+/// Validate a full ordered level stack: unique IDs, strictly increasing
+/// elevations and storey heights consistent with the next elevation.
+pub fn validate_levels(levels: [Level]) -> () fails { scarpa.model.ModelError } {
+    if levels.len() > MAX_LEVELS { fail invalid("building has more than ${MAX_LEVELS} levels") }
+    let ids = Set.new<str>()
+    for index in 0..levels.len() {
+        let level = levels[index]
+        level.validate()?
+        if !ids.insert(level.id.clone()) { fail invalid("level IDs must be unique: ${level.id} repeats") }
+        if index > 0 {
+            let previous = levels[index - 1]
+            if level.elevation_um <= previous.elevation_um {
+                fail invalid("levels must be declared in strictly increasing elevation order: ${level.id} (${level.elevation_um} um) does not sit above ${previous.id} (${previous.elevation_um} um)")
+            }
+            if previous.storey_height_um is .Some(height) {
+                if previous.elevation_um + height != level.elevation_um {
+                    fail invalid("level ${previous.id} storey height ${previous.storey_height_um} um disagrees with the elevation difference ${level.elevation_um - previous.elevation_um} um to ${level.id}")
+                }
+            }
+        }
+    }
+}
+
+pub fn find_level(levels: [Level], id: str) -> Option<Level> {
+    for level in levels {
+        if level.id == id { return .Some(level.clone()) }
+    }
+    .None
+}
+
+pub fn Grid.validate(grid: Grid) -> () fails { scarpa.model.ModelError } {
+    if grid.id.is_empty() || grid.name.is_empty() { fail invalid("grid requires a nonempty id and name") }
+    if grid.direction_millidegrees < 0 || grid.direction_millidegrees >= 360_000 {
+        fail invalid("grid ${grid.id} direction must be normalized to 0..360000 millidegrees counterclockwise from +X")
+    }
+    if !coordinate_in_range(grid.origin_um.x_um) || !coordinate_in_range(grid.origin_um.y_um) {
+        fail unsupported("grid origin outside bounded micrometres", "grid ${grid.id} origin must lie within +/-1e15 micrometres")
+    }
+    if grid.spacing_um is .Some(spacing) {
+        if spacing <= 0 || spacing > COORDINATE_LIMIT_UM {
+            fail invalid("grid ${grid.id} spacing must be positive and at most 1e15 micrometres")
+        }
+    }
+    if grid.axes.len() == 0 || grid.axes.len() > MAX_GRID_AXES {
+        fail invalid("grid ${grid.id} needs 1..${MAX_GRID_AXES} labelled axes")
+    }
+    let labels = Set.new<str>()
+    let offsets = Set.new<i64>()
+    for axis in grid.axes {
+        if axis.label.is_empty() { fail invalid("grid ${grid.id} axis labels must be nonempty") }
+        if !labels.insert(axis.label.clone()) { fail invalid("grid ${grid.id} repeats axis label ${axis.label}") }
+        if !coordinate_in_range(axis.offset_um) {
+            fail unsupported("grid offset outside bounded micrometres", "grid ${grid.id} axis ${axis.label} offset must lie within +/-1e15 micrometres")
+        }
+        if !offsets.insert(axis.offset_um) { fail invalid("grid ${grid.id} repeats axis offset ${axis.offset_um} um") }
+        if grid.spacing_um is .Some(spacing) {
+            if axis.offset_um % spacing != 0 {
+                fail invalid("grid ${grid.id} axis ${axis.label} offset ${axis.offset_um} um is not a multiple of the declared ${spacing} um spacing")
+            }
+        }
+    }
+}
+
+pub fn validate_grids(grids: [Grid]) -> () fails { scarpa.model.ModelError } {
+    if grids.len() > MAX_GRIDS { fail invalid("building has more than ${MAX_GRIDS} grid families") }
+    let ids = Set.new<str>()
+    for grid in grids {
+        grid.validate()?
+        if !ids.insert(grid.id.clone()) { fail invalid("grid IDs must be unique: ${grid.id} repeats") }
+    }
+}
+
+pub fn find_grid(grids: [Grid], id: str) -> Option<Grid> {
+    for grid in grids {
+        if grid.id == id { return .Some(grid.clone()) }
+    }
+    .None
+}
+
+pub fn find_grid_axis(grid: Grid, label: str) -> Option<GridAxis> {
+    for axis in grid.axes {
+        if axis.label == label { return .Some(axis.clone()) }
+    }
+    .None
+}
+
+/// Unit direction vector (cos, sin) of an angle in millidegrees.
+pub fn direction_unit(millidegrees: i64) -> (f64, f64) {
+    let normalized = ((millidegrees % 360_000) + 360_000) % 360_000
+    let radians = normalized.to_f64() * std.f64.PI / 180_000.0
+    (std.f64.cos(radians), std.f64.sin(radians))
+}
+
+/// Unit normal (left of the axis direction) and axis direction of a grid.
+pub fn grid_frame(grid: Grid) -> ((f64, f64), (f64, f64)) {
+    let (dx, dy) = direction_unit(grid.direction_millidegrees)
+    ((-dy, dx), (dx, dy))
+}

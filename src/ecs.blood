@@ -136,6 +136,11 @@ pub struct Store {
     pub instances: Vec<Entry<scarpa.contracts.InstanceField>>,
     pub custom: Vec<Entry<Custom>>,
     pub index: StoreIndex = StoreIndex.empty(),
+    /// Optional element-to-level hosting reference (entity_id -> level id).
+    /// Absent from every pre-Phase-1 fixture; omitted from JSON when empty.
+    @std.Json(omit_empty) pub level_refs: Vec<Entry<str>> = [],
+    /// Optional element-to-grid-axis alignment reference.
+    @std.Json(omit_empty) pub grid_refs: Vec<Entry<scarpa.datums.GridRef>> = [],
 }
 
 fn index_table<T>(table: [Entry<T>], mut indices: Map<str, u64>, kind: str) -> () fails { scarpa.model.ModelError } {
@@ -382,7 +387,7 @@ pub fn Store.validate_tables(store: Store, budget: scarpa.analysis.ResourceBudge
     store.validate_index()?
     budget.validate()?
     if store.entities.len() > budget.max_entities { fail .InvalidModel { detail: "entity count exceeds the declared resource budget" } }
-    let record_count = store.entities.len() + store.geometry.len() + store.material_stacks.len() + store.optics.len() + store.thermal.len() + store.structure.len() + store.openings.len() + store.agents.len() + store.spaces.len() + store.assemblies.len() + store.instances.len() + store.custom.len() + store.ports.len() + store.relations.len()
+    let record_count = store.entities.len() + store.geometry.len() + store.material_stacks.len() + store.optics.len() + store.thermal.len() + store.structure.len() + store.openings.len() + store.agents.len() + store.spaces.len() + store.assemblies.len() + store.instances.len() + store.custom.len() + store.ports.len() + store.relations.len() + store.level_refs.len() + store.grid_refs.len()
     if record_count > budget.max_component_records { fail .InvalidModel { detail: "component/relation count exceeds the declared resource budget" } }
     let registered = Set.new<str>()
     for entity in store.entities {
@@ -402,6 +407,8 @@ pub fn Store.validate_tables(store: Store, budget: scarpa.analysis.ResourceBudge
     table_ids(store.assemblies, registered, "assemblies")?
     table_ids(store.instances, registered, "instances")?
     table_ids(store.agents, registered, "agents")?
+    table_ids(store.level_refs, registered, "level_refs")?
+    table_ids(store.grid_refs, registered, "grid_refs")?
     for annotation in store.custom {
         if !registered.contains(annotation.entity_id) { fail .UnknownId { kind: "custom annotation owner", id: annotation.entity_id.clone() } }
     }
@@ -435,6 +442,24 @@ pub fn Store.validate_tables(store: Store, budget: scarpa.analysis.ResourceBudge
 }
 
 pub fn Store.validate_components(store: Store, materials: [scarpa.fields.Material], building: scarpa.model.Building) -> () fails { scarpa.model.ModelError } {
+    let level_hosted = Set.new<str>()
+    for entry in store.level_refs {
+        if !level_hosted.insert(entry.entity_id.clone()) { fail .InvalidModel { detail: "entity ${entry.entity_id} may reference at most one level" } }
+        if scarpa.datums.find_level(building.levels, entry.value) is .None {
+            fail .UnknownId { kind: "level", id: entry.value.clone() }
+        }
+    }
+    let grid_aligned = Set.new<str>()
+    for entry in store.grid_refs {
+        if !grid_aligned.insert(entry.entity_id.clone()) { fail .InvalidModel { detail: "entity ${entry.entity_id} may reference at most one grid axis" } }
+        if scarpa.datums.find_grid(building.grids, entry.value.grid_id) is .None {
+            fail .UnknownId { kind: "grid", id: entry.value.grid_id.clone() }
+        }
+        let .Some(grid) = scarpa.datums.find_grid(building.grids, entry.value.grid_id) else { fail .UnknownId { kind: "grid", id: entry.value.grid_id.clone() } }
+        if scarpa.datums.find_grid_axis(grid, entry.value.axis_label) is .None {
+            fail .UnknownId { kind: "grid axis", id: "${entry.value.grid_id}:${entry.value.axis_label}" }
+        }
+    }
     for entry in store.geometry {
         entry.value.source.validate_metadata_with_limit(building.budget.max_recipe_nodes)?
         match entry.value.source.datum {
@@ -442,9 +467,16 @@ pub fn Store.validate_components(store: Store, materials: [scarpa.fields.Materia
             .PositiveZ => if entry.value.surface != .Plan { fail .InvalidModel { detail: "host datum/surface mismatch" } },
             _ => fail .Unsupported { feature: "non-default host-face quantities", detail: "M2 supports NegativeY vertical or PositiveZ plan host datums" },
         }
+        if entry.value.source.tree.has_profile_operation() {
+            // Profile-extruded elements must compose into a valid evaluated
+            // profile at load time; unsupported cut shapes fail typed here.
+            let _ = entry.value.source.evaluate()?
+        }
         if entry.value.surface is .Plan {
             for opening in store.openings {
-                if opening.value.host_entity_id == entry.entity_id { fail .InvalidModel { detail: "M2 openings require a vertical host face" } }
+                if opening.value.host_entity_id == entry.entity_id && !entry.value.source.tree.has_profile_operation() {
+                    fail .InvalidModel { detail: "M2 openings require a vertical host face" }
+                }
             }
         }
     }
@@ -502,20 +534,26 @@ pub fn Store.validate_components(store: Store, materials: [scarpa.fields.Materia
         let rectangle = scarpa.geometry.checked_opening_rectangle(opening.min_u_um, opening.min_v_um, opening.width_um, opening.height_um)?
         let _ = store.material_stack(entry.entity_id)?
         let host = store.geometry(opening.host_entity_id)?
-        if host.surface != .Vertical { fail .InvalidModel { detail: "opening host must be vertical" } }
-        let patches = host.source.evaluate()?.backend.surface_patches(.Vertical, 1, 1)?
-        scarpa.relations.validate_opening(host, opening)?
-        let covered = 0.0
-        for patch in patches {
-            let surface = scarpa.geometry.Rect2 {
-                min: scarpa.model.Point2 { x_um: patch.min_u_um, y_um: patch.min_v_um },
-                max: scarpa.model.Point2 { x_um: patch.max_u_um, y_um: patch.max_v_um },
+        if host.source.tree.has_profile_operation() {
+            // Profile hosts do not accept declared door/window opening entities;
+            // validate_opening returns the typed Unsupported diagnostic.
+            scarpa.relations.validate_opening(host, opening)?
+        } else {
+            if host.surface != .Vertical { fail .InvalidModel { detail: "opening host must be vertical" } }
+            let patches = host.source.evaluate()?.backend.surface_patches(.Vertical, 1, 1)?
+            scarpa.relations.validate_opening(host, opening)?
+            let covered = 0.0
+            for patch in patches {
+                let surface = scarpa.geometry.Rect2 {
+                    min: scarpa.model.Point2 { x_um: patch.min_u_um, y_um: patch.min_v_um },
+                    max: scarpa.model.Point2 { x_um: patch.max_u_um, y_um: patch.max_v_um },
+                }
+                if scarpa.geometry.intersect_rectangles(surface, rectangle) is .Some(common) {
+                    covered += (common.max.x_um - common.min.x_um).to_f64() * (common.max.y_um - common.min.y_um).to_f64()
+                }
             }
-            if scarpa.geometry.intersect_rectangles(surface, rectangle) is .Some(common) {
-                covered += (common.max.x_um - common.min.x_um).to_f64() * (common.max.y_um - common.min.y_um).to_f64()
-            }
+            if covered != 0.0 { fail .InvalidModel { detail: "opening contains opaque host material instead of its declared cut" } }
         }
-        if covered != 0.0 { fail .InvalidModel { detail: "opening contains opaque host material instead of its declared cut" } }
     }
     // All extents are now domain-checked; still use the checked helper defensively.
     for i in 0..store.openings.len() {

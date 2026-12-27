@@ -134,3 +134,105 @@ See `BUILD.md` for current native gates and `examples/wave-field-roof.scarpa.jso
 - Repeated scripted edits on an already-edited building; the fixed one-shot inspector is not a general agent loop or stage scheduler. Use a fresh nominal building for another authored round.
 
 These are bounded capabilities and contracts to build on, not completed engineering proof for Nordic buildings, hot-arid courtyards, towers, curtain walls, or freeform landmarks.
+
+## 9. Phase 1 ordinary-building geometry, datums and cut views
+
+Phase 1 extends the same design-first contract without changing any
+pre-Phase-1 evaluated result:
+
+- **Schema version 3 and migration.** `Building` gains optional `levels` and
+  `grids`; `Store` gains optional element-to-level (`level_refs`) and
+  element-to-grid-axis (`grid_refs`) reference tables. All are omitted from
+  JSON when empty and excluded from the design fingerprint when empty, so a
+  migrated v2 building persists without them and keeps its design hash.
+  `Building.from_json` migrates v1 → v2 → v3 and v2 → v3 through the explicit
+  `migrate_v2_to_v3` function (it requires a schema-2 input and validates the
+  v3 result); schema version 3 is the current persisted version. Nothing is
+  inferred during migration: levels, grids and references stay absent.
+- **First-class 2D profiles (`scarpa.profile`).** `Profile2D` is one closed
+  counterclockwise outer ring plus clockwise holes; ring segments are lines or
+  circular arcs given by endpoint + signed millidegree sweep (|sweep| < 360°).
+  Validation rejects open rings, degenerate arcs, self-intersecting or
+  self-touching rings, wrong orientation, holes outside/on/crossing the outer
+  ring, nested holes and rings exceeding the chord budget. Areas, perimeters
+  and extruded volumes are closed-form in the arc geometry (exact up to f64
+  rounding of integer micrometre edges). Drawing, triangulation and planar
+  clipping use a conforming chord tessellation with sagitta at most 500 µm
+  plus 1 µm endpoint rounding, at most 1024 chords per ring; larger arcs
+  reject typed `Unsupported` instead of being approximated silently.
+- **Arbitrary yaw about +Z.** Local frames accept any yaw. Quarter turns keep
+  the exact integer quarter-turn transform and zero numeric tolerance. Other
+  angles rotate by f64 cos/sin and round to the nearest micrometre (declared
+  numeric absolute tolerance 1e-6 m); `Frame.world_normal` returns the rotated
+  normal quantized to milli-units. Clockwise-from-north local frames stay
+  typed `Unsupported`. A rectangular prism extrusion under a non-quarter-turn
+  frame evaluates to an exact rectangular profile region in the rotated frame
+  instead of a bounding box; sampled wave/parametric height cells under such a
+  frame remain typed `Unsupported`.
+- **Levels and grids (`scarpa.datums`).** Levels are an ordered stack with
+  unique ids, strictly increasing elevations and optional storey heights that
+  must equal the elevation difference to the next level. Grids are named
+  families of labelled parallel axes with a normalized direction, origin and
+  optional positive spacing that must divide every axis offset exactly.
+  Elements may reference one level and one grid axis; dangling references are
+  typed `UnknownId` and nothing is inferred.
+- **Profile extrusion elements.** `Operation.ProfileExtrusion` (and the
+  matching `Formula` variant) extrudes a profile along `VerticalZ`,
+  `HorizontalX` or `HorizontalY` from a bounded integer-micrometre base for a
+  positive length. A tree containing a profile extrusion evaluates only as an
+  outer `Extrusion`/`ProfileExtrusion` with a left-nested subtract chain of
+  explicit `Extrusion`/`ProfileExtrusion` leaves: full-height cuts become
+  clockwise holes (authored holes plus cuts both supported), partial-height,
+  horizontal, boundary-crossing, overlapping or nested cuts reject typed
+  `Unsupported`. `Union`, `Intersect` and general mixed CSG over profile
+  geometry reject typed `Unsupported`. Declared door/window `Opening` entities
+  cannot host on profile extrusions, and `EnvelopeCoupled` stacks cannot host
+  on profile extrusions (typed `Unsupported`); profile faces use the first
+  declared stack material or the neutral role colour. `mesh_hash` /
+  `volume_hash` include profiles and are unchanged when profiles are empty.
+- **Derived element reports (`scarpa.quantities`).** `element_report` and
+  `element_reports` report exact evaluated volumes (`gross` = outer leaf only,
+  `removed = gross - net` covers every authored hole, subtract cut and declared
+  opening), the exact **exposed boundary surface** (prism/height-cell
+  fragments dissolve shared contact patches: sum of faces minus twice the
+  shared area; a single profile extrusion is `2*area + perimeter*length` with
+  hole walls in the perimeter and excluded from caps), the exact **projected
+  footprint** (union of overlapping prism/height-cell footprints; profile area
+  for vertical extrusions; extruded length times horizontal profile extent for
+  horizontal extrusions — never a room or inferred space), declared openings
+  (exact removed rectangular cut volume; authored profile holes and profile
+  subtract-chain cuts listed separately with exact area/volume), arc count,
+  chord sagitta bound, material ids and geometry hashes. An opening that
+  reaches an element edge removes the adjacent edge strip and has no reveal on
+  that side; the boundary formula for a strictly interior opening is
+  `box surface - 2*opening area + reveal perimeter * thickness`. The projected 1D thermal
+  `quantity_report` rejects profile-extruded hosts with a typed `Unsupported`
+  pointing at `ElementReport`; rectangular hosts keep their Phase 0 reports
+  unchanged. No emergent room detection exists: `Space` stays a declared
+  boundary list.
+- **Cut-plane Plan and Section views (`scarpa.scene`, `scarpa.render`).** The
+  core Scene keeps the view-neutral artifact: axis-aligned faces/quads plus
+  general convex `ScenePolygon` faces (profile side quads and triangulated
+  caps, rotated rectangles), solid boxes, profile regions and declared
+  datum/grid annotations. `view_draw(scene, view)` selects what a view draws:
+  a horizontal plan cut (`view_plan_cut`) omits everything above the plane,
+  keeps evaluated top faces below it and draws cut poche at the plane; an
+  axis-aligned vertical section (`view_section_cut_x/y`) has `direction`
+  pointing from the scene toward the viewer: looking toward -X puts the viewer
+  on the +X side, so the viewer side is removed and the looked-toward side
+  (x <= plane for -X, x >= plane for +X) is kept, with cut faces drawn (layer
+  bands for coupled stacks, profile poche or clipped faces for profile
+  regions). Incomplete plan/section
+  requests, oblique section planes and an oblique plane through a horizontal
+  profile extrusion stay typed `Unsupported`; a cut leaving no visible
+  geometry fails typed. Axis-only scenes render cut views through the exact
+  integer quad BSP; general scenes render through exact screen-space
+  occlusion removal (far polygons clipped against the projections of nearer
+  planar faces, depth decided by ray-plane comparison at an interior overlap
+  point) with bounded face/fragment budgets. Uncut `axonometric`, `top` and
+  `elevation` geometry output for scenes without general geometry or
+  annotations is unchanged from Phase 0 (same solids, order and palette); the
+  only byte difference on the rectangular wall fixture is one glazing caption
+  line per SVG, reworded from `flush at exterior datum` to `flush at declared
+  host datum` so a declared datum face is never presumed exterior. Wave-field
+  SVGs are byte-identical to Phase 0.

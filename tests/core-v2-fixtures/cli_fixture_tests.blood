@@ -70,7 +70,7 @@ test "CLI diagnostics expose typed fixture rejections and argument errors" {
     }
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         assert scarpa.cli.dispatch(["example", "wrong-name", "out.json"])? == 2
-        assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: example needs wave-field-roof SAVED.json\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: example needs wave-field-roof|ordinary-house SAVED.json\n"
     }
     provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
         assert scarpa.core_v2_fixtures.rejects_invalid_model(INVALID_EMPTY)?
