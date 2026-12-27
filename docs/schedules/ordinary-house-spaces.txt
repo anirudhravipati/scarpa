@@ -1,0 +1,16 @@
+Scarpa schedule — declared spaces (floor areas) [spaces]
+Building: ordinary-house — Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)
+Model: schema v4 | design d0e3ad6c57bc | units: m, m2, m3 | values printed to 0.001
+Register: FACTS 0 / DERIVED 19 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
+Basis: floor area and floor perimeter are closed-form measurements of each space's authored 2D footprint profile; a declared space is not an inferred
+room. Spaces without a declared footprint report no area.
+Note: declared space, not an inferred room; areas are derived from the declared boundary profile geometry, never inferred from surrounding walls and
+not measured on site.
+DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).
+Columns: space_id | name | level | boundary_count | floor_area_m2 | floor_perimeter_m | basis
+ground-south-interior | Ground floor south room | ground | 6 | 44.969 | 35.338 | declared footprint profile (closed form, arc-exact)
+ground-north-interior | Ground floor north room | ground | 5 | 27.600 | 27.800 | declared footprint profile (closed form, arc-exact)
+upper-south-interior | Upper floor south room | upper | 5 | 43.271 | 35.902 | declared footprint profile (closed form, arc-exact)
+upper-north-interior | Upper floor north room | upper | 5 | 27.600 | 27.800 | declared footprint profile (closed form, arc-exact)
+garden-interior | Garden room | ground | 5 | 9.360 | 12.400 | declared footprint profile (closed form, arc-exact)
+Totals: 5 declared spaces; 5 with a declared footprint area; 0 without; total declared floor area 152.800 m2

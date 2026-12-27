@@ -236,3 +236,92 @@ pre-Phase-1 evaluated result:
   line per SVG, reworded from `flush at exterior datum` to `flush at declared
   host datum` so a declared datum face is never presumed exterior. Wave-field
   SVGs are byte-identical to Phase 0.
+
+## 10. Phase 2 documentation: declared spaces, takeoff, schedules and sheets
+
+Phase 2 adds a documentation minimum over the same design-first contract.
+Nothing is inferred and no pre-Phase-2 design hash changes (wall
+`6b222819a37c`, wave `7577213a4a30`, layered `12c091dbb8d0`, highrise
+`eb6bdb1c8aa1`).
+
+- **Schema version 4 and explicit migration.** `Space` gains two optional,
+  declared-only fields: `footprint: Option<Profile2D>` (an authored closed 2D
+  floor footprint in world XY integer micrometres: counterclockwise outer
+  ring, clockwise holes) and `level_id: Option<str>`. Both are omitted from
+  JSON when absent, so migrated v1/v2/v3 buildings persist without them and
+  keep their hashes. `migrate_v2_to_v3` returns a schema-3 building validated
+  against the content contract, `migrate_v3_to_v4` returns schema 4 and
+  validates it; `Building.from_json` migrates v1 → current, v2 → v3 → v4 and
+  v3 → v4. Migration invents nothing: no footprint, level or area appears.
+- **Declared spaces, no emergent rooms (`scarpa.spaces`).** Floor area and
+  perimeter are claimed only when the author declares a footprint profile on
+  the space; they are closed-form in the arc geometry (`Profile2D.area_m2`,
+  `perimeter_um`). A boundary list without a footprint reports
+  `floor_area_m2 = None` and the basis `no declared footprint: boundary list
+  only (no floor area claimed)`. For a declared footprint every listed
+  boundary is evaluated and the footprint bounds must lie inside their
+  combined world XY bounds — a containment sanity check, never room
+  detection, flood fill, wall-loop tracing or area inference. Typed failures:
+  unknown boundary entity (`UnknownId { kind: "entity" }`), unknown level
+  (`UnknownId { kind: "level" }`), footprint with an empty boundary list,
+  open/incomplete or self-intersecting rings, wrong orientation, crossing or
+  nested or stray holes (`InvalidModel` prefixed with the space id),
+  out-of-domain or over-budget arcs (`Unsupported`), footprint outside the
+  declared boundary bounds (`InvalidModel`), no evaluable boundary geometry
+  (`Unsupported`), unsupported boundary geometry (its own `Unsupported`).
+  Reports carry the honesty vocabulary `declared space, not an inferred
+  room`.
+- **Element takeoff (`scarpa.schedules.takeoff_schedule`).** One row per
+  declared boundary element owning geometry (opening infill panes are not
+  element rows; they are opening-schedule infill layers): `gross_elevation_area_m2`
+  is the largest vertical outer face of a rectangular vertical outer leaf
+  (walls and partitions only — rectangular prism outer leaf or four-line
+  rectangular profile outer leaf, adjacent sides perpendicular at a declared
+  1e-9 relative tolerance), `None` for curved/non-rectangular profiles and
+  non-wall elements; `opening_area_m2` sums declared door/window rectangles;
+  `profile_cut_area_m2` sums authored profile holes and full-height profile
+  cuts; `net_elevation_area_m2 = gross − opening − profile cut`; volumes,
+  removed volume and plan area are the exact `ElementReport` values.
+  Per-level totals follow declared level order with an unassigned `""`
+  bucket and equal the row sums exactly. Declared openings on profile hosts
+  are already typed `Unsupported` at load (aperture-host contract), so the
+  takeoff never claims an opening deduction against a profile host.
+- **Schedules as queries (`scarpa.schedules`).** `space_schedule`,
+  `opening_schedule` (host, host kind, host declared level, width, height,
+  area, sill/head from the host's evaluated base z, cut attribution, infill
+  layer count and materials) and `takeoff_schedule` are typed records
+  computed from the evaluated model. `render_schedule_text` and
+  `render_schedule_svg` emit deterministic tables carrying the building
+  identity, schema version, 12-hex design digest, units, printed precision,
+  basis and the register line `FACTS 0 / DERIVED n / ESTIMATES 0; derived
+  from the declared nominal model — not a survey and not the real building`,
+  where `n` is the number of numeric model-derived values printed on that
+  output (documented per schedule in docs/phase2-documentation.md).
+- **Sheets (`scarpa.sheet.render_sheet`).** A fixed A2 landscape (594 × 420
+  mm, 1 unit = 1 mm) deterministic SVG: 1–6 panels (views at exact scale
+  1:N drawn through `scarpa.render.render_view_panel` over the same core
+  Scene, or compact embedded schedule tables) and a 128 mm titleblock with
+  SCARPA mark, sheet id and title, project/building, model schema + digest +
+  units, exact scales, declared level datums, panel list, register line,
+  notes and a material colour key. Register: `FACTS 0 / DERIVED n / ESTIMATES
+  0; model-derived drawing from the declared nominal model — not a surveyed
+  drawing` (`n` = one per view panel plus embedded schedule numeric cells and
+  totals). No wall clock, date, randomness or external asset: the same
+  building and sheet spec produce byte-identical SVG. Typed failures: empty
+  id/title/no panels or zero scale (`InvalidModel`), more than 6 panels,
+  view not fitting at the requested scale, schedule too tall for its panel,
+  titleblock overflow (`Unsupported`), unknown plan level (`UnknownId`).
+  Nothing is written to the output path before the whole sheet is computed.
+- **CLI and SDK.** `scarpa schedule BUILDING.json OUTPUT.(txt|svg)
+  spaces|openings|takeoff` and `scarpa sheet BUILDING.json OUTPUT.svg
+  SHEET_ID TITLE PANEL...` (PANEL = `VIEW[@<scale_denominator>]` or
+  `schedule:spaces|openings|takeoff`; usage errors exit 2, typed failures
+  exit 1 with no output file). The SDK adds read-only queries `SpaceReport`,
+  `SpaceSchedule`, `OpeningSchedule`, `TakeoffSchedule` and `Sheet`; sheets,
+  schedules and space reports are query results, never persisted model state
+  and never part of `design_hash`.
+- **Still out of contract:** emergent room detection, auto-derived zones,
+  surveyed-fact accounting (`FACTS` stays 0), non-rectangular elevation
+  takeoff, other elevation directions, dimension/annotation authoring beyond
+  declared datum lines, paper-size selection, PDF export, and every solver
+  or exchange capability listed in section 8.

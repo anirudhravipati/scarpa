@@ -1,0 +1,264 @@
+# Phase 2 documentation: declared spaces, takeoff, schedules and sheets
+
+**Status:** the Phase 2 documentation minimum over the authored synthetic
+ordinary-house example — not a real named building and not a survey. It adds
+declared floor areas (from authored footprints only), element takeoff,
+schedules as deterministic queries, and sheets with titleblock and register
+line. Schema version is 4; every pre-v4 design hash is unchanged.
+
+## 1. Declared spaces and floor areas (no emergence)
+
+`Space` stays a *declared* boundary list and never becomes an inferred room.
+Schema v4 adds two optional, declared-only fields to `Space`
+([`src/contracts.blood`](../src/contracts.blood)):
+
+- `footprint: Option<Profile2D>` — an authored closed 2D floor footprint in
+  world XY (integer micrometres; counterclockwise outer ring, clockwise
+  holes; straight lines and circular arcs);
+- `level_id: Option<str>` — a declared level binding for schedules.
+
+Both are omitted from JSON when absent, so a migrated v1/v2/v3 building
+persists without them and keeps its design hash (wall `6b222819a37c`, wave
+`7577213a4a30`, layered `12c091dbb8d0`, highrise `eb6bdb1c8aa1`).
+
+`scarpa.spaces` ([`src/spaces.blood`](../src/spaces.blood)) evaluates one
+declared space (`space_report`, `space_reports`):
+
+- **Area and perimeter come only from the authored footprint profile.** They
+  are closed-form in the arc geometry (`Profile2D.area_m2`,
+  `Profile2D.perimeter_um`), arc-exact and independent of chord tessellation.
+  The report carries the honesty vocabulary `declared space, not an inferred
+  room` and the basis `declared footprint profile (closed form, arc-exact)`.
+- **A boundary list alone claims nothing.** Without a footprint the report has
+  `floor_area_m2 = None`, `floor_perimeter_m = None` and the basis
+  `no declared footprint: boundary list only (no floor area claimed)`.
+- **Containment sanity check, not room detection.** When a footprint is
+  declared, every listed boundary's geometry is evaluated and the footprint's
+  tessellated bounds must lie inside their combined world XY bounds. This
+  catches a footprint authored away from its boundaries; it never derives a
+  boundary loop from walls, never flood-fills, never traces wall faces and
+  never auto-detects a room.
+
+Typed failures (all fail-closed — no partial report):
+
+| Condition | Error |
+| --- | --- |
+| boundary id names no entity | `UnknownId { kind: "entity", id }` |
+| `level_id` names no declared level | `UnknownId { kind: "level", id }` |
+| footprint with an empty boundary list | `InvalidModel` (declared space `<id>` footprint requires at least one declared boundary reference) |
+| open / incomplete ring, wrong ring orientation, self-intersecting ring, crossing / nested / stray holes | `InvalidModel` prefixed `declared space <id> footprint: …` |
+| arc chord budget exceeded, coordinates outside the bounded domain | `Unsupported` prefixed `declared space <id> footprint: …` |
+| footprint outside the evaluated XY bounds of its declared boundaries | `InvalidModel` (named bounds in the detail) |
+| none of the declared boundaries carries evaluable geometry | `Unsupported` (feature `space boundary geometry`) |
+| unsupported boundary geometry (e.g. a preserved mesh source) | the geometry's own typed `Unsupported` |
+
+Schema migrations are explicit steps, never inference:
+`migrate_v2_to_v3` returns a schema-3 building (validated against the content
+contract), `migrate_v3_to_v4` returns schema 4 and validates it;
+`Building.from_json` migrates v1 → current, v2 → v3 → v4 and v3 → v4. A
+migrated space gains no footprint, no level and no area.
+
+## 2. Element takeoff (`scarpa.schedules.takeoff_schedule`)
+
+One row per evaluated boundary element that owns a geometry component (the
+declared door/window infill panes are not element rows; they appear in the
+opening schedule as infill layers), in declared geometry order:
+
+| Field | Meaning |
+| --- | --- |
+| `entity_id`, `element_kind`, `level_id` | element identity; `element_kind` is the `ElementReport` label (`boundary:wall`, `boundary:slab`, …); `level_id` is the declared level ref (`""` = unassigned) |
+| `gross_elevation_area_m2` | largest vertical outer face of a rectangular vertical outer leaf, walls and partitions only: a rectangular prism outer leaf (`max(dx, dy) × height`) or a four-line rectangular profile outer leaf (`max(side, side) × length`; opposite sides equal integer vectors and adjacent dot product zero at a declared 1e-9 relative tolerance). `None` for every other element — never a guessed face |
+| `opening_area_m2` | sum of declared door/window opening rectangles on this host (exact `width × height`) |
+| `profile_cut_area_m2` | authored profile holes and declared full-height profile subtract cuts (exact closed-form) |
+| `net_elevation_area_m2` | `gross − opening − profile cut` (clamped at 0 only for f64 noise); `None` exactly when gross is `None` |
+| `gross_volume_m3`, `net_volume_m3`, `removed_volume_m3`, `plan_area_m2` | exact `ElementReport` values for the evaluated element |
+| `basis`, `note` | short table category (`rectangular elevation outer leaf`, `non-rectangular profile`, `non-wall element`) and full sentence |
+
+Declared openings on profile-extruded hosts are already rejected typed at
+load by the aperture-host contract (`Unsupported`), so the takeoff never has
+to claim an opening deduction against a profile host; curved and
+non-rectangular profiles report `None` elevation with the explicit `basis`.
+Per-level totals (`level_totals`) sum each declared level in declared level
+order, then an unassigned `""` bucket when any row has no declared level;
+each total carries `element_count`, `elevation_element_count`, gross/opening/
+net elevation areas, net volume and plan area. Level totals equal the row
+sums exactly.
+
+## 3. Schedules as queries (`scarpa.schedules`)
+
+Typed records computed from the evaluated model — never hard-coded values:
+
+- `space_schedule(building) -> SpaceSchedule` — rows, count with/without a
+  declared footprint and the total declared floor area;
+- `opening_schedule(building) -> OpeningSchedule` — rows with `opening_id`,
+  `kind` (`door`/`window`), `host_id`, `host_kind`, `host_level_id`,
+  `width_m`, `height_m`, `area_m2`, `sill_above_host_base_m`,
+  `head_above_host_base_m` (from the host's evaluated world base z; `None`
+  when the host has no evaluated bounds), `cut_attributed` (the declared cut
+  node is active in the host subtract chain), `infill_layer_count`,
+  `infill_materials`; plus door/window counts and total opening area;
+- `takeoff_schedule(building) -> TakeoffSchedule` — section 2.
+
+`render_schedule_text` writes a deterministic plain-text table
+(`|`-separated columns with a header listing the column names) and
+`render_schedule_svg` a deterministic SVG table (1120 px wide, height
+computed from the rows). Both start with the schedule title, building id and
+name, `Model: schema v4 | design <12-hex digest> | units: m, m2, m3 | values
+printed to 0.001`, the register line and the basis/notes, then the table and
+totals. No wall clock, date, randomness or external asset: the same building
+always produces byte-identical output.
+
+### Register rule
+
+Every output prints `FACTS 0 / DERIVED n / ESTIMATES 0; derived from the
+declared nominal model — not a survey and not the real building` (an
+as-built representation keeps `FACTS 0` with an explicit note that surveyed
+facts are not counted by this milestone). `n` is the number of numeric
+model-derived values printed **on that output**:
+
+| Schedule | `n` counts |
+| --- | --- |
+| spaces | per row: `boundary_count`; plus `floor_area_m2` and `floor_perimeter_m` when a footprint is declared; plus 4 totals (rows, with-area, without-area, total area) |
+| openings | per row: width, height, area and infill layer count; plus sill and head when evaluated; plus 3 totals (doors, windows, total opening area) |
+| takeoff | per row: opening area, profile-cut area, gross/net/removed volume and plan area; plus gross and net elevation area when present; plus 7 per-level total values (element count, elevation element count, gross/opening/net elevation area, net volume, plan area) |
+
+Values are printed rounded to `0.001` (mm, 0.001 m², 0.001 m³), half away
+from zero, locale-free.
+
+## 4. Sheets with titleblock and register line (`scarpa.sheet`)
+
+`render_sheet(building, SheetSpec)` composes a deterministic SVG sheet:
+A2 landscape 594 × 420 mm (`viewBox 0 0 594 420`, 1 unit = 1 mm), 1–6 panels
+in a deterministic grid, and a 128 mm titleblock column.
+
+**Panels:**
+
+- `SheetPanel.View { view, scale_denominator }` — a view from the same core
+  Scene as the diagnostic renderer, drawn at **exact** scale 1:N
+  (`scarpa.render.render_view_panel`: 1 m on the model = 1000/N mm on the
+  sheet, centred in its panel with millimetre stroke widths, dashed declared
+  datum/grid annotations and an exact-scale bar with the scale label). A
+  view that does not fit its panel fails typed `Unsupported` (feature
+  `sheet view scale`) — it is never rescaled, clipped or distorted.
+- `SheetPanel.Schedule { kind }` — a compact table of the spaces, openings
+  or takeoff schedule computed from the model; a schedule with too many rows
+  for its panel fails typed `Unsupported` (feature `sheet schedule fit`)
+  rather than truncating.
+
+**Titleblock** (top to bottom): `SCARPA` mark; sheet id and wrapped title;
+project/building (`id — name`); model (`schema v4 | design <digest> | units:
+m, m2, m3 | nominal source, not a surveyed building`); exact scales
+(`1:N means 1 m on the model = 1000/N mm on the sheet`); declared level
+datums (`Ground floor +0.000 m; …`); panel list; the register line; notes
+(`Deterministic SVG: no date, wall clock, timestamps or external assets. Flat
+colours are diagnostic evaluated-material colours, not a photoreal rendering;
+cut poche is a flat cut-plane fill.`); and a material colour key listing the
+materials actually drawn across the view panels (plus the neutral / cut poche
+role when used).
+
+**Register line:** `FACTS 0 / DERIVED n / ESTIMATES 0; model-derived drawing
+from the declared nominal model — not a surveyed drawing`, where `n` = one
+per view panel plus the numeric cells printed in embedded schedule tables
+and their totals (e.g. the ordinary-house A101 sheet: 2 views + 5 opening
+rows × 5 numeric cells + 3 totals = 30).
+
+**Typed sheet failures:** empty sheet id/title or no panels → `InvalidModel`;
+more than 6 panels (`Unsupported`, feature `sheet panel count`); zero scale
+denominator (`InvalidModel`); unknown plan level (`UnknownId { kind: "level" }`);
+view too large (`Unsupported`, `sheet view scale`); schedule too tall
+(`Unsupported`, `sheet schedule fit`); titleblock text or material key
+overflowing the column (`Unsupported`, `sheet titleblock fit`). Nothing is
+written to the output path before the whole sheet is computed.
+
+## 5. CLI
+
+```powershell
+# Schedules: text or SVG chosen by the output extension.
+.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json docs\schedules\ordinary-house-spaces.txt spaces
+.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json docs\schedules\ordinary-house-openings.svg openings
+.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json build\house-takeoff.txt takeoff
+
+# Sheet: SHEET_ID, TITLE, then 1..6 panels; PANEL = VIEW[@<scale_denominator>] or schedule:<kind>.
+.\build\scarpa-phase2.exe sheet examples\ordinary-house.scarpa.json docs\renders\ordinary-house-sheet-a101.svg A101 "General arrangement: plan, section, door/window schedule" plan:ground:1200@100 section:x:6000:-x@100 schedule:openings
+```
+
+`VIEW` uses the render view syntax (`axonometric`, `top`, `elevation`,
+`plan:<level_id>[:<cut_height_mm>]`, `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`);
+`@N` sets the scale denominator (default `100` = 1:100). Exit codes follow
+the CLI contract: `0` success; `2` usage error (wrong argument count, wrong
+schedule extension, unknown schedule kind, unparseable panel or denominator);
+`1` typed model/IO failure with a `scarpa schedule for <path>: …` or
+`scarpa sheet for <path>: …` stderr diagnostic and **no output file**.
+
+## 6. Ordinary-house example and committed artifacts
+
+`examples/ordinary-house.scarpa.json` is regenerated at schema v4 with five
+declared spaces carrying authored footprints. Geometry, levels, grids,
+annotations and captions are unchanged; the five committed Phase 1
+`ordinary-house-*.svg` renders were regenerated with exactly **one changed
+line each**: the design digest in the facts line (`5a7fb77380a2` →
+`d0e3ad6c57bc`), because the design identity now includes the declared spaces.
+The wall and wave-field SVGs are byte-identical.
+
+| Declared space | Footprint | Closed-form area | Perimeter |
+| --- | --- | --- | --- |
+| `ground-south-interior` | 11.5 × 3.9375 m rectangle minus the curved-screen quarter-annulus hole (two arcs) | 45.28125 − π/4·(1.4² − 1.25²) = 44.969054 m² | 2(11.5 + 3.9375) + π/2·(1.4 + 1.25) + 0.30 = 35.3376 m |
+| `ground-north-interior` | 11.5 × 2.4 m rectangle | 27.6 m² | 27.8 m |
+| `upper-south-interior` | 11.5 × 3.9375 m rectangle minus the circular atrium hole (r = 0.8 m) | 45.28125 − π·0.64 = 43.270631 m² | 2(11.5 + 3.9375) + 2π·0.8 = 35.9015 m |
+| `upper-north-interior` | 11.5 × 2.4 m rectangle | 27.6 m² | 27.8 m |
+| `garden-interior` | 3.6 × 2.6 m rectangle in the 30° room frame, authored in world XY (1 µm rounding) | 9.36 m² | 12.4 m |
+
+Total declared floor area 152.7997 m². The ground and upper floors are split
+by their declared partitions into south and north rooms; the curved screen
+and the atrium are deducted as authored holes. Nothing is inferred.
+
+Committed Phase 2 artifacts (all byte-checked against regeneration by
+`tests/phase2_tests.blood`):
+
+- [`examples/ordinary-house.scarpa.json`](../examples/ordinary-house.scarpa.json)
+  — schema v4, five declared spaces; design digest `d0e3ad6c57bc`;
+- [`examples/wave-field-roof.scarpa.json`](../examples/wave-field-roof.scarpa.json)
+  — schema line 3 → 4 only; geometry, digest (`7577213a4a30`) and renders
+  unchanged;
+- [`docs/schedules/ordinary-house-spaces.txt`](schedules/ordinary-house-spaces.txt)
+  and [`.svg`](schedules/ordinary-house-spaces.svg) — `FACTS 0 / DERIVED 19 / ESTIMATES 0`;
+- [`docs/schedules/ordinary-house-openings.txt`](schedules/ordinary-house-openings.txt)
+  and [`.svg`](schedules/ordinary-house-openings.svg) — `FACTS 0 / DERIVED 33 / ESTIMATES 0`;
+- [`docs/schedules/ordinary-house-takeoff.txt`](schedules/ordinary-house-takeoff.txt)
+  and [`.svg`](schedules/ordinary-house-takeoff.svg) — `FACTS 0 / DERIVED 149 / ESTIMATES 0`;
+- [`docs/renders/ordinary-house-sheet-a101.svg`](renders/ordinary-house-sheet-a101.svg)
+  — sheet `A101` "General arrangement: plan, section, door/window schedule":
+  plan cut `plan:ground:1200` at 1:100, section `section:x:6000:-x` at 1:100
+  and the door/window schedule; `FACTS 0 / DERIVED 30 / ESTIMATES 0`.
+
+## 7. Provenance register
+
+`FACTS 0 / DERIVED all computed quantities above / ESTIMATES 0; authored
+synthetic example — not a real named building, not a surveyed building`.
+Every declared space, takeoff row, schedule row and sheet value is derived
+from this authored geometry; no surveyed measurement, real building name,
+place or architect's name is claimed.
+
+## 8. Honest limits (typed Unsupported / not claimed)
+
+- **No emergent rooms or area inference.** A room must be declared (space ids
+  and boundary references plus an authored footprint). There is no wall-loop
+  tracing, flood fill, adjacency, thermal zone or zone detection.
+- **No surveyed-fact accounting.** `FACTS` is always 0 and `ESTIMATES` is
+  always 0 in this milestone: nominal models assert no surveyed fact, and
+  schedule values are computed rather than estimated. An as-built
+  representation is reported honestly as not counted.
+- **Elevation takeoff only for flat rectangular outer leaves** (walls and
+  partitions). Curved, annular or non-rectangular profiles (e.g. the curved
+  screen) report no elevation area with an explicit basis; non-wall elements
+  (slabs, roofs, columns, beams) report volumes and plan area only.
+- **No dimension strings, door leaf/swing or window sill/head graphics,
+  section markers, grid bubbles, or general annotation authoring** beyond the
+  declared dashed datum/grid lines, panel captions, scale bars and the
+  titleblock.
+- **Elevations remain direction −Y only** (`DirectionalElevation`); other
+  elevation directions and compass naming are not implemented.
+- **Sheets are fixed A2 landscape** with 1–6 panels; there is no paper-size
+  selector, viewport zoom, or sheet template library, and a sheet is a query
+  result, never a persisted document or part of `design_hash`.
+- **No external assets, fonts, rasters, PDF export, viewer or CI.**

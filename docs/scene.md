@@ -295,12 +295,24 @@ in-memory Scene; pixels and layout are never part of `design_hash`.
   a spatially varying layer solid. Profile extrusions cannot host an
   EnvelopeCoupled build-up (typed `Unsupported`); their faces use the first
   declared stack material or the neutral poche colour.
-- Room detection/emergent areas are intentionally not implemented: spaces are
-  declared boundary lists, and `ElementReport.plan_area_m2` is the exact
-  projected footprint union of the evaluated prism/height-cell/profile-
+- Room detection/emergent areas are intentionally not implemented. A declared
+  space is a declared boundary list that may additionally carry an authored 2D
+  footprint profile and declared level (`Space.footprint`, `Space.level_id`,
+  schema v4); `scarpa.spaces` reports its closed-form floor area and perimeter
+  from that authored profile only, and `ElementReport.plan_area_m2` is the
+  exact projected footprint union of the evaluated prism/height-cell/profile-
   extrusion solids (deduplicated overlapping fragments; wall before 1.3125 m²,
   after the inspection edit 1.5625 m²), never a room or a union of rooms.
   For a mixed entity that has both axis fragments and profile regions the two
   contributions add (they are evaluated separately, not unioned across
-  types); the supported per-element arrangements keep them separate.
+  types); the supported per-element arrangements keep them separate. The
+  Scene itself carries no sheet, schedule or space data.
+- Phase 2 documentation sheets (`scarpa.sheet`, see
+  [docs/phase2-documentation.md](phase2-documentation.md)) compose the same
+  Scene views into fixed-scale millimetre panels through
+  `scarpa.render.render_view_panel`: the diagnostic document layout in
+  `render_scene` is unchanged and byte-frozen, while a panel draws one view at
+  an exact scale denominator 1:N with millimetre stroke widths and annotations.
+  Schedules and space reports are typed queries over the evaluated model, not
+  Scene content.
 - No JSON serialization of the Scene; JSON stays Building persistence.

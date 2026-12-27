@@ -485,7 +485,8 @@ pub fn nice_scale(scale: f64, axis_factor: f64, max_px: f64) -> (i64, i64) {
     (best_mantissa, best_power)
 }
 
-fn scale_metres(mantissa: i64, power: i64) -> f64 {
+/// Metres of one 1/2/5 x 10^n scale-bar length (shared with sheet panels).
+pub fn scale_metres(mantissa: i64, power: i64) -> f64 {
     if power >= 0 { (mantissa * pow10(power.to_u64())).to_f64() } else { mantissa.to_f64() / pow10((-power).to_u64()).to_f64() }
 }
 
@@ -1217,4 +1218,220 @@ pub fn render_building(building: scarpa.model.Building, view: View) -> RenderSum
     let definition = view.resolve(building)?
     let scene = scarpa.scene.build_scene(building)?
     render_scene(scene, definition)?
+}
+
+// --------------------------------------------------- sheet view panels ----
+//
+// Fixed-scale view panels for documentation sheets. This is a second layout
+// path over the same core Scene and view selection (`view_draw`): the
+// diagnostic document above keeps its own pixel layout and is byte-frozen,
+// while a panel draws one view into a millimetre rectangle at an exact scale
+// denominator 1:N with millimetre stroke widths and millimetre annotation
+// text. Colours, visibility and ordering come from the same Scene functions.
+
+@derive(std.Eq)
+pub struct ViewPanel {
+    pub lines: Vec<str>,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub quad_count: u64,
+    pub materials: Vec<str>,
+    pub neutral_used: bool,
+    pub viewer_facing_faces: u64,
+}
+
+fn panel_axis_lines(ordered: [scarpa.scene.SceneQuad], projector: Projector) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in 0..ordered.len() {
+        let poly = ordered[k]
+        let points = polygon_points(poly.lo, poly.hi, poly.axis, projector)
+        out.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.18\" stroke-linejoin=\"round\"/>")
+        let corners = rquad_corners(poly.lo, poly.hi, poly.axis)
+        for side in 0..4u64 {
+            if side_on_face_bound(poly.axis, side, poly.lo, poly.hi, poly.face_lo, poly.face_hi) {
+                let a = corners[side]
+                let next = if side == 3 { 0 } else { side + 1 }
+                let b = corners[next]
+                out.push("<line x1=\"${fmt_fixed(project_x(a, projector), 2)}\" y1=\"${fmt_fixed(project_y(a, projector), 2)}\" x2=\"${fmt_fixed(project_x(b, projector), 2)}\" y2=\"${fmt_fixed(project_y(b, projector), 2)}\" stroke=\"${EDGE}\" stroke-width=\"0.24\" stroke-linecap=\"round\"/>")
+            }
+        }
+    }
+    out
+}
+
+fn panel_screen_lines(poly: ScreenPoly) -> Vec<str> {
+    let out: Vec<str> = []
+    let text: str = ""
+    let n = poly.pts.len()
+    for i in 0..n {
+        if i > 0 { text.push(" ") }
+        text.push("${fmt_fixed(poly.pts[i].x, 2)},${fmt_fixed(poly.pts[i].y, 2)}")
+    }
+    out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.18\" stroke-linejoin=\"round\"/>")
+    for i in 0..n {
+        if poly.edge_outline[i] {
+            let a = poly.pts[i]
+            let b = poly.pts[(if i + 1 == n { 0 } else { i + 1 })]
+            out.push("<line x1=\"${fmt_fixed(a.x, 2)}\" y1=\"${fmt_fixed(a.y, 2)}\" x2=\"${fmt_fixed(b.x, 2)}\" y2=\"${fmt_fixed(b.y, 2)}\" stroke=\"${EDGE}\" stroke-width=\"0.24\" stroke-linecap=\"round\"/>")
+        }
+    }
+    out
+}
+
+fn panel_annotation_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<str> fails { scarpa.model.ModelError } {
+    let out: Vec<str> = []
+    for ann in annotations {
+        let (ax, ay) = project_point_m(ann.a.x_um.to_f64() / 1_000_000.0, ann.a.y_um.to_f64() / 1_000_000.0, ann.a.z_um.to_f64() / 1_000_000.0, projector)
+        let (bx, by) = project_point_m(ann.b.x_um.to_f64() / 1_000_000.0, ann.b.y_um.to_f64() / 1_000_000.0, ann.b.z_um.to_f64() / 1_000_000.0, projector)
+        if clip_segment_to_rect(ax, ay, bx, by, x0, y0, x1, y1) is .Some(seg) {
+            out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"#7B8590\" stroke-width=\"0.22\" stroke-dasharray=\"1.4 1.1\"/>")
+            let label_x = if seg.0 < x0 + 12.0 { seg.0 + 1.2 } else { seg.0 - 1.2 }
+            let label_y = if seg.1 < y0 + 6.0 { seg.1 + 3.2 } else { seg.1 - 1.0 }
+            out.push("<text x=\"${fmt_fixed(label_x, 2)}\" y=\"${fmt_fixed(label_y, 2)}\" font-size=\"2.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+        }
+    }
+    out
+}
+
+/// Render one view into a sheet rectangle (millimetres, sheet coordinates)
+/// at an exact scale 1:`scale_denominator` (1 m on the model = 1000 /
+/// scale_denominator mm on the sheet). The drawing is centred in the
+/// rectangle; shapes, visibility and colours come from the same core Scene
+/// selection as the diagnostic document, with millimetre stroke widths.
+/// Fails typed `Unsupported` when the view does not fit the rectangle at the
+/// requested scale, and typed `InvalidModel` when the view has no visible
+/// geometry — never a distorted or silently rescaled panel.
+pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition, rect_x: f64, rect_y: f64, rect_w: f64, rect_h: f64, scale_denominator: u64) -> ViewPanel fails { scarpa.model.ModelError } {
+    scarpa.scene.ensure_view_supported(view)?
+    if scale_denominator == 0 || scale_denominator > 100_000 {
+        fail .InvalidModel { detail: "sheet view scale denominator must be in 1..100000" }
+    }
+    let draw = scarpa.scene.view_draw(scene, view)?
+    let general_path = draw.general_path
+    let visible_face_count = draw.visible_face_count
+    let min_u = 0.0
+    let max_u = 0.0
+    let min_v = 0.0
+    let max_v = 0.0
+    let proj_init = false
+    if general_path {
+        if draw.polygons.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
+        for poly in draw.polygons {
+            for p in poly.vertices {
+                let pu = (p.x_um.to_f64() * view.right.x + p.y_um.to_f64() * view.right.y + p.z_um.to_f64() * view.right.z) / 1_000_000.0
+                let pv = (p.x_um.to_f64() * view.up.x + p.y_um.to_f64() * view.up.y + p.z_um.to_f64() * view.up.z) / 1_000_000.0
+                if !proj_init {
+                    min_u = pu
+                    max_u = pu
+                    min_v = pv
+                    max_v = pv
+                    proj_init = true
+                } else {
+                    if pu < min_u { min_u = pu }
+                    if pu > max_u { max_u = pu }
+                    if pv < min_v { min_v = pv }
+                    if pv > max_v { max_v = pv }
+                }
+            }
+        }
+    } else if draw.cut_active {
+        if draw.quads.len() == 0 { fail .InvalidModel { detail: "cut plane leaves no visible geometry for this view" } }
+        for q in draw.quads {
+            let corners = rquad_corners(q.lo, q.hi, q.axis)
+            for p in corners {
+                let pu = (p.x_um.to_f64() * view.right.x + p.y_um.to_f64() * view.right.y + p.z_um.to_f64() * view.right.z) / 1_000_000.0
+                let pv = (p.x_um.to_f64() * view.up.x + p.y_um.to_f64() * view.up.y + p.z_um.to_f64() * view.up.z) / 1_000_000.0
+                if !proj_init {
+                    min_u = pu
+                    max_u = pu
+                    min_v = pv
+                    max_v = pv
+                    proj_init = true
+                } else {
+                    if pu < min_u { min_u = pu }
+                    if pu > max_u { max_u = pu }
+                    if pv < min_v { min_v = pv }
+                    if pv > max_v { max_v = pv }
+                }
+            }
+        }
+    } else {
+        let visible_indices = scene.visible_face_indices(view)
+        if visible_indices.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
+        for vi in 0..visible_indices.len() {
+            let face = scene.faces[visible_indices[vi]]
+            let corners = rquad_corners(face.lo, face.hi, face.axis)
+            for k in 0..corners.len() {
+                let p = corners[k]
+                let pu = (p.x_um.to_f64() * view.right.x + p.y_um.to_f64() * view.right.y + p.z_um.to_f64() * view.right.z) / 1_000_000.0
+                let pv = (p.x_um.to_f64() * view.up.x + p.y_um.to_f64() * view.up.y + p.z_um.to_f64() * view.up.z) / 1_000_000.0
+                if !proj_init {
+                    min_u = pu
+                    max_u = pu
+                    min_v = pv
+                    max_v = pv
+                    proj_init = true
+                } else {
+                    if pu < min_u { min_u = pu }
+                    if pu > max_u { max_u = pu }
+                    if pv < min_v { min_v = pv }
+                    if pv > max_v { max_v = pv }
+                }
+            }
+        }
+    }
+    let span_u = max_u - min_u
+    let span_v = max_v - min_v
+    let mm_per_m = 1000.0 / scale_denominator.to_f64()
+    let need_w = span_u * mm_per_m
+    let need_h = span_v * mm_per_m
+    if need_w > rect_w - 0.5 || need_h > rect_h - 0.5 {
+        fail .Unsupported { feature: "sheet view scale", detail: "view ${view.view_id} needs ${fmt_fixed(need_w, 1)} x ${fmt_fixed(need_h, 1)} mm at 1:${scale_denominator} and does not fit its ${fmt_fixed(rect_w, 1)} x ${fmt_fixed(rect_h, 1)} mm panel; use a larger scale denominator or fewer panels" }
+    }
+    let ox = rect_x + (rect_w - need_w) * 0.5 - min_u * mm_per_m
+    let oy = rect_y + (rect_h - need_h) * 0.5
+    let projector = Projector {
+        rx: view.right.x, ry: view.right.y, rz: view.right.z,
+        ux: view.up.x, uy: view.up.y, uz: view.up.z,
+        min_u: min_u, max_v: max_v, scale: mm_per_m, ox: ox, oy: oy,
+    }
+    let lines: Vec<str> = []
+    let materials: Vec<str> = []
+    let neutral_used = false
+    let quad_count: u64 = 0
+    if general_path {
+        let screen_polys: Vec<ScreenPoly> = []
+        for p in draw.polygons {
+            if screen_poly_from_scene(p, view, projector) is .Some(sp) { screen_polys.push(sp) }
+        }
+        let fragments = visible_screen_fragments(screen_polys)?
+        quad_count = fragments.len()
+        let used = Set.new<str>()
+        for poly in fragments {
+            for line in panel_screen_lines(poly) { lines.push(line.clone()) }
+            if !poly.material_id.is_empty() { let _ = used.insert(poly.material_id.clone()) }
+            if poly.material_id.is_empty() || poly.role == .NeutralUnmapped || poly.colour == scarpa.scene.POCHE_COLOUR.clone() { neutral_used = true }
+        }
+        for swatch in scene.palette {
+            if used.contains(swatch.id.clone()) { materials.push(swatch.id.clone()) }
+        }
+    } else {
+        let ordered = ordered_quads(scene, view)?
+        quad_count = ordered.len()
+        let legend = scarpa.scene.legend(scene, ordered)
+        for swatch in legend.swatches { materials.push(swatch.id.clone()) }
+        neutral_used = legend.neutral_used
+        for line in panel_axis_lines(ordered, projector) { lines.push(line.clone()) }
+    }
+    let annotation_lines = panel_annotation_lines(draw.annotations, projector, rect_x + 0.8, rect_y + 0.8, rect_x + rect_w - 0.8, rect_y + rect_h - 0.8)?
+    for line in annotation_lines { lines.push(line.clone()) }
+    ViewPanel {
+        lines: lines,
+        width_mm: need_w,
+        height_mm: need_h,
+        quad_count: quad_count,
+        materials: materials,
+        neutral_used: neutral_used,
+        viewer_facing_faces: visible_face_count,
+    }
 }

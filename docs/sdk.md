@@ -92,6 +92,11 @@ the render CLI diagnostic) can unwrap it exactly.
 | `ListGrids` | `Grids { grids }` | declared structural grid families (possibly empty) |
 | `ElementReport { entity_id }` | `ElementReport { report }` | derived geometry report (`scarpa.quantities.element_report`): exact net/gross/removed volume, exact exposed boundary surface, exact projected footprint, openings and holes, arcs and sagitta bound, material ids and geometry hashes (unknown or unsupported geometry keeps its typed model error); unknown entity → `SdkError.Model(UnknownId { kind: "entity", id })` |
 | `ElementReports` | `ElementReports { reports }` | derived reports for every entity owning a geometry component, in declared component order |
+| `SpaceReport { space_id }` | `SpaceReport { report }` | declared-space report (`scarpa.spaces.space_report`): floor area and perimeter only from the space's authored footprint profile, `None` for a boundary-list-only space; unknown entity → `SdkError.Model(UnknownId { kind: "entity", id })`; existing non-space entity → `UnknownId { kind: "space component", id }`; a missing/unsupported boundary or a footprint outside its declared boundary bounds keeps its typed model error |
+| `SpaceSchedule` | `SpaceSchedule { schedule }` | declared spaces with declared-footprint floor areas (`scarpa.schedules.space_schedule`) |
+| `OpeningSchedule` | `OpeningSchedule { schedule }` | declared door/window openings with host, size, area and sill/head (`scarpa.schedules.opening_schedule`) |
+| `TakeoffSchedule` | `TakeoffSchedule { schedule }` | per-element gross/net elevation takeoff and per-level totals (`scarpa.schedules.takeoff_schedule`) |
+| `Sheet { spec }` | `Sheet { summary }` | composed documentation sheet SVG (`scarpa.sheet.render_sheet`): exact-scale view panels, embedded schedules, titleblock and register line; unknown level / unsupported scale / panel-count / fit failures keep their typed model errors |
 
 Entity-id rule: every query whose input names an entity id validates that the
 entity exists first. An unknown id fails with
@@ -216,12 +221,17 @@ No dead API: the SDK is on real execution paths.
 - There is no privileged backdoor: the SDK composes the same public functions
   as every other caller and adds no hidden table writes.
 
-## Phase 1 limits
+## Phase 2 limits
 
-- Two commands only: `edit-assembly` and `rename-building`. No commands yet for
-  views, levels/grids, annotations, openings, scenarios or solver runs; the
-  Phase 1 additions are read queries (levels, grids, element reports) and
-  cut-view render requests.
+- Two commands only: `edit-assembly` and `rename-building`. Phase 1 added read
+  queries (levels, grids, element reports) and cut-view render requests;
+  Phase 2 adds read-only declared-space, schedule and sheet queries
+  (`SpaceReport`, `SpaceSchedule`, `OpeningSchedule`, `TakeoffSchedule`,
+  `Sheet`). No commands yet for spaces, footprints, schedules, sheets,
+  annotations, openings, scenarios or solver runs.
+- A sheet is a query result (an SVG value plus typed summary), never a
+  persisted document and never part of `design_hash`; the same holds for
+  schedules and space reports. They recompute from the building each call.
 - Commands are limited to existing geometry tree nodes/layers/material formula
   targets; they do not create or delete entities, add profiles or add levels.
 - No JSON serialisation of commands, previews or commit records yet; they are

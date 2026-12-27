@@ -1,0 +1,15 @@
+Scarpa schedule — door/window openings [openings]
+Building: ordinary-house — Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)
+Model: schema v4 | design d0e3ad6c57bc | units: m, m2, m3 | values printed to 0.001
+Register: FACTS 0 / DERIVED 33 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
+Basis: declared door/window openings on declared hosts; width and height are the declared host-frame cut rectangles; area = width x height; sill and
+head are measured from the host's evaluated base z. No frame, sill, head, jamb or reveal is modelled.
+Note: an opening whose cut is not attributed in the host subtract chain is marked cut=no; it is still scheduled as a declared opening.
+DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).
+Columns: opening_id | kind | host | host_kind | host_level | width_m | height_m | area_m2 | sill_above_host_base_m | head_above_host_base_m | cut | infill_layers | infill_materials
+south-door | door | south-wall | boundary:wall | ground | 1.000 | 2.100 | 2.100 | 0.000 | 2.100 | yes | 1 | clear-glass
+south-window-ground | window | south-wall | boundary:wall | ground | 1.800 | 1.400 | 2.520 | 0.900 | 2.300 | yes | 1 | clear-glass
+south-window-upper | window | south-wall | boundary:wall | ground | 1.800 | 1.400 | 2.520 | 3.900 | 5.300 | yes | 1 | clear-glass
+north-window | window | north-wall | boundary:wall | ground | 1.800 | 1.400 | 2.520 | 0.900 | 2.300 | yes | 1 | clear-glass
+partition-door-ground | door | partition-ground | boundary:partition | ground | 0.900 | 2.100 | 1.890 | 0.000 | 2.100 | yes | 1 | clear-glass
+Totals: 2 doors; 3 windows; total opening area 11.550 m2

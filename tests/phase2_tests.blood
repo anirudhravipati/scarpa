@@ -1,0 +1,958 @@
+/// Phase 2 documentation contract: declared spaces with authored footprints
+/// (no emergent rooms), element takeoff, schedules as deterministic queries,
+/// sheets with titleblock and register line, schema v3 -> v4 migration,
+/// CLI schedule/sheet commands, committed artifacts and typed failure paths.
+namespace scarpa.phase2_tests
+
+const WALL: str = "examples/insulated-wall.scarpa.json"
+const HOUSE_JSON: str = "examples/ordinary-house.scarpa.json"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn opt_f64(value: Option<f64>, fallback: f64) -> f64 {
+    match value {
+        .Some(inner) => inner,
+        .None => fallback,
+    }
+}
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn pt(x_um: i64, y_um: i64) -> scarpa.model.Point2 {
+    scarpa.model.Point2 { x_um: x_um, y_um: y_um }
+}
+
+fn ring_ccw(points: [scarpa.model.Point2]) -> scarpa.profile.ProfileRing {
+    let segments: Vec<scarpa.profile.RingSegment> = []
+    for i in 1..points.len() {
+        segments.push(scarpa.profile.RingSegment.Line { to: points[i] })
+    }
+    segments.push(scarpa.profile.RingSegment.Line { to: points[0] })
+    scarpa.profile.ProfileRing { start: points[0], segments: segments }
+}
+
+fn rect_profile(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64) -> scarpa.profile.Profile2D fails { scarpa.model.ModelError } {
+    scarpa.profile.Profile2D { outer: scarpa.profile.rect_ring_ccw(min_x_um, min_y_um, max_x_um, max_y_um)?, holes: [] }
+}
+
+fn box_wall(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64, base_z_um: i64, height_um: i64) -> scarpa.geometry.Component fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x_um, min_y_um, max_x_um, max_y_um)?
+    scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: scarpa.geometry.extrusion(rect, base_z_um, height_um)?,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        },
+        surface: .Vertical,
+    }
+}
+
+fn empty_building(id: str, store: scarpa.ecs.Store) -> scarpa.model.Building {
+    scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: id.clone(),
+        name: "Phase 2 probe",
+        materials: [],
+        entities: store.clone(),
+        site: scarpa.analysis.Site {
+            location: "test site",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+    }
+}
+
+fn add_space(mut store: scarpa.ecs.Store, id: str, name: str, boundary_ids: [str], footprint: Option<scarpa.profile.Profile2D>, level: Option<str>) -> () {
+    let ids: Vec<str> = []
+    for boundary_id in boundary_ids { ids.push(boundary_id.clone()) }
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record(id.clone(), scarpa.contracts.Space {
+        id: id.clone(),
+        name: name.clone(),
+        boundary_ids: ids,
+        closure: .DeclaredBoundaries,
+        footprint: footprint.clone(),
+        level_id: level.clone(),
+    }))
+}
+
+/// One enclosing wall box plus four declared spaces: rectangular, polygonal
+/// (L-shaped), holed and boundary-list-only. Closed-form oracles: 6, 5, 23 m2.
+fn rooms_probe() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "box-wall", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("box-wall", box_wall(0, 0, 20_000_000, 10_000_000, 0, 3_000_000)?))
+    add_space(mut store, "rect-room", "Rectangular room", ["box-wall"], .Some(rect_profile(1_000_000, 1_000_000, 4_000_000, 3_000_000)?), .None)
+    let l_ring = ring_ccw([
+        pt(1_000_000, 1_000_000), pt(4_000_000, 1_000_000), pt(4_000_000, 2_000_000),
+        pt(2_000_000, 2_000_000), pt(2_000_000, 4_000_000), pt(1_000_000, 4_000_000),
+    ])
+    add_space(mut store, "l-room", "L-shaped room", ["box-wall"], .Some(scarpa.profile.Profile2D { outer: l_ring, holes: [] }), .None)
+    let hole = scarpa.profile.reversed_ring(scarpa.profile.rect_ring_ccw(6_000_000, 2_000_000, 7_000_000, 3_000_000)?)
+    add_space(mut store, "holed-room", "Holed room", ["box-wall"], .Some(scarpa.profile.Profile2D { outer: scarpa.profile.rect_ring_ccw(5_000_000, 1_000_000, 9_000_000, 7_000_000)?, holes: [hole] }), .None)
+    add_space(mut store, "list-only", "Boundary list only", ["box-wall"], .None, .None)
+    store.reindex()?
+    let building = empty_building("rooms-probe", store)
+    building.validate()?
+    building
+}
+
+// ------------------------------------------------------- declared spaces ----
+
+test "declared spaces report closed-form floor areas from authored footprints and never infer" {
+    let building = rooms_probe()?
+    let reports = scarpa.spaces.space_reports(building)?
+    assert reports.len() == 4
+    // Rectangular room: 3 x 2 = 6 m2, perimeter 10 m.
+    let rect = scarpa.spaces.space_report(building, "rect-room")?
+    assert rect.declared_footprint && rect.boundary_count == 1
+    assert close(opt_f64(rect.floor_area_m2, -1.0), 6.0, 0.000_000_001)
+    assert close(opt_f64(rect.floor_perimeter_m, -1.0), 10.0, 0.000_000_001)
+    assert rect.declaration == "declared space, not an inferred room"
+    assert rect.basis.contains("declared footprint profile")
+    assert rect.note.contains("declared space, not an inferred room")
+    // L-shaped polygon: 3x1 + 1x2 = 5 m2, perimeter 3+1+2+2+1+3 = 12 m.
+    let l_room = scarpa.spaces.space_report(building, "l-room")?
+    assert close(opt_f64(l_room.floor_area_m2, -1.0), 5.0, 0.000_000_001)
+    assert close(opt_f64(l_room.floor_perimeter_m, -1.0), 12.0, 0.000_000_001)
+    // Holed room: 4x6 - 1x1 = 23 m2, perimeter 20 + 4 = 24 m.
+    let holed = scarpa.spaces.space_report(building, "holed-room")?
+    assert holed.profile_holes == 1 && holed.arc_count == 0
+    assert close(opt_f64(holed.floor_area_m2, -1.0), 23.0, 0.000_000_001)
+    assert close(opt_f64(holed.floor_perimeter_m, -1.0), 24.0, 0.000_000_001)
+    // A declared boundary list without a footprint claims no floor area.
+    let list_only = scarpa.spaces.space_report(building, "list-only")?
+    assert !list_only.declared_footprint && list_only.floor_area_m2 is .None && list_only.floor_perimeter_m is .None
+    assert list_only.basis.contains("no declared footprint")
+    // The ordinary house carries five declared rooms with authored footprints:
+    // partition-split ground and upper floors, annular screen hole, circular
+    // atrium hole and the 30-degree rotated garden room.
+    let house = scarpa.examples.ordinary_house()?
+    assert house.entities.spaces.len() == 5
+    let ground_south = scarpa.spaces.space_report(house, "ground-south-interior")?
+    assert close(opt_f64(ground_south.floor_area_m2, 0.0), 11.5 * 3.9375 - std.f64.PI * 0.25 * (1.96 - 1.5625), 0.000_001)
+    assert close(opt_f64(ground_south.floor_area_m2, 0.0), 44.969_054, 0.000_001)
+    assert close(opt_f64(ground_south.floor_perimeter_m, 0.0), 2.0 * (11.5 + 3.9375) + std.f64.PI * 0.5 * (1.4 + 1.25) + 0.3, 0.000_001)
+    assert ground_south.profile_holes == 1 && ground_south.arc_count == 2
+    let ground_north = scarpa.spaces.space_report(house, "ground-north-interior")?
+    assert close(opt_f64(ground_north.floor_area_m2, 0.0), 27.6, 0.000_001)
+    assert close(opt_f64(ground_north.floor_perimeter_m, 0.0), 27.8, 0.000_001)
+    let upper_south = scarpa.spaces.space_report(house, "upper-south-interior")?
+    assert close(opt_f64(upper_south.floor_area_m2, 0.0), 11.5 * 3.9375 - std.f64.PI * 0.64, 0.000_001)
+    assert close(opt_f64(upper_south.floor_perimeter_m, 0.0), 2.0 * (11.5 + 3.9375) + 2.0 * std.f64.PI * 0.8, 0.000_001)
+    let upper_north = scarpa.spaces.space_report(house, "upper-north-interior")?
+    assert close(opt_f64(upper_north.floor_area_m2, 0.0), 27.6, 0.000_001)
+    let garden = scarpa.spaces.space_report(house, "garden-interior")?
+    // Rotated authored rectangle: 3.6 x 2.6 = 9.36 m2 (1 um vertex rounding).
+    assert close(opt_f64(garden.floor_area_m2, 0.0), 9.36, 0.000_1)
+    assert close(opt_f64(garden.floor_perimeter_m, 0.0), 12.4, 0.000_1)
+    match garden.level_id {
+        .Some(level) => assert level == "ground",
+        .None => assert false,
+    }
+}
+
+test "declared spaces fail typed on unknown references, open or invalid footprints and misplaced areas" {
+    // Unknown boundary reference.
+    let store = scarpa.ecs.Store.empty()
+    add_space(mut store, "orphan-room", "Orphan room", ["missing-wall"], .Some(rect_profile(0, 0, 1_000_000, 1_000_000)?), .None)
+    store.reindex()?
+    let orphan = empty_building("orphan-probe", store)
+    let orphan_attempt = try { orphan.validate()? }
+    match orphan_attempt {
+        .Err(error) => match error {
+            .UnknownId { kind, id } => {
+                assert kind == "entity"
+                assert id == "missing-wall"
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Unknown declared level binding.
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "box-wall", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("box-wall", box_wall(0, 0, 20_000_000, 10_000_000, 0, 3_000_000)?))
+    add_space(mut store, "attic-room", "Attic room", ["box-wall"], .Some(rect_profile(1_000_000, 1_000_000, 4_000_000, 3_000_000)?), .Some("attic"))
+    store.reindex()?
+    let attic = empty_building("attic-probe", store)
+    let attic_attempt = try { attic.validate()? }
+    match attic_attempt {
+        .Err(error) => match error {
+            .UnknownId { kind, id } => {
+                assert kind == "level"
+                assert id == "attic"
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Footprint without declared boundary references.
+    let store = scarpa.ecs.Store.empty()
+    add_space(mut store, "floating-room", "Floating room", [], .Some(rect_profile(0, 0, 1_000_000, 1_000_000)?), .None)
+    store.reindex()?
+    let floating = empty_building("floating-probe", store)
+    let floating_attempt = try { floating.validate()? }
+    match floating_attempt {
+        .Err(error) => match error {
+            .InvalidModel { detail } => {
+                assert detail.contains("declared space floating-room footprint requires at least one declared boundary reference")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Open (incomplete) footprint loop: the ring does not close.
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "box-wall", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("box-wall", box_wall(0, 0, 20_000_000, 10_000_000, 0, 3_000_000)?))
+    let open_ring = scarpa.profile.ProfileRing { start: pt(1_000_000, 1_000_000), segments: [scarpa.profile.RingSegment.Line { to: pt(2_000_000, 1_000_000) }, scarpa.profile.RingSegment.Line { to: pt(2_000_000, 2_000_000) }] }
+    add_space(mut store, "open-room", "Open room", ["box-wall"], .Some(scarpa.profile.Profile2D { outer: open_ring, holes: [] }), .None)
+    store.reindex()?
+    let open_building = empty_building("open-probe", store)
+    let open_attempt = try { open_building.validate()? }
+    match open_attempt {
+        .Err(error) => match error {
+            .InvalidModel { detail } => {
+                assert detail.contains("declared space open-room footprint: outer ring is not closed")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Self-intersecting (bow-tie) footprint.
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "box-wall", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("box-wall", box_wall(0, 0, 20_000_000, 10_000_000, 0, 3_000_000)?))
+    let bow_tie = ring_ccw([pt(1_000_000, 1_000_000), pt(4_000_000, 4_000_000), pt(4_000_000, 1_000_000), pt(1_000_000, 5_000_000)])
+    add_space(mut store, "bowtie-room", "Bow-tie room", ["box-wall"], .Some(scarpa.profile.Profile2D { outer: bow_tie, holes: [] }), .None)
+    store.reindex()?
+    let bowtie_building = empty_building("bowtie-probe", store)
+    let bowtie_attempt = try { bowtie_building.validate()? }
+    match bowtie_attempt {
+        .Err(error) => match error {
+            .InvalidModel { detail } => {
+                assert detail.contains("declared space bowtie-room footprint")
+                assert detail.contains("self-intersecting")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Hole outside the outer ring.
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "box-wall", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("box-wall", box_wall(0, 0, 20_000_000, 10_000_000, 0, 3_000_000)?))
+    let stray_hole = scarpa.profile.reversed_ring(scarpa.profile.circle_ring_ccw(15_000_000, 5_000_000, 500_000)?)
+    add_space(mut store, "stray-room", "Stray-hole room", ["box-wall"], .Some(scarpa.profile.Profile2D { outer: scarpa.profile.rect_ring_ccw(1_000_000, 1_000_000, 4_000_000, 3_000_000)?, holes: [stray_hole] }), .None)
+    store.reindex()?
+    let stray_building = empty_building("stray-probe", store)
+    let stray_attempt = try { stray_building.validate()? }
+    match stray_attempt {
+        .Err(error) => match error {
+            .InvalidModel { detail } => {
+                assert detail.contains("declared space stray-room footprint")
+                assert detail.contains("not strictly inside")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Footprint outside the evaluated XY bounds of its declared boundaries.
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "small-wall", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("small-wall", box_wall(0, 0, 2_000_000, 2_000_000, 0, 3_000_000)?))
+    add_space(mut store, "far-room", "Far room", ["small-wall"], .Some(rect_profile(1_000_000, 1_000_000, 4_000_000, 3_000_000)?), .None)
+    store.reindex()?
+    let far_building = empty_building("far-probe", store)
+    far_building.validate()?
+    let far_attempt = try { scarpa.spaces.space_report(far_building, "far-room")? }
+    match far_attempt {
+        .Err(error) => match error {
+            .InvalidModel { detail } => assert detail.contains("outside the evaluated XY bounds of its declared boundaries"),
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // No evaluable boundary geometry: fail closed, never a silent zero area.
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "ghost-boundary", kind: .Boundary { kind: .Slab }, kernels: [] })
+    add_space(mut store, "ghost-room", "Ghost room", ["ghost-boundary"], .Some(rect_profile(0, 0, 2_000_000, 2_000_000)?), .None)
+    store.reindex()?
+    let ghost_building = empty_building("ghost-probe", store)
+    ghost_building.validate()?
+    let ghost_attempt = try { scarpa.spaces.space_report(ghost_building, "ghost-room")? }
+    match ghost_attempt {
+        .Err(error) => match error {
+            .Unsupported { feature, detail } => {
+                assert feature == "space boundary geometry"
+                assert detail.contains("none of its declared boundaries carries evaluable geometry")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Unknown space ids are typed: a missing entity and an existing non-space.
+    let house = scarpa.examples.ordinary_house()?
+    let missing_space = try { scarpa.spaces.space_report(house, "no-such-space")? }
+    match missing_space {
+        .Err(error) => match error {
+            .UnknownId { kind, id } => {
+                assert kind == "entity"
+                assert id == "no-such-space"
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    let not_a_space = try { scarpa.spaces.space_report(house, "south-wall")? }
+    match not_a_space {
+        .Err(error) => match error {
+            .UnknownId { kind, .. } => assert kind == "space component",
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+}
+
+// ----------------------------------------------------------- schedules ----
+
+test "space, opening and takeoff schedules are computed from the evaluated model" {
+    let house = scarpa.examples.ordinary_house()?
+    // Spaces schedule: five declared rooms, total closed-form area.
+    let spaces = scarpa.schedules.space_schedule(house)?
+    assert spaces.rows.len() == 5 && spaces.with_area == 5 && spaces.without_area == 0
+    let expected_total = (11.5 * 3.9375 - std.f64.PI * 0.25 * (1.96 - 1.5625)) + 27.6 + (11.5 * 3.9375 - std.f64.PI * 0.64) + 27.6 + 9.36
+    assert close(spaces.total_floor_area_m2, expected_total, 0.000_1)
+    assert spaces.rows[0].space_id == "ground-south-interior" && spaces.rows[0].level_id == "ground"
+    assert close(opt_f64(spaces.rows[0].floor_area_m2, 0.0), 44.969_054, 0.000_001)
+    assert spaces.rows[2].space_id == "upper-south-interior" && spaces.rows[2].level_id == "upper"
+    // Openings schedule: five declared openings on their hosts.
+    let openings = scarpa.schedules.opening_schedule(house)?
+    assert openings.rows.len() == 5 && openings.door_count == 2 && openings.window_count == 3
+    assert close(openings.total_area_m2, 2.1 + 2.52 + 2.52 + 2.52 + 1.89, 0.000_000_001)
+    let south_door = openings.rows[0]
+    assert south_door.opening_id == "south-door" && south_door.kind == "door"
+    assert south_door.host_id == "south-wall" && south_door.host_kind == "boundary:wall" && south_door.host_level_id == "ground"
+    assert close(south_door.width_m, 1.0, 0.000_000_001) && close(south_door.height_m, 2.1, 0.000_000_001) && close(south_door.area_m2, 2.1, 0.000_000_001)
+    assert close(opt_f64(south_door.sill_above_host_base_m, -1.0), 0.0, 0.000_000_001)
+    assert close(opt_f64(south_door.head_above_host_base_m, -1.0), 2.1, 0.000_000_001)
+    assert south_door.cut_attributed && south_door.infill_layer_count == 1 && south_door.infill_materials[0] == "clear-glass"
+    let upper_window = openings.rows[2]
+    assert upper_window.opening_id == "south-window-upper" && upper_window.host_level_id == "ground"
+    assert close(opt_f64(upper_window.sill_above_host_base_m, -1.0), 3.9, 0.000_000_001)
+    assert close(opt_f64(upper_window.head_above_host_base_m, -1.0), 5.3, 0.000_000_001)
+    let partition_door = openings.rows[4]
+    assert partition_door.host_kind == "boundary:partition" && close(partition_door.area_m2, 1.89, 0.000_000_001)
+    // Takeoff: 18 declared boundary elements (the five opening panes are not
+    // element rows; they appear in the opening schedule).
+    let takeoff = scarpa.schedules.takeoff_schedule(house)?
+    assert takeoff.rows.len() == 18
+    let south_wall = takeoff.rows[0]
+    assert south_wall.entity_id == "south-wall" && south_wall.element_kind == "boundary:wall" && south_wall.level_id == "ground"
+    assert close(opt_f64(south_wall.gross_elevation_area_m2, 0.0), 12.0 * 5.4, 0.000_000_001)
+    assert close(south_wall.opening_area_m2, 2.1 + 2.52 + 2.52, 0.000_000_001)
+    assert close(opt_f64(south_wall.net_elevation_area_m2, 0.0), 12.0 * 5.4 - 7.14, 0.000_000_001)
+    assert close(south_wall.gross_volume_m3, 12.0 * 0.2625 * 5.4, 0.000_000_001)
+    assert close(south_wall.net_volume_m3, 15.13575, 0.000_000_001)
+    assert close(south_wall.removed_volume_m3, 1.87425, 0.000_000_001)
+    assert close(south_wall.plan_area_m2, 3.15, 0.000_000_001)
+    let east_wall = takeoff.rows[2]
+    assert east_wall.entity_id == "east-wall"
+    assert close(opt_f64(east_wall.gross_elevation_area_m2, 0.0), 6.4875 * 5.4, 0.000_000_001)
+    assert close(east_wall.opening_area_m2, 0.0, 0.000_000_001)
+    let partition_ground = takeoff.rows[4]
+    assert close(opt_f64(partition_ground.gross_elevation_area_m2, 0.0), 11.5 * 2.7, 0.000_000_001)
+    assert close(partition_ground.opening_area_m2, 1.89, 0.000_000_001)
+    assert close(opt_f64(partition_ground.net_elevation_area_m2, 0.0), 11.5 * 2.7 - 1.89, 0.000_000_001)
+    // Slabs, columns, beams: no elevation takeoff claimed, volumes still exact.
+    let slab_upper = takeoff.rows[8]
+    assert slab_upper.entity_id == "slab-upper" && slab_upper.gross_elevation_area_m2 is .None && slab_upper.net_elevation_area_m2 is .None
+    assert slab_upper.basis == "non-wall element"
+    assert close(slab_upper.profile_cut_area_m2, std.f64.PI * 0.64, 0.000_001)
+    assert close(slab_upper.plan_area_m2, 11.5 * 6.4875 - std.f64.PI * 0.64, 0.000_001)
+    // Curved profile partition: honest "no flat elevation face".
+    let screen = takeoff.rows[9]
+    assert screen.entity_id == "curved-screen" && screen.gross_elevation_area_m2 is .None
+    assert screen.basis == "non-rectangular profile"
+    // Rotated garden walls are rectangular profiles: exact local side x height.
+    let garden_south = takeoff.rows[13]
+    assert garden_south.entity_id == "garden-wall-south" && garden_south.basis == "rectangular elevation outer leaf"
+    assert close(opt_f64(garden_south.gross_elevation_area_m2, 0.0), 4.0 * 2.7, 0.000_000_001)
+    let garden_west = takeoff.rows[15]
+    assert close(opt_f64(garden_west.gross_elevation_area_m2, 0.0), 2.6 * 2.7, 0.000_000_001)
+    // Per-level totals: declared level order, then any unassigned bucket.
+    assert takeoff.level_totals.len() == 3
+    let ground = takeoff.level_totals[0]
+    assert ground.level_id == "ground" && ground.element_count == 15 && ground.elevation_element_count == 9
+    assert close(ground.gross_elevation_area_m2, 64.8 + 64.8 + 35.0325 + 35.0325 + 31.05 + 4.0 * 2.7 * 2.0 + 2.6 * 2.7 * 2.0, 0.000_001)
+    assert close(ground.opening_area_m2, 7.14 + 2.52 + 1.89, 0.000_001)
+    assert close(ground.net_elevation_area_m2, ground.gross_elevation_area_m2 - ground.opening_area_m2, 0.000_001)
+    let upper = takeoff.level_totals[1]
+    assert upper.level_id == "upper" && upper.element_count == 2 && upper.elevation_element_count == 1
+    assert close(upper.gross_elevation_area_m2, 11.5 * 2.4, 0.000_001)
+    let roof = takeoff.level_totals[2]
+    assert roof.level_id == "roof" && roof.element_count == 1 && roof.elevation_element_count == 0
+    assert close(roof.gross_elevation_area_m2, 0.0, 0.000_001)
+    // Level totals equal the row sums exactly.
+    let sum_plan: f64 = 0.0
+    let sum_volume: f64 = 0.0
+    for row in takeoff.rows {
+        sum_plan += row.plan_area_m2
+        sum_volume += row.net_volume_m3
+    }
+    let total_plan: f64 = 0.0
+    let total_volume: f64 = 0.0
+    for total in takeoff.level_totals {
+        total_plan += total.plan_area_m2
+        total_volume += total.net_volume_m3
+    }
+    assert close(sum_plan, total_plan, 0.000_001)
+    assert close(sum_volume, total_volume, 0.000_001)
+}
+
+test "schedules follow model edits: the insulated wall takeoff changes after the inspection edit" {
+    provide { std.sys.SystemFs } {
+    let wall = load(WALL)?
+    assert wall.schema_version == 4
+    // The migrated v1 wall keeps its declared boundary-list space with NO
+    // floor area (no footprint was invented by migration).
+    let space = scarpa.spaces.space_report(wall, "room-01")?
+    assert !space.declared_footprint && space.floor_area_m2 is .None
+    let spaces = scarpa.schedules.space_schedule(wall)?
+    assert spaces.rows.len() == 1 && spaces.with_area == 0 && spaces.without_area == 1
+    assert close(spaces.total_floor_area_m2, 0.0, 0.000_000_001)
+    // Opening sched: one window, sill 0.8 m, head 2.2 m, unassigned host level.
+    let openings = scarpa.schedules.opening_schedule(wall)?
+    assert openings.rows.len() == 1 && openings.window_count == 1 && openings.door_count == 0
+    let window = openings.rows[0]
+    assert window.opening_id == "window-south-01" && window.host_id == "wall-south" && window.host_kind == "boundary:wall"
+    assert window.host_level_id == "" && window.cut_attributed
+    assert close(window.width_m, 1.5, 0.000_000_001) && close(window.height_m, 1.4, 0.000_000_001) && close(window.area_m2, 2.1, 0.000_000_001)
+    assert close(opt_f64(window.sill_above_host_base_m, -1.0), 0.8, 0.000_000_001)
+    assert close(opt_f64(window.head_above_host_base_m, -1.0), 2.2, 0.000_000_001)
+    // Takeoff before the edit: 5 x 3 elevation face, opening deducted, exact volumes.
+    let before = scarpa.schedules.takeoff_schedule(wall)?
+    assert before.rows.len() == 1 && before.level_totals.len() == 1
+    assert before.rows[0].entity_id == "wall-south" && before.rows[0].level_id == ""
+    assert before.level_totals[0].level_id == "" && before.level_totals[0].element_count == 1
+    assert close(opt_f64(before.rows[0].gross_elevation_area_m2, 0.0), 15.0, 0.000_000_001)
+    assert close(before.rows[0].opening_area_m2, 2.1, 0.000_000_001)
+    assert close(opt_f64(before.rows[0].net_elevation_area_m2, 0.0), 12.9, 0.000_000_001)
+    assert close(before.rows[0].gross_volume_m3, 15.0 * 0.2625, 0.000_000_001)
+    assert close(before.rows[0].net_volume_m3, 12.9 * 0.2625, 0.000_000_001)
+    // After the scripted edit the wall grows 50 mm: volumes change, the
+    // elevation face (5 x 3) and declared opening (2.1) do not.
+    let ran = scarpa.sim.run(wall.clone(), 6)?
+    let after = scarpa.schedules.takeoff_schedule(ran.building)?
+    assert close(opt_f64(after.rows[0].gross_elevation_area_m2, 0.0), 15.0, 0.000_000_001)
+    assert close(after.rows[0].opening_area_m2, 2.1, 0.000_000_001)
+    assert close(opt_f64(after.rows[0].net_elevation_area_m2, 0.0), 12.9, 0.000_000_001)
+    assert close(after.rows[0].gross_volume_m3, 15.0 * 0.3125, 0.000_000_001)
+    assert close(after.rows[0].net_volume_m3, 12.9 * 0.3125, 0.000_000_001)
+    assert after.rows[0].gross_volume_m3 > before.rows[0].gross_volume_m3
+    }
+}
+
+test "schedules are deterministic text and SVG with register line, digest and escaping" {
+    let building = rooms_probe()?
+    provide { std.sys.SystemFs } {
+    // Hand-checkable register count: rows contribute boundary_count plus
+    // area/perimeter when present (3 + 3 + 3 + 1 = 10), plus four totals = 14.
+    assert scarpa.schedules.space_schedule_derived_count(scarpa.schedules.space_schedule(building)?) == 14
+    let text = scarpa.schedules.render_schedule_text(building, .Spaces)?
+    assert text == scarpa.schedules.render_schedule_text(building, .Spaces)?
+    assert text.contains("Scarpa schedule — declared spaces (floor areas) [spaces]")
+    assert text.contains("Building: rooms-probe — Phase 2 probe")
+    assert text.contains("Model: schema v4 | design ")
+    assert text.contains("units: m, m2, m3 | values printed to 0.001")
+    assert text.contains("Register: FACTS 0 / DERIVED 14 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building")
+    assert text.contains("rect-room | Rectangular room | (unassigned) | 1 | 6.000 | 10.000 | declared footprint profile (closed form, arc-exact)")
+    assert text.contains("l-room | L-shaped room | (unassigned) | 1 | 5.000 | 12.000 |")
+    assert text.contains("holed-room | Holed room | (unassigned) | 1 | 23.000 | 24.000 |")
+    assert text.contains("list-only | Boundary list only | (unassigned) | 1 | not claimed | not claimed | no declared footprint: boundary list only (no floor area claimed)")
+    assert text.contains("Totals: 4 declared spaces; 3 with a declared footprint area; 1 without; total declared floor area 34.000 m2")
+    assert text.contains("Note: declared space, not an inferred room")
+    let svg = scarpa.schedules.render_schedule_svg(building, .Spaces)?
+    assert svg == scarpa.schedules.render_schedule_svg(building, .Spaces)?
+    assert svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1120\"")
+    assert svg.ends_with("</svg>")
+    assert svg.contains("FACTS 0 / DERIVED 14 / ESTIMATES 0; derived from the declared nominal model")
+    assert svg.contains(">rect-room</text>")
+    assert svg.contains("total declared floor area 34.000 m2")
+    // Escaping: model edits flow into the outputs, SVG text is XML-escaped.
+    let wall = load(WALL)?
+    let caps = scarpa.sdk.Capabilities.committing(wall.budget)
+    let renamed = scarpa.sdk.commit(caps, wall, .RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: "Wall & <probe>" } })?
+    let renamed_text = scarpa.schedules.render_schedule_text(renamed.building, .Spaces)?
+    assert renamed_text.contains("Building: scarpa-small — Wall & <probe>")
+    let renamed_svg = scarpa.schedules.render_schedule_svg(renamed.building, .Spaces)?
+    assert renamed_svg.contains("Wall &amp; &lt;probe&gt;")
+    assert !renamed_svg.contains("Wall & <probe>")
+    // A rename changes the design digest printed by the schedule.
+    assert !renamed_text.contains("design ${wall.design_hash()[0..12].clone()} ")
+    assert renamed_text.contains("design ${renamed.building.design_hash()[0..12].clone()} ")
+    // The register line vocabulary never labels a nominal model as surveyed.
+    let openings_line = scarpa.schedules.schedule_register_line(renamed.building, .Openings)?
+    assert openings_line.starts_with("FACTS 0 / DERIVED ")
+    assert openings_line.contains("/ ESTIMATES 0; derived from the declared nominal model")
+    }
+}
+
+// --------------------------------------------------------------- sheets ----
+
+fn box_probe_building() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "panel-wall", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("panel-wall", box_wall(0, 0, 4_000_000, 200_000, 0, 3_000_000)?))
+    store.reindex()?
+    let building = empty_building("panel-probe", store)
+    building.validate()?
+    building
+}
+
+test "sheet view panels draw at exact scale and fail typed when a view does not fit" {
+    let building = box_probe_building()?
+    let scene = scarpa.scene.build_scene(building)?
+    let elevation = scarpa.scene.view_directional_elevation_negative_y()
+    // 4.0 x 3.0 m elevation face at 1:100 = 40 x 30 mm centred in a 200 mm panel.
+    let panel = scarpa.render.render_view_panel(scene, elevation, 0.0, 0.0, 200.0, 200.0, 100)?
+    assert close(panel.width_mm, 40.0, 0.000_000_001) && close(panel.height_mm, 30.0, 0.000_000_001)
+    let joined = std.text.join(panel.lines, "\n")
+    assert joined.contains("points=\"80.00,115.00 120.00,115.00 120.00,85.00 80.00,85.00\"")
+    // At 1:50 the same view is exactly twice the size.
+    let larger = scarpa.render.render_view_panel(scene, elevation, 0.0, 0.0, 300.0, 300.0, 50)?
+    assert close(larger.width_mm, 80.0, 0.000_000_001) && close(larger.height_mm, 60.0, 0.000_000_001)
+    let larger_joined = std.text.join(larger.lines, "\n")
+    assert larger_joined.contains("points=\"110.00,180.00 190.00,180.00 190.00,120.00 110.00,120.00\"")
+    // A view that does not fit its panel fails typed: never rescaled or clipped.
+    let too_small = try { scarpa.render.render_view_panel(scene, elevation, 0.0, 0.0, 30.0, 30.0, 100)? }
+    match too_small {
+        .Err(error) => match error {
+            .Unsupported { feature, detail } => {
+                assert feature == "sheet view scale"
+                assert detail.contains("does not fit its 30.0 x 30.0 mm panel")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Zero denominator is invalid.
+    let zero_scale = try { scarpa.render.render_view_panel(scene, elevation, 0.0, 0.0, 200.0, 200.0, 0)? }
+    match zero_scale {
+        .Err(error) => match error {
+            .InvalidModel { detail } => assert detail.contains("scale denominator must be in 1..100000"),
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+}
+
+test "sheet composes plan, section and schedule with titleblock, register and deterministic SVG" {
+    let house = scarpa.examples.ordinary_house()?
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+    ]
+    let spec = scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section, door/window schedule", panels: panels }
+    let summary = scarpa.sheet.render_sheet(house, spec)?
+    assert summary.sheet_id == "A101" && summary.panel_count == 3 && summary.view_count == 2 && summary.schedule_count == 1
+    assert summary.design_hash == house.design_hash()
+    assert summary.design_digest == house.design_hash()[0..12].clone()
+    assert summary.panel_labels.len() == 3
+    assert summary.panel_labels[0].contains("Plan — Ground floor, horizontal cut at z = 1.200 m — 1:100")
+    assert summary.panel_labels[1].contains("Section — x = 6.000 m, looking toward -X — 1:100")
+    assert summary.panel_labels[2] == "Door/window schedule — declared openings"
+    // Register: FACTS 0 / DERIVED n / ESTIMATES 0 with the honesty note.
+    assert summary.register_line.starts_with("FACTS 0 / DERIVED ")
+    assert summary.register_line.ends_with("/ ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing")
+    // Hand-checkable derived count: 2 views + openings rows (5 numeric cells
+    // each: W, H, area, sill, head) + 3 totals = 30.
+    assert summary.derived_values == 30
+    // Deterministic bytes: two renders are identical.
+    let again = scarpa.sheet.render_sheet(house, spec)?
+    assert again.svg == summary.svg
+    let svg = summary.svg
+    assert svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"594mm\" height=\"420mm\" viewBox=\"0 0 594 420\"")
+    assert svg.ends_with("</svg>")
+    assert svg.contains("<title>A101 General arrangement: plan, section, door/window schedule — ordinary-house (model-derived documentation sheet)</title>")
+    assert svg.contains(">A101</text>")
+    assert svg.contains(">SCARPA</text>")
+    assert svg.contains(">Plan — Ground floor, horizontal cut at z = 1.200 m · 1:100</text>")
+    assert svg.contains(">Section — x = 6.000 m, looking toward -X · 1:100</text>")
+    assert svg.contains(">Door/window schedule — declared openings</text>")
+    assert svg.contains("exact scale 1:100 — 1:N means 1 m on the model =")
+    assert svg.contains("Ground floor +0.000 m; Upper floor +3.000 m; Roof")
+    assert svg.contains("FACTS 0 / DERIVED ${summary.derived_values} / ESTIMATES 0; model-derived")
+    assert svg.contains(">drawing from the declared nominal model — not a</text>")
+    assert svg.contains(">surveyed drawing</text>")
+    assert svg.contains(">south-door</text>") && svg.contains(">partition-door-ground</text>")
+    assert svg.contains("2 m at 1:100")
+    // The sheet never dates itself: no wall clock, no year stamp.
+    assert !svg.contains("2026-") && !svg.contains("T00:")
+    // Schedule panels also compose (spaces and takeoff) and the titleblock
+    // scales list stays exact.
+    let all_panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.Schedule { kind: .Spaces },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Takeoff },
+        scarpa.sheet.SheetPanel.View { view: .Axonometric, scale_denominator: 200 },
+    ]
+    let all_summary = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A102", title: "Schedules and axonometric", panels: all_panels.clone() })?
+    assert all_summary.view_count == 1 && all_summary.schedule_count == 2 && all_summary.derived_values == 91
+    assert all_summary.svg.contains(">Declared spaces — floor areas (declared spaces, not an inferred room)</text>")
+    assert all_summary.svg.contains(">Element takeoff — elevation area and volumes</text>")
+    assert all_summary.svg.contains("exact scale 1:200 — 1:N means 1 m on the model =")
+    assert all_summary.svg.contains("total declared floor area 152.800 m2")
+    assert all_summary.svg == scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A102", title: "Schedules and axonometric", panels: all_panels })?.svg
+}
+
+test "sheet requests fail typed: unknown level, bad scale, panel count, schedule fit, title" {
+    let house = scarpa.examples.ordinary_house()?
+    // Unknown plan level.
+    let bad_level_panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "attic", cut_height_um: 1_200_000 }, scale_denominator: 100 }]
+    let level_attempt = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E1", title: "Bad level", panels: bad_level_panels })? }
+    match level_attempt {
+        .Err(error) => match error {
+            .UnknownId { kind, id } => {
+                assert kind == "level"
+                assert id == "attic"
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Scale denominator 0.
+    let zero_panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 0 }]
+    let zero_attempt = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E2", title: "Zero scale", panels: zero_panels })? }
+    match zero_attempt {
+        .Err(error) => match error {
+            .InvalidModel { detail } => assert detail.contains("scale denominator must be positive"),
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // View too large for its panel at the requested scale (never rescaled).
+    let too_big_panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 10 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 100 },
+    ]
+    let big_attempt = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E3", title: "Too big", panels: too_big_panels })? }
+    match big_attempt {
+        .Err(error) => match error {
+            .Unsupported { feature, detail } => {
+                assert feature == "sheet view scale"
+                assert detail.contains("does not fit its")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // Empty panels, seven panels, empty sheet id / title.
+    let empty_panels: Vec<scarpa.sheet.SheetPanel> = []
+    let empty_attempt = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E4", title: "Empty", panels: empty_panels })? }
+    match empty_attempt {
+        .Err(error) => match error {
+            .InvalidModel { detail } => assert detail.contains("at least one panel"),
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    let seven: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+    ]
+    let seven_attempt = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E5", title: "Seven", panels: seven })? }
+    match seven_attempt {
+        .Err(error) => match error {
+            .Unsupported { feature, detail } => {
+                assert feature == "sheet panel count"
+                assert detail.contains("supports 1..6 panels; got 7")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    let one_panel: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 }]
+    let blank_id = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "  ", title: "T", panels: one_panel.clone() })? }
+    match blank_id {
+        .Err(error) => match error {
+            .InvalidModel { detail } => assert detail.contains("nonempty sheet id"),
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    let blank_title = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E6", title: " ", panels: one_panel })? }
+    match blank_title {
+        .Err(error) => match error {
+            .InvalidModel { detail } => assert detail.contains("nonempty title"),
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // A schedule with too many rows for its panel fails typed (never clipped).
+    let store = scarpa.ecs.Store.empty()
+    store.entities.push(scarpa.ecs.Entity { id: "box-wall", kind: .Boundary { kind: .Wall }, kernels: [.Geometry] })
+    store.geometry.push(scarpa.ecs.record("box-wall", box_wall(0, 0, 100_000_000, 100_000_000, 0, 3_000_000)?))
+    for i in 0..90 {
+        let id = "crowd-space-${i}"
+        let min_x = (i.to_i64() % 10) * 1_000_000
+        let min_y = (i.to_i64() / 10) * 1_000_000
+        add_space(mut store, id.clone(), "Crowd space ${i}", ["box-wall"], .Some(rect_profile(min_x, min_y, min_x + 500_000, min_y + 500_000)?), .None)
+    }
+    store.reindex()?
+    let crowd = empty_building("crowd-probe", store)
+    crowd.validate()?
+    let crowd_panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Spaces }]
+    let crowd_attempt = try { scarpa.sheet.render_sheet(crowd, scarpa.sheet.SheetSpec { sheet_id: "E7", title: "Crowd", panels: crowd_panels })? }
+    match crowd_attempt {
+        .Err(error) => match error {
+            .Unsupported { feature, detail } => {
+                assert feature == "sheet schedule fit"
+                assert detail.contains("schedule spaces has 90 rows")
+            },
+            _ => assert false,
+        },
+        .Ok(_) => assert false,
+    }
+    // The same crowd schedule is complete in the standalone schedule output.
+    let crowd_schedule = scarpa.schedules.space_schedule(crowd)?
+    assert crowd_schedule.rows.len() == 90
+}
+
+// ------------------------------------------- schema v4 + migration ----
+
+test "schema v3 migrates explicitly to v4 preserving geometry, hashes and declared spaces" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        // Serialize, relabel as schema 3, and reload: migration adds nothing
+        // and preserves declared spaces, footprints, digest and evaluated data.
+        let v4_text = house.to_json()?
+        let v3_text = v4_text.replace("\"schema_version\": 4", "\"schema_version\": 3")
+        assert v3_text != v4_text
+        let migrated = scarpa.model.Building.from_json(v3_text)?
+        assert migrated.schema_version == 4
+        assert migrated.design_hash() == house.design_hash()
+        assert migrated.entities.spaces.len() == 5
+        let first_space = migrated.entities.space("ground-south-interior")?
+        assert first_space.footprint is .Some(_)
+        match first_space.level_id {
+            .Some(level) => assert level == "ground",
+            .None => assert false,
+        }
+        // The v3 JSON decoded as schema 3 then migrated explicitly.
+        let decoded = std.json.decode<scarpa.model.Building>(v3_text)?
+        decoded.entities.reindex()?
+        assert decoded.schema_version == 3
+        let stepped = scarpa.model.migrate_v3_to_v4(decoded)?
+        assert stepped.schema_version == 4 && stepped.design_hash() == house.design_hash()
+        // The v3 -> v4 entry requires schema 3 input.
+        let wrong_entry = try { scarpa.model.migrate_v3_to_v4(house)? }
+        match wrong_entry {
+            .Err(error) => match error {
+                .InvalidModel { detail } => assert detail.contains("v3 to v4 migration requires schema_version 3 input"),
+                _ => assert false,
+            },
+            .Ok(_) => assert false,
+        }
+        // A boundary-list-only space serializes without footprint / level_id.
+        let wall_text = load(WALL)?.to_json()?
+        assert !wall_text.contains("\"footprint\"") && !wall_text.contains("\"level_id\"")
+        assert wall_text.contains("\"schema_version\": 4")
+        // Legacy insulated wall digest is unchanged by schema v4.
+        let wall = load(WALL)?
+        assert wall.design_hash()[0..12].clone() == "6b222819a37c"
+        // Wave-field digest is unchanged too.
+        let wave = scarpa.examples.wave_field_roof()?
+        assert wave.design_hash()[0..12].clone() == "7577213a4a30"
+        assert wave.schema_version == 4
+    }
+}
+
+// --------------------------------------------- SDK + CLI paths ----
+
+test "SDK exposes declared spaces, schedules and sheets with typed errors" {
+    let house = scarpa.examples.ordinary_house()?
+    let caps = scarpa.sdk.Capabilities.read_only()
+    match scarpa.sdk.query(house, caps, .SpaceReport { space_id: "upper-south-interior" })? {
+        .SpaceReport { report } => {
+            assert report.space_id == "upper-south-interior" && report.declared_footprint
+            assert close(opt_f64(report.floor_area_m2, 0.0), 43.270_631, 0.000_001)
+            assert report.declaration == "declared space, not an inferred room"
+        },
+        _ => assert false,
+    }
+    match scarpa.sdk.query(house, caps, .SpaceSchedule)? {
+        .SpaceSchedule { schedule } => assert schedule.rows.len() == 5 && schedule.with_area == 5,
+        _ => assert false,
+    }
+    match scarpa.sdk.query(house, caps, .OpeningSchedule)? {
+        .OpeningSchedule { schedule } => assert schedule.rows.len() == 5 && schedule.door_count == 2,
+        _ => assert false,
+    }
+    match scarpa.sdk.query(house, caps, .TakeoffSchedule)? {
+        .TakeoffSchedule { schedule } => assert schedule.rows.len() == 18 && schedule.level_totals.len() == 3,
+        _ => assert false,
+    }
+    let spec = scarpa.sheet.SheetSpec {
+        sheet_id: "S-1",
+        title: "SDK sheet",
+        panels: [scarpa.sheet.SheetPanel.View { view: scarpa.render.View.Elevation, scale_denominator: 100 }],
+    }
+    match scarpa.sdk.query(house, caps, .Sheet { spec: spec })? {
+        .Sheet { summary } => {
+            assert summary.sheet_id == "S-1" && summary.view_count == 1 && summary.schedule_count == 0
+            assert summary.design_digest == house.design_hash()[0..12].clone()
+        },
+        _ => assert false,
+    }
+    // Unknown entity id -> typed UnknownId { kind: "entity" }.
+    let missing = try { scarpa.sdk.query(house, caps, .SpaceReport { space_id: "no-such-space" })? }
+    match missing {
+        .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+            .UnknownId { kind, id } => {
+                assert kind == "entity"
+                assert id == "no-such-space"
+            },
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // Existing non-space entity -> typed "space component" error.
+    let not_space = try { scarpa.sdk.query(house, caps, .SpaceReport { space_id: "south-wall" })? }
+    match not_space {
+        .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+            .UnknownId { kind, .. } => assert kind == "space component",
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // No read capability -> Forbidden.
+    let denied = try { scarpa.sdk.query(house, scarpa.sdk.Capabilities { can_read: false, can_commit: false, budget: house.budget }, .SpaceSchedule)? }
+    match denied {
+        .Err(scarpa.sdk.SdkError.Forbidden { capability, .. }) => assert capability == "read",
+        _ => assert false,
+    }
+    // A sheet query with an unknown plan level keeps the typed model error.
+    let bad_sheet = scarpa.sheet.SheetSpec {
+        sheet_id: "S-2",
+        title: "Bad level",
+        panels: [scarpa.sheet.SheetPanel.View { view: scarpa.render.View.PlanCut { level_id: "attic", cut_height_um: 1_200_000 }, scale_denominator: 100 }],
+    }
+    let bad = try { scarpa.sdk.query(house, caps, .Sheet { spec: bad_sheet })? }
+    match bad {
+        .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+            .UnknownId { kind, id } => {
+                assert kind == "level"
+                assert id == "attic"
+            },
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+}
+
+test "CLI schedule and sheet commands write deterministic outputs and fail typed without files" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let example_path = "build/phase2-house.json"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["example", "ordinary-house", example_path.clone()])? == 0
+        let house = scarpa.cli.load(example_path)?
+        // Schedule text: exit 0, summary on stdout, exact deterministic bytes.
+        let spaces_path = "build/phase2-spaces.txt"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["schedule", example_path.clone(), spaces_path.clone(), "spaces"])? == 0
+        let spaces_out = std.sys.Stdio.Capture.stdout_text()?
+        assert spaces_out.contains("Wrote spaces schedule for ordinary-house to ${spaces_path}: FACTS 0 / DERIVED 19 / ESTIMATES 0")
+        assert std.sys.Fs.read_text(spaces_path)? == scarpa.schedules.render_schedule_text(house, .Spaces)?
+        // Schedule SVG.
+        let openings_path = "build/phase2-openings.svg"
+        assert scarpa.cli.dispatch(["schedule", example_path.clone(), openings_path.clone(), "openings"])? == 0
+        assert std.sys.Fs.read_text(openings_path)? == scarpa.schedules.render_schedule_svg(house, .Openings)?
+        // Usage errors: wrong kind, wrong extension, wrong arity.
+        assert scarpa.cli.dispatch(["schedule", example_path.clone(), "build/phase2-bad.txt", "sunshine"])? == 2
+        assert scarpa.cli.dispatch(["schedule", example_path.clone(), "build/phase2-bad.html", "spaces"])? == 2
+        assert scarpa.cli.dispatch(["schedule", example_path.clone(), "build/phase2-bad.txt"])? == 2
+        // Sheet: exit 0, deterministic bytes, summary carries the register.
+        let sheet_path = "build/phase2-sheet.svg"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["sheet", example_path.clone(), sheet_path.clone(), "A101", "General arrangement: plan, section, door/window schedule", "plan:ground:1200@100", "section:x:6000:-x@100", "schedule:openings"])? == 0
+        let sheet_out = std.sys.Stdio.Capture.stdout_text()?
+        assert sheet_out.contains("Wrote sheet A101 for ordinary-house (3 panels: 2 views, 1 schedules)")
+        let sheet_svg = std.sys.Fs.read_text(sheet_path)?
+        let direct_panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+            scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+            scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+        ]
+        assert sheet_svg == scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section, door/window schedule", panels: direct_panels })?.svg
+        // Usage errors: too few arguments, unknown panel syntax, bad denominator.
+        assert scarpa.cli.dispatch(["sheet", example_path.clone(), "build/phase2-bad.svg", "A101", "Missing panels"])? == 2
+        assert scarpa.cli.dispatch(["sheet", example_path.clone(), "build/phase2-bad.svg", "A101", "Bad panel", "plan:ground:1200@0"])? == 2
+        assert scarpa.cli.dispatch(["sheet", example_path.clone(), "build/phase2-bad.svg", "A101", "Bad panel", "schedule:sunshine"])? == 2
+        assert scarpa.cli.dispatch(["sheet", example_path.clone(), "build/phase2-bad.svg", "A101", "Bad panel", "front"])? == 2
+        // Typed failure: a view that does not fit is reported and writes no file.
+        let bad_sheet_path = "build/phase2-too-big.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let failed: Option<u8> = try { scarpa.cli.dispatch(["sheet", example_path.clone(), bad_sheet_path.clone(), "A101", "Too big", "plan:ground:1200@10"])? }
+        assert failed.is_none()
+        let diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert diagnostic.contains("scarpa sheet for ${example_path}: unsupported sheet view scale:")
+        assert diagnostic.contains("does not fit its")
+        assert !std.sys.Fs.exists(bad_sheet_path)?
+        // Typed failure: an unknown level in a plan panel.
+        let bad_level_path = "build/phase2-bad-level.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let failed_level: Option<u8> = try { scarpa.cli.dispatch(["sheet", example_path.clone(), bad_level_path.clone(), "A101", "Bad level", "plan:attic:1200@100"])? }
+        assert failed_level.is_none()
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("scarpa sheet for ${example_path}: unknown level: attic")
+        assert !std.sys.Fs.exists(bad_level_path)?
+        // Typed failure: missing building input names the path and writes no file.
+        let missing_out = "build/phase2-missing-out.txt"
+        std.sys.Stdio.Capture.clear_stderr()
+        let failed_io: Option<u8> = try { scarpa.cli.dispatch(["schedule", "build/does-not-exist.json", missing_out.clone(), "spaces"])? }
+        assert failed_io.is_none()
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("scarpa schedule for build/does-not-exist.json: cannot read building input")
+        assert !std.sys.Fs.exists(missing_out)?
+    }
+}
+
+// ----------------------------------------------------- committed artifacts ----
+
+test "committed Phase 2 artifacts are byte-identical to regenerated output" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        assert std.sys.Fs.read_text(HOUSE_JSON)? == house.to_json()?
+        assert std.sys.Fs.read_text("docs/schedules/ordinary-house-spaces.txt")? == scarpa.schedules.render_schedule_text(house, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/ordinary-house-openings.txt")? == scarpa.schedules.render_schedule_text(house, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/ordinary-house-takeoff.txt")? == scarpa.schedules.render_schedule_text(house, .Takeoff)?
+        assert std.sys.Fs.read_text("docs/schedules/ordinary-house-spaces.svg")? == scarpa.schedules.render_schedule_svg(house, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/ordinary-house-openings.svg")? == scarpa.schedules.render_schedule_svg(house, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/ordinary-house-takeoff.svg")? == scarpa.schedules.render_schedule_svg(house, .Takeoff)?
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+            scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+            scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+        ]
+        let spec = scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section, door/window schedule", panels: panels }
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-sheet-a101.svg")? == scarpa.sheet.render_sheet(house, spec)?.svg
+        // The committed wave-field example is persisted at schema v4.
+        let wave = scarpa.examples.wave_field_roof()?
+        assert std.sys.Fs.read_text("examples/wave-field-roof.scarpa.json")? == wave.to_json()?
+    }
+}

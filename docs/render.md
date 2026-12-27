@@ -17,20 +17,20 @@ transport between the core and the renderer.
 
 ```powershell
 # Axonometric is the default view.
-.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
 
 # Top projection (uncut straight-down) and direction-named elevation (direction -Y).
-.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
-.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
 
 # Render the post-inspection wall: run first, then render the saved building.
-.\build\scarpa-phase1.exe run examples\insulated-wall.scarpa.json build\journal.json build\after.scarpa.json
-.\build\scarpa-phase1.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
-.\build\scarpa-phase1.exe render build\after.scarpa.json build\wall-after-top.svg top
+.\build\scarpa-phase2.exe run examples\insulated-wall.scarpa.json build\journal.json build\after.scarpa.json
+.\build\scarpa-phase2.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
+.\build\scarpa-phase2.exe render build\after.scarpa.json build\wall-after-top.svg top
 
 # Generate and render the synthetic wave-field roof fixture.
-.\build\scarpa-phase1.exe example wave-field-roof examples\wave-field-roof.scarpa.json
-.\build\scarpa-phase1.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
+.\build\scarpa-phase2.exe example wave-field-roof examples\wave-field-roof.scarpa.json
+.\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
 Exit codes keep the existing CLI contract: `0` on success; `2` for a usage
@@ -59,8 +59,8 @@ typed reason. `help` lists the `render` command and its arguments;
 
 The previous release labelled an uncut straight-down projection `plan` and the
 direction −Y view `front`. Those names were pre-architectural: a plan is a
-horizontal section cut (not implemented here) and an elevation is named by its
-direction. The honest names are now:
+horizontal section cut (implemented in Phase 1) and an elevation is named by
+its direction. The honest names are now:
 
 - `axonometric` — isometric axonometric (`ViewKind.Axonometric`);
 - `top` — uncut straight-down top projection (`ViewKind.TopProjection`), never
@@ -74,9 +74,11 @@ Phase 0 reserved them and failed typed; Phase 1 implements horizontal plan cuts
 (`plan:<level>[:<height_mm>]`) and axis-aligned vertical section cuts
 (`section:<x|y>:<offset_mm>:<look>`), while incomplete bare requests still
 fail typed and are never drawn as uncut projections. The committed SVGs under
-`docs/renders/` were regenerated and renamed accordingly (`wall-plan.svg` →
+`docs/renders/` were renamed with the vocabulary change (`wall-plan.svg` →
 `wall-top.svg`, `wall-front.svg` → `wall-elevation.svg`, and the wave-field
-equivalents); their bytes are unchanged by Phase 1.
+equivalents). The three wave-field renders are byte-identical to their Phase 0
+bytes; the four wall renders differ from their Phase 0 bytes in exactly one
+glazing caption line each (see the Example notes below).
 
 ## Output and layout
 
@@ -328,6 +330,27 @@ The five `ordinary-house-*.svg` renders are regenerated after the Phase 1
 review fixes (correct section keep side, scale cue axis, glazing/door wording,
 general-path captions, moved garden room, renamed grids).
 
+Phase 2 note: the five ordinary-house renders were regenerated once more
+with exactly one changed line each — the design digest in the facts line
+(`5a7fb77380a2` → `d0e3ad6c57bc`) — because the ordinary-house example now
+declares authored space footprints at schema v4 (the design digest covers the
+declared spaces). Geometry, annotations, captions and every other line are
+unchanged; the wall and wave-field SVGs are untouched. Phase 2 documentation
+outputs — committed text/SVG schedules under
+[`docs/schedules/`](schedules/) and the A101 sheet with exact-scale panels
+(`scarpa.render.render_view_panel` over the same Scene) — are listed in
+[docs/phase2-documentation.md](phase2-documentation.md); the diagnostic
+document layout described above is unchanged and byte-frozen for the same
+building input.
+
+Phase 2 documentation sheet under [`docs/renders/`](renders/):
+[`ordinary-house-sheet-a101.svg`](renders/ordinary-house-sheet-a101.svg) —
+A2 landscape sheet `A101` composed by `scarpa.sheet` from the ordinary-house
+model: plan cut `plan:ground:1200` and section `section:x:6000:-x` at exact
+1:100, the door/window schedule, titleblock and register line. It is a
+model-derived documentation sheet, not a diagnostic render and not a surveyed
+drawing; see [docs/phase2-documentation.md](phase2-documentation.md).
+
 Temporary renders from tests/builds stay under the ignored `build/` directory
 (for example `build/wall-axonometric.svg`, `build/wave-field-axonometric.svg`).
 
@@ -366,3 +389,8 @@ Temporary renders from tests/builds stay under the ignored `build/` directory
 - No agent/effect overlays, no solver fields, no annual-energy or physical
   claims; static field evaluation only.
 - `render` is a command on the existing CLI, not a new application.
+- Phase 2 sheets and schedules are separate documentation outputs
+  (`scarpa.sheet`, `scarpa.schedules`); this diagnostic renderer is unchanged
+  and does not draw schedules, titleblocks or sheet layout. A sheet view
+  panel uses the same Scene selection through
+  `scarpa.render.render_view_panel` at an exact scale 1:N in millimetres.

@@ -1,0 +1,904 @@
+/// Documentation schedules as typed queries over the evaluated model.
+///
+/// Three core-owned schedules are computed from the declared, evaluated
+/// model — never from hard-coded values and never by inferring rooms:
+///
+/// - `spaces`: declared spaces with their declared-footprint floor areas;
+/// - `openings`: declared door/window openings with host, size, area and
+///   sill/head relative to the host's evaluated base z;
+/// - `takeoff`: per-element gross/net elevation area, openings deducted,
+///   profile-cut area and exact volumes/plan area from `ElementReport`, with
+///   per-level totals.
+///
+/// Every output is deterministic text or SVG (no wall clock, no randomness),
+/// carries the model design digest, units and the honesty register
+/// `FACTS 0 / DERIVED n / ESTIMATES 0` where n is the number of numeric
+/// model-derived values printed on that output.
+namespace scarpa.schedules
+
+pub const SCHEDULE_SPACES: str = "spaces"
+pub const SCHEDULE_OPENINGS: str = "openings"
+pub const SCHEDULE_TAKEOFF: str = "takeoff"
+
+
+/// Declared print precision for schedule values (metres, m2, m3).
+pub const PRINT_DECIMALS: u64 = 3
+
+@derive(std.Eq, Copy)
+pub enum ScheduleKind {
+    Spaces,
+    Openings,
+    Takeoff,
+}
+
+pub fn ScheduleKind.key(kind: ScheduleKind) -> str {
+    match kind {
+        .Spaces => SCHEDULE_SPACES,
+        .Openings => SCHEDULE_OPENINGS,
+        .Takeoff => SCHEDULE_TAKEOFF,
+    }
+}
+
+pub fn parse_schedule_kind(name: str) -> Option<ScheduleKind> {
+    if name == SCHEDULE_SPACES { .Some(.Spaces) }
+    else if name == SCHEDULE_OPENINGS { .Some(.Openings) }
+    else if name == SCHEDULE_TAKEOFF { .Some(.Takeoff) }
+    else { .None }
+}
+
+pub fn ScheduleKind.title(kind: ScheduleKind) -> str {
+    match kind {
+        .Spaces => "declared spaces (floor areas)",
+        .Openings => "door/window openings",
+        .Takeoff => "element takeoff (elevation area and volumes)",
+    }
+}
+
+// ------------------------------------------------------------- register ----
+
+/// True when every geometry source declares the nominal representation (no
+/// surveyed as-built data). A nominal model has no surveyed facts.
+pub fn model_is_nominal(building: scarpa.model.Building) -> bool {
+    for entry in building.entities.geometry {
+        match entry.value.source.representation {
+            .Nominal => {},
+            .AsBuilt { .. } => return false,
+        }
+    }
+    true
+}
+
+/// Core-owned register line: FACTS/DERIVED/ESTIMATES with the count of
+/// numeric model-derived values printed on the output. FACTS is 0 because a
+/// nominal model asserts no surveyed fact; ESTIMATES is 0 because every value
+/// is computed from the evaluated model rather than estimated.
+pub fn register_line(derived: u64, nominal: bool) -> str {
+    let face = if nominal {
+        "derived from the declared nominal model — not a survey and not the real building"
+    } else {
+        "model includes as-built survey representation; surveyed facts are not counted by this output, so FACTS stays 0"
+    }
+    "FACTS 0 / DERIVED $derived / ESTIMATES 0; $face"
+}
+
+pub fn xml_escape(text: str) -> str fails { scarpa.model.ModelError } {
+    let out: str = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let decoded = std.text.decode_char(text, at)
+        let c: u32 = decoded.c
+        at += decoded.len
+        if c == '&' { out.push("&amp;") }
+        else if c == '<' { out.push("&lt;") }
+        else if c == '>' { out.push("&gt;") }
+        else if c == '"' { out.push("&quot;") }
+        else if c == '\'' { out.push("&apos;") }
+        else if c == 9 || c == 10 || c == 13 { std.text.push_scalar(mut out, c) }
+        else if c < 32 {
+            fail .Unsupported { feature: "XML-illegal control characters", detail: "text contains XML 1.0-illegal control code point $c; remove it before output" }
+        } else if c == 65_534 || c == 65_535 {
+            fail .Unsupported { feature: "XML-illegal control characters", detail: "text contains XML 1.0-illegal code point $c; remove it before output" }
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
+    }
+    out
+}
+
+/// Deterministic word wrap for schedule text columns (space separated).
+pub fn wrap_words(text: str, max_chars: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let current: str = ""
+    for word in text.split(" ") {
+        if !word.is_empty() {
+            if current.is_empty() {
+                current = word.clone()
+            } else if current.len() + 1 + word.len() <= max_chars {
+                current.push(" ")
+                current.push(word)
+            } else {
+                lines.push(current.clone())
+                current = word.clone()
+            }
+        }
+    }
+    if !current.is_empty() { lines.push(current) }
+    lines
+}
+
+// --------------------------------------------------------- declared spaces ----
+
+@derive(std.Json, std.Eq)
+pub struct SpaceRow {
+    pub space_id: str,
+    pub name: str,
+    /// Declared level id; "" when the space declares no level (unassigned).
+    pub level_id: str,
+    pub boundary_count: u64,
+    pub declared_footprint: bool,
+    pub floor_area_m2: Option<f64>,
+    pub floor_perimeter_m: Option<f64>,
+    pub basis: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct SpaceSchedule {
+    pub rows: Vec<SpaceRow>,
+    pub with_area: u64,
+    pub without_area: u64,
+    pub total_floor_area_m2: f64,
+}
+
+pub fn space_schedule(building: scarpa.model.Building) -> SpaceSchedule fails { scarpa.model.ModelError } {
+    let rows: Vec<SpaceRow> = []
+    let with_area: u64 = 0
+    let without_area: u64 = 0
+    let total: f64 = 0.0
+    for report in scarpa.spaces.space_reports(building)? {
+        let level_id = match report.level_id {
+            .Some(id) => id.clone(),
+            .None => "",
+        }
+        match report.floor_area_m2 {
+            .Some(area) => {
+                with_area += 1
+                total += area
+            },
+            .None => { without_area += 1 },
+        }
+        rows.push(SpaceRow {
+            space_id: report.space_id.clone(),
+            name: report.name.clone(),
+            level_id: level_id,
+            boundary_count: report.boundary_count,
+            declared_footprint: report.declared_footprint,
+            floor_area_m2: report.floor_area_m2,
+            floor_perimeter_m: report.floor_perimeter_m,
+            basis: report.basis.clone(),
+        })
+    }
+    SpaceSchedule { rows: rows, with_area: with_area, without_area: without_area, total_floor_area_m2: total }
+}
+
+fn space_row_numeric_cells(row: SpaceRow) -> u64 {
+    let n: u64 = 1
+    if row.floor_area_m2 is .Some(_) { n += 2 }
+    n
+}
+
+/// DERIVED count for a spaces schedule: per row, boundary_count and (when a
+/// footprint is declared) floor_area and floor_perimeter; plus four totals
+/// (declared rows, with-area rows, without-area rows, total floor area).
+pub fn space_schedule_derived_count(schedule: SpaceSchedule) -> u64 {
+    let n: u64 = 4
+    for row in schedule.rows { n += space_row_numeric_cells(row) }
+    n
+}
+
+// -------------------------------------------------------- opening schedule ----
+
+@derive(std.Json, std.Eq)
+pub struct OpeningRow {
+    pub opening_id: str,
+    /// "door" or "window".
+    pub kind: str,
+    pub host_id: str,
+    /// Host entity kind label, e.g. "boundary:wall".
+    pub host_kind: str,
+    /// Host's declared level id; "" when unassigned.
+    pub host_level_id: str,
+    pub width_m: f64,
+    pub height_m: f64,
+    pub area_m2: f64,
+    /// Sill height measured from the host's evaluated base z (world z); None
+    /// when the host has no evaluable geometry bounds.
+    pub sill_above_host_base_m: Option<f64>,
+    /// Head height measured from the host's evaluated base z; None likewise.
+    pub head_above_host_base_m: Option<f64>,
+    /// True when the opening declares a cut node active in the host subtract
+    /// chain (the cut is attributed; otherwise the declared opening rectangle
+    /// is scheduled without a modelled cut).
+    pub cut_attributed: bool,
+    pub infill_layer_count: u64,
+    pub infill_materials: Vec<str>,
+}
+
+@derive(std.Json, std.Eq)
+pub struct OpeningSchedule {
+    pub rows: Vec<OpeningRow>,
+    pub door_count: u64,
+    pub window_count: u64,
+    pub total_area_m2: f64,
+}
+
+fn opening_kind_label(kind: scarpa.model.OpeningKind) -> str {
+    match kind {
+        .Door => "door",
+        .Window => "window",
+    }
+}
+
+fn declared_level_of(building: scarpa.model.Building, entity_id: str) -> str {
+    for entry in building.entities.level_refs {
+        if entry.entity_id == entity_id { return entry.value.clone() }
+    }
+    ""
+}
+
+pub fn opening_schedule(building: scarpa.model.Building) -> OpeningSchedule fails { scarpa.model.ModelError } {
+    let rows: Vec<OpeningRow> = []
+    let door_count: u64 = 0
+    let window_count: u64 = 0
+    let total_area: f64 = 0.0
+    for entry in building.entities.openings {
+        let opening = entry.value
+        let host_entity = building.entities.entity(opening.host_entity_id)?
+        let host_kind = scarpa.quantities.element_kind_label(host_entity.kind)
+        let rectangle = scarpa.geometry.checked_opening_rectangle(opening.min_u_um, opening.min_v_um, opening.width_um, opening.height_um)?
+        let width_m = (rectangle.max.x_um - rectangle.min.x_um).to_f64() / 1_000_000.0
+        let height_m = (rectangle.max.y_um - rectangle.min.y_um).to_f64() / 1_000_000.0
+        let area_m2 = width_m * height_m
+        let host_geometry = building.entities.geometry(opening.host_entity_id)?
+        let host_bounds = scarpa.spaces.evaluated_world_bounds(host_geometry)?
+        let sill: Option<f64> = .None
+        let head: Option<f64> = .None
+        if host_bounds is .Some(bounds) {
+            sill = .Some((opening.min_v_um - bounds.min_z_um).to_f64() / 1_000_000.0)
+            head = .Some((opening.min_v_um + opening.height_um - bounds.min_z_um).to_f64() / 1_000_000.0)
+        }
+        let cut_attributed = match opening.cut_node_id {
+            .Some(cut) => host_geometry.source.tree.has_reachable_subtract(cut),
+            .None => false,
+        }
+        let infill_materials: Vec<str> = []
+        let infill_layers: u64 = 0
+        if building.entities.optional_material_stack(entry.entity_id) is .Some(stack) {
+            infill_layers = stack.layers.len()
+            for layer in stack.layers { infill_materials.push(layer.base.material_id.clone()) }
+        }
+        let kind_label = opening_kind_label(opening.kind)
+        if opening.kind is .Door { door_count += 1 } else { window_count += 1 }
+        total_area += area_m2
+        rows.push(OpeningRow {
+            opening_id: entry.entity_id.clone(),
+            kind: kind_label,
+            host_id: opening.host_entity_id.clone(),
+            host_kind: host_kind,
+            host_level_id: declared_level_of(building, opening.host_entity_id),
+            width_m: width_m,
+            height_m: height_m,
+            area_m2: area_m2,
+            sill_above_host_base_m: sill,
+            head_above_host_base_m: head,
+            cut_attributed: cut_attributed,
+            infill_layer_count: infill_layers,
+            infill_materials: infill_materials,
+        })
+    }
+    OpeningSchedule { rows: rows, door_count: door_count, window_count: window_count, total_area_m2: total_area }
+}
+
+fn opening_row_numeric_cells(row: OpeningRow) -> u64 {
+    // width_m, height_m, area_m2, infill_layer_count always; sill and head
+    // when the host has evaluated bounds.
+    let n: u64 = 4
+    if row.sill_above_host_base_m is .Some(_) { n += 1 }
+    if row.head_above_host_base_m is .Some(_) { n += 1 }
+    n
+}
+
+/// DERIVED count for an openings schedule: per row width, height, area,
+/// infill layer count and sill/head when present; plus doors, windows and
+/// total opening area.
+pub fn opening_schedule_derived_count(schedule: OpeningSchedule) -> u64 {
+    let n: u64 = 3
+    for row in schedule.rows { n += opening_row_numeric_cells(row) }
+    n
+}
+
+// --------------------------------------------------------- element takeoff ----
+
+@derive(std.Json, std.Eq)
+pub struct TakeoffRow {
+    pub entity_id: str,
+    pub element_kind: str,
+    /// Declared level id; "" when the element declares no level (unassigned).
+    pub level_id: str,
+    /// Gross vertical-face elevation area (largest vertical outer face of a
+    /// rectangular vertical outer leaf, walls and partitions only). None when
+    /// the element has no flat rectangular elevation face; nothing is guessed.
+    pub gross_elevation_area_m2: Option<f64>,
+    /// Declared door/window openings on this host (exact rectangles).
+    pub opening_area_m2: f64,
+    /// Gross elevation area minus declared openings and full-height profile
+    /// cuts; None exactly when gross is None.
+    pub net_elevation_area_m2: Option<f64>,
+    /// Authored profile holes and declared profile subtract cuts (full-height).
+    pub profile_cut_area_m2: f64,
+    pub gross_volume_m3: f64,
+    pub net_volume_m3: f64,
+    pub removed_volume_m3: f64,
+    pub plan_area_m2: f64,
+    /// Short basis category for tables: "rectangular elevation outer leaf",
+    /// "non-rectangular profile" or "non-wall element".
+    pub basis: str,
+    pub note: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct LevelTotal {
+    /// Declared level id; "" is the unassigned bucket.
+    pub level_id: str,
+    pub element_count: u64,
+    /// Elements in this level with a gross elevation area (walls/partitions
+    /// with a flat rectangular outer leaf).
+    pub elevation_element_count: u64,
+    pub gross_elevation_area_m2: f64,
+    pub opening_area_m2: f64,
+    pub net_elevation_area_m2: f64,
+    pub net_volume_m3: f64,
+    pub plan_area_m2: f64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TakeoffSchedule {
+    pub rows: Vec<TakeoffRow>,
+    pub level_totals: Vec<LevelTotal>,
+}
+
+/// Gross elevation face: the largest vertical outer face of the outer leaf,
+/// for walls/partitions whose outer leaf is a rectangular vertical extrusion.
+/// Walks the left-nested subtract chain to the outer leaf (openings and cuts
+/// do not change the gross outer leaf). Returns None for non-wall kinds and
+/// for curved or non-rectangular profiles — never a guessed face.
+fn gross_elevation_area_m2(kind: scarpa.ecs.EntityKind, component: scarpa.geometry.Component) -> Option<f64> {
+    let wall_like = match kind {
+        .Boundary { kind: boundary } => boundary == .Wall || boundary == .Partition,
+        _ => false,
+    }
+    if !wall_like { return .None }
+    let tree = component.source.tree
+    if tree.root >= tree.nodes.len() { return .None }
+    let seen = Set.new<u64>()
+    let current = tree.root
+    for _step in 0..tree.nodes.len() {
+        if !seen.insert(current) { return .None }
+        match tree.nodes[current].operation {
+            .Extrusion { rectangle, height_um, .. } => {
+                let dx = (rectangle.max.x_um - rectangle.min.x_um).to_f64()
+                let dy = (rectangle.max.y_um - rectangle.min.y_um).to_f64()
+                let dz = height_um.to_f64()
+                if dx <= 0.0 || dy <= 0.0 || dz <= 0.0 { return .None }
+                let long_side = if dx > dy { dx } else { dy }
+                return .Some(long_side * dz / 1_000_000_000_000.0)
+            },
+            .ProfileExtrusion { profile, axis, length_um, .. } => {
+                if axis != .VerticalZ { return .None }
+                let .Some(sides) = rectangular_profile_sides_um(profile) else { return .None }
+                let long_side = if sides.0 > sides.1 { sides.0 } else { sides.1 }
+                return .Some(long_side * length_um.to_f64() / 1_000_000_000_000.0)
+            },
+            .Subtract { left, .. } => { current = left },
+            _ => return .None,
+        }
+    }
+    .None
+}
+
+/// Sides (um) of a rectangular four-line profile ring without holes, or None.
+/// A rectangle is a parallelogram with equal opposite side vectors and a zero
+/// adjacent dot product (exact integer vectors; dot compared at a declared
+/// 1e-9 relative tolerance for coordinates beyond exact f64 integer range).
+fn rectangular_profile_sides_um(profile: scarpa.profile.Profile2D) -> Option<(f64, f64)> {
+    if profile.holes.len() != 0 { return .None }
+    let outer = profile.outer
+    if outer.segments.len() != 4 { return .None }
+    for segment in outer.segments {
+        match segment {
+            .Line { .. } => {},
+            .Arc { .. } => return .None,
+        }
+    }
+    let p0 = outer.start
+    let p1 = scarpa.profile.ring_segment_end(outer.segments[0])
+    let p2 = scarpa.profile.ring_segment_end(outer.segments[1])
+    let p3 = scarpa.profile.ring_segment_end(outer.segments[2])
+    let e0x = p1.x_um - p0.x_um
+    let e0y = p1.y_um - p0.y_um
+    let e1x = p2.x_um - p1.x_um
+    let e1y = p2.y_um - p1.y_um
+    let e2x = p3.x_um - p2.x_um
+    let e2y = p3.y_um - p2.y_um
+    if e2x != -e0x || e2y != -e0y { return .None }
+    let l0 = std.f64.hypot(e0x.to_f64(), e0y.to_f64())
+    let l1 = std.f64.hypot(e1x.to_f64(), e1y.to_f64())
+    if l0 <= 0.0 || l1 <= 0.0 { return .None }
+    let dot = e0x.to_f64() * e1x.to_f64() + e0y.to_f64() * e1y.to_f64()
+    let bound = 0.000_000_001 * l0 * l1
+    if std.f64.abs(dot) > bound { return .None }
+    .Some((l0, l1))
+}
+
+pub fn takeoff_schedule(building: scarpa.model.Building) -> TakeoffSchedule fails { scarpa.model.ModelError } {
+    let rows: Vec<TakeoffRow> = []
+    for entry in building.entities.geometry {
+        let entity = building.entities.entity(entry.entity_id)?
+        // Opening infill panes are listed through the opening schedule.
+        if entity.kind is .Opening { continue }
+        let report = scarpa.quantities.element_report(building, entry.entity_id)?
+        let opening_area: f64 = 0.0
+        let profile_cut_area: f64 = 0.0
+        for opening in report.openings {
+            if opening.kind == "door" || opening.kind == "window" {
+                opening_area += opening.area_m2
+            } else {
+                profile_cut_area += opening.area_m2
+            }
+        }
+        let gross_elevation = gross_elevation_area_m2(entity.kind, entry.value)
+        let net_elevation: Option<f64> = .None
+        let basis: str = ""
+        let note: str = ""
+        if gross_elevation is .Some(gross) {
+            let deduction = opening_area + profile_cut_area
+            if deduction > gross + 0.000_001 {
+                fail .InvalidModel { detail: "element ${entry.entity_id}: declared openings and profile cuts (${deduction} m2) exceed the gross elevation area (${gross} m2)" }
+            }
+            let net = gross - deduction
+            net_elevation = .Some(if net < 0.0 { 0.0 } else { net })
+            basis = "rectangular elevation outer leaf"
+            note = "rectangular vertical outer leaf: gross elevation area is the largest vertical outer face; net deducts declared openings and full-height profile cuts"
+        } else {
+            let wall_like = match entity.kind {
+                .Boundary { kind: boundary } => boundary == .Wall || boundary == .Partition,
+                _ => false,
+            }
+            if wall_like {
+                basis = "non-rectangular profile"
+                note = "curved or non-rectangular profile: no flat rectangular elevation face; volumes, profile-cut area and plan area only"
+            } else {
+                basis = "non-wall element"
+                note = "not a wall/partition: no elevation takeoff; volumes and plan area from the evaluated element report"
+            }
+        }
+        rows.push(TakeoffRow {
+            entity_id: entry.entity_id.clone(),
+            element_kind: report.element_kind.clone(),
+            level_id: declared_level_of(building, entry.entity_id),
+            gross_elevation_area_m2: gross_elevation,
+            opening_area_m2: opening_area,
+            net_elevation_area_m2: net_elevation,
+            profile_cut_area_m2: profile_cut_area,
+            gross_volume_m3: report.gross_volume_m3,
+            net_volume_m3: report.net_volume_m3,
+            removed_volume_m3: report.removed_volume_m3,
+            plan_area_m2: report.plan_area_m2,
+            basis: basis,
+            note: note,
+        })
+    }
+    let buckets: Vec<str> = []
+    for level in building.levels { buckets.push(level.id.clone()) }
+    let has_unassigned = false
+    for row in rows { if row.level_id == "" { has_unassigned = true } }
+    if has_unassigned { buckets.push("") }
+    let level_totals: Vec<LevelTotal> = []
+    for bucket in buckets {
+        let element_count: u64 = 0
+        let elevation_count: u64 = 0
+        let gross: f64 = 0.0
+        let openings: f64 = 0.0
+        let net_elev: f64 = 0.0
+        let net_volume: f64 = 0.0
+        let plan: f64 = 0.0
+        for row in rows {
+            if row.level_id == bucket {
+                element_count += 1
+                if row.gross_elevation_area_m2 is .Some(value) {
+                    elevation_count += 1
+                    gross += value
+                }
+                openings += row.opening_area_m2
+                if row.net_elevation_area_m2 is .Some(value) { net_elev += value }
+                net_volume += row.net_volume_m3
+                plan += row.plan_area_m2
+            }
+        }
+        if element_count > 0 {
+            level_totals.push(LevelTotal {
+                level_id: bucket.clone(),
+                element_count: element_count,
+                elevation_element_count: elevation_count,
+                gross_elevation_area_m2: gross,
+                opening_area_m2: openings,
+                net_elevation_area_m2: net_elev,
+                net_volume_m3: net_volume,
+                plan_area_m2: plan,
+            })
+        }
+    }
+    TakeoffSchedule { rows: rows, level_totals: level_totals }
+}
+
+fn takeoff_row_numeric_cells(row: TakeoffRow) -> u64 {
+    // opening, profile cut, gross volume, net volume, removed volume, plan
+    // area always; gross and net elevation when present.
+    let n: u64 = 6
+    if row.gross_elevation_area_m2 is .Some(_) { n += 1 }
+    if row.net_elevation_area_m2 is .Some(_) { n += 1 }
+    n
+}
+
+/// DERIVED count for an element takeoff: per row opening area, profile-cut
+/// area, gross/net/removed volume and plan area, plus gross and net elevation
+/// areas when present; per level total: element count, elevation element
+/// count, gross/opening/net elevation areas, net volume and plan area.
+pub fn takeoff_schedule_derived_count(schedule: TakeoffSchedule) -> u64 {
+    let n: u64 = 0
+    for row in schedule.rows { n += takeoff_row_numeric_cells(row) }
+    for total in schedule.level_totals { n += 7 }
+    n
+}
+
+pub fn schedule_derived_count(building: scarpa.model.Building, kind: ScheduleKind) -> u64 fails { scarpa.model.ModelError } {
+    match kind {
+        .Spaces => space_schedule_derived_count(space_schedule(building)?),
+        .Openings => opening_schedule_derived_count(opening_schedule(building)?),
+        .Takeoff => takeoff_schedule_derived_count(takeoff_schedule(building)?),
+    }
+}
+
+/// Register line for one schedule output (same text the output carries).
+pub fn schedule_register_line(building: scarpa.model.Building, kind: ScheduleKind) -> str fails { scarpa.model.ModelError } {
+    let derived = schedule_derived_count(building, kind)?
+    register_line(derived, model_is_nominal(building))
+}
+
+// ------------------------------------------------------------ text output ----
+
+fn f3(value: f64) -> str {
+    scarpa.scene.fmt_fixed(value, PRINT_DECIMALS)
+}
+
+fn design_digest(building: scarpa.model.Building) -> str {
+    let hash = building.design_hash()
+    if hash.len() >= 12 { hash[0..12].clone() } else { hash }
+}
+
+fn model_line(building: scarpa.model.Building) -> str {
+    "Model: schema v${building.schema_version} | design ${design_digest(building)} | units: m, m2, m3 | values printed to 0.001"
+}
+
+fn basis_lines(building: scarpa.model.Building, kind: ScheduleKind, nominal: bool) -> Vec<str> {
+    let sentences: Vec<str> = []
+    match kind {
+        .Spaces => {
+            sentences.push("Basis: floor area and floor perimeter are closed-form measurements of each space's authored 2D footprint profile; a declared space is not an inferred room. Spaces without a declared footprint report no area.")
+            sentences.push("Note: declared space, not an inferred room; areas are derived from the declared boundary profile geometry, never inferred from surrounding walls and not measured on site.")
+        },
+        .Openings => {
+            sentences.push("Basis: declared door/window openings on declared hosts; width and height are the declared host-frame cut rectangles; area = width x height; sill and head are measured from the host's evaluated base z. No frame, sill, head, jamb or reveal is modelled.")
+            sentences.push("Note: an opening whose cut is not attributed in the host subtract chain is marked cut=no; it is still scheduled as a declared opening.")
+        },
+        .Takeoff => {
+            sentences.push("Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts; volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.")
+            sentences.push("Note: per-level totals sum the rows of each declared level; the unassigned bucket holds elements with no declared level.")
+        },
+    }
+    if !nominal {
+        sentences.push("Register note: the model includes as-built survey representation; surveyed facts are not counted by this schedule.")
+    }
+    sentences.push("DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).")
+    sentences
+}
+
+fn level_text(level_id: str) -> str {
+    if level_id.is_empty() { "(unassigned)" } else { level_id.clone() }
+}
+
+fn spaces_row_line(row: SpaceRow) -> str {
+    let area_text = match row.floor_area_m2 {
+        .Some(area) => f3(area),
+        .None => "not claimed",
+    }
+    let perimeter_text = match row.floor_perimeter_m {
+        .Some(value) => f3(value),
+        .None => "not claimed",
+    }
+    "${row.space_id} | ${row.name} | ${level_text(row.level_id)} | ${row.boundary_count} | ${area_text} | ${perimeter_text} | ${row.basis}"
+}
+
+/// Count with a singular/plural noun (e.g. "1 element", "2 elements").
+pub fn count_word(count: u64, singular: str, plural: str) -> str {
+    if count == 1 { "${count} ${singular}" } else { "${count} ${plural}" }
+}
+
+fn spaces_totals_line(schedule: SpaceSchedule) -> str {
+    let spaces = count_word(schedule.rows.len(), "declared space", "declared spaces")
+    "Totals: ${spaces}; ${schedule.with_area} with a declared footprint area; ${schedule.without_area} without; total declared floor area ${f3(schedule.total_floor_area_m2)} m2"
+}
+
+fn openings_row_line(row: OpeningRow) -> str {
+    let sill_text = match row.sill_above_host_base_m { .Some(value) => f3(value), .None => "not evaluated" }
+    let head_text = match row.head_above_host_base_m { .Some(value) => f3(value), .None => "not evaluated" }
+    let cut_text = if row.cut_attributed { "yes" } else { "no" }
+    let materials = if row.infill_materials.len() == 0 { "(none)" } else { std.text.join(row.infill_materials, ", ") }
+    "${row.opening_id} | ${row.kind} | ${row.host_id} | ${row.host_kind} | ${level_text(row.host_level_id)} | ${f3(row.width_m)} | ${f3(row.height_m)} | ${f3(row.area_m2)} | ${sill_text} | ${head_text} | ${cut_text} | ${row.infill_layer_count} | ${materials}"
+}
+
+fn openings_totals_line(schedule: OpeningSchedule) -> str {
+    let doors = count_word(schedule.door_count, "door", "doors")
+    let windows = count_word(schedule.window_count, "window", "windows")
+    "Totals: ${doors}; ${windows}; total opening area ${f3(schedule.total_area_m2)} m2"
+}
+
+fn takeoff_row_line(row: TakeoffRow) -> str {
+    let gross_text = match row.gross_elevation_area_m2 { .Some(value) => f3(value), .None => "n/a" }
+    let net_text = match row.net_elevation_area_m2 { .Some(value) => f3(value), .None => "n/a" }
+    "${row.entity_id} | ${row.element_kind} | ${level_text(row.level_id)} | ${gross_text} | ${f3(row.opening_area_m2)} | ${net_text} | ${f3(row.profile_cut_area_m2)} | ${f3(row.gross_volume_m3)} | ${f3(row.net_volume_m3)} | ${f3(row.removed_volume_m3)} | ${f3(row.plan_area_m2)} | ${row.note}"
+}
+
+fn takeoff_level_total_line(total: LevelTotal) -> str {
+    let elements = count_word(total.element_count, "element", "elements")
+    "Level ${level_text(total.level_id)}: ${elements} (${total.elevation_element_count} with elevation takeoff); gross elevation area ${f3(total.gross_elevation_area_m2)} m2; openings ${f3(total.opening_area_m2)} m2; net elevation area ${f3(total.net_elevation_area_m2)} m2; net volume ${f3(total.net_volume_m3)} m3; plan area ${f3(total.plan_area_m2)} m2"
+}
+
+fn header_lines(building: scarpa.model.Building, kind: ScheduleKind, derived: u64) -> Vec<str> {
+    let nominal = model_is_nominal(building)
+    let lines: Vec<str> = []
+    lines.push("Scarpa schedule — ${kind.title()} [${kind.key()}]")
+    lines.push("Building: ${building.id} — ${building.name}")
+    lines.push(model_line(building))
+    for line in wrap_words(register_line(derived, nominal), 150) { lines.push("Register: ${line}") }
+    for line in basis_lines(building, kind, nominal) { for part in wrap_words(line, 150) { lines.push(part.clone()) } }
+    lines
+}
+
+pub fn render_schedule_text(building: scarpa.model.Building, kind: ScheduleKind) -> str fails { scarpa.model.ModelError } {
+    let lines: Vec<str> = []
+    match kind {
+        .Spaces => {
+            let schedule = space_schedule(building)?
+            let derived = space_schedule_derived_count(schedule)
+            for line in header_lines(building, kind, derived) { lines.push(line.clone()) }
+            lines.push("Columns: space_id | name | level | boundary_count | floor_area_m2 | floor_perimeter_m | basis")
+            for row in schedule.rows { lines.push(spaces_row_line(row)) }
+            lines.push(spaces_totals_line(schedule))
+        },
+        .Openings => {
+            let schedule = opening_schedule(building)?
+            let derived = opening_schedule_derived_count(schedule)
+            for line in header_lines(building, kind, derived) { lines.push(line.clone()) }
+            lines.push("Columns: opening_id | kind | host | host_kind | host_level | width_m | height_m | area_m2 | sill_above_host_base_m | head_above_host_base_m | cut | infill_layers | infill_materials")
+            for row in schedule.rows { lines.push(openings_row_line(row)) }
+            lines.push(openings_totals_line(schedule))
+        },
+        .Takeoff => {
+            let schedule = takeoff_schedule(building)?
+            let derived = takeoff_schedule_derived_count(schedule)
+            for line in header_lines(building, kind, derived) { lines.push(line.clone()) }
+            lines.push("Columns: entity_id | element_kind | level | gross_elevation_area_m2 | opening_area_m2 | net_elevation_area_m2 | profile_cut_area_m2 | gross_volume_m3 | net_volume_m3 | removed_volume_m3 | plan_area_m2 | note")
+            for row in schedule.rows { lines.push(takeoff_row_line(row)) }
+            if schedule.level_totals.len() > 0 { lines.push("Level totals:") }
+            for total in schedule.level_totals { lines.push(takeoff_level_total_line(total)) }
+        },
+    }
+    let text: str = ""
+    for i in 0..lines.len() {
+        text.push(lines[i])
+        text.push("\n")
+    }
+    text
+}
+
+// ------------------------------------------------------------- SVG output ----
+
+const SVG_WIDTH: u64 = 1120
+const SVG_MARGIN_X: f64 = 28.0
+const SVG_TABLE_WIDTH: f64 = 1064.0
+const SVG_ROW_HEIGHT: f64 = 21.0
+const SVG_FONT: str = "11.5"
+const SVG_SMALL_FONT: str = "10.5"
+const SVG_INK: str = "#1B222A"
+const SVG_MUTED: str = "#4B5560"
+const SVG_FRAME: str = "#CBC4B6"
+const SVG_PANEL: str = "#FBFAF7"
+const SVG_BACKGROUND: str = "#F1EEE7"
+const SVG_ACTIVE: str = "#9A9484"
+
+fn svg_header_lines(building: scarpa.model.Building, kind: ScheduleKind, derived: u64) -> Vec<str> fails { scarpa.model.ModelError } {
+    let out: Vec<str> = []
+    let nominal = model_is_nominal(building)
+    let title = "Scarpa schedule — ${kind.title()} [${kind.key()}]"
+    out.push("<text x=\"28\" y=\"36\" font-size=\"20\" font-weight=\"700\" fill=\"${SVG_INK}\">${xml_escape(title)?}</text>")
+    out.push("<text x=\"28\" y=\"57\" font-size=\"12.5\" fill=\"${SVG_MUTED}\">${xml_escape("Building: ${building.id} — ${building.name}")?}</text>")
+    out.push("<text x=\"28\" y=\"75\" font-size=\"11.5\" fill=\"${SVG_MUTED}\">${xml_escape(model_line(building))?}</text>")
+    let y = 93.0
+    for line in wrap_words(register_line(derived, nominal), 150) {
+        out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"11.5\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
+        y += 15.0
+    }
+    for sentence in basis_lines(building, kind, nominal) {
+        for line in wrap_words(sentence, 150) {
+            out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"11\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
+            y += 14.0
+        }
+    }
+    out
+}
+
+fn svg_row(
+    mut out: Vec<str>,
+    y: f64,
+    cells: [str],
+    widths: [f64],
+    bold: bool,
+) -> () fails { scarpa.model.ModelError } {
+    let x = SVG_MARGIN_X
+    if bold {
+        out.push("<line x1=\"${scarpa.scene.fmt_fixed(SVG_MARGIN_X, 1)}\" y1=\"${scarpa.scene.fmt_fixed(y - 15.0, 1)}\" x2=\"${scarpa.scene.fmt_fixed(SVG_MARGIN_X + SVG_TABLE_WIDTH, 1)}\" y2=\"${scarpa.scene.fmt_fixed(y - 15.0, 1)}\" stroke=\"${SVG_ACTIVE}\" stroke-width=\"0.8\"/>")
+    }
+    let fontWeight = if bold { "700" } else { "400" }
+    let font = if bold { SVG_FONT.clone() } else { SVG_SMALL_FONT.clone() }
+    for i in 0..cells.len() {
+        if i < widths.len() {
+            out.push("<text x=\"${scarpa.scene.fmt_fixed(x, 1)}\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"${font}\" font-weight=\"${fontWeight}\" fill=\"${SVG_INK}\">${xml_escape(cells[i])?}</text>")
+        }
+        if i < widths.len() { x += widths[i] }
+    }
+}
+
+fn svg_table(building: scarpa.model.Building, kind: ScheduleKind, start_y: f64) -> Vec<str> fails { scarpa.model.ModelError } {
+    let out: Vec<str> = []
+    let y = start_y
+    match kind {
+        .Spaces => {
+            let schedule = space_schedule(building)?
+            let widths: [f64] = [170.0, 280.0, 90.0, 70.0, 100.0, 110.0, 244.0]
+            let headers: [str] = ["space_id", "name", "level", "boundary_count", "floor_area_m2", "floor_perimeter_m", "basis"]
+            svg_row(mut out, y, headers, widths, true)?
+            y += SVG_ROW_HEIGHT + 4.0
+            for row in schedule.rows {
+                let area_text = match row.floor_area_m2 { .Some(value) => f3(value), .None => "not claimed" }
+                let perimeter_text = match row.floor_perimeter_m { .Some(value) => f3(value), .None => "not claimed" }
+                let basis_short = if row.declared_footprint { "declared footprint (closed form, arc-exact)" } else { "boundary list only (no area claimed)" }
+                let cells: [str] = [row.space_id.clone(), row.name.clone(), level_text(row.level_id), "${row.boundary_count}", area_text, perimeter_text, basis_short.clone()]
+                svg_row(mut out, y, cells, widths, false)?
+                y += SVG_ROW_HEIGHT
+            }
+            y += 6.0
+            out.push("<text x=\"${scarpa.scene.fmt_fixed(SVG_MARGIN_X, 1)}\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"${SVG_FONT}\" font-weight=\"700\" fill=\"${SVG_INK}\">${xml_escape(spaces_totals_line(schedule))?}</text>")
+            y += SVG_ROW_HEIGHT
+        },
+        .Openings => {
+            let schedule = opening_schedule(building)?
+            let widths: [f64] = [140.0, 55.0, 130.0, 100.0, 60.0, 55.0, 55.0, 65.0, 65.0, 65.0, 45.0, 55.0, 174.0]
+            let headers: [str] = ["opening_id", "kind", "host", "host_kind", "host_level", "width_m", "height_m", "area_m2", "sill_m", "head_m", "cut", "layers", "infill_materials"]
+            svg_row(mut out, y, headers, widths, true)?
+            y += SVG_ROW_HEIGHT + 4.0
+            for row in schedule.rows {
+                let sill_text = match row.sill_above_host_base_m { .Some(value) => f3(value), .None => "n/e" }
+                let head_text = match row.head_above_host_base_m { .Some(value) => f3(value), .None => "n/e" }
+                let cut_text = if row.cut_attributed { "yes" } else { "no" }
+                let materials = if row.infill_materials.len() == 0 { "(none)" } else { std.text.join(row.infill_materials, ", ") }
+                let cells: [str] = [row.opening_id.clone(), row.kind.clone(), row.host_id.clone(), row.host_kind.clone(), level_text(row.host_level_id), f3(row.width_m), f3(row.height_m), f3(row.area_m2), sill_text, head_text, cut_text.clone(), "${row.infill_layer_count}", materials]
+                svg_row(mut out, y, cells, widths, false)?
+                y += SVG_ROW_HEIGHT
+            }
+            y += 6.0
+            out.push("<text x=\"${scarpa.scene.fmt_fixed(SVG_MARGIN_X, 1)}\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"${SVG_FONT}\" font-weight=\"700\" fill=\"${SVG_INK}\">${xml_escape(openings_totals_line(schedule))?}</text>")
+            y += SVG_ROW_HEIGHT
+        },
+        .Takeoff => {
+            let schedule = takeoff_schedule(building)?
+            let widths: [f64] = [150.0, 108.0, 62.0, 78.0, 68.0, 78.0, 58.0, 78.0, 78.0, 68.0, 68.0, 160.0]
+            let headers: [str] = ["entity_id", "element_kind", "level", "gross_elev_m2", "openings_m2", "net_elev_m2", "cut_m2", "gross_vol_m3", "net_vol_m3", "removed_m3", "plan_m2", "basis"]
+            svg_row(mut out, y, headers, widths, true)?
+            y += SVG_ROW_HEIGHT + 4.0
+            for row in schedule.rows {
+                let gross_text = match row.gross_elevation_area_m2 { .Some(value) => f3(value), .None => "n/a" }
+                let net_text = match row.net_elevation_area_m2 { .Some(value) => f3(value), .None => "n/a" }
+                let cells: [str] = [row.entity_id.clone(), row.element_kind.clone(), level_text(row.level_id), gross_text, f3(row.opening_area_m2), net_text, f3(row.profile_cut_area_m2), f3(row.gross_volume_m3), f3(row.net_volume_m3), f3(row.removed_volume_m3), f3(row.plan_area_m2), row.basis.clone()]
+                svg_row(mut out, y, cells, widths, false)?
+                y += SVG_ROW_HEIGHT
+            }
+            if schedule.level_totals.len() > 0 {
+                y += 10.0
+                out.push("<text x=\"${scarpa.scene.fmt_fixed(SVG_MARGIN_X, 1)}\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"${SVG_FONT}\" font-weight=\"700\" fill=\"${SVG_INK}\">Level totals</text>")
+                y += 15.0
+                for total in schedule.level_totals {
+                    out.push("<text x=\"${scarpa.scene.fmt_fixed(SVG_MARGIN_X, 1)}\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"${SVG_SMALL_FONT}\" fill=\"${SVG_INK}\">${xml_escape(takeoff_level_total_line(total))?}</text>")
+                    y += 18.0
+                }
+            }
+            y += 8.0
+            let legend = "Row basis: rectangular elevation outer leaf = gross elevation area is the largest vertical outer face; non-rectangular profile = no flat elevation face; non-wall element = no elevation takeoff."
+            for line in wrap_words(legend, 150) {
+                out.push("<text x=\"${scarpa.scene.fmt_fixed(SVG_MARGIN_X, 1)}\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"${SVG_SMALL_FONT}\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
+                y += 14.0
+            }
+        },
+    }
+    out
+}
+
+pub fn render_schedule_svg(building: scarpa.model.Building, kind: ScheduleKind) -> str fails { scarpa.model.ModelError } {
+    let derived = schedule_derived_count(building, kind)?
+    let lines: Vec<str> = []
+    let headers = svg_header_lines(building, kind, derived)?
+    // Header line count fixes the table start y deterministically.
+    let table_y = 93.0 + header_line_extent(building, kind, derived) + 12.0
+    let table = svg_table(building, kind, table_y)?
+    let content: Vec<str> = []
+    for line in headers { content.push(line.clone()) }
+    for line in table { content.push(line.clone()) }
+    // Canvas height: last text baseline plus bottom margin. Table rows are the
+    // tallest block, so scan the emitted y coordinates.
+    let height = canvas_height_for(text_baselines(content))
+    lines.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${SVG_WIDTH}\" height=\"${height}\" viewBox=\"0 0 ${SVG_WIDTH} ${height}\" font-family=\"'Segoe UI', 'Helvetica Neue', Arial, sans-serif\">")
+    let title_text = "Scarpa schedule — ${kind.title()} — ${building.id}"
+    lines.push("<title>${xml_escape(title_text)?}</title>")
+    lines.push("<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>")
+    lines.push("<rect x=\"0\" y=\"0\" width=\"${SVG_WIDTH}\" height=\"${height}\" fill=\"${SVG_BACKGROUND}\"/>")
+    lines.push("<rect x=\"16\" y=\"16\" width=\"${SVG_WIDTH - 32}\" height=\"${height - 32}\" fill=\"${SVG_PANEL}\" stroke=\"${SVG_FRAME}\" stroke-width=\"1\"/>")
+    for line in content { lines.push(line.clone()) }
+    lines.push("</svg>")
+    std.text.join(lines, "\n")
+}
+
+fn header_line_extent(building: scarpa.model.Building, kind: ScheduleKind, derived: u64) -> f64 {
+    let nominal = model_is_nominal(building)
+    let y = 0.0
+    for _line in wrap_words(register_line(derived, nominal), 150) { y += 15.0 }
+    for sentence in basis_lines(building, kind, nominal) {
+        for _line in wrap_words(sentence, 150) { y += 14.0 }
+    }
+    y
+}
+
+fn text_baselines(lines: [str]) -> Vec<f64> {
+    let ys: Vec<f64> = []
+    for line in lines {
+        let at = find_y(line)
+        if at >= 0.0 { ys.push(at) }
+    }
+    ys
+}
+
+fn find_y(element: str) -> f64 {
+    let marker = " y=\""
+    let pieces = element.split(marker)
+    if pieces.len() < 2 { return -1.0 }
+    let rest = pieces[1]
+    let quote = rest.find("\"") ?? 0
+    if quote == 0 { return -1.0 }
+    let text = rest[0..quote].clone()
+    std.num.parse_f64(text) ?? -1.0
+}
+
+fn canvas_height_for(baselines: [f64]) -> u64 {
+    let lowest = 0.0
+    for y in baselines { if y > lowest { lowest = y } }
+    let required: i64 = (lowest + 28.0).round().to_i64()
+    if required < 120 { 120 } else { required.to_u64() }
+}
