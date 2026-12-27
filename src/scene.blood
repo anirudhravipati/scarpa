@@ -141,8 +141,10 @@ pub fn fmt_trimmed(value: f64, decimals: u64) -> str {
 /// `TopProjection` is the uncut straight-down projection; `DirectionalElevation`
 /// is named by its viewing direction; `Axonometric` is the orthographic
 /// isometric projection. `Plan` (horizontal cut at a level datum + cut height)
-/// and `Section` (vertical cut plane) are reserved kinds: no cut plane is
-/// applied and no cut view is emitted in Phase 0.
+/// and `Section` (axis-aligned vertical cut plane) are implemented cut views:
+/// a resolved cut plane selects cut faces and omits beyond-cut geometry, while
+/// an incomplete request (bare `plan`/`section`, no resolved plane) fails typed
+/// `Unsupported` and is never drawn as an uncut projection.
 @derive(std.Eq, Copy)
 pub enum ViewKind {
     Axonometric,
@@ -170,8 +172,11 @@ pub enum CutLook {
     TowardPositiveAxis,
 }
 
-/// Reserved cut-plane record. `Plan` and `Section` views carry one when cut
-/// planes exist; no Phase 0 view implements a cut.
+/// Cut-plane record carried by a resolved `Plan` or `Section` view. For a
+/// plan cut the plane is horizontal (axis 2, look `.TowardPositiveAxis`) and
+/// geometry at or below the plane is kept; for a section the plane is a
+/// vertical `x = const` or `y = const` and the looked-toward side is kept
+/// while the viewer side (opposite the look direction) is removed.
 @derive(std.Eq, Copy)
 pub struct CutPlane {
     pub axis: u8,
@@ -562,9 +567,12 @@ pub struct DatumFaceFact {
     /// Nearest axis index and sign; only exact when `exact_axis` is true.
     pub axis: u8,
     pub sign: i64,
-    /// True when the world datum normal is exactly one signed unit axis
-    /// (magnitude 1000 milli-units); rotated-frame datums are not exact axes
-    /// and carry their true quantized normal instead.
+    /// True when the quantized world datum normal is exactly one signed unit
+    /// axis at the 1 milli-unit resolution of `world_normal` (the true normal
+    /// is always carried in `world_normal`; a rotated frame whose normal
+    /// quantizes to 0.000 in the two perpendicular components therefore reads
+    /// as an axis here, so this is a quantized-axis flag, not a proof of an
+    /// exactly axis-aligned frame).
     pub exact_axis: bool,
     pub world_normal: scarpa.contracts.Normal,
     pub has_stack: bool,
@@ -821,7 +829,12 @@ fn normal_axis(normal: scarpa.contracts.Normal) -> (u8, i64) {
     }
 }
 
-/// True when the quantized normal is exactly one signed world axis.
+/// True when the quantized normal (1 milli-unit resolution, as stored in
+/// `Normal`) is exactly one signed world axis: one nonzero component of
+/// magnitude 1000 and zero elsewhere. Judged on the quantized value, so a
+/// frame with a yaw small enough to round the perpendicular components to 0
+/// also reads true; callers needing exact frame alignment check
+/// `yaw_is_quarter_turn` instead.
 fn normal_is_exact_axis(normal: scarpa.contracts.Normal) -> bool {
     let nonzero: u64 = (if normal.x_milli != 0 { 1 } else { 0 }) + (if normal.y_milli != 0 { 1 } else { 0 }) + (if normal.z_milli != 0 { 1 } else { 0 })
     if nonzero != 1 { return false }

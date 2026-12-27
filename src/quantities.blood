@@ -664,7 +664,11 @@ pub fn element_report(building: scarpa.model.Building, entity_id: str) -> Elemen
     let plan_area = if footprints.len() > 0 { footprint_union_m2(footprints) } else { 0.0 }
     // Profile regions: one outer extrusion with holes per entity is the
     // supported arrangement, so the boundary surface and footprint are exact
-    // closed form (arc-exact).
+    // closed form (arc-exact). A single entity cannot currently evaluate to
+    // both axis fragments and profile regions, but if a mixed entity ever
+    // does, the two plan/surface contributions add (they are evaluated
+    // separately, not unioned across types); keep that invariant in mind if
+    // evaluation gains mixed outputs.
     let arc_count: u64 = 0
     let worst_sagitta: Option<f64> = .None
     let profile_region_count: u64 = 0

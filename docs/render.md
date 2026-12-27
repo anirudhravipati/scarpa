@@ -132,9 +132,11 @@ Header/caption fields:
 `scale: <n> m along <axis> (<px> px)` is chosen deterministically as the
 largest 1/2/5 x 10^n metre length whose projected screen-right length fits the
 strip. The axis is the world horizontal axis that projects most strongly onto
-screen right: `+X` for the uncut views (byte-identical to Phase 0), `+Y` or
-`-Y` for a section looking along ±X, `-X` or `+X` for a section looking along
-±Y, so the bar never degenerates to zero pixels.
+screen right: `+X` for the uncut views (the axis choice is unchanged from
+Phase 0; the wall SVGs differ from their Phase 0 bytes only in one glazing
+caption line, see the Example notes), `+Y` or `-Y` for a section looking along
+±X, `-X` or `+X` for a section looking along ±Y, so the bar never degenerates
+to zero pixels.
 
 ## Cut views (Phase 1)
 
@@ -310,14 +312,16 @@ Committed small SVGs live under [`docs/renders/`](renders/):
   ground level + 1.200 m with dashed grid lines A–D / 1–3; the section cuts at
   x = 6 m looking toward −X with dashed level datum lines (Ground floor
   +0.000 m, Upper floor +3.000 m, Roof +5.700 m). The caption states the
-  profile/arc/rotation tolerances and that spaces are declared boundary lists.
-  The seven Phase 0 SVGs above are byte-identical to their Phase 0 bytes.
+  profile/arc/rotation tolerances. The three wave-field SVGs above are
+  byte-identical to their Phase 0 bytes; the four wall SVGs differ from their
+  Phase 0 bytes in exactly one glazing caption line each (see below).
 
 Phrase-level successor changes (Phase 1 review fixes): the wall renders
 (`wall-axonometric.svg`, `wall-top.svg`, `wall-elevation.svg`,
 `wall-after-axonometric.svg`) were regenerated once so the glazing sentence
 reads `flush at declared host datum (-Y)` instead of presuming an exterior
-datum; the wave-field renders are byte-identical. The committed
+datum; one `<text>` line per SVG changed and every geometry line and hash is
+unchanged. The wave-field renders are byte-identical. The committed
 `examples/wave-field-roof.scarpa.json` was regenerated at schema version 3 (one
 changed line: `schema_version` 2 → 3; geometry, digests and renders unchanged).
 The five `ordinary-house-*.svg` renders are regenerated after the Phase 1

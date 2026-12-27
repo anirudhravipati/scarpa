@@ -26,7 +26,7 @@ remains a compatibility wrapper that builds the Scene and renders one view.
 | `ScenePolygon`, `SceneBox`, `SceneProfileRegion`, `SceneAnnotation`, `ViewDraw` | General planar artifact, solid boxes, cut regions, datum/grid annotations and per-view selection |
 | `MaterialSwatch`, `material_palette`, `swatch_colour`, `neutral_colour` | Material palette and role colours |
 | `SceneBounds`, `AccuracyRecord`, `GeometryRegister` | Bounds and accuracy/provenance |
-| `CaptionFacts`, `DatumFaceFact`, `GlazingFact` | View-neutral caption facts (`DatumFaceFact` carries the nearest axis/sign, `exact_axis` — true only for an exact signed unit axis — and the true quantized `world_normal`; `GlazingFact` carries the declared opening kind) |
+| `CaptionFacts`, `DatumFaceFact`, `GlazingFact` | View-neutral caption facts (`DatumFaceFact` carries the nearest axis/sign, `exact_axis` — true when the quantized `world_normal` is exactly one signed unit axis at 1 milli-unit resolution, so a rotated frame whose normal quantizes to an axis also reads true; `world_normal` always carries the true quantized normal — and `GlazingFact` carries the declared opening kind) |
 | `Scene`, `build_scene` | The built Scene |
 | `visible_face_indices`, `visible_quads`, `legend` | View selection and legend facts |
 | `caption`, `orientation_text`, `ensure_view_supported` | Core-owned vocabulary and view validation |
@@ -51,6 +51,10 @@ Constructors: `view_axonometric`, `view_top_projection`,
 cut_height_um, level_elevation_um)`, `view_section_cut_x(position_um, look)`,
 `view_section_cut_y(position_um, look)`; `view_plan_reserved` and
 `view_section_reserved` build the incomplete requests that fail typed.
+`view_plan_cut` adds the level elevation and cut height with checked
+arithmetic and fails typed `Unsupported` when the sum overflows or leaves the
+bounded ±1e15 micrometre domain (never an integer-overflow trap); through
+`View.resolve`, an unknown level id fails typed `UnknownId { kind: "level" }`.
 
 `ensure_view_supported` rejects incomplete `Plan`/`Section` requests (no
 resolved cut plane), a plan cut that is not z = const looking down, and an
@@ -292,6 +296,11 @@ in-memory Scene; pixels and layout are never part of `design_hash`.
   EnvelopeCoupled build-up (typed `Unsupported`); their faces use the first
   declared stack material or the neutral poche colour.
 - Room detection/emergent areas are intentionally not implemented: spaces are
-  declared boundary lists, and `ElementReport.plan_area_m2` is the sum of
-  evaluated solid footprints, not a room.
+  declared boundary lists, and `ElementReport.plan_area_m2` is the exact
+  projected footprint union of the evaluated prism/height-cell/profile-
+  extrusion solids (deduplicated overlapping fragments; wall before 1.3125 m²,
+  after the inspection edit 1.5625 m²), never a room or a union of rooms.
+  For a mixed entity that has both axis fragments and profile regions the two
+  contributions add (they are evaluated separately, not unioned across
+  types); the supported per-element arrangements keep them separate.
 - No JSON serialization of the Scene; JSON stays Building persistence.

@@ -230,5 +230,9 @@ pre-Phase-1 evaluated result:
   occlusion removal (far polygons clipped against the projections of nearer
   planar faces, depth decided by ray-plane comparison at an interior overlap
   point) with bounded face/fragment budgets. Uncut `axonometric`, `top` and
-  `elevation` outputs for scenes without general geometry or annotations are
-  byte-identical to Phase 0.
+  `elevation` geometry output for scenes without general geometry or
+  annotations is unchanged from Phase 0 (same solids, order and palette); the
+  only byte difference on the rectangular wall fixture is one glazing caption
+  line per SVG, reworded from `flush at exterior datum` to `flush at declared
+  host datum` so a declared datum face is never presumed exterior. Wave-field
+  SVGs are byte-identical to Phase 0.
