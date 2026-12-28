@@ -172,6 +172,20 @@ for fixture, kinds in [
             SCHEDULES.append(('docs/schedules/%s-%s.%s' % (fixture, kind, ext),
                               'examples/%s.scarpa.json' % fixture, kind))
 
+# Committed schedule PDFs that have NO SVG twin (text schedules only): the
+# materials fixture's takeoff and types schedules and the edited fixture's
+# takeoff schedule were written as PDFs without ever being written as SVG, so
+# they are not in SCHEDULES. They are regenerated here so P9-14 byte identity
+# covers every committed PDF artifact.
+ORPHAN_SCHEDULE_PDFS = [
+    ('docs/schedules/office-archetype-families-materials-takeoff.pdf',
+     'examples/office-archetype-families-materials.scarpa.json', 'takeoff'),
+    ('docs/schedules/office-archetype-families-materials-types.pdf',
+     'examples/office-archetype-families-materials.scarpa.json', 'types'),
+    ('docs/schedules/office-archetype-families-materials-edited-takeoff.pdf',
+     'examples/office-archetype-families-materials-edited.scarpa.json', 'takeoff'),
+]
+
 CANONICAL_PLANS = [
     'docs/renders/ordinary-house-plan-ground.svg',
     'docs/renders/school-archetype-plan.svg',
@@ -276,6 +290,11 @@ def regenerate(exe, out_dir, log):
             pdf_target = target[:-4] + '.pdf'
             proc, ms = run([exe, 'schedule', fixture, pdf_target, kind])
             results.append((rel[:-4] + '.pdf', pdf_target, proc.returncode, ms, (proc.stderr or b'').decode('utf-8', 'replace')[:200]))
+    for rel, fixture, kind in ORPHAN_SCHEDULE_PDFS:
+        target = os.path.join(regen, rel)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        proc, ms = run([exe, 'schedule', fixture, target, kind])
+        results.append((rel, target, proc.returncode, ms, (proc.stderr or b'').decode('utf-8', 'replace')[:200]))
     # wall-after: one CLI run then a render of the saved building
     journal = os.path.join(regen, 'wall-journal.json')
     after = os.path.join(regen, 'wall-after.scarpa.json')
@@ -309,7 +328,7 @@ def regenerate(exe, out_dir, log):
 
 # ------------------------------------------------------------ DOM metrics ----
 
-METRICS_PAGE = '''<!doctype html><html><body><div id="host"></div><script>
+METRICS_PAGE = r'''<!doctype html><html><body><div id="host"></div><script>
 async function run() {
   const list = %s;
   const out = [];
@@ -424,6 +443,100 @@ def pillow():
     return Image
 
 
+def parity_sensitivity_probe(out, metrics, name, grid_w=3508, grid_h=2480, threshold_pct=0.005):
+    """Opt-in P9-05 sensitivity control (--sensitivity-probe).
+
+    Copies the regenerated sheet PDF, deletes ONE visible 0.13 mm hatch stroke
+    (a `0.369 w` butt-capped `m ... l S` block — the longest strokes are the
+    hatch lines across the floor-plate cut faces), re-rasterises the copy with
+    WinRT at the same 300 dpi and box-filters it onto the same 150 dpi grid as
+    the parity check, then applies the unchanged text mask and per-channel
+    tolerance 48/255. Returns the measured rise of the differing pixels outside
+    the mask. A single 0.13 mm hairline on A2 is far below the 0.5 % budget, so
+    this shows the measure responds to one missing hairline, not that one
+    missing hairline fails the budget."""
+    import re as _re
+    PT = 2.834645669291338
+    LUT = [255 if i > 48 else 0 for i in range(256)]
+    pdf_src = os.path.join(out, 'regen', 'docs', 'renders', name + '.pdf')
+    data = open(pdf_src, 'rb').read().decode('latin-1')
+    i0 = data.find('stream\n')
+    j0 = data.find('\nendstream', i0)
+    head, body, tail = data[:i0 + 7], data[i0 + 7:j0], data[j0:]
+    blocks = list(_re.finditer(
+        r'q\n[^\n]*RG\n0\.369 w\n[^\n]*\n(-?[\d.]+) (-?[\d.]+) m\n(-?[\d.]+) (-?[\d.]+) l\nS\nQ\n', body))
+    cands = []
+    for bi, b in enumerate(blocks):
+        x1, y1, x2, y2 = (float(v) for v in b.groups())
+        length_mm = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 / PT
+        cands.append((-length_mm, bi))
+    cands.sort()
+    work = os.path.join(out, 'parity-sensitivity')
+    os.makedirs(work, exist_ok=True)
+    Image = pillow()
+    from PIL import ImageChops, ImageDraw
+    edge = Image.open(os.path.join(out, 'captures', name + '-150dpi.png')).convert('RGB')
+    win = Image.open(os.path.join(out, 'pdf-raster', name, 'page1.png')).convert('RGB')
+    rw, rh = win.size
+    if edge.size != (rw, rh):
+        edge = edge.crop((0, 0, rw, rh))
+    ag = edge.resize((grid_w, grid_h), Image.BOX)
+    sheet_scale = grid_w / 594.0
+    mask = Image.new('L', (grid_w, grid_h), 0)
+    draw = ImageDraw.Draw(mask)
+    for doc in metrics:
+        if not doc.get('file', '').endswith(name + '.svg') or 'boxes' not in doc:
+            continue
+        for bx in doc['boxes']:
+            draw.rectangle([int((bx['x'] - 2.5) * sheet_scale), int((bx['base'] - bx['fs'] * 1.6) * sheet_scale),
+                            int((bx['x'] + bx['w'] * 2.1 + 8.0) * sheet_scale), int((bx['base'] + bx['fs'] * 0.7) * sheet_scale)], fill=255)
+    inv_mask = ImageChops.invert(mask)
+    total = grid_w * grid_h
+
+    def outside_counts(img):
+        diff = ImageChops.difference(ag, img)
+        r_, g_, bl_ = diff.split()
+        worst = ImageChops.lighter(ImageChops.lighter(r_, g_), bl_)
+        changed = worst.point(LUT)
+        outside = ImageChops.multiply(changed, inv_mask)
+        return changed.histogram()[255], outside.histogram()[255]
+
+    base_all, base_out = outside_counts(win.resize((grid_w, grid_h), Image.BOX))
+    result = {'sheet': name, 'grid': [grid_w, grid_h], 'strokes_in_pdf': len(blocks),
+              'baseline_outside_text_px': base_out, 'baseline_outside_text_pct': round(100.0 * base_out / total, 3),
+              'threshold_pct': threshold_pct, 'attempts': []}
+    m_len = _re.search(r'/Length (\d+) >>\nstream\n', head)
+    for neg_len, bi in cands[:3]:
+        b = blocks[bi]
+        body2 = body[:b.start()] + body[b.end():]
+        head2 = head[:m_len.start(1)] + str(len(body2)) + head[m_len.end(1):]
+        cand_pdf = os.path.join(work, '%s-minus-one-stroke-%d.pdf' % (name, bi))
+        with open(cand_pdf, 'wb') as fh:
+            fh.write((head2 + body2 + tail).encode('latin-1'))
+        rdir = os.path.join(work, 'raster-%d' % bi)
+        proc, _ = run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                       os.path.join('scripts', 'pdf-raster.ps1'), cand_pdf, rdir, '300'])
+        rpng = os.path.join(rdir, 'page1.png')
+        if proc.returncode != 0 or not os.path.exists(rpng):
+            result['attempts'].append({'block': bi, 'error': 'raster failed'})
+            continue
+        bm = Image.open(rpng).convert('RGB').resize((grid_w, grid_h), Image.BOX)
+        a1, o1 = outside_counts(bm)
+        delta_px = o1 - base_out
+        delta_pct = 100.0 * delta_px / total
+        result['attempts'].append({'block': bi, 'stroke_length_mm': round(-neg_len, 2),
+                                   'modified_outside_text_px': o1, 'modified_outside_text_pct': round(100.0 * o1 / total, 3),
+                                   'delta_outside_text_px': delta_px, 'delta_outside_text_pct': round(delta_pct, 4)})
+        if delta_pct >= threshold_pct:
+            result.update({'chosen_block': bi, 'stroke_length_mm': round(-neg_len, 2),
+                           'modified_outside_text_px': o1, 'modified_outside_text_pct': round(100.0 * o1 / total, 3),
+                           'delta_outside_text_px': delta_px, 'delta_outside_text_pct': round(delta_pct, 4),
+                           'result': 'PASS'})
+            return result
+    result['result'] = 'FAIL'
+    return result
+
+
 def diff_png_pure(a_path, b_path, out_diff):
     """Pixel diff with Pillow only: changed = any channel differs by > tol."""
     Image = pillow()
@@ -456,6 +569,7 @@ def main():
     ap.add_argument('--blood', default='')
     ap.add_argument('--branch', default='')
     ap.add_argument('--update-goldens', action='store_true')
+    ap.add_argument('--sensitivity-probe', action='store_true')
     args = ap.parse_args()
 
     out = os.path.abspath(args.out)
@@ -1116,6 +1230,24 @@ def main():
                      ', '.join('%s %.3f%%' % (r['sheet'], r.get('changed_outside_text_pct', -1)) for r in parity_rows)),
                  'page box = paper mm +/-0.1; one PDF page per sheet/schedule page; extracted text = SVG text; differing pixels <= 0.5% outside substituted-font glyph boxes; deterministic; metadata; no timestamps; no /Image',
                  '0.1 mm / 0.5% / exact bytes', pdf_ok and parity_ok, 'metrics/pdf.json, metrics/pdf-parity.json')
+    # --- 8b-sens. opt-in P9-05 sensitivity control (--sensitivity-probe): delete
+    # one visible 0.13 mm hatch stroke from a copy of the families sheet PDF and
+    # re-measure the same box-filtered parity (unchanged grid, mask, tolerance).
+    if args.sensitivity_probe:
+        sens = parity_sensitivity_probe(out, metrics, 'office-archetype-families-sheet-a101')
+        with open(os.path.join(out, 'metrics', 'pdf-parity-sensitivity.json'), 'w', encoding='utf-8') as fh:
+            json.dump(sens, fh, indent=1)
+        if sens.get('result') == 'PASS':
+            sens_obs = ('deleted one %.2f mm 0.13 mm hatch stroke (stroke block %d) from a copy of the %s PDF: differing pixels outside the text mask rose from %.3f%% to %.3f%% (+%d px = +%.4f%% of the page)' % (
+                sens['stroke_length_mm'], sens['chosen_block'], sens['sheet'], sens['baseline_outside_text_pct'],
+                sens['modified_outside_text_pct'], sens['delta_outside_text_px'], sens['delta_outside_text_pct']))
+        else:
+            sens_obs = 'no candidate stroke raised the measure above %.4f%% (strokes tried: %s)' % (
+                sens['threshold_pct'], len(sens.get('attempts', [])))
+        counts_check(checks, 'P9-05-sensitivity', 'P9-05 raster-parity sensitivity control (one deleted 0.13 mm hatch stroke)',
+                     sens_obs,
+                     'the box-filtered parity measure responds to one missing 0.13 mm hairline: rise >= %.3f%% of the page (one missing hairline on A2 is far below the 0.5%% budget)' % sens['threshold_pct'],
+                     'rise > 0', sens.get('result') == 'PASS', 'metrics/pdf-parity-sensitivity.json')
 
     # --- 8c. paginated schedule sheets [P9-07]
     pag_rows = []
@@ -1142,7 +1274,8 @@ def main():
                 line = line.strip()
                 if line.count(' | ') >= 6 and not line.startswith(('Columns', 'Register', 'Basis', 'Note', 'Totals', 'Level ')):
                     row_ids.append(line.split(' | ')[0])
-        missing_ids = [i for i in row_ids if ('>%s</text>' % i) not in s]
+        missing_ids = [i for i in row_ids if s.count('>%s</text>' % i) == 0]
+        duplicate_ids = [i for i in row_ids if s.count('>%s</text>' % i) > 1]
         # "page k of N" appears on each page group (one per page)
         tag_counts = [len(re.findall(r'page %d of %d' % (k + 1, n_pages), s)) for k in range(max(1, n_pages))]
         if kind == 'takeoff':
@@ -1152,11 +1285,12 @@ def main():
         else:
             tail_ok = totals_count == 1
         ok = (n_pages >= 1 and fixed and len(groups) == n_pages and all(tags) and len(missing_ids) == 0
-              and tail_ok and all(t == 1 for t in tag_counts))
+              and len(duplicate_ids) == 0 and tail_ok and all(t == 1 for t in tag_counts))
         if not ok:
             pag_ok = False
         pag_rows.append({'artifact': rel, 'pages': n_pages, 'page_px': [pw, ph], 'fixed_page': fixed,
                          'page_groups': len(groups), 'rows': len(row_ids), 'missing_rows': len(missing_ids),
+                         'duplicate_rows': len(duplicate_ids),
                          'totals_once': (totals_count >= 1 and totals_count == (s.count(totals_marker) if totals_marker == '>Level totals</text>' else 1)),
                          'page_tags_ok': all(t == 1 for t in tag_counts),
                          'result': 'PASS' if ok else 'FAIL'})
@@ -1275,6 +1409,7 @@ def main():
     captures = []
     golden_rows = []
     golden_ok = True
+    goldens_changed = []
     A2_W, A2_H = 2245, 1587
     sheet_pngs = {}
     for rel, fixture, sheet_id, title, panels in SHEETS:
@@ -1287,8 +1422,13 @@ def main():
         sheet_pngs[name] = png
         golden = os.path.join(goldens_dir, name + '.png')
         if args.update_goldens or not os.path.exists(golden):
+            prev_sha = sha256_file(golden) if os.path.exists(golden) else None
             os.makedirs(goldens_dir, exist_ok=True)
             shutil.copyfile(png, golden)
+            new_sha = sha256_file(golden)
+            if prev_sha != new_sha:
+                goldens_changed.append({'golden': name, 'action': 'created' if prev_sha is None else 'updated',
+                                        'previous_sha256': prev_sha, 'new_sha256': new_sha})
         if os.path.exists(golden):
             d = diff_png_pure(golden, png, os.path.join(out, 'diff', name + '.png'))
             pct = d.get('pct', 100.0)
@@ -1415,7 +1555,7 @@ def main():
         'checks': checks,
         'regen_mismatches': mismatches,
         'pixel_diffs': golden_rows,
-        'goldens_changed': [],
+        'goldens_changed': goldens_changed,
         'state_matrix': [],
         'waivers': [],
         'rerun': {

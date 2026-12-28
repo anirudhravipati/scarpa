@@ -1,4 +1,4 @@
-﻿/// Deterministic vector PDF writer for Scarpa sheets and schedules (P9-05).
+/// Deterministic vector PDF writer for Scarpa sheets and schedules (P9-05).
 ///
 /// The input is the SVG document `scarpa.sheet.render_sheet` or
 /// `scarpa.schedules.render_schedule_svg` emits (a restricted, deterministic

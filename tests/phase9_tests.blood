@@ -1,4 +1,4 @@
-﻿namespace scarpa.phase9_tests
+namespace scarpa.phase9_tests
 
 // Phase 9: issuable drawing set — typography floors, header wrapping,
 // lineweights, contrast tokens, witness lines, storey column, titleblock

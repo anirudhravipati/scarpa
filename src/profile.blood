@@ -251,7 +251,7 @@ pub fn ring_perimeter_um(ring: ProfileRing) -> f64 fails { scarpa.model.ModelErr
 /// (no repeated closing vertex). Each arc becomes `chord_count` chords; the
 /// last arc endpoint is exactly the declared ring point.
 /// Tangent-continuity tolerance for a ring vertex: a join whose tangents
-/// differ by more than one degree is a true crease (outlined); a create
+/// differ by more than one degree is a true crease (outlined); a crease
 /// joining two arcs that continue smoothly (a full circle authored as two
 /// arcs) or an arc continuing into a collinear line is a smooth join.
 pub const CREASE_TANGENT_COS_TOL: f64 = 0.999_847_695_2

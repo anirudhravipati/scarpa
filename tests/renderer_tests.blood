@@ -1,4 +1,4 @@
-﻿/// Native checks for the diagnostic renderer: shared evaluated-material query,
+/// Native checks for the diagnostic renderer: shared evaluated-material query,
 /// deterministic orthographic SVG views, legend palette, bundled wall and
 /// synthetic wave-field roof output, post-inspection wall diff, CLI dispatch and
 /// typed rejection of unsupported geometry.
