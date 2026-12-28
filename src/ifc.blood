@@ -1825,7 +1825,9 @@ pub struct StoreySummary {
     pub footprint_total_m2: f64,
     pub net_total_m2: f64,
     pub gross_total_m2: f64,
+    pub footprint_count: u64,
     pub net_quantity_count: u64,
+    pub gross_quantity_count: u64,
 }
 
 @derive(std.Eq)
@@ -1913,6 +1915,26 @@ fn format_area(value: Option<f64>) -> str {
         .Some(area) => "${format_fixed(area, 4)} m2",
         .None => "not claimed",
     }
+}
+
+/// Computed footprint phrase: measured from imported space geometry (FootPrint
+/// curve or horizontal SweptSolid profile), not a declared IFC quantity. With
+/// no imported footprint the value is an explicit "no imported space
+/// footprints" note rather than a bare zero.
+fn footprint_phrase(total_m2: f64, count: u64) -> str {
+    if count == 0 {
+        return "computed footprint 0.0000 m2 (no imported space footprints)"
+    }
+    "computed footprint ${format_fixed(total_m2, 4)} m2 (${count} declared footprints)"
+}
+
+/// Declared IFC quantity phrase: `not claimed` whenever the file declares no
+/// such quantity, never a zero standing in for a missing measurement.
+fn quantity_phrase(label: str, total_m2: f64, count: u64) -> str {
+    if count == 0 {
+        return "${label} not claimed (0 declared quantities)"
+    }
+    "${label} ${format_fixed(total_m2, 4)} m2 (${count} declared quantities)"
 }
 
 fn format_delta(value: Option<f64>) -> str {
@@ -2947,15 +2969,17 @@ pub fn import_ifc(text: str, file_label: str) -> ImportOutcome fails { scarpa.mo
         let net_sum: f64 = 0.0
         let gross_sum: f64 = 0.0
         let net_q_count: u64 = 0
+        let gross_q_count: u64 = 0
+        let storey_fp_count: u64 = 0
         for row in space_rows {
             if row.level_id == l.id {
                 count += 1
-                match row.footprint_area_m2 { .Some(v) => fp_sum += v, .None => {} }
+                match row.footprint_area_m2 { .Some(v) => { fp_sum += v; storey_fp_count += 1 }, .None => {} }
                 match row.net_floor_area_m2 { .Some(v) => { net_sum += v; net_q_count += 1 }, .None => {} }
-                match row.gross_floor_area_m2 { .Some(v) => gross_sum += v, .None => {} }
+                match row.gross_floor_area_m2 { .Some(v) => { gross_sum += v; gross_q_count += 1 }, .None => {} }
             }
         }
-        storey_rows.push(StoreySummary { level_id: l.id.clone(), name: l.name.clone(), elevation_um: l.elevation_um, space_count: count, footprint_total_m2: fp_sum, net_total_m2: net_sum, gross_total_m2: gross_sum, net_quantity_count: net_q_count })
+        storey_rows.push(StoreySummary { level_id: l.id.clone(), name: l.name.clone(), elevation_um: l.elevation_um, space_count: count, footprint_total_m2: fp_sum, net_total_m2: net_sum, gross_total_m2: gross_sum, footprint_count: storey_fp_count, net_quantity_count: net_q_count, gross_quantity_count: gross_q_count })
     }
     let imported_count: u64 = 0
     let unsupported_count: u64 = 0
@@ -3020,18 +3044,19 @@ pub fn render_report(report: ImportReport) -> str {
             if row.ifc_type == "IfcOpeningElement" { imported_openings += 1 }
         }
     }
-    out.push("levels: ${report.levels.len()}; imported boundary elements: ${imported_boundaries}; imported openings: ${imported_openings}; spaces: ${report.space_count} (with declared footprint: ${report.footprint_count})\n")
+    out.push("levels: ${report.levels.len()}; imported boundary elements: ${imported_boundaries}; imported openings: ${imported_openings}; spaces: ${report.space_count} (with computed footprint: ${report.footprint_count})\n")
+    out.push("\nBasis: computed footprint is measured from imported IfcSpace geometry (FootPrint curve or horizontal SweptSolid profile) and is not a claimed IFC quantity; NetFloorArea / GrossFloorArea are declared IFC BaseQuantities values and print 'not claimed' when the file declares none, never 0 as a claim.\n")
     out.push("\nStoreys (ascending elevation; areas m2):\n")
     for level in report.levels {
-        out.push("  ${level.level_id} '${level.name}' elevation ${level.elevation_um} um: ${level.space_count} spaces; footprint ${format_fixed(level.footprint_total_m2, 4)}; NetFloorArea ${format_fixed(level.net_total_m2, 4)} (${level.net_quantity_count} quantities); GrossFloorArea ${format_fixed(level.gross_total_m2, 4)}\n")
+        out.push("  ${level.level_id} '${level.name}' elevation ${level.elevation_um} um: ${level.space_count} spaces; ${footprint_phrase(level.footprint_total_m2, level.footprint_count)}; ${quantity_phrase("NetFloorArea", level.net_total_m2, level.net_quantity_count)}; ${quantity_phrase("GrossFloorArea", level.gross_total_m2, level.gross_quantity_count)}\n")
     }
-    out.push("\nSpaces (declared footprint vs IFC BaseQuantities NetFloorArea / GrossFloorArea; areas m2):\n")
+    out.push("\nSpaces (computed footprint vs declared IFC BaseQuantities NetFloorArea / GrossFloorArea; areas m2):\n")
     for s in report.spaces {
         out.push("  #${s.step_id} '${s.display_name}' [${s.level_id}] ifc_name='${s.ifc_name}' long_name='${s.long_name}': footprint ${format_area(s.footprint_area_m2)}; NetFloorArea ${format_area(s.net_floor_area_m2)}; GrossFloorArea ${format_area(s.gross_floor_area_m2)}; net-vs-footprint ${format_delta(s.net_delta_m2)}")
         if !s.note.is_empty() { out.push("; ${s.note}") }
         out.push("\n")
     }
-    out.push("\nTotals: ${report.space_count} spaces (${report.net_quantity_count} NetFloorArea quantities); footprint ${format_fixed(report.total_footprint_m2, 4)} m2; NetFloorArea ${format_fixed(report.total_net_floor_area_m2, 4)} m2; GrossFloorArea ${format_fixed(report.total_gross_floor_area_m2, 4)} m2\n")
+    out.push("\nTotals: ${report.space_count} spaces; ${footprint_phrase(report.total_footprint_m2, report.footprint_count)}; ${quantity_phrase("NetFloorArea", report.total_net_floor_area_m2, report.net_quantity_count)}; ${quantity_phrase("GrossFloorArea", report.total_gross_floor_area_m2, report.gross_quantity_count)}\n")
     out.push("\nDoor widths (IfcDoor OverallWidth attribute, metres):\n")
     for row in report.door_widths {
         let width_text = match row.width_m { .Some(value) => "${format_fixed(value, 3)} m", .None => "not declared" }

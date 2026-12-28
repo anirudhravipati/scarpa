@@ -169,15 +169,17 @@ schema: IFC4 | IFC2X3
 exporter: <FILE_NAME originating_system>
 length unit: metre (1000000 micrometres per unit)
 STEP entity records: <total>; retained subset records: <retained>
-levels: L; imported boundary elements: B; imported openings: O; spaces: S (with declared footprint: F)
+levels: L; imported boundary elements: B; imported openings: O; spaces: S (with computed footprint: F)
+
+Basis: computed footprint is measured from imported IfcSpace geometry (FootPrint curve or horizontal SweptSolid profile) and is not a claimed IFC quantity; NetFloorArea / GrossFloorArea are declared IFC BaseQuantities values and print 'not claimed' when the file declares none, never 0 as a claim.
 
 Storeys (ascending elevation; areas m2):
-  <level_id> '<name>' elevation <um> um: <n> spaces; footprint <m2>; NetFloorArea <m2> (<k> quantities); GrossFloorArea <m2>
+  <level_id> '<name>' elevation <um> um: <n> spaces; computed footprint <m2> (<k> declared footprints) | computed footprint 0.0000 m2 (no imported space footprints); NetFloorArea <m2> (<k> declared quantities) | NetFloorArea not claimed (0 declared quantities); GrossFloorArea <m2> (<k> declared quantities) | GrossFloorArea not claimed (0 declared quantities)
 
-Spaces (declared footprint vs IFC BaseQuantities NetFloorArea / GrossFloorArea; areas m2):
+Spaces (computed footprint vs declared IFC BaseQuantities NetFloorArea / GrossFloorArea; areas m2):
   #<step> '<display>' [<level_id>] ifc_name='<Name>' long_name='<LongName>': footprint <m2|not claimed>; NetFloorArea <m2|not claimed>; GrossFloorArea <m2|not claimed>; net-vs-footprint <delta|n/a>[; note]
 
-Totals: N spaces (K NetFloorArea quantities); footprint ... m2; NetFloorArea ... m2; GrossFloorArea ... m2
+Totals: N spaces; computed footprint <m2> (<k> declared footprints) | computed footprint 0.0000 m2 (no imported space footprints); NetFloorArea <m2> (<k> declared quantities) | NetFloorArea not claimed (0 declared quantities); GrossFloorArea <m2> (<k> declared quantities) | GrossFloorArea not claimed (0 declared quantities)
 
 Door widths (IfcDoor OverallWidth attribute, metres):
   #<step> '<Name>': <m> m | not declared
@@ -194,6 +196,23 @@ Summary: T tracked entities: I imported, U unsupported, S skipped (out of scope)
 Limits: read-only import; IFC2X3/IFC4 subset only; no IFC export; ...
 Design digest: <64 hex>
 ```
+
+Two different owners are reported with two different words. **`computed
+footprint`** is measured from imported `IfcSpace` geometry (FootPrint curve
+or horizontal SweptSolid profile) and is *not* a claimed IFC quantity: it
+stays a printed number even where the space carries no IFC area quantities,
+and a storey (or the whole file) with zero imported space footprints prints
+`computed footprint 0.0000 m2 (no imported space footprints)` rather than a
+bare zero. **`NetFloorArea` and `GrossFloorArea`** are *declared IFC
+BaseQuantities values*: when the file declares none for a space, a storey or
+the whole file, the per-space row prints `not claimed`, and the storey line
+and Totals line print `not claimed (0 declared quantities)` with the count of
+declared quantities — never `0.0000` as a claim (Duplex's `GSA Space Areas`,
+WBDG's, Dental's and the MEP files' quantity sets are not `NetFloorArea`).
+The header `(with computed footprint: F)` counts spaces with a computed
+footprint; the `net-vs-footprint` delta is `n/a` unless both a computed
+footprint and a declared `NetFloorArea` exist. Door widths print `not
+declared` when `IfcDoor.OverallWidth` is absent.
 
 By-type rows are printed in a fixed canonical order (walls, slabs, roofs,
 columns, openings, doors, windows, spaces, then the recognised out-of-scope
@@ -284,9 +303,15 @@ SHA-256 verified before use (`707a032566dee8e969a44d95509be46d646440e2443624709f
 | summary | — | 289 tracked: 83 imported (57 boundaries + 5 openings + 21 spaces), 95 unsupported, 111 skipped |
 
 Duplex's Revit quantity sets are `GSA Space Areas` / `GSA BIM Area`, not
-`NetFloorArea`; the report prints `NetFloorArea not claimed` for every
-space rather than inventing a mapping. Imported-model design digest:
-`9ea97666658b…`.
+`NetFloorArea`; the report prints `NetFloorArea not claimed` for every space
+row and `NetFloorArea not claimed (0 declared quantities); GrossFloorArea not
+claimed (0 declared quantities)` on every storey line and on the Totals line
+(`Totals: 21 spaces; computed footprint 354.3588 m2 (17 declared footprints);
+NetFloorArea not claimed (0 declared quantities); GrossFloorArea not claimed
+(0 declared quantities)`) rather than inventing a mapping or printing zero;
+the geometry-derived computed footprint stays printed (`T/FDN` has none, so
+its line reads `computed footprint 0.0000 m2 (no imported space footprints)`).
+Imported-model design digest: `9ea97666658b…`.
 
 ### G4 — stretch corpus (indicative, reported; not blocking)
 
@@ -294,14 +319,14 @@ All files verified against the cache; same counters reported (no test gate):
 
 | File | Schema | Levels | Spaces | Imported (boundaries + openings + spaces) | Skipped | Notes |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| `digital_hub_arc.ifc` | IFC4 | 3 | 64 | 64 (spaces only; Revit mapped/tessellated bodies Unsupported) | 336 | **64 `NetFloorArea` quantities sum 2842.1215 m²** (oracle 2842.12); spaces have no footprint under the subset |
-| `wbdg_office_arc.ifc` | IFC2X3 | 3 | 99 | 601 | 146 | 468 boundaries, 34 openings; 89 declared footprints (2018.3138 m²); GSA-style area quantities are not `NetFloorArea` |
-| `dental_clinic_arc.ifc` | IFC2X3 | 4 | 269 | 1361 | 1261 | 263 declared footprints (6106.7802 m²); includes space `2A12` with LongName `X-RAY` (and `2A12-A` `X-RAY ALCOVE`) |
-| `sixty5_str.ifc` | IFC2X3 | 19 | 0 | 311 | 608 | structure-only: 19 storeys, 354 beams / 106 footings / 146 piles skipped, 1284 openings counted |
+| `digital_hub_arc.ifc` | IFC4 | 3 | 64 | 64 (spaces only; Revit mapped/tessellated bodies Unsupported) | 336 | **64 `NetFloorArea` quantities sum 2842.1215 m²** (oracle 2842.12); no imported space footprints, so the report prints `computed footprint 0.0000 m2 (no imported space footprints)` while the declared quantities stay real |
+| `wbdg_office_arc.ifc` | IFC2X3 | 3 | 99 | 601 | 146 | 468 boundaries, 34 openings; 89 declared footprints (2018.3138 m²); GSA-style area quantities are not `NetFloorArea`, so NetFloorArea/GrossFloorArea print `not claimed` |
+| `dental_clinic_arc.ifc` | IFC2X3 | 4 | 269 | 1361 | 1261 | 263 declared footprints (6106.7802 m²); no `NetFloorArea` quantities (prints `not claimed`); includes space `2A12` with LongName `X-RAY` (and `2A12-A` `X-RAY ALCOVE`) |
+| `sixty5_str.ifc` | IFC2X3 | 19 | 0 | 311 | 608 | structure-only: 19 storeys, 354 beams / 106 footings / 146 piles skipped, 1284 openings counted; Totals print `0 spaces; computed footprint 0.0000 m2 (no imported space footprints); NetFloorArea not claimed (0 declared quantities); GrossFloorArea not claimed (0 declared quantities)` |
 | `ac20_arc.ifc` | IFC4 | 5 | 82 | 180 | 269 | 82 `NetFloorArea` quantities 1939.3839 m²; footprint 1970.2000 m² |
 | `smiley_west_arc.ifc` | IFC4 | 5 | 140 | 338 | 160 | 140 footprints 1873.3035 m²; NetFloorArea 1821.1689 m²; Gross 1877.4937 m² |
-| `duplex_mep.ifc` | IFC2X3 | 3 | 42 | 42 | 926 | MEP-only file: 926 MEP/flow elements skipped (out of scope), spaces still declared; 0 geometry |
-| `digital_hub_heating.ifc` | IFC4 | 3 | 0 | 0 | 1047 | MEP-only (pipes/fittings/ports/heaters) all skipped |
+| `duplex_mep.ifc` | IFC2X3 | 3 | 42 | 42 | 926 | MEP-only file: 926 MEP/flow elements skipped (out of scope), spaces still declared; 0 geometry; footprint and NetFloorArea print `no imported space footprints` / `not claimed` |
+| `digital_hub_heating.ifc` | IFC4 | 3 | 0 | 0 | 1047 | MEP-only (pipes/fittings/ports/heaters) all skipped; Totals print `0 spaces; computed footprint 0.0000 m2 (no imported space footprints)` and `not claimed` quantities |
 
 Wall-clock for each single CLI import on the recording host (cold process,
 including startup): FZK 87 ms, Duplex 70 ms, DigitalHub 187 ms, WBDG 184 ms,
@@ -378,7 +403,7 @@ types and every retained in-scope entity are.
 - Synthetic fixture: `Building.to_json` and `render_report` are byte-identical
   across two imports (tested); the CLI double import to separate paths has
   identical SHA-256 for both the saved JSON (`7DC983F8503DF454…` at the
-  recorded run) and the disposition report (`85BBEDEEF6ABEF4A…`); the design
+  recorded run) and the disposition report (`859EF7E6ADE4C483…`); the design
   digest is pinned `88b0649070c6…`.
 - Corpus FZK: importing `fzk_house_arc.ifc` twice in the CLI produced
   byte-identical saved JSON (hash comparison `True`), design

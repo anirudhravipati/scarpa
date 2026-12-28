@@ -302,6 +302,7 @@ test "unit conversion: millimetre and centimetre fixtures give exact micrometre 
         let mm = scarpa.ifc.import_ifc(mm_text, SYNTHETIC_MM.clone())?
         assert mm.report.length_unit == "millimetre"
         assert mm.report.unit_um == 1_000.0
+        assert mm.building.design_hash()[0..12] == "a18f6069457a"
         assert mm.building.levels[1].elevation_um == 3_000_000
         assert mm.building.entities.geometry.len() == 1
         let component = mm.building.entities.geometry[0].value
@@ -317,6 +318,7 @@ test "unit conversion: millimetre and centimetre fixtures give exact micrometre 
         let cm = scarpa.ifc.import_ifc(cm_text, SYNTHETIC_CM.clone())?
         assert cm.report.length_unit == "centimetre"
         assert cm.report.unit_um == 10_000.0
+        assert cm.building.design_hash()[0..12] == "a18f6069457a"
         assert cm.building.levels[1].elevation_um == 3_000_000
         assert cm.building.entities.geometry.len() == 1
         match cm.building.entities.geometry[0].value.source.tree.nodes[0].operation {
@@ -326,6 +328,14 @@ test "unit conversion: millimetre and centimetre fixtures give exact micrometre 
             },
             _ => assert false,
         }
+        // No spaces and no IFC quantities: the report says `not claimed` and
+        // names the absence of imported footprints, never a bare 0.0000 as a claim.
+        let mm_report = scarpa.ifc.render_report(mm.report)
+        assert mm_report.contains("  ground-floor 'Ground floor' elevation 0 um: 0 spaces; computed footprint 0.0000 m2 (no imported space footprints); NetFloorArea not claimed (0 declared quantities); GrossFloorArea not claimed (0 declared quantities)\n")
+        assert mm_report.contains("Totals: 0 spaces; computed footprint 0.0000 m2 (no imported space footprints); NetFloorArea not claimed (0 declared quantities); GrossFloorArea not claimed (0 declared quantities)\n")
+        assert !mm_report.contains("NetFloorArea 0.0000")
+        assert !mm_report.contains("GrossFloorArea 0.0000")
+        assert mm.report.footprint_count == 0 && mm.report.net_quantity_count == 0 && mm.report.gross_quantity_count == 0
     }
 }
 
@@ -412,6 +422,7 @@ test "FZK Haus IFC4 gate: 2 levels, 7 spaces, exact areas and counts, 7 NetFloor
                 let ground = report.levels[0]
                 assert ground.name == "Erdgeschoss"
                 assert ground.space_count == 6
+                assert ground.footprint_count == 6 && ground.net_quantity_count == 6 && ground.gross_quantity_count == 6
                 assert close(ground.footprint_total_m2, 101.3851, 0.05)
                 assert close(ground.net_total_m2, 98.8271, 0.05)
                 assert close(ground.gross_total_m2, 101.3851, 0.05)
@@ -458,6 +469,9 @@ test "FZK Haus IFC4 gate: 2 levels, 7 spaces, exact areas and counts, 7 NetFloor
                 assert widths_ok
                 let rendered = scarpa.ifc.render_report(report)
                 assert rendered.contains("Galerie")
+                assert rendered.contains("  erdgeschoss 'Erdgeschoss' elevation 0 um: 6 spaces; computed footprint 101.3856 m2 (6 declared footprints); NetFloorArea 98.8332 m2 (6 declared quantities); GrossFloorArea 101.3856 m2 (6 declared quantities)\n")
+                assert rendered.contains("Totals: 7 spaces; computed footprint 208.5456 m2 (7 declared footprints); NetFloorArea 173.3424 m2 (7 declared quantities); GrossFloorArea 208.5456 m2 (7 declared quantities)\n")
+                assert !rendered.contains("NetFloorArea not claimed")
                 assert rendered.contains("IfcWallStandardCase: 13 total; 3 imported; 10 unsupported; 0 skipped")
                 assert rendered.contains("IfcOpeningElement: 17 total; 2 imported; 15 unsupported; 0 skipped")
             },
@@ -522,9 +536,22 @@ test "Duplex IFC2X3 gate: 4 levels, 21 spaces names A101-R301 exact, in-scope co
                     if row.width_m.is_some() { declared_widths += 1 }
                 }
                 assert declared_widths == 14
+                // The file declares no NetFloorArea/GrossFloorArea quantities (Duplex uses GSA Space Areas):
+                // every storey line and the Totals line must say not claimed, never 0.0000 as a claim,
+                // while the computed footprint stays printed as geometry-derived.
+                assert report.net_quantity_count == 0 && report.gross_quantity_count == 0
+                assert report.footprint_count == 17
+                assert report.levels[1].space_count == 10 && report.levels[1].footprint_count == 8
+                assert report.levels[1].net_quantity_count == 0 && report.levels[1].gross_quantity_count == 0
                 let rendered = scarpa.ifc.render_report(report)
                 assert rendered.contains("Door widths (IfcDoor OverallWidth attribute, metres):")
                 assert rendered.contains("#349 'R301' [roof]")
+                assert rendered.contains("  t-fdn 'T/FDN' elevation -1250000 um: 0 spaces; computed footprint 0.0000 m2 (no imported space footprints); NetFloorArea not claimed (0 declared quantities); GrossFloorArea not claimed (0 declared quantities)\n")
+                assert rendered.contains("  level-1 'Level 1' elevation 0 um: 10 spaces; computed footprint 118.7330 m2 (8 declared footprints); NetFloorArea not claimed (0 declared quantities); GrossFloorArea not claimed (0 declared quantities)\n")
+                assert rendered.contains("Totals: 21 spaces; computed footprint 354.3588 m2 (17 declared footprints); NetFloorArea not claimed (0 declared quantities); GrossFloorArea not claimed (0 declared quantities)\n")
+                assert !rendered.contains("NetFloorArea 0.0000")
+                assert !rendered.contains("GrossFloorArea 0.0000")
+                assert rendered.contains("footprint 22.0432 m2; NetFloorArea not claimed; GrossFloorArea not claimed; net-vs-footprint n/a")
             },
             .None => assert maybe_text.is_none(),
         }
@@ -607,7 +634,10 @@ test "disposition report format: deterministic by-type table with Imported, Unsu
         assert text.contains("sha256: ${SYNTHETIC_SHA}\n")
         assert text.contains("schema: IFC4\n")
         assert text.contains("length unit: metre (1000000 micrometres per unit)\n")
-        assert text.contains("levels: 2; imported boundary elements: 2; imported openings: 1; spaces: 2 (with declared footprint: 2)\n")
+        assert text.contains("levels: 2; imported boundary elements: 2; imported openings: 1; spaces: 2 (with computed footprint: 2)\n")
+        assert text.contains("Basis: computed footprint is measured from imported IfcSpace geometry (FootPrint curve or horizontal SweptSolid profile) and is not a claimed IFC quantity; NetFloorArea / GrossFloorArea are declared IFC BaseQuantities values and print 'not claimed' when the file declares none, never 0 as a claim.\n")
+        assert text.contains("  ground-floor 'Ground floor' elevation 0 um: 1 spaces; computed footprint 24.0000 m2 (1 declared footprints); NetFloorArea 22.5000 m2 (1 declared quantities); GrossFloorArea 24.0000 m2 (1 declared quantities)\n")
+        assert text.contains("Spaces (computed footprint vs declared IFC BaseQuantities NetFloorArea / GrossFloorArea; areas m2):\n")
         assert text.contains("Disposition by IFC type (Imported / Unsupported(reason) / Skipped(reason)):\n")
         assert text.contains("  IfcWallStandardCase: 1 total; 1 imported; 0 unsupported; 0 skipped\n")
         assert text.contains("    #140 'Wall-1': Imported -> ifc-wallstandardcase-140\n")
@@ -621,7 +651,7 @@ test "disposition report format: deterministic by-type table with Imported, Unsu
         assert text.contains("Summary: 7 tracked entities: 5 imported, 1 unsupported, 1 skipped (out of scope)\n")
         assert text.contains("Limits: read-only import; IFC2X3/IFC4 subset only; no IFC export;")
         assert text.contains("Design digest: ${SYNTHETIC_DIGEST}\n")
-        assert text.contains("Totals: 2 spaces (2 NetFloorArea quantities); footprint 44.0000 m2; NetFloorArea 41.7500 m2; GrossFloorArea 44.0000 m2\n")
+        assert text.contains("Totals: 2 spaces; computed footprint 44.0000 m2 (2 declared footprints); NetFloorArea 41.7500 m2 (2 declared quantities); GrossFloorArea 44.0000 m2 (2 declared quantities)\n")
     }
 }
 
