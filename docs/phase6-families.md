@@ -58,12 +58,15 @@ is byte-identical in its design fingerprint:
   empty declarations encode no bytes;
 - `schema_version` is not part of the fingerprint.
 
-Committed digests are unchanged:
+Committed digests are unchanged by Phase 6 (the GP-03 office and families
+values shown are the ones re-pinned by the later Phase 8b N1 datum correction
+— see [docs/phase8b-n1-datum-fix.md](phase8b-n1-datum-fix.md); Phase 6 changed
+no digest):
 `insulated-wall 6b222819a37c`, `wave-field 7577213a4a30`,
 `layered-wall 12c091dbb8d0`, `highrise eb6bdb1c8aa1`,
 `ordinary-house 13be9e55ca69`, `HAPCo 5edc9313d1a6`,
-`school 4f44c95cbe1a`, `office d9cc30dad950`. The new parallel fixture has its
-own digest, `office-archetype-families af1bf84b6a8b`.
+`school 4f44c95cbe1a`, `office 5fe6c2ea5e38`. The new parallel fixture has its
+own digest, `office-archetype-families a968fd79f198`.
 
 **What changed in committed artifacts (and why).** Exactly the schema leaf:
 
@@ -370,8 +373,11 @@ sum exactly into the type schedule rows.
 [`examples/office-archetype-families.scarpa.json`](../examples/office-archetype-families.scarpa.json):
 the authored GP-03 mid-rise office archetype re-expressed as **39 element
 types and 479 family instances** (every element is instance-derived; the
-declared store is empty). It is a **new parallel fixture**: GP-03's model,
-digest `d9cc30dad950` and committed artifacts are untouched.
+declared store is empty). It is a **new parallel fixture**: at Phase 6 GP-03's
+model, digest and committed artifacts were untouched; both fixtures were
+re-pinned together by the Phase 8b N1 datum correction (office `5fe6c2ea5e38`,
+families `a968fd79f198`; only the declared N/E envelope stack order / frames
+and the model lines changed, quantities unchanged).
 
 - **Columns:** `interior-column` × **56** (8 grid columns × 7 storeys).
 - **Meeting rooms:** `meeting-room` × **21** (3 per storey × 7 storeys).
@@ -387,11 +393,15 @@ digest `d9cc30dad950` and committed artifacts are untouched.
   declared floor area, GIA 9791.320 m², NIA 8671.7225 m², NIA:GIA 88.57 %;
   every spaces/ openings/ takeoff schedule struct is **equal** to the
   committed authored office fixture (row, field and order), and each
-  element's `ElementReport` is equal to the authored element's report. The
+  element's `ElementReport` is equal to the authored element's report. (After
+  the Phase 8b N1 correction the one declared difference is the `material_ids`
+  order of the 14 north/east envelope stacks: authored lining-first at the −Y
+  datum, families cladding-first at the placed exterior datum; every other
+  report field is identical.) The
   families fixture's own schedules' rows are byte-identical to the committed
   office schedules from the `Columns:` line onward (only the building header
   and design digest differ).
-- **Fixture digest:** `af1bf84b6a8b`; nominal register
+- **Fixture digest:** `a968fd79f198`; nominal register
   (`FACTS 0 / DERIVED n / ESTIMATES 0`) on every output; its own committed
   renders, sheets and schedules under `docs/renders/office-archetype-families-*`
   and `docs/schedules/office-archetype-families-*` (byte-checked by tests).

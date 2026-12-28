@@ -1999,6 +1999,19 @@ pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
     let store = scarpa.ecs.Store.empty()
     let ext_layers: Vec<str> = ["precast-concrete", "insulation-wool", "gypsum"]
     let ext_thick: Vec<i64> = [200_000, 75_000, 25_000]
+    // Phase 8b (N1): the authored FixedEnvelope datum is the local -Y face of
+    // each wall box and layers grow inward (+Y). For wall-s-* that face is the
+    // exterior south face, so the cladding leads the stack. For wall-n-* the
+    // -Y face is the room-side face (y = 37.7) and the exterior north face
+    // (y = 38.0) is the opposite face, so the stack is declared inside-out
+    // (precast cladding on the room side): the north stack lists the gypsum
+    // lining first at the room-side datum, then wool, then the precast
+    // cladding last on the exterior face. wall-e-*'s datum face is its south
+    // end (y = 0.3) rather than a facade face; its stack is reversed to the
+    // same lining-first order (the east exterior face is a +X cut face and
+    // draws neutral under the FixedEnvelope non-datum rule).
+    let ext_layers_ne: Vec<str> = ["gypsum", "insulation-wool", "precast-concrete"]
+    let ext_thick_ne: Vec<i64> = [25_000, 75_000, 200_000]
     let part_layers: Vec<str> = ["gypsum", "insulation-wool"]
     let part_thick: Vec<i64> = [110_000, 40_000]
     let core_layers: Vec<str> = ["concrete"]
@@ -2097,7 +2110,7 @@ pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
         ]
         apex_wall(
             mut store, "wall-n-${level_id}", .Wall, 0, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, OFFICE_SIZE_UM, OFFICE_SIZE_UM, base, top,
-            id_frame, ext_layers, ext_thick, open_n, level_id,
+            id_frame, ext_layers_ne, ext_thick_ne, open_n, level_id,
         )?
         apex_wall(
             mut store, "wall-w-${level_id}", .Wall, 0, OFFICE_WALL_T_UM, OFFICE_WALL_T_UM, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, base, top,
@@ -2105,7 +2118,7 @@ pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
         )?
         apex_wall(
             mut store, "wall-e-${level_id}", .Wall, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, OFFICE_WALL_T_UM, OFFICE_SIZE_UM, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, base, top,
-            id_frame, ext_layers, ext_thick, [], level_id,
+            id_frame, ext_layers_ne, ext_thick_ne, [], level_id,
         )?
 
         // ---- core: 20 x 12 m outer, 0.3 m walls, 0.2 m partitions. Every core
@@ -2307,8 +2320,17 @@ pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
 //
 // The resolved store reproduces the authored office fixture element for
 // element: the same entity ids, evaluated geometry, closed-form areas and
-// volumes, declared spaces, openings and takeoff rows. The authored fixture
-// itself is untouched (its digest d9cc30dad950 is unchanged).
+// volumes, declared spaces, openings and takeoff rows. Phase 8b (N1) re-pins
+// both fixtures: the authored office digest is 5fe6c2ea5e38 (its wall-n-* /
+// wall-e-* stacks are declared lining-first so the cladding is the last
+// layer on the exterior face; see apex_wall callers above), and this
+// families fixture's envelope placements carry the type datum (local -Y,
+// layer 0 precast-concrete) at the exterior face on every side:
+// wall-s-* (0, 0) yaw 0, wall-n-* (38.0, 38.0) yaw 180, wall-w-* (0, 37.7)
+// yaw 270, wall-e-* (38.0, 0.3) yaw 90, so a thickness edit grows inward.
+// The one declared element-level difference is the material_ids order of the
+// north/east envelope stacks (authored: lining-first at the -Y datum;
+// families: the type stack is cladding-first at the exterior datum).
 // ===========================================================================
 
 const FAM_ROOM_HEIGHT_UM: i64 = 3_000_000   // declared room envelope: FFL to partition top (no ceiling modelled)
@@ -2516,12 +2538,24 @@ pub fn office_archetype_families() -> scarpa.model.Building fails { scarpa.model
         } else {
             instances.push(fam_opening_instance("win-band-s-${label}", "ribbon-window", level_id, 2_000_000, "wall-s-${level_id}"))
         }
-        // north facade wall and its ribbon window
-        instances.push(fam_placed("wall-n-${level_id}", "external-wall", level_id, 0, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, 0))
+        // north facade wall and its ribbon window. Phase 8b (N1): a wall type's
+        // datum is its local -Y face (v = 0) and its thickness grows along +v.
+        // Placed at origin (38.0, 38.0) with a half turn, the north wall's
+        // datum lands on the exterior north face (y = 38.0) and the 0.3 m
+        // thickness grows inward to y = 37.7: the same world box as the
+        // Phase 6 placement (origin (0, 37.7), yaw 0) with the cladding
+        // outside. A half-turn (180) host may still carry openings.
+        instances.push(fam_placed("wall-n-${level_id}", "external-wall", level_id, OFFICE_SIZE_UM, OFFICE_SIZE_UM, 180_000))
         instances.push(fam_opening_instance("win-band-n-${label}", "ribbon-window", level_id, 2_000_000, "wall-n-${level_id}"))
-        // east and west return walls (quarter-turn placements)
+        // east and west return walls (quarter-turn placements). wall-w at
+        // origin (0, 37.7) yaw 270 has its datum at the west exterior face
+        // (x = 0) and grows inward (+x). wall-e at origin (38.0, 0.3) yaw 90
+        // has its datum at the east exterior face (x = 38.0) and grows inward
+        // (-x); the world box is the same x 37.7..38.0, y 0.3..37.7 as the
+        // Phase 6 placement, with the cladding outside. (Yaw 270 at x = 38.0
+        // would put the +v growth axis along +x, outside the plate.)
         instances.push(fam_placed("wall-w-${level_id}", "external-return-wall", level_id, 0, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, 270_000))
-        instances.push(fam_placed("wall-e-${level_id}", "external-return-wall", level_id, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, 270_000))
+        instances.push(fam_placed("wall-e-${level_id}", "external-return-wall", level_id, OFFICE_SIZE_UM, OFFICE_WALL_T_UM, 90_000))
         // core walls
         instances.push(fam_placed("core-wall-s-${level_id}", "core-wall", level_id, 9_000_000, 13_000_000, 0))
         instances.push(fam_opening_instance("door-core-${label}", "door-1200", level_id, 18_700_000, "core-wall-s-${level_id}"))

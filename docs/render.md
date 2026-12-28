@@ -411,11 +411,15 @@ not a rendered view — and the materials fixture's own committed renders under
 `docs/renders/office-archetype-families-materials-*.svg` (byte-checked by
 `tests/phase7_tests.blood`). Family walls are `FixedEnvelope` (projected), so
 their cut faces draw neutral poche (`#B9C0C7`) and no committed Phase 7
-render shows layer-band colour; the edited state's committed ground plan
-draws the 325 mm wall band (0.3 px wider at the fitted scale; 1.2 → 1.3 mm
-at 1:250 on the A101 sheet) with the Y dimension reading 38.025 m, while its
+render shows layer-band colour; after the Phase 8b N1 datum correction the
+edited state's committed ground plan draws the 325 mm wall bands growing
+**inward** on the 38 × 38 m frame (0.37 → 0.40 px at the fitted scale; 1.2 →
+1.3 mm at 1:250 on the A101 sheet) with both dimensions reading 38.000 m and
+the plan differing from the unedited plan on 100 of its 575 lines, while its
 committed section and elevation panels are unchanged (wall-n lies on the
-viewer side of the y = 19 m section and is removed). See
+viewer side of the y = 19 m section and is removed). Before the correction
+the edited plan re-centred around a 38 × 38.025 m bbox (the north wall
+protruding 25 mm). See
 [docs/phase7-assemblies.md](phase7-assemblies.md) and
 [docs/fixtures/office-archetype-families-materials.md](fixtures/office-archetype-families-materials.md).
 

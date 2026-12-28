@@ -1,6 +1,6 @@
 Scarpa schedule — family instances by type (placement, overrides, area and volume) [instances]
 Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)
-Model: schema v6 | design af1bf84b6a8b | units: m, m2, m3 | values printed to 0.001
+Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001
 Register: FACTS 0 / DERIVED 2875 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
 Basis: declared family instances grouped by declared type order and listed in declaration order within each type; origin is the placement origin in
 metres (z is an offset from the level elevation), yaw is in millidegrees, and area/volume are the same closed-form per-instance values that sum into
@@ -10,33 +10,33 @@ depth_um, height_um, thickness_um, sill_um, name, boundary_ids).
 DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).
 Columns: instance_id | type_id | kind | level | origin_x_m | origin_y_m | origin_z_m | yaw_mdeg | host | overrides | area_m2 | volume_m3
 wall-s-ground | external-wall | wall | ground | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 16.020
-wall-n-ground | external-wall | wall | ground | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-ground | external-wall | wall | ground | 38.000 | 38.000 | 0.000 | 180000 | (none) | (none) | 125.400 | 10.080
 wall-s-l1 | external-wall | wall | l1 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
-wall-n-l1 | external-wall | wall | l1 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l1 | external-wall | wall | l1 | 38.000 | 38.000 | 0.000 | 180000 | (none) | (none) | 125.400 | 10.080
 wall-s-l2 | external-wall | wall | l2 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
-wall-n-l2 | external-wall | wall | l2 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l2 | external-wall | wall | l2 | 38.000 | 38.000 | 0.000 | 180000 | (none) | (none) | 125.400 | 10.080
 wall-s-l3 | external-wall | wall | l3 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
-wall-n-l3 | external-wall | wall | l3 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l3 | external-wall | wall | l3 | 38.000 | 38.000 | 0.000 | 180000 | (none) | (none) | 125.400 | 10.080
 wall-s-l4 | external-wall | wall | l4 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
-wall-n-l4 | external-wall | wall | l4 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l4 | external-wall | wall | l4 | 38.000 | 38.000 | 0.000 | 180000 | (none) | (none) | 125.400 | 10.080
 wall-s-l5 | external-wall | wall | l5 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
-wall-n-l5 | external-wall | wall | l5 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l5 | external-wall | wall | l5 | 38.000 | 38.000 | 0.000 | 180000 | (none) | (none) | 125.400 | 10.080
 wall-s-l6 | external-wall | wall | l6 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
-wall-n-l6 | external-wall | wall | l6 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l6 | external-wall | wall | l6 | 38.000 | 38.000 | 0.000 | 180000 | (none) | (none) | 125.400 | 10.080
 wall-w-ground | external-return-wall | wall | ground | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
-wall-e-ground | external-return-wall | wall | ground | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-ground | external-return-wall | wall | ground | 38.000 | 0.300 | 0.000 | 90000 | (none) | (none) | 123.420 | 37.026
 wall-w-l1 | external-return-wall | wall | l1 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
-wall-e-l1 | external-return-wall | wall | l1 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l1 | external-return-wall | wall | l1 | 38.000 | 0.300 | 0.000 | 90000 | (none) | (none) | 123.420 | 37.026
 wall-w-l2 | external-return-wall | wall | l2 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
-wall-e-l2 | external-return-wall | wall | l2 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l2 | external-return-wall | wall | l2 | 38.000 | 0.300 | 0.000 | 90000 | (none) | (none) | 123.420 | 37.026
 wall-w-l3 | external-return-wall | wall | l3 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
-wall-e-l3 | external-return-wall | wall | l3 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l3 | external-return-wall | wall | l3 | 38.000 | 0.300 | 0.000 | 90000 | (none) | (none) | 123.420 | 37.026
 wall-w-l4 | external-return-wall | wall | l4 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
-wall-e-l4 | external-return-wall | wall | l4 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l4 | external-return-wall | wall | l4 | 38.000 | 0.300 | 0.000 | 90000 | (none) | (none) | 123.420 | 37.026
 wall-w-l5 | external-return-wall | wall | l5 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
-wall-e-l5 | external-return-wall | wall | l5 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l5 | external-return-wall | wall | l5 | 38.000 | 0.300 | 0.000 | 90000 | (none) | (none) | 123.420 | 37.026
 wall-w-l6 | external-return-wall | wall | l6 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
-wall-e-l6 | external-return-wall | wall | l6 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l6 | external-return-wall | wall | l6 | 38.000 | 0.300 | 0.000 | 90000 | (none) | (none) | 123.420 | 37.026
 core-wall-s-ground | core-wall | wall | ground | 9.000 | 13.000 | 0.000 | 0 | (none) | (none) | 66.000 | 19.044
 core-wall-n-ground | core-wall | wall | ground | 9.000 | 24.700 | 0.000 | 0 | (none) | (none) | 66.000 | 19.800
 core-wall-s-l1 | core-wall | wall | l1 | 9.000 | 13.000 | 0.000 | 0 | (none) | (none) | 66.000 | 19.044

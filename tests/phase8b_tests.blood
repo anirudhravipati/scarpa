@@ -1,0 +1,300 @@
+/// Phase 8b (N1): envelope wall datum orientation on the GP-03 authored office
+/// and its families / materials siblings.
+///
+/// The finding: wall-n-* and wall-e-* placed their wall-type datum (local -Y,
+/// layer 0 = precast-concrete cladding) on the room side, so the north and
+/// east envelope stacks read inside-out and a thickness edit grew outward past
+/// the 38 m plate. The fix: authored wall-n-* / wall-e-* declare the gypsum
+/// lining first at their -Y datum (the room-side long face / south end) and
+/// the precast cladding last on the exterior side; the families/materials
+/// instances carry the type datum at the exterior face on every side
+/// (wall-n-* origin (38.0, 38.0) yaw 180, wall-e-* origin (38.0, 0.3) yaw 90)
+/// so thickness grows inward; every world box, quantity and row is unchanged.
+namespace scarpa.phase8b_tests
+
+const OFFICE_JSON: str = "examples/office-archetype.scarpa.json"
+const FAMILIES_JSON: str = "examples/office-archetype-families.scarpa.json"
+const MATERIALS_JSON: str = "examples/office-archetype-families-materials.scarpa.json"
+const MATERIALS_EDITED_JSON: str = "examples/office-archetype-families-materials-edited.scarpa.json"
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn opt_f64(value: Option<f64>) -> f64 {
+    match value {
+        .Some(found) => found,
+        .None => -1.0,
+    }
+}
+
+fn geometry_index(building: scarpa.model.Building, entity_id: str) -> u64 {
+    match building.entities.index.geometry.lookup(entity_id) {
+        .Some(index) => index,
+        .None => 0,
+    }
+}
+
+fn office_levels() -> Vec<str> { ["ground", "l1", "l2", "l3", "l4", "l5", "l6"] }
+
+fn stack_materials(building: scarpa.model.Building, entity_id: str) -> Vec<str> fails { scarpa.model.ModelError } {
+    let stack = building.entities.material_stack(entity_id)?
+    let out: Vec<str> = []
+    for layer in stack.layers { out.push(layer.base.material_id.clone()) }
+    out
+}
+
+fn takeoff_row(schedule: scarpa.schedules.TakeoffSchedule, entity_id: str) -> scarpa.schedules.TakeoffRow fails { scarpa.model.ModelError } {
+    for row in schedule.rows {
+        if row.entity_id == entity_id { return row.clone() }
+    }
+    fail .InvalidModel { detail: "takeoff row ${entity_id} is missing" }
+}
+
+fn instance_frame(building: scarpa.model.Building, id: str) -> scarpa.families.PlacementFrame fails { scarpa.model.ModelError } {
+    for instance in building.instances {
+        if instance.id == id { return instance.frame }
+    }
+    fail .UnknownId { kind: "instance", id: id.clone() }
+}
+
+/// World XY of one local template corner (local x along the wall length,
+/// local y = v across the thickness from the datum face v = 0) under a
+/// placement frame: rotate by the yaw, then translate to the origin.
+fn placed_point(frame: scarpa.families.PlacementFrame, local_x_um: i64, local_v_um: i64) -> scarpa.model.Point2 fails { scarpa.model.ModelError } {
+    let rotated = scarpa.contracts.rotate_xy_um(local_x_um, local_v_um, frame.yaw_millidegrees)?
+    scarpa.model.Point2 {
+        x_um: scarpa.geometry.checked_add_um(rotated.x_um, frame.origin_um.x_um)?,
+        y_um: scarpa.geometry.checked_add_um(rotated.y_um, frame.origin_um.y_um)?,
+    }
+}
+
+/// World bounding rectangle (min x, max x, min y, max y) of the placed wall
+/// template [0..length] x [0..thickness].
+fn placed_box(frame: scarpa.families.PlacementFrame, length_um: i64, thickness_um: i64) -> (i64, i64, i64, i64) fails { scarpa.model.ModelError } {
+    let first = placed_point(frame, 0, 0)?
+    let min_x = first.x_um
+    let max_x = first.x_um
+    let min_y = first.y_um
+    let max_y = first.y_um
+    let zero: i64 = 0
+    for corner in [(zero, zero), (length_um, zero), (length_um, thickness_um), (zero, thickness_um)] {
+        let p = placed_point(frame, corner.0, corner.1)?
+        if p.x_um < min_x { min_x = p.x_um }
+        if p.x_um > max_x { max_x = p.x_um }
+        if p.y_um < min_y { min_y = p.y_um }
+        if p.y_um > max_y { max_y = p.y_um }
+    }
+    (min_x, max_x, min_y, max_y)
+}
+
+/// True when the placement's datum face (local v = 0) lies on the given
+/// exterior plane of the 38 x 38 m plate and the far face (local v = thickness)
+/// lies strictly inside the plate: the datum is exterior and the wall body
+/// grows inward. The datum axis is x (0) when the wall runs along world Y and
+/// y (1) when it runs along world X.
+fn datum_on_exterior(frame: scarpa.families.PlacementFrame, thickness_um: i64, axis: u8, exterior_um: i64) -> bool fails { scarpa.model.ModelError } {
+    let datum = placed_point(frame, 0, 0)?
+    let far = placed_point(frame, 0, thickness_um)?
+    let datum_coord = if axis == 0 { datum.x_um } else { datum.y_um }
+    let far_coord = if axis == 0 { far.x_um } else { far.y_um }
+    if datum_coord != exterior_um { return false }
+    if far_coord < 0 || far_coord > 38_000_000 { return false }
+    if exterior_um == 0 { far_coord > exterior_um } else { far_coord < exterior_um }
+}
+
+test "N1: authored office north and east envelope stacks put the precast cladding on the exterior face" {
+    provide { std.sys.SystemFs } {
+        let office = load(OFFICE_JSON)?
+        assert office.design_hash()[0..12].clone() == "5fe6c2ea5e38"
+        let levels = office_levels()
+        for level_id in levels {
+            let lid = level_id.clone()
+            // South and west: the cladding leads the stack at the box's -Y
+            // datum face (the south exterior face for wall-s-*).
+            assert stack_materials(office, "wall-s-${lid}")? == ["precast-concrete", "insulation-wool", "gypsum"]
+            assert stack_materials(office, "wall-w-${lid}")? == ["precast-concrete", "insulation-wool", "gypsum"]
+            // North and east: the FixedEnvelope datum (-Y) of wall-n-* is the
+            // room-side face (y = 37.7) and the exterior north face (y = 38.0)
+            // is the opposite face; wall-e-*'s -Y datum is its south end
+            // (y = 0.3). The stack is declared lining-first: gypsum at the
+            // datum face, wool, and the precast-concrete cladding LAST on the
+            // exterior side -- no longer the Phase 6 inside-out order
+            // (cladding on the room side).
+            assert stack_materials(office, "wall-n-${lid}")? == ["gypsum", "insulation-wool", "precast-concrete"]
+            assert stack_materials(office, "wall-e-${lid}")? == ["gypsum", "insulation-wool", "precast-concrete"]
+            // The declared assembly references name the same order and keep
+            // the FixedEnvelope datum/growth declaration.
+            let n_assembly = office.entities.assembly("wall-n-${lid}")?
+            assert n_assembly.layers[0].material_id == "gypsum" && n_assembly.layers[1].material_id == "insulation-wool" && n_assembly.layers[2].material_id == "precast-concrete"
+            assert n_assembly.policy.build_up == .FixedEnvelope && n_assembly.policy.datum == .NegativeY && n_assembly.policy.growth == .Inward
+            let s_assembly = office.entities.assembly("wall-s-${lid}")?
+            assert s_assembly.layers[0].material_id == "precast-concrete" && s_assembly.layers[2].material_id == "gypsum"
+            // Geometry and layer multiset unchanged: the same world boxes,
+            // the same 200 / 75 / 25 mm layers, only the declared order moved.
+            let n_report = scarpa.quantities.element_report(office, "wall-n-${lid}")?
+            assert close(n_report.gross_volume_m3, 37.62, 0.000_001) && close(n_report.net_volume_m3, 10.08, 0.000_001)
+            assert close(n_report.plan_area_m2, 11.4, 0.000_001)
+            let component = office.entities.geometry[geometry_index(office, "wall-n-${lid}")].value
+            assert component.source.datum == .NegativeY
+        }
+        // Measured residual (recorded honestly, out of N1 scope): the opening
+        // infill pane sits flush at the host prism's world -Y face, so the
+        // north window glass is at wall-n's room-side face (y 37.7..37.724)
+        // and the south glass at the exterior face (y 0..0.024). Moving the
+        // north pane is an engine pane-rule change (families derive_opening
+        // places every pane at the host outer prism's min-y face).
+        let north_pane = office.entities.geometry[geometry_index(office, "win-band-n-G")].value
+        match north_pane.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 37_700_000 && rectangle.max.y_um == 37_724_000,
+            _ => assert false,
+        }
+        let south_pane = office.entities.geometry[geometry_index(office, "win-band-sw")].value
+        match south_pane.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 0 && rectangle.max.y_um == 24_000,
+            _ => assert false,
+        }
+    }
+}
+
+test "N1: families and materials envelope instances carry the wall-type datum at the exterior face and grow inward" {
+    provide { std.sys.SystemFs } {
+        let families = load(FAMILIES_JSON)?
+        let materials = load(MATERIALS_JSON)?
+        assert families.design_hash()[0..12].clone() == "a968fd79f198"
+        assert materials.design_hash()[0..12].clone() == "68bb92cbe527"
+        // Type stacks: layer 0 is the datum layer (local -Y face, v = 0) and
+        // is the precast-concrete cladding on both envelope types.
+        for type_id in ["external-wall", "external-return-wall"] {
+            let tid = type_id.clone()
+            match scarpa.families.find_type(families.types, tid) {
+                .Some(found) => match found {
+                    .Wall { value } => {
+                        assert value.layers[0].material_id == "precast-concrete"
+                        assert value.layers[1].material_id == "insulation-wool"
+                        assert value.layers[2].material_id == "gypsum"
+                        assert value.layers[0].thickness_um == 200_000 && value.layers[1].thickness_um == 75_000 && value.layers[2].thickness_um == 25_000
+                        assert value.thickness_um == 300_000
+                    },
+                    _ => assert false,
+                },
+                .None => assert false,
+            }
+        }
+        for level_id in office_levels() {
+            let lid = level_id.clone()
+            // South: identity placement, datum (v = 0) = exterior south face
+            // y = 0.
+            let s_frame = instance_frame(families, "wall-s-${lid}")?
+            assert s_frame.yaw_millidegrees == 0 && s_frame.origin_um.x_um == 0 && s_frame.origin_um.y_um == 0
+            assert datum_on_exterior(s_frame, 300_000, 1, 0)?
+            // North: half turn at the (38, 38) corner, datum = exterior north
+            // face y = 38.0, thickness grows inward to y = 37.7.
+            let n_frame = instance_frame(families, "wall-n-${lid}")?
+            assert n_frame.yaw_millidegrees == 180_000 && n_frame.origin_um.x_um == 38_000_000 && n_frame.origin_um.y_um == 38_000_000
+            assert datum_on_exterior(n_frame, 300_000, 1, 38_000_000)?
+            let (n_min_x, n_max_x, n_min_y, n_max_y) = placed_box(n_frame, 38_000_000, 300_000)?
+            assert n_min_x == 0 && n_max_x == 38_000_000 && n_min_y == 37_700_000 && n_max_y == 38_000_000
+            // West return wall: quarter turn, datum = exterior west face
+            // x = 0, thickness grows inward to x = 0.3.
+            let w_frame = instance_frame(families, "wall-w-${lid}")?
+            assert w_frame.yaw_millidegrees == 270_000 && w_frame.origin_um.x_um == 0 && w_frame.origin_um.y_um == 37_700_000
+            assert datum_on_exterior(w_frame, 300_000, 0, 0)?
+            let (w_min_x, w_max_x, w_min_y, w_max_y) = placed_box(w_frame, 37_400_000, 300_000)?
+            assert w_min_x == 0 && w_max_x == 300_000 && w_min_y == 300_000 && w_max_y == 37_700_000
+            // East return wall: quarter turn at (38.0, 0.3), datum = exterior
+            // east face x = 38.0, thickness grows inward to x = 37.7. (Yaw 270
+            // at x = 38.0 would put the local +v growth axis along +x, 25 mm
+            // outside the plate on a thickness edit: the rotate_xy_um
+            // convention gives (u, v) -> (v, -u) for 270 and (-v, u) for 90.)
+            let e_frame = instance_frame(families, "wall-e-${lid}")?
+            assert e_frame.yaw_millidegrees == 90_000 && e_frame.origin_um.x_um == 38_000_000 && e_frame.origin_um.y_um == 300_000
+            assert datum_on_exterior(e_frame, 300_000, 0, 38_000_000)?
+            let (e_min_x, e_max_x, e_min_y, e_max_y) = placed_box(e_frame, 37_400_000, 300_000)?
+            assert e_min_x == 37_700_000 && e_max_x == 38_000_000 && e_min_y == 300_000 && e_max_y == 37_700_000
+            // The materials fixture carries the identical placements.
+            let e_mat = instance_frame(materials, "wall-e-${lid}")?
+            let n_mat = instance_frame(materials, "wall-n-${lid}")?
+            assert e_mat.yaw_millidegrees == 90_000 && e_mat.origin_um.x_um == 38_000_000 && e_mat.origin_um.y_um == 300_000
+            assert n_mat.yaw_millidegrees == 180_000 && n_mat.origin_um.x_um == 38_000_000 && n_mat.origin_um.y_um == 38_000_000
+            // The resolved world boxes are the committed Phase 6 boxes: the
+            // placement change moves no geometry.
+            let n_el = scarpa.quantities.element_report(families, "wall-n-${lid}")?
+            assert close(n_el.gross_volume_m3, 37.62, 0.000_001) && close(n_el.net_volume_m3, 10.08, 0.000_001) && close(n_el.plan_area_m2, 11.4, 0.000_001)
+            let e_el = scarpa.quantities.element_report(families, "wall-e-${lid}")?
+            assert close(e_el.net_volume_m3, 37.026, 0.000_001) && close(e_el.plan_area_m2, 11.22, 0.000_001)
+        }
+        // Quantities unchanged: the committed takeoff rows carry the Phase 6/7
+        // numbers, and the declared floor area / opening counts are identical.
+        let takeoff = scarpa.schedules.takeoff_schedule(families)?
+        let n_ground = takeoff_row(takeoff, "wall-n-ground")?
+        assert close(n_ground.gross_volume_m3, 37.62, 0.000_001) && close(n_ground.net_volume_m3, 10.08, 0.000_001)
+        assert close(n_ground.removed_volume_m3, 27.54, 0.000_001) && close(n_ground.plan_area_m2, 11.4, 0.000_001)
+        assert close(opt_f64(n_ground.gross_elevation_area_m2), 125.4, 0.000_001) && close(n_ground.opening_area_m2, 91.8, 0.000_001)
+        let s_ground = takeoff_row(takeoff, "wall-s-ground")?
+        assert close(s_ground.net_volume_m3, 16.02, 0.000_001) && close(s_ground.plan_area_m2, 11.4, 0.000_001)
+        let spaces = scarpa.schedules.space_schedule(families)?
+        assert close(spaces.total_floor_area_m2, 9510.3225, 0.000_001)
+        let openings = scarpa.schedules.opening_schedule(families)?
+        assert openings.rows.len() == 121 && openings.window_count == 15 && openings.door_count == 106
+    }
+}
+
+test "N1: the Phase 7 external-wall edit now grows inward on all four sides and the bbox stays 38 x 38 m" {
+    provide { std.sys.SystemFs } {
+        let materials = load(MATERIALS_JSON)?
+        let edited = load(MATERIALS_EDITED_JSON)?
+        assert edited.design_hash()[0..12].clone() == "b2d33cbd2e55"
+        // The committed edited fixture is the one-command edit of the committed
+        // materials fixture.
+        let recomputed = scarpa.assemblies.set_layer_thickness(materials, "external-wall", 1, 100_000)?
+        assert recomputed.to_json()? == std.sys.Fs.read_text(MATERIALS_EDITED_JSON)?
+        // wall-s grows inward (+y) 0..0.325; wall-n grows inward (-y)
+        // 37.675..38.0 (no protrusion past the 38 m plate); the return walls
+        // are untouched (x 0..0.3 and 37.7..38.0, y 0.3..37.7).
+        match edited.entities.geometry[geometry_index(edited, "wall-s-ground")].value.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 0 && rectangle.max.y_um == 325_000 && rectangle.min.x_um == 0 && rectangle.max.x_um == 38_000_000,
+            _ => assert false,
+        }
+        match edited.entities.geometry[geometry_index(edited, "wall-n-ground")].value.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 37_675_000 && rectangle.max.y_um == 38_000_000 && rectangle.min.x_um == 0 && rectangle.max.x_um == 38_000_000,
+            _ => assert false,
+        }
+        match edited.entities.geometry[geometry_index(edited, "wall-w-ground")].value.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.x_um == 0 && rectangle.max.x_um == 300_000 && rectangle.min.y_um == 300_000 && rectangle.max.y_um == 37_700_000,
+            _ => assert false,
+        }
+        match edited.entities.geometry[geometry_index(edited, "wall-e-ground")].value.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.x_um == 37_700_000 && rectangle.max.x_um == 38_000_000 && rectangle.min.y_um == 300_000 && rectangle.max.y_um == 37_700_000,
+            _ => assert false,
+        }
+        // The scene bounding box stays 38 x 38 x 25.5 m (the pre-fix edited
+        // state read 38 x 38.025 x 25.5 m: the north wall protruded 25 mm).
+        let scene = scarpa.scene.build_scene(edited)?
+        assert scene.bounds.has_geometry
+        assert scene.bounds.min_x_um == 0 && scene.bounds.max_x_um == 38_000_000
+        assert scene.bounds.min_y_um == 0 && scene.bounds.max_y_um == 38_000_000
+        assert scene.bounds.min_z_um == -300_000 && scene.bounds.max_z_um == 25_200_000
+        // Both overall dimensions still read 38.000 m.
+        assert scene.dimensions.len() == 3
+        assert scene.dimensions[0].value_um == 38_000_000 && scene.dimensions[1].value_um == 38_000_000
+        // The edited state's quantities are the Phase 7 numbers: only the
+        // walls' own taken-off volumes move; no row changes because of the
+        // orientation.
+        let takeoff = scarpa.schedules.takeoff_schedule(edited)?
+        let n_ground = takeoff_row(takeoff, "wall-n-ground")?
+        assert close(n_ground.gross_volume_m3, 40.755, 0.000_001) && close(n_ground.net_volume_m3, 10.92, 0.000_001)
+        assert close(n_ground.removed_volume_m3, 29.835, 0.000_001) && close(n_ground.plan_area_m2, 12.35, 0.000_001)
+        let s_ground = takeoff_row(takeoff, "wall-s-ground")?
+        assert close(s_ground.gross_volume_m3, 40.755, 0.000_001) && close(s_ground.net_volume_m3, 17.355, 0.000_001)
+        let material_schedule = scarpa.schedules.materials_schedule(edited)?
+        assert close(opt_f64(material_schedule.total_volume_m3), 5061.451, 0.000_6)
+        assert close(opt_f64(material_schedule.total_mass_kg), 9533753.245, 0.01)
+        let spaces = scarpa.schedules.space_schedule(edited)?
+        assert close(spaces.total_floor_area_m2, 9510.3225, 0.000_001)
+    }
+}

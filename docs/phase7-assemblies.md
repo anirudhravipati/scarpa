@@ -8,8 +8,11 @@ pre-Phase-7 design digest, saved JSON file and committed artifact is
 unchanged (`insulated-wall 6b222819a37c`, `wave-field 7577213a4a30`,
 `layered-wall 12c091dbb8d0`, `highrise eb6bdb1c8aa1`,
 `ordinary-house 13be9e55ca69`, `HAPCo 5edc9313d1a6`, `school 4f44c95cbe1a`,
-`office d9cc30dad950`, `office-archetype-families af1bf84b6a8b`). No migration
-step was added: nothing in v6 proved non-additive.
+`office 5fe6c2ea5e38`, `office-archetype-families a968fd79f198`). No migration
+step was added: nothing in v6 proved non-additive. (The office and families
+digests — and the two materials-fixture digests in §7 — are the values
+re-pinned by the later Phase 8b N1 datum correction; Phase 7 itself changed
+no digest. See [docs/phase8b-n1-datum-fix.md](phase8b-n1-datum-fix.md).)
 
 This milestone lifts **D5 (materials, assemblies, interfaces)** by adding
 declared material density and classification, per-element and per-material
@@ -51,7 +54,7 @@ density is a declared material value only.
 Because both fields encode no bytes when absent, every pre-Phase-7 material
 encodes exactly as before, and `materials` is part of the design fingerprint,
 so a declared density or classification changes the design hash
-deterministically (the materials fixture has its own digest, `8e51b9dae22a`).
+deterministically (the materials fixture has its own digest, `68bb92cbe527`).
 
 ## 2. Mass: declared density only, never guessed
 
@@ -214,7 +217,9 @@ that names neither fails `UnknownId { kind: "target", id }`.
   `elevation:+y` draws neutral faces and changes only in its model line. An
   authored `EnvelopeCoupled` element's cut faces show layer bands, and
   swapping its layer material changes the evaluated U-value through the same
-  kernel.
+  kernel. (The 61-of-75 recount is unchanged after the Phase 8b N1 correction:
+  the resolved boxes and world −Y datum faces are the same; the swapped
+  families digest is now `6ffc99cd040d`, it was `f70e6cd822db`.)
 - Opening types and room types have no coupled envelope stack (an opening's
   infill stack has no envelope thickness; a room type has no layers): both
   refuse typed `Unsupported { feature: "layer edit" }`.
@@ -342,8 +347,8 @@ agent position, not the edit surface.
 `scarpa edit-layer examples/office-archetype-families.scarpa.json
 external-wall 1 thickness 100000 out.json` (wool 75 → 100 mm; thickness
 300 000 → **325 000 µm**; 14 instances re-resolved; design
-`af1bf84b6a8b → 6597577c9b3f`; editing twice is byte-identical; the unedited
-fixture keeps `af1bf84b6a8b`):
+`a968fd79f198 → 5cbad119c428`; editing twice is byte-identical; the unedited
+fixture keeps `a968fd79f198`):
 
 | Check | Before | After |
 | --- | ---: | ---: |
@@ -369,17 +374,24 @@ Type targets also cover slabs and columns: editing `roof-slab` layer 2
 `interior-column | column | 56 | 20.160 | 66.528`).
 
 **Geometry consequences of the acceptance B edit, stated exactly** (see the
-fixture doc for the full corner analysis): every `external-wall` instance
-keeps its datum face fixed and grows 25 mm on its local inward (+y) side.
-`wall-s-*` (placed at y = 0) grow inward to y 0..0.325, so at the two south
-corners each return-wall end lies 25 mm inside the thickened south wall
-footprint (a 0.30 m × 0.025 m × 3.3 m overlap per corner per storey);
-`wall-n-*` (placed at y = 37.7, yaw 0, so the type's −Y datum face is the
-room-side face under the fixture's committed Phase 6 placement) grow outward to
-y 37.7..38.025, protruding 25 mm past the 38 m plate and remaining
-face-coincident with the return-wall ends at y = 37.7. No other solid moves
-or is duplicated, and every element's own taken-off volume counts the
-thickened wall once.
+fixture doc for the full corner analysis; **after the Phase 8b N1 correction**
+the edit grows inward on all four sides): every `external-wall` instance
+keeps its exterior datum face fixed and grows 25 mm on its local inward side.
+`wall-s-*` (origin (0, 0), yaw 0) grow inward to y 0..0.325 and `wall-n-*`
+(origin (38.0, 38.0), yaw 180 — the type datum is its exterior north face at
+y = 38.0) grow inward to y 37.675..38.0, so the overall bbox stays
+**38 × 38 × 25.5 m** (both dimensions read 38.000 m) and the thickened south
+and north walls each overlap the return-wall ends at both corners of every
+storey: four 0.30 m × 0.025 m × 3.3 m corner prisms per storey (0.02475 m³
+each, 0.099 m³ per storey, 0.693 m³ over seven storeys). The walls are not
+mitred or joined; each element's own taken-off volume counts its thickened
+prism once, so a corner prism is counted twice in the level totals. Before
+the N1 correction `wall-n-*` sat at y = 37.7 yaw 0 with the type's −Y datum
+face on the room side and grew outward to y 37.7..38.025 — protruding 25 mm
+past the 38 m plate (bbox 38 × 38.025 m, Y dimension 38.025 m) with overlap at
+the two south corners only. The corrected edit's quantities are identical to
+that pre-N1 edited state (only the model digest line of every edited schedule
+changed). No other solid moves or is duplicated.
 
 ## 5. SDK `edit-layer` v1
 
@@ -440,7 +452,7 @@ on its 7 materials: precast-concrete 2400, concrete 2400, insulation-wool 30,
 gypsum 850, clear-glass 2500, screed 2100, waterproofing 1100 kg/m³ (worked
 example values with the example provenance and a `.Density` `PropertyMetadata`
 row with units `kg/m3`; illustrative, not product data). Its own digest is
-`8e51b9dae22a`. See
+`68bb92cbe527`. See
 [docs/fixtures/office-archetype-families-materials.md](fixtures/office-archetype-families-materials.md)
 for the committed renders, schedules, sheets, the edited state and the exact
 before/after mass and volume deltas.

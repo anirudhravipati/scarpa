@@ -15,7 +15,7 @@ acceptance.
 | Deliverable | Where |
 | --- | --- |
 | GP-02 school archetype (210 pupils, single storey, 89.6 × 15.0 m) | `scarpa.examples.school_archetype()`, `scarpa example school-archetype`, [`examples/school-archetype.scarpa.json`](../examples/school-archetype.scarpa.json), digest `4f44c95cbe1a` |
-| GP-03 office archetype (7 storeys, 38 × 38 m, 9.5 m grid, 20 × 12 m core) | `scarpa.examples.office_archetype()`, `scarpa example office-archetype`, [`examples/office-archetype.scarpa.json`](../examples/office-archetype.scarpa.json), digest `d9cc30dad950` |
+| GP-03 office archetype (7 storeys, 38 × 38 m, 9.5 m grid, 20 × 12 m core) | `scarpa.examples.office_archetype()`, `scarpa example office-archetype`, [`examples/office-archetype.scarpa.json`](../examples/office-archetype.scarpa.json), digest `5fe6c2ea5e38` (Phase 8b N1 re-pin; it was `d9cc30dad950` — see [docs/phase8b-n1-datum-fix.md](phase8b-n1-datum-fix.md)) |
 | School fixture doc (programme brief, BB103 norms table, A1–A7) | [`docs/fixtures/school-archetype.md`](fixtures/school-archetype.md) |
 | Office fixture doc (programme brief, NIA/GIA accounting, BCO/RICS norms, A1–A7) | [`docs/fixtures/office-archetype.md`](fixtures/office-archetype.md) |
 | Provenance guard | `validate_source_facts` (`src/model.blood`): a `PublishedFact` whose `source` begins with `ESTIMATE:` fails typed `InvalidModel` |
@@ -59,7 +59,7 @@ ledger-value corrections.
 | **GP-01b** HAPCo House, 644 Lanai Avenue (HABS HI-547) | **authored** (Phase 3), re-pinned digest `5edc9313d1a6` after the Archivist's source-fact corrections; **A7 sign-off pending**. |
 | **GP-01c** Robie House, HABS IL-39 | optional stretch; not authored. |
 | **GP-02** authored UK primary school archetype | **authored this milestone** (digest `4f44c95cbe1a`); A1–A6 self-assessed, **A7 pending**. |
-| **GP-03** authored UK mid-rise office archetype | **authored this milestone** (digest `d9cc30dad950`); A1–A6 self-assessed, **A7 pending**. |
+| **GP-03** authored UK mid-rise office archetype | **authored this milestone** (digest `5fe6c2ea5e38`, re-pinned by Phase 8b N1; it was `d9cc30dad950`); A1–A6 self-assessed, **A7 pending** at Phase 4. |
 | **GP-04** apartment/duplex stretch | optional; not authored. |
 
 P1 exit still requires: GP-01–GP-03 ACCEPTED on A1–A7, Consultant D-scores,

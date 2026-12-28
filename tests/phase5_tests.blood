@@ -1,4 +1,4 @@
-﻿/// Phase 5: documentation completion — the annotation and drawing-convention
+/// Phase 5: documentation completion — the annotation and drawing-convention
 /// layer. Dimensions anchored to stable IDs (values from evaluated geometry),
 /// section/elevation markers referencing real view ids, grid bubbles and
 /// projected grid lines, door swings and window reveals, space tags, the
@@ -1159,7 +1159,7 @@ test "data semantics: roof level kind, environments, sheet pages, unchanged dige
         assert load(HOUSE_JSON)?.design_hash()[0..12].clone() == "13be9e55ca69"
         assert load(HAPCO_JSON)?.design_hash()[0..12].clone() == "5edc9313d1a6"
         assert load(SCHOOL_JSON)?.design_hash()[0..12].clone() == "4f44c95cbe1a"
-        assert load(OFFICE_JSON)?.design_hash()[0..12].clone() == "d9cc30dad950"
+        assert load(OFFICE_JSON)?.design_hash()[0..12].clone() == "5fe6c2ea5e38"
         // ...and the committed JSON is the regenerated example, schema v6.
         let house = scarpa.examples.ordinary_house()?
         assert house.schema_version == 6

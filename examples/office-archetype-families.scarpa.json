@@ -2021,11 +2021,11 @@
       "level_id": "ground",
       "frame": {
         "origin_um": {
-          "x_um": 0,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 38000000,
           "z_um": 0
         },
-        "yaw_millidegrees": 0
+        "yaw_millidegrees": 180000
       }
     },
     {
@@ -2061,11 +2061,11 @@
       "level_id": "ground",
       "frame": {
         "origin_um": {
-          "x_um": 37700000,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 300000,
           "z_um": 0
         },
-        "yaw_millidegrees": 270000
+        "yaw_millidegrees": 90000
       }
     },
     {
@@ -3085,11 +3085,11 @@
       "level_id": "l1",
       "frame": {
         "origin_um": {
-          "x_um": 0,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 38000000,
           "z_um": 0
         },
-        "yaw_millidegrees": 0
+        "yaw_millidegrees": 180000
       }
     },
     {
@@ -3125,11 +3125,11 @@
       "level_id": "l1",
       "frame": {
         "origin_um": {
-          "x_um": 37700000,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 300000,
           "z_um": 0
         },
-        "yaw_millidegrees": 270000
+        "yaw_millidegrees": 90000
       }
     },
     {
@@ -4149,11 +4149,11 @@
       "level_id": "l2",
       "frame": {
         "origin_um": {
-          "x_um": 0,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 38000000,
           "z_um": 0
         },
-        "yaw_millidegrees": 0
+        "yaw_millidegrees": 180000
       }
     },
     {
@@ -4189,11 +4189,11 @@
       "level_id": "l2",
       "frame": {
         "origin_um": {
-          "x_um": 37700000,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 300000,
           "z_um": 0
         },
-        "yaw_millidegrees": 270000
+        "yaw_millidegrees": 90000
       }
     },
     {
@@ -5213,11 +5213,11 @@
       "level_id": "l3",
       "frame": {
         "origin_um": {
-          "x_um": 0,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 38000000,
           "z_um": 0
         },
-        "yaw_millidegrees": 0
+        "yaw_millidegrees": 180000
       }
     },
     {
@@ -5253,11 +5253,11 @@
       "level_id": "l3",
       "frame": {
         "origin_um": {
-          "x_um": 37700000,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 300000,
           "z_um": 0
         },
-        "yaw_millidegrees": 270000
+        "yaw_millidegrees": 90000
       }
     },
     {
@@ -6277,11 +6277,11 @@
       "level_id": "l4",
       "frame": {
         "origin_um": {
-          "x_um": 0,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 38000000,
           "z_um": 0
         },
-        "yaw_millidegrees": 0
+        "yaw_millidegrees": 180000
       }
     },
     {
@@ -6317,11 +6317,11 @@
       "level_id": "l4",
       "frame": {
         "origin_um": {
-          "x_um": 37700000,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 300000,
           "z_um": 0
         },
-        "yaw_millidegrees": 270000
+        "yaw_millidegrees": 90000
       }
     },
     {
@@ -7341,11 +7341,11 @@
       "level_id": "l5",
       "frame": {
         "origin_um": {
-          "x_um": 0,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 38000000,
           "z_um": 0
         },
-        "yaw_millidegrees": 0
+        "yaw_millidegrees": 180000
       }
     },
     {
@@ -7381,11 +7381,11 @@
       "level_id": "l5",
       "frame": {
         "origin_um": {
-          "x_um": 37700000,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 300000,
           "z_um": 0
         },
-        "yaw_millidegrees": 270000
+        "yaw_millidegrees": 90000
       }
     },
     {
@@ -8405,11 +8405,11 @@
       "level_id": "l6",
       "frame": {
         "origin_um": {
-          "x_um": 0,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 38000000,
           "z_um": 0
         },
-        "yaw_millidegrees": 0
+        "yaw_millidegrees": 180000
       }
     },
     {
@@ -8445,11 +8445,11 @@
       "level_id": "l6",
       "frame": {
         "origin_um": {
-          "x_um": 37700000,
-          "y_um": 37700000,
+          "x_um": 38000000,
+          "y_um": 300000,
           "z_um": 0
         },
-        "yaw_millidegrees": 270000
+        "yaw_millidegrees": 90000
       }
     },
     {

@@ -5,12 +5,15 @@
 `feature/scarpa-phase8-ifc-import`. Schema stays **v6**: the only schema
 addition is the optional `Building.import_source { file, sha256, schema,
 exporter }` provenance record, omitted from JSON when absent and excluded from
-the design fingerprint, so all eleven existing design digests are unchanged
-(`6b222819a37c`, `7577213a4a30`, `12c091dbb8d0`, `eb6bdb1c8aa1`,
-`13be9e55ca69`, `5edc9313d1a6`, `4f44c95cbe1a`, `d9cc30dad950`,
-`af1bf84b6a8b`, `8e51b9dae22a`, `76b900dadaa8`) and no existing committed
-artifact (example JSON, render, schedule, sheet) is modified. Phase 8 adds
-files.
+the design fingerprint, so all eleven existing design digests were unchanged
+by Phase 8 (listed at the digests re-pinned by the later Phase 8b N1 datum
+correction — see [docs/phase8b-n1-datum-fix.md](phase8b-n1-datum-fix.md):
+`6b222819a37c`, `7577213a4a30`, `12c091dbb8d0`, `eb6bdb1c8aa1`,
+`13be9e55ca69`, `5edc9313d1a6`, `4f44c95cbe1a`, `5fe6c2ea5e38`,
+`a968fd79f198`, `68bb92cbe527`, `b2d33cbd2e55`) and no existing committed
+artifact (example JSON, render, schedule, sheet) was modified by Phase 8.
+Phase 8 adds files; the only later changes to those four GP-03 digests and
+their artifacts are the Phase 8b N1 correction.
 
 New module: [`src/ifc.blood`](../src/ifc.blood). CLI:
 

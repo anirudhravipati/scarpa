@@ -4,7 +4,7 @@
 <rect x="0" y="0" width="1120" height="861" fill="#F1EEE7"/>
 <text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">office-archetype - Mid-rise office archetype (authored UK programme, not a real named building)</text>
 <text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | plan:l6 view | orthographic | looking down -Z; +X right, +Y up; horizontal plan cut at z=22.8 m; cut poche at the plane, evaluated surfaces below</text>
-<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design d9cc30dad950 | 360 geometry entities | 617 prisms | 0 height cells | bbox 38 x 38 x 25.5 m</text>
+<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 5fe6c2ea5e38 | 360 geometry entities | 617 prisms | 0 height cells | bbox 38 x 38 x 25.5 m</text>
 <text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated prisms/height cells after CSG | 617 evaluated material patches | 599 drawn polygons after coalescing and exact visibility splitting | 599 visible faces</text>
 <rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>

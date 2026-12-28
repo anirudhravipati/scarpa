@@ -636,8 +636,9 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   A301 openings + takeoff). Programme brief, norms table and A1–A7:
   [docs/fixtures/school-archetype.md](docs/fixtures/school-archetype.md).
 - **GP-03 authored UK mid-rise office archetype** — `scarpa example office-archetype`,
-  committed at `examples/office-archetype.scarpa.json` (1.36 MB, schema v5,
-  design `d9cc30dad950`): 7 storeys (ground + L1–L6) on a 38 x 38 m plate,
+  committed at `examples/office-archetype.scarpa.json` (1.36 MB, schema v6,
+  design `5fe6c2ea5e38` — the Phase 8b N1 re-pin; it was `d9cc30dad950`): 7
+  storeys (ground + L1–L6) on a 38 x 38 m plate,
   floor-to-floor 3.6 m, levels to roof +25.200 m, regular 9.5 m column grid
   (A–E x 1–5, 4 bays each way, 8 interior columns per storey = 56), a
   20 x 12 m core (2 stairwells, 3 lift wells, plant/riser, IT/comms, three
@@ -879,14 +880,17 @@ Schema is **v6**; every pre-v6 design digest is unchanged.
   digest is unchanged: `insulated-wall 6b222819a37c`,
   `wave-field 7577213a4a30`, `layered-wall 12c091dbb8d0`,
   `highrise eb6bdb1c8aa1`, `ordinary-house 13be9e55ca69`,
-  `HAPCo 5edc9313d1a6`, `school 4f44c95cbe1a`, `office d9cc30dad950`.
+  `HAPCo 5edc9313d1a6`, `school 4f44c95cbe1a`, `office 5fe6c2ea5e38` (the
+  office value is the Phase 8b N1 re-pin; it was `d9cc30dad950` — Phase 6
+  itself changed no digest).
 - **GP-03 families re-expression**: `scarpa example office-archetype-families`
   emits `examples/office-archetype-families.scarpa.json` — 39 types, 479
   instances (56 `interior-column` = 8 × 7, 21 `meeting-room` = 3 × 7, 15
   `ribbon-window` with 2 ground `width_um` overrides to 12 m, 106 doors across
   5 door types, 14 wall/partition types, 3 slab types, 14 room types), digest
-  `af1bf84b6a8b`, as a new **parallel fixture**: the authored office fixture,
-  its digest `d9cc30dad950` and its committed artifacts are untouched. Its
+  `a968fd79f198`, as a new **parallel fixture**: at Phase 6 the authored office
+  fixture, its digest and its committed artifacts were untouched (both
+  fixtures were re-pinned together by the Phase 8b N1 datum correction). Its
   spaces/openings/takeoff schedules are **struct-equal** to the authored
   office schedules (row for row, field for field): 119 declared spaces,
   121 openings, 9 510.3225 m² declared floor area, GIA 9 791.320 m²,
@@ -1000,15 +1004,16 @@ and committed artifact is byte-identical.
   thickness VALUE_UM SAVED.json` / `... material MATERIAL_ID SAVED.json`.
 - **Fixtures**: `examples/office-archetype-families-materials.scarpa.json`
   (the families fixture with worked example densities on its 7 materials,
-  digest `8e51b9dae22a`), its committed edited state
+  digest `68bb92cbe527`), its committed edited state
   `examples/office-archetype-families-materials-edited.scarpa.json` (the
-  `external-wall` wool 75 → 100 mm edit, digest `76b900dadaa8`), their
+  `external-wall` wool 75 → 100 mm edit, digest `b2d33cbd2e55`), their
   renders/sheets/schedules, and the new
   `docs/renders/office-archetype-families-sheet-a301.svg` (39-type
   `schedule:types` panel). All existing fixtures, digests (`6b222819a37c`,
   `7577213a4a30`, `12c091dbb8d0`, `eb6bdb1c8aa1`, `13be9e55ca69`,
-  `5edc9313d1a6`, `4f44c95cbe1a`, `d9cc30dad950`, `af1bf84b6a8b`) and
-  artifacts are unchanged.
+  `5edc9313d1a6`, `4f44c95cbe1a`, `5fe6c2ea5e38`, `a968fd79f198`) and
+  artifacts were unchanged by Phase 7 (the GP-03 values quoted are the Phase
+  8b N1 re-pins).
 - **Honest limits added in Phase 7:** no formulas linking thickness to layers
   (thickness is Σ layers; use `edit-layer`, not `edit-type`); only coupled
   build-ups are editable; declared room footprints do not auto-resize when a
@@ -1118,3 +1123,66 @@ pre-existing + 11 Phase 8 tests). All eleven existing digests unchanged and
 no existing committed artifact modified; D7 rows and D8 evidence are in
 [docs/phase8-ifc-import.md](docs/phase8-ifc-import.md) and
 [docs/performance.md](docs/performance.md).
+
+## Phase 8b (N1) — envelope wall datum orientation correction (fixture-only, schema v6)
+
+Full detail: [docs/phase8b-n1-datum-fix.md](docs/phase8b-n1-datum-fix.md). The
+Staff Architect's N1 finding (brief §8.2(d)): `wall-n-*` and `wall-e-*`
+placed the wall-type datum (local −Y, layer 0 `precast-concrete` cladding) on
+the room side, so the north/east stacks read inside-out and the Phase 7 wool
+edits grew `wall-n-*` outward past the 38 m plate. **No engine change**: the
+only source change is example data in `src/examples.blood`; schema stays v6;
+`scarpa.families`, `scarpa.scene`, `scarpa.render`, `scarpa.sheet`,
+`scarpa.quantities`, `scarpa.assemblies`, `scarpa.schedules`, `scarpa.sdk`,
+`scarpa.main` and `scarpa.ifc` are untouched.
+
+- **Authored office**: `wall-n-*` and `wall-e-*` declare the stack reversed
+  (`gypsum 25 / insulation-wool 75 / precast-concrete 200`) so the gypsum
+  lining is first at the −Y datum face and the cladding is the last declared
+  layer on the exterior side; `wall-s-*` and `wall-w-*` keep the cladding
+  first at the −Y datum face (the exterior south face for `wall-s-*`).
+- **Families / materials placements**: `wall-n-*` origin (38.0, 38.0) yaw
+  180 (was (0, 37.7) yaw 0) and `wall-e-*` origin (38.0, 0.3) yaw 90 (was
+  (37.7, 37.7) yaw 270) — the type datum lands on the exterior north/east
+  face and thickness grows inward; `wall-s-*` (0, 0) yaw 0 and `wall-w-*`
+  (0, 37.7) yaw 270 unchanged. The world boxes are identical (`rotate_xy_um`
+  yaw 180 maps (u, v) → (−u, −v), yaw 90 maps (u, v) → (−v, u)), so every
+  resolved prism, opening, pane and quantity row is unchanged.
+- **Digests re-pinned**: office `d9cc30dad950` → `5fe6c2ea5e38`; families
+  `af1bf84b6a8b` → `a968fd79f198`; materials `8e51b9dae22a` → `68bb92cbe527`;
+  materials-edited `76b900dadaa8` → `b2d33cbd2e55`; families after the
+  external-wall wool edit `6597577c9b3f` → `5cbad119c428`. Every other digest
+  unchanged (`insulated-wall 6b222819a37c`, `wave-field 7577213a4a30`,
+  `layered-wall 12c091dbb8d0`, `highrise eb6bdb1c8aa1`, `ordinary-house
+  13be9e55ca69`, `HAPCo 5edc9313d1a6`, `school 4f44c95cbe1a`).
+- **Quantities proven unchanged**: all spaces/openings/takeoff/types/materials
+  rows of the four fixtures are identical to `main` `9dc3606` except the model
+  digest line; the instance list differs only in the origin/yaw columns of the
+  14 `wall-n-*` and 14 `wall-e-*` rows; the element reports match except the
+  declared `material_ids` order of those 14 authored walls. Edited-state rows
+  unchanged (external-wall 14 | 1755.600 | 159.315, ribbon-window 408.915,
+  door-entrance 2.340, wool 955.069 / 28652.070, totals 5061.451 /
+  9533753.245).
+- **Edited-state geometry**: the Phase 7 wool 75 → 100 mm edit now grows
+  inward on all four sides — `wall-s-*` y 0..0.325, `wall-n-*` y
+  37.675..38.0, return walls untouched — bbox stays **38 × 38 × 25.5 m**
+  (both dimensions read 38.000 m; the pre-N1 edited state read 38 × 38.025 m
+  with the north wall protruding 25 mm). Corner overlaps: four 0.30 × 0.025 ×
+  3.3 m prisms per storey (0.02475 m³ each, 0.099 m³ per storey, 0.693 m³
+  over seven storeys) — the walls are not mitred, so each corner prism is
+  counted twice in the level totals.
+- **Artifacts regenerated (48 files)**: 4 example JSONs; 21 renders/sheets; 23
+  schedules (text + SVG).
+- **Residual (out of N1 scope)**: the opening infill panes sit flush at the
+  host prism's world −Y face in both fixtures, so the north glass is at
+  `wall-n`'s room-side face (y 37.700..37.724) while the south glass is at the
+  exterior face (y 0..0.024) — moving it is an engine pane-rule change. The
+  committed elevations draw the same polygons and colours as before (the
+  `elevation:-y` datum faces; `+y`/`±x` neutral); the inside-out declaration
+  would have surfaced in the Phase 9 layer-band cuts.
+
+Validation at the PR head: `blood check --all-errors` ok, `BLOOD_NO_VERDICT_CACHE=1
+blood test --all-reaching --engine native --timeout 300` → **238 of 238 passed**
+(235 + 3 new `tests/phase8b_tests.blood`), `blood lint src tests` 0 findings,
+`blood build -o build\scarpa-n1.exe` ok. **A7 re-affirmation at the re-pinned
+digests is pending.**

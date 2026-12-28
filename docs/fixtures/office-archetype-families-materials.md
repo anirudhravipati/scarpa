@@ -5,16 +5,19 @@ survey** — the [families fixture](office-archetype-families.md) with **worked
 example material densities** declared on its seven materials (schema v6,
 additive). The densities are illustrative worked example values, not product
 data and not compliance claims. It is a **parallel fixture**: the families
-fixture (`af1bf84b6a8b`), the authored office fixture (`d9cc30dad950`) and
-every other committed model, digest and artifact are unchanged.
+fixture (`a968fd79f198`), the authored office fixture (`5fe6c2ea5e38`) and
+every other committed model and digest are re-pinned together by the Phase 8b
+N1 datum correction (see [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md));
+quantities are unchanged.
 
 - Generator: `scarpa.examples.office_archetype_families_materials()`
   (`src/examples.blood`), emitted by
   `scarpa example office-archetype-families-materials examples/office-archetype-families-materials.scarpa.json`.
 - Committed model: [`examples/office-archetype-families-materials.scarpa.json`](../../examples/office-archetype-families-materials.scarpa.json),
-  schema version 6, design digest **`8e51b9dae22a`**.
+  schema version 6, design digest **`68bb92cbe527`** (re-pinned by the
+  Phase 8b N1 correction; it was `8e51b9dae22a`).
 - Committed **edited state**: [`examples/office-archetype-families-materials-edited.scarpa.json`](../../examples/office-archetype-families-materials-edited.scarpa.json),
-  design digest **`76b900dadaa8`**, produced by the one command
+  design digest **`b2d33cbd2e55`** (re-pinned; it was `76b900dadaa8`), produced by the one command
   `scarpa edit-layer examples/office-archetype-families-materials.scarpa.json external-wall 1 thickness 100000 examples/office-archetype-families-materials-edited.scarpa.json`.
 - Declared content: **39 types and 479 instances**, identical to the families
   fixture type-for-type, instance-for-instance and value-for-value (the same
@@ -56,11 +59,14 @@ All byte-checked against regeneration by `tests/phase7_tests.blood`:
     (`DERIVED 119`, identical rows to the families type schedule).
 - **After the edit** (`office-archetype-families-materials-edited-*`):
   - renders: `-plan-ground.svg`, `-section-y19m.svg`, `-sheet-a101.svg` (the
-    same panels; the plan redraws the 25 mm thicker wall band with the Y
-    dimension at 38.025 m, the section is unchanged apart from its model line,
-    and the sheet's materials panel carries the new numbers — no layer-band
-    colour appears, see §4);
-  - schedules: `-materials.{txt,svg}`, `-takeoff.txt`.
+    same panels; after the Phase 8b N1 correction the 25 mm thicker wall bands
+    grow **inward** — the plan stays on the 38 × 38 m frame with the Y
+    dimension at 38.000 m and differs from the unedited plan on 100 of 575
+    lines; the section is unchanged apart from its model line, and the sheet's
+    ground-plan bands, entrance swing arc, materials panel, title and model
+    line change — no layer-band colour appears, see §4);
+  - schedules: `-materials.{txt,svg}`, `-takeoff.txt` (identical rows to the
+    pre-N1 edited state; only the model digest line differs).
 
 The families fixture's A301 types schedule sheet
 ([`docs/renders/office-archetype-families-sheet-a301.svg`](../renders/office-archetype-families-sheet-a301.svg),
@@ -107,7 +113,7 @@ scarpa edit-layer examples/office-archetype-families-materials.scarpa.json exter
 
 It prints `Edited office-archetype-families-materials: type external-wall
 layer 1 thickness 75000 -> 100000 um; 14 affected instances; design
-8e51b9dae22a -> 76b900dadaa8`. Re-running the edit is byte-identical.
+68bb92cbe527 -> b2d33cbd2e55`. Re-running the edit is byte-identical.
 
 **Why this edit.** It is the same type-target edit the commission specifies
 for acceptance B: one layer of the `external-wall` type changes (wool 75 →
@@ -170,24 +176,38 @@ D3 unchanged).
   is moved, deleted or duplicated, and each thickened wall is still one
   convex rectangular prism whose own taken-off volume counts the extra
   25 mm once.
-- `wall-s-*` (placed at y = 0, yaw 0) grow inward into the plate: outer
-  footprint y 0..0.300 → y 0..0.325. The `external-return-wall` instances are
-  not edited and still run y 0.3..37.7 at x 0..0.3 and x 37.7..38.0, so at
+- The envelope instances carry their type datum at the **exterior** face on
+  every side (Phase 8b N1, see [office-archetype-families.md](office-archetype-families.md)
+  and [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md) §2.2):
+  `wall-s-*` at origin (0, 0) yaw 0 (datum y = 0), `wall-n-*` at origin
+  (38.0, 38.0) yaw 180 (datum y = 38.0, local +v grows −y), `wall-w-*` at
+  (0, 37.7) yaw 270 (datum x = 0), `wall-e-*` at (38.0, 0.3) yaw 90 (datum
+  x = 38.0). The correction moved no world box: the edited-state volumes and
+  areas are identical to the pre-N1 edited state.
+- `wall-s-*` grow inward into the plate: outer footprint y 0..0.300 →
+  y 0..0.325. The `external-return-wall` instances are not edited and still
+  run y 0.3..37.7 at x 0..0.3 (`wall-w-*`) and x 37.7..38.0 (`wall-e-*`), so at
   the two **south** corners each return-wall end now lies 25 mm inside the
   thickened south wall's footprint — a 0.30 m × 0.025 m × 3.3 m per-storey
   overlap of the two wall solids at each south corner (they remain
   face-coincident at the outer corner planes).
-- `wall-n-*` (placed at y = 37.7, yaw 0) have the type's declared −Y datum
-  face on the room side under the families fixture's committed Phase 6
-  placement, so the 25 mm grows outward: outer footprint y 37.700..38.000 →
-  y 37.700..38.025, i.e. the north wall protrudes 25 mm past the 38 m plate.
-  It stays face-coincident with the return-wall ends at y = 37.7 (the return
-  walls end there), so the north corners gain no overlap.
+- `wall-n-*` grow **inward** from the exterior north face: outer footprint
+  y 37.700..38.000 → **y 37.675..38.000** — no protrusion past the 38 m plate.
+  The two **north** corners now overlap the return-wall ends by the same
+  0.30 m × 0.025 m × 3.3 m prism (y 37.675..37.700 at x 0..0.3 and
+  x 37.7..38.0). The walls are not mitred or joined: the four corner
+  overlaps are 0.02475 m³ each per storey (0.099 m³ per storey, 0.693 m³ over
+  seven storeys), each wall's own taken-off volume counting its prism once, so
+  a corner prism is counted twice in the level totals. (Before the N1
+  correction the edited state overlapped at the two south corners only and
+  left `wall-n-*` face-coincident with the return ends while protruding 25 mm
+  past the plate; the unedited fixture has no overlaps — the walls meet
+  face-to-face.)
 - No other solid is affected: slabs, columns, partitions, core, openings,
   panes and rooms are identical, and wall/slab faces remain coincident at the
   storey datums. The renderer's axis-path BSP is exact for axis-aligned
-  overlapping projections, so intersecting or protruding wall solids still
-  draw in the correct visibility order.
+  overlapping projections, so intersecting wall solids still draw in the
+  correct visibility order.
 
 **What the committed edited outputs show (and do not show).** The family
 walls come from a `FixedEnvelope` (projected) type, so every wall cut face
@@ -202,24 +222,31 @@ patch coloured by layer 0 — see [docs/phase7-assemblies.md](../phase7-assembli
 §4.2 for the measured numbers.) What changes in the committed files is
 geometry and the numbers that follow it:
 
-- `-plan-ground.svg`: the fitted plan re-centres and rescales around the new
-  bbox (38 × 38.025 m), so 517 of its 575 lines differ: each wall band is
-  0.325 m instead of 0.300 m (0.3 px wider at the fitted scale), the Y
-  dimension label reads `38.025 m` instead of `38.000 m` (the X dimension
-  stays `38.000 m`), and the model line carries the new digest and bbox.
+- `-plan-ground.svg`: the fitted plan keeps its frame and scale (bbox
+  38 × 38 × 25.5 m before and after; both dimension labels read `38.000 m`);
+  it differs from the unedited plan on **100 of its 575 lines**: the 10 cut
+  polygons and 38 edge lines of the thickened south and north wall bands
+  (each band 0.325 m instead of 0.300 m, 0.37 → 0.40 px at the fitted scale),
+  the entrance door's swing arc path (0.30 px: the swing hinges on the south
+  wall's inner face, which moves 25 mm inward) and the model line (digest
+  `b2d33cbd2e55`, bbox). Before the N1 correction
+  the edited plan re-centred and rescaled around a 38 × 38.025 m bbox, so all
+  517 drawn lines differed and the Y dimension read `38.025 m`.
 - `-section-y19m.svg`: exactly one line differs — the model line (digest
-  `76b900dadaa8` and bbox); the drawn section is unchanged, because
+  `b2d33cbd2e55` and bbox); the drawn section is unchanged, because
   `wall-n-*` lies on the viewer side of the y = 19 m plane (looking toward
-  −Y) and is removed, so its outward 25 mm growth cannot appear.
-- `-sheet-a101.svg` (A2, 1:250): the ground-plan panel changes (all 75
-  polygons shift 0.05 mm as the panel re-centres on the 25 mm taller bbox;
-  the wall band grows from 1.2 to 1.3 mm on paper; the Y dimension cell reads
-  `38.025 m`), the section and elevation panels are byte-identical, and the
-  materials panel and the titleblock carry the new numbers (wool 942.814 →
-  955.069 m³ and 28284.420 → 28652.070 kg; totals 5049.196 → 5061.451 m³ and
-  9533385.595 → 9533753.245 kg; cost and carbon unchanged): the panel rows and
-  totals, and the titleblock's `Model` line with digest `76b900dadaa8` (the
-  edited sheet's authored title names the edit).
+  −Y) and is removed.
+- `-sheet-a101.svg` (A2, 1:250): differs from the unedited materials sheet on
+  **112 of its 5941 lines**: the ground-plan panel's thickened wall bands
+  (1.2 → 1.3 mm on paper), the entrance door's swing leaf and arc (the south
+  wall's inner face moves 25 mm inward, 0.1 mm on paper), the materials panel rows
+  and totals (wool 942.814 → 955.069 m³ and 28284.420 → 28652.070 kg; totals
+  5049.196 → 5061.451 m³ and 9533385.595 → 9533753.245 kg; cost and carbon
+  unchanged), the title and the model line (digest `b2d33cbd2e55`). The
+  section and elevation panels are byte-identical and the Y dimension cell
+  reads `38.000 m` (before the correction the whole ground-plan panel
+  re-centred 0.05 mm — 1020 lines differed — and the Y dimension cell read
+  `38.025 m`).
 
 ## 5. Honest limits
 
