@@ -20,16 +20,6 @@
       "role": "chrome"
     },
     {
-      "id": "legend",
-      "rect_px": [
-        1328,
-        64,
-        264,
-        48
-      ],
-      "role": "chrome"
-    },
-    {
       "id": "status-bar",
       "rect_px": [
         0,
@@ -52,116 +42,32 @@
   ],
   "texts": [
     {
-      "id": "top.view",
-      "text": "axonometric",
+      "id": "top.line1",
+      "text": "axonometric · ortho · design-eval-empty-building · design cce6fd817b1d",
       "rect_px": [
         16.0,
         12.0,
-        77.0,
-        11.0
+        423.0,
+        14.0
       ],
       "font_px": 13,
-      "weight": 700,
-      "colour": "#1B222A",
-      "role": "title"
-    },
-    {
-      "id": "top.projection",
-      "text": "ortho",
-      "rect_px": [
-        112.0,
-        12.0,
-        29.0,
-        10.0
-      ],
-      "font_px": 12,
-      "weight": 600,
-      "colour": "#4B5560",
-      "role": "label"
-    },
-    {
-      "id": "top.model-id",
-      "text": "design-eval-empty-building",
-      "rect_px": [
-        158.0,
-        12.0,
-        152.0,
-        12.0
-      ],
-      "font_px": 12,
       "weight": 600,
       "colour": "#1B222A",
       "role": "title"
-    },
-    {
-      "id": "top.design-prefix",
-      "text": "design cce6fd817b1d",
-      "rect_px": [
-        337.0,
-        11.0,
-        112.0,
-        13.0
-      ],
-      "font_px": 12,
-      "weight": 600,
-      "colour": "#1B222A",
-      "role": "label"
-    },
-    {
-      "id": "top.model-name",
-      "text": "Empty building stress fixture: no spaces, openings, materials or geometry",
-      "rect_px": [
-        17.0,
-        33.0,
-        385.0,
-        13.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
     },
     {
       "id": "top.register",
-      "text": "nominal — not a surveyed building",
+      "text": "nominal — not a surveyed building · a view, not the issued drawing",
       "rect_px": [
-        1413.0,
+        16.0,
         33.0,
-        171.0,
+        325.0,
         12.0
       ],
       "font_px": 11,
       "weight": 400,
       "colour": "#4B5560",
       "role": "body"
-    },
-    {
-      "id": "legend.title",
-      "text": "Materials",
-      "rect_px": [
-        1344.0,
-        76.0,
-        52.0,
-        10.0
-      ],
-      "font_px": 12,
-      "weight": 700,
-      "colour": "#1B222A",
-      "role": "title"
-    },
-    {
-      "id": "legend.toggle",
-      "text": "Hide (L)",
-      "rect_px": [
-        1520.0,
-        80.0,
-        41.0,
-        11.0
-      ],
-      "font_px": 12,
-      "weight": 600,
-      "colour": "#1B222A",
-      "role": "label"
     },
     {
       "id": "status.units",
@@ -236,17 +142,7 @@
   ],
   "swatches": [],
   "focus": null,
-  "hit_targets": [
-    {
-      "id": "legend-toggle",
-      "rect_px": [
-        1504,
-        72,
-        72,
-        24
-      ]
-    }
-  ],
+  "hit_targets": [],
   "state": {
     "hover_id": null,
     "selected_count": 0,

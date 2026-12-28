@@ -8,7 +8,7 @@ reference; the exact adapter is recorded in every manifest):
 
 - `<id>.png` — the captured frame at the state's `--size` × `--dpr`
   (1600 × 1000 px at DPR 1, 3200 × 2000 px at DPR 2): viewport + chrome
-  (top strip, status bar, legend, tooltip, clip control), flat material
+  (top strip, status bar, hover/pinned label, clip text), flat material
   colours + feature edges, rendered by the same paint function as the
   (not yet built) window;
 - `<id>.manifest.json` — `scarpa.view.manifest/1`; the `measured` part is
@@ -19,8 +19,7 @@ reference; the exact adapter is recorded in every manifest):
 States: S1 idle ortho (office-archetype) · S2 idle perspective
 (ordinary-house, fov 45) · S3 zoomed top view (ordinary-house `top`) ·
 S4 section clip active (ordinary-house, clip x = 6.0 m) · S5 hover ·
-S6 selected single · S7 multi-select 3 · S8 legend expanded (many-materials,
-18) · S9 legend collapsed · S10 empty scene (empty-building) · S11 error
+S6 selected single (pinned label) · S7 multi-select 3 · S8 many-materials (no legend in V0) · S9 many-materials (no legend in V0) · S10 empty scene (empty-building) · S11 error
 state · S12 motion mid-transition (progress 0.5, long-names) · S13 DPR 2 of
 S1 and S6 (two states: `S13-dpr2-s1-idle-ortho-office` and
 `S13-dpr2-s6-selected-single-office`). `L1-loading-office`,

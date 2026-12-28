@@ -270,6 +270,70 @@ pub fn nearest_outline_px(draw: scarpa.scene.ViewDraw, boxes: [OutlineBox], came
     best
 }
 
+/// Pinned-label anchor of one drawn Scene item: the same `{item_id,
+/// entity_id, face_group, material_id}` identity the hover label shows, taken
+/// from the item's first drawn face, with the face centre projected to logical
+/// viewport px. Returns None when the item is not drawn in this view or its
+/// centre lies behind a perspective eye.
+@derive(std.Eq)
+pub struct PinnedLabel {
+    pub hit: PickHit,
+    pub x_px: f64,
+    pub y_px: f64,
+}
+
+pub fn pinned_label(draw: scarpa.scene.ViewDraw, item_id: str, camera: scarpa.viewer_camera.Camera, viewport_w: f64, viewport_h: f64) -> Option<PinnedLabel> {
+    for i in 0..draw.quads.len() {
+        let q = draw.quads[i]
+        if q.item_id != item_id { continue }
+        let cx_um = (q.lo.x_um + q.hi.x_um) / 2
+        let cy_um = (q.lo.y_um + q.hi.y_um) / 2
+        let cz_um = (q.lo.z_um + q.hi.z_um) / 2
+        let centre = point_of_um(cx_um, cy_um, cz_um)
+        match scarpa.viewer_camera.project(camera, viewport_w, viewport_h, centre) {
+            .Some(p) => {
+                return .Some(PinnedLabel {
+                    hit: PickHit {
+                        item_id: q.item_id.clone(), entity_id: q.entity_id.clone(), face_group: q.face_group,
+                        material_id: q.material_id.clone(), role: q.role,
+                        world_x_m: centre.x, world_y_m: centre.y, world_z_m: centre.z, depth_m: p.depth_m, edge: false,
+                    },
+                    x_px: p.x_px, y_px: p.y_px,
+                })
+            },
+            .None => {},
+        }
+    }
+    for i in 0..draw.polygons.len() {
+        let poly = draw.polygons[i]
+        if poly.item_id != item_id || poly.vertices.len() == 0 { continue }
+        let mut_sx: i64 = 0
+        let mut_sy: i64 = 0
+        let mut_sz: i64 = 0
+        for v in poly.vertices {
+            mut_sx += v.x_um
+            mut_sy += v.y_um
+            mut_sz += v.z_um
+        }
+        let n = poly.vertices.len().to_i64()
+        let centre = point_of_um(mut_sx / n, mut_sy / n, mut_sz / n)
+        match scarpa.viewer_camera.project(camera, viewport_w, viewport_h, centre) {
+            .Some(p) => {
+                return .Some(PinnedLabel {
+                    hit: PickHit {
+                        item_id: poly.item_id.clone(), entity_id: poly.entity_id.clone(), face_group: poly.face_group,
+                        material_id: poly.material_id.clone(), role: poly.role,
+                        world_x_m: centre.x, world_y_m: centre.y, world_z_m: centre.z, depth_m: p.depth_m, edge: false,
+                    },
+                    x_px: p.x_px, y_px: p.y_px,
+                })
+            },
+            .None => {},
+        }
+    }
+    .None
+}
+
 /// Analytic CPU pick at one logical viewport pixel (0-based, top-left
 /// origin). Returns the nearest front-facing drawn Scene item or None when
 /// the pixel sees no drawn geometry.

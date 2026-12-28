@@ -301,6 +301,23 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
         .None => {},
     }
     let hover_level = declared_level_or_empty(building, mut_hover_pick)
+    // V0 pinned label (the finger): with no hover and a selected item, the
+    // same 4-line label is anchored at the first selected item's face centre.
+    let mut_pinned_pick: Option<scarpa.viewer_pick.PickHit> = .None
+    let mut_pinned_x: f64 = 0.0
+    let mut_pinned_y: f64 = 0.0
+    let mut_pinned_level: str = ""
+    if state.hover is .None && state.selected.len() > 0 && scarpa.viewer_pick.item_is_visible(mut_draw, state.selected[0].clone()) {
+        match scarpa.viewer_pick.pinned_label(mut_draw, state.selected[0].clone(), mut_camera, vp.w, vp.h) {
+            .Some(pin) => {
+                mut_pinned_pick = .Some(pin.hit.clone())
+                mut_pinned_x = pin.x_px
+                mut_pinned_y = pin.y_px
+                mut_pinned_level = declared_level(building, pin.hit.entity_id)
+            },
+            .None => {},
+        }
+    }
     let layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
         window_w: options.window_w,
         window_h: options.window_h,
@@ -316,6 +333,10 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
         draw_item_count: scarpa.viewer_pick.visible_item_count(mut_draw),
         cut_active: definition.cut is .Some(_),
         focus_id: "",
+        pinned_pick: mut_pinned_pick.clone(),
+        pinned_x_px: mut_pinned_x,
+        pinned_y_px: mut_pinned_y,
+        pinned_entity_level: mut_pinned_level,
     })
     for i in 0..state.selected.len() {
         let wanted = state.selected[i].clone()
@@ -508,5 +529,6 @@ pub fn preflight_manifest_json(prepared: PreparedCapture, options: CaptureOption
     out.push("}")
     out
 }
+
 
 

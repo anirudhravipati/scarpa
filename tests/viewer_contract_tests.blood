@@ -213,7 +213,7 @@ fn squares(text: str) -> u64 {
     text.len()
 }
 
-test "layout: S1 carries the top strip identity, register clause, status bar, legend and viewport" {
+test "layout (V0): S1 carries the top strip tokens, register line, status bar and viewport" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let prepared = prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
         let layout = prepared.layout
@@ -228,6 +228,10 @@ test "layout: S1 carries the top strip identity, register clause, status bar, le
         assert all_texts_inside_their_regions(layout)
         let top = find_region(layout, "top-strip")
         assert top is .Some(_)
+        match top {
+            .Some(t) => assert t.rect.h == 56.0,
+            .None => assert false,
+        }
         let viewport = find_region(layout, "viewport")
         match viewport {
             .Some(v) => {
@@ -241,127 +245,57 @@ test "layout: S1 carries the top strip identity, register clause, status bar, le
             .None => assert false,
         }
         assert find_region(layout, "status-bar") is .Some(_)
-        assert find_region(layout, "legend") is .Some(_)
+        // V0 cuts the legend panel: no legend region, no swatches, no hit targets.
+        assert find_region(layout, "legend") is .None
+        assert layout.swatches.len() == 0
+        assert layout.hit_targets.len() == 0
         assert find_region(layout, "clip-control") is .None
         assert find_region(layout, "tooltip") is .None
-        match find_text(layout, "top.view") {
+        // Top strip line 1: view token · projection · model id · design prefix.
+        match find_text(layout, "top.line1") {
             .Some(t) => {
-                assert t.text == "axonometric"
-                assert t.weight == 700
+                assert t.text == "axonometric · ortho · office-archetype · design 5fe6c2ea5e38"
+                assert t.weight == 600
                 assert t.font_px == 13.0
                 assert t.colour == "#1B222A"
                 assert t.role == "title"
             },
             .None => assert false,
         }
-        match find_text(layout, "top.projection") {
-            .Some(t) => {
-                assert t.text == "ortho"
-                assert t.font_px == 12.0
-                assert t.weight == 600
-            },
-            .None => assert false,
-        }
-        match find_text(layout, "top.model-id") {
-            .Some(t) => assert t.text == "office-archetype",
-            .None => assert false,
-        }
-        match find_text(layout, "top.design-prefix") {
-            .Some(t) => assert t.text == "design 5fe6c2ea5e38",
-            .None => assert false,
-        }
+        // Register line: the core clause verbatim plus the viewer's own half.
         match find_text(layout, "top.register") {
             .Some(t) => {
-                assert t.text == "nominal — not a surveyed building"
+                assert t.text == "nominal — not a surveyed building · a view, not the issued drawing"
                 assert t.font_px == 11.0
                 assert t.weight == 400
+                assert t.colour == "#4B5560"
             },
             .None => assert false,
         }
-        match find_text(layout, "top.model-name") {
-            .Some(t) => assert t.text == "Mid-rise office archetype (authored UK programme, not a real named building)",
-            .None => assert false,
-        }
+        // The model name is not in the V0 strip (the model id is in line 1).
+        assert find_text(layout, "top.model-name") is .None
         match find_text(layout, "status.units") { .Some(t) => assert t.text == "units: m", .None => assert false }
         match find_text(layout, "status.cursor") { .Some(t) => assert t.text == "cursor: not claimed", .None => assert false }
         match find_text(layout, "status.selection") { .Some(t) => assert t.text == "selection: none", .None => assert false }
-        // Hit target >= 24 x 24 px.
-        assert layout.hit_targets.len() == 1
-        for target in layout.hit_targets {
-            assert target.id == "legend-toggle"
-            assert target.rect.w >= 24.0
-            assert target.rect.h >= 24.0
-        }
         assert layout.focus is .None
-        // Swatches equal the Scene palette in canonical order, 14 x 14 px with an
-        // ink keyline and a hatch signature per colour.
-        assert layout.swatches.len() == 7
-        let palette = [("#4E79A7", "brick"), ("#F28E2B", "insulation-wool")]
-        let first = layout.swatches[0]
-        assert first.material_id == "precast-concrete"
-        assert first.fill == "#76B7B2"
-        assert first.hatch == "cross:0"
-        assert first.rect.w == 14.0
-        assert first.rect.h == 14.0
-        assert first.keyline_colour == "#1B222A"
-        assert first.keyline_width_px == 1.0
-        let second = layout.swatches[1]
-        assert second.material_id == "insulation-wool"
-        assert second.fill == "#2F8E8E"
-        assert second.hatch == "horizontal:2"
-        let _ = palette
-        // Every material name appears verbatim.
-        for swatch in layout.swatches {
-            let mut_found = false
-            for t in layout.texts {
-                if t.id == "legend.name.${swatch.material_id}" && t.text == swatch.material_id { mut_found = true }
+    }
+}
+
+test "layout (V0): the legend is cut — S8 and S9 render the same chrome as S1" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let s8 = prepare_fixture("S8-legend-open-many-materials", "examples/design-eval/many-materials.scarpa.json")?
+        let s9 = prepare_fixture("S9-legend-collapsed-many-materials", "examples/design-eval/many-materials.scarpa.json")?
+        for layout in [s8.layout, s9.layout] {
+            assert find_region(layout, "legend") is .None
+            assert layout.swatches.len() == 0
+            assert layout.hit_targets.len() == 0
+            assert count_text_with_prefix(layout, "legend.") == 0
+            assert all_texts_inside_their_regions(layout)
+            match find_region(layout, "top-strip") {
+                .Some(t) => assert t.rect.h == 56.0,
+                .None => assert false,
             }
-            assert mut_found
         }
-    }
-}
-
-test "layout: legend collapsed chip shows the material count and keeps a 24 px hit target" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
-        let prepared = prepare_fixture("S9-legend-collapsed-many-materials", "examples/design-eval/many-materials.scarpa.json")?
-        let layout = prepared.layout
-        assert layout.legend == "collapsed"
-        assert layout.swatches.len() == 0
-        match find_text(layout, "legend.chip") {
-            .Some(t) => assert t.text == "Materials (18)",
-            .None => assert false,
-        }
-        assert layout.hit_targets.len() == 1
-        let target = layout.hit_targets[0]
-        assert target.rect.w >= 24.0 && target.rect.h >= 24.0
-        assert all_texts_inside_their_regions(layout)
-    }
-}
-
-test "layout: 18-material fixture lists all 18 in canonical order (never omitted)" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
-        let prepared = prepare_fixture("S8-legend-open-many-materials", "examples/design-eval/many-materials.scarpa.json")?
-        let layout = prepared.layout
-        assert layout.swatches.len() == 18
-        let names = ["brick", "insulation-wool", "gypsum", "clear-glass", "concrete", "screed", "timber", "plaster", "waterproofing", "extra-material-01", "extra-material-02", "extra-material-03", "extra-material-04", "extra-material-05", "extra-material-06", "extra-material-07", "extra-material-08", "extra-material-09"]
-        for i in 0..18 {
-            assert layout.swatches[i].material_id == names[i]
-            assert layout.swatches[i].rect.w == 14.0
-            assert layout.swatches[i].rect.h == 14.0
-        }
-        let legend = find_region(layout, "legend")
-        match legend {
-            .Some(reg) => {
-                assert reg.rect.y > 56.0
-                assert reg.rect.y + reg.rect.h <= 1000.0 - 32.0
-                for swatch in layout.swatches {
-                    assert rect_inside(swatch.rect, reg.rect)
-                }
-            },
-            .None => assert false,
-        }
-        assert all_texts_inside_their_regions(layout)
-        assert find_text(layout, "legend.more") is .None
     }
 }
 
@@ -511,29 +445,24 @@ test "layout: hover tooltip carries entity, face, material and level and never l
     }
 }
 
-test "layout: focus ring, ui_scale and long names follow the declared rules" {
+test "layout (V0): no hit targets so no focus ring; ui_scale scales chrome; a long register clause wraps inside the strip" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let s1 = parse_state_ok(std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?)
+        // V0 has no hit targets, so a focus id rings nothing (the focus-ring
+        // path stays for the window's controls when they arrive).
         let focused = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
             window_w: 1600, window_h: 1000, dpr: 1, state: s1.clone(),
             building_id: "office-archetype", building_name: "Office", design_prefix: "5fe6c2ea5e38",
             register_clause: "nominal — not a surveyed building", palette: [], hover_pick: .None, hover_entity_level: "",
             draw_item_count: 10, cut_active: false, focus_id: "legend-toggle",
         })
-        match focused.focus {
-            .Some(ring) => {
-                assert ring.id == "legend-toggle"
-                assert ring.ring_px == 2.0
-                assert ring.colour == "#1B222A"
-            },
-            .None => assert false,
-        }
-        // ui_scale scales the chrome (strip heights, fonts, swatches) but never
-        // the geometry viewport width or the camera.
+        assert focused.focus is .None
+        assert focused.hit_targets.len() == 0
+        // ui_scale scales the chrome (strip heights, fonts) but never the
+        // viewport width or the content region's x origin.
         let scaled_state = s1.clone()
         scaled_state.ui_scale = 1.5
         let palette: Vec<scarpa.scene.MaterialSwatch> = []
-        palette.push(scarpa.scene.MaterialSwatch { id: "brick", colour: "#9C755F" })
         let scaled = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
             window_w: 1600, window_h: 1000, dpr: 1, state: scaled_state,
             building_id: "office-archetype", building_name: "Office", design_prefix: "5fe6c2ea5e38",
@@ -550,30 +479,42 @@ test "layout: focus ring, ui_scale and long names follow the declared rules" {
             (.Some(s), .Some(b)) => assert s.rect.h > b.rect.h,
             _ => assert false,
         }
-        match (find_text(scaled, "top.view"), find_text(base, "top.view")) {
+        match (find_text(scaled, "top.line1"), find_text(base, "top.line1")) {
             (.Some(s), .Some(b)) => {
                 assert close(s.font_px, 19.5, 0.0)
                 assert close(b.font_px, 13.0, 0.0)
             },
             _ => assert false,
         }
-        // Long names wrap inside the top strip (never overrun) and the strip grows.
-        let long_name = "Ordinary house stress fixture — 长名称用于测试换行 and a deliberately very long building name that must wrap inside every header, titleblock and schedule page without truncation or emoji loss 🏠🏗️ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-        let long_state = s1.clone()
+        // A long register clause (the documented-reconstruction wording) wraps
+        // inside the strip and grows it; it is never truncated.
+        let long_clause = "documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 12 published facts, 3 estimates)"
         let long = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
-            window_w: 1600, window_h: 1000, dpr: 1, state: long_state,
-            building_id: "ordinary-house", building_name: long_name, design_prefix: "13be9e55ca69",
-            register_clause: "nominal — not a surveyed building", palette: [], hover_pick: .None, hover_entity_level: "",
+            window_w: 1600, window_h: 1000, dpr: 1, state: s1.clone(),
+            building_id: "ordinary-house", building_name: "Ordinary house", design_prefix: "13be9e55ca69",
+            register_clause: long_clause.clone(), palette: [], hover_pick: .None, hover_entity_level: "",
             draw_item_count: 10, cut_active: false, focus_id: "",
         })
-        let lines = count_text_with_prefix(long, "top.model-name")
-        assert lines >= 2
-        assert lines <= 3
-        assert all_texts_inside_their_regions(long)
-        match find_region(long, "top-strip") {
-            .Some(top) => assert top.rect.h == 56.0 + 16.0 * (lines - 1).to_f64(),
-            .None => assert false,
+        let lines = count_text_with_prefix(long, "top.register")
+        assert lines >= 1
+        // No ellipsis, no truncation: the joined register text equals the clause + suffix.
+        let mut_joined = ""
+        for t in long.texts {
+            if t.id.starts_with("top.register") { mut_joined.push(t.text) }
         }
+        let joined_plain = mut_joined.replace(" ", "")
+        let expect_plain = "${long_clause} · a view, not the issued drawing".replace(" ", "")
+        assert joined_plain == expect_plain
+        assert all_texts_inside_their_regions(long)
+        // At 1600 px the 11 px clause fits one line; a narrow window wraps it.
+        let narrow = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 640, window_h: 1000, dpr: 1, state: s1.clone(),
+            building_id: "ordinary-house", building_name: "Ordinary house", design_prefix: "13be9e55ca69",
+            register_clause: long_clause, palette: [], hover_pick: .None, hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        assert count_text_with_prefix(narrow, "top.register") > 1
+        assert all_texts_inside_their_regions(narrow)
         // Positive control: the same checks flag a text rect pushed out of its region.
         let base_top = find_region(base, "top-strip")
         match (find_text(base, "status.units"), base_top) {
@@ -953,5 +894,7 @@ test "interactive: the session opens on the evaluated Scene with an ortho fit-al
         }
     }
 }
+
+
 
 

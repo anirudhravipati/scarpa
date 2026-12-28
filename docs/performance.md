@@ -523,7 +523,7 @@ coarse upper bound on 21 samples; process start-up is included in every
 number; re-run the harness on your own host for comparable numbers.
 
 
-## Phase 10 D7 — viewer (Rust/wgpu backend)
+## Phase 10 D7 — viewer (Rust/wgpu backend, minimal V0)
 
 Measured at the Rust milestone on the same host (Windows 11 laptop: NVIDIA
 GeForce RTX 4050 Laptop GPU, AMD Radeon 780M Graphics, WARP; `rustc 1.101.0`,
@@ -550,10 +550,10 @@ RTX 4050, driver 32.0.16.1719):**
 
 | State | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| S1 idle ortho (office-archetype) | 0.426 | 0.655 | 0.939 | 703 | 799 | 4 |
-| S4 section clip x = 6 m (ordinary-house) | 0.248 | 0.465 | 0.921 | 689 | 766 | 4 |
-| S6 selected single (office-archetype) | 0.440 | 0.721 | 1.013 | 748 | 850 | 6 |
-| B1 fit-all (office-archetype-families) | 0.346 | 0.493 | 0.555 | 781 | 868 | 4 |
+| S1 idle ortho (office-archetype) | 0.456 | 0.577 | 0.638 | 829 | 931 | 4 |
+| S4 section clip x = 6 m (ordinary-house) | 0.260 | 0.612 | 1.475 | 756 | 839 | 4 |
+| S6 selected single (office-archetype) | 0.459 | 0.569 | 0.633 | 783 | 884 | 6 |
+| B1 fit-all (office-archetype-families) | 0.389 | 0.543 | 0.655 | 756 | 853 | 4 |
 
 **Capture wall ms per canonical state** (whole `scarpa view --capture-png`
 process on WARP, golden run; includes Blood load/validate/pack + DX12 device
@@ -561,63 +561,35 @@ creation + font rasterisation + render + readback + PNG):
 
 | State | wall ms | State | wall ms |
 | --- | ---: | --- | ---: |
-| S1 idle ortho | 3643 | S9 legend collapsed | 1734 |
-| S2 idle persp | 1876 | S10 empty | 1420 |
-| S3 zoom top | 1867 | S11 error state | 1798 |
-| S4 section clip | 1543 | S12 motion mid | 1788 |
-| S5 hover | 3472 | S13 DPR 2 (S1) | 3580 |
-| S6 selected | 3502 | S13 DPR 2 (S6) | 3866 |
-| S7 multi-select | 3590 | L1 loading | 3683 |
-| S8 legend 18 | 1938 | B1 fit-all | 3020 |
-| | | B2 ×10 zoom | 3971 |
+| S1 idle ortho | 2295 | S9 many-materials | 1722 |
+| S2 idle persp | 1754 | S10 empty | 1643 |
+| S3 zoom top | 1764 | S11 error state | 1778 |
+| S4 section clip | 1488 | S12 motion mid | 1602 |
+| S5 hover | 2164 | S13 DPR 2 (S1) | 2327 |
+| S6 selected | 2232 | S13 DPR 2 (S6) | 2345 |
+| S7 multi-select | 2009 | L1 loading | 2034 |
+| S8 many-materials | 1989 | B1 fit-all | 2056 |
+| | | B2 ×10 zoom | 2113 |
 
 **Other measured facts:**
 
 | Measure | Value |
 | --- | ---: |
 | adapters enumerated (`--adapter-probe`) | AMD Radeon 780M Graphics (integrated, 32.0.31033.3) · NVIDIA GeForce RTX 4050 Laptop GPU (discrete, 32.0.16.1719) · Microsoft Basic Render Driver (cpu / WARP, 10.0.26100.10248) |
-| peak working set (S1, 120 frames) | 294 MB GPU · 175 MB WARP |
-| `build/scarpa_viewer.dll` | sha256 `72aca7f41263169939607629907e066afcbe958631d9c48f94e1c77a859b715b`, 5 651 456 B |
+| peak working set (S1, 120 frames) | 294 MB GPU · 175 MB WARP (first milestone measurement) |
+| `build/scarpa_viewer.dll` | sha256 `8143471446c75430e7ab609472b5240b9b23b11a27c091bcb689dd8edfff549b`, 5 652 480 B |
 | `viewer/lib/scarpa_viewer.lib` | sha256 `fdc7e63f6c89791ccc915cf0d40702e7bf7c8e5790d0e2121e8c74d295e7be67`, 2 122 B |
-| GPU↔CPU pick agreement (non-edge samples, 17 states) | 9346 / 9346 |
-| WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %) | S1 0.148 %, S2 0.003 %, S4 0.0004 %, S6 0.146 % |
-| repeat-run determinism | WARP: PNG + stable manifest + layout + picks byte-identical for every state; RTX 4050: two S1 `--frames 120` runs share one PNG sha256 |
+| GPU↔CPU pick agreement (non-edge samples, 17 states) | 9336 / 9336 |
+| WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %) | S1 0.184 %, S2 0.005 %, S4 0.001 %, S6 0.182 % |
+| repeat-run determinism | WARP: PNG + stable manifest + layout + picks byte-identical for every state |
 
-**Reading it.** The 0.7 s `load_to_first_frame_ms` is DX12 device creation
-(cold), the same for every capture and state; the steady-state frame cost on
-the RTX 4050 is under 1 ms p95 for every canonical state (the 16.7 ms target
-is met by an order of magnitude). WARP (the golden reference) is ~2 s of
-capture wall per 1600×1000 state and is not a performance claim. One host,
-one recording with the machine otherwise idle; re-run the harness on your own
-host for comparable numbers. The interactive window is not built, so there is
-no window frame-time figure.
+**Reading it.** The 0.75–0.83 s `load_to_first_frame_ms` is DX12 device
+creation (cold), the same for every capture and state; the steady-state frame
+cost on the RTX 4050 is ~0.26–0.46 ms p50 and ~0.54–0.61 ms p95 for every
+canonical state (the 16.7 ms target is met by an order of magnitude). WARP
+(the golden reference) is ~1.5–2.3 s of capture wall per 1600×1000 state and
+is not a performance claim. One host, one recording with the machine otherwise
+idle; re-run the harness on your own host for comparable numbers. The
+interactive window is not built, so there is no window frame-time figure.
 
 
-## Phase 10 D7 ride-along (viewer, pre-Rust)
-
-The Phase 10 viewer (`scarpa view`) has **no renderer on this branch**: Rust is
-not installed, so the wgpu backend, the PNG capture and the frame timings do
-not exist yet and **no performance number is claimed for them** (harness
-`P10-03` is reported NOT IMPLEMENTED; the manifest `measured` part is `null`).
-What is measured at code SHA `e2d9bcdbeb0837c08daddd84afb03425a4769c70` is the
-wall time of the pure-Blood preflight emitter
-(`build\scarpa-phase10-emit.exe`, sha256
-`78c2b35e4a633574fc846514d2f696ae45653e549448f734bfddef8e43a7d9db`): per state
-it builds the evaluated Scene, validates the state, computes the camera and
-the chrome layout, ray-casts the 32 x 20 CPU pick grid (640 samples) and
-writes the layout, picks and preflight manifest JSON — 17 states per run.
-
-| Measure | Value | Where |
-| --- | ---: | --- |
-| preflight emitter, all 17 states, two runs (wall ms, process start-up included) | 1094 and 1129 | `docs/design-eval/phase10/report.json` `viewer.emit_ms` |
-| office-archetype axonometric (S1) drawn items / triangles | 2323 / 4646 | report `states` |
-| S1 CPU pick grid (hits / edge samples of 640) | 410 / 33 | report `states` |
-| S4 section clip (x = 6 m) drawn items / CPU hits | 99 / 24 | report `states` |
-| office-archetype-families fit-all (B1) drawn items / triangles | 2274 / 4548 | report `states` |
-| `pack_scene` (`SCN1`), viewer load (adapter request + upload), capture wall ms per state, frame p50/p95/p99 over 120 frames, adapter name/backend/driver, peak working set, DLL sha256 | NOT IMPLEMENTED — needs the Rust/wgpu backend | `docs/phase10-viewer.md` section 12 |
-
-**Reading it.** One host (the same Windows 11 laptop), one recording with the
-machine otherwise busy; includes process start-up; it is one preflight run of
-17 states, not a benchmark. Frame timing, capture wall time and adapter
-figures are deliberately absent rather than estimated: the harness reports
-them NOT IMPLEMENTED until the renderer exists.

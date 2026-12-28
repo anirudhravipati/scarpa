@@ -20,16 +20,6 @@
       "role": "chrome"
     },
     {
-      "id": "legend",
-      "rect_px": [
-        1328,
-        64,
-        264,
-        264
-      ],
-      "role": "chrome"
-    },
-    {
       "id": "status-bar",
       "rect_px": [
         0,
@@ -52,241 +42,31 @@
   ],
   "texts": [
     {
-      "id": "top.view",
-      "text": "top",
+      "id": "top.line1",
+      "text": "top · ortho · ordinary-house · design 13be9e55ca69",
       "rect_px": [
         16.0,
-        13.0,
-        21.0,
-        12.0
+        12.0,
+        300.0,
+        14.0
       ],
       "font_px": 13,
-      "weight": 700,
-      "colour": "#1B222A",
-      "role": "title"
-    },
-    {
-      "id": "top.projection",
-      "text": "ortho",
-      "rect_px": [
-        52.0,
-        12.0,
-        30.0,
-        10.0
-      ],
-      "font_px": 12,
-      "weight": 600,
-      "colour": "#4B5560",
-      "role": "label"
-    },
-    {
-      "id": "top.model-id",
-      "text": "ordinary-house",
-      "rect_px": [
-        98.0,
-        12.0,
-        83.0,
-        12.0
-      ],
-      "font_px": 12,
       "weight": 600,
       "colour": "#1B222A",
       "role": "title"
-    },
-    {
-      "id": "top.design-prefix",
-      "text": "design 13be9e55ca69",
-      "rect_px": [
-        202.0,
-        12.0,
-        116.0,
-        12.0
-      ],
-      "font_px": 12,
-      "weight": 600,
-      "colour": "#1B222A",
-      "role": "label"
-    },
-    {
-      "id": "top.model-name",
-      "text": "Two-storey house with garden room (authored synthetic example, not a surveyed building)",
-      "rect_px": [
-        16.0,
-        34.0,
-        480.0,
-        12.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
     },
     {
       "id": "top.register",
-      "text": "nominal — not a surveyed building",
+      "text": "nominal — not a surveyed building · a view, not the issued drawing",
       "rect_px": [
-        1413.0,
+        16.0,
         33.0,
-        171.0,
+        325.0,
         12.0
       ],
       "font_px": 11,
       "weight": 400,
       "colour": "#4B5560",
-      "role": "body"
-    },
-    {
-      "id": "legend.title",
-      "text": "Materials",
-      "rect_px": [
-        1344.0,
-        76.0,
-        52.0,
-        10.0
-      ],
-      "font_px": 12,
-      "weight": 700,
-      "colour": "#1B222A",
-      "role": "title"
-    },
-    {
-      "id": "legend.toggle",
-      "text": "Hide (L)",
-      "rect_px": [
-        1520.0,
-        80.0,
-        41.0,
-        11.0
-      ],
-      "font_px": 12,
-      "weight": 600,
-      "colour": "#1B222A",
-      "role": "label"
-    },
-    {
-      "id": "legend.name.brick",
-      "text": "brick",
-      "rect_px": [
-        1366.0,
-        112.0,
-        26.0,
-        10.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
-    },
-    {
-      "id": "legend.name.insulation-wool",
-      "text": "insulation-wool",
-      "rect_px": [
-        1366.0,
-        136.0,
-        81.0,
-        10.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
-    },
-    {
-      "id": "legend.name.gypsum",
-      "text": "gypsum",
-      "rect_px": [
-        1366.0,
-        162.0,
-        42.0,
-        10.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
-    },
-    {
-      "id": "legend.name.clear-glass",
-      "text": "clear-glass",
-      "rect_px": [
-        1366.0,
-        184.0,
-        56.0,
-        12.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
-    },
-    {
-      "id": "legend.name.concrete",
-      "text": "concrete",
-      "rect_px": [
-        1366.0,
-        209.0,
-        45.0,
-        9.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
-    },
-    {
-      "id": "legend.name.screed",
-      "text": "screed",
-      "rect_px": [
-        1366.0,
-        232.0,
-        34.0,
-        10.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
-    },
-    {
-      "id": "legend.name.timber",
-      "text": "timber",
-      "rect_px": [
-        1366.0,
-        256.0,
-        36.0,
-        10.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
-    },
-    {
-      "id": "legend.name.plaster",
-      "text": "plaster",
-      "rect_px": [
-        1366.0,
-        280.0,
-        37.0,
-        12.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
-      "role": "body"
-    },
-    {
-      "id": "legend.name.waterproofing",
-      "text": "waterproofing",
-      "rect_px": [
-        1366.0,
-        303.0,
-        75.0,
-        13.0
-      ],
-      "font_px": 12,
-      "weight": 400,
-      "colour": "#1B222A",
       "role": "body"
     },
     {
@@ -332,155 +112,9 @@
       "role": "status"
     }
   ],
-  "swatches": [
-    {
-      "material_id": "brick",
-      "fill": "#8E7CC3",
-      "hatch": "none",
-      "rect_px": [
-        1344,
-        109,
-        14,
-        14
-      ],
-      "keyline": {
-        "colour": "#1B222A",
-        "width_px": 1
-      }
-    },
-    {
-      "material_id": "insulation-wool",
-      "fill": "#2F8E8E",
-      "hatch": "horizontal:2",
-      "rect_px": [
-        1344,
-        133,
-        14,
-        14
-      ],
-      "keyline": {
-        "colour": "#1B222A",
-        "width_px": 1
-      }
-    },
-    {
-      "material_id": "gypsum",
-      "fill": "#59A14F",
-      "hatch": "vertical:0",
-      "rect_px": [
-        1344,
-        157,
-        14,
-        14
-      ],
-      "keyline": {
-        "colour": "#1B222A",
-        "width_px": 1
-      }
-    },
-    {
-      "material_id": "clear-glass",
-      "fill": "#9C755F",
-      "hatch": "horizontal:1",
-      "rect_px": [
-        1344,
-        181,
-        14,
-        14
-      ],
-      "keyline": {
-        "colour": "#1B222A",
-        "width_px": 1
-      }
-    },
-    {
-      "material_id": "concrete",
-      "fill": "#5B8FC7",
-      "hatch": "diagonal135:1",
-      "rect_px": [
-        1344,
-        205,
-        14,
-        14
-      ],
-      "keyline": {
-        "colour": "#1B222A",
-        "width_px": 1
-      }
-    },
-    {
-      "material_id": "screed",
-      "fill": "#7F9F3A",
-      "hatch": "vertical:1",
-      "rect_px": [
-        1344,
-        229,
-        14,
-        14
-      ],
-      "keyline": {
-        "colour": "#1B222A",
-        "width_px": 1
-      }
-    },
-    {
-      "material_id": "timber",
-      "fill": "#B6992D",
-      "hatch": "vertical:2",
-      "rect_px": [
-        1344,
-        253,
-        14,
-        14
-      ],
-      "keyline": {
-        "colour": "#1B222A",
-        "width_px": 1
-      }
-    },
-    {
-      "material_id": "plaster",
-      "fill": "#A4576E",
-      "hatch": "diagonal45:2",
-      "rect_px": [
-        1344,
-        277,
-        14,
-        14
-      ],
-      "keyline": {
-        "colour": "#1B222A",
-        "width_px": 1
-      }
-    },
-    {
-      "material_id": "waterproofing",
-      "fill": "#4E79A7",
-      "hatch": "none",
-      "rect_px": [
-        1344,
-        301,
-        14,
-        14
-      ],
-      "keyline": {
-        "colour": "#1B222A",
-        "width_px": 1
-      }
-    }
-  ],
+  "swatches": [],
   "focus": null,
-  "hit_targets": [
-    {
-      "id": "legend-toggle",
-      "rect_px": [
-        1504,
-        72,
-        72,
-        24
-      ]
-    }
-  ],
+  "hit_targets": [],
   "state": {
     "hover_id": null,
     "selected_count": 0,

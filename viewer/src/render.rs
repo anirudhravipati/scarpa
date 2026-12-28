@@ -27,6 +27,7 @@ struct Globals {
     params: vec4<f32>,
     screen: vec4<f32>,
     target_size: vec4<f32>,
+    vp_origin: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> G: Globals;
 @group(1) @binding(0) var atlas: texture_2d<f32>;
@@ -88,8 +89,9 @@ struct EdgeOut {
     @location(3) seam: vec3<f32>,
     @location(4) @interpolate(flat) kind: u32,
     @location(5) @interpolate(flat) pattern: u32,
-    @location(6) dist_px: f32,
-    @location(7) @interpolate(flat) half_px: f32,
+    @location(6) @interpolate(flat) seg_a: vec2<f32>,
+    @location(7) @interpolate(flat) seg_b: vec2<f32>,
+    @location(8) @interpolate(flat) half_px: f32,
 };
 
 @vertex fn vs_edge(@builtin(vertex_index) vi: u32,
@@ -113,7 +115,13 @@ struct EdgeOut {
     let len = length(dir);
     if (len < 0.0001) { dir = vec2<f32>(1.0, 0.0); } else { dir = dir / len; }
     let perp = vec2<f32>(-dir.y, dir.x);
-    let p = mix(pa, pb, along) + perp * side * (width_px * 0.5);
+    // The quad is widened by 1 device px on each side so the pixel-square
+    // box filter has geometry to land on: a thin stroke (0.9 px) whose quad
+    // were exactly its width would only cover pixels whose CENTRES lie inside
+    // it, which reads as a dotted line on diagonals. The fragment shader
+    // computes the true distance to the centre segment for the coverage.
+    let quad_half = width_px * 0.5 + 1.0;
+    let p = mix(pa, pb, along) + perp * side * quad_half;
     let out_ndc = vec2<f32>(p.x / W * 2.0 - 1.0, 1.0 - p.y / H * 2.0);
     let wa_world = a + G.origin.xyz;
     let wb_world = b + G.origin.xyz;
@@ -132,7 +140,8 @@ struct EdgeOut {
     o.seam = seam;
     o.kind = flags & 1u;
     o.pattern = (flags >> 1u) & 1u;
-    o.dist_px = side * width_px * 0.5;
+    o.seg_a = pa;
+    o.seg_b = pb;
     o.half_px = width_px * 0.5;
     return o;
 }
@@ -148,11 +157,19 @@ struct EdgeOut {
         let phase = (i.pos.x + i.pos.y) / 10.0;
         if ((i32(floor(phase)) & 1) == 0) { discard; }
     }
-    // Analytic box-filter coverage across the 1-device-px stroke: a 1 px
-    // filter centred on the pixel, stroke half-width `half_px` around the
-    // centre line (`dist_px` is the interpolated signed offset). Deterministic
-    // anti-aliasing of feature edges, no MSAA needed.
-    let cov = clamp(i.half_px - abs(i.dist_px) + 0.5, 0.0, 1.0);
+    // Analytic box-filter coverage across the stroke: distance from the pixel
+    // centre (the framebuffer position) to the stroke's centre segment, in
+    // device px; a 1 px box around the pixel gives coverage = half + 0.5 - d.
+    // Exact for ortho and perspective alike; deterministic; no MSAA, no
+    // temporal accumulation.
+    // i.pos.xy is framebuffer-space (viewport origin offset); seg_a/seg_b are
+    // viewport-local device px — shift back to the viewport space.
+    let q = i.pos.xy - G.vp_origin.xy;
+    let ab = i.seg_b - i.seg_a;
+    let t = clamp(dot(q - i.seg_a, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0);
+    let d = length(q - (i.seg_a + ab * t));
+    let cov = clamp(i.half_px + 0.5 - d, 0.0, 1.0);
+    if (cov <= 0.0) { discard; }
     return vec4<f32>(i.colour.rgb, cov);
 }
 
@@ -189,6 +206,7 @@ pub struct Globals {
     pub params: [f32; 4],
     pub screen: [f32; 4],
     pub target_size: [f32; 4],
+    pub vp_origin: [f32; 4],
 }
 
 #[repr(C)]
@@ -701,6 +719,7 @@ pub fn prepare_render(
         params: [projector.camera.distance_m as f32, projector.near as f32, projector.far as f32, if is_persp { 1.0 } else { 0.0 }],
         screen: [vp_w_px as f32, vp_h_px as f32, 0.0005f32, 0.0],
         target_size: [w_px as f32, h_px as f32, if req.scene.cut_active { 1.0 } else { 0.0 }, field[0]],
+        vp_origin: [vp_x as f32, vp_y as f32, 0.0, 0.0],
     };
     let globals_buf = make_buf(&device, &queue, "globals", wgpu::BufferUsages::UNIFORM, bytemuck::bytes_of(&globals));
     let globals_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {

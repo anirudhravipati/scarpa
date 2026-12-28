@@ -243,8 +243,14 @@ mod tests {
             ortho_height_m: 10.0,
             fov_deg: 45.0,
         };
-        let p = projector(&cam, [0.0, 0.0, 0.0], 1600.0, 1000.0, &[[0.0, 0.0, 0.0]]);
         let world = [12.0, 18.5, 6.25];
+        let toward_camera = [-0.45, 0.45, -0.30];
+        let away = [0.45, -0.45, 0.30];
+        // The projector's near/far range is chosen from the scene vertices it
+        // is given; pass the points the test measures (production passes every
+        // packed vertex).
+        let vertices = [[0.0, 0.0, 0.0], world, [world[0] + toward_camera[0], world[1] + toward_camera[1], world[2] + toward_camera[2]], [world[0] + away[0], world[1] + away[1], world[2] + away[2]]];
+        let p = projector(&cam, [0.0, 0.0, 0.0], 1600.0, 1000.0, &vertices);
         let (px, py, depth) = project_px(&cam, 1600.0, 1000.0, world).unwrap();
         let clip = p.ndc(world);
         let ndc_x = clip[0] / clip[3];
@@ -253,13 +259,15 @@ mod tests {
         assert!((ndc_x * 0.5 + 0.5) * 1600.0 - px < 1e-3);
         assert!((0.5 - ndc_y * 0.5) * 1000.0 - py < 1e-3);
         assert!(ndc_z >= 0.0 && ndc_z <= 1.0);
-        // closer to the eye = smaller depth
-        let closer = [world[0] - p.basis.forward[0] * 0.0, world[1], world[2]];
-        let (_, _, d2) = project_px(&cam, 1600.0, 1000.0, closer).unwrap();
-        assert!((d2 - depth).abs() < 1e-9);
-        let (_, _, d_near) = project_px(&cam, 1600.0, 1000.0, [world[0] + p.basis.forward[0], world[1] + p.basis.forward[1], world[2] + p.basis.forward[2]]).unwrap();
-        assert!(d_near > depth);
-        let z_near = p.ndc([world[0] + p.basis.forward[0], world[1] + p.basis.forward[1], world[2] + p.basis.forward[2]]);
+        // A point nearer the eye has a smaller view depth and smaller ndc z.
+        let p_near = [world[0] - p.basis.forward[0], world[1] - p.basis.forward[1], world[2] - p.basis.forward[2]];
+        let (_, _, d_near) = project_px(&cam, 1600.0, 1000.0, p_near).unwrap();
+        assert!(d_near < depth);
+        let p_far = [world[0] + p.basis.forward[0], world[1] + p.basis.forward[1], world[2] + p.basis.forward[2]];
+        let (_, _, d_far) = project_px(&cam, 1600.0, 1000.0, p_far).unwrap();
+        assert!(d_far > depth);
+        let z_near = p.ndc(p_far);
+        // farther from the eye = larger depth = larger ndc z (ortho is linear)
         assert!(z_near[2] / z_near[3] > ndc_z);
     }
 
@@ -274,8 +282,8 @@ mod tests {
             ortho_height_m: 0.0,
             fov_deg: 45.0,
         };
-        let p = projector(&cam, [0.0, 0.0, 0.0], 1600.0, 1000.0, &[[0.0, 0.0, 0.0]]);
         let world = [1.5, -2.0, 0.75];
+        let p = projector(&cam, [0.0, 0.0, 0.0], 1600.0, 1000.0, &[[0.0, 0.0, 0.0], world]);
         let (px, py, depth) = project_px(&cam, 1600.0, 1000.0, world).unwrap();
         let clip = p.ndc(world);
         assert!((clip[0] / clip[3] * 0.5 + 0.5) * 1600.0 - px < 1e-3);
@@ -285,8 +293,11 @@ mod tests {
         assert!(z > 0.0 && z < 1.0);
         // A point behind the eye does not project and has w <= 0.
         let eye = eye_world(&cam);
-        let behind = [cam.target[0] + (cam.target[0] - eye[0]) * 2.0, cam.target[1] + (cam.target[1] - eye[1]) * 2.0, cam.target[2] + (cam.target[2] - eye[2]) * 2.0];
+        let off = eye_offset_direction(cam.yaw_deg, cam.pitch_deg);
+        // A point beyond the eye, on the far side of it from the target: depth = distance - 2*distance < 0.
+        let behind = [cam.target[0] + off[0] * cam.distance_m * 2.0, cam.target[1] + off[1] * cam.distance_m * 2.0, cam.target[2] + off[2] * cam.distance_m * 2.0];
         assert!(project_px(&cam, 1600.0, 1000.0, behind).is_none());
         assert!(p.ndc(behind)[3] <= 0.0);
     }
 }
+
