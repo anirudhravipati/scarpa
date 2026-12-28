@@ -635,7 +635,7 @@ test "Phase 9 [P9-05] vector PDF: page box = paper mm, text extractable (hex Win
         // No Image XObjects, no rasterisation.
         assert !pdf.contains("/Subtype /Image")
         // Deterministic: the same input yields byte-identical PDF bytes.
-        let pdf2 = scarpa.pdf.svg_to_pdf(sheet.svg, 594.0, 420.0, 1.0, pdf_title.clone(), pdf_subject.clone())?
+        let pdf2 = scarpa.pdf.svg_to_pdf(sheet.svg, 594.0, 420.0, 1.0, pdf_title, pdf_subject)?
         assert pdf == pdf2
         // Text is real text: the A101 hex string decodes to the sheet number.
         assert pdf.contains("<41313031> Tj") // "A101" in WinAnsi hex
