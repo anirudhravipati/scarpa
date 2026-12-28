@@ -1,7 +1,7 @@
 /// Documentation schedules as typed queries over the evaluated model.
 ///
-/// Five core-owned schedules are computed from the declared, evaluated
-/// model — never from hard-coded values and never by inferring rooms:
+/// Six core-owned schedules are computed from the declared, evaluated model
+/// — never from hard-coded values and never by inferring rooms:
 ///
 /// - `spaces`: declared spaces with their declared-footprint floor areas;
 /// - `openings`: declared door/window openings with host, size, area and
@@ -12,7 +12,9 @@
 /// - `types`: declared element types with instance counts and closed-form
 ///   total area/volume over their resolved instances (schema v6);
 /// - `instances`: the declared family instances grouped by type, with their
-///   placement, overrides and the same per-instance area/volume (schema v6).
+///   placement, overrides and the same per-instance area/volume (schema v6);
+/// - `materials`: declared materials with conductivity, declared density,
+///   total volume, mass, cost and embodied carbon (Phase 7).
 ///
 /// Every output is deterministic text or SVG (no wall clock, no randomness),
 /// carries the model design digest, units and the honesty register
@@ -25,6 +27,7 @@ pub const SCHEDULE_OPENINGS: str = "openings"
 pub const SCHEDULE_TAKEOFF: str = "takeoff"
 pub const SCHEDULE_TYPES: str = "types"
 pub const SCHEDULE_INSTANCES: str = "instances"
+pub const SCHEDULE_MATERIALS: str = "materials"
 
 
 /// Declared print precision for schedule values (metres, m2, m3).
@@ -37,6 +40,7 @@ pub enum ScheduleKind {
     Takeoff,
     Types,
     Instances,
+    Materials,
 }
 
 pub fn ScheduleKind.key(kind: ScheduleKind) -> str {
@@ -46,6 +50,7 @@ pub fn ScheduleKind.key(kind: ScheduleKind) -> str {
         .Takeoff => SCHEDULE_TAKEOFF,
         .Types => SCHEDULE_TYPES,
         .Instances => SCHEDULE_INSTANCES,
+        .Materials => SCHEDULE_MATERIALS,
     }
 }
 
@@ -55,6 +60,7 @@ pub fn parse_schedule_kind(name: str) -> Option<ScheduleKind> {
     else if name == SCHEDULE_TAKEOFF { .Some(.Takeoff) }
     else if name == SCHEDULE_TYPES { .Some(.Types) }
     else if name == SCHEDULE_INSTANCES { .Some(.Instances) }
+    else if name == SCHEDULE_MATERIALS { .Some(.Materials) }
     else { .None }
 }
 
@@ -65,6 +71,7 @@ pub fn ScheduleKind.title(kind: ScheduleKind) -> str {
         .Takeoff => "element takeoff (elevation area and volumes)",
         .Types => "element types (instances, total area and volume)",
         .Instances => "family instances by type (placement, overrides, area and volume)",
+        .Materials => "declared materials (density, volume, mass, cost and embodied carbon)",
     }
 }
 
@@ -342,6 +349,220 @@ fn opening_row_numeric_cells(row: OpeningRow) -> u64 {
 pub fn opening_schedule_derived_count(schedule: OpeningSchedule) -> u64 {
     let n: u64 = 3
     for row in schedule.rows { n += opening_row_numeric_cells(row) }
+    n
+}
+
+// ------------------------------------------------------ materials takeoff ----
+
+/// One declared material's takeoff row. `total_volume_m3`, `cost` and
+/// `embodied_carbon_kg_co2e` are `None` when any element that uses the
+/// material has a non-uniform (distributed) stack; `mass_kg` is `None` when
+/// the material declares no `density_kg_m3` or its volume is not claimed.
+/// Nothing is guessed and a missing value is never summed as zero.
+@derive(std.Json, std.Eq)
+pub struct MaterialScheduleRow {
+    pub material_id: str,
+    pub conductivity_w_mk: f64,
+    pub density_kg_m3: Option<f64>,
+    pub total_volume_m3: Option<f64>,
+    pub mass_kg: Option<f64>,
+    pub cost: Option<f64>,
+    pub embodied_carbon_kg_co2e: Option<f64>,
+}
+
+/// Declared-material takeoff in material declaration order.
+@derive(std.Json, std.Eq)
+pub struct MaterialsSchedule {
+    pub rows: Vec<MaterialScheduleRow>,
+    pub total_volume_m3: Option<f64>,
+    pub total_mass_kg: Option<f64>,
+    pub total_cost: Option<f64>,
+    pub total_embodied_carbon_kg_co2e: Option<f64>,
+}
+
+/// The materials takeoff: every declared material in declaration order with
+/// its declared conductivity and density and its closed-form totals over the
+/// evaluated model.
+///
+/// Per geometry element (opening infill panes are ordinary geometry elements;
+/// rooms carry no geometry and no layers, so they are excluded) with a
+/// uniform constant material stack — every layer a base or literal constant
+/// thickness, no striped material and no property field — the layer share is
+/// `net evaluated element volume x layer thickness / stack thickness`, the
+/// layer face area is `net volume / stack thickness` (the same projected
+/// area the quantity kernel integrates), cost is face area x the declared
+/// per-m2 cost and embodied carbon face area x the declared per-m2 factor.
+/// Mass is layer volume x declared density. A non-uniform stack makes its
+/// materials' volume, cost and carbon `not claimed`; a material without a
+/// declared density has `not claimed` mass, and any unclaimed row makes the
+/// matching total `not claimed` — totals are never silently summed over a
+/// hole.
+pub fn materials_schedule(building: scarpa.model.Building) -> MaterialsSchedule fails { scarpa.model.ModelError } {
+    let material_index = Map.new<str, u64>()
+    let volumes: Vec<Option<f64>> = []
+    let costs: Vec<Option<f64>> = []
+    let carbons: Vec<Option<f64>> = []
+    for i in 0..building.materials.len() {
+        material_index.insert(building.materials[i].id.clone(), i)
+        volumes.push(.Some(0.0))
+        costs.push(.Some(0.0))
+        carbons.push(.Some(0.0))
+    }
+    let all_uniform = true
+    let uniform_total_volume: f64 = 0.0
+    for entry in building.entities.geometry {
+        let .Some(stack) = building.entities.optional_material_stack(entry.entity_id) else { continue }
+        if stack.layers.len() == 0 { continue }
+        let report = scarpa.quantities.element_report(building, entry.entity_id)?
+        let net_volume = report.net_volume_m3
+        let total_um: i64 = 0
+        let uniform = true
+        for i in 0..stack.layers.len() {
+            match stack.layers[i].uniform_thickness_um() {
+                .Some(thickness_um) => { total_um += thickness_um },
+                .None => { uniform = false },
+            }
+        }
+        if !uniform || total_um <= 0 {
+            all_uniform = false
+            for i in 0..stack.layers.len() {
+                let layer = stack.layers[i]
+                match material_index.lookup(layer.base.material_id) {
+                    .Some(index) => {
+                        volumes[index] = .None
+                        costs[index] = .None
+                        carbons[index] = .None
+                    },
+                    .None => {},
+                }
+                // A striped material distribution has no single declared
+                // layer volume either: both stripe materials are unclaimed.
+                match layer.material {
+                    .Some(distribution) => match distribution {
+                        .Striped { first, second, .. } => {
+                            match material_index.lookup(first) {
+                                .Some(index) => {
+                                    volumes[index] = .None
+                                    costs[index] = .None
+                                    carbons[index] = .None
+                                },
+                                .None => {},
+                            }
+                            match material_index.lookup(second) {
+                                .Some(index) => {
+                                    volumes[index] = .None
+                                    costs[index] = .None
+                                    carbons[index] = .None
+                                },
+                                .None => {},
+                            }
+                        },
+                    },
+                    .None => {},
+                }
+            }
+            continue
+        }
+        uniform_total_volume += net_volume
+        let face_area_m2 = net_volume / (total_um.to_f64() / 1_000_000.0)
+        for i in 0..stack.layers.len() {
+            let .Some(thickness_um) = stack.layers[i].uniform_thickness_um() else { continue }
+            let layer_volume = net_volume * thickness_um.to_f64() / total_um.to_f64()
+            let .Some(index) = material_index.lookup(stack.layers[i].base.material_id) else { continue }
+            let material = building.materials[index]
+            match volumes[index] {
+                .Some(existing) => { volumes[index] = .Some(existing + layer_volume) },
+                .None => {},
+            }
+            match costs[index] {
+                .Some(existing) => { costs[index] = .Some(existing + face_area_m2 * material.cost_per_m2) },
+                .None => {},
+            }
+            match carbons[index] {
+                .Some(existing) => { carbons[index] = .Some(existing + face_area_m2 * material.embodied_carbon_kg_co2e_per_m2) },
+                .None => {},
+            }
+        }
+    }
+    let rows: Vec<MaterialScheduleRow> = []
+    let mass_total_ok = true
+    let mass_total: f64 = 0.0
+    let cost_total_ok = true
+    let cost_total: f64 = 0.0
+    let carbon_total_ok = true
+    let carbon_total: f64 = 0.0
+    for i in 0..building.materials.len() {
+        let material = building.materials[i]
+        let density = material.density_kg_m3
+        let volume_opt = volumes[i]
+        let mass_opt: Option<f64> = .None
+        match density {
+            .Some(rho) => match volume_opt {
+                .Some(volume) => { mass_opt = .Some(volume * rho) },
+                .None => {},
+            },
+            .None => {},
+        }
+        match mass_opt {
+            .Some(value) => { mass_total += value },
+            .None => { mass_total_ok = false },
+        }
+        match costs[i] {
+            .Some(value) => { cost_total += value },
+            .None => { cost_total_ok = false },
+        }
+        match carbons[i] {
+            .Some(value) => { carbon_total += value },
+            .None => { carbon_total_ok = false },
+        }
+        rows.push(MaterialScheduleRow {
+            material_id: material.id.clone(),
+            conductivity_w_mk: material.conductivity_w_mk,
+            density_kg_m3: density,
+            total_volume_m3: volume_opt,
+            mass_kg: mass_opt,
+            cost: costs[i],
+            embodied_carbon_kg_co2e: carbons[i],
+        })
+    }
+    let total_volume_opt: Option<f64> = .None
+    if all_uniform { total_volume_opt = .Some(uniform_total_volume) }
+    let total_mass_opt: Option<f64> = .None
+    if mass_total_ok { total_mass_opt = .Some(mass_total) }
+    let total_cost_opt: Option<f64> = .None
+    if cost_total_ok { total_cost_opt = .Some(cost_total) }
+    let total_carbon_opt: Option<f64> = .None
+    if carbon_total_ok { total_carbon_opt = .Some(carbon_total) }
+    MaterialsSchedule {
+        rows: rows,
+        total_volume_m3: total_volume_opt,
+        total_mass_kg: total_mass_opt,
+        total_cost: total_cost_opt,
+        total_embodied_carbon_kg_co2e: total_carbon_opt,
+    }
+}
+
+fn material_row_numeric_cells(row: MaterialScheduleRow) -> u64 {
+    // conductivity always; density, volume, mass, cost and carbon when claimed.
+    let n: u64 = 1
+    if row.density_kg_m3 is .Some(_) { n += 1 }
+    if row.total_volume_m3 is .Some(_) { n += 1 }
+    if row.mass_kg is .Some(_) { n += 1 }
+    if row.cost is .Some(_) { n += 1 }
+    if row.embodied_carbon_kg_co2e is .Some(_) { n += 1 }
+    n
+}
+
+/// DERIVED count for a materials schedule: per row conductivity plus each
+/// claimed density, volume, mass, cost and carbon value; plus the declared
+/// material count and each claimed total (volume, mass, cost, carbon).
+pub fn materials_schedule_derived_count(schedule: MaterialsSchedule) -> u64 {
+    let n: u64 = 1
+    for row in schedule.rows { n += material_row_numeric_cells(row) }
+    if schedule.total_volume_m3 is .Some(_) { n += 1 }
+    if schedule.total_mass_kg is .Some(_) { n += 1 }
+    if schedule.total_cost is .Some(_) { n += 1 }
+    if schedule.total_embodied_carbon_kg_co2e is .Some(_) { n += 1 }
     n
 }
 
@@ -629,6 +850,7 @@ pub fn schedule_derived_count(building: scarpa.model.Building, kind: ScheduleKin
         .Takeoff => takeoff_schedule_derived_count(takeoff_schedule(building)?),
         .Types => type_schedule_derived_count(scarpa.families.type_schedule(building)?),
         .Instances => instance_list_derived_count(scarpa.families.instance_list(building)?),
+        .Materials => materials_schedule_derived_count(materials_schedule(building)?),
     }
 }
 
@@ -675,6 +897,10 @@ fn basis_lines(building: scarpa.model.Building, kind: ScheduleKind, source: scar
         .Instances => {
             sentences.push("Basis: declared family instances grouped by declared type order and listed in declaration order within each type; origin is the placement origin in metres (z is an offset from the level elevation), yaw is in millidegrees, and area/volume are the same closed-form per-instance values that sum into the type schedule row.")
             sentences.push("Note: an absent override inherits the type value; the overrides column lists the populated override fields in fixed order (length_um, width_um, depth_um, height_um, thickness_um, sill_um, name, boundary_ids).")
+        },
+        .Materials => {
+            sentences.push("Basis: every declared material in declaration order with its declared conductivity (W/(m.K)) and declared density (kg/m3, 0.001 precision); total volume is the closed-form layer share of every element with a uniform constant material stack (net evaluated element volume x layer thickness / stack thickness; opening infill panes are elements and are included; rooms carry no layers and are excluded); mass = sum of layer volumes x declared density; cost and embodied carbon = layer face area (net volume / stack thickness) x the declared per-m2 factor.")
+            sentences.push("Note: mass uses declared density only — a material without a declared density prints not claimed for mass and the total mass prints not claimed (never 0 and never silently summed). A non-uniform (distributed thickness, striped material or property field) stack prints not claimed for its volume, mass, cost and carbon. Cost and carbon are declared example factors, printed not gated; density and classification are declared values, not compliance claims.")
         },
     }
     match source {
@@ -771,6 +997,37 @@ fn instances_totals_line(views: [scarpa.families.InstanceView]) -> str {
     "Totals: ${instances}; area and volume are the per-instance closed-form values that sum into the type schedule rows"
 }
 
+/// `0.001`-precision value or `not claimed` — never a guess and never zero for
+/// an absent declared value.
+fn optional_f3(value: Option<f64>) -> str {
+    match value {
+        .Some(found) => f3(found),
+        .None => "not claimed",
+    }
+}
+
+fn optional_f3_unit(value: Option<f64>, unit: str) -> str {
+    match value {
+        .Some(found) => "${f3(found)} ${unit}",
+        .None => "not claimed",
+    }
+}
+
+fn material_row_line(row: MaterialScheduleRow) -> str {
+    "${row.material_id} | ${f3(row.conductivity_w_mk)} | ${optional_f3(row.density_kg_m3)} | ${optional_f3(row.total_volume_m3)} | ${optional_f3(row.mass_kg)} | ${optional_f3(row.cost)} | ${optional_f3(row.embodied_carbon_kg_co2e)}"
+}
+
+fn materials_totals_line(schedule: MaterialsSchedule) -> str {
+    let materials = count_word(schedule.rows.len(), "declared material", "declared materials")
+    "Totals: ${materials}; total volume ${optional_f3_unit(schedule.total_volume_m3, "m3")}; total mass ${optional_f3_unit(schedule.total_mass_kg, "kg")}; total cost ${optional_f3(schedule.total_cost)}; total embodied carbon ${optional_f3_unit(schedule.total_embodied_carbon_kg_co2e, "kg CO2e")}"
+}
+
+/// Compact totals line for a sheet panel (units are in the column headers).
+fn materials_panel_totals_line(schedule: MaterialsSchedule) -> str {
+    let materials = count_word(schedule.rows.len(), "declared material", "declared materials")
+    "Totals: ${materials}; volume ${optional_f3_unit(schedule.total_volume_m3, "m3")}; mass ${optional_f3_unit(schedule.total_mass_kg, "kg")}; cost ${optional_f3(schedule.total_cost)}; carbon ${optional_f3_unit(schedule.total_embodied_carbon_kg_co2e, "kg CO2e")}"
+}
+
 fn header_lines(building: scarpa.model.Building, kind: ScheduleKind, derived: u64) -> Vec<str> {
     let source = scarpa.model.model_source(building)
     let lines: Vec<str> = []
@@ -825,6 +1082,14 @@ pub fn render_schedule_text(building: scarpa.model.Building, kind: ScheduleKind)
             lines.push("Columns: instance_id | type_id | kind | level | origin_x_m | origin_y_m | origin_z_m | yaw_mdeg | host | overrides | area_m2 | volume_m3")
             for view in views { lines.push(instance_row_line(view)) }
             lines.push(instances_totals_line(views))
+        },
+        .Materials => {
+            let schedule = materials_schedule(building)?
+            let derived = materials_schedule_derived_count(schedule)
+            for line in header_lines(building, kind, derived) { lines.push(line.clone()) }
+            lines.push("Columns: material_id | conductivity_w_mk | density_kg_m3 | total_volume_m3 | mass_kg | cost | embodied_carbon_kg_co2e")
+            for row in schedule.rows { lines.push(material_row_line(row)) }
+            lines.push(materials_totals_line(schedule))
         },
     }
     let text: str = ""
@@ -1081,6 +1346,15 @@ fn schedule_table_layout(building: scarpa.model.Building, kind: ScheduleKind) ->
             }
             footer.push(footer_line(instances_totals_line(views), SVG_HEADER_FONT_PX, true, false, 6.0, 15.0))
             footer.push(footer_line("Row basis: origin is the placement origin in metres with z relative to the level elevation; an absent override inherits the type value.", SVG_SMALL_FONT_PX, false, true, 8.0, 14.0))
+        },
+        .Materials => {
+            let schedule = materials_schedule(building)?
+            for h in ["material_id", "conductivity_w_mk", "density_kg_m3", "total_volume_m3", "mass_kg", "cost", "embodied_carbon_kg_co2e"] { headers.push(h.clone()) }
+            for row in schedule.rows {
+                rows.push([row.material_id.clone(), f3(row.conductivity_w_mk), optional_f3(row.density_kg_m3), optional_f3(row.total_volume_m3), optional_f3(row.mass_kg), optional_f3(row.cost), optional_f3(row.embodied_carbon_kg_co2e)])
+            }
+            footer.push(footer_line(materials_totals_line(schedule), SVG_HEADER_FONT_PX, true, false, 6.0, 15.0))
+            footer.push(footer_line("Row basis: declared conductivity and density per material; total volume is the closed-form layer share of every element with a uniform constant material stack (net evaluated volume x layer thickness / stack thickness; opening infill panes included; rooms have no layers), mass is layer volume x declared density, and cost and embodied carbon are layer face area x the declared per-m2 factor. A missing density or a non-uniform stack prints 'not claimed' and is never summed into a total.", SVG_SMALL_FONT_PX, false, true, 8.0, 14.0))
         },
     }
     ScheduleTableLayout { headers: headers, rows: rows, footer: footer }

@@ -272,3 +272,79 @@ not a mixed family); each process re-reads the whole declared JSON, so the
 per-instance figures include JSON parse and resolve, not only kernel work.
 Re-run the harness on your own host for comparable numbers; nothing here is
 a benchmark claim.
+
+## Phase 7 — layer edits and material takeoff
+
+The Phase 7 D7 ride-along: how long one **`scarpa edit-layer`** call takes on
+the two coupled targets (the legacy insulated-wall element and the families
+`external-wall` type), the edit followed by a plan render, and the materials
+fixture's report / materials schedule / A101 sheet. This is **one host's
+recording, not a benchmark claim**: the same host as above (Windows 11,
+AMD Ryzen 7 8845HS, 15.31 GiB RAM), the same busy-poll methodology, one
+warm-up run (not recorded) then **21 timed runs** per workload, nearest-rank
+percentiles (p99 = the maximum sample for 21 runs), process start-up included
+in every number (the ~25–32 ms floor visible in `wall-report`). Every one of
+the 10 × 22 = 220 runs exited 0.
+
+- **Executable:** `blood build -o build\scarpa-phase7.exe` from the branch
+  `feature/scarpa-phase7-material-assembly`.
+- **Harness:** [`scripts/performance-layer-edits.ps1`](../scripts/performance-layer-edits.ps1).
+- **Reproduce:** from the branch checkout root
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\performance-layer-edits.ps1 -Exe build\scarpa-phase7.exe -Label phase7 -Runs 21 -Warmup 1 -OutCsv build\perf-phase7.csv
+  ```
+
+- **Workloads.** `wall-edit-layer` = `scarpa edit-layer
+  examples\insulated-wall.scarpa.json wall-south 1 thickness 200000 …`;
+  `wall-edit-material` = the same wall, `… wall-south 1 material brick …`;
+  `families-edit-layer` = `scarpa edit-layer
+  examples\office-archetype-families.scarpa.json external-wall 1 thickness
+  100000 …`; `families-edit-layer-render` = that edit followed by `render …
+  plan:ground:1200` of the saved edited model, timed as one sample (two
+  process starts — an upper bound on the edit→render loop); `materials-*`
+  run on `examples\office-archetype-families-materials.scarpa.json` (the
+  families fixture with declared densities): `report` (default load +
+  validate + report with per-element mass lines), `materials-schedule` =
+  `schedule … materials` (text), `materials-sheet-a101` = `sheet … A101 …
+  plan:ground:1200@250 section:y:19000:-y@250 elevation@250
+  schedule:materials`, `materials-edit-layer` = the `external-wall` wool
+  75 → 100 mm edit.
+
+| Workload | p50 ms | p95 ms | p99 ms | min–max ms | peak WS MB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `wall-report` | 31.8 | 36.3 | 40.3 | 28.5–40.3 | 3.75 |
+| `wall-edit-layer` (element `wall-south` wool 150 → 200 mm) | 35.6 | 40.2 | 40.7 | 33.9–40.7 | 3.80 |
+| `wall-edit-material` (element `wall-south` layer 1 → brick) | 36.1 | 38.0 | 38.9 | 33.4–38.9 | 3.06 |
+| `families-report` | 61.9 | 67.8 | 84.1 | 59.6–84.1 | 3.97 |
+| **`families-edit-layer`** (type `external-wall`, 14 instances re-resolved) | **85.4** | **89.0** | **91.1** | 79.7–91.1 | 4.10 |
+| **`families-edit-layer-render`** (edit + save + plan render) | **176.8** | **183.6** | **183.9** | 162.7–183.9 | 4.44 |
+| `materials-report` | 63.3 | 66.1 | 66.2 | 60.3–66.2 | 3.98 |
+| `materials-schedule` (materials takeoff, 7 rows) | 77.8 | 83.6 | 84.8 | 70.6–84.8 | 4.10 |
+| `materials-sheet-a101` (3 views + materials panel) | 135.5 | 142.0 | 142.0 | 126.6–142.0 | 4.11 |
+| `materials-edit-layer` (same edit on the materials fixture) | 89.3 | 93.0 | 115.4 | 77.9–115.4 | 3.88 |
+
+**Reading it.** Each edit workload is a complete process: read the declared
+JSON, resolve the 479 family instances (14 for the families `external-wall`
+edit, one authored wall for the insulated-wall element), apply the layer edit
+(geometry + stack + assembly), validate the whole candidate, serialise the
+declared projection and save it. On the families fixture that costs 85.4 ms
+p50 — about **+23 ms p50** over plain `families-report` (61.9 ms), in the same
+band as the Phase 6 `edit-type` workload (83.5 ms p50 on its own recording),
+and it is dominated by the shared load + resolve + validate path rather than
+by the edit itself. `families-edit-layer-render` (176.8 ms) is essentially the
+edit (85.4 ms) plus one plan render (~91 ms), two process starts, so an
+upper bound on the loop. On the wall the edit adds ~4 ms p50 over plain
+report/validate while also writing the edited JSON. The materials workloads
+include the 210 KB declared JSON: the materials takeoff adds ~15 ms p50 over
+the plain report (~78 vs ~63 ms) for the closed-form loop over 360 geometry
+elements and 7 declared materials, and the A101 sheet pays for three exact
+1:250 view panels on top of the embedded materials panel (135.5 ms). Peak
+working set stays in the same ~3–4.5 MB band throughout.
+
+**Caveats.** One host, one executable, one 21-run recording; the 21-sample
+p95/p99 are a coarse upper bound (p99 is the maximum sample for most rows);
+process start-up is included in every number; the families edit and the
+insulated-wall edit are different schemas (29 vs 4 entities before resolve)
+and the timings are not a comparison across models or releases — compare rows
+within this table. Re-run the harness on your own host for comparable numbers.

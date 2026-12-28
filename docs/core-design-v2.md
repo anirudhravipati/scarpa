@@ -391,3 +391,46 @@ contract — no new kernel and no new evaluation path. The full contract is in
 - **Still out of contract:** formulas/expressions, constraints, nested
   families, type inheritance, direct editing of instance-derived elements,
   and every capability listed in section 8.
+
+## 12. Phase 7 assemblies and materials depth (schema v6, additive)
+
+Phase 7 deepens materials and assemblies over the same design-first contract
+— no new kernel, no new evaluation path and no schema bump. The full contract
+is in [docs/phase7-assemblies.md](phase7-assemblies.md); in short:
+
+- **Declared material properties.** `Material.density_kg_m3: Option<f64>`
+  (finite, 1..30000 kg/m³, typed `InvalidModel` otherwise; omitted from JSON
+  when absent, so every pre-Phase-7 digest and artifact is unchanged) and
+  free-text `Material.classification: Option<str>` (never validated, never a
+  compliance claim). `MaterialProperty.Density` gives a `.Density`
+  `PropertyMetadata` row with units `kg/m3` (mirrors Conductivity); a
+  distributed density field is refused typed `Unsupported`.
+- **Mass.** `ElementReport.mass_kg: Option<f64>` = net element volume ×
+  Σ(layer thickness / stack thickness × declared density) over a uniform
+  constant stack; `None` when any layer's material declares no density or the
+  stack is non-uniform. Never guessed; the `report` line prints only when
+  `Some` and the `takeoff` schedule is unchanged.
+- **Materials schedule.** New kind `materials` (text + SVG, `schedule:materials`
+  sheet panel): per declared material `id | conductivity | density | total
+  volume | mass | cost | embodied carbon`, totals line, `not claimed` for
+  every missing declared value and never a silently summed total; total
+  volume = Σ element net volumes of uniform constant stacks + opening infill
+  panes, rooms excluded, and equals Σ rows.
+- **Coupled layer edits.** `scarpa.assemblies.set_layer_thickness` /
+  `set_layer_material` (SDK `edit-layer` v1, CLI `scarpa edit-layer`) are
+  pure validated candidate buildings: type targets (wall/column/slab types)
+  set thickness := Σ layers and re-resolve every instance; element targets
+  (authored `EnvelopeCoupled` Boundary, datum NegativeY, growth Inward,
+  identity local frame, uniform stack, declared through-depth prism opening
+  cuts) move the outer prism and every declared opening cut by the stack
+  delta on the inward side with the datum face fixed. FixedEnvelope/projected
+  stacks, profile/curved elements, rotated frames, non-tiling stacks,
+  instance-derived elements and opening/room types fail typed `Unsupported {
+  feature: "layer edit" }`; out-of-range indexes, nonpositive thickness, an
+  ambiguous target and a tampered stack ≠ depth fail `InvalidModel`;
+  undeclared materials fail `UnknownId { kind: "material" }`.
+- **Still out of contract:** formulas linking thickness to layers (thickness
+  is Σ layers), auto-resizing declared rooms, moisture/coatings/hardware in
+  mass, curtain-wall units, composite mechanics, variable-thickness layers,
+  `set_material_property`, gated cost/carbon, and every capability listed in
+  section 8.

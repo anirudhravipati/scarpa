@@ -1,0 +1,615 @@
+/// Phase 7 assemblies: coupled layer build-ups and their edit surface.
+///
+/// A **coupled build-up** has one source of truth: a wall/column/slab type's
+/// declared material stack sums to its declared `thickness_um`, and every
+/// resolved instance's derived geometry depth is that thickness; an authored
+/// `EnvelopeCoupled` envelope's material stack sums to its outer prism depth
+/// (validated in `scarpa.relations`). `set_layer_thickness` and
+/// `set_layer_material` move the stack, the geometry, the assembly layer
+/// references and every downstream quantity in one pure, validated candidate
+/// building — there is no second record that can drift. Nothing is clamped:
+/// every refusal is a typed `ModelError`.
+///
+/// Typed refusals of the layer edit surface use `Unsupported { feature:
+/// "layer edit" }` for FixedEnvelope/projected stacks, profile or curved
+/// elements, rotated or transformed frames, non-tiling stacks (distributed
+/// thickness, striped material or property fields), instance-derived
+/// elements, opening/room types and dimensions beyond 1e15 um. `InvalidModel`
+/// covers an out-of-range layer index, a nonpositive layer thickness, an
+/// ambiguous target id and a tampered model whose stack disagrees with its
+/// depth. `UnknownId { kind: "material" }` covers an undeclared material id
+/// and `UnknownId { kind: "target" }` an id that names neither a declared
+/// type nor an entity.
+namespace scarpa.assemblies
+
+const MAX_LAYER_UM: i64 = 1_000_000_000_000_000
+
+fn invalid(detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+}
+
+fn unsupported(detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.Unsupported { feature: "layer edit", detail: detail.clone() }
+}
+
+fn unknown(kind: str, id: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
+}
+
+// ---------------------------------------------------------------- targets ----
+
+/// Which kind of record a layer-edit target id names.
+@derive(std.Eq, Copy)
+pub enum LayerTargetKind {
+    /// A declared family type (wall, column or slab) carrying a layer stack.
+    Type,
+    /// An authored coupled Boundary element carrying a material stack.
+    Element,
+}
+
+pub fn LayerTargetKind.key(kind: LayerTargetKind) -> str {
+    match kind {
+        .Type => "type",
+        .Element => "element",
+    }
+}
+
+fn type_exists(building: scarpa.model.Building, id: str) -> bool {
+    scarpa.families.find_type(building.types, id) is .Some(_)
+}
+
+fn entity_exists(building: scarpa.model.Building, id: str) -> bool {
+    building.entities.entity_index(id) is .Some(_)
+}
+
+/// Resolve one layer-edit target id. A declared type id is a type target; an
+/// entity id is an element target; an id naming **both** a declared type and
+/// an entity is refused typed as ambiguous (`InvalidModel`); an id naming
+/// neither fails `UnknownId { kind: "target", id }`.
+pub fn layer_target_kind(building: scarpa.model.Building, target_id: str) -> LayerTargetKind fails { scarpa.model.ModelError } {
+    let is_type = type_exists(building, target_id)
+    let is_entity = entity_exists(building, target_id)
+    if is_type && is_entity {
+        fail invalid("target id ${target_id} is ambiguous: it names both a declared type and an entity; a layer edit takes one type id or one authored element id, never both")
+    }
+    if is_type { return .Type }
+    if is_entity { return .Element }
+    fail unknown("target", target_id)
+}
+
+fn check_material_exists(building: scarpa.model.Building, material_id: str) -> () fails { scarpa.model.ModelError } {
+    for material in building.materials {
+        if material.id == material_id { return }
+    }
+    fail unknown("material", material_id)
+}
+
+fn check_layer_dimension(value: i64, target_id: str, layer_index: u64) -> () fails { scarpa.model.ModelError } {
+    if value <= 0 { fail invalid("layer ${layer_index} thickness of ${target_id} must be positive; got ${value} um") }
+    if value > MAX_LAYER_UM {
+        fail unsupported("layer ${layer_index} thickness of ${target_id} is ${value} um, beyond the bounded 1e15 um limit")
+    }
+}
+
+fn layer_total_um(layers: [scarpa.families.TypeLayer], type_id: str) -> i64 fails { scarpa.model.ModelError } {
+    let total: i64 = 0
+    for i in 0..layers.len() {
+        let thickness = layers[i].thickness_um
+        if thickness <= 0 { fail invalid("layer ${i} thickness of ${type_id} must be positive; got ${thickness} um") }
+        if thickness > MAX_LAYER_UM { fail unsupported("layer ${i} thickness of ${type_id} is ${thickness} um, beyond the bounded 1e15 um limit") }
+        if total > MAX_LAYER_UM - thickness {
+            fail unsupported("the layers of ${type_id} would sum to more than the bounded 1e15 um limit")
+        }
+        total += thickness
+    }
+    total
+}
+
+// ------------------------------------------------------------ type targets ----
+
+@derive(std.Eq)
+struct CoupledType {
+    kind_label: str,
+    thickness_um: i64,
+    layers: Vec<scarpa.families.TypeLayer>,
+}
+
+/// The layer-carrying view of a declared type. An opening type's infill stack
+/// is not coupled to an envelope depth and a room type carries no layers, so
+/// both refuse typed `Unsupported { feature: "layer edit" }`.
+fn coupled_type(type_id: str, element_type: scarpa.families.ElementType) -> CoupledType fails { scarpa.model.ModelError } {
+    match element_type {
+        .Wall { value } => CoupledType { kind_label: "wall", thickness_um: value.thickness_um, layers: value.layers.clone() },
+        .Column { value } => CoupledType { kind_label: "column", thickness_um: value.thickness_um, layers: value.layers.clone() },
+        .Slab { value } => CoupledType { kind_label: "slab", thickness_um: value.thickness_um, layers: value.layers.clone() },
+        .Opening { .. } => fail unsupported("type ${type_id} is an opening type: its infill stack is not coupled to an envelope thickness, so only wall, column and slab types carrying layers take a layer edit"),
+        .Room { .. } => fail unsupported("type ${type_id} is a room type and carries no material layers"),
+    }
+}
+
+fn replace_type_layers(existing: scarpa.families.ElementType, layers: Vec<scarpa.families.TypeLayer>, thickness_um: i64) -> scarpa.families.ElementType {
+    match existing {
+        .Wall { value } => {
+            let copy = value.clone()
+            copy.layers = layers.clone()
+            copy.thickness_um = thickness_um
+            .Wall { value: copy }
+        },
+        .Column { value } => {
+            let copy = value.clone()
+            copy.layers = layers.clone()
+            copy.thickness_um = thickness_um
+            .Column { value: copy }
+        },
+        .Slab { value } => {
+            let copy = value.clone()
+            copy.layers = layers.clone()
+            copy.thickness_um = thickness_um
+            .Slab { value: copy }
+        },
+        _ => existing.clone(),
+    }
+}
+
+fn commit_type_layers(building: scarpa.model.Building, type_id: str, layers: Vec<scarpa.families.TypeLayer>, thickness_um: i64) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let found = false
+    let types: Vec<scarpa.families.ElementType> = []
+    for element_type in building.types {
+        if scarpa.families.ElementType.id(element_type) == type_id {
+            found = true
+            types.push(replace_type_layers(element_type, layers, thickness_um))
+        } else {
+            types.push(element_type.clone())
+        }
+    }
+    if !found { fail unknown("type", type_id) }
+    scarpa.families.validate_types(types, building.materials)?
+    let candidate = building.clone()
+    candidate.types = types
+    let resolved = scarpa.families.resolve(move candidate)?
+    resolved.validate()?
+    resolved
+}
+
+fn set_type_layer_thickness(building: scarpa.model.Building, type_id: str, layer_index: u64, thickness_um: i64) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let .Some(existing) = scarpa.families.find_type(building.types, type_id) else { fail unknown("type", type_id) }
+    let coupled = coupled_type(type_id, existing)?
+    if layer_index >= coupled.layers.len() {
+        fail invalid("layer index ${layer_index} is out of range for ${coupled.kind_label} type ${type_id} (${coupled.layers.len()} layers)")
+    }
+    check_layer_dimension(thickness_um, type_id, layer_index)?
+    let layers = coupled.layers.clone()
+    let edited_layer = layers[layer_index]
+    edited_layer.thickness_um = thickness_um
+    layers[layer_index] = edited_layer
+    // The type thickness is the layer sum: one edit moves thickness and stack together.
+    let new_thickness_um = layer_total_um(layers.clone(), type_id)?
+    commit_type_layers(building, type_id, layers, new_thickness_um)?
+}
+
+fn set_type_layer_material(building: scarpa.model.Building, type_id: str, layer_index: u64, material_id: str) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let .Some(existing) = scarpa.families.find_type(building.types, type_id) else { fail unknown("type", type_id) }
+    let coupled = coupled_type(type_id, existing)?
+    if layer_index >= coupled.layers.len() {
+        fail invalid("layer index ${layer_index} is out of range for ${coupled.kind_label} type ${type_id} (${coupled.layers.len()} layers)")
+    }
+    check_material_exists(building, material_id)?
+    let layers = coupled.layers.clone()
+    let edited_layer = layers[layer_index]
+    edited_layer.material_id = material_id.clone()
+    layers[layer_index] = edited_layer
+    // Thickness is unchanged: only the layer material (and with it the
+    // resolved U-value, mass, cost/carbon and poche colour) moves.
+    let total = layer_total_um(layers.clone(), type_id)?
+    commit_type_layers(building, type_id, layers, total)?
+}
+
+// --------------------------------------------------------- element targets ----
+
+/// Resolved coupled state of one authored element target. `thicknesses_um`
+/// holds the effective uniform thickness of each stack layer (a base value or
+/// a literal constant expression) and `materials` each layer's material id.
+@derive(std.Eq)
+struct ElementContext {
+    geometry_index: u64,
+    stack_index: u64,
+    assembly_index: u64,
+    outer_node: u64,
+    outer_rectangle: scarpa.geometry.Rect2,
+    outer_base_z_um: i64,
+    outer_height_um: i64,
+    cut_nodes: Vec<u64>,
+    thicknesses_um: Vec<i64>,
+    materials: Vec<str>,
+}
+
+/// Effective uniform thickness of one stack layer, or typed
+/// `Unsupported { feature: "layer edit" }` when the layer is a distributed
+/// (non-tiling) field: a non-constant thickness expression, a striped material
+/// distribution or a distributed property field.
+fn uniform_layer_thickness_um(layer: scarpa.fields.FieldLayer, target_id: str, layer_index: u64) -> i64 fails { scarpa.model.ModelError } {
+    if layer.material is .Some(_) {
+        fail unsupported("layer ${layer_index} of ${target_id} carries a striped material distribution; a coupled layer edit requires uniform constant layers (non-tiling stacks stay projected)")
+    }
+    if layer.properties.len() > 0 {
+        fail unsupported("layer ${layer_index} of ${target_id} carries a distributed material property field; a coupled layer edit requires uniform constant layers (non-tiling stacks stay projected)")
+    }
+    let effective: i64 = 0
+    match layer.thickness_um {
+        .None => {
+            if layer.base.thickness_um <= 0 { fail invalid("layer ${layer_index} of ${target_id} has a nonpositive base thickness") }
+            if layer.base.thickness_um > MAX_LAYER_UM { fail unsupported("layer ${layer_index} of ${target_id} exceeds the bounded 1e15 um layer limit") }
+            effective = layer.base.thickness_um
+        },
+        .Some(expression) => {
+            let constant = expression.nodes.len() == 1 && expression.root == 0
+            if constant {
+                match expression.nodes[0].operation {
+                    .Constant { value } => {
+                        if !value.is_finite() || value > 1_000_000_000_000_000.0 {
+                            fail unsupported("layer ${layer_index} of ${target_id} has an unbounded thickness expression; a coupled layer edit supports only 1..1e15 um")
+                        }
+                        let rounded = value.round()
+                        if rounded < 1.0 || rounded > 1_000_000_000_000_000.0 {
+                            fail unsupported("layer ${layer_index} of ${target_id} rounds outside 1..1e15 um; a coupled layer edit cannot tile it")
+                        }
+                        effective = rounded.to_i64()
+                    },
+                    _ => fail unsupported("layer ${layer_index} of ${target_id} carries a non-constant thickness field; a coupled layer edit requires uniform constant layers (non-tiling stacks stay projected)"),
+                }
+            } else {
+                fail unsupported("layer ${layer_index} of ${target_id} carries a non-constant thickness field; a coupled layer edit requires uniform constant layers (non-tiling stacks stay projected)")
+            }
+        },
+    }
+    effective
+}
+
+/// Walk a host geometry tree: a left-nested Subtract chain of prismatic cuts
+/// over one rectangular outer Extrusion. Anything else (profile extrusion,
+/// curved/other root, cycle) refuses typed `Unsupported { feature: "layer edit" }`.
+fn host_cut_chain(tree: scarpa.geometry.Tree, target_id: str) -> (u64, Vec<u64>) fails { scarpa.model.ModelError } {
+    if tree.has_profile_operation() {
+        fail unsupported("element ${target_id} is profile-extruded; a coupled layer edit supports only a rectangular outer prism with prismatic opening cuts")
+    }
+    let current = tree.root
+    let outer_node: u64 = 0
+    let found_outer = false
+    let cut_nodes: Vec<u64> = []
+    let seen = Set.new<u64>()
+    let cut_seen = Set.new<u64>()
+    let steps: u64 = 0
+    while steps <= tree.nodes.len() && !found_outer {
+        steps += 1
+        if current >= tree.nodes.len() { fail invalid("element ${target_id} geometry root is out of range") }
+        if !seen.insert(current) {
+            fail unsupported("element ${target_id} geometry tree is not a simple left-nested subtract chain over one outer prism")
+        }
+        let operation = tree.nodes[current].operation
+        match operation {
+            .Extrusion { .. } => {
+                outer_node = current
+                found_outer = true
+            },
+            .Subtract { left, right } => {
+                if right >= tree.nodes.len() { fail invalid("element ${target_id} subtract cut node ${right} is out of range") }
+                if !cut_seen.insert(right) {
+                    fail unsupported("element ${target_id} subtract chain reuses cut node ${right}; a coupled layer edit follows distinct declared opening cuts only")
+                }
+                match tree.nodes[right].operation {
+                    .Extrusion { .. } => {},
+                    _ => fail unsupported("element ${target_id} subtracts a non-prismatic node ${right}; a coupled layer edit follows prismatic opening cuts only"),
+                }
+                cut_nodes.push(right)
+                current = left
+            },
+            _ => fail unsupported("element ${target_id} root is not a rectangular outer prism minus declared opening cuts; profile, curved and meshed hosts stay projected"),
+        }
+    }
+    if !found_outer {
+        fail unsupported("element ${target_id} geometry tree is not a rectangular outer prism minus declared opening cuts")
+    }
+    (outer_node, cut_nodes)
+}
+
+/// Validate the coupled preconditions of one authored element target and
+/// resolve its geometry/stack/assembly indices, outer prism and layer values.
+fn element_context(building: scarpa.model.Building, target_id: str) -> ElementContext fails { scarpa.model.ModelError } {
+    let entity = building.entities.entity(target_id)?
+    if entity.family_instance_id is .Some(_) {
+        fail unsupported("element ${target_id} is resolved from a family instance; edit its family type instead (edit-layer takes the type id)")
+    }
+    match entity.kind {
+        .Boundary { .. } => {},
+        _ => fail unsupported("element ${target_id} is not a Boundary element; only an authored Boundary with a coupled constant material stack takes a layer edit"),
+    }
+    let .Some(geometry_index) = building.entities.index.geometry.lookup(target_id) else {
+        fail unsupported("element ${target_id} has no geometry component to couple a layer stack to")
+    }
+    let .Some(stack_index) = building.entities.index.stacks.lookup(target_id) else {
+        fail unsupported("element ${target_id} has no material stack")
+    }
+    let .Some(assembly_index) = building.entities.index.assemblies.lookup(target_id) else {
+        fail unsupported("element ${target_id} declares no assembly; only an EnvelopeCoupled assembly couples its stack to its geometry")
+    }
+    let geometry = building.entities.geometry[geometry_index].value
+    let stack = building.entities.material_stacks[stack_index].value
+    let assembly = building.entities.assemblies[assembly_index].value
+    if assembly.policy.build_up != .EnvelopeCoupled {
+        fail unsupported("element ${target_id} declares a FixedEnvelope (projected) build-up; its stack is a surface recipe projected for quantities, not a coupled layer solid, so a layer edit cannot move its geometry")
+    }
+    if assembly.policy.datum != .NegativeY || assembly.policy.growth != .Inward {
+        fail unsupported("element ${target_id} layers grow from a FaceDatum other than NegativeY/Inward growth; a coupled layer edit supports only datum NegativeY with Inward growth")
+    }
+    let frame = geometry.source.frame
+    if frame.yaw_millidegrees % 360_000 != 0 || frame.origin_um.x_um != 0 || frame.origin_um.y_um != 0 || frame.origin_um.z_um != 0
+        || frame.convention != .RightHandedZUp || frame.azimuth_convention != .CounterclockwiseFromLocalX {
+        fail unsupported("element ${target_id} has a rotated or transformed frame; a coupled layer edit supports only the identity local frame")
+    }
+    let (outer_node, cut_nodes) = host_cut_chain(geometry.source.tree, target_id)?
+    let outer_operation = geometry.source.tree.nodes[outer_node].operation
+    let .Extrusion { rectangle: outer_rectangle, base_z_um: outer_base_z_um, height_um: outer_height_um } = outer_operation else {
+        fail unsupported("element ${target_id} outer node is not a rectangular extrusion")
+    }
+    // Every hosted opening must declare its active prism cut, and every cut
+    // must be one opening's through-depth cut: no unattributed cavities.
+    let openings = building.entities.openings_for_host(target_id)
+    let declared = Set.new<u64>()
+    for entry in openings {
+        let opening = entry.value
+        match opening.cut_node_id {
+            .Some(cut) => {
+                if !declared.insert(cut) { fail invalid("openings on host ${target_id} reference the same cut node ${cut}; declared openings must be distinct") }
+                if !cut_nodes.contains(cut) {
+                    fail unsupported("opening ${entry.entity_id} on ${target_id} references cut node ${cut}, which is not an active prism subtract in the host geometry")
+                }
+                let cut_operation = geometry.source.tree.nodes[cut].operation
+                match cut_operation {
+                    .Extrusion { rectangle, .. } => {
+                        if rectangle.min.y_um != outer_rectangle.min.y_um || rectangle.max.y_um != outer_rectangle.max.y_um {
+                            fail unsupported("opening ${entry.entity_id} cut on ${target_id} does not span the full envelope depth; a coupled layer edit follows through-depth rectangular opening cuts only")
+                        }
+                    },
+                    _ => fail unsupported("opening ${entry.entity_id} cut on ${target_id} is not a rectangular prism cut"),
+                }
+            },
+            .None => fail unsupported("opening ${entry.entity_id} on ${target_id} declares no cut node; a coupled layer edit follows declared prismatic opening cuts only"),
+        }
+    }
+    for cut in cut_nodes {
+        if !declared.contains(cut) {
+            fail unsupported("host ${target_id} subtracts prism node ${cut}, which is not a declared opening cut; unattributed cavities/voids are not a coupled layer edit target")
+        }
+    }
+    let thicknesses_um: Vec<i64> = []
+    let materials: Vec<str> = []
+    for i in 0..stack.layers.len() {
+        thicknesses_um.push(uniform_layer_thickness_um(stack.layers[i], target_id, i)?)
+        materials.push(stack.layers[i].base.material_id.clone())
+    }
+    // Coupled build-up invariant: the stack is the geometry depth. A tampered
+    // model whose stack and outer prism disagree is refused typed.
+    let stack_total_um: i64 = 0
+    let stack_overflow = false
+    for thickness in thicknesses_um {
+        if stack_total_um > MAX_LAYER_UM - thickness {
+            stack_overflow = true
+        } else {
+            stack_total_um += thickness
+        }
+    }
+    if stack_overflow {
+        fail invalid("coupled build-up invariant violated on ${target_id}: its material stack exceeds the bounded 1e15 um total")
+    }
+    let depth_um = outer_rectangle.max.y_um - outer_rectangle.min.y_um
+    if stack_total_um != depth_um {
+        fail invalid("coupled build-up invariant violated on ${target_id}: its material stack sums to ${stack_total_um} um but its outer prism depth is ${depth_um} um; the model is tampered and no layer edit is applied")
+    }
+    if assembly.layers.len() != stack.layers.len() {
+        fail invalid("coupled build-up invariant violated on ${target_id}: its assembly references ${assembly.layers.len()} layers but its material stack has ${stack.layers.len()}")
+    }
+    for i in 0..assembly.layers.len() {
+        if assembly.layers[i].material_id != materials[i] {
+            fail invalid("coupled build-up invariant violated on ${target_id}: assembly layer ${i} references ${assembly.layers[i].material_id} but the material stack declares ${materials[i]}")
+        }
+    }
+    ElementContext {
+        geometry_index,
+        stack_index,
+        assembly_index,
+        outer_node,
+        outer_rectangle,
+        outer_base_z_um,
+        outer_height_um,
+        cut_nodes,
+        thicknesses_um,
+        materials,
+    }
+}
+
+fn set_element_layer_thickness(building: scarpa.model.Building, target_id: str, layer_index: u64, thickness_um: i64) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let context = element_context(building, target_id)?
+    if layer_index >= context.thicknesses_um.len() {
+        fail invalid("layer index ${layer_index} is out of range for element ${target_id} (${context.thicknesses_um.len()} layers)")
+    }
+    check_layer_dimension(thickness_um, target_id, layer_index)?
+    let old_total_um: i64 = 0
+    let new_total_um: i64 = 0
+    for i in 0..context.thicknesses_um.len() {
+        let old_thickness = context.thicknesses_um[i]
+        if old_total_um > MAX_LAYER_UM - old_thickness {
+            fail unsupported("the material stack of ${target_id} exceeds the bounded 1e15 um total")
+        }
+        old_total_um += old_thickness
+        let next_thickness = if i == layer_index { thickness_um } else { old_thickness }
+        if new_total_um > MAX_LAYER_UM - next_thickness {
+            fail unsupported("the edited layer stack of ${target_id} would sum to more than the bounded 1e15 um limit")
+        }
+        new_total_um += next_thickness
+    }
+    let delta_um = new_total_um - old_total_um
+    let candidate = building.clone()
+    // 1. Derived geometry: the datum face (min y) stays fixed and the outer
+    //    prism grows or shrinks on the inward (+y) side by delta; every
+    //    declared opening cut follows to the new outer face.
+    let component = candidate.entities.geometry[context.geometry_index].value.clone()
+    let tree = component.source.tree.clone()
+    let outer_max_y_um = scarpa.geometry.checked_add_um(context.outer_rectangle.max.y_um, delta_um)?
+    let outer_rect = scarpa.geometry.checked_rectangle(
+        context.outer_rectangle.min.x_um,
+        context.outer_rectangle.min.y_um,
+        context.outer_rectangle.max.x_um,
+        outer_max_y_um,
+    )?
+    let old_outer = tree.nodes[context.outer_node]
+    let old_outer_operation = old_outer.operation
+    match old_outer_operation {
+        .Extrusion { .. } => {
+            tree.nodes[context.outer_node] = scarpa.geometry.Node {
+                id: old_outer.id,
+                operation: .Extrusion { rectangle: outer_rect, base_z_um: context.outer_base_z_um, height_um: context.outer_height_um },
+            }
+        },
+        _ => fail unsupported("element ${target_id} outer node is not a rectangular extrusion"),
+    }
+    for cut in context.cut_nodes {
+        let cut_node = tree.nodes[cut]
+        let cut_operation = cut_node.operation
+        match cut_operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                let cut_max_y_um = scarpa.geometry.checked_add_um(rectangle.max.y_um, delta_um)?
+                let cut_rect = scarpa.geometry.checked_rectangle(rectangle.min.x_um, rectangle.min.y_um, rectangle.max.x_um, cut_max_y_um)?
+                tree.nodes[cut] = scarpa.geometry.Node {
+                    id: cut_node.id,
+                    operation: .Extrusion { rectangle: cut_rect, base_z_um: base_z_um, height_um: height_um },
+                }
+            },
+            _ => fail unsupported("element ${target_id} cut node ${cut} is not a rectangular prism cut"),
+        }
+    }
+    let updated_component = component.clone()
+    updated_component.source.tree = tree
+    candidate.entities.geometry[context.geometry_index] = scarpa.ecs.record(target_id.clone(), updated_component)
+    // 2. The material stack layer: canonical base thickness, no expression.
+    let stack = candidate.entities.material_stacks[context.stack_index].value.clone()
+    let edited_layer = stack.layers[layer_index]
+    edited_layer.base.thickness_um = thickness_um
+    edited_layer.thickness_um = .None
+    stack.layers[layer_index] = edited_layer
+    candidate.entities.material_stacks[context.stack_index] = scarpa.ecs.record(target_id.clone(), stack)
+    candidate.validate()?
+    candidate
+}
+
+fn set_element_layer_material(building: scarpa.model.Building, target_id: str, layer_index: u64, material_id: str) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let context = element_context(building, target_id)?
+    if layer_index >= context.thicknesses_um.len() {
+        fail invalid("layer index ${layer_index} is out of range for element ${target_id} (${context.thicknesses_um.len()} layers)")
+    }
+    check_material_exists(building, material_id)?
+    let candidate = building.clone()
+    let stack = candidate.entities.material_stacks[context.stack_index].value.clone()
+    let edited_layer = stack.layers[layer_index]
+    edited_layer.base.material_id = material_id.clone()
+    stack.layers[layer_index] = edited_layer
+    candidate.entities.material_stacks[context.stack_index] = scarpa.ecs.record(target_id.clone(), stack)
+    // The assembly layer reference is the same source of truth as the stack:
+    // both name the new material, so no second record can drift.
+    let assembly = candidate.entities.assemblies[context.assembly_index].value.clone()
+    let edited_reference = assembly.layers[layer_index]
+    edited_reference.material_id = material_id.clone()
+    assembly.layers[layer_index] = edited_reference
+    candidate.entities.assemblies[context.assembly_index] = scarpa.ecs.record(target_id.clone(), assembly)
+    candidate.validate()?
+    candidate
+}
+
+// ------------------------------------------------------------- edit surface ----
+
+/// Set layer `layer_index` of a coupled build-up to `thickness_um`
+/// micrometres and return the validated candidate building. The input
+/// building is never mutated.
+///
+/// - **Type target** (wall, column or slab type): the layer thickness changes,
+///   the type thickness becomes the layer sum, and every instance of the type
+///   is re-resolved — derived geometry depth, hosted opening cuts, schedules,
+///   sheets and renders all move together.
+/// - **Element target** (authored EnvelopeCoupled Boundary, datum NegativeY,
+///   growth Inward, identity local frame, constant uniform stack, declared
+///   through-depth opening cuts): the outer prism depth and every declared
+///   opening cut move by the stack delta on the inward side (the datum face
+///   stays fixed) and the stack layer changes; the stack still sums to the
+///   new depth.
+pub fn set_layer_thickness(building: scarpa.model.Building, target_id: str, layer_index: u64, thickness_um: i64) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    match layer_target_kind(building, target_id)? {
+        .Type => set_type_layer_thickness(building, target_id, layer_index, thickness_um)?,
+        .Element => set_element_layer_thickness(building, target_id, layer_index, thickness_um)?,
+    }
+}
+
+/// Replace layer `layer_index`'s material with `material_id` (declared on the
+/// building), keeping the thickness unchanged, and return the validated
+/// candidate building. Type targets re-resolve every instance; element
+/// targets update both the material stack and its assembly layer reference.
+/// U-value, density/mass, cost/carbon and poche colour follow through the
+/// ordinary evaluation paths. An undeclared material fails `UnknownId { kind:
+/// "material", id }`.
+pub fn set_layer_material(building: scarpa.model.Building, target_id: str, layer_index: u64, material_id: str) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    match layer_target_kind(building, target_id)? {
+        .Type => set_type_layer_material(building, target_id, layer_index, material_id)?,
+        .Element => set_element_layer_material(building, target_id, layer_index, material_id)?,
+    }
+}
+
+// --------------------------------------------------------------- read views ----
+
+/// Number of layers on a layer-edit target.
+pub fn layer_count(building: scarpa.model.Building, target_id: str) -> u64 fails { scarpa.model.ModelError } {
+    match layer_target_kind(building, target_id)? {
+        .Type => {
+            let .Some(existing) = scarpa.families.find_type(building.types, target_id) else { fail unknown("type", target_id) }
+            coupled_type(target_id, existing)?.layers.len()
+        },
+        .Element => element_context(building, target_id)?.thicknesses_um.len(),
+    }
+}
+
+/// Effective declared thickness (micrometres) of layer `layer_index`. The
+/// bounds check goes through `layer_count` so every read view agrees.
+pub fn layer_thickness_um(building: scarpa.model.Building, target_id: str, layer_index: u64) -> i64 fails { scarpa.model.ModelError } {
+    let count = layer_count(building, target_id)?
+    if layer_index >= count {
+        fail invalid("layer index ${layer_index} is out of range for ${target_id} (${count} layers)")
+    }
+    match layer_target_kind(building, target_id)? {
+        .Type => {
+            let .Some(existing) = scarpa.families.find_type(building.types, target_id) else { fail unknown("type", target_id) }
+            coupled_type(target_id, existing)?.layers[layer_index].thickness_um
+        },
+        .Element => element_context(building, target_id)?.thicknesses_um[layer_index],
+    }
+}
+
+/// Material id of layer `layer_index`.
+pub fn layer_material_id(building: scarpa.model.Building, target_id: str, layer_index: u64) -> str fails { scarpa.model.ModelError } {
+    let count = layer_count(building, target_id)?
+    if layer_index >= count {
+        fail invalid("layer index ${layer_index} is out of range for ${target_id} (${count} layers)")
+    }
+    match layer_target_kind(building, target_id)? {
+        .Type => {
+            let .Some(existing) = scarpa.families.find_type(building.types, target_id) else { fail unknown("type", target_id) }
+            coupled_type(target_id, existing)?.layers[layer_index].material_id.clone()
+        },
+        .Element => element_context(building, target_id)?.materials[layer_index].clone(),
+    }
+}
+
+/// Instances re-resolved by a layer edit of `target_id`: the declared
+/// instance count for a type target, 0 for an authored element target.
+pub fn affected_instance_count(building: scarpa.model.Building, target_id: str) -> u64 {
+    if type_exists(building, target_id) && !entity_exists(building, target_id) {
+        return scarpa.families.instance_count_of(building, target_id)
+    }
+    0
+}

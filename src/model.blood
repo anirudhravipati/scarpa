@@ -254,6 +254,14 @@ fn validate_material(material: scarpa.fields.Material) -> () fails { ModelError 
         || !material.embodied_carbon_kg_co2e_per_m2.is_finite() || material.embodied_carbon_kg_co2e_per_m2 < 0.0 {
         fail .InvalidModel { detail: "${material.id} has invalid thermal or quantity factors" }
     }
+    // Phase 7 (schema v6, additive): an optional declared bulk density must be
+    // finite and in 1..30000 kg/m3; nothing is guessed when it is absent.
+    match material.density_kg_m3 {
+        .Some(density) => if !density.is_finite() || density < 1.0 || density > 30_000.0 {
+            fail .InvalidModel { detail: "${material.id} declared density must be finite and in 1..30000 kg/m3" }
+        },
+        .None => {},
+    }
     let seen = Set.new<scarpa.fields.MaterialProperty>()
     for property in material.properties {
         if !seen.insert(property.property) { fail .InvalidModel { detail: "duplicate material property schema" } }
@@ -263,6 +271,9 @@ fn validate_material(material: scarpa.fields.Material) -> () fails { ModelError 
         property.provenance.validate()?
         if property.property == .Conductivity && property.units != "W/(m.K)" {
             fail .InvalidModel { detail: "${material.id} conductivity uses incompatible units" }
+        }
+        if property.property == .Density && property.units != "kg/m3" {
+            fail .InvalidModel { detail: "${material.id} density uses incompatible units" }
         }
     }
 }

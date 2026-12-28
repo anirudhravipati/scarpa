@@ -2677,3 +2677,42 @@ pub fn office_archetype_families() -> scarpa.model.Building fails { scarpa.model
     building.validate()?
     building
 }
+
+// ===========================================================================
+// Phase 7 parallel fixture: the families re-expression with **worked example
+// material densities** declared on its seven materials. Identical types,
+// instances, geometry and values to `office_archetype_families()`; only the
+// declared material density (and the id/name) differ, so it has its own
+// design digest. Density values are illustrative example inputs, not product
+// data and not compliance claims.
+// ===========================================================================
+
+fn families_example_density_kg_m3(material_id: str) -> Option<f64> {
+    if material_id == "precast-concrete" { .Some(2400.0) }
+    else if material_id == "concrete" { .Some(2400.0) }
+    else if material_id == "insulation-wool" { .Some(30.0) }
+    else if material_id == "gypsum" { .Some(850.0) }
+    else if material_id == "clear-glass" { .Some(2500.0) }
+    else if material_id == "screed" { .Some(2100.0) }
+    else if material_id == "waterproofing" { .Some(1100.0) }
+    else { .None }
+}
+
+pub fn office_archetype_families_materials() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let base = office_archetype_families()?
+    let materials: Vec<scarpa.fields.Material> = []
+    for material in base.materials {
+        let copy = material.clone()
+        copy.density_kg_m3 = families_example_density_kg_m3(material.id)
+        if copy.density_kg_m3 is .Some(_) {
+            copy.properties.push(scarpa.fields.PropertyMetadata { property: .Density, units: "kg/m3", provenance: provenance() })
+        }
+        materials.push(copy)
+    }
+    let building = base.clone()
+    building.id = "office-archetype-families-materials"
+    building.name = "Mid-rise office archetype, families re-expression with worked example material densities (authored UK programme, not a real named building)"
+    building.materials = materials
+    building.validate()?
+    building
+}

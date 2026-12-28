@@ -90,7 +90,7 @@ the render CLI diagnostic) can unwrap it exactly.
 | `DesignHash` | `DesignHash { design_hash }` | equals `Building.design_hash()` |
 | `ListLevels` | `Levels { levels }` | declared storey levels in building order (possibly empty) |
 | `ListGrids` | `Grids { grids }` | declared structural grid families (possibly empty) |
-| `ElementReport { entity_id }` | `ElementReport { report }` | derived geometry report (`scarpa.quantities.element_report`): exact net/gross/removed volume, exact exposed boundary surface, exact projected footprint, openings and holes, arcs and sagitta bound, material ids and geometry hashes (unknown or unsupported geometry keeps its typed model error); unknown entity → `SdkError.Model(UnknownId { kind: "entity", id })` |
+| `ElementReport { entity_id }` | `ElementReport { report }` | derived geometry report (`scarpa.quantities.element_report`): exact net/gross/removed volume, exact exposed boundary surface, exact projected footprint, openings and holes, arcs and sagitta bound, material ids and geometry hashes (unknown or unsupported geometry keeps its typed model error), and since Phase 7 `mass_kg: Option<f64>` from declared material density (absent — `None` — when any layer's material declares no density or the stack is non-uniform); unknown entity → `SdkError.Model(UnknownId { kind: "entity", id })` |
 | `ElementReports` | `ElementReports { reports }` | derived reports for every entity owning a geometry component, in declared component order |
 | `SpaceReport { space_id }` | `SpaceReport { report }` | declared-space report (`scarpa.spaces.space_report`): floor area and perimeter only from the space's authored footprint profile, `None` for a boundary-list-only space; unknown entity → `SdkError.Model(UnknownId { kind: "entity", id })`; existing non-space entity → `UnknownId { kind: "space component", id }`; a missing/unsupported boundary or a footprint outside its declared boundary bounds keeps its typed model error |
 | `SpaceSchedule` | `SpaceSchedule { schedule }` | declared spaces with declared-footprint floor areas (`scarpa.schedules.space_schedule`) |
@@ -129,6 +129,7 @@ Commands are typed, named and versioned:
 | `Command.EditAssembly { edit }` | `edit-assembly` | `1` | `EditAssembly { entity_id, nodes: Vec<NodeFormula>, layer_index, target, formula }` | `ChangeDetail.EditAssembly { entity_id, mesh_hash, volume_hash, policy, node_ids, layer_index, target, formula }` |
 | `Command.RenameBuilding { edit }` | `rename-building` | `1` | `RenameBuilding { new_name }` | `ChangeDetail.RenameBuilding { before_name, after_name }` |
 | `Command.EditType { edit }` | `edit-type` | `1` | `EditType { type_id, parameter: scarpa.families.TypeParameter, value_um }` | `ChangeDetail.EditType { type_id, parameter, before_value_um, after_value_um, affected_instances }` |
+| `Command.EditLayer { edit }` | `edit-layer` | `1` | `EditLayer { Thickness { target_id, layer_index, thickness_um } \| Material { target_id, layer_index, material_id } }` | `ChangeDetail.EditLayer { target_id, target_kind, layer_index, before, after, affected_instances }` |
 
 `Command.name(command)` and `Command.version(command)` return these constants.
 `ChangeSummary` carries `command`, `command_version`, `target_id`,
@@ -174,6 +175,39 @@ instance, through `scarpa.families.set_type_parameter`:
    `after_value_um` and `affected_instances` (the number of declared instances
    of that type) plus the before/after design hashes. One edit propagates
    deterministically to every instance, report, schedule, sheet and render.
+
+### `edit-layer` v1
+
+Edits one layer of a coupled build-up and validates the candidate, through
+`scarpa.assemblies.set_layer_thickness` / `set_layer_material` (Phase 7, see
+[docs/phase7-assemblies.md](phase7-assemblies.md) §4):
+
+1. `target_id` resolves to a **type target** (a declared wall/column/slab type
+id — every instance re-resolves) or an **element target** (an authored
+`EnvelopeCoupled` Boundary with datum NegativeY, Inward growth, the identity
+local frame, a uniform constant stack and declared through-depth prism opening
+cuts). An id naming both a type and an entity is refused typed `InvalidModel`
+"ambiguous"; an id naming neither fails `UnknownId { kind: "target" }`; an
+instance-derived element fails typed `Unsupported { feature: "layer edit" }`
+(edit its type instead); a FixedEnvelope/projected stack, profile or curved
+element, rotated frame, non-tiling stack, opening/room type or a dimension
+beyond 1e15 µm fails typed `Unsupported { feature: "layer edit" }`; an
+out-of-range layer index, a nonpositive thickness or a tampered stack that
+disagrees with its depth fails typed `InvalidModel`; an undeclared material fails `UnknownId {
+kind: "material" }`;
+2. reads the before value, clones the building into a candidate and applies
+the edit: for a type target the layer changes, the type thickness becomes the
+layer sum and `scarpa.families.resolve` re-derives every instance; for an
+element target the outer prism depth and every declared opening cut move by
+the stack delta on the inward side (the datum face stays fixed), and the
+stack layer changes (a material swap updates both the stack and its assembly
+layer reference);
+3. validates the whole candidate and records `target_kind` (`"type"` or
+`"element"`), `layer_index`, `before`/`after` (the layer thickness in integer
+micrometres as decimal text for a thickness edit, or the material id for a
+material edit) and `affected_instances` (declared instances re-resolved for a
+type target — 14 for `external-wall` — and 0 for an authored element target),
+plus the before/after design hashes on the `ChangeSummary`.
 
 ### `rename-building` v1
 
@@ -245,17 +279,21 @@ No dead API: the SDK is on real execution paths.
 - There is no privileged backdoor: the SDK composes the same public functions
   as every other caller and adds no hidden table writes.
 
-## Phase 2–6 limits
+## Phase 2–7 limits
 
-- Commands: `edit-assembly`, `rename-building` and `edit-type` (Phase 6).
-  Phase 1 added read queries (levels, grids, element reports) and cut-view
-  render requests; Phase 2 adds read-only declared-space, schedule and sheet
-  queries (`SpaceReport`, `SpaceSchedule`, `OpeningSchedule`,
-  `TakeoffSchedule`, `Sheet`); Phase 6 adds `TypeSchedule`, `InstancesByType`
-  and the `edit-type` command. No commands yet for spaces, footprints,
-  schedules, sheets, annotations, openings, scenarios or solver runs, and
-  there is no command that creates or deletes a type or an instance (edit the
-  declarations and call `scarpa.families.resolve`).
+- Commands: `edit-assembly`, `rename-building`, `edit-type` (Phase 6) and
+  `edit-layer` (Phase 7). Phase 1 added read queries (levels, grids, element
+  reports) and cut-view render requests; Phase 2 adds read-only declared-space,
+  schedule and sheet queries (`SpaceReport`, `SpaceSchedule`,
+  `OpeningSchedule`, `TakeoffSchedule`, `Sheet`); Phase 6 adds `TypeSchedule`,
+  `InstancesByType` and the `edit-type` command; Phase 7 adds the `edit-layer`
+  command (declared material density/classification ride on the existing
+  model values and the `ElementReport`/schedule queries — no new query
+  variant). No commands yet for spaces, footprints, schedules, sheets,
+  annotations, openings, scenarios, solver runs or material properties
+  (`set_material_property` is not in Phase 7), and there is no command that
+  creates or deletes a type or an instance (edit the declarations and call
+  `scarpa.families.resolve`).
 - A sheet is a query result (an SVG value plus typed summary), never a
   persisted document and never part of `design_hash`; the same holds for
   schedules and space reports. They recompute from the building each call.

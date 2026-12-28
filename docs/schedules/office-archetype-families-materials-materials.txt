@@ -1,0 +1,22 @@
+Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon) [materials]
+Building: office-archetype-families-materials — Mid-rise office archetype, families re-expression with worked example material densities (authored UK programme, not a real named building)
+Model: schema v6 | design 8e51b9dae22a | units: m, m2, m3 | values printed to 0.001
+Register: FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
+Basis: every declared material in declaration order with its declared conductivity (W/(m.K)) and declared density (kg/m3, 0.001 precision); total
+volume is the closed-form layer share of every element with a uniform constant material stack (net evaluated element volume x layer thickness / stack
+thickness; opening infill panes are elements and are included; rooms carry no layers and are excluded); mass = sum of layer volumes x declared
+density; cost and embodied carbon = layer face area (net volume / stack thickness) x the declared per-m2 factor.
+Note: mass uses declared density only — a material without a declared density prints not claimed for mass and the total mass prints not claimed
+(never 0 and never silently summed). A non-uniform (distributed thickness, striped material or property field) stack prints not claimed for its
+volume, mass, cost and carbon. Cost and carbon are declared example factors, printed not gated; density and classification are declared values, not
+compliance claims.
+DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).
+Columns: material_id | conductivity_w_mk | density_kg_m3 | total_volume_m3 | mass_kg | cost | embodied_carbon_kg_co2e
+precast-concrete | 1.400 | 2400.000 | 443.616 | 1064678.400 | 155265.600 | 48797.760
+insulation-wool | 0.035 | 30.000 | 942.814 | 28284.420 | 136890.535 | 21614.295
+gypsum | 0.250 | 850.000 | 125.792 | 106922.775 | 17145.180 | 7715.331
+clear-glass | 0.960 | 2500.000 | 36.014 | 90036.000 | 63025.200 | 12755.100
+concrete | 1.600 | 2400.000 | 3067.760 | 7362624.000 | 950825.200 | 321817.760
+screed | 0.900 | 2100.000 | 404.320 | 849072.000 | 141512.000 | 50540.000
+waterproofing | 0.200 | 1100.000 | 28.880 | 31768.000 | 28880.000 | 8664.000
+Totals: 7 declared materials; total volume 5049.196 m3; total mass 9533385.595 kg; total cost 1493543.715; total embodied carbon 471904.246 kg CO2e

@@ -1,6 +1,6 @@
 # Building and verifying Scarpa Core v2
 
-This is the build guide for `feature/scarpa-phase6-types-instances` (the Phase 1–5 checkpoint sections below are historical records of those milestones). It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md), for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md) and for types, instances and parametric families (schema v6) [docs/phase6-families.md](docs/phase6-families.md).
+This is the build guide for `feature/scarpa-phase7-material-assembly` (the Phase 1–6 checkpoint sections below are historical records of those milestones). It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md), for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md) for types, instances and parametric families (schema v6) [docs/phase6-families.md](docs/phase6-families.md), and for assemblies and materials depth (declared density and mass, the materials schedule, coupled layer edits) [docs/phase7-assemblies.md](docs/phase7-assemblies.md).
 
 ## Toolchain
 
@@ -53,7 +53,7 @@ blood lint src tests
 
 # Native CLI.
 New-Item -ItemType Directory -Force build
-blood build -o build/scarpa-phase6.exe
+blood build -o build/scarpa-phase7.exe
 ```
 
 Do not substitute the VM test engine for the native suite: this branch uses host-backed shared world state and deterministic native effects. WebAssembly and other compiler/toolchain versions are not part of the validation claim.
@@ -99,6 +99,15 @@ blood run -- examples/insulated-wall.scarpa.json
 .\build\scarpa-phase6.exe schedule examples\office-archetype-families.scarpa.json build\families-instances.txt instances
 .\build\scarpa-phase6.exe edit-type examples\office-archetype-families.scarpa.json meeting-room width 6500000 build\families-edited.json
 
+# Phase 7 assemblies and materials depth: generate the materials fixture (the
+# families fixture with worked example densities), take off its materials, and
+# edit one coupled layer (insulation wool 75 -> 100 mm on the external-wall type).
+.\build\scarpa-phase7.exe example office-archetype-families-materials examples\office-archetype-families-materials.scarpa.json
+.\build\scarpa-phase7.exe schedule examples\office-archetype-families-materials.scarpa.json build\materials.txt materials
+.\build\scarpa-phase7.exe edit-layer examples\office-archetype-families-materials.scarpa.json external-wall 1 thickness 100000 build\materials-edited.json
+.\build\scarpa-phase7.exe edit-layer examples\insulated-wall.scarpa.json wall-south 1 thickness 200000 build\wall-edited.json
+.\build\scarpa-phase7.exe edit-layer examples\insulated-wall.scarpa.json wall-south 1 material brick build\wall-brick.json
+
 # Deterministic orthographic SVG diagnostic of the evaluated model on the core Scene.
 .\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
 .\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
@@ -107,7 +116,7 @@ blood run -- examples/insulated-wall.scarpa.json
 .\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
-`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `elevation:<+x|-x|+y|-y>`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `elevation:+y`, `elevation:+x` and `elevation:-x` are the other three principal elevations, named by the side seen (its outward normal is the direction; `elevation:-y` resolves to the same core view as bare `elevation`), with no interpreted site north so no compass names; unknown or malformed elevation directions (`elevation:+z`, `elevation:up`, `elevation:`) return usage error 2. `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals; types: every declared element type in declaration order with its instance count and closed-form total area/volume on a stated per-kind basis — no cross-kind sum; instances: the declared family instances grouped by declared type order with origin, yaw, host, populated override fields and the per-instance area/volume that sum into the type rows). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff|types|instances`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. `edit-type BUILDING.json TYPE_ID PARAMETER VALUE_UM SAVED.json` edits one numeric family type parameter (`length|width|depth|height|sill`, integer micrometres) through the SDK `edit-type` v1 command: it validates the type, re-resolves every instance of that type, validates the candidate, writes the declared projection to `SAVED.json` and prints one line naming the type, the parameter change, the affected instance count and the before/after design digest; a typed failure prints `scarpa edit-type for <path>: …` and writes no file, and an unknown parameter or non-integer value is usage error 2. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules, and [Phase 3 P1-exit gaps](docs/phase3-p1-exit.md) for the four principal elevations, the schema-v5 documented-reconstruction provenance channel and the GP-01b HAPCo House, 644 Lanai Avenue fixture (with its register at [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md)). Also the GP-01b source-fact corrections of 2026-12-28 re-pinned that fixture's digest to `5edc9313d1a6` (see the fixture doc's HABS-internal source conflict register).
+`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `elevation:<+x|-x|+y|-y>`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `elevation:+y`, `elevation:+x` and `elevation:-x` are the other three principal elevations, named by the side seen (its outward normal is the direction; `elevation:-y` resolves to the same core view as bare `elevation`), with no interpreted site north so no compass names; unknown or malformed elevation directions (`elevation:+z`, `elevation:up`, `elevation:`) return usage error 2. `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances|materials` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals; types: every declared element type in declaration order with its instance count and closed-form total area/volume on a stated per-kind basis — no cross-kind sum; instances: the declared family instances grouped by declared type order with origin, yaw, host, populated override fields and the per-instance area/volume that sum into the type rows; materials: every declared material in declaration order with declared conductivity and density, closed-form total volume of the uniform constant layer stacks (opening infill panes included, rooms excluded), mass from declared density, cost and embodied carbon — a missing declared density or non-uniform stack prints `not claimed` and is never silently summed). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff|types|instances|materials`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. `edit-type BUILDING.json TYPE_ID PARAMETER VALUE_UM SAVED.json` edits one numeric family type parameter (`length|width|depth|height|sill`, integer micrometres) through the SDK `edit-type` v1 command: it validates the type, re-resolves every instance of that type, validates the candidate, writes the declared projection to `SAVED.json` and prints one line naming the type, the parameter change, the affected instance count and the before/after design digest; a typed failure prints `scarpa edit-type for <path>: …` and writes no file, and an unknown parameter or non-integer value is usage error 2. `edit-layer BUILDING.json TARGET_ID LAYER_INDEX thickness VALUE_UM SAVED.json` or `edit-layer BUILDING.json TARGET_ID LAYER_INDEX material MATERIAL_ID SAVED.json` edits one layer of a coupled build-up through the SDK `edit-layer` v1 command: a wall/column/slab type id (the type thickness becomes the layer sum; every instance re-resolves) or an authored EnvelopeCoupled element id (outer prism and declared opening cuts move by the stack delta on the inward side, datum face fixed); it prints the target kind, layer, before/after value, affected instance count and before/after design digest, a typed failure prints `scarpa edit-layer for <path>: …` and writes no file, and bad arity, field, layer index or value are usage error 2. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules, and [Phase 3 P1-exit gaps](docs/phase3-p1-exit.md) for the four principal elevations, the schema-v5 documented-reconstruction provenance channel and the GP-01b HAPCo House, 644 Lanai Avenue fixture (with its register at [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md)). Also the GP-01b source-fact corrections of 2026-12-28 re-pinned that fixture's digest to `5edc9313d1a6` (see the fixture doc's HABS-internal source conflict register).
 
 A valid journal is a completed deterministic inspection round, not an accepted prefix. It must contain the full event sequence generated by that round. A partial or empty journal is not a replayable checkpoint. Subsequent no-op ticks do not add events or change the exact replay result. The scripted inspector is one bounded edit round per nominal building; a second run on an already-edited stack is explicitly rejected as `Unsupported` (fresh nominal building required), and buildings without exactly one scripted inspector are unsupported. Native run/replay errors preserve the detailed model reason in stderr. Malformed journal JSON diagnostics name the actual journal path with byte/field/expected/found details; replay/model diagnostics name both building and journal paths.
 
@@ -929,3 +938,84 @@ Schema is **v6**; every pre-v6 design digest is unchanged.
   instances placed at yaw 0 or 180° (quarter-turn and oblique hosts refused
   typed); room footprints are identity/quarter-turn only;
   instance-derived elements are edited through their type, never directly.
+
+## Phase 7 — assemblies and materials depth (schema v6, additive)
+
+Full detail: [docs/phase7-assemblies.md](docs/phase7-assemblies.md) (schema
+additions, mass rules, the materials schedule, the coupled build-up contract
+and edit surface, typed refusals, honest limits), the fixture record
+[docs/fixtures/office-archetype-families-materials.md](docs/fixtures/office-archetype-families-materials.md)
+and the D7 timing section in [docs/performance.md](docs/performance.md)
+§ "Phase 7 — layer edits and material takeoff". Schema stays **v6**: every
+addition is an optional omitted-when-absent field; every pre-Phase-7 digest
+and committed artifact is byte-identical.
+
+- **Declared material density and classification** (`src/fields.blood`,
+  `src/model.blood`): `Material.density_kg_m3: Option<f64>` (finite and
+  1..30000 kg/m³, else typed `InvalidModel`; absent = not declared, never
+  guessed) and free-text `Material.classification: Option<str>` (never
+  validated, never a compliance claim). `MaterialProperty.Density` gives a
+  `PropertyMetadata` row with units `kg/m3` (mirrors Conductivity). A
+  distributed density field is refused typed `Unsupported { feature:
+  "distributed material property" }`.
+- **Mass** (`src/quantities.blood`): `ElementReport.mass_kg: Option<f64>` =
+  `net_volume × Σ(layer thickness / stack thickness × declared density)` over
+  a uniform constant stack whose every layer's material declares a density;
+  otherwise `None`. The default `report` prints a mass line only when `Some`;
+  the `takeoff` schedule is byte-identical (no new column).
+- **Materials schedule** (`src/schedules.blood`, `src/sheet.blood`): new
+  kind `materials` (text + SVG, sheet panel `schedule:materials`) — per
+  declared material in declaration order `material_id | conductivity_w_mk |
+  density_kg_m3 | total_volume_m3 | mass_kg | cost | embodied_carbon_kg_co2e`,
+  totals line, `not claimed` for missing declared values (never 0, never
+  silently summed). Total volume = Σ element net volumes of uniform constant
+  stacks + opening infill pane volumes (rooms excluded) and equals Σ rows.
+- **Coupled layer edits** (`src/assemblies.blood`):
+  `scarpa.assemblies.set_layer_thickness` / `set_layer_material` (pure,
+  returns a validated `Building`). Type target (wall/column/slab type):
+  layer thickness → type thickness := Σ layers → every instance re-resolves
+  (depth, hosted opening cuts, takeoff, type rows, materials schedule,
+  renders, sheets); material swap changes U-value, mass, cost/carbon and
+  poche. Element target (authored `EnvelopeCoupled` Boundary, datum NegativeY,
+  growth Inward, identity local frame, uniform stack, declared through-depth
+  prism opening cuts): outer prism and every declared opening cut move by the
+  stack delta on the inward side (datum face fixed), stack layer updated, Σ
+  stack == depth. Typed refusals: `Unsupported { feature: "layer edit" }` for
+  FixedEnvelope/projected stacks, profile/curved elements, rotated frames,
+  non-tiling stacks, instance-derived elements, opening/room types and
+  beyond 1e15 µm; `InvalidModel` for index out of range, thickness ≤ 0, an
+  ambiguous target id and a tampered stack ≠ depth; `UnknownId { kind:
+  "material" }` / `UnknownId { kind: "target" }`.
+- **SDK and CLI**: `Command.EditLayer` v1 (`edit-layer`, preview/commit;
+  `ChangeDetail.EditLayer { target_id, target_kind, layer_index, before,
+  after, affected_instances }` plus the before/after design digests on the
+  summary) and `scarpa edit-layer BUILDING.json TARGET_ID LAYER_INDEX
+  thickness VALUE_UM SAVED.json` / `... material MATERIAL_ID SAVED.json`.
+- **Fixtures**: `examples/office-archetype-families-materials.scarpa.json`
+  (the families fixture with worked example densities on its 7 materials,
+  digest `8e51b9dae22a`), its committed edited state
+  `examples/office-archetype-families-materials-edited.scarpa.json` (the
+  `external-wall` wool 75 → 100 mm edit, digest `76b900dadaa8`), their
+  renders/sheets/schedules, and the new
+  `docs/renders/office-archetype-families-sheet-a301.svg` (39-type
+  `schedule:types` panel). All existing fixtures, digests (`6b222819a37c`,
+  `7577213a4a30`, `12c091dbb8d0`, `eb6bdb1c8aa1`, `13be9e55ca69`,
+  `5edc9313d1a6`, `4f44c95cbe1a`, `d9cc30dad950`, `af1bf84b6a8b`) and
+  artifacts are unchanged.
+- **Honest limits added in Phase 7:** no formulas linking thickness to layers
+  (thickness is Σ layers; use `edit-layer`, not `edit-type`); only coupled
+  build-ups are editable; declared room footprints do not auto-resize when a
+  wall thickens; mass uses declared density only (no moisture, coatings,
+  hardware or product data); no curtain-wall units, composite mechanics or
+  variable-thickness layers; U-value stays the existing projected 1D kernel;
+  cost/carbon stay declared example factors, printed not gated; no
+  `set_material_property`; timings are one host's recording, not a benchmark
+  claim.
+
+Validation: `blood pkg fetch` (2 verified dependencies), `blood check
+--all-errors` ok, `blood lint src tests` 0 findings, `blood build -o
+build\scarpa-phase7.exe` ok, `BLOOD_NO_VERDICT_CACHE=1 blood test
+--all-reaching --engine native --timeout 300` → **224 of 224 passed** (208
+pre-existing + 16 Phase 7 tests; one existing CLI example usage-message
+assertion gained the new example name, nothing else in the existing tests
+changed).

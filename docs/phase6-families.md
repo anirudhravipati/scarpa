@@ -300,7 +300,9 @@ sum exactly into the type schedule rows.
 - `scarpa schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances`
   — the two new kinds render the type schedule and the instance list through
   the same deterministic table machinery and carry the same register line
-  (`FACTS 0 / DERIVED n / ESTIMATES 0` on nominal models).
+  (`FACTS 0 / DERIVED n / ESTIMATES 0` on nominal models). Phase 7 adds a
+  sixth kind, `materials` (declared-material takeoff) — see
+  [docs/phase7-assemblies.md](phase7-assemblies.md) §3.
 - `scarpa sheet ...` accepts `schedule:types` and `schedule:instances` panels;
   a table that does not fit its panel fails typed `Unsupported` ("sheet
   schedule fit") exactly like the existing kinds.
@@ -335,6 +337,11 @@ sum exactly into the type schedule rows.
   type's stack must sum to its thickness; thickness is not an editable
   parameter in v6 because no formula restacks the layers with it
   (`parse_type_parameter("thickness")` is none; the edit surface refuses).
+  Phase 7 adds the separate coupled layer-edit surface (`scarpa edit-layer`,
+  `scarpa.assemblies.set_layer_thickness`): it edits a *layer* (its thickness
+  or material), sets the type thickness to the layer sum and re-resolves every
+  instance — `edit-type` still refuses `thickness` (see
+  [docs/phase7-assemblies.md](phase7-assemblies.md) §4).
 - **Opening instances host only on wall-family instances**, declared earlier;
   an opening on an authored host stays an authored opening (typed
   `Unsupported { feature: "opening instance host" }`).
