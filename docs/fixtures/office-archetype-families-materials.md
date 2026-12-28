@@ -61,10 +61,11 @@ All byte-checked against regeneration by `tests/phase7_tests.blood`:
   - renders: `-plan-ground.svg`, `-section-y19m.svg`, `-sheet-a101.svg` (the
     same panels; after the Phase 8b N1 correction the 25 mm thicker wall bands
     grow **inward** — the plan stays on the 38 × 38 m frame with the Y
-    dimension at 38.000 m and differs from the unedited plan on 100 of 575
-    lines; the section is unchanged apart from its model line, and the sheet's
-    ground-plan bands, entrance swing arc, materials panel, title and model
-    line change — no layer-band colour appears, see §4);
+    dimension at 38.000 m and differs from the unedited plan on 50 of 575
+    lines (100 diff entries); the section is unchanged apart from its model
+    line, and the sheet's ground-plan bands, entrance swing leaf and arc,
+    materials panel, title and model line change — no layer-band colour
+    appears, see §4);
   - schedules: `-materials.{txt,svg}`, `-takeoff.txt` (identical rows to the
     pre-N1 edited state; only the model digest line differs).
 
@@ -220,33 +221,38 @@ note that a type *material* swap leaves cut faces neutral too but recolours
 the −Y datum face in the `elevation:-y` view, which is drawn as a surface
 patch coloured by layer 0 — see [docs/phase7-assemblies.md](../phase7-assemblies.md)
 §4.2 for the measured numbers.) What changes in the committed files is
-geometry and the numbers that follow it:
+geometry and the numbers that follow it (one diff convention throughout: a
+changed line is one removed + one added line entry, quoted as changed lines of
+total lines (diff entries)):
 
 - `-plan-ground.svg`: the fitted plan keeps its frame and scale (bbox
-  38 × 38 × 25.5 m before and after; both dimension labels read `38.000 m`);
-  it differs from the unedited plan on **100 of its 575 lines**: the 10 cut
-  polygons and 38 edge lines of the thickened south and north wall bands
-  (each band 0.325 m instead of 0.300 m, 0.37 → 0.40 px at the fitted scale),
-  the entrance door's swing arc path (0.30 px: the swing hinges on the south
-  wall's inner face, which moves 25 mm inward) and the model line (digest
-  `b2d33cbd2e55`, bbox). Before the N1 correction
-  the edited plan re-centred and rescaled around a 38 × 38.025 m bbox, so all
-  517 drawn lines differed and the Y dimension read `38.025 m`.
-- `-section-y19m.svg`: exactly one line differs — the model line (digest
-  `b2d33cbd2e55` and bbox); the drawn section is unchanged, because
-  `wall-n-*` lies on the viewer side of the y = 19 m plane (looking toward
-  −Y) and is removed.
+  38 × 38 × 25.5 m before and after; both dimension labels read `38.000 m`;
+  scale 10 m = 120.4 px, i.e. 12.04 px/m); it differs from the unedited plan
+  on **50 of its 575 lines** (100 diff entries): the 10 cut polygons and 38
+  edge lines of the thickened south and north wall bands (each band 0.325 m
+  instead of 0.300 m, **3.61 → 3.91 px** at the fitted scale — north band
+  y 136.42..140.03 → 136.42..140.33, south inner outline y 590.39 → 590.09,
+  +0.30 px = 0.025 m × 12.04 px/m), the entrance door's swing arc path
+  (0.30 px: the swing hinges on the south wall's inner face, which moves
+  25 mm inward) and the model line (digest `b2d33cbd2e55`, bbox). Before the
+  N1 correction the edited plan re-centred and rescaled around a
+  38 × 38.025 m bbox, so 517 of 575 lines differed (1034 diff entries) and the
+  Y dimension read `38.025 m`.
+- `-section-y19m.svg`: 1 of its 2236 lines differs (2 diff entries) — the
+  model line (digest `b2d33cbd2e55` and bbox); the drawn section is unchanged,
+  because `wall-n-*` lies on the viewer side of the y = 19 m plane (looking
+  toward −Y) and is removed.
 - `-sheet-a101.svg` (A2, 1:250): differs from the unedited materials sheet on
-  **112 of its 5941 lines**: the ground-plan panel's thickened wall bands
-  (1.2 → 1.3 mm on paper), the entrance door's swing leaf and arc (the south
-  wall's inner face moves 25 mm inward, 0.1 mm on paper), the materials panel rows
-  and totals (wool 942.814 → 955.069 m³ and 28284.420 → 28652.070 kg; totals
-  5049.196 → 5061.451 m³ and 9533385.595 → 9533753.245 kg; cost and carbon
-  unchanged), the title and the model line (digest `b2d33cbd2e55`). The
-  section and elevation panels are byte-identical and the Y dimension cell
-  reads `38.000 m` (before the correction the whole ground-plan panel
-  re-centred 0.05 mm — 1020 lines differed — and the Y dimension cell read
-  `38.025 m`).
+  **56 of its 5941 lines** (112 diff entries): the ground-plan panel's
+  thickened wall bands (1.2 → 1.3 mm on paper), the entrance door's swing leaf
+  and arc (the south wall's inner face moves 25 mm inward, 0.1 mm on paper),
+  the materials panel rows and totals (wool 942.814 → 955.069 m³ and 28284.420
+  → 28652.070 kg; totals 5049.196 → 5061.451 m³ and 9533385.595 →
+  9533753.245 kg; cost and carbon unchanged), the title and the model line
+  (digest `b2d33cbd2e55`). The section and elevation panels are byte-identical
+  and the Y dimension cell reads `38.000 m` (before the correction the whole
+  ground-plan panel re-centred 0.05 mm — 510 of 5941 lines differed, 1020 diff
+  entries — and the Y dimension cell read `38.025 m`).
 
 ## 5. Honest limits
 

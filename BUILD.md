@@ -1171,18 +1171,40 @@ only source change is example data in `src/examples.blood`; schema stays v6;
   3.3 m prisms per storey (0.02475 m³ each, 0.099 m³ per storey, 0.693 m³
   over seven storeys) — the walls are not mitred, so each corner prism is
   counted twice in the level totals.
-- **Artifacts regenerated (48 files)**: 4 example JSONs; 21 renders/sheets; 23
-  schedules (text + SVG).
+- **Artifacts regenerated (57 files)**: 4 example JSONs; 30 renders and sheets
+  (23 diagnostic renders + 7 sheets); 23 schedules (text + SVG) — 4 + 30 + 23
+  = 57.
 - **Residual (out of N1 scope)**: the opening infill panes sit flush at the
   host prism's world −Y face in both fixtures, so the north glass is at
   `wall-n`'s room-side face (y 37.700..37.724) while the south glass is at the
   exterior face (y 0..0.024) — moving it is an engine pane-rule change. The
-  committed elevations draw the same polygons and colours as before (the
-  `elevation:-y` datum faces; `+y`/`±x` neutral); the inside-out declaration
-  would have surfaced in the Phase 9 layer-band cuts.
+  committed elevations draw the same polygons and colours as before (a
+  `FixedEnvelope` datum face takes the thickest-layer colour, legend
+  `FixedEnvelope datum = thickest layer`; `elevation:-y` 617 polygons:
+  `precast-concrete` 75, `gypsum` 70, `clear-glass` 121 panes, `concrete`
+  343, 8 neutral; `+y`/`+x`/`-x` fully neutral `#B9C0C7`, 617 faces each); the
+  inside-out declaration would have surfaced in the Phase 9 layer-band cuts.
 
-Validation at the PR head: `blood check --all-errors` ok, `BLOOD_NO_VERDICT_CACHE=1
-blood test --all-reaching --engine native --timeout 300` → **238 of 238 passed**
-(235 + 3 new `tests/phase8b_tests.blood`), `blood lint src tests` 0 findings,
-`blood build -o build\scarpa-n1.exe` ok. **A7 re-affirmation at the re-pinned
-digests is pending.**
+Validation at the PR #14 head `b09fdf11`: `blood check --all-errors` ok,
+`BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching --engine native --timeout
+300` → **238 of 238 passed** (235 + 3 new `tests/phase8b_tests.blood`), `blood
+lint src tests` 0 findings, `blood build -o build\scarpa-n1.exe` ok. **Staff
+Architect A7 review: re-affirmed** for the re-pinned digests at the PR #14
+review (head `b09fdf11`; N1 closed); Consultant D-scoring is outstanding.
+
+**Docs-only successor (after the PR #14 review at head `b09fdf11`).** Four
+numeric corrections measured from the committed artifacts: regenerated
+artifact count **57 files** (4 examples + 30 renders and sheets + 23
+schedules; it read 48 / 21 renders); the `elevation:-y` fill counts
+`precast-concrete` 75, `gypsum` 70, `clear-glass` 121 (the opening panes),
+`concrete` 343, 8 neutral — no `insulation-wool` colour is emitted; the plan
+wall-band pixel width **3.61 → 3.91 px** at 12.04 px/m (10 m = 120.4 px; it
+read 0.37 → 0.40 px); and one diff-line convention throughout — a changed
+line is one removed + one added entry, so the edited plan differs from the
+unedited plan on **50 of 575 lines** (100 diff entries; before: 517 of 575,
+1034 entries), the edited sheet on **56 of 5941 lines** (112; before: 510,
+1020), the edited section on 1 of 2236 (2). Wording: the faces at x = 0 /
+x = 38.0 are the −x / +x elevation sides (outward-normal convention) and the
+return-wall stacks run along the wall length (their south-end datum) — no
+through-thickness return-wall stack in v6. Docs only: no code, fixture,
+artifact or test change.

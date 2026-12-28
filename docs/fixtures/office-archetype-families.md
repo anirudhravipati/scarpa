@@ -8,7 +8,8 @@ fixture ([office-archetype.md](office-archetype.md)); that model, its digest
 re-pinned together by the Phase 8b N1 datum correction — see
 [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md)). **Staff Architect
 A7 review: ACCEPT** (stands at `main` `3243126`, digest `af1bf84b6a8b`;
-**re-affirmation at the re-pinned digest `a968fd79f198` is pending**);
+**re-affirmed for the re-pinned digest `a968fd79f198`** at the PR #14 review,
+head `b09fdf11`, N1 closed);
 Consultant D-scoring is outstanding. Phase 7 adds a materials-density sibling of this fixture and the
 coupled layer-edit surface — see
 [docs/fixtures/office-archetype-families-materials.md](office-archetype-families-materials.md)

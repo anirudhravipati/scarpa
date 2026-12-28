@@ -4,10 +4,14 @@
 brief §8.2(d)). **Schema stays v6; no engine code changes** — the only source
 change is example data in `src/examples.blood`. The four GP-03 digests and
 every dependent committed artifact are re-pinned; quantities are unchanged
-(proof in §4). **Staff Architect A7 re-affirmation at the new digests is
-pending**; the earlier A7 ACCEPTs were recorded against the previous digests
-(see [docs/fixtures/office-archetype.md](fixtures/office-archetype.md) §4 and
-[docs/fixtures/office-archetype-families.md](fixtures/office-archetype-families.md)).
+(proof in §4). **Staff Architect A7 review: re-affirmed** for the re-pinned
+digests at the PR #14 review (head `b09fdf11`; N1 closed), after the earlier
+A7 ACCEPTs recorded against the previous digests (see
+[docs/fixtures/office-archetype.md](fixtures/office-archetype.md) §4 and
+[docs/fixtures/office-archetype-families.md](fixtures/office-archetype-families.md));
+Consultant D-scoring is outstanding. The successor commit after that review is
+documentation-only (numeric and wording corrections in the docs; no code,
+fixture, artifact or test change).
 
 ## 1. The finding (N1)
 
@@ -24,8 +28,10 @@ the wall-type datum (local −Y face; first declared layer =
   `wall-n-*` **outward**, 25 mm past the 38 m plate (the "north wall protrudes
   25 mm" note was the symptom).
 
-The layer stack order is unchanged (the same 200 / 75 / 25 mm materials); what
-was wrong was where the declared datum face and the growth direction sat.
+The layer materials and thicknesses are unchanged (the same 200 / 75 / 25 mm
+layers); what was wrong was where the declared datum face and the growth
+direction sat. The authored `wall-n-*` / `wall-e-*` stacks are re-declared
+lining-first and the family envelope instances are re-placed (§2).
 
 ## 2. The fix
 
@@ -40,9 +46,9 @@ non-−Y datum). The layers are declared from that datum inward (+Y).
 | Wall | World box | −Y datum face | Exterior face | Stack (datum → inward) |
 | --- | --- | --- | --- | --- |
 | `wall-s-*` | x 0..38, y 0..0.3 | y = 0 (exterior south) | the datum face | `precast-concrete 200 / insulation-wool 75 / gypsum 25` (unchanged) |
-| `wall-w-*` | x 0..0.3, y 0.3..37.7 | y = 0.3 (its south end) | x = 0 (+X cut face, neutral) | `precast-concrete 200 / insulation-wool 75 / gypsum 25` (unchanged) |
+| `wall-w-*` | x 0..0.3, y 0.3..37.7 | y = 0.3 (its south end) | x = 0 (−x elevation side, neutral) | `precast-concrete 200 / insulation-wool 75 / gypsum 25` (unchanged) |
 | `wall-n-*` | x 0..38, y 37.7..38.0 | y = 37.7 (**room side**) | y = 38.0 (the opposite face) | **reversed:** `gypsum 25 / insulation-wool 75 / precast-concrete 200` |
-| `wall-e-*` | x 37.7..38.0, y 0.3..37.7 | y = 0.3 (its south end) | x = 38.0 (−X cut face, neutral) | **reversed:** `gypsum 25 / insulation-wool 75 / precast-concrete 200` |
+| `wall-e-*` | x 37.7..38.0, y 0.3..37.7 | y = 0.3 (its south end) | x = 38.0 (+x elevation side, neutral) | **reversed:** `gypsum 25 / insulation-wool 75 / precast-concrete 200` |
 
 So from the datum face the north stack now reads lining → wool → cladding
 (gypsum at the room-side −Y datum, `precast-concrete` last on the exterior
@@ -55,8 +61,12 @@ and area are unchanged.
 Honest limit (unchanged engine rule): a `FixedEnvelope` stack colours only its
 declared −Y datum face; a vertical host datum can be **only** −Y. For the
 Y-long return walls (`wall-w-*`, `wall-e-*`) that datum face is the wall's
-south end face, not a facade face; the west and east exterior faces are ±X cut
-faces and draw neutral in every committed view (Phase 4 recorded limit).
+south end face, not a facade face, so their stacks run along the wall length
+(from the south end), not across the 0.3 m thickness: the east reversal is a
+declaration-order change only, and no through-thickness return-wall stack
+exists in v6. The faces at x = 0 and x = 38.0 (the −x and +x elevation sides,
+by the `ElevationSide` outward-normal convention) are ±X cut faces and draw
+neutral in every committed view (Phase 4 recorded limit).
 
 ### 2.2 The families and materials fixtures — placements in `office_archetype_families()`
 
@@ -111,12 +121,19 @@ every side and the thickness grows inward:
   Moving the north panes is an engine pane-rule change and is **out of N1
   scope** (no engine changes); recorded as a follow-up.
 - **The committed elevations draw the same polygons and colours as before.**
-  A `FixedEnvelope` stack colours only its datum face, and on the −Y
-  elevation the visible datum faces are the south wall's exterior faces
-  (`precast-concrete`, 75 polygons) plus interior datum faces seen through
-  the openings (gypsum 121, insulation-wool / other 70, concrete 343). The
-  `+y`, `+x` and `-x` elevations are entirely neutral `#B9C0C7` (617 visible
-  faces each) before and after; all four elevations change only in the model
+  A `FixedEnvelope` face carries a projected-field patch on its declared −Y
+  datum face, coloured by the **thickest layer** at the patch midpoint (the
+  caption legend reads `FixedEnvelope datum = thickest layer`), so the
+  stack-order reversal leaves the drawn colours unchanged (the 200 mm precast
+  leaf is the thickest layer on every envelope wall, before and after).
+  Measured in the committed office, families and materials
+  `elevation-minus-y` SVGs — byte-identical to `main` apart from the model
+  line: 617 visible polygons, `precast-concrete` 75, `gypsum` 70,
+  `clear-glass` 121 (the opening infill panes), `concrete` 343 and 8 neutral
+  (`#B9C0C7`, the slab edges); the legend lists only those emitted colours —
+  **no `insulation-wool` colour is emitted**. The `+y`, `+x` and `-x`
+  elevations are entirely neutral `#B9C0C7` (617 visible faces each) before
+  and after; all four elevations change only in the model
   line (digest). The inside-out N/E stacks were a declared-stack / placement
   defect that would have surfaced in the Phase 9 layer-band cuts — which is
   why §8.2(d) sequenced N1 before Phase 9.
@@ -229,21 +246,28 @@ the unedited `external-return-wall` type):
   has no overlaps (the walls meet face-to-face). Before this correction the
   edited state overlapped at the two south corners only and left the north
   wall face-coincident with the return ends while protruding 25 mm.
-- **Committed edited renders.** `…-materials-edited-plan-ground.svg` now
-  differs from the unedited plan on **100 of 575 lines** (before the
-  correction it differed on all 517 drawn lines because the fitted plan
-  re-centred and rescaled around the 38 × 38.025 m bbox): the fitted frame
-  does not move (geometry x 235.70..693.29, y 136.42..594.00 px); 10 cut
-  polygons and 38 edge lines of the thickened south and north wall bands
-  change (each band 0.300 → 0.325 m, 0.37 → 0.40 px at the fitted scale), the
-  entrance door's swing arc path moves 0.30 px (the swing hinges on the south
-  wall's inner face, which moves 25 mm inward), and the model line carries
-  digest `b2d33cbd2e55` and `bbox 38 x 38 x 25.5 m`. Both dimension labels
-  read `38.000 m`.
-- `…-materials-edited-section-y19m.svg`: only the model line changes
-  (`wall-n-*` lies on the viewer side of the y = 19 m plane and is removed).
+- **Committed edited renders.** Line-diff counts below use one convention: a
+  changed line is one removed + one added line entry (a positional compare
+  with no sync window), quoted as changed lines of total lines (diff entries).
+  `…-materials-edited-plan-ground.svg` now differs from the unedited plan on
+  **50 of its 575 lines** (100 diff entries; before the correction: 517 of
+  575 lines, 1034 entries, because the fitted plan re-centred and rescaled
+  around the 38 × 38.025 m bbox): the fitted frame does not move (geometry
+  x 235.70..693.29, y 136.42..594.00 px; scale 10 m = 120.4 px, i.e.
+  12.04 px/m); 10 cut polygons and 38 edge lines of the thickened south and
+  north wall bands change — each band 0.300 → 0.325 m, i.e. **3.61 → 3.91 px**
+  (north band y 136.42..140.03 → 136.42..140.33; south inner outline
+  y 590.39 → 590.09; +0.30 px = 0.025 m × 12.04 px/m) — the entrance door's
+  swing arc path moves 0.30 px (the swing hinges on the south wall's inner
+  face, which moves 25 mm inward), and the model line carries digest
+  `b2d33cbd2e55` and `bbox 38 x 38 x 25.5 m`. Both dimension labels read
+  `38.000 m`.
+- `…-materials-edited-section-y19m.svg`: 1 of its 2236 lines differs (2 diff
+  entries) — the model line (`wall-n-*` lies on the viewer side of the y = 19 m
+  plane and is removed; the drawn section is unchanged).
 - `…-materials-edited-sheet-a101.svg` (A2, 1:250): differs from the unedited
-  materials sheet on **112 of 5941 lines** (was 1020): the ground-plan
+  materials sheet on **56 of its 5941 lines** (112 diff entries; before the
+  correction: 510 of 5941 lines, 1020 entries): the ground-plan
   panel's thickened wall bands (1.2 → 1.3 mm on paper) and the entrance
   door's swing leaf and arc (the south wall's inner face moves 25 mm inward,
   0.1 mm on paper), the materials panel rows and totals (insulation-wool
@@ -252,20 +276,25 @@ the unedited `external-return-wall` type):
   the title and the model line (digest `b2d33cbd2e55`). The section and
   elevation panels are unchanged; the Y dimension cell reads `38.000 m`.
 
-## 6. Regenerated artifacts (48 files, byte-identical to regeneration)
+## 6. Regenerated artifacts (57 files, byte-identical to regeneration)
 
 - **Examples (4):** `office-archetype`, `office-archetype-families`,
   `office-archetype-families-materials` (generator output) and
   `office-archetype-families-materials-edited` (the one-command edit of the
   new unedited fixture).
-- **Renders (21):** office × 9 + 2 sheets (`A101`, `A201`); families × 9 + 3
-  sheets (`A101`, `A201`, `A301`); materials × 4 (plan-ground, section-y19m,
+- **Renders and sheets (30: 23 diagnostic renders + 7 sheets):** office × 9
+  renders + 2 sheets (`A101`, `A201`); families × 9 renders + 3 sheets
+  (`A101`, `A201`, `A301`); materials × 4 (plan-ground, section-y19m,
   elevation-minus-y, sheet-a101); materials-edited × 3 (plan-ground,
   section-y19m, sheet-a101).
 - **Schedules (23):** office spaces/openings/takeoff × {txt, svg} (6);
   families spaces/openings/takeoff/types/instances × {txt, svg} (10);
   materials materials × {txt, svg} + takeoff.txt + types.txt (4);
   materials-edited materials × {txt, svg} + takeoff.txt (3).
+
+4 examples + 30 renders and sheets + 23 schedules = **57 files** (measured
+with `git diff --name-only 9dc3606..HEAD -- examples docs/renders
+docs/schedules`).
 
 Every other committed artifact in `docs/renders/` and `docs/schedules/` is
 unchanged (the school, HAPCo, ordinary-house, wave-field, wall, layered,

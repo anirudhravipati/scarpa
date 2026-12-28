@@ -5,8 +5,8 @@ survey.** The programme brief below is the design (authored ground truth);
 the published norms it is measured against are cited by page where
 page-verified and marked **cited target** where they are not. **Staff
 Architect A7 review: ACCEPT** (stands at `main` `3243126`, digest
-`d9cc30dad950`; **re-affirmation at the re-pinned digest `5fe6c2ea5e38` is
-pending** after the Phase 8b N1 datum correction — see
+`d9cc30dad950`; **re-affirmed for the re-pinned digest `5fe6c2ea5e38`** at the
+PR #14 review, head `b09fdf11`, N1 closed — see
 [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md)); Consultant
 D-scoring is outstanding. Parallel fixtures built on this oracle: the Phase 6
 families re-expression [office-archetype-families.md](office-archetype-families.md)
@@ -140,7 +140,9 @@ Consultant's rule).
 
 ## 4. A1–A7 architectural review checklist (author's self-assessment — not a sign-off)
 
-**Staff Architect A7 review: ACCEPT** (stands at `main` `3243126`). The
+**Staff Architect A7 review: ACCEPT** (stands at `main` `3243126`; re-affirmed
+for the re-pinned digest `5fe6c2ea5e38` at the PR #14 review, head
+`b09fdf11`). The
 Consultant and Archivist sign-offs are not recorded here; Consultant D-scoring
 for Phase 7 is outstanding.
 
@@ -152,7 +154,7 @@ for Phase 7 is outstanding.
 | **A4 — Documentation completeness** | **PASS for the P1 core + completion set** (Phase 5 completes the annotation layer: dimensions, grid bubbles, door swings, reveals, markers, space tags, BeyondCut and lineweights — see [docs/phase5-annotations.md](../phase5-annotations.md); the Phase 5 successor places every movable label at the first candidate that overprints no other label, so the committed plans and sheets carry zero annotation-vs-annotation text-box overlaps as well as zero label/polygon overlaps) | Three plan cuts (ground, typical L1, L6) at 1.2 m; two sections (y = 19 m through the core; x = 13.5 m transverse); four principal elevations; two A2 sheets (A101 general arrangement; A201 four elevations) with titleblock/register/exact 1:250 scales; space/opening/takeoff schedules (text + SVG) with per-level totals for all seven storeys and the roof. Rows/values computed from the model. **Sheet datum labels:** the Phase 4 successor (`panel_datum_gutter`, `src/render.blood`) reserves a left gutter for the horizontal level datum labels on the A101 section/elevation and all four A201 panels, so no label box overlaps any drawn polygon (pre-fix the labels sat at x 33.43/255.93 over 4–14 polygons; now the widest labels start at 13.11 / 235.61 with geometry at 50.57 / 273.07 and the other level labels right-align to the same right edge 40.25 / 262.75; a test asserts zero label/polygon overlaps on all seven committed sheets). A4 PASS is sustained only after this fix. Missing (Phase 3 carry-overs): dimension strings, grid bubbles, door swings, section/elevation markers, room tags, hatch/lineweights; **a paginated/multi-panel schedule sheet is a P2 continuation** — the openings schedule of 121 rows exceeds a single schedule panel (typed `Unsupported`) and is committed as a standalone schedule instead. |
 | **A5 — Fabric/assembly truth** | **PASS with notes** | Declared `FixedEnvelope` projected stacks (façade precast concrete/insulation/gypsum; partitions gypsum/insulation; core concrete; columns concrete; slabs concrete/insulation/screed; roof concrete/insulation/waterproofing). Projected fields, not coupled build-ups; the 24 mm clear-glass panes are declared infill placeholders. No fake structural members; columns are declared concrete columns (not a structural design). No stair flights, lift cars or sanitary fixtures modelled (declared rooms only). |
 | **A6 — Provenance, labelling and metrics honesty** | **PASS** | Every register-carrying output prints the nominal register line; the diagnostic caption states the nominal representation; the name states authored/non-real. RICS and BCO citations are page-verified; ADB/IBC/BS 6465/BS 8300 cited targets are never presented as gates. BCO bands are reported as information, not pass/fail. |
-| **A7 — Review decision and record** | **Staff Architect: ACCEPT** (stands at `main` `3243126`); Consultant and Archivist sign-offs not recorded here | Originally pinned to the design digest `d9cc30dad950`; **re-pinned to `5fe6c2ea5e38` by the Phase 8b N1 datum correction — A7 re-affirmation pending** ([docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md)). Not self-signed; Consultant D-scoring for Phase 7 is outstanding. |
+| **A7 — Review decision and record** | **Staff Architect: ACCEPT** (stands at `main` `3243126`); Consultant and Archivist sign-offs not recorded here | Originally pinned to the design digest `d9cc30dad950`; **re-pinned to `5fe6c2ea5e38` by the Phase 8b N1 datum correction and re-affirmed by the Staff Architect** at the PR #14 review (head `b09fdf11`, N1 closed) — [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md). Not self-signed; Consultant D-scoring for Phase 7 is outstanding. |
 
 ## 5. Honest limits (and typed Unsupported)
 
@@ -166,13 +168,18 @@ for Phase 7 is outstanding.
   The stairwells, lift wells and WCs are declared rooms only; ceiling void not
   modelled (floor-to-ceiling reads 3.3 m).
 - **FixedEnvelope non-datum faces draw neutral** (the +Y elevation shows
-  `wall-n` neutral; the −Y elevation shows the datum faces coloured — the
-  south exterior faces `precast-concrete` plus interior datum faces seen
-  through the openings; the +Y/±X elevations are fully neutral). The Phase 8b
+  `wall-n` neutral; the −Y elevation draws each authored wall's world −Y
+  datum face — the south wall's exterior face, the south end faces of the
+  Y-long walls and the south faces of the partitions and core walls — in the
+  projected field's thickest-layer colour; measured 617 polygons:
+  `precast-concrete` 75, `gypsum` 70, `concrete` 343, plus the 121
+  `clear-glass` opening infill panes and 8 neutral (`#B9C0C7`) slab edges; the
+  +y, +x and −x elevations are fully neutral `#B9C0C7`, 617 faces each). The
+  Phase 8b
   N1 correction declares the north and east stacks lining-first so the
-  cladding is the last declared layer on the exterior side; the west and east
-  exterior faces (±X cut faces) and the north exterior face (the opposite
-  face of `wall-n`) remain neutral, unchanged.
+  cladding is the last declared layer on the exterior side; the north
+  exterior face (the opposite face of `wall-n`) and the faces at x = 0 and
+  x = 38.0 (the −x and +x elevation sides) remain neutral, unchanged.
 - **No egress path solver, no daylight solver, no structural or thermal
   analysis.** Travel distance, exit widths, sanitary provision and
   accessibility clearances are **Unchecked** against cited targets; daylight
