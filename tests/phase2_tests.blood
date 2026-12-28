@@ -585,7 +585,8 @@ test "sheet composes plan, section and schedule with titleblock, register and de
     let svg = summary.svg
     assert svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"594mm\" height=\"420mm\" viewBox=\"0 0 594 420\"")
     assert svg.ends_with("</svg>")
-    assert svg.contains("<title>A101 General arrangement: plan, section and door/window schedule — ordinary-house (model-derived documentation sheet)</title>")
+    // Phase 5: the sheet <title> metadata names the selected paper size (A2 default).
+    assert svg.contains("<title>A101 General arrangement: plan, section and door/window schedule — ordinary-house (model-derived documentation sheet, A2)</title>")
     assert svg.contains(">A101</text>")
     assert svg.contains(">SCARPA</text>")
     assert svg.contains(">Plan — Ground floor, horizontal cut at z = 1.200 m · 1:100</text>")
@@ -1312,18 +1313,20 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
     let section = scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
     // Standalone diagnostic: the fit rectangle is shifted right by the datum
     // label gutter (widest level label 10.86 em x 9.5 px = 103.17 px, plus a
-    // 4 px label gap and a 12 px plot-edge margin = 119.17 px), so the drawn
-    // geometry starts at FIT_X + gutter = 70 + 119.17 = 189.17 px and every
-    // datum label sits in the gutter, entirely left of the geometry. No
+    // 4 px label gap and a 12 px plot-edge margin = 119.17 px). Phase 5 adds a
+    // declared vertical dimension whose value label needs 80.73 px more left
+    // margin than the free plot margin provides (annotation margin fit), so the
+    // drawn geometry starts at 70 + 119.17 + 80.73 = 269.90 px and every datum
+    // label still sits in the gutter, entirely left of the geometry. No
     // knockout rectangle masks any evaluated geometry.
     let section_min_x = svg_polygon_min_x(section.svg)
-    assert close(section_min_x, 189.17, 0.000_001)
-    assert section.svg.contains("<text x=\"45.95\" y=\"559.33\" font-size=\"9.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
-    assert section.svg.contains("<text x=\"51.46\" y=\"339.51\" font-size=\"9.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
-    assert section.svg.contains("<text x=\"81.67\" y=\"141.68\" font-size=\"9.5\" fill=\"#4B5560\">Roof +5.700 m</text>")
-    // The datum lines start left of the geometry too (153.12 < 189.17).
-    assert section.svg.contains("<line x1=\"153.12\" y1=\"563.33\" x2=\"822.00\" y2=\"563.33\" stroke=\"#7B8590\" stroke-width=\"0.9\" stroke-dasharray=\"4 3\"/>")
-    for label in ["Ground floor +0.000 m", "Upper floor +3.000 m", "Roof +5.700 m"] {
+    assert close(section_min_x, 269.90, 0.000_001)
+    assert section.svg.contains("<text x=\"131.53\" y=\"532.01\" font-size=\"9.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
+    assert section.svg.contains("<text x=\"137.04\" y=\"341.73\" font-size=\"9.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
+    assert section.svg.contains("<text x=\"136.66\" y=\"170.48\" font-size=\"9.5\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>")
+    // The datum lines start left of the geometry too (238.70 < 269.90).
+    assert section.svg.contains("<line x1=\"238.70\" y1=\"536.01\" x2=\"821.21\" y2=\"536.01\" stroke=\"#7B8590\" stroke-width=\"0.9\" stroke-dasharray=\"4 3\"/>")
+    for label in ["Ground floor +0.000 m", "Upper floor +3.000 m", "Roof (TOS) +5.700 m"] {
         let lx = svg_label_x(section.svg, label, "9.5")
         assert lx > 0.0
         let right_edge = lx + scarpa.scene.text_width_em(label) * 9.5
@@ -1333,23 +1336,27 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
     // The same holds for the elevation render at its own fit.
     let elevation = scarpa.render.render_building(house, .Elevation)?
     let elevation_min_x = svg_polygon_min_x(elevation.svg)
-    assert close(elevation_min_x, 189.17, 0.000_001)
-    assert elevation.svg.contains("<text x=\"45.95\" y=\"448.81\" font-size=\"9.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
-    assert elevation.svg.contains("<text x=\"51.46\" y=\"348.47\" font-size=\"9.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
-    assert elevation.svg.contains("<text x=\"81.67\" y=\"258.17\" font-size=\"9.5\" fill=\"#4B5560\">Roof +5.700 m</text>")
-    for label in ["Ground floor +0.000 m", "Upper floor +3.000 m", "Roof +5.700 m"] {
+    // 70 + 119.17 px datum gutter + 40.91 px annotation margin (the declared
+    // Z dimension's value label) = 230.08 px.
+    assert close(elevation_min_x, 230.08, 0.000_001)
+    assert elevation.svg.contains("<text x=\"89.31\" y=\"442.49\" font-size=\"9.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
+    assert elevation.svg.contains("<text x=\"94.82\" y=\"348.99\" font-size=\"9.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
+    assert elevation.svg.contains("<text x=\"94.44\" y=\"264.83\" font-size=\"9.5\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>")
+    for label in ["Ground floor +0.000 m", "Upper floor +3.000 m", "Roof (TOS) +5.700 m"] {
         let lx = svg_label_x(elevation.svg, label, "9.5")
         assert lx > 0.0
         let right_edge = lx + scarpa.scene.text_width_em(label) * 9.5
         assert right_edge <= elevation_min_x - 0.5
     }
     assert !svg_has_label_knockout(elevation.svg, "#FBFAF7")
-    // Views without level annotations keep gutter 0: the plan grid labels and
-    // the uncut axonometric/top views are unchanged by the gutter.
+    // Plans keep the datum gutter at 0 but Phase 5 reserves the annotation
+    // margin its elevation markers need (37.88 px on the left), so the plan
+    // geometry starts at 107.88 px; grid labels moved inside grid bubbles.
     let plan = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
-    assert close(svg_polygon_min_x(plan.svg), 70.0, 0.000_001)
-    assert plan.svg.contains("<text x=\"66.00\" y=\"163.32\" font-size=\"9.5\" fill=\"#4B5560\">A</text>")
-    assert plan.svg.contains("<text x=\"42.00\" y=\"480.93\" font-size=\"9.5\" fill=\"#4B5560\">1</text>")
+    assert close(svg_polygon_min_x(plan.svg), 107.88, 0.000_001)
+    assert plan.svg.contains("<text class=\"ann-bubble\" x=\"104.71\" y=\"196.06\" font-size=\"8.8\" fill=\"#1B222A\">A</text>")
+    assert plan.svg.contains("fill=\"#1B222A\">A</text>")
+    assert plan.svg.contains("fill=\"#1B222A\">1</text>")
     assert !svg_has_label_knockout(plan.svg, "#FBFAF7")
     // On the sheet the section datum labels are right-aligned before the
     // datum line start, in the left panel margin, outside the section
@@ -1367,11 +1374,15 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
     // before the datum line start and clear of the section geometry.
     assert sheet.svg.contains("<text x=\"267.98\" y=\"135.40\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
     assert sheet.svg.contains("<text x=\"269.43\" y=\"105.40\" font-size=\"2.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
-    assert sheet.svg.contains("<text x=\"277.38\" y=\"78.40\" font-size=\"2.5\" fill=\"#4B5560\">Roof +5.700 m</text>")
-    assert !sheet.svg.contains("fill=\"#FFFFFF\"/>")
-    // Plan grid labels are single characters at the line ends, outside geometry.
-    assert sheet.svg.contains("<text x=\"30.23\" y=\"60.38\" font-size=\"2.5\" fill=\"#4B5560\">A</text>")
-    assert sheet.svg.contains("<text x=\"14.95\" y=\"138.30\" font-size=\"2.5\" fill=\"#4B5560\">1</text>")
+    assert sheet.svg.contains("<text x=\"269.33\" y=\"78.40\" font-size=\"2.5\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>")
+    // No datum label is masked: a white plate now appears in the plan panel
+    // only as a declared space-tag plate, and every such plate is followed by
+    // its `ann-tag` text, never by a datum label (checked below and in the
+    // Phase 5 clearance test).
+    assert !svg_has_label_knockout(sheet.svg, "#FFFFFF")
+    // Plan grid labels sit inside bubbles at the line ends, outside geometry.
+    assert sheet.svg.contains("class=\"ann-bubble\" x=\"30.64\" y=\"60.15\" font-size=\"2.2\" fill=\"#1B222A\">A</text>")
+    assert sheet.svg.contains("class=\"ann-bubble\" x=\"14.99\" y=\"140.07\" font-size=\"2.2\" fill=\"#1B222A\">1</text>")
     // Positive controls: the knockout detector really detects the removed
     // pattern in both fills, so the `!svg_has_label_knockout(...)` assertions
     // above are not vacuous.
@@ -1428,17 +1439,19 @@ test "datum label gutter is bounded: over-wide level labels fail typed and the f
         // Inside the cap the gutter grows and the drawing keeps the full
         // remaining fit width (never a sliver): 30 uppercase M's plus the
         // level's " +0.000 m" suffix = 308.18 px label + 16 px = 324.18 px
-        // gutter; fit width 720 - 324.18 = 395.82 px; geometry starts at
-        // 70 + 324.18 = 394.18 px (the projected polygon extent spans the fit
-        // width, min x 394.18).
+        // gutter; fit width 720 - 324.18 = 395.82 px. Phase 5's declared
+        // vertical dimension then needs 55.73 px more left margin than the
+        // free plot margin gives (annotation margin fit, not a datum mask), so
+        // the geometry starts at 70 + 324.18 + 55.73 = 449.91 px and the
+        // projected polygon extent spans 340.09 px.
         let wide = scarpa.render.render_building(house_with_level_name(repeated("M", 30))?, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
         let wide_min_x = svg_polygon_min_x(wide.svg)
-        assert close(wide_min_x, 394.18, 0.01)
+        assert close(wide_min_x, 449.91, 0.01)
         let wide_max_x = svg_polygon_max_x(wide.svg)
         assert wide_max_x <= 790.001
-        assert wide_max_x - wide_min_x > 390.0
+        assert wide_max_x - wide_min_x > 340.0
         // every datum label still ends left of the drawn geometry
-        for label in ["${repeated("M", 30)} +0.000 m", "Upper floor +3.000 m", "Roof +5.700 m"] {
+        for label in ["${repeated("M", 30)} +0.000 m", "Upper floor +3.000 m", "Roof (TOS) +5.700 m"] {
             let lx = svg_label_x(wide.svg, label, "9.5")
             assert lx > 0.0
             assert lx + scarpa.scene.text_width_em(label) * 9.5 <= wide_min_x - 0.5
@@ -1455,12 +1468,12 @@ test "datum label gutter is bounded: over-wide level labels fail typed and the f
         // full geometry width and its verified scale cue.
         let house = scarpa.examples.ordinary_house()?
         let section = scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
-        assert close(svg_polygon_min_x(section.svg), 189.17, 0.000_001)
-        assert close(svg_scale_px(section.svg), 146.5, 0.000_001)
-        assert section.svg.contains(">scale: 2 m along +Y (146.5 px)</text>")
+        assert close(svg_polygon_min_x(section.svg), 269.90, 0.000_001)
+        assert close(svg_scale_px(section.svg), 126.9, 0.000_001)
+        assert section.svg.contains(">scale: 2 m along +Y (126.9 px)</text>")
         let elevation = scarpa.render.render_building(house, .Elevation)?
-        assert close(svg_scale_px(elevation.svg), 167.2, 0.000_001)
-        assert elevation.svg.contains(">scale: 5 m along +X (167.2 px)</text>")
+        assert close(svg_scale_px(elevation.svg), 155.8, 0.000_001)
+        assert elevation.svg.contains(">scale: 5 m along +X (155.8 px)</text>")
     }
 }
 
