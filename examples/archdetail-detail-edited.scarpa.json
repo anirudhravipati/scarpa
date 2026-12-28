@@ -1,0 +1,1460 @@
+{
+  "schema_version": 6,
+  "id": "archdetail-detail",
+  "name": "External wall, flat roof and ground slab junction with a window - authored nominal detail (ArchDetail minimum-viability benchmark; not a survey)",
+  "materials": [
+    {
+      "id": "render",
+      "name": "External render (stucco)",
+      "conductivity_w_mk": 0.8,
+      "cost_per_m2": 20.0,
+      "embodied_carbon_kg_co2e_per_m2": 3.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "insulation-batt",
+      "name": "Mineral-wool batt insulation",
+      "conductivity_w_mk": 0.035,
+      "cost_per_m2": 12.0,
+      "embodied_carbon_kg_co2e_per_m2": 1.2,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "sheathing",
+      "name": "Plywood sheathing",
+      "conductivity_w_mk": 0.13,
+      "cost_per_m2": 14.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "framing",
+      "name": "Softwood framing",
+      "conductivity_w_mk": 0.13,
+      "cost_per_m2": 18.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "service-cavity",
+      "name": "Service cavity (softwood battens over an air space)",
+      "conductivity_w_mk": 0.13,
+      "cost_per_m2": 16.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.2,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "gypsum",
+      "name": "Gypsum board lining",
+      "conductivity_w_mk": 0.25,
+      "cost_per_m2": 8.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.7,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "roof-membrane",
+      "name": "Roof waterproofing membrane with protection board",
+      "conductivity_w_mk": 0.2,
+      "cost_per_m2": 22.0,
+      "embodied_carbon_kg_co2e_per_m2": 6.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "roof-insulation",
+      "name": "Rigid roof insulation board",
+      "conductivity_w_mk": 0.03,
+      "cost_per_m2": 24.0,
+      "embodied_carbon_kg_co2e_per_m2": 4.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "concrete",
+      "name": "Reinforced in-situ concrete",
+      "conductivity_w_mk": 1.6,
+      "cost_per_m2": 65.0,
+      "embodied_carbon_kg_co2e_per_m2": 22.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "floor-screed",
+      "name": "Cement-sand floor screed",
+      "conductivity_w_mk": 0.9,
+      "cost_per_m2": 14.0,
+      "embodied_carbon_kg_co2e_per_m2": 5.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "floor-insulation",
+      "name": "Floor insulation board",
+      "conductivity_w_mk": 0.032,
+      "cost_per_m2": 18.0,
+      "embodied_carbon_kg_co2e_per_m2": 3.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "clear-glass",
+      "name": "Clear glazing (placeholder pane)",
+      "conductivity_w_mk": 0.96,
+      "cost_per_m2": 42.0,
+      "embodied_carbon_kg_co2e_per_m2": 8.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    }
+  ],
+  "entities": {
+    "entities": [
+      {
+        "id": "wall-external",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "window-south-01",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      },
+      {
+        "id": "floor-ground",
+        "kind": {
+          "Boundary": {
+            "kind": "Slab"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "roof-flat",
+        "kind": {
+          "Boundary": {
+            "kind": "Roof"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      }
+    ],
+    "geometry": [
+      {
+        "entity_id": "window-south-01",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 700000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 1300000,
+                          "y_um": 24000
+                        }
+                      },
+                      "base_z_um": 400000,
+                      "height_um": 700000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "wall-external",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 1800000,
+                          "y_um": 270000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 1500000
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 700000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 1300000,
+                          "y_um": 270000
+                        }
+                      },
+                      "base_z_um": 400000,
+                      "height_um": 700000
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "operation": {
+                    "Subtract": {
+                      "left": 0,
+                      "right": 1
+                    }
+                  }
+                }
+              ],
+              "root": 2
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "floor-ground",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": -150000
+                        },
+                        "max": {
+                          "x_um": 1800000,
+                          "y_um": 600000
+                        }
+                      },
+                      "base_z_um": -250000,
+                      "height_um": 250000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "surface": "Plan"
+        }
+      },
+      {
+        "entity_id": "roof-flat",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": -200000
+                        },
+                        "max": {
+                          "x_um": 1800000,
+                          "y_um": 400000
+                        }
+                      },
+                      "base_z_um": 1500000,
+                      "height_um": 250000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "surface": "Plan"
+        }
+      }
+    ],
+    "material_stacks": [
+      {
+        "entity_id": "window-south-01",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "wall-external",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "render",
+                "thickness_um": 18000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-batt",
+                "thickness_um": 120000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "sheathing",
+                "thickness_um": 12000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "framing",
+                "thickness_um": 80000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "service-cavity",
+                "thickness_um": 25000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 15000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "floor-ground",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "floor-screed",
+                "thickness_um": 20000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "floor-insulation",
+                "thickness_um": 80000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "concrete",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "roof-flat",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "roof-membrane",
+                "thickness_um": 10000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "roof-insulation",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "concrete",
+                "thickness_um": 140000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      }
+    ],
+    "optics": [],
+    "thermal": [],
+    "structure": [],
+    "openings": [
+      {
+        "entity_id": "window-south-01",
+        "value": {
+          "host_entity_id": "wall-external",
+          "kind": "Window",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 1,
+          "min_u_um": 700000,
+          "min_v_um": 400000,
+          "width_um": 600000,
+          "height_um": 700000
+        }
+      }
+    ],
+    "agents": [],
+    "spaces": [],
+    "assemblies": [
+      {
+        "entity_id": "window-south-01",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "window-south-01",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "clear-glass",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "wall-external",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "wall-external",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "render",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "insulation-batt",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "sheathing",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 3,
+              "material_id": "framing",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 4,
+              "material_id": "service-cavity",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 5,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "floor-ground",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "floor-ground",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "floor-screed",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "floor-insulation",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "concrete",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "PositiveZ",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      },
+      {
+        "entity_id": "roof-flat",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "roof-flat",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "roof-membrane",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "roof-insulation",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "concrete",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "PositiveZ",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      }
+    ],
+    "ports": [],
+    "relations": [],
+    "instances": [],
+    "custom": [],
+    "index": {
+      "entities": {
+        "wall-external": 0,
+        "window-south-01": 1,
+        "floor-ground": 2,
+        "roof-flat": 3
+      },
+      "geometry": {
+        "window-south-01": 0,
+        "wall-external": 1,
+        "floor-ground": 2,
+        "roof-flat": 3
+      },
+      "stacks": {
+        "window-south-01": 0,
+        "wall-external": 1,
+        "floor-ground": 2,
+        "roof-flat": 3
+      },
+      "optics": {},
+      "thermal": {},
+      "structure": {},
+      "openings": {
+        "window-south-01": 0
+      },
+      "agents": {},
+      "assemblies": {
+        "window-south-01": 0,
+        "wall-external": 1,
+        "floor-ground": 2,
+        "roof-flat": 3
+      },
+      "spaces": {},
+      "custom": {},
+      "ports": {},
+      "relations": {},
+      "instances": {},
+      "opening_hosts": {
+        "wall-external": [
+          0
+        ]
+      },
+      "port_relations": {}
+    }
+  },
+  "site": {
+    "location": "Authored nominal detail, not a survey",
+    "latitude_microdegrees": 0,
+    "longitude_microdegrees": 0,
+    "north_azimuth_millidegrees": 0,
+    "azimuth_convention": "ClockwiseFromNorth"
+  },
+  "scenarios": [],
+  "solver_runs": [],
+  "budget": {
+    "max_entities": 16384,
+    "max_component_records": 131072,
+    "max_recipe_nodes": 512,
+    "max_evaluated_solids": 16384,
+    "max_material_patch_evaluations": 1048576
+  },
+  "dimensions": [
+    {
+      "id": "dim-wall-layer-render",
+      "from": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 0
+        }
+      },
+      "to": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 1
+        }
+      },
+      "direction": 1,
+      "offset_um": 350000,
+      "view": "section:x=1.2m"
+    },
+    {
+      "id": "dim-wall-layer-insulation",
+      "from": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 1
+        }
+      },
+      "to": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 2
+        }
+      },
+      "direction": 1,
+      "offset_um": 350000,
+      "view": "section:x=1.2m"
+    },
+    {
+      "id": "dim-wall-layer-sheathing",
+      "from": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 2
+        }
+      },
+      "to": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 3
+        }
+      },
+      "direction": 1,
+      "offset_um": 350000,
+      "view": "section:x=1.2m"
+    },
+    {
+      "id": "dim-wall-layer-framing",
+      "from": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 3
+        }
+      },
+      "to": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 4
+        }
+      },
+      "direction": 1,
+      "offset_um": 350000,
+      "view": "section:x=1.2m"
+    },
+    {
+      "id": "dim-wall-layer-cavity",
+      "from": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 4
+        }
+      },
+      "to": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 5
+        }
+      },
+      "direction": 1,
+      "offset_um": 350000,
+      "view": "section:x=1.2m"
+    },
+    {
+      "id": "dim-wall-layer-gypsum",
+      "from": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 5
+        }
+      },
+      "to": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 6
+        }
+      },
+      "direction": 1,
+      "offset_um": 350000,
+      "view": "section:x=1.2m"
+    },
+    {
+      "id": "dim-wall-total",
+      "from": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 0
+        }
+      },
+      "to": {
+        "LayerBoundary": {
+          "entity_id": "wall-external",
+          "boundary": 6
+        }
+      },
+      "direction": 1,
+      "offset_um": 350000,
+      "view": "section:x=1.2m"
+    },
+    {
+      "id": "dim-opening-height",
+      "from": {
+        "EntityFace": {
+          "entity_id": "window-south-01",
+          "face": "NegativeZ"
+        }
+      },
+      "to": {
+        "EntityFace": {
+          "entity_id": "window-south-01",
+          "face": "PositiveZ"
+        }
+      },
+      "direction": 2,
+      "offset_um": 60000,
+      "view": "section:x=1.2m"
+    },
+    {
+      "id": "dim-roof-build-up",
+      "from": {
+        "EntityFace": {
+          "entity_id": "roof-flat",
+          "face": "NegativeZ"
+        }
+      },
+      "to": {
+        "EntityFace": {
+          "entity_id": "roof-flat",
+          "face": "PositiveZ"
+        }
+      },
+      "direction": 2,
+      "offset_um": 45000,
+      "view": "section:x=1.2m"
+    },
+    {
+      "id": "dim-floor-build-up",
+      "from": {
+        "EntityFace": {
+          "entity_id": "floor-ground",
+          "face": "NegativeZ"
+        }
+      },
+      "to": {
+        "EntityFace": {
+          "entity_id": "floor-ground",
+          "face": "PositiveZ"
+        }
+      },
+      "direction": 2,
+      "offset_um": 30000,
+      "view": "section:x=1.2m"
+    }
+  ],
+  "leaders": [
+    {
+      "id": "ln-wall-render",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "wall-external",
+          "layer_index": 0
+        }
+      },
+      "text": "External render (stucco)"
+    },
+    {
+      "id": "ln-wall-insulation",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "wall-external",
+          "layer_index": 1
+        }
+      },
+      "text": "Mineral-wool batt insulation"
+    },
+    {
+      "id": "ln-wall-sheathing",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "wall-external",
+          "layer_index": 2
+        }
+      },
+      "text": "Plywood sheathing"
+    },
+    {
+      "id": "ln-wall-framing",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "wall-external",
+          "layer_index": 3
+        }
+      },
+      "text": "Softwood framing"
+    },
+    {
+      "id": "ln-wall-cavity",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "wall-external",
+          "layer_index": 4
+        }
+      },
+      "text": "Service cavity (battens over air space)"
+    },
+    {
+      "id": "ln-wall-gypsum",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "wall-external",
+          "layer_index": 5
+        }
+      },
+      "text": "Gypsum board lining"
+    },
+    {
+      "id": "ln-roof-membrane",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "roof-flat",
+          "layer_index": 0
+        }
+      },
+      "text": "Roof membrane with protection board"
+    },
+    {
+      "id": "ln-roof-insulation",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "roof-flat",
+          "layer_index": 1
+        }
+      },
+      "text": "Rigid roof insulation board"
+    },
+    {
+      "id": "ln-roof-deck",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "roof-flat",
+          "layer_index": 2
+        }
+      },
+      "text": "Reinforced in-situ concrete roof deck"
+    },
+    {
+      "id": "ln-floor-screed",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "floor-ground",
+          "layer_index": 0
+        }
+      },
+      "text": "Cement-sand floor screed"
+    },
+    {
+      "id": "ln-floor-insulation",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "floor-ground",
+          "layer_index": 1
+        }
+      },
+      "text": "Floor insulation board"
+    },
+    {
+      "id": "ln-floor-slab",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "floor-ground",
+          "layer_index": 2
+        }
+      },
+      "text": "Reinforced in-situ concrete ground slab"
+    },
+    {
+      "id": "ln-window-pane",
+      "anchor": {
+        "LayerBand": {
+          "entity_id": "window-south-01",
+          "layer_index": 0
+        }
+      },
+      "text": "Clear glazing, placeholder pane"
+    }
+  ]
+}

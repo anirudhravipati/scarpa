@@ -670,3 +670,58 @@ imported files is Scarpa-generated only (IFC presentation styles, colours,
 annotations and views are not imported). Rendering an element whose IFC
 geometry was typed `Unsupported` simply omits it — the disposition report,
 not the SVG, is where the loss is recorded.
+
+## Phase 9b — leader notes, layer-boundary dimensions and the titleblock fields
+
+- **Leader notes** (`AnnotationKind.Leader`, class `ann-leader`). A declared
+  `LeaderSpec` anchored on a material layer band attaches to the centre of the
+  first drawn cut band of that entity and layer (`a` = `b` = the anchor point
+  in world micrometres); the label is the declared material wording plus the
+  evaluated thickness (`Mineral-wool batt insulation — 100 mm`). The note text
+  is placed as a movable label in a column just right of the projected
+  geometry rectangle, in rows stepping from the anchor's own height
+  (offset 0, +1, -1, +2, -2 … rows); the leader line runs from the anchor to
+  an elbow on the label's own row with a short shoulder to the label and an
+  arrowhead at the anchor end. Clearance is the Phase 5 rule unchanged: the
+  label box lies inside the clip rectangle, covers no projected geometry and
+  hits no other label, or the view fails typed `annotation label fit`. A view
+  that draws no cut band of the anchored layer fails typed `Unsupported`
+  `leader note anchor` (`view_draw`), never drawing a floating note.
+- **View-scoped dimensions.** A dimension may declare `view` (a core view id
+  such as `section:x=1.2m`); it is then drawn only in that view, and in a
+  vertical view it draws as a horizontal dimension line when its direction is
+  the view's screen horizontal (the 1:10 wall-layer chain). Undeclared
+  dimensions keep the Phase 5 rule.
+- **Witness-line anchor base (correction).** A witness line starts on the
+  measured plane: an `EntityFace` anchor base is the face centre (the measured
+  coordinate on the face's normal axis, the entity bounds centre on the other
+  two axes) and a `LayerBoundary` anchor base lies on the boundary plane.
+  Previously every dimension of one entity shared the entity bounds centre, so
+  a Z dimension between a slab's two faces drew two identical witness lines at
+  mid-thickness. Measured effect on the committed diagnostics: the two witness
+  lines of `dim-house-height-z` move onto the slab top (z = 0) and roof top
+  (z = 5.7 m) on `ordinary-house-section-x6m.svg` and the four ordinary-house
+  elevations; no label, dimension value or geometry position moved.
+- **Candidate ladder.** The dimension label candidate list keeps every Phase 5
+  candidate in its original order and appends a row ladder just left and right
+  of the projected geometry rectangle (sheet: the material/leader columns;
+  diagnostic: the free margin beside the geometry), so a dense chain of
+  small-layer dimensions finds a clear position instead of refusing. Earlier
+  placements are unchanged.
+- **Titleblock fields (AD-S9).** The sheet titleblock prints three further
+  blocks after Panels: `Paper` (`A3 — 420 x 297 mm landscape`),
+  `Revision` (the declared `SheetSpec.revision`, else `not claimed`) and
+  `Date` (the declared `SheetSpec.date`, else the word `undated` — never a
+  generated or implied date). `SheetSpec` gains `revision: Option<str>` and
+  `date: Option<str>`; the CLI accepts `rev:<TEXT>` and `date:<TEXT>` sheet
+  tokens. The Notes line states that the date is printed only when the author
+  declares one, otherwise `undated`.
+- **Material key thickness.** A material key row prints the declared layer
+  thickness beside the material id (`insulation-batt — 100 mm`) when the model
+  uses that material as a layer at exactly one uniform thickness, and the id
+  alone when it is unused as a uniform layer or appears at several different
+  thicknesses (no ambiguous single number).
+- **The 1:10 A3 detail sheet** is `docs/renders/archdetail-detail-sheet-a501.svg`
+  (`.pdf` twin), composed by `scarpa sheet examples/archdetail-detail.scarpa.json
+  OUT A501 "<title>" section:x:1200:-x@10 page:A3 rev:A` — see
+  [docs/phase9b-archdetail-benchmark.md](phase9b-archdetail-benchmark.md).

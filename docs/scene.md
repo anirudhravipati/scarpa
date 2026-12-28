@@ -153,11 +153,13 @@ stack material colour when the element is layered, else `POCHE_COLOUR`
 
 `AnnotationKind` names every annotation the core emits:
 `LevelDatum`, `GridAxis`, `GridBubble`, `DoorSwing`, `WindowReveal`,
-`SpaceTag`, `ViewMarker`, `Dimension`. `SceneAnnotation` carries the primary
-segment `a`/`b`, the secondary points `c`/`d` (anchor chord ends, swing tips,
-second reveal line), a symbol `radius_um`, `detail` (space id, opening id,
-dimension id), `value_um` (measured length), interior spans `span_u_um`/
-`span_v_um` (space tags) and `arc_turn` (±1 quarter turn for a door arc).
+`SpaceTag`, `ViewMarker`, `Dimension`, `Leader` (Phase 9b). `SceneAnnotation`
+carries the primary segment `a`/`b`, the secondary points `c`/`d` (anchor
+chord ends, swing tips, second reveal line), a symbol `radius_um`, `detail`
+(space id, opening id, dimension id, leader id), `value_um` (measured length;
+for a leader note the anchored layer's thickness) and interior spans
+`span_u_um`/`span_v_um` (space tags) and `arc_turn` (±1 quarter turn for a
+door arc).
 
 The Scene also carries the evaluated data the annotations read:
 `entity_bounds` (per-entity evaluated world bounds), `swings` and `reveals`
@@ -173,6 +175,30 @@ projected grid lines and bubbles (elevations/sections), grid axis lines and
 bubbles, swings, reveals, space tags for the cut level, view markers and
 horizontal dimensions (plans), vertical dimensions (elevations, sections). The
 uncut `top` projection and the axonometric carry no annotations.
+
+**Phase 9b — leader notes, layer-boundary anchors and view-scoped
+dimensions.** `Scene.leaders` carries the author-declared leader notes
+(`LeaderSpec { id, anchor, text }`) with their evaluated anchors
+(`SceneLeader`): a `LayerBand { entity_id, layer_index }` anchor resolves per
+view against the cut face that layer actually draws (`view_draw` appends one
+`AnnotationKind.Leader` per note at the centre of the first drawn
+`SectionLayer` quad or polygon of that entity and layer index, labelled
+`<declared text> — <evaluated thickness> mm`, `value_um` = the layer
+thickness); a view that draws no cut band of that layer fails typed
+`Unsupported` `leader note anchor` (the note never floats). An `EntityFace {
+entity_id, face }` anchor attaches to the evaluated face centre the Scene
+resolved at build time. `DimensionSpec.view` (optional) names the one core
+view id (`section:x=1.2m`) a dimension is drawn in; an undeclared dimension
+keeps the Phase 5 rule. A declared vertical view (a section at x = const)
+draws horizontal dimensions whose direction is the view's screen horizontal as
+a horizontal dimension line at `offset_um` in world Z. `DimensionAnchor` gains
+`LayerBoundary { entity_id, boundary }`: the evaluated boundary plane of a
+declared constant stack measured on the layer axis from the declared datum
+face inward (boundary 0 = the datum face, boundary k = between layer k-1 and
+layer k, boundary `layers` = the back face); a non-constant stack fails typed
+`Unsupported` `non-constant layer stack`, an out-of-range boundary
+`InvalidModel`. All of it is drawing metadata: omitted from JSON when empty
+and excluded from the design fingerprint.
 
 In a section view, solids wholly on the kept side are emitted with
 `MaterialRole.BeyondCut` and `fade_colour` (55 % toward white), for axis quads

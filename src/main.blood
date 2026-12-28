@@ -158,6 +158,8 @@ fn example_building(name: str) -> scarpa.model.Building needs { std.sys.Stdio } 
         try { scarpa.examples.office_archetype_families()? }
     } else if name == "office-archetype-families-materials" {
         try { scarpa.examples.office_archetype_families_materials()? }
+    } else if name == "archdetail-detail" {
+        try { scarpa.examples.archdetail_detail()? }
     } else {
         try { scarpa.examples.ordinary_house()? }
     }
@@ -172,7 +174,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
     emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
     emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
-    emit_line("  scarpa example wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials SAVED.json  generate a bounded example")?
+    emit_line("  scarpa example wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials|archdetail-detail SAVED.json  generate a bounded example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
     emit_line("  scarpa render BUILDING.json OUTPUT.svg [VIEW] deterministic orthographic SVG")?
@@ -588,7 +590,7 @@ fn parse_sheet_panel(text: str) -> Option<scarpa.sheet.SheetPanel> {
     }
 }
 
-fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>, page: scarpa.sheet.SheetPage) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>, page: scarpa.sheet.SheetPage, revision: Option<str>, date: Option<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let path = arguments[1].clone()
     let out_path = arguments[2].clone()
     let building = document_input("sheet", path)?
@@ -597,6 +599,8 @@ fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>, page
         title: arguments[4].clone(),
         panels: panels.clone(),
         page: page,
+        revision: revision.clone(),
+        date: date.clone(),
     }
     let attempt = try { scarpa.sheet.render_sheet(building, spec)? }
     match attempt {
@@ -783,8 +787,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         else { load_command(arguments)?; 0 }
     }
     else if arguments[0] == "example" {
-        if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house" && arguments[1] != "hapco-house-26-4" && arguments[1] != "school-archetype" && arguments[1] != "office-archetype" && arguments[1] != "office-archetype-families" && arguments[1] != "office-archetype-families-materials") {
-            reject_input("example needs wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials SAVED.json")
+        if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house" && arguments[1] != "hapco-house-26-4" && arguments[1] != "school-archetype" && arguments[1] != "office-archetype" && arguments[1] != "office-archetype-families" && arguments[1] != "office-archetype-families-materials" && arguments[1] != "archdetail-detail") {
+            reject_input("example needs wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials|archdetail-detail SAVED.json")
         } else {
             example_command(arguments)?
             0
@@ -832,6 +836,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
             let panels: Vec<scarpa.sheet.SheetPanel> = []
             let bad_panel = false
             let mut_page = scarpa.sheet.SheetPage.A2
+            let mut_revision: Option<str> = .None
+            let mut_date: Option<str> = .None
             for i in 5..arguments.len() {
                 if arguments[i].starts_with("page:") {
                     let tag = arguments[i][5..arguments[i].len()].clone()
@@ -839,6 +845,12 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
                         .Some(chosen) => { mut_page = chosen },
                         .None => { bad_panel = true },
                     }
+                } else if arguments[i].starts_with("rev:") {
+                    let text = arguments[i][4..arguments[i].len()].clone()
+                    if text.trim().is_empty() { bad_panel = true } else { mut_revision = .Some(text) }
+                } else if arguments[i].starts_with("date:") {
+                    let text = arguments[i][5..arguments[i].len()].clone()
+                    if text.trim().is_empty() { bad_panel = true } else { mut_date = .Some(text) }
                 } else {
                     match parse_sheet_panel(arguments[i]) {
                         .Some(panel) => panels.push(panel),
@@ -847,9 +859,9 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
                 }
             }
             if bad_panel {
-                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff|types|instances|materials; optional page:A3|A2|A1|A0 selects the paper size (default A2)")
+                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff|types|instances|materials; optional page:A3|A2|A1|A0 selects the paper size (default A2), rev:<TEXT> declares the titleblock revision (omitted prints not claimed) and date:<TEXT> declares the titleblock date (omitted prints undated; no date is ever invented)")
             } else {
-                sheet_command(arguments, panels, mut_page)?
+                sheet_command(arguments, panels, mut_page, mut_revision, mut_date)?
                 0
             }
         }

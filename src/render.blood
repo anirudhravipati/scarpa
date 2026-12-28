@@ -2013,6 +2013,12 @@ struct AnnPending {
     /// Stable identity of this label for the typed refusal when no candidate
     /// is clear: the label text plus its declaration id.
     ident: str,
+    /// Phase 9b leader notes: true when the label carries a leader line drawn
+    /// from the projected anchor point (`anchor_x`, `anchor_y`, drawing units)
+    /// to the chosen label; false for every other movable label.
+    leader: bool,
+    anchor_x: f64,
+    anchor_y: f64,
 }
 
 /// Conservative label text box: x..x+w (w = text_width_em * font), y-font..y
@@ -2359,6 +2365,20 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                     ann_push_cand(mut cands, t, ann_cand(0, hi_x + style.tick + style.gap * 0.25, line_y + style.gap + style.dim_font), clip_x0, clip_y0, clip_x1, clip_y1)
                     ann_push_cand(mut cands, t, ann_cand(2, (ax + bx) * 0.5, line_y + style.gap * 0.75 + style.dim_font * 0.8), clip_x0, clip_y0, clip_x1, clip_y1)
                     ann_push_cand(mut cands, t, ann_cand(2, (ax + bx) * 0.5, line_y - style.gap * 0.75 - style.tick), clip_x0, clip_y0, clip_x1, clip_y1)
+                    // Phase 9b fallback: a fixed row ladder just left and right
+                    // of the projected geometry rectangle, appended after every
+                    // Phase 5 candidate for a dimension that declares its view
+                    // (`DimensionSpec.view`), so a dense chain of small-layer
+                    // detail dimensions finds a clear position. An undeclared
+                    // dimension keeps exactly the Phase 5 candidate list.
+                    if ann.declared_view {
+                        let row = style.dim_font + style.gap * 0.6
+                        for step in 0..16u64 {
+                            let row_y = line_y - style.gap * 0.75 + row * step.to_f64()
+                            ann_push_cand(mut cands, t, ann_cand(1, geo_x0 - style.gap, row_y), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, geo_x1 + style.gap, row_y), clip_x0, clip_y0, clip_x1, clip_y1)
+                        }
+                    }
                 } else {
                     let top_y = if ay < by { ay } else { by }
                     let low_y = if ay > by { ay } else { by }
@@ -2369,8 +2389,39 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                     ann_push_cand(mut cands, t, ann_cand(0, line_x + style.tick + style.gap * 0.25, top_y - style.tick - style.gap * 0.75), clip_x0, clip_y0, clip_x1, clip_y1)
                     ann_push_cand(mut cands, t, ann_cand(1, line_x - style.gap * 0.25, low_y - style.gap * 0.5), clip_x0, clip_y0, clip_x1, clip_y1)
                     ann_push_cand(mut cands, t, ann_cand(1, line_x - style.gap, top_y - style.gap), clip_x0, clip_y0, clip_x1, clip_y1)
+                    // Phase 9b fallback: a fixed column ladder stepping left,
+                    // appended after every Phase 5 candidate for a dimension
+                    // that declares its view.
+                    if ann.declared_view {
+                        let row = style.dim_font + style.gap * 0.6
+                        for step in 0..16u64 {
+                            let col_x = line_x - style.gap - row * step.to_f64()
+                            ann_push_cand(mut cands, t, ann_cand(1, col_x, low_y + style.tick + style.gap + style.dim_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, col_x, top_y - style.tick - style.gap * 0.75), clip_x0, clip_y0, clip_x1, clip_y1)
+                        }
+                    }
                 }
-                pending.push(AnnPending { text: t, cands: cands, ident: ann_label_ident(ann.label, "dimension", ann.detail) })
+                pending.push(AnnPending { text: t, cands: cands, ident: ann_label_ident(ann.label, "dimension", ann.detail), leader: false, anchor_x: 0.0, anchor_y: 0.0 })
+            },
+            .Leader => {
+                // Phase 9b leader note: the arrow tip sits on the declared
+                // anchor point (the centre of a material layer band's cut face
+                // or of an entity face). The note text is a movable label in a
+                // note column just right of the projected geometry rectangle
+                // (so it never overprints the drawn geometry), its rows tried
+                // around the anchor's own height and taken from a fixed ladder
+                // up and down; the leader line and its arrowhead are drawn to
+                // the chosen label only (see the pending resolution below).
+                let (ax, ay) = proj_point(ann.a, projector)
+                let t = ann_single("ann-leader", style.font, ink, ann.label)
+                let col_x = geo_x1 + style.font * 1.2
+                let row_step = style.font * 1.5
+                let cands: Vec<AnnCand> = []
+                let deltas: Vec<i64> = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8, 9, -9, 10, -10, 11, -11, 12, -12, 13, -13, 14, -14]
+                for d in deltas {
+                    ann_push_cand(mut cands, t, ann_cand(0, col_x, ay + d.to_f64() * row_step), clip_x0, clip_y0, clip_x1, clip_y1)
+                }
+                pending.push(AnnPending { text: t, cands: cands, ident: ann_label_ident(ann.label, "leader", ann.detail), leader: true, anchor_x: ax, anchor_y: ay })
             },
             .ViewMarker => {
                 // Section marker: dashed cut line at the plane, look arrows at
@@ -2495,7 +2546,7 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                         }
                     }
                 }
-                pending.push(AnnPending { text: t, cands: cands, ident: ann_label_ident(ann.label, "marker", ann.detail) })
+                pending.push(AnnPending { text: t, cands: cands, ident: ann_label_ident(ann.label, "marker", ann.detail), leader: false, anchor_x: 0.0, anchor_y: 0.0 })
             },
         }
     }
@@ -2540,6 +2591,22 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
         }
         let box = ann_box(text, chosen)
         placed.push(box)
+        if item.leader {
+            // Leader line: from the anchor to an elbow on the label's own line
+            // (a short shoulder runs from the elbow to the label's left edge)
+            // with an arrowhead at the anchor end.
+            let mid_y = chosen.y - text.font * 0.35
+            let shoulder_x = box.x0 - text.font * 1.8
+            let elbow_x = if shoulder_x > item.anchor_x + text.font * 0.4 { shoulder_x } else { box.x0 - text.font * 0.4 }
+            if std.f64.hypot(elbow_x - item.anchor_x, mid_y - item.anchor_y) > 0.000_001 {
+                out.lines.push("<line class=\"ann-leader\" x1=\"${f2(item.anchor_x)}\" y1=\"${f2(item.anchor_y)}\" x2=\"${f2(elbow_x)}\" y2=\"${f2(mid_y)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.symbol_stroke)}\"/>")
+                if elbow_x < box.x0 - 0.05 {
+                    out.lines.push("<line class=\"ann-leader\" x1=\"${f2(elbow_x)}\" y1=\"${f2(mid_y)}\" x2=\"${f2(box.x0 - 0.3)}\" y2=\"${f2(mid_y)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.symbol_stroke)}\"/>")
+                }
+                for barb in arrow_barb_lines(elbow_x, mid_y, item.anchor_x, item.anchor_y, text.font * 0.55, style.symbol_stroke, ink) { out.lines.push(barb.clone()) }
+            }
+            ann_note(mut out, item.anchor_x, item.anchor_y)
+        }
         // Drawing margins come from the natural (unclamped) anchor of the
         // chosen candidate so the diagnostic fit reserves the space the label
         // really needs; the drawn box itself is the clamped one.

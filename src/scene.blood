@@ -914,6 +914,11 @@ pub enum AnnotationKind {
     /// Linear dimension between two stable anchors, with extension lines and
     /// the computed value text.
     Dimension,
+    /// Phase 9b leader note: a leader line from the declared anchor (a
+    /// material layer band's cut face or an entity face) to the note text,
+    /// which names the material (and, for a layer band, its evaluated
+    /// thickness).
+    Leader,
 }
 
 /// A view annotation in world micrometres with a core-owned label. Produced
@@ -948,6 +953,10 @@ pub struct SceneAnnotation {
     /// Signed quarter-turn direction of a door swing arc (+1 counterclockwise
     /// from the closed leaf to the open leaf, -1 clockwise); 0 when unused.
     pub arc_turn: i64 = 0,
+    /// Phase 9b: true when this dimension declares the one view it is drawn
+    /// in (`DimensionSpec.view`); the renderer gives such a dimension the
+    /// further-out label candidate rows a dense detail chain needs.
+    pub declared_view: bool = false,
 }
 
 /// Evaluated world bounds of one entity's solids (prisms, height cells and
@@ -1021,6 +1030,27 @@ pub struct SceneDimension {
     pub to_base: scarpa.model.Point3,
     pub offset_um: i64,
     pub label: str,
+    /// Phase 9b: the declared core view this dimension is drawn in, when the
+    /// author named one (omitted keeps the Phase 5 drawing rule).
+    pub view: Option<str> = .None,
+}
+
+/// One declared leader note resolved for the Scene: the declared id, note
+/// text and anchor plus the evaluated data the anchor measures — a layer
+/// band's declared thickness (for a `LayerBand` anchor, resolved per view
+/// against the cut face the view actually draws) or an entity face's centre
+/// (for an `EntityFace` anchor).
+@derive(std.Eq)
+pub struct SceneLeader {
+    pub id: str,
+    pub text: str,
+    pub anchor: scarpa.annotations.LeaderAnchor,
+    /// Evaluated layer thickness in micrometres of a `LayerBand` anchor; 0 for
+    /// an `EntityFace` anchor.
+    pub thickness_um: i64,
+    /// Evaluated centre of an `EntityFace` anchor's face extent; the zero
+    /// point for a `LayerBand` anchor.
+    pub face_point: scarpa.model.Point3,
 }
 
 /// One evaluated layer band of a declared material stack (constant layer
@@ -1138,6 +1168,8 @@ pub struct Scene {
     pub markers: Vec<SceneMarker> = [],
     /// Evaluated declared material stacks per entity (multi-layer poche).
     pub entity_stacks: Vec<SceneEntityStack> = [],
+    /// Phase 9b: declared leader notes with their evaluated anchors.
+    pub leaders: Vec<SceneLeader> = [],
 }
 
 /// Indices into `scene.faces` visible in `view`, in canonical Scene order.
@@ -2320,7 +2352,16 @@ fn anchor_point(building: scarpa.model.Building, anchor: scarpa.annotations.Dime
             }
             if !entry.has_geometry { fail .InvalidModel { detail: "dimension ${spec_id} anchor entity ${entity_id} has no evaluated geometry" } }
             let coord = if axis == 0 { if sign > 0 { entry.max_um.x_um } else { entry.min_um.x_um } } else if axis == 1 { if sign > 0 { entry.max_um.y_um } else { entry.min_um.y_um } } else { if sign > 0 { entry.max_um.z_um } else { entry.min_um.z_um } }
-            let base = point3((entry.min_um.x_um + entry.max_um.x_um) / 2, (entry.min_um.y_um + entry.max_um.y_um) / 2, (entry.min_um.z_um + entry.max_um.z_um) / 2)
+            // Phase 9b: the anchor base point lies ON the measured face plane
+            // (the face centre: the measured coordinate on the face's normal
+            // axis, the entity bounds centre on the other two axes), so a
+            // vertical dimension's extension line starts on the face it
+            // measures (a slab top, a sill, a roof top), never inside the
+            // element at its mid-thickness.
+            let cx_e = (entry.min_um.x_um + entry.max_um.x_um) / 2
+            let cy_e = (entry.min_um.y_um + entry.max_um.y_um) / 2
+            let cz_e = (entry.min_um.z_um + entry.max_um.z_um) / 2
+            let base = if axis == 0 { point3(coord, cy_e, cz_e) } else if axis == 1 { point3(cx_e, coord, cz_e) } else { point3(cx_e, cy_e, coord) }
             (coord, base)
         },
         .Grid { grid_id, axis_label } => {
@@ -2356,6 +2397,39 @@ fn anchor_point(building: scarpa.model.Building, anchor: scarpa.annotations.Dime
             let coord = if axis == 0 { port.position.x_um } else if axis == 1 { port.position.y_um } else { port.position.z_um }
             (coord, port.position)
         },
+        .LayerBoundary { entity_id, boundary } => {
+            // Phase 9b: the boundary plane of a declared constant stack,
+            // measured on the stack's layer axis from the entity's declared
+            // datum face inward (boundary 0 = the datum face plane, boundary
+            // k = between layer k-1 and layer k, boundary `layers` = the back
+            // face). The base point is the entity's evaluated bounds centre,
+            // exactly like an EntityFace anchor.
+            let component = building.entities.geometry(entity_id)?
+            let assembly = building.entities.assembly(entity_id)?
+            let stack = building.entities.material_stack(entity_id)?
+            let normal = component.source.frame.world_normal(assembly.policy.datum)
+            let (axis, sign) = anchor_exact_axis(normal, "oblique dimension anchor")?
+            let .Some(entry) = entity_bounds_of(entity_bounds, entity_id) else {
+                fail .InvalidModel { detail: "dimension ${spec_id} anchor entity ${entity_id} has no evaluated geometry" }
+            }
+            if !entry.has_geometry { fail .InvalidModel { detail: "dimension ${spec_id} anchor entity ${entity_id} has no evaluated geometry" } }
+            let datum_coord = if axis == 0 { if sign > 0 { entry.max_um.x_um } else { entry.min_um.x_um } } else if axis == 1 { if sign > 0 { entry.max_um.y_um } else { entry.min_um.y_um } } else { if sign > 0 { entry.max_um.z_um } else { entry.min_um.z_um } }
+            let growth = -sign
+            let cumulative: i64 = 0
+            for i in 0..boundary {
+                if i < stack.layers.len() { cumulative += stack.layers[i].base.thickness_um }
+            }
+            let coord = datum_coord + growth * cumulative
+            // Phase 9b: the boundary anchor base point lies on the boundary
+            // plane: at the entity's top face (+Z max) for a horizontal layer
+            // axis (a wall stack measured over its top), at the entity's
+            // bounds centre in X/Y for a vertical (Z) layer axis (a slab
+            // stack).
+            let cx_b = (entry.min_um.x_um + entry.max_um.x_um) / 2
+            let cy_b = (entry.min_um.y_um + entry.max_um.y_um) / 2
+            let base = if axis == 0 { point3(coord, cy_b, entry.max_um.z_um) } else if axis == 1 { point3(cx_b, coord, entry.max_um.z_um) } else { point3(cx_b, cy_b, coord) }
+            (coord, base)
+        },
     }
 }
 
@@ -2377,6 +2451,7 @@ fn build_dimensions(building: scarpa.model.Building, entity_bounds: [SceneEntity
             to_base: to_base,
             offset_um: spec.offset_um,
             label: label,
+            view: spec.view.clone(),
         })
     }
     out
@@ -2399,6 +2474,39 @@ fn build_markers(building: scarpa.model.Building) -> Vec<SceneMarker> fails { sc
             },
         }
         out.push(SceneMarker { id: marker.id.clone(), view_id: view_id, view: marker.view.clone() })
+    }
+    out
+}
+
+/// Resolve the declared leader notes for the Scene: for a `LayerBand` anchor
+/// the evaluated thickness of that layer (from the declared stack) and for an
+/// `EntityFace` anchor the evaluated centre of that face extent. Nothing is
+/// guessed: validation has already refused an absent entity, a non-constant
+/// stack, an out-of-range layer index and an oblique face, so every
+/// declaration resolves or fails typed.
+fn build_leaders(building: scarpa.model.Building, entity_bounds: [SceneEntityBounds]) -> Vec<SceneLeader> fails { scarpa.model.ModelError } {
+    let out: Vec<SceneLeader> = []
+    for spec in building.leaders {
+        match spec.anchor.clone() {
+            .LayerBand { entity_id, layer_index } => {
+                let stack = building.entities.material_stack(entity_id)?
+                let thickness_um = if layer_index < stack.layers.len() { stack.layers[layer_index].base.thickness_um } else { 0 }
+                out.push(SceneLeader { id: spec.id.clone(), text: spec.text.clone(), anchor: spec.anchor.clone(), thickness_um: thickness_um, face_point: point3(0, 0, 0) })
+            },
+            .EntityFace { entity_id, face } => {
+                let component = building.entities.geometry(entity_id)?
+                let (axis, sign) = anchor_exact_axis(component.source.frame.world_normal(face), "oblique leader anchor")?
+                let .Some(entry) = entity_bounds_of(entity_bounds, entity_id) else {
+                    fail .InvalidModel { detail: "leader note ${spec.id} anchor entity ${entity_id} has no evaluated geometry" }
+                }
+                if !entry.has_geometry { fail .InvalidModel { detail: "leader note ${spec.id} anchor entity ${entity_id} has no evaluated geometry" } }
+                let cx = (entry.min_um.x_um + entry.max_um.x_um) / 2
+                let cy = (entry.min_um.y_um + entry.max_um.y_um) / 2
+                let cz = (entry.min_um.z_um + entry.max_um.z_um) / 2
+                let face_point = if axis == 0 { point3(if sign > 0 { entry.max_um.x_um } else { entry.min_um.x_um }, cy, cz) } else if axis == 1 { point3(cx, if sign > 0 { entry.max_um.y_um } else { entry.min_um.y_um }, cz) } else { point3(cx, cy, if sign > 0 { entry.max_um.z_um } else { entry.min_um.z_um }) }
+                out.push(SceneLeader { id: spec.id.clone(), text: spec.text.clone(), anchor: spec.anchor.clone(), thickness_um: 0, face_point: face_point })
+            },
+        }
     }
     out
 }
@@ -2702,6 +2810,7 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
     let (swings, reveals) = build_opening_graphics(building)?
     let dimensions = build_dimensions(building, entity_bounds, bounds)?
     let markers = build_markers(building)?
+    let leaders = build_leaders(building, entity_bounds)?
     let design = building.design_hash()
     let digest = if design.len() >= 12 { design[0..12].clone() } else { design.clone() }
     let accuracy = AccuracyRecord {
@@ -2768,6 +2877,7 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         dimensions: dimensions,
         markers: markers,
         entity_stacks: entity_stacks,
+        leaders: leaders,
     }
 }
 
@@ -3563,6 +3673,11 @@ pub fn view_annotations(scene: Scene, view: ViewDefinition) -> Vec<SceneAnnotati
             }
             for dim in scene.dimensions {
                 if dim.direction != 2 { continue }
+                // Phase 9b: a dimension that declares its view is drawn only in
+                // that view; an undeclared one keeps the Phase 5 rule (every
+                // elevation and section draws the vertical dimensions).
+                let declared_here = match dim.view.clone() { .Some(v) => v == view.view_id, .None => true }
+                if !declared_here { continue }
                 // A vertical (Z) dimension sits left of the projected drawing:
                 // its line is |offset_um| beyond the projected left edge of
                 // the model bounds, spanning the two anchor elevations (the
@@ -3583,7 +3698,30 @@ pub fn view_annotations(scene: Scene, view: ViewDefinition) -> Vec<SceneAnnotati
                 let oy = std.f64.round(centre_y + view.right.y * shift).to_i64()
                 let a = point3(ox, oy, dim.from_coord_um)
                 let b = point3(ox, oy, dim.to_coord_um)
-                out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: dim.from_base, d: dim.to_base, detail: dim.id.clone(), value_um: dim.value_um })
+                out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: dim.from_base, d: dim.to_base, detail: dim.id.clone(), value_um: dim.value_um, declared_view: dim.view is .Some(_) })
+            }
+            // Phase 9b: a horizontal (X or Y) dimension that declares this
+            // vertical view is drawn as a horizontal dimension line on the
+            // view plane when its direction spans the view's screen horizontal
+            // (a Y dimension in a section at x = const, an X dimension in a
+            // section at y = const). Its line sits `offset_um` along the view's
+            // vertical axis (world Z) from the anchors' mean base elevation,
+            // and its witness lines run from the anchor bases to the line.
+            let screen_horizontal: i64 = if std.f64.abs(view.right.x) > 0.5 { 0 } else if std.f64.abs(view.right.y) > 0.5 { 1 } else { -1 }
+            for dim in scene.dimensions {
+                if dim.direction == 2 { continue }
+                let declared_view: str = match dim.view.clone() { .Some(v) => v.clone(), .None => "" }
+                if declared_view.is_empty() || declared_view != view.view_id { continue }
+                if screen_horizontal != dim.direction.to_i64() { continue }
+                let base_x = (dim.from_base.x_um + dim.to_base.x_um) / 2
+                let base_y = (dim.from_base.y_um + dim.to_base.y_um) / 2
+                let base_z = (dim.from_base.z_um + dim.to_base.z_um) / 2
+                let z_line = base_z + dim.offset_um
+                let a = if dim.direction == 0 { point3(dim.from_coord_um, base_y, z_line) } else { point3(base_x, dim.from_coord_um, z_line) }
+                let b = if dim.direction == 0 { point3(dim.to_coord_um, base_y, z_line) } else { point3(base_x, dim.to_coord_um, z_line) }
+                let c = if dim.direction == 0 { point3(dim.from_coord_um, base_y, base_z) } else { point3(base_x, dim.from_coord_um, base_z) }
+                let d = if dim.direction == 0 { point3(dim.to_coord_um, base_y, base_z) } else { point3(base_x, dim.to_coord_um, base_z) }
+                out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: c, d: d, detail: dim.id.clone(), value_um: dim.value_um, declared_view: true })
             }
         },
         .Plan => {
@@ -3722,6 +3860,11 @@ pub fn view_annotations(scene: Scene, view: ViewDefinition) -> Vec<SceneAnnotati
             // Horizontal declared dimensions at the cut plane.
             for dim in scene.dimensions {
                 if dim.direction == 2 { continue }
+                // Phase 9b: a dimension that declares its view is drawn only in
+                // that view; an undeclared one keeps the Phase 5 rule (every
+                // plan cut draws the horizontal dimensions).
+                let declared_here = match dim.view.clone() { .Some(v) => v == view.view_id, .None => true }
+                if !declared_here { continue }
                 if dim.direction == 0 {
                     let base_y = (dim.from_base.y_um + dim.to_base.y_um) / 2
                     let y_line = base_y + dim.offset_um
@@ -3729,7 +3872,7 @@ pub fn view_annotations(scene: Scene, view: ViewDefinition) -> Vec<SceneAnnotati
                     let b = point3(dim.to_coord_um, y_line, z)
                     let c = point3(dim.from_coord_um, base_y, z)
                     let d = point3(dim.to_coord_um, base_y, z)
-                    out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: c, d: d, detail: dim.id.clone(), value_um: dim.value_um })
+                    out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: c, d: d, detail: dim.id.clone(), value_um: dim.value_um, declared_view: dim.view is .Some(_) })
                 } else {
                     let base_x = (dim.from_base.x_um + dim.to_base.x_um) / 2
                     let x_line = base_x + dim.offset_um
@@ -3737,7 +3880,7 @@ pub fn view_annotations(scene: Scene, view: ViewDefinition) -> Vec<SceneAnnotati
                     let b = point3(x_line, dim.to_coord_um, z)
                     let c = point3(base_x, dim.from_coord_um, z)
                     let d = point3(base_x, dim.to_coord_um, z)
-                    out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: c, d: d, detail: dim.id.clone(), value_um: dim.value_um })
+                    out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: c, d: d, detail: dim.id.clone(), value_um: dim.value_um, declared_view: dim.view is .Some(_) })
                 }
             }
         },
@@ -3758,6 +3901,81 @@ fn visible_face_key_set(quads: [SceneQuad]) -> u64 {
     keys.len()
 }
 
+/// Centre of a quad's rectangle in world micrometres.
+fn quad_centre(q: SceneQuad) -> scarpa.model.Point3 {
+    point3((q.lo.x_um + q.hi.x_um) / 2, (q.lo.y_um + q.hi.y_um) / 2, (q.lo.z_um + q.hi.z_um) / 2)
+}
+
+/// Bounding-box centre of a polygon's vertices in world micrometres.
+fn polygon_centre(vertices: [scarpa.model.Point3]) -> scarpa.model.Point3 {
+    let min_x = vertices[0].x_um
+    let max_x = vertices[0].x_um
+    let min_y = vertices[0].y_um
+    let max_y = vertices[0].y_um
+    let min_z = vertices[0].z_um
+    let max_z = vertices[0].z_um
+    for v in vertices {
+        if v.x_um < min_x { min_x = v.x_um }
+        if v.x_um > max_x { max_x = v.x_um }
+        if v.y_um < min_y { min_y = v.y_um }
+        if v.y_um > max_y { max_y = v.y_um }
+        if v.z_um < min_z { min_z = v.z_um }
+        if v.z_um > max_z { max_z = v.z_um }
+    }
+    point3((min_x + max_x) / 2, (min_y + max_y) / 2, (min_z + max_z) / 2)
+}
+
+/// Phase 9b: resolve the Scene's declared leader notes against the geometry
+/// the view actually draws. A `LayerBand` anchor attaches to the centre of the
+/// first drawn cut band (`SectionLayer`) of that entity and layer index in
+/// view draw order and labels itself `<declared text> — <evaluated thickness>
+/// mm`; when the view draws no cut band of that layer the anchor cannot
+/// attach and the request fails typed `Unsupported` (nothing floats and
+/// nothing is dropped silently). An `EntityFace` anchor attaches to the
+/// evaluated face centre the Scene resolved at build time.
+fn leader_annotations(scene: Scene, view: ViewDefinition, quads: [SceneQuad], polygons: [ScenePolygon], general_path: bool) -> Vec<SceneAnnotation> fails { scarpa.model.ModelError } {
+    let out: Vec<SceneAnnotation> = []
+    if scene.leaders.len() == 0 { return out }
+    for leader in scene.leaders {
+        match leader.anchor.clone() {
+            .LayerBand { entity_id, layer_index } => {
+                let found = false
+                let anchor = point3(0, 0, 0)
+                if general_path {
+                    for poly in polygons {
+                        if !found && poly.entity_id == entity_id && poly.role == .SectionLayer && poly.vertices.len() > 0 {
+                            let same_layer = match poly.layer_index { .Some(k) => k == layer_index, .None => false }
+                            if same_layer {
+                                anchor = polygon_centre(poly.vertices)
+                                found = true
+                            }
+                        }
+                    }
+                } else {
+                    for q in quads {
+                        if !found && q.entity_id == entity_id && q.role == .SectionLayer {
+                            let same_layer = match q.layer_index { .Some(k) => k == layer_index, .None => false }
+                            if same_layer {
+                                anchor = quad_centre(q)
+                                found = true
+                            }
+                        }
+                    }
+                }
+                if !found {
+                    fail .Unsupported { feature: "leader note anchor", detail: "leader note ${leader.id} anchors on layer band ${layer_index} of ${entity_id}, but view ${view.view_id} draws no cut band of that layer; request a view that cuts through the element or anchor the note on a face the view draws" }
+                }
+                let thickness_text = fmt_trimmed(leader.thickness_um.to_f64() / 1000.0, 2)
+                out.push(SceneAnnotation { kind: .Leader, label: "${leader.text} — ${thickness_text} mm", a: anchor, b: anchor, detail: leader.id.clone(), value_um: leader.thickness_um })
+            },
+            .EntityFace { .. } => {
+                out.push(SceneAnnotation { kind: .Leader, label: leader.text.clone(), a: leader.face_point, b: leader.face_point, detail: leader.id.clone(), value_um: 0 })
+            },
+        }
+    }
+    out
+}
+
 /// Select what one view draws from the view-neutral Scene.
 pub fn view_draw(scene: Scene, view: ViewDefinition) -> ViewDraw fails { scarpa.model.ModelError } {
     ensure_view_supported(view)?
@@ -3766,6 +3984,7 @@ pub fn view_draw(scene: Scene, view: ViewDefinition) -> ViewDraw fails { scarpa.
     if scene.has_general_geometry {
         let polygons = general_view_polygons(scene, view)?
         let face_count = polygons.len()
+        for a in leader_annotations(scene, view, [], polygons, true)? { annotations.push(a.clone()) }
         return ViewDraw { quads: [], polygons: polygons, annotations: annotations, general_path: true, cut_active: cut_active, visible_face_count: face_count }
     }
     let quads: Vec<SceneQuad> = []
@@ -3788,6 +4007,7 @@ pub fn view_draw(scene: Scene, view: ViewDefinition) -> ViewDraw fails { scarpa.
         quads = scene.visible_quads(view)
         visible_face_count = scene.visible_face_indices(view).len()
     }
+    for a in leader_annotations(scene, view, quads, [], false)? { annotations.push(a.clone()) }
     ViewDraw { quads: quads, polygons: [], annotations: annotations, general_path: false, cut_active: cut_active, visible_face_count: visible_face_count }
 }
 

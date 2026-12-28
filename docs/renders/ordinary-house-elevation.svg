@@ -282,8 +282,8 @@
 <line x1="203.59" y1="473.81" x2="203.59" y2="297.55" stroke="#1B222A" stroke-width="0.8"/>
 <line x1="200.09" y1="473.81" x2="207.09" y2="473.81" stroke="#1B222A" stroke-width="0.8"/>
 <line x1="200.09" y1="297.55" x2="207.09" y2="297.55" stroke="#1B222A" stroke-width="0.8"/>
-<line class="ann-witness" x1="426.82" y1="476.13" x2="199.59" y2="476.13" stroke="#1B222A" stroke-width="0.6"/>
-<line class="ann-witness" x1="426.82" y1="302.19" x2="199.59" y2="302.19" stroke="#1B222A" stroke-width="0.6"/>
+<line class="ann-witness" x1="426.82" y1="473.81" x2="199.59" y2="473.81" stroke="#1B222A" stroke-width="0.6"/>
+<line class="ann-witness" x1="426.82" y1="297.55" x2="199.59" y2="297.55" stroke="#1B222A" stroke-width="0.6"/>
 <text class="ann-dim" x="159.69" y="491.31" font-size="10" fill="#4B5560">5.700 m</text>
 <text x="852" y="164" font-size="13" font-weight="700" fill="#1B222A">Materials</text>
 <text x="852" y="180" font-size="10" fill="#4B5560">evaluated material id to flat colour</text>

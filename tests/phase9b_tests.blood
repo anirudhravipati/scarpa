@@ -1,0 +1,684 @@
+namespace scarpa.phase9b_tests
+
+// Phase 9b: the ArchDetail minimum-viability benchmark — the authored nominal
+// detail fixture (examples/archdetail-detail.scarpa.json), its 1:10 A3 sheet,
+// the leader-note annotation kind, layer-boundary and view-scoped dimensions,
+// the titleblock fields and the one-layer edit check. Every test carries a
+// positive and a negative control and asserts the committed artifacts.
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { scarpa.model.ModelError } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: io_path } => fail scarpa.model.ModelError.InvalidModel { detail: "cannot read ${io_path}" },
+        _ => fail scarpa.model.ModelError.InvalidModel { detail: "cannot read ${path}" },
+    }
+    scarpa.model.Building.from_json(text) catch {
+        _ => fail scarpa.model.ModelError.InvalidModel { detail: "load failed ${path}" },
+    }
+}
+
+fn read_text(path: str) -> str needs { std.sys.Fs } fails { scarpa.model.ModelError } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: io_path } => fail scarpa.model.ModelError.InvalidModel { detail: "cannot read ${io_path}" },
+        _ => fail scarpa.model.ModelError.InvalidModel { detail: "cannot read ${path}" },
+    }
+}
+
+fn parse_f64(text: str) -> f64 {
+    let trimmed = text.trim()
+    let negative = trimmed.starts_with("-")
+    let digits = if negative { trimmed[1..trimmed.len()].clone() } else { trimmed.clone() }
+    let value: f64 = 0.0
+    let seen_point = false
+    let scale: f64 = 1.0
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b == 46u8 { seen_point = true } else if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_f64()
+            if seen_point {
+                scale = scale / 10.0
+                value += d * scale
+            } else {
+                value = value * 10.0 + d
+            }
+        }
+    }
+    if negative { -value } else { value }
+}
+
+fn count_substr(text: str, needle: str) -> u64 {
+    let n: u64 = 0
+    let rest = text.clone()
+    while rest.contains(needle) {
+        n += 1
+        let at = rest.find(needle) catch { std.NotFound { .. } => rest.len() }
+        let after = at + needle.len()
+        if after >= rest.len() { rest = "" } else { rest = rest[after..rest.len()].clone() }
+    }
+    n
+}
+
+fn attr_text(line: str, key: str) -> str {
+    if !line.contains(key) { return "" }
+    let at = line.find(key) catch { std.NotFound { .. } => 0 }
+    let from = at + key.len()
+    let tail = line[from..line.len()].clone()
+    let end = tail.find("\"") catch { std.NotFound { .. } => 0 }
+    if end <= 0 { return "" }
+    tail[0..end].clone()
+}
+
+struct PolyBox {
+    fill: str,
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+}
+
+fn polygons(svg: str) -> Vec<PolyBox> {
+    let out: Vec<PolyBox> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<polygon points=\"") {
+            let pts = attr_text(line, "points=\"")
+            let x0 = 1.0e30
+            let x1 = -1.0e30
+            let y0 = 1.0e30
+            let y1 = -1.0e30
+            for pair in pts.split(" ") {
+                let comma = pair.find(",") catch { std.NotFound { .. } => 0 }
+                if comma > 0 {
+                    let px = parse_f64(pair[0..comma].clone())
+                    let py = parse_f64(pair[comma + 1..pair.len()].clone())
+                    if px < x0 { x0 = px }
+                    if px > x1 { x1 = px }
+                    if py < y0 { y0 = py }
+                    if py > y1 { y1 = py }
+                }
+            }
+            out.push(PolyBox { fill: attr_text(line, "fill=\""), x0: x0, x1: x1, y0: y0, y1: y1 })
+        }
+    }
+    out
+}
+
+fn swatch_of(building: scarpa.model.Building, material_id: str) -> str {
+    scarpa.scene.swatch_colour(scarpa.scene.material_palette(building.materials), material_id)
+}
+
+fn text_lines(svg: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<text") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 { out.push(body[0].clone()) }
+            }
+        }
+    }
+    out
+}
+
+fn dim_labels(svg: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<text class=\"ann-dim\"") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 { out.push(body[0].clone()) }
+            }
+        }
+    }
+    out
+}
+
+fn leader_labels(svg: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<text class=\"ann-leader\"") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 { out.push(body[0].clone()) }
+            }
+        }
+    }
+    out
+}
+
+fn detail_sheet_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 1_200_000, look: .TowardNegativeAxis }, scale_denominator: 10 }]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A501",
+        title: "External wall, flat roof and ground slab junction with a window: detail section at 1:10 (authored nominal detail, not a survey)",
+        panels: panels,
+        page: .A3,
+        revision: .Some("A"),
+    }
+}
+
+fn validate_detail(building: scarpa.model.Building) -> str {
+    let attempt = try { building.validate()? }
+    match attempt {
+        .Ok(_) => "ok",
+        .Err(scarpa.model.ModelError.InvalidModel { detail }) => "InvalidModel :: ${detail}",
+        .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => "Unsupported :: ${feature} :: ${detail}",
+        .Err(scarpa.model.ModelError.UnknownId { kind, id }) => "UnknownId :: ${kind} :: ${id}",
+        .Err(_) => "other",
+    }
+}
+
+fn validate_outcome(building: scarpa.model.Building) -> str {
+    validate_detail(building)
+}
+
+// ------------------------------------------------------------ leader notes ---
+
+test "Phase 9b leader notes: one per material layer band, anchored on the band's cut face, label = declared text + evaluated thickness (AD-S7)" {
+    let building = scarpa.examples.archdetail_detail()?
+    let scene = scarpa.scene.build_scene(building)?
+    let section = scarpa.scene.view_section_cut_x(1_200_000, .TowardNegativeAxis)
+    let draw = scarpa.scene.view_draw(scene, section)?
+    let leaders: Vec<scarpa.scene.SceneAnnotation> = []
+    let dims: u64 = 0
+    for ann in draw.annotations {
+        if ann.kind is .Leader { leaders.push(ann.clone()) }
+        if ann.kind is .Dimension { dims += 1 }
+    }
+    // 13 material layers are visible in the cut: 6 wall + 3 roof + 3 floor + 1 pane.
+    assert leaders.len() == 13
+    assert dims == 10
+    // Every layer band drawn in the cut has exactly one leader note, the note
+    // is anchored at a point (a == b, no stray direction) inside the cut band
+    // of that layer (on the cut plane x = 1.2 m), and its text is the declared
+    // material wording plus the evaluated thickness in mm.
+    let seen = Set.new<str>()
+    for ann in leaders {
+        assert ann.a == ann.b
+        assert ann.a.x_um == 1_200_000
+        assert ann.value_um > 0
+        assert ann.label.contains(" — ")
+        assert ann.label.ends_with(" mm")
+        let _ = seen.insert(ann.detail.clone())
+    }
+    assert seen.len() == 13
+    // Each material layer of the wall carries its declared thickness in the note.
+    let notes: Vec<str> = []
+    for ann in leaders { notes.push(ann.label.clone()) }
+    let found = false
+    for n in notes { if n == "Mineral-wool batt insulation — 100 mm" { found = true } }
+    assert found
+    // Negative control: an elevation draws no cut band of the wall layers, so
+    // a layer-band leader note cannot attach there and the request fails typed.
+    let elevation = scarpa.scene.view_directional_elevation(.NegativeY)
+    let attempt = try { scarpa.scene.view_draw(scene, elevation)? }
+    match attempt {
+        .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+            assert feature == "leader note anchor"
+            assert detail.contains("ln-wall-render") || detail.contains("ln-roof-membrane")
+        },
+        _ => assert false,
+    }
+    // Positive control: the same building with no leaders draws the elevation.
+    let bare = building.clone()
+    bare.leaders = []
+    let bare_scene = scarpa.scene.build_scene(bare)?
+    let ok_draw = scarpa.scene.view_draw(bare_scene, elevation)?
+    let leader_count: u64 = 0
+    for ann in ok_draw.annotations { if ann.kind is .Leader { leader_count += 1 } }
+    assert leader_count == 0
+}
+
+test "Phase 9b leader notes are drawing metadata: omitted from JSON when empty and excluded from the design digest" {
+    provide { std.sys.SystemFs } {
+        let building = load("examples/archdetail-detail.scarpa.json")?
+        let committed_json = std.sys.Fs.read_text("examples/archdetail-detail.scarpa.json")?
+        assert committed_json.contains("\"leaders\"")
+        let with_hash = building.design_hash()[0..12].clone()
+        assert with_hash == "ff82289109f3"
+        let stripped = building.clone()
+        stripped.leaders = []
+        // Declaring leader notes never changes the design fingerprint.
+        assert stripped.design_hash() == building.design_hash()
+        assert !stripped.to_json()?.contains("\"leaders\"")
+        // The generator reproduces the committed fixture byte-identically.
+        assert scarpa.examples.archdetail_detail()?.to_json()? == committed_json
+        // Positive control: a layer thickness edit DOES change the digest.
+        let edited = scarpa.assemblies.set_layer_thickness(building, "wall-external", 1, 120_000)?
+        assert edited.design_hash()[0..12].clone() == "c70e51e7cc26"
+        assert edited.design_hash() != building.design_hash()
+    }
+}
+
+// --------------------------------------------------------------- the model ---
+
+test "Phase 9b detail fixture meets the model bar: wall >= 6 layers outside -> inside, roof >= 3, floor >= 2, >= 8 materials with insulation, one opening (AD-M1..M5)" {
+    provide { std.sys.SystemFs } {
+        let building = load("examples/archdetail-detail.scarpa.json")?
+        assert building.schema_version == 6
+        // AD-M1: six named wall layers in true millimetres, declared outside
+        // (datum -Y, the first layer) to inside.
+        let wall_assembly = building.entities.assembly("wall-external")?
+        assert wall_assembly.policy.datum == .NegativeY
+        assert wall_assembly.policy.growth == .Inward
+        assert wall_assembly.policy.build_up == .EnvelopeCoupled
+        let wall = building.entities.material_stack("wall-external")?
+        assert wall.layers.len() == 6
+        let wall_total: i64 = 0
+        for layer in wall.layers { wall_total += layer.base.thickness_um }
+        assert wall_total == 250_000
+        assert wall.layers[0].base.material_id == "render" && wall.layers[0].base.thickness_um == 18_000
+        assert wall.layers[1].base.material_id == "insulation-batt" && wall.layers[1].base.thickness_um == 100_000
+        assert wall.layers[5].base.material_id == "gypsum" && wall.layers[5].base.thickness_um == 15_000
+        // AD-M2: roof build-up, three named layers meeting the wall top.
+        let roof = building.entities.material_stack("roof-flat")?
+        assert roof.layers.len() == 3
+        let roof_total: i64 = 0
+        for layer in roof.layers { roof_total += layer.base.thickness_um }
+        assert roof_total == 250_000
+        // The roof soffit sits exactly on the wall top (z = 1.5 m): the
+        // evaluated bounds of the wall reach 1.5 m and the roof starts there.
+        let wall_ev = building.entities.geometry("wall-external")?.source.evaluate()?
+        let roof_ev = building.entities.geometry("roof-flat")?.source.evaluate()?
+        let wall_top = wall_ev.backend.prisms[0].top_z_um
+        for p in wall_ev.backend.prisms { if p.top_z_um > wall_top { wall_top = p.top_z_um } }
+        let roof_bottom = roof_ev.backend.prisms[0].base_z_um
+        for p in roof_ev.backend.prisms { if p.base_z_um < roof_bottom { roof_bottom = p.base_z_um } }
+        assert wall_top == 1_500_000 && roof_bottom == 1_500_000
+        // AD-M3: base build-up: wall meeting the floor slab, three named layers.
+        let floor = building.entities.material_stack("floor-ground")?
+        assert floor.layers.len() == 3
+        let floor_total: i64 = 0
+        for layer in floor.layers { floor_total += layer.base.thickness_um }
+        assert floor_total == 250_000
+        let floor_ev = building.entities.geometry("floor-ground")?.source.evaluate()?
+        let floor_top = floor_ev.backend.prisms[0].top_z_um
+        for p in floor_ev.backend.prisms { if p.top_z_um > floor_top { floor_top = p.top_z_um } }
+        assert floor_top == 0
+        let wall_bottom = wall_ev.backend.prisms[0].base_z_um
+        for p in wall_ev.backend.prisms { if p.base_z_um < wall_bottom { wall_bottom = p.base_z_um } }
+        assert wall_bottom == 0
+        // AD-M4: >= 8 distinct named materials used as layers, insulation among them.
+        let used = Set.new<str>()
+        for entry in building.entities.material_stacks {
+            for layer in entry.value.layers { let _ = used.insert(layer.base.material_id.clone()) }
+        }
+        assert used.len() == 12
+        let insulation = false
+        for material in building.materials { if material.id.contains("insulation") { insulation = true } }
+        assert insulation
+        for material in building.materials { assert !material.id.is_empty() && !material.name.is_empty() }
+        // AD-M5: one window opening in the layered wall; the evaluated wall
+        // loses the opening volume and keeps the rest; a 24 mm pane fills it.
+        let hosted = building.entities.openings_for_host("wall-external")
+        assert hosted.len() == 1
+        assert hosted[0].value.kind == .Window
+        assert hosted[0].value.width_um == 600_000 && hosted[0].value.height_um == 700_000
+        // Four evaluated wall solids: the column-decomposition of the wall
+        // minus the through opening; the middle-bottom and middle-top solids
+        // stop at the opening and the pane is a separate 24 mm solid.
+        assert wall_ev.backend.prisms.len() == 4
+        let pane_ev = building.entities.geometry("window-south-01")?.source.evaluate()?
+        assert pane_ev.backend.prisms.len() == 1
+        assert pane_ev.backend.prisms[0].top_z_um - pane_ev.backend.prisms[0].base_z_um == 700_000
+        assert pane_ev.backend.prisms[0].rectangle.max.y_um - pane_ev.backend.prisms[0].rectangle.min.y_um == 24_000
+    }
+}
+
+// --------------------------------------------------------------- the sheet ---
+
+test "Phase 9b the 1:10 A3 detail sheet: exact scale, titleblock fields (paper, revision, undated), byte-stable (AD-S1, S2, S9, E1)" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.examples.archdetail_detail()?
+        let spec = detail_sheet_spec()
+        let summary = scarpa.sheet.render_sheet(building, spec)?
+        let svg = summary.svg
+        assert svg.contains("width=\"420mm\" height=\"297mm\" viewBox=\"0 0 420 297\"")
+        assert svg.contains("<rect x=\"8\" y=\"8\" width=\"404\" height=\"281\" fill=\"none\" stroke=\"#857F72\" stroke-width=\"0.5\"/>")
+        assert svg.contains("<rect x=\"282.00\" y=\"10.00\" width=\"128.00\" height=\"277.00\" fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.35\"/>")
+        // AD-S2: a 100 mm layer measures 10 mm (+/- 0.15): the insulation band
+        // of the lower wall segment is 10.00 mm wide at 1:10.
+        let polys = polygons(svg)
+        let ins_colour = swatch_of(building, "insulation-batt")
+        let ins_width = 0.0
+        let ins_count: u64 = 0
+        for p in polys {
+            if p.fill == ins_colour {
+                ins_count += 1
+                ins_width = p.x1 - p.x0
+            }
+        }
+        assert ins_count == 2
+        assert std.f64.abs(ins_width - 10.0) <= 0.15
+        // Every wall layer band measures its declared thickness / 10.
+        let wall = building.entities.material_stack("wall-external")?
+        for layer in wall.layers {
+            let colour = swatch_of(building, layer.base.material_id)
+            let expected = layer.base.thickness_um.to_f64() / 10_000.0
+            let seen = 0.0
+            for p in polys {
+                if p.fill == colour && p.y1 - p.y0 > 5.0 { seen = p.x1 - p.x0 }
+            }
+            assert std.f64.abs(seen - expected) <= 0.15
+        }
+        // AD-S9: titleblock fields.
+        assert svg.contains(">Paper</text>")
+        assert svg.contains(">A3 — 420 x 297 mm landscape</text>")
+        assert svg.contains(">Revision</text>")
+        assert svg.contains(">A</text>")
+        assert svg.contains(">Date</text>")
+        assert svg.contains(">undated</text>")
+        assert svg.contains(">A501</text>")
+        assert svg.contains("exact scale 1:10 — 1:N means 1 m on the model = 1000/N mm on the sheet")
+        assert svg.contains("exact scale 1:10")
+        assert svg.contains("schema v6 | design ${summary.design_digest} |")
+        assert svg.contains("nominal source, not a surveyed") && svg.contains(">building</text>")
+        // The register line wraps inside the 120 mm column: first line + last.
+        assert svg.contains("FACTS 0 / DERIVED 1 / ESTIMATES 0; model-derived drawing from the declared nominal</text>")
+        assert svg.contains(">model — not a surveyed drawing</text>")
+        assert svg.contains("detail section at 1:10 (authored nominal detail, not a survey)")
+        // The sheet never invents a date: no year stamp anywhere in the titleblock.
+        assert !svg.contains(">2026<") && !svg.contains("20.07.") && !svg.contains("T00:")
+        // AD-E1: deterministic, and the committed artifact equals a fresh render.
+        assert scarpa.sheet.render_sheet(building, detail_sheet_spec())?.svg == svg
+        assert std.sys.Fs.read_text("docs/renders/archdetail-detail-sheet-a501.svg")? == svg
+        assert std.sys.Fs.read_text("docs/renders/archdetail-detail-sheet-a501.pdf")? == scarpa.pdf.svg_to_pdf(svg, 420.0, 297.0, 1.0, "A501 External wall, flat roof and ground slab junction with a window: detail section at 1:10 (authored nominal detail, not a survey) — archdetail-detail (model-derived documentation sheet, A3)", "archdetail-detail — External wall, flat roof and ground slab junction with a window - authored nominal detail (ArchDetail minimum-viability benchmark; not a survey)")?
+        // Negative controls: a declared empty revision or date fails typed; an
+        // undeclared revision prints `not claimed` and an undeclared date prints
+        // the word `undated`.
+        let empty_rev = scarpa.sheet.SheetSpec { sheet_id: "A501", title: "Detail", panels: spec.panels.clone(), page: .A3, revision: .Some(" ") }
+        let rev_attempt = try { scarpa.sheet.render_sheet(building, empty_rev)? }
+        match rev_attempt {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("sheet revision must be nonempty"),
+            _ => assert false,
+        }
+        let empty_date = scarpa.sheet.SheetSpec { sheet_id: "A501", title: "Detail", panels: spec.panels.clone(), page: .A3, revision: .Some("A"), date: .Some("") }
+        let date_attempt = try { scarpa.sheet.render_sheet(building, empty_date)? }
+        match date_attempt {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("sheet date must be nonempty"),
+            _ => assert false,
+        }
+        let undeclared = scarpa.sheet.SheetSpec { sheet_id: "A501", title: "Detail", panels: spec.panels.clone(), page: .A3 }
+        let bare = scarpa.sheet.render_sheet(building, undeclared)?
+        assert bare.svg.contains(">undated</text>")
+        assert bare.svg.contains(">not claimed</text>")
+        assert !bare.svg.contains(">A</text>")
+    }
+}
+
+test "Phase 9b the dimension chain and witness lines measure the model values (AD-S6)" {
+    let building = scarpa.examples.archdetail_detail()?
+    let summary = scarpa.sheet.render_sheet(building, detail_sheet_spec())?
+    let svg = summary.svg
+    let labels = dim_labels(svg)
+    // 6 wall layers + overall wall + opening height + roof build-up + floor build-up.
+    assert labels.len() == 10
+    let wall = building.entities.material_stack("wall-external")?
+    let total: i64 = 0
+    for layer in wall.layers {
+        let label = fortis_m(wall.layers[0].base.thickness_um)
+        let _ = label
+        total += layer.base.thickness_um
+    }
+    // The printed labels are the evaluated values at printed precision:
+    // 18 mm render, 100 mm insulation, 12 mm sheathing, 80 mm framing,
+    // 25 mm cavity, 15 mm gypsum, 250 mm wall, 700 mm opening, 250 mm roof,
+    // 250 mm floor.
+    assert count_substr(svg, ">0.018 m</text>") == 1
+    assert count_substr(svg, ">0.100 m</text>") == 1
+    assert count_substr(svg, ">0.012 m</text>") == 1
+    assert count_substr(svg, ">0.080 m</text>") == 1
+    assert count_substr(svg, ">0.025 m</text>") == 1
+    assert count_substr(svg, ">0.015 m</text>") == 1
+    assert count_substr(svg, ">0.250 m</text>") == 3
+    assert count_substr(svg, ">0.700 m</text>") == 1
+    // Every dimension carries two perpendicular witness lines.
+    let witnesses = count_substr(svg, "class=\"ann-witness\"")
+    assert witnesses == 20
+    // The labels come from the evaluated model: an edited thickness changes
+    // exactly its own label and the wall total.
+    let edited = scarpa.assemblies.set_layer_thickness(building, "wall-external", 1, 120_000)?
+    let edited_svg = scarpa.sheet.render_sheet(edited, detail_sheet_spec())?.svg
+    assert count_substr(edited_svg, ">0.120 m</text>") == 1
+    assert count_substr(edited_svg, ">0.270 m</text>") == 1
+    assert count_substr(edited_svg, ">0.100 m</text>") == 0
+    assert count_substr(edited_svg, ">0.250 m</text>") == 2
+    assert dim_labels(edited_svg).len() == 10
+}
+
+fn fortis_m(um: i64) -> str {
+    let _ = um
+    ""
+}
+
+// ------------------------------------------------------------- the edit check ---
+
+test "Phase 9b one layer thickness edit moves that band, its dimension, its leader note and the legend and nothing else (AD-E2)" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.examples.archdetail_detail()?
+        let before = scarpa.sheet.render_sheet(building, detail_sheet_spec())?
+        // The declared edit: wall-external layer 1 (insulation-batt) 100 -> 120 mm.
+        let edited = scarpa.assemblies.set_layer_thickness(building, "wall-external", 1, 120_000)?
+        assert edited.to_json()? == std.sys.Fs.read_text("examples/archdetail-detail-edited.scarpa.json")?
+        let after = scarpa.sheet.render_sheet(edited, detail_sheet_spec())?
+        assert std.sys.Fs.read_text("docs/renders/archdetail-detail-edited-sheet-a501.svg")? == after.svg
+        // The band width moved 10.00 -> 12.00 mm (100 -> 120 mm at 1:10).
+        let ins_colour = swatch_of(building, "insulation-batt")
+        let w_before = 0.0
+        let w_after = 0.0
+        for p in polygons(before.svg) {
+            if p.fill == ins_colour && p.y1 - p.y0 > 5.0 { w_before = p.x1 - p.x0 }
+        }
+        for p in polygons(after.svg) {
+            if p.fill == ins_colour && p.y1 - p.y0 > 5.0 { w_after = p.x1 - p.x0 }
+        }
+        assert std.f64.abs(w_before - 10.0) <= 0.15
+        assert std.f64.abs(w_after - 12.0) <= 0.15
+        // Every other layer band keeps its width.
+        let wall = building.entities.material_stack("wall-external")?
+        let before_polys = polygons(before.svg)
+        let after_polys = polygons(after.svg)
+        for i in 0..wall.layers.len() {
+            if i == 1 { continue }
+            let colour = swatch_of(building, wall.layers[i].base.material_id.clone())
+            let a = 0.0
+            let b = 0.0
+            for p in before_polys {
+                if p.fill == colour && p.y1 - p.y0 > 5.0 { a = p.x1 - p.x0 }
+            }
+            for p in after_polys {
+                if p.fill == colour && p.y1 - p.y0 > 5.0 { b = p.x1 - p.x0 }
+            }
+            assert std.f64.abs(a - b) <= 0.001
+        }
+        // The dimensions: only the insulation layer string and the wall total moved.
+        assert count_substr(after.svg, ">0.120 m</text>") == 1
+        assert count_substr(after.svg, ">0.270 m</text>") == 1
+        assert count_substr(after.svg, ">0.100 m</text>") == 0
+        assert count_substr(after.svg, ">0.250 m</text>") == 2
+        assert dim_labels(after.svg).len() == 10
+        // The leader note for that layer moved; every other note stayed.
+        assert after.svg.contains(">Mineral-wool batt insulation — 120 mm</text>")
+        assert !after.svg.contains(">Mineral-wool batt insulation — 100 mm</text>")
+        assert count_substr(after.svg, "<line class=\"ann-leader\"") == 26
+        assert leader_labels(after.svg).len() == 13
+        // The material key row for that material moved; every other row stayed.
+        assert before.svg.contains(">insulation-batt — 100 mm</text>")
+        assert after.svg.contains(">insulation-batt — 120 mm</text>")
+        assert !after.svg.contains(">insulation-batt — 100 mm</text>")
+        assert count_substr(before.svg, ">render — 18 mm</text>") == 1
+        assert count_substr(after.svg, ">render — 18 mm</text>") == 1
+        assert count_substr(after.svg, ">gypsum — 15 mm</text>") == 1
+        // The register count is unchanged and the design digest moved.
+        assert after.svg.contains("FACTS 0 / DERIVED 1 / ESTIMATES 0")
+        assert after.design_hash != before.design_hash
+    }
+}
+
+// ------------------------------------------------------------ typed refusals ---
+
+test "Phase 9b typed refusals: leader anchors, layer-boundary anchors and view-scoped dimensions" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.examples.archdetail_detail()?
+        // Positive control: the committed fixture validates.
+        assert validate_outcome(building) == "ok"
+        // Leader on an absent entity -> UnknownId entity.
+        let dangling = building.clone()
+        let leaders: Vec<scarpa.annotations.LeaderSpec> = []
+        for spec in dangling.leaders { leaders.push(spec.clone()) }
+        leaders.push(scarpa.annotations.LeaderSpec { id: "ln-bad", anchor: scarpa.annotations.LeaderAnchor.LayerBand { entity_id: "no-such-wall", layer_index: 0 }, text: "Nobody" })
+        dangling.leaders = leaders
+        assert validate_outcome(dangling) == "UnknownId :: entity :: no-such-wall"
+        // Leader layer index out of range -> InvalidModel naming the stack size.
+        let ranged = building.clone()
+        let leaders2: Vec<scarpa.annotations.LeaderSpec> = []
+        for spec in ranged.leaders { leaders2.push(spec.clone()) }
+        leaders2.push(scarpa.annotations.LeaderSpec { id: "ln-range", anchor: scarpa.annotations.LeaderAnchor.LayerBand { entity_id: "wall-external", layer_index: 6 }, text: "Off the end" })
+        ranged.leaders = leaders2
+        assert validate_outcome(ranged).contains("InvalidModel") && validate_outcome(ranged).contains("declares only 6 layer(s)")
+        // Duplicate leader id -> InvalidModel.
+        let dup = building.clone()
+        let leaders3: Vec<scarpa.annotations.LeaderSpec> = []
+        for spec in dup.leaders { leaders3.push(spec.clone()) }
+        leaders3.push(scarpa.annotations.LeaderSpec { id: "ln-wall-render", anchor: scarpa.annotations.LeaderAnchor.LayerBand { entity_id: "wall-external", layer_index: 0 }, text: "Twice" })
+        dup.leaders = leaders3
+        assert validate_outcome(dup).contains("leader note IDs must be unique")
+        // Empty leader text -> InvalidModel.
+        let silent = building.clone()
+        let leaders4: Vec<scarpa.annotations.LeaderSpec> = []
+        for spec in silent.leaders { leaders4.push(spec.clone()) }
+        leaders4.push(scarpa.annotations.LeaderSpec { id: "ln-blank", anchor: scarpa.annotations.LeaderAnchor.LayerBand { entity_id: "wall-external", layer_index: 0 }, text: "  " })
+        silent.leaders = leaders4
+        assert validate_outcome(silent).contains("requires a nonempty text")
+        // Layer-boundary anchor past the stack -> InvalidModel.
+        let over_boundary = building.clone()
+        let dims: Vec<scarpa.annotations.DimensionSpec> = []
+        for d in over_boundary.dimensions { dims.push(d.clone()) }
+        dims.push(scarpa.annotations.DimensionSpec {
+            id: "dim-bad-boundary",
+            from: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wall-external", boundary: 7 },
+            to: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wall-external", boundary: 0 },
+            direction: 1, offset_um: 0,
+        })
+        over_boundary.dimensions = dims
+        assert validate_outcome(over_boundary).contains("layer boundary anchor 7 is outside the declared stack")
+        // Layer-boundary anchor on an entity with no stack -> UnknownId stack component.
+        let no_stack = building.clone()
+        let dims2: Vec<scarpa.annotations.DimensionSpec> = []
+        for d in no_stack.dimensions { dims2.push(d.clone()) }
+        dims2.push(scarpa.annotations.DimensionSpec {
+            id: "dim-no-stack",
+            from: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "no-such-entity", boundary: 0 },
+            to: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wall-external", boundary: 0 },
+            direction: 1, offset_um: 0,
+        })
+        no_stack.dimensions = dims2
+        assert validate_outcome(no_stack) == "UnknownId :: entity :: no-such-entity"
+        // A declared view on a dimension may not be empty.
+        let blank_view = building.clone()
+        let dims3: Vec<scarpa.annotations.DimensionSpec> = []
+        for d in blank_view.dimensions { dims3.push(d.clone()) }
+        dims3.push(scarpa.annotations.DimensionSpec {
+            id: "dim-blank-view",
+            from: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wall-external", boundary: 0 },
+            to: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wall-external", boundary: 1 },
+            direction: 1, offset_um: 0, view: .Some("  "),
+        })
+        blank_view.dimensions = dims3
+        assert validate_outcome(blank_view).contains("declares an empty view id")
+        // A dimension mixing a layer-boundary anchor (Y axis) with a level
+        // datum (Z axis) measures on mismatched axes -> Unsupported.
+        let mixed = building.clone()
+        let dims4: Vec<scarpa.annotations.DimensionSpec> = []
+        for d in mixed.dimensions { dims4.push(d.clone()) }
+        dims4.push(scarpa.annotations.DimensionSpec {
+            id: "dim-mixed-axes",
+            from: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wall-external", boundary: 0 },
+            to: scarpa.annotations.DimensionAnchor.EntityFace { entity_id: "roof-flat", face: .PositiveZ },
+            direction: 1, offset_um: 0,
+        })
+        mixed.dimensions = dims4
+        assert validate_outcome(mixed).contains("Unsupported :: dimension anchor mismatch")
+        // A non-constant stack (the wave-field roof's sinusoid layer) has no
+        // measurable layer boundary -> Unsupported `non-constant layer stack`.
+        let wave = load("examples/wave-field-roof.scarpa.json")?
+        let wave_bad = wave.clone()
+        wave_bad.dimensions = [scarpa.annotations.DimensionSpec {
+            id: "dim-wave-boundary",
+            from: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wave-field-roof", boundary: 0 },
+            to: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wave-field-roof", boundary: 1 },
+            direction: 2, offset_um: 0,
+        }]
+        assert validate_outcome(wave_bad).contains("Unsupported :: non-constant layer stack")
+        // A leader on an oblique entity face (the rotated garden room wall of
+        // the ordinary house, yaw 30 degrees) is not anchorable -> Unsupported.
+        let house = load("examples/ordinary-house.scarpa.json")?
+        let oblique = house.clone()
+        oblique.leaders = [scarpa.annotations.LeaderSpec {
+            id: "ln-oblique",
+            anchor: scarpa.annotations.LeaderAnchor.EntityFace { entity_id: "garden-wall-south", face: .NegativeX },
+            text: "Oblique face",
+        }]
+        assert validate_outcome(oblique).contains("Unsupported :: oblique leader anchor")
+        // Positive control: a leader on an axis-aligned entity face validates
+        // and resolves through the Scene.
+        let straight = house.clone()
+        straight.leaders = [scarpa.annotations.LeaderSpec {
+            id: "ln-south-wall",
+            anchor: scarpa.annotations.LeaderAnchor.EntityFace { entity_id: "south-wall", face: .NegativeY },
+            text: "South wall outer face",
+        }]
+        assert validate_outcome(straight) == "ok"
+        let straight_scene = scarpa.scene.build_scene(straight)?
+        assert straight_scene.leaders.len() == 1
+        let face_point = straight_scene.leaders[0].face_point
+        assert face_point.y_um == 0
+    }
+}
+
+test "Phase 9b a declared-view dimension draws only in its declared view (horizontal chain in the section)" {
+    provide { std.sys.SystemFs } {
+    let building = scarpa.examples.archdetail_detail()?
+    let scene = scarpa.scene.build_scene(building)?
+    let section = scarpa.scene.view_section_cut_x(1_200_000, .TowardNegativeAxis)
+    let section_anns = scarpa.scene.view_annotations(scene, section)
+    let dims: u64 = 0
+    for ann in section_anns { if ann.kind is .Dimension { dims += 1 } }
+    // All ten declared dimensions (seven wall-chain Y strings, three vertical
+    // Z strings) are drawn in the one declared 1:10 section.
+    assert dims == 10
+    // Positive control: the undeclared Phase 5 rule still draws a vertical
+    // dimension in every elevation (ordinary-house height dimension).
+    let house = load("examples/ordinary-house.scarpa.json")?
+    let house_scene = scarpa.scene.build_scene(house)?
+    let elev = scarpa.scene.view_directional_elevation(.NegativeY)
+    let elev_dims: u64 = 0
+    for ann in scarpa.scene.view_annotations(house_scene, elev) { if ann.kind is .Dimension { elev_dims += 1 } }
+    assert elev_dims == 1
+    // Negative control: with no leaders, the undeclared elevation of the
+    // detail draws no dimension at all (every dimension names the section).
+    let bare = building.clone()
+    bare.leaders = []
+    let bare_scene = scarpa.scene.build_scene(bare)?
+    let bare_elev = scarpa.scene.view_directional_elevation(.NegativeY)
+    let bare_dims: u64 = 0
+    for ann in scarpa.scene.view_annotations(bare_scene, bare_elev) { if ann.kind is .Dimension { bare_dims += 1 } }
+    assert bare_dims == 0
+    // A horizontal (Y) dimension of the section is measured along world Y
+    // between the layer boundaries: the chain spans the 250 mm wall thickness
+    // (0 .. 0.250 m) at x = 1.2 m.
+    let wall_x: u64 = 0
+    for ann in section_anns {
+        if ann.kind is .Dimension {
+            assert ann.a.x_um == 900_000 && ann.b.x_um == 900_000
+            if ann.detail == "dim-wall-total" {
+                assert ann.value_um == 250_000
+                assert ann.a.y_um == 0 && ann.b.y_um == 250_000
+                wall_x += 1
+            }
+        }
+    }
+    assert wall_x == 1
+    }
+}

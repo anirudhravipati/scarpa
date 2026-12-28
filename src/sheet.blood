@@ -108,6 +108,14 @@ pub struct SheetSpec {
     pub panels: Vec<SheetPanel>,
     /// Paper size; A2 is the default so every existing sheet keeps its bytes.
     pub page: SheetPage = .A2,
+    /// Phase 9b (AD-S9): the declared drawing revision printed in the titleblock
+    /// (`Revision: A`). Omitted prints `Revision: not claimed` — the titleblock
+    /// never invents a revision letter the author did not declare.
+    pub revision: Option<str> = .None,
+    /// Phase 9b (AD-S9): the declared drawing date printed in the titleblock.
+    /// Omitted prints the word `undated` — no date is ever generated or
+    /// implied (there is no wall clock, no timestamp and no ISO stamp).
+    pub date: Option<str> = .None,
 }
 
 @derive(std.Eq)
@@ -642,6 +650,41 @@ fn label_block_height(width_mm: f64, value: str) -> f64 {
 
 // ------------------------------------------------------------------ sheet ----
 
+/// Phase 9b: the material key text for one material id. When every declared
+/// constant stack that uses the material as a layer gives it the same uniform
+/// thickness, the label carries that declared thickness (`id — N mm`, mm to 2
+/// decimals); a material with no uniform layer use, or with two different
+/// declared layer thicknesses, keeps the bare id (no single number is
+/// claimed). Pure function of the declared stacks and material ids.
+fn material_legend_label(material_id: str, building: scarpa.model.Building) -> str {
+    let seen = false
+    let single: i64 = 0
+    let ambiguous = false
+    for entry in building.entities.material_stacks {
+        let stack = entry.value
+        for layer in stack.layers {
+            if layer.base.material_id == material_id {
+                match layer.uniform_thickness_um() {
+                    .Some(thickness_um) => {
+                        if !seen {
+                            single = thickness_um
+                            seen = true
+                        } else if thickness_um != single {
+                            ambiguous = true
+                        }
+                    },
+                    .None => { ambiguous = true },
+                }
+            }
+        }
+    }
+    if seen && !ambiguous {
+        "${material_id} — ${scarpa.scene.fmt_trimmed(single.to_f64() / 1000.0, 2)} mm"
+    } else {
+        material_id.clone()
+    }
+}
+
 fn check_sheet_spec(spec: SheetSpec) -> () fails { scarpa.model.ModelError } {
     if spec.sheet_id.trim().is_empty() { fail .InvalidModel { detail: "sheet requires a nonempty sheet id" } }
     if spec.title.trim().is_empty() { fail .InvalidModel { detail: "sheet requires a nonempty title" } }
@@ -656,6 +699,18 @@ fn check_sheet_spec(spec: SheetSpec) -> () fails { scarpa.model.ModelError } {
             },
             .Schedule { .. } => {},
         }
+    }
+    match spec.revision {
+        .Some(revision) => {
+            if revision.trim().is_empty() { fail .InvalidModel { detail: "sheet revision must be nonempty when declared; omit it (None) to print not claimed" } }
+        },
+        .None => {},
+    }
+    match spec.date {
+        .Some(date) => {
+            if date.trim().is_empty() { fail .InvalidModel { detail: "sheet date must be nonempty when declared; omit it (None) to print undated" } }
+        },
+        .None => {},
     }
 }
 
@@ -843,7 +898,19 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
         if i > 0 { panels_text.push(" | ") }
         panels_text.push(panel_labels[i].clone())
     }
-    let notes_value = "Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are diagnostic evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill."
+    let notes_value = "Deterministic SVG: no wall clock, timestamps or external assets; the drawing date is printed only when the author declares one, otherwise undated. Flat colours are diagnostic evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill."
+    // Phase 9b (AD-S9): the paper size, the declared revision (or `not claimed`)
+    // and the declared date (or `undated`) are printed as their own titleblock
+    // blocks; nothing is invented.
+    let paper_value = "${spec.page.tag()} — ${scarpa.scene.fmt_trimmed(page_w, 3)} x ${scarpa.scene.fmt_trimmed(page_h, 3)} mm landscape"
+    let revision_value = match spec.revision {
+        .Some(revision) => revision.clone(),
+        .None => "not claimed",
+    }
+    let date_value = match spec.date {
+        .Some(date) => date.clone(),
+        .None => "undated",
+    }
     let block_labels: Vec<str> = []
     let block_values: Vec<str> = []
     let block_gap_weights: Vec<f64> = []
@@ -858,6 +925,15 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
     block_gap_weights.push(1.0)
     block_labels.push("Panels")
     block_values.push(panels_text.clone())
+    block_gap_weights.push(1.0)
+    block_labels.push("Paper")
+    block_values.push(paper_value)
+    block_gap_weights.push(1.0)
+    block_labels.push("Revision")
+    block_values.push(revision_value)
+    block_gap_weights.push(1.0)
+    block_labels.push("Date")
+    block_values.push(date_value)
     block_gap_weights.push(1.0)
     block_labels.push("Datums (declared levels, +Z up, metres)")
     block_values.push(levels_text.clone())
@@ -879,7 +955,14 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
     let legend_names: Vec<str> = []
     let legend_colours: Vec<str> = []
     for material in legend_materials {
-        legend_names.push(material.clone())
+        // Phase 9b: the material key prints the declared layer thickness
+        // beside the material id when the model uses that material as a
+        // layer at exactly one uniform thickness (`id — 100 mm`), and the id
+        // alone when it is unused as a uniform layer or appears at several
+        // different thicknesses (never an ambiguous single number). A
+        // one-layer thickness edit therefore changes that legend row with
+        // the band and the dimension (AD-E2).
+        legend_names.push(material_legend_label(material, building))
         legend_colours.push(scarpa.scene.swatch_colour(palette, material))
     }
     if any_neutral {
@@ -937,7 +1020,8 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
         block_heights.push(h)
         content_end += h
     }
-    let gap_weight_total: f64 = 10.0
+    let gap_weight_total: f64 = 0.0
+    for weight in block_gap_weights { gap_weight_total += weight }
     let available = legend_rule_y - content_end
     let unit_gap = available / gap_weight_total
     let gap_cap = if page_h <= 420.0 { 60.0 * page_h / 420.0 } else { page_h * 0.2 }

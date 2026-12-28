@@ -497,10 +497,18 @@ build, artifact byte identity, digests, design-eval summary). Honest limits:
   the name invites reading it as the opening's own storey; the column is a
   host-level statement, not an opening elevation.
 - **ArchDetail benchmark status (FreeCAD ArchDetail as minimum-viability
-  benchmark, brief f4255b8d / a42e20d1) — honest, not claimed as met:**
+  benchmark, brief f4255b8d / a42e20d1) — honest, not claimed as met at
+  Phase 9:**
   met: AD-S1, AD-S3, AD-S4, AD-S5, AD-S8, AD-S10, AD-S11. Not met: AD-S6 (two
   overall dimensions per view only, no layer-thickness strings); AD-S7 (no
   leader notes — the Scene has no leader annotation kind); AD-S9 partial (see
   the titleblock-fields note above). Not yet exercised: AD-S2 (all committed
   sheets are 1:100 / 1:250 / 1:500 — no 1:10 detail fixture exists). AD-M1 …
-  AD-M5 have no fixture yet. These are recorded as Phase 9b scope.
+  AD-M5 have no fixture yet. These are recorded as Phase 9b scope. **Phase 9b
+  delivered this scope**: see
+  [docs/phase9b-archdetail-benchmark.md](phase9b-archdetail-benchmark.md) for
+  the authored detail fixture (`examples/archdetail-detail.scarpa.json`), its
+  1:10 A3 sheet, the leader-note annotation kind, layer-boundary and
+  view-scoped dimensions, the titleblock Paper / Revision / Date fields and the
+  AD-M1..M5, AD-S1..S11, AD-E1..E3 verdict table measured on the committed
+  artifacts.

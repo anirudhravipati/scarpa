@@ -109,6 +109,37 @@ consistency sweep, and the deterministic design-eval harness
 `docs/design-eval/phase9/`; 20 of 20 checks PASS, 0 NOT IMPLEMENTED). See
 [docs/phase9-issuable-set.md](docs/phase9-issuable-set.md).
 
+## Phase 9b — the ArchDetail minimum-viability benchmark
+
+Phase 9b closes the gaps the Phase 9 ArchDetail checklist left open, in an
+**authored, nominal** detail fixture (not a survey; the FreeCAD ArchDetail
+example is an oracle only, never copied):
+`examples/archdetail-detail.scarpa.json` — a six-layer external wall
+(render / mineral-wool batt / sheathing / framing / service cavity / gypsum,
+250 mm, declared outside → inside) with a 600 × 700 mm window opening and a
+24 mm placeholder glazing pane, a three-layer flat roof meeting the wall top,
+a three-layer ground slab meeting the wall base, 12 named materials (three
+insulation layers) — and its **1:10 A3 sheet**
+`docs/renders/archdetail-detail-sheet-a501.svg` (+ `.pdf`). The new drawing
+capabilities: **leader notes** (`AnnotationKind.Leader`, class `ann-leader` —
+one per material layer visible in the cut, anchored on that layer's cut band,
+label = declared wording + evaluated thickness; the Phase 5 clearance rule is
+unchanged), **layer-boundary dimension anchors**
+(`DimensionAnchor.LayerBoundary` — the evaluated boundary plane of a declared
+constant stack) and **view-scoped dimensions** (`DimensionSpec.view`), and the
+**titleblock Paper / Revision / Date fields** (`SheetSpec.revision`,
+`SheetSpec.date`; an undeclared date prints the word `undated`, a revision
+`not claimed` — no date is ever invented). All of it is drawing metadata:
+schema v6 additive, omitted when empty, excluded from the design fingerprint,
+so **every pre-existing design digest is unchanged**. The deliberate
+regeneration of every committed sheet (titleblock fields, material-key
+thickness) and the 5 ordinary-house diagnostics (section + four elevations) whose vertical witness lines
+now start on the measured face are declared in
+[docs/phase9b-archdetail-benchmark.md](docs/phase9b-archdetail-benchmark.md),
+which carries the measured AD-M1..M5, AD-S1..S11, AD-E1..E2 verdict table
+(AD-E3 is a human look test, not claimed) and the design-eval harness checks
+(`AD-*` in `metrics/ad-benchmark.json`). Tests: `tests/phase9b_tests.blood`.
+
 ## Explicit boundaries
 
 The fast geometry path supports rectangular prisms, clipped Z intervals, and sampled height fields. Triangle meshes and analytic curved sources remain source geometry; unsupported evaluation is an error. Arbitrary curved solids, NURBS, manifold inference, watertight rooms, unsampled freeform CSG, general coupled spatial layer generation, and mixed-physics solvers are outside this branch.
