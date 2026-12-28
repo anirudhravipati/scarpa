@@ -1,0 +1,69 @@
+/// SCMB v1 encode/decode timing entry for the D7 measurement table (a
+/// development entry, not part of the product CLI): for each model file named
+/// on the command line, times `Building.from_scmb` (decode) and
+/// `Building.to_scmb` (encode: validate + encode) over 21 runs after one warm-up
+/// and prints one line per file:
+///
+///   path bytes decode_p50_ms encode_p50_ms decode_min_ms encode_min_ms
+///
+///   scarpa.scmb_bench FILE...
+///
+/// Numbers are one host's recording, not a benchmark claim.
+namespace scarpa.scmb_bench
+
+fn sort_f64(mut xs: Vec<f64>) -> () {
+    let i: u64 = 1u64
+    while i < xs.len() {
+        let key = xs[i]
+        let j = i
+        while j > 0u64 && xs[j - 1u64] > key {
+            xs[j] = xs[j - 1u64]
+            j -= 1u64
+        }
+        xs[j] = key
+        i += 1u64
+    }
+}
+
+fn ms_between(start_ns: u64, end_ns: u64) -> f64 {
+    (end_ns - start_ns).to_f64() / 1_000_000.0
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, scarpa.model.ModelError } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live, std.sys.SystemStdio } {
+        let args = std.os.args()
+        let i: u64 = 0
+        while i < args.len() {
+            let path = args[i].clone()
+            let bytes = std.sys.Fs.read(path)?
+            let length = bytes.len()
+            // Warm-up (excluded from the 21 timed samples).
+            let warm = scarpa.model.Building.from_scmb(bytes.view_of())?
+            let _warm_bytes = warm.to_scmb()?
+            let n: u64 = 21u64
+            let decode_times: Vec<f64> = []
+            let encode_times: Vec<f64> = []
+            let r: u64 = 0
+            while r < n {
+                let t0 = std.sys.Clock.now()
+                let building = scarpa.model.Building.from_scmb(bytes.view_of())?
+                let t1 = std.sys.Clock.now()
+                let encoded = building.to_scmb()?
+                let t2 = std.sys.Clock.now()
+                decode_times.push(ms_between(t0, t1))
+                encode_times.push(ms_between(t1, t2))
+                let _sizes = encoded.len() + building.design_hash().len()
+                r += 1u64
+            }
+            sort_f64(mut decode_times)
+            sort_f64(mut encode_times)
+            let decode_p50 = decode_times[n / 2u64]
+            let encode_p50 = encode_times[n / 2u64]
+            let decode_min = decode_times[0]
+            let encode_min = encode_times[0]
+            std.sys.Stdio.write_out("$path bytes=$length decode_p50_ms=${scarpa.scene_pack.fmt_ms(decode_p50)} encode_p50_ms=${scarpa.scene_pack.fmt_ms(encode_p50)} decode_min_ms=${scarpa.scene_pack.fmt_ms(decode_min)} encode_min_ms=${scarpa.scene_pack.fmt_ms(encode_min)}\n")?
+            i += 1u64
+        }
+        0
+    }
+}

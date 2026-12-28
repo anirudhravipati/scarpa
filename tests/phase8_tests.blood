@@ -717,24 +717,25 @@ test "CLI import-ifc: success writes validated files, usage exits 2, typed failu
         create_build_dir()
         std.sys.Stdio.Capture.clear_stdout()
         std.sys.Stdio.Capture.clear_stderr()
-        let code_a = scarpa.cli.dispatch(["import-ifc", SYNTHETIC.clone(), "build/phase8-g1-a.json", "build/phase8-g1-a.txt"])?
+        let code_a = scarpa.cli.dispatch(["import-ifc", SYNTHETIC.clone(), "build/phase8-g1-a.scarpa", "build/phase8-g1-a.txt"])?
         assert code_a == 0
-        let code_b = scarpa.cli.dispatch(["import-ifc", SYNTHETIC.clone(), "build/phase8-g1-b.json", "build/phase8-g1-b.txt"])?
+        let code_b = scarpa.cli.dispatch(["import-ifc", SYNTHETIC.clone(), "build/phase8-g1-b.scarpa", "build/phase8-g1-b.txt"])?
         assert code_b == 0
         let line = std.sys.Stdio.Capture.stdout_text()?
-        assert line.contains("Imported IFC4 examples/ifc/synthetic-ifc4.ifc -> ifc-synthetic-ifc4-house: 2 levels, 2 spaces, 5 imported, 1 unsupported, 1 skipped; design 88b0649070c6; wrote build/phase8-g1-b.json and report build/phase8-g1-b.txt")
-        let json_a = read("build/phase8-g1-a.json")?
-        let json_b = read("build/phase8-g1-b.json")?
-        assert json_a == json_b
+        assert line.contains("Imported IFC4 examples/ifc/synthetic-ifc4.ifc -> ifc-synthetic-ifc4-house: 2 levels, 2 spaces, 5 imported, 1 unsupported, 1 skipped; design 88b0649070c6; wrote build/phase8-g1-b.scarpa and report build/phase8-g1-b.txt")
+        // The saved building is SCMB binary; two runs are byte-identical.
+        let saved_a = std.sys.Fs.read("build/phase8-g1-a.scarpa")?
+        let saved_b = std.sys.Fs.read("build/phase8-g1-b.scarpa")?
+        assert std.bytes.eq(saved_a.view_of(), saved_b.view_of())
         assert read("build/phase8-g1-a.txt")? == read("build/phase8-g1-b.txt")?
-        let reloaded = scarpa.model.Building.from_json(json_a)?
+        let reloaded = scarpa.model.Building.from_scmb(saved_a.view_of())?
         assert reloaded.design_hash() == SYNTHETIC_DIGEST
         assert reloaded.import_source.is_some()
         // Usage error: wrong arity returns 2.
         std.sys.Stdio.Capture.clear_stderr()
         let usage = scarpa.cli.dispatch(["import-ifc", SYNTHETIC.clone()])?
         assert usage == 2
-        assert std.sys.Stdio.Capture.stderr_text()?.contains("import-ifc needs FILE.ifc, SAVED.json and optional REPORT.txt")
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("import-ifc needs FILE.ifc, SAVED.scarpa and optional REPORT.txt")
         // Typed failure: exit 1 path with `scarpa import-ifc for <path>` and no output file.
         std.sys.Stdio.Capture.clear_stderr()
         let failed: Option<u8> = try { scarpa.cli.dispatch(["import-ifc", "examples/ifc/malformed-schema.ifc", "build/phase8-should-not-exist.json"])? }

@@ -1,0 +1,3734 @@
+/// SCMB v1 typed payload encoder and decoder — GENERATED from the declared
+/// model records in src/*.blood by scripts/scmb_codegen.py. Do not edit by
+/// hand: change the model records (or the generator) and regenerate.
+///
+/// Every struct field is written in declared order with no key and no tag;
+/// enums carry a one-byte variant tag; Option<T> a one-byte presence tag
+/// (0 | 1); Vec<T> a minimal-LEB128 count then its items; u8/bool one byte;
+/// u64 minimal LEB128; i64 zigzag minimal LEB128; f64 IEEE-754 little-endian
+/// finite only (-0.0 normalised to +0.0, -0.0 refused on read); str a
+/// minimal-LEB128 index into the string table. The derived `Store.index`
+/// tables are not written (the decoder rebuilds them with `reindex`, exactly
+/// as the JSON reader does; see docs/scmb.md).
+namespace scarpa.scmb
+
+
+// ---------------------------------------------------- Entry<T> instantiations
+
+priv fn enc_entry_agent_state(mut e: Enc, v: scarpa.ecs.Entry<scarpa.model.AgentState>) -> () {
+    e.put_str(v.entity_id)
+    enc_agent_state(mut e, v.value)
+}
+
+priv fn dec_entry_agent_state(mut d: Dec) -> scarpa.ecs.Entry<scarpa.model.AgentState> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_agent_state(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_assembly(mut e: Enc, v: scarpa.ecs.Entry<scarpa.contracts.Assembly>) -> () {
+    e.put_str(v.entity_id)
+    enc_assembly(mut e, v.value)
+}
+
+priv fn dec_entry_assembly(mut d: Dec) -> scarpa.ecs.Entry<scarpa.contracts.Assembly> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_assembly(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_component(mut e: Enc, v: scarpa.ecs.Entry<scarpa.geometry.Component>) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.entity_id)
+    enc_component(mut e, v.value)?
+}
+
+priv fn dec_entry_component(mut d: Dec) -> scarpa.ecs.Entry<scarpa.geometry.Component> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_component(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_custom(mut e: Enc, v: scarpa.ecs.Entry<scarpa.ecs.Custom>) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.entity_id)
+    enc_custom(mut e, v.value)?
+}
+
+priv fn dec_entry_custom(mut d: Dec) -> scarpa.ecs.Entry<scarpa.ecs.Custom> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_custom(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_grid_ref(mut e: Enc, v: scarpa.ecs.Entry<scarpa.datums.GridRef>) -> () {
+    e.put_str(v.entity_id)
+    enc_grid_ref(mut e, v.value)
+}
+
+priv fn dec_entry_grid_ref(mut d: Dec) -> scarpa.ecs.Entry<scarpa.datums.GridRef> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_grid_ref(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_instance_field(mut e: Enc, v: scarpa.ecs.Entry<scarpa.contracts.InstanceField>) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.entity_id)
+    enc_instance_field(mut e, v.value)?
+}
+
+priv fn dec_entry_instance_field(mut d: Dec) -> scarpa.ecs.Entry<scarpa.contracts.InstanceField> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_instance_field(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_material_stack(mut e: Enc, v: scarpa.ecs.Entry<scarpa.fields.MaterialStack>) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.entity_id)
+    enc_material_stack(mut e, v.value)?
+}
+
+priv fn dec_entry_material_stack(mut d: Dec) -> scarpa.ecs.Entry<scarpa.fields.MaterialStack> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_material_stack(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_opening(mut e: Enc, v: scarpa.ecs.Entry<scarpa.ecs.Opening>) -> () {
+    e.put_str(v.entity_id)
+    enc_opening(mut e, v.value)
+}
+
+priv fn dec_entry_opening(mut d: Dec) -> scarpa.ecs.Entry<scarpa.ecs.Opening> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_opening(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_optics(mut e: Enc, v: scarpa.ecs.Entry<scarpa.ecs.Optics>) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.entity_id)
+    enc_optics(mut e, v.value)?
+}
+
+priv fn dec_entry_optics(mut d: Dec) -> scarpa.ecs.Entry<scarpa.ecs.Optics> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_optics(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_space(mut e: Enc, v: scarpa.ecs.Entry<scarpa.contracts.Space>) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.entity_id)
+    enc_space(mut e, v.value)?
+}
+
+priv fn dec_entry_space(mut d: Dec) -> scarpa.ecs.Entry<scarpa.contracts.Space> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_space(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_structure(mut e: Enc, v: scarpa.ecs.Entry<scarpa.ecs.Structure>) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.entity_id)
+    enc_structure(mut e, v.value)?
+}
+
+priv fn dec_entry_structure(mut d: Dec) -> scarpa.ecs.Entry<scarpa.ecs.Structure> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_structure(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_thermal(mut e: Enc, v: scarpa.ecs.Entry<scarpa.ecs.Thermal>) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.entity_id)
+    enc_thermal(mut e, v.value)?
+}
+
+priv fn dec_entry_thermal(mut d: Dec) -> scarpa.ecs.Entry<scarpa.ecs.Thermal> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = dec_thermal(mut d)?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+priv fn enc_entry_str(mut e: Enc, v: scarpa.ecs.Entry<str>) -> () {
+    e.put_str(v.entity_id)
+    e.put_str(v.value)
+}
+
+priv fn dec_entry_str(mut d: Dec) -> scarpa.ecs.Entry<str> fails { scarpa.model.ModelError } {
+    let f_entity_id = d.get_str()?
+    let f_value = d.get_str()?
+    scarpa.ecs.Entry { entity_id: f_entity_id, value: f_value }
+}
+
+// ---------------------------------------------------- declared model records
+
+priv fn enc_analysis_graph(mut e: Enc, v: scarpa.analysis.AnalysisGraph) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.nodes.len())
+    for item_1 in v.nodes {
+        enc_analysis_node(mut e, item_1)?
+    }
+}
+
+priv fn dec_analysis_graph(mut d: Dec) -> scarpa.analysis.AnalysisGraph fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("analysis_graph.nodes")?
+    let f_nodes: Vec<scarpa.analysis.AnalysisNode> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_analysis_node(mut d)?
+        f_nodes.push(item_1)
+    }
+    scarpa.analysis.AnalysisGraph { nodes: f_nodes }
+}
+
+priv fn enc_analysis_kind(mut e: Enc, v: scarpa.analysis.AnalysisKind) -> () {
+    match v {
+        .Steady => e.put_u8(0u8),
+        .PeriodicSteady => e.put_u8(1u8),
+        .DesignLoadCase => e.put_u8(2u8),
+        .QuasiSteadyTimeSeries => e.put_u8(3u8),
+        .Transient => e.put_u8(4u8),
+    }
+}
+
+priv fn dec_analysis_kind(mut d: Dec) -> scarpa.analysis.AnalysisKind fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.analysis.AnalysisKind.Steady,
+        1u8 => scarpa.analysis.AnalysisKind.PeriodicSteady,
+        2u8 => scarpa.analysis.AnalysisKind.DesignLoadCase,
+        3u8 => scarpa.analysis.AnalysisKind.QuasiSteadyTimeSeries,
+        4u8 => scarpa.analysis.AnalysisKind.Transient,
+        _ => fail d.err("unknown AnalysisKind variant tag $tag"),
+    }
+}
+
+priv fn enc_analysis_node(mut e: Enc, v: scarpa.analysis.AnalysisNode) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.id)
+    e.put_str(v.kernel)
+    e.put_u64(v.depends_on.len())
+    for item_1 in v.depends_on {
+        e.put_str(item_1)
+    }
+    e.put_str(v.solver_version)
+    match v.time_step_seconds {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            e.put_i64(x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    enc_numeric_tolerance(mut e, v.tolerance)?
+}
+
+priv fn dec_analysis_node(mut d: Dec) -> scarpa.analysis.AnalysisNode fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_kernel = d.get_str()?
+    let n_1 = d.get_count("analysis_node.depends_on")?
+    let f_depends_on: Vec<str> = []
+    for _ in 0..n_1 {
+        let item_1 = d.get_str()?
+        f_depends_on.push(item_1)
+    }
+    let f_solver_version = d.get_str()?
+    let p_2 = d.get_presence("analysis_node.time_step_seconds")?
+    let f_time_step_seconds: Option<i64> = if p_2 == 1u8 {
+        let inner_2 = d.get_i64("analysis_node.time_step_seconds")?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    let f_tolerance = dec_numeric_tolerance(mut d)?
+    scarpa.analysis.AnalysisNode { id: f_id, kernel: f_kernel, depends_on: f_depends_on, solver_version: f_solver_version, time_step_seconds: f_time_step_seconds, tolerance: f_tolerance }
+}
+
+priv fn enc_boundary_condition(mut e: Enc, v: scarpa.analysis.BoundaryCondition) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.id)
+    enc_boundary_sample(mut e, v.sample)?
+    enc_input_provenance(mut e, v.provenance)?
+}
+
+priv fn dec_boundary_condition(mut d: Dec) -> scarpa.analysis.BoundaryCondition fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_sample = dec_boundary_sample(mut d)?
+    let f_provenance = dec_input_provenance(mut d)?
+    scarpa.analysis.BoundaryCondition { id: f_id, sample: f_sample, provenance: f_provenance }
+}
+
+priv fn enc_boundary_sample(mut e: Enc, v: scarpa.analysis.BoundarySample) -> () fails { scarpa.model.ModelError } {
+    match v.indoor_air_temperature_millic {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_i64(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.outdoor_air_temperature_millic {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            e.put_i64(x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.ground_temperature_millic {
+        .Some(x_3) => {
+            e.put_u8(1u8)
+            e.put_i64(x_3)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.outdoor_relative_humidity_ppm {
+        .Some(x_4) => {
+            e.put_u8(1u8)
+            e.put_u64(x_4)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.direct_normal_irradiance_w_m2 {
+        .Some(x_5) => {
+            e.put_u8(1u8)
+            e.put_f64(x_5)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.diffuse_horizontal_irradiance_w_m2 {
+        .Some(x_6) => {
+            e.put_u8(1u8)
+            e.put_f64(x_6)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.longwave_sky_irradiance_w_m2 {
+        .Some(x_7) => {
+            e.put_u8(1u8)
+            e.put_f64(x_7)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.wind_pressure_pa {
+        .Some(x_8) => {
+            e.put_u8(1u8)
+            e.put_f64(x_8)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.wind_direction_millidegrees {
+        .Some(x_9) => {
+            e.put_u8(1u8)
+            e.put_i64(x_9)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.rain_rate_mm_h {
+        .Some(x_10) => {
+            e.put_u8(1u8)
+            e.put_f64(x_10)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.snow_load_pa {
+        .Some(x_11) => {
+            e.put_u8(1u8)
+            e.put_f64(x_11)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.surface_wetness_fraction {
+        .Some(x_12) => {
+            e.put_u8(1u8)
+            e.put_f64(x_12)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.dust_extinction_fraction {
+        .Some(x_13) => {
+            e.put_u8(1u8)
+            e.put_f64(x_13)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.occupancy_gain_w_m2 {
+        .Some(x_14) => {
+            e.put_u8(1u8)
+            e.put_f64(x_14)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_boundary_sample(mut d: Dec) -> scarpa.analysis.BoundarySample fails { scarpa.model.ModelError } {
+    let p_1 = d.get_presence("boundary_sample.indoor_air_temperature_millic")?
+    let f_indoor_air_temperature_millic: Option<i64> = if p_1 == 1u8 {
+        let inner_1 = d.get_i64("boundary_sample.indoor_air_temperature_millic")?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let p_2 = d.get_presence("boundary_sample.outdoor_air_temperature_millic")?
+    let f_outdoor_air_temperature_millic: Option<i64> = if p_2 == 1u8 {
+        let inner_2 = d.get_i64("boundary_sample.outdoor_air_temperature_millic")?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    let p_3 = d.get_presence("boundary_sample.ground_temperature_millic")?
+    let f_ground_temperature_millic: Option<i64> = if p_3 == 1u8 {
+        let inner_3 = d.get_i64("boundary_sample.ground_temperature_millic")?
+        Option.Some(inner_3)
+    } else {
+        Option.None
+    }
+    let p_4 = d.get_presence("boundary_sample.outdoor_relative_humidity_ppm")?
+    let f_outdoor_relative_humidity_ppm: Option<u64> = if p_4 == 1u8 {
+        let inner_4 = d.get_u64("boundary_sample.outdoor_relative_humidity_ppm")?
+        Option.Some(inner_4)
+    } else {
+        Option.None
+    }
+    let p_5 = d.get_presence("boundary_sample.direct_normal_irradiance_w_m2")?
+    let f_direct_normal_irradiance_w_m2: Option<f64> = if p_5 == 1u8 {
+        let inner_5 = d.get_f64("boundary_sample.direct_normal_irradiance_w_m2")?
+        Option.Some(inner_5)
+    } else {
+        Option.None
+    }
+    let p_6 = d.get_presence("boundary_sample.diffuse_horizontal_irradiance_w_m2")?
+    let f_diffuse_horizontal_irradiance_w_m2: Option<f64> = if p_6 == 1u8 {
+        let inner_6 = d.get_f64("boundary_sample.diffuse_horizontal_irradiance_w_m2")?
+        Option.Some(inner_6)
+    } else {
+        Option.None
+    }
+    let p_7 = d.get_presence("boundary_sample.longwave_sky_irradiance_w_m2")?
+    let f_longwave_sky_irradiance_w_m2: Option<f64> = if p_7 == 1u8 {
+        let inner_7 = d.get_f64("boundary_sample.longwave_sky_irradiance_w_m2")?
+        Option.Some(inner_7)
+    } else {
+        Option.None
+    }
+    let p_8 = d.get_presence("boundary_sample.wind_pressure_pa")?
+    let f_wind_pressure_pa: Option<f64> = if p_8 == 1u8 {
+        let inner_8 = d.get_f64("boundary_sample.wind_pressure_pa")?
+        Option.Some(inner_8)
+    } else {
+        Option.None
+    }
+    let p_9 = d.get_presence("boundary_sample.wind_direction_millidegrees")?
+    let f_wind_direction_millidegrees: Option<i64> = if p_9 == 1u8 {
+        let inner_9 = d.get_i64("boundary_sample.wind_direction_millidegrees")?
+        Option.Some(inner_9)
+    } else {
+        Option.None
+    }
+    let p_10 = d.get_presence("boundary_sample.rain_rate_mm_h")?
+    let f_rain_rate_mm_h: Option<f64> = if p_10 == 1u8 {
+        let inner_10 = d.get_f64("boundary_sample.rain_rate_mm_h")?
+        Option.Some(inner_10)
+    } else {
+        Option.None
+    }
+    let p_11 = d.get_presence("boundary_sample.snow_load_pa")?
+    let f_snow_load_pa: Option<f64> = if p_11 == 1u8 {
+        let inner_11 = d.get_f64("boundary_sample.snow_load_pa")?
+        Option.Some(inner_11)
+    } else {
+        Option.None
+    }
+    let p_12 = d.get_presence("boundary_sample.surface_wetness_fraction")?
+    let f_surface_wetness_fraction: Option<f64> = if p_12 == 1u8 {
+        let inner_12 = d.get_f64("boundary_sample.surface_wetness_fraction")?
+        Option.Some(inner_12)
+    } else {
+        Option.None
+    }
+    let p_13 = d.get_presence("boundary_sample.dust_extinction_fraction")?
+    let f_dust_extinction_fraction: Option<f64> = if p_13 == 1u8 {
+        let inner_13 = d.get_f64("boundary_sample.dust_extinction_fraction")?
+        Option.Some(inner_13)
+    } else {
+        Option.None
+    }
+    let p_14 = d.get_presence("boundary_sample.occupancy_gain_w_m2")?
+    let f_occupancy_gain_w_m2: Option<f64> = if p_14 == 1u8 {
+        let inner_14 = d.get_f64("boundary_sample.occupancy_gain_w_m2")?
+        Option.Some(inner_14)
+    } else {
+        Option.None
+    }
+    scarpa.analysis.BoundarySample { indoor_air_temperature_millic: f_indoor_air_temperature_millic, outdoor_air_temperature_millic: f_outdoor_air_temperature_millic, ground_temperature_millic: f_ground_temperature_millic, outdoor_relative_humidity_ppm: f_outdoor_relative_humidity_ppm, direct_normal_irradiance_w_m2: f_direct_normal_irradiance_w_m2, diffuse_horizontal_irradiance_w_m2: f_diffuse_horizontal_irradiance_w_m2, longwave_sky_irradiance_w_m2: f_longwave_sky_irradiance_w_m2, wind_pressure_pa: f_wind_pressure_pa, wind_direction_millidegrees: f_wind_direction_millidegrees, rain_rate_mm_h: f_rain_rate_mm_h, snow_load_pa: f_snow_load_pa, surface_wetness_fraction: f_surface_wetness_fraction, dust_extinction_fraction: f_dust_extinction_fraction, occupancy_gain_w_m2: f_occupancy_gain_w_m2 }
+}
+
+priv fn enc_indexed_boundary_sample(mut e: Enc, v: scarpa.analysis.IndexedBoundarySample) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.index)
+    enc_boundary_sample(mut e, v.sample)?
+}
+
+priv fn dec_indexed_boundary_sample(mut d: Dec) -> scarpa.analysis.IndexedBoundarySample fails { scarpa.model.ModelError } {
+    let f_index = d.get_u64("indexed_boundary_sample.index")?
+    let f_sample = dec_boundary_sample(mut d)?
+    scarpa.analysis.IndexedBoundarySample { index: f_index, sample: f_sample }
+}
+
+priv fn enc_indexed_time_series(mut e: Enc, v: scarpa.analysis.IndexedTimeSeries) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.schema_version)
+    e.put_str(v.id)
+    enc_unit_system(mut e, v.units)
+    enc_time_interpolation(mut e, v.interpolation)
+    enc_input_provenance(mut e, v.provenance)?
+    e.put_u64(v.samples.len())
+    for item_1 in v.samples {
+        enc_indexed_boundary_sample(mut e, item_1)?
+    }
+}
+
+priv fn dec_indexed_time_series(mut d: Dec) -> scarpa.analysis.IndexedTimeSeries fails { scarpa.model.ModelError } {
+    let f_schema_version = d.get_u64("indexed_time_series.schema_version")?
+    let f_id = d.get_str()?
+    let f_units = dec_unit_system(mut d)?
+    let f_interpolation = dec_time_interpolation(mut d)?
+    let f_provenance = dec_input_provenance(mut d)?
+    let n_1 = d.get_count("indexed_time_series.samples")?
+    let f_samples: Vec<scarpa.analysis.IndexedBoundarySample> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_indexed_boundary_sample(mut d)?
+        f_samples.push(item_1)
+    }
+    scarpa.analysis.IndexedTimeSeries { schema_version: f_schema_version, id: f_id, units: f_units, interpolation: f_interpolation, provenance: f_provenance, samples: f_samples }
+}
+
+priv fn enc_input_provenance(mut e: Enc, v: scarpa.analysis.InputProvenance) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.source)
+    e.put_str(v.revision)
+    e.put_str(v.applicability)
+    match v.uncertainty_fraction {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_f64(x_1)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_input_provenance(mut d: Dec) -> scarpa.analysis.InputProvenance fails { scarpa.model.ModelError } {
+    let f_source = d.get_str()?
+    let f_revision = d.get_str()?
+    let f_applicability = d.get_str()?
+    let p_1 = d.get_presence("input_provenance.uncertainty_fraction")?
+    let f_uncertainty_fraction: Option<f64> = if p_1 == 1u8 {
+        let inner_1 = d.get_f64("input_provenance.uncertainty_fraction")?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    scarpa.analysis.InputProvenance { source: f_source, revision: f_revision, applicability: f_applicability, uncertainty_fraction: f_uncertainty_fraction }
+}
+
+priv fn enc_numeric_tolerance(mut e: Enc, v: scarpa.analysis.NumericTolerance) -> () fails { scarpa.model.ModelError } {
+    e.put_f64(v.absolute)?
+    e.put_f64(v.relative)?
+    e.put_str(v.units)
+}
+
+priv fn dec_numeric_tolerance(mut d: Dec) -> scarpa.analysis.NumericTolerance fails { scarpa.model.ModelError } {
+    let f_absolute = d.get_f64("numeric_tolerance.absolute")?
+    let f_relative = d.get_f64("numeric_tolerance.relative")?
+    let f_units = d.get_str()?
+    scarpa.analysis.NumericTolerance { absolute: f_absolute, relative: f_relative, units: f_units }
+}
+
+priv fn enc_resource_budget(mut e: Enc, v: scarpa.analysis.ResourceBudget) -> () {
+    e.put_u64(v.max_entities)
+    e.put_u64(v.max_component_records)
+    e.put_u64(v.max_recipe_nodes)
+    e.put_u64(v.max_evaluated_solids)
+    e.put_u64(v.max_material_patch_evaluations)
+}
+
+priv fn dec_resource_budget(mut d: Dec) -> scarpa.analysis.ResourceBudget fails { scarpa.model.ModelError } {
+    let f_max_entities = d.get_u64("resource_budget.max_entities")?
+    let f_max_component_records = d.get_u64("resource_budget.max_component_records")?
+    let f_max_recipe_nodes = d.get_u64("resource_budget.max_recipe_nodes")?
+    let f_max_evaluated_solids = d.get_u64("resource_budget.max_evaluated_solids")?
+    let f_max_material_patch_evaluations = d.get_u64("resource_budget.max_material_patch_evaluations")?
+    scarpa.analysis.ResourceBudget { max_entities: f_max_entities, max_component_records: f_max_component_records, max_recipe_nodes: f_max_recipe_nodes, max_evaluated_solids: f_max_evaluated_solids, max_material_patch_evaluations: f_max_material_patch_evaluations }
+}
+
+priv fn enc_run_state(mut e: Enc, v: scarpa.analysis.RunState) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.owner_id)
+    match v.owner_index {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_u64(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.node_index {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            e.put_u64(x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.depth_um {
+        .Some(x_3) => {
+            e.put_u8(1u8)
+            e.put_i64(x_3)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    enc_state_field(mut e, v.field)
+    enc_state_value(mut e, v.value)?
+}
+
+priv fn dec_run_state(mut d: Dec) -> scarpa.analysis.RunState fails { scarpa.model.ModelError } {
+    let f_owner_id = d.get_str()?
+    let p_1 = d.get_presence("run_state.owner_index")?
+    let f_owner_index: Option<u64> = if p_1 == 1u8 {
+        let inner_1 = d.get_u64("run_state.owner_index")?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let p_2 = d.get_presence("run_state.node_index")?
+    let f_node_index: Option<u64> = if p_2 == 1u8 {
+        let inner_2 = d.get_u64("run_state.node_index")?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    let p_3 = d.get_presence("run_state.depth_um")?
+    let f_depth_um: Option<i64> = if p_3 == 1u8 {
+        let inner_3 = d.get_i64("run_state.depth_um")?
+        Option.Some(inner_3)
+    } else {
+        Option.None
+    }
+    let f_field = dec_state_field(mut d)?
+    let f_value = dec_state_value(mut d)?
+    scarpa.analysis.RunState { owner_id: f_owner_id, owner_index: f_owner_index, node_index: f_node_index, depth_um: f_depth_um, field: f_field, value: f_value }
+}
+
+priv fn enc_run_status(mut e: Enc, v: scarpa.analysis.RunStatus) -> () {
+    match v {
+        .Defined => e.put_u8(0u8),
+        .Resumable => e.put_u8(1u8),
+        .Completed => e.put_u8(2u8),
+        .Unsupported { detail: g_detail } => {
+            e.put_u8(3u8)
+            e.put_str(g_detail)
+        },
+    }
+}
+
+priv fn dec_run_status(mut d: Dec) -> scarpa.analysis.RunStatus fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.analysis.RunStatus.Defined,
+        1u8 => scarpa.analysis.RunStatus.Resumable,
+        2u8 => scarpa.analysis.RunStatus.Completed,
+        3u8 => {
+            let f_detail = d.get_str()?
+            scarpa.analysis.RunStatus.Unsupported { detail: f_detail }
+        },
+        _ => fail d.err("unknown RunStatus variant tag $tag"),
+    }
+}
+
+priv fn enc_scenario(mut e: Enc, v: scarpa.analysis.Scenario) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.schema_version)
+    e.put_str(v.id)
+    enc_unit_system(mut e, v.units)
+    enc_analysis_kind(mut e, v.kind)
+    enc_time_axis(mut e, v.time)
+    e.put_u64(v.conditions.len())
+    for item_1 in v.conditions {
+        enc_boundary_condition(mut e, item_1)?
+    }
+    match v.time_series {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            enc_indexed_time_series(mut e, x_2)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    enc_analysis_graph(mut e, v.graph)?
+}
+
+priv fn dec_scenario(mut d: Dec) -> scarpa.analysis.Scenario fails { scarpa.model.ModelError } {
+    let f_schema_version = d.get_u64("scenario.schema_version")?
+    let f_id = d.get_str()?
+    let f_units = dec_unit_system(mut d)?
+    let f_kind = dec_analysis_kind(mut d)?
+    let f_time = dec_time_axis(mut d)?
+    let n_1 = d.get_count("scenario.conditions")?
+    let f_conditions: Vec<scarpa.analysis.BoundaryCondition> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_boundary_condition(mut d)?
+        f_conditions.push(item_1)
+    }
+    let p_2 = d.get_presence("scenario.time_series")?
+    let f_time_series: Option<scarpa.analysis.IndexedTimeSeries> = if p_2 == 1u8 {
+        let inner_2 = dec_indexed_time_series(mut d)?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    let f_graph = dec_analysis_graph(mut d)?
+    scarpa.analysis.Scenario { schema_version: f_schema_version, id: f_id, units: f_units, kind: f_kind, time: f_time, conditions: f_conditions, time_series: f_time_series, graph: f_graph }
+}
+
+priv fn enc_site(mut e: Enc, v: scarpa.analysis.Site) -> () {
+    e.put_str(v.location)
+    e.put_i64(v.latitude_microdegrees)
+    e.put_i64(v.longitude_microdegrees)
+    e.put_i64(v.north_azimuth_millidegrees)
+    enc_azimuth_convention(mut e, v.azimuth_convention)
+}
+
+priv fn dec_site(mut d: Dec) -> scarpa.analysis.Site fails { scarpa.model.ModelError } {
+    let f_location = d.get_str()?
+    let f_latitude_microdegrees = d.get_i64("site.latitude_microdegrees")?
+    let f_longitude_microdegrees = d.get_i64("site.longitude_microdegrees")?
+    let f_north_azimuth_millidegrees = d.get_i64("site.north_azimuth_millidegrees")?
+    let f_azimuth_convention = dec_azimuth_convention(mut d)?
+    scarpa.analysis.Site { location: f_location, latitude_microdegrees: f_latitude_microdegrees, longitude_microdegrees: f_longitude_microdegrees, north_azimuth_millidegrees: f_north_azimuth_millidegrees, azimuth_convention: f_azimuth_convention }
+}
+
+priv fn enc_solver_run(mut e: Enc, v: scarpa.analysis.SolverRun) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.schema_version)
+    e.put_str(v.id)
+    e.put_str(v.scenario_id)
+    e.put_str(v.design_hash)
+    e.put_str(v.scenario_hash)
+    e.put_str(v.solver_version)
+    e.put_str(v.discretization)
+    enc_analysis_kind(mut e, v.kind)
+    enc_run_status(mut e, v.status)
+    match v.checkpoint_step {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_u64(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.iteration {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            e.put_u64(x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    e.put_u64(v.integrator_history.len())
+    for item_3 in v.integrator_history {
+        e.put_str(item_3)
+    }
+    e.put_u64(v.states.len())
+    for item_4 in v.states {
+        enc_run_state(mut e, item_4)?
+    }
+    e.put_flag(v.complete_checkpoint)
+}
+
+priv fn dec_solver_run(mut d: Dec) -> scarpa.analysis.SolverRun fails { scarpa.model.ModelError } {
+    let f_schema_version = d.get_u64("solver_run.schema_version")?
+    let f_id = d.get_str()?
+    let f_scenario_id = d.get_str()?
+    let f_design_hash = d.get_str()?
+    let f_scenario_hash = d.get_str()?
+    let f_solver_version = d.get_str()?
+    let f_discretization = d.get_str()?
+    let f_kind = dec_analysis_kind(mut d)?
+    let f_status = dec_run_status(mut d)?
+    let p_1 = d.get_presence("solver_run.checkpoint_step")?
+    let f_checkpoint_step: Option<u64> = if p_1 == 1u8 {
+        let inner_1 = d.get_u64("solver_run.checkpoint_step")?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let p_2 = d.get_presence("solver_run.iteration")?
+    let f_iteration: Option<u64> = if p_2 == 1u8 {
+        let inner_2 = d.get_u64("solver_run.iteration")?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    let n_3 = d.get_count("solver_run.integrator_history")?
+    let f_integrator_history: Vec<str> = []
+    for _ in 0..n_3 {
+        let item_3 = d.get_str()?
+        f_integrator_history.push(item_3)
+    }
+    let n_4 = d.get_count("solver_run.states")?
+    let f_states: Vec<scarpa.analysis.RunState> = []
+    for _ in 0..n_4 {
+        let item_4 = dec_run_state(mut d)?
+        f_states.push(item_4)
+    }
+    let f_complete_checkpoint = d.get_flag()?
+    scarpa.analysis.SolverRun { schema_version: f_schema_version, id: f_id, scenario_id: f_scenario_id, design_hash: f_design_hash, scenario_hash: f_scenario_hash, solver_version: f_solver_version, discretization: f_discretization, kind: f_kind, status: f_status, checkpoint_step: f_checkpoint_step, iteration: f_iteration, integrator_history: f_integrator_history, states: f_states, complete_checkpoint: f_complete_checkpoint }
+}
+
+priv fn enc_state_field(mut e: Enc, v: scarpa.analysis.StateField) -> () {
+    match v {
+        .LayerTemperature => e.put_u8(0u8),
+        .LayerMoisture => e.put_u8(1u8),
+        .FrostState => e.put_u8(2u8),
+        .ControllerMode => e.put_u8(3u8),
+        .CreepStrain => e.put_u8(4u8),
+        .ShrinkageStrain => e.put_u8(5u8),
+        .OpeningPosition => e.put_u8(6u8),
+        .BlindPosition => e.put_u8(7u8),
+        .Load => e.put_u8(8u8),
+        .Pressure => e.put_u8(9u8),
+    }
+}
+
+priv fn dec_state_field(mut d: Dec) -> scarpa.analysis.StateField fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.analysis.StateField.LayerTemperature,
+        1u8 => scarpa.analysis.StateField.LayerMoisture,
+        2u8 => scarpa.analysis.StateField.FrostState,
+        3u8 => scarpa.analysis.StateField.ControllerMode,
+        4u8 => scarpa.analysis.StateField.CreepStrain,
+        5u8 => scarpa.analysis.StateField.ShrinkageStrain,
+        6u8 => scarpa.analysis.StateField.OpeningPosition,
+        7u8 => scarpa.analysis.StateField.BlindPosition,
+        8u8 => scarpa.analysis.StateField.Load,
+        9u8 => scarpa.analysis.StateField.Pressure,
+        _ => fail d.err("unknown StateField variant tag $tag"),
+    }
+}
+
+priv fn enc_state_value(mut e: Enc, v: scarpa.analysis.StateValue) -> () fails { scarpa.model.ModelError } {
+    match v {
+        .Int { value: g_value } => {
+            e.put_u8(0u8)
+            e.put_i64(g_value)
+        },
+        .Float { value: g_value } => {
+            e.put_u8(1u8)
+            e.put_f64(g_value)?
+        },
+        .Bool { value: g_value } => {
+            e.put_u8(2u8)
+            e.put_flag(g_value)
+        },
+        .Text { value: g_value } => {
+            e.put_u8(3u8)
+            e.put_str(g_value)
+        },
+        .Unit { value: g_value, unit: g_unit } => {
+            e.put_u8(4u8)
+            e.put_f64(g_value)?
+            e.put_str(g_unit)
+        },
+    }
+}
+
+priv fn dec_state_value(mut d: Dec) -> scarpa.analysis.StateValue fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_value = d.get_i64("state_value.Int.value")?
+            scarpa.analysis.StateValue.Int { value: f_value }
+        },
+        1u8 => {
+            let f_value = d.get_f64("state_value.Float.value")?
+            scarpa.analysis.StateValue.Float { value: f_value }
+        },
+        2u8 => {
+            let f_value = d.get_flag()?
+            scarpa.analysis.StateValue.Bool { value: f_value }
+        },
+        3u8 => {
+            let f_value = d.get_str()?
+            scarpa.analysis.StateValue.Text { value: f_value }
+        },
+        4u8 => {
+            let f_value = d.get_f64("state_value.Unit.value")?
+            let f_unit = d.get_str()?
+            scarpa.analysis.StateValue.Unit { value: f_value, unit: f_unit }
+        },
+        _ => fail d.err("unknown StateValue variant tag $tag"),
+    }
+}
+
+priv fn enc_time_axis(mut e: Enc, v: scarpa.analysis.TimeAxis) -> () {
+    match v {
+        .Instant { utc_epoch_seconds: g_utc_epoch_seconds } => {
+            e.put_u8(0u8)
+            e.put_i64(g_utc_epoch_seconds)
+        },
+        .Discrete { start_utc_epoch_seconds: g_start_utc_epoch_seconds, duration_seconds: g_duration_seconds, step_seconds: g_step_seconds, timezone: g_timezone, dst_rule: g_dst_rule } => {
+            e.put_u8(1u8)
+            e.put_i64(g_start_utc_epoch_seconds)
+            e.put_i64(g_duration_seconds)
+            e.put_i64(g_step_seconds)
+            e.put_str(g_timezone)
+            e.put_str(g_dst_rule)
+        },
+    }
+}
+
+priv fn dec_time_axis(mut d: Dec) -> scarpa.analysis.TimeAxis fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_utc_epoch_seconds = d.get_i64("time_axis.Instant.utc_epoch_seconds")?
+            scarpa.analysis.TimeAxis.Instant { utc_epoch_seconds: f_utc_epoch_seconds }
+        },
+        1u8 => {
+            let f_start_utc_epoch_seconds = d.get_i64("time_axis.Discrete.start_utc_epoch_seconds")?
+            let f_duration_seconds = d.get_i64("time_axis.Discrete.duration_seconds")?
+            let f_step_seconds = d.get_i64("time_axis.Discrete.step_seconds")?
+            let f_timezone = d.get_str()?
+            let f_dst_rule = d.get_str()?
+            scarpa.analysis.TimeAxis.Discrete { start_utc_epoch_seconds: f_start_utc_epoch_seconds, duration_seconds: f_duration_seconds, step_seconds: f_step_seconds, timezone: f_timezone, dst_rule: f_dst_rule }
+        },
+        _ => fail d.err("unknown TimeAxis variant tag $tag"),
+    }
+}
+
+priv fn enc_time_interpolation(mut e: Enc, v: scarpa.analysis.TimeInterpolation) -> () {
+    match v {
+        .Step => e.put_u8(0u8),
+        .Linear => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_time_interpolation(mut d: Dec) -> scarpa.analysis.TimeInterpolation fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.analysis.TimeInterpolation.Step,
+        1u8 => scarpa.analysis.TimeInterpolation.Linear,
+        _ => fail d.err("unknown TimeInterpolation variant tag $tag"),
+    }
+}
+
+priv fn enc_unit_system(mut e: Enc, v: scarpa.analysis.UnitSystem) -> () {
+    match v {
+        .SI_v1 => e.put_u8(0u8),
+    }
+}
+
+priv fn dec_unit_system(mut d: Dec) -> scarpa.analysis.UnitSystem fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.analysis.UnitSystem.SI_v1,
+        _ => fail d.err("unknown UnitSystem variant tag $tag"),
+    }
+}
+
+priv fn enc_dimension_anchor(mut e: Enc, v: scarpa.annotations.DimensionAnchor) -> () {
+    match v {
+        .EntityFace { entity_id: g_entity_id, face: g_face } => {
+            e.put_u8(0u8)
+            e.put_str(g_entity_id)
+            enc_reference_face(mut e, g_face)
+        },
+        .Grid { grid_id: g_grid_id, axis_label: g_axis_label } => {
+            e.put_u8(1u8)
+            e.put_str(g_grid_id)
+            e.put_str(g_axis_label)
+        },
+        .LevelDatum { level_id: g_level_id } => {
+            e.put_u8(2u8)
+            e.put_str(g_level_id)
+        },
+        .Port { port_id: g_port_id } => {
+            e.put_u8(3u8)
+            e.put_str(g_port_id)
+        },
+        .LayerBoundary { entity_id: g_entity_id, boundary: g_boundary } => {
+            e.put_u8(4u8)
+            e.put_str(g_entity_id)
+            e.put_u64(g_boundary)
+        },
+    }
+}
+
+priv fn dec_dimension_anchor(mut d: Dec) -> scarpa.annotations.DimensionAnchor fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_entity_id = d.get_str()?
+            let f_face = dec_reference_face(mut d)?
+            scarpa.annotations.DimensionAnchor.EntityFace { entity_id: f_entity_id, face: f_face }
+        },
+        1u8 => {
+            let f_grid_id = d.get_str()?
+            let f_axis_label = d.get_str()?
+            scarpa.annotations.DimensionAnchor.Grid { grid_id: f_grid_id, axis_label: f_axis_label }
+        },
+        2u8 => {
+            let f_level_id = d.get_str()?
+            scarpa.annotations.DimensionAnchor.LevelDatum { level_id: f_level_id }
+        },
+        3u8 => {
+            let f_port_id = d.get_str()?
+            scarpa.annotations.DimensionAnchor.Port { port_id: f_port_id }
+        },
+        4u8 => {
+            let f_entity_id = d.get_str()?
+            let f_boundary = d.get_u64("dimension_anchor.LayerBoundary.boundary")?
+            scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: f_entity_id, boundary: f_boundary }
+        },
+        _ => fail d.err("unknown DimensionAnchor variant tag $tag"),
+    }
+}
+
+priv fn enc_dimension_spec(mut e: Enc, v: scarpa.annotations.DimensionSpec) -> () {
+    e.put_str(v.id)
+    enc_dimension_anchor(mut e, v.from)
+    enc_dimension_anchor(mut e, v.to)
+    e.put_u8(v.direction)
+    e.put_i64(v.offset_um)
+    match v.view {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_str(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_dimension_spec(mut d: Dec) -> scarpa.annotations.DimensionSpec fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_from = dec_dimension_anchor(mut d)?
+    let f_to = dec_dimension_anchor(mut d)?
+    let f_direction = d.get_u8()?
+    let f_offset_um = d.get_i64("dimension_spec.offset_um")?
+    let p_1 = d.get_presence("dimension_spec.view")?
+    let f_view: Option<str> = if p_1 == 1u8 {
+        let inner_1 = d.get_str()?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    scarpa.annotations.DimensionSpec { id: f_id, from: f_from, to: f_to, direction: f_direction, offset_um: f_offset_um, view: f_view }
+}
+
+priv fn enc_door_swing_spec(mut e: Enc, v: scarpa.annotations.DoorSwingSpec) -> () {
+    e.put_str(v.opening_id)
+    e.put_flag(v.hinge_at_max_u)
+    e.put_flag(v.toward_positive_y)
+}
+
+priv fn dec_door_swing_spec(mut d: Dec) -> scarpa.annotations.DoorSwingSpec fails { scarpa.model.ModelError } {
+    let f_opening_id = d.get_str()?
+    let f_hinge_at_max_u = d.get_flag()?
+    let f_toward_positive_y = d.get_flag()?
+    scarpa.annotations.DoorSwingSpec { opening_id: f_opening_id, hinge_at_max_u: f_hinge_at_max_u, toward_positive_y: f_toward_positive_y }
+}
+
+priv fn enc_leader_anchor(mut e: Enc, v: scarpa.annotations.LeaderAnchor) -> () {
+    match v {
+        .LayerBand { entity_id: g_entity_id, layer_index: g_layer_index } => {
+            e.put_u8(0u8)
+            e.put_str(g_entity_id)
+            e.put_u64(g_layer_index)
+        },
+        .EntityFace { entity_id: g_entity_id, face: g_face } => {
+            e.put_u8(1u8)
+            e.put_str(g_entity_id)
+            enc_reference_face(mut e, g_face)
+        },
+    }
+}
+
+priv fn dec_leader_anchor(mut d: Dec) -> scarpa.annotations.LeaderAnchor fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_entity_id = d.get_str()?
+            let f_layer_index = d.get_u64("leader_anchor.LayerBand.layer_index")?
+            scarpa.annotations.LeaderAnchor.LayerBand { entity_id: f_entity_id, layer_index: f_layer_index }
+        },
+        1u8 => {
+            let f_entity_id = d.get_str()?
+            let f_face = dec_reference_face(mut d)?
+            scarpa.annotations.LeaderAnchor.EntityFace { entity_id: f_entity_id, face: f_face }
+        },
+        _ => fail d.err("unknown LeaderAnchor variant tag $tag"),
+    }
+}
+
+priv fn enc_leader_spec(mut e: Enc, v: scarpa.annotations.LeaderSpec) -> () {
+    e.put_str(v.id)
+    enc_leader_anchor(mut e, v.anchor)
+    e.put_str(v.text)
+}
+
+priv fn dec_leader_spec(mut d: Dec) -> scarpa.annotations.LeaderSpec fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_anchor = dec_leader_anchor(mut d)?
+    let f_text = d.get_str()?
+    scarpa.annotations.LeaderSpec { id: f_id, anchor: f_anchor, text: f_text }
+}
+
+priv fn enc_marker_view(mut e: Enc, v: scarpa.annotations.MarkerView) -> () {
+    match v {
+        .Elevation { side: g_side } => {
+            e.put_u8(0u8)
+            enc_elevation_side(mut e, g_side)
+        },
+        .Section { axis: g_axis, position_um: g_position_um, look: g_look } => {
+            e.put_u8(1u8)
+            e.put_u8(g_axis)
+            e.put_i64(g_position_um)
+            enc_cut_look(mut e, g_look)
+        },
+        .PlanCut { level_id: g_level_id, cut_height_um: g_cut_height_um } => {
+            e.put_u8(2u8)
+            e.put_str(g_level_id)
+            e.put_i64(g_cut_height_um)
+        },
+    }
+}
+
+priv fn dec_marker_view(mut d: Dec) -> scarpa.annotations.MarkerView fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_side = dec_elevation_side(mut d)?
+            scarpa.annotations.MarkerView.Elevation { side: f_side }
+        },
+        1u8 => {
+            let f_axis = d.get_u8()?
+            let f_position_um = d.get_i64("marker_view.Section.position_um")?
+            let f_look = dec_cut_look(mut d)?
+            scarpa.annotations.MarkerView.Section { axis: f_axis, position_um: f_position_um, look: f_look }
+        },
+        2u8 => {
+            let f_level_id = d.get_str()?
+            let f_cut_height_um = d.get_i64("marker_view.PlanCut.cut_height_um")?
+            scarpa.annotations.MarkerView.PlanCut { level_id: f_level_id, cut_height_um: f_cut_height_um }
+        },
+        _ => fail d.err("unknown MarkerView variant tag $tag"),
+    }
+}
+
+priv fn enc_view_marker_spec(mut e: Enc, v: scarpa.annotations.ViewMarkerSpec) -> () {
+    e.put_str(v.id)
+    enc_marker_view(mut e, v.view)
+}
+
+priv fn dec_view_marker_spec(mut d: Dec) -> scarpa.annotations.ViewMarkerSpec fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_view = dec_marker_view(mut d)?
+    scarpa.annotations.ViewMarkerSpec { id: f_id, view: f_view }
+}
+
+priv fn enc_assembly(mut e: Enc, v: scarpa.contracts.Assembly) -> () {
+    e.put_u64(v.schema_version)
+    e.put_str(v.substrate_id)
+    e.put_u64(v.layers.len())
+    for item_1 in v.layers {
+        enc_layer_reference(mut e, item_1)
+    }
+    enc_layer_policy(mut e, v.policy)
+    match v.environment {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            enc_environment(mut e, x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_assembly(mut d: Dec) -> scarpa.contracts.Assembly fails { scarpa.model.ModelError } {
+    let f_schema_version = d.get_u64("assembly.schema_version")?
+    let f_substrate_id = d.get_str()?
+    let n_1 = d.get_count("assembly.layers")?
+    let f_layers: Vec<scarpa.contracts.LayerReference> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_layer_reference(mut d)?
+        f_layers.push(item_1)
+    }
+    let f_policy = dec_layer_policy(mut d)?
+    let p_2 = d.get_presence("assembly.environment")?
+    let f_environment: Option<scarpa.contracts.Environment> = if p_2 == 1u8 {
+        let inner_2 = dec_environment(mut d)?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    scarpa.contracts.Assembly { schema_version: f_schema_version, substrate_id: f_substrate_id, layers: f_layers, policy: f_policy, environment: f_environment }
+}
+
+priv fn enc_azimuth_convention(mut e: Enc, v: scarpa.contracts.AzimuthConvention) -> () {
+    match v {
+        .CounterclockwiseFromLocalX => e.put_u8(0u8),
+        .ClockwiseFromNorth => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_azimuth_convention(mut d: Dec) -> scarpa.contracts.AzimuthConvention fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.AzimuthConvention.CounterclockwiseFromLocalX,
+        1u8 => scarpa.contracts.AzimuthConvention.ClockwiseFromNorth,
+        _ => fail d.err("unknown AzimuthConvention variant tag $tag"),
+    }
+}
+
+priv fn enc_environment(mut e: Enc, v: scarpa.contracts.Environment) -> () {
+    match v {
+        .Exterior => e.put_u8(0u8),
+        .Interior => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_environment(mut d: Dec) -> scarpa.contracts.Environment fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.Environment.Exterior,
+        1u8 => scarpa.contracts.Environment.Interior,
+        _ => fail d.err("unknown Environment variant tag $tag"),
+    }
+}
+
+priv fn enc_frame(mut e: Enc, v: scarpa.contracts.Frame) -> () {
+    e.put_str(v.id)
+    enc_world_convention(mut e, v.convention)
+    enc_azimuth_convention(mut e, v.azimuth_convention)
+    e.put_i64(v.yaw_millidegrees)
+    enc_point3(mut e, v.origin_um)
+}
+
+priv fn dec_frame(mut d: Dec) -> scarpa.contracts.Frame fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_convention = dec_world_convention(mut d)?
+    let f_azimuth_convention = dec_azimuth_convention(mut d)?
+    let f_yaw_millidegrees = d.get_i64("frame.yaw_millidegrees")?
+    let f_origin_um = dec_point3(mut d)?
+    scarpa.contracts.Frame { id: f_id, convention: f_convention, azimuth_convention: f_azimuth_convention, yaw_millidegrees: f_yaw_millidegrees, origin_um: f_origin_um }
+}
+
+priv fn enc_instance_bounds(mut e: Enc, v: scarpa.contracts.InstanceBounds) -> () {
+    enc_point3(mut e, v.min_um)
+    enc_point3(mut e, v.max_um)
+}
+
+priv fn dec_instance_bounds(mut d: Dec) -> scarpa.contracts.InstanceBounds fails { scarpa.model.ModelError } {
+    let f_min_um = dec_point3(mut d)?
+    let f_max_um = dec_point3(mut d)?
+    scarpa.contracts.InstanceBounds { min_um: f_min_um, max_um: f_max_um }
+}
+
+priv fn enc_instance_field(mut e: Enc, v: scarpa.contracts.InstanceField) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.schema_version)
+    e.put_str(v.id)
+    enc_source_recipe(mut e, v.host)?
+    enc_source_recipe(mut e, v.detail)?
+    enc_pattern_grid(mut e, v.grid)
+    enc_instance_bounds(mut e, v.detail_acceleration_bounds_um)
+}
+
+priv fn dec_instance_field(mut d: Dec) -> scarpa.contracts.InstanceField fails { scarpa.model.ModelError } {
+    let f_schema_version = d.get_u64("instance_field.schema_version")?
+    let f_id = d.get_str()?
+    let f_host = dec_source_recipe(mut d)?
+    let f_detail = dec_source_recipe(mut d)?
+    let f_grid = dec_pattern_grid(mut d)?
+    let f_detail_acceleration_bounds_um = dec_instance_bounds(mut d)?
+    scarpa.contracts.InstanceField { schema_version: f_schema_version, id: f_id, host: f_host, detail: f_detail, grid: f_grid, detail_acceleration_bounds_um: f_detail_acceleration_bounds_um }
+}
+
+priv fn enc_layer_attachment(mut e: Enc, v: scarpa.contracts.LayerAttachment) -> () {
+    match v {
+        .Substrate => e.put_u8(0u8),
+        .Bonded => e.put_u8(1u8),
+        .Attached => e.put_u8(2u8),
+        .ExplicitAirGap => e.put_u8(3u8),
+    }
+}
+
+priv fn dec_layer_attachment(mut d: Dec) -> scarpa.contracts.LayerAttachment fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.LayerAttachment.Substrate,
+        1u8 => scarpa.contracts.LayerAttachment.Bonded,
+        2u8 => scarpa.contracts.LayerAttachment.Attached,
+        3u8 => scarpa.contracts.LayerAttachment.ExplicitAirGap,
+        _ => fail d.err("unknown LayerAttachment variant tag $tag"),
+    }
+}
+
+priv fn enc_layer_build_up(mut e: Enc, v: scarpa.contracts.LayerBuildUp) -> () {
+    match v {
+        .EnvelopeCoupled => e.put_u8(0u8),
+        .FixedEnvelope => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_layer_build_up(mut d: Dec) -> scarpa.contracts.LayerBuildUp fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.LayerBuildUp.EnvelopeCoupled,
+        1u8 => scarpa.contracts.LayerBuildUp.FixedEnvelope,
+        _ => fail d.err("unknown LayerBuildUp variant tag $tag"),
+    }
+}
+
+priv fn enc_layer_growth(mut e: Enc, v: scarpa.contracts.LayerGrowth) -> () {
+    match v {
+        .Inward => e.put_u8(0u8),
+        .Outward => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_layer_growth(mut d: Dec) -> scarpa.contracts.LayerGrowth fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.LayerGrowth.Inward,
+        1u8 => scarpa.contracts.LayerGrowth.Outward,
+        _ => fail d.err("unknown LayerGrowth variant tag $tag"),
+    }
+}
+
+priv fn enc_layer_policy(mut e: Enc, v: scarpa.contracts.LayerPolicy) -> () {
+    enc_reference_face(mut e, v.datum)
+    enc_layer_growth(mut e, v.growth)
+    enc_layer_build_up(mut e, v.build_up)
+}
+
+priv fn dec_layer_policy(mut d: Dec) -> scarpa.contracts.LayerPolicy fails { scarpa.model.ModelError } {
+    let f_datum = dec_reference_face(mut d)?
+    let f_growth = dec_layer_growth(mut d)?
+    let f_build_up = dec_layer_build_up(mut d)?
+    scarpa.contracts.LayerPolicy { datum: f_datum, growth: f_growth, build_up: f_build_up }
+}
+
+priv fn enc_layer_reference(mut e: Enc, v: scarpa.contracts.LayerReference) -> () {
+    e.put_u64(v.layer_index)
+    e.put_str(v.material_id)
+    enc_layer_attachment(mut e, v.attachment)
+}
+
+priv fn dec_layer_reference(mut d: Dec) -> scarpa.contracts.LayerReference fails { scarpa.model.ModelError } {
+    let f_layer_index = d.get_u64("layer_reference.layer_index")?
+    let f_material_id = d.get_str()?
+    let f_attachment = dec_layer_attachment(mut d)?
+    scarpa.contracts.LayerReference { layer_index: f_layer_index, material_id: f_material_id, attachment: f_attachment }
+}
+
+priv fn enc_normal(mut e: Enc, v: scarpa.contracts.Normal) -> () {
+    e.put_i64(v.x_milli)
+    e.put_i64(v.y_milli)
+    e.put_i64(v.z_milli)
+}
+
+priv fn dec_normal(mut d: Dec) -> scarpa.contracts.Normal fails { scarpa.model.ModelError } {
+    let f_x_milli = d.get_i64("normal.x_milli")?
+    let f_y_milli = d.get_i64("normal.y_milli")?
+    let f_z_milli = d.get_i64("normal.z_milli")?
+    scarpa.contracts.Normal { x_milli: f_x_milli, y_milli: f_y_milli, z_milli: f_z_milli }
+}
+
+priv fn enc_pattern_grid(mut e: Enc, v: scarpa.contracts.PatternGrid) -> () {
+    e.put_u64(v.rows)
+    e.put_u64(v.columns)
+    enc_point3(mut e, v.origin_um)
+    enc_point3(mut e, v.row_step_um)
+    enc_point3(mut e, v.column_step_um)
+}
+
+priv fn dec_pattern_grid(mut d: Dec) -> scarpa.contracts.PatternGrid fails { scarpa.model.ModelError } {
+    let f_rows = d.get_u64("pattern_grid.rows")?
+    let f_columns = d.get_u64("pattern_grid.columns")?
+    let f_origin_um = dec_point3(mut d)?
+    let f_row_step_um = dec_point3(mut d)?
+    let f_column_step_um = dec_point3(mut d)?
+    scarpa.contracts.PatternGrid { rows: f_rows, columns: f_columns, origin_um: f_origin_um, row_step_um: f_row_step_um, column_step_um: f_column_step_um }
+}
+
+priv fn enc_port(mut e: Enc, v: scarpa.contracts.Port) -> () {
+    e.put_str(v.id)
+    e.put_str(v.owner_id)
+    enc_port_kind(mut e, v.kind)
+    enc_reference_face(mut e, v.reference_face)
+    enc_point3(mut e, v.position)
+    enc_normal(mut e, v.outward_normal)
+    enc_frame(mut e, v.frame)
+}
+
+priv fn dec_port(mut d: Dec) -> scarpa.contracts.Port fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_owner_id = d.get_str()?
+    let f_kind = dec_port_kind(mut d)?
+    let f_reference_face = dec_reference_face(mut d)?
+    let f_position = dec_point3(mut d)?
+    let f_outward_normal = dec_normal(mut d)?
+    let f_frame = dec_frame(mut d)?
+    scarpa.contracts.Port { id: f_id, owner_id: f_owner_id, kind: f_kind, reference_face: f_reference_face, position: f_position, outward_normal: f_outward_normal, frame: f_frame }
+}
+
+priv fn enc_port_kind(mut e: Enc, v: scarpa.contracts.PortKind) -> () {
+    match v {
+        .Structural => e.put_u8(0u8),
+        .Thermal => e.put_u8(1u8),
+        .Air => e.put_u8(2u8),
+        .Water => e.put_u8(3u8),
+        .Electrical => e.put_u8(4u8),
+        .Data => e.put_u8(5u8),
+    }
+}
+
+priv fn dec_port_kind(mut d: Dec) -> scarpa.contracts.PortKind fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.PortKind.Structural,
+        1u8 => scarpa.contracts.PortKind.Thermal,
+        2u8 => scarpa.contracts.PortKind.Air,
+        3u8 => scarpa.contracts.PortKind.Water,
+        4u8 => scarpa.contracts.PortKind.Electrical,
+        5u8 => scarpa.contracts.PortKind.Data,
+        _ => fail d.err("unknown PortKind variant tag $tag"),
+    }
+}
+
+priv fn enc_reference_face(mut e: Enc, v: scarpa.contracts.ReferenceFace) -> () {
+    match v {
+        .NegativeX => e.put_u8(0u8),
+        .PositiveX => e.put_u8(1u8),
+        .NegativeY => e.put_u8(2u8),
+        .PositiveY => e.put_u8(3u8),
+        .NegativeZ => e.put_u8(4u8),
+        .PositiveZ => e.put_u8(5u8),
+    }
+}
+
+priv fn dec_reference_face(mut d: Dec) -> scarpa.contracts.ReferenceFace fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.ReferenceFace.NegativeX,
+        1u8 => scarpa.contracts.ReferenceFace.PositiveX,
+        2u8 => scarpa.contracts.ReferenceFace.NegativeY,
+        3u8 => scarpa.contracts.ReferenceFace.PositiveY,
+        4u8 => scarpa.contracts.ReferenceFace.NegativeZ,
+        5u8 => scarpa.contracts.ReferenceFace.PositiveZ,
+        _ => fail d.err("unknown ReferenceFace variant tag $tag"),
+    }
+}
+
+priv fn enc_relation(mut e: Enc, v: scarpa.contracts.Relation) -> () {
+    e.put_str(v.id)
+    enc_relation_kind(mut e, v.kind)
+    e.put_str(v.from_port)
+    e.put_str(v.to_port)
+    e.put_u64(v.schema_version)
+}
+
+priv fn dec_relation(mut d: Dec) -> scarpa.contracts.Relation fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_kind = dec_relation_kind(mut d)?
+    let f_from_port = d.get_str()?
+    let f_to_port = d.get_str()?
+    let f_schema_version = d.get_u64("relation.schema_version")?
+    scarpa.contracts.Relation { id: f_id, kind: f_kind, from_port: f_from_port, to_port: f_to_port, schema_version: f_schema_version }
+}
+
+priv fn enc_relation_kind(mut e: Enc, v: scarpa.contracts.RelationKind) -> () {
+    match v {
+        .Hosts => e.put_u8(0u8),
+        .Connects => e.put_u8(1u8),
+        .Bounds => e.put_u8(2u8),
+        .AdjacentTo => e.put_u8(3u8),
+        .AttachedTo => e.put_u8(4u8),
+        .FlowsTo => e.put_u8(5u8),
+    }
+}
+
+priv fn dec_relation_kind(mut d: Dec) -> scarpa.contracts.RelationKind fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.RelationKind.Hosts,
+        1u8 => scarpa.contracts.RelationKind.Connects,
+        2u8 => scarpa.contracts.RelationKind.Bounds,
+        3u8 => scarpa.contracts.RelationKind.AdjacentTo,
+        4u8 => scarpa.contracts.RelationKind.AttachedTo,
+        5u8 => scarpa.contracts.RelationKind.FlowsTo,
+        _ => fail d.err("unknown RelationKind variant tag $tag"),
+    }
+}
+
+priv fn enc_space(mut e: Enc, v: scarpa.contracts.Space) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.id)
+    e.put_str(v.name)
+    e.put_u64(v.boundary_ids.len())
+    for item_1 in v.boundary_ids {
+        e.put_str(item_1)
+    }
+    enc_space_closure(mut e, v.closure)?
+    match v.footprint {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            enc_profile2d(mut e, x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.level_id {
+        .Some(x_3) => {
+            e.put_u8(1u8)
+            e.put_str(x_3)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_space(mut d: Dec) -> scarpa.contracts.Space fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_name = d.get_str()?
+    let n_1 = d.get_count("space.boundary_ids")?
+    let f_boundary_ids: Vec<str> = []
+    for _ in 0..n_1 {
+        let item_1 = d.get_str()?
+        f_boundary_ids.push(item_1)
+    }
+    let f_closure = dec_space_closure(mut d)?
+    let p_2 = d.get_presence("space.footprint")?
+    let f_footprint: Option<scarpa.profile.Profile2D> = if p_2 == 1u8 {
+        let inner_2 = dec_profile2d(mut d)?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    let p_3 = d.get_presence("space.level_id")?
+    let f_level_id: Option<str> = if p_3 == 1u8 {
+        let inner_3 = d.get_str()?
+        Option.Some(inner_3)
+    } else {
+        Option.None
+    }
+    scarpa.contracts.Space { id: f_id, name: f_name, boundary_ids: f_boundary_ids, closure: f_closure, footprint: f_footprint, level_id: f_level_id }
+}
+
+priv fn enc_space_closure(mut e: Enc, v: scarpa.contracts.SpaceClosure) -> () fails { scarpa.model.ModelError } {
+    match v {
+        .DeclaredBoundaries => e.put_u8(0u8),
+        .AuthoredVolume { recipe: g_recipe } => {
+            e.put_u8(1u8)
+            enc_source_recipe(mut e, g_recipe)?
+        },
+    }
+}
+
+priv fn dec_space_closure(mut d: Dec) -> scarpa.contracts.SpaceClosure fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.SpaceClosure.DeclaredBoundaries,
+        1u8 => {
+            let f_recipe = dec_source_recipe(mut d)?
+            scarpa.contracts.SpaceClosure.AuthoredVolume { recipe: f_recipe }
+        },
+        _ => fail d.err("unknown SpaceClosure variant tag $tag"),
+    }
+}
+
+priv fn enc_world_convention(mut e: Enc, v: scarpa.contracts.WorldConvention) -> () {
+    match v {
+        .RightHandedZUp => e.put_u8(0u8),
+    }
+}
+
+priv fn dec_world_convention(mut d: Dec) -> scarpa.contracts.WorldConvention fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.contracts.WorldConvention.RightHandedZUp,
+        _ => fail d.err("unknown WorldConvention variant tag $tag"),
+    }
+}
+
+priv fn enc_grid(mut e: Enc, v: scarpa.datums.Grid) -> () {
+    e.put_str(v.id)
+    e.put_str(v.name)
+    e.put_i64(v.direction_millidegrees)
+    enc_point2(mut e, v.origin_um)
+    match v.spacing_um {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_i64(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    e.put_u64(v.axes.len())
+    for item_2 in v.axes {
+        enc_grid_axis(mut e, item_2)
+    }
+}
+
+priv fn dec_grid(mut d: Dec) -> scarpa.datums.Grid fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_name = d.get_str()?
+    let f_direction_millidegrees = d.get_i64("grid.direction_millidegrees")?
+    let f_origin_um = dec_point2(mut d)?
+    let p_1 = d.get_presence("grid.spacing_um")?
+    let f_spacing_um: Option<i64> = if p_1 == 1u8 {
+        let inner_1 = d.get_i64("grid.spacing_um")?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let n_2 = d.get_count("grid.axes")?
+    let f_axes: Vec<scarpa.datums.GridAxis> = []
+    for _ in 0..n_2 {
+        let item_2 = dec_grid_axis(mut d)?
+        f_axes.push(item_2)
+    }
+    scarpa.datums.Grid { id: f_id, name: f_name, direction_millidegrees: f_direction_millidegrees, origin_um: f_origin_um, spacing_um: f_spacing_um, axes: f_axes }
+}
+
+priv fn enc_grid_axis(mut e: Enc, v: scarpa.datums.GridAxis) -> () {
+    e.put_str(v.label)
+    e.put_i64(v.offset_um)
+}
+
+priv fn dec_grid_axis(mut d: Dec) -> scarpa.datums.GridAxis fails { scarpa.model.ModelError } {
+    let f_label = d.get_str()?
+    let f_offset_um = d.get_i64("grid_axis.offset_um")?
+    scarpa.datums.GridAxis { label: f_label, offset_um: f_offset_um }
+}
+
+priv fn enc_grid_ref(mut e: Enc, v: scarpa.datums.GridRef) -> () {
+    e.put_str(v.grid_id)
+    e.put_str(v.axis_label)
+}
+
+priv fn dec_grid_ref(mut d: Dec) -> scarpa.datums.GridRef fails { scarpa.model.ModelError } {
+    let f_grid_id = d.get_str()?
+    let f_axis_label = d.get_str()?
+    scarpa.datums.GridRef { grid_id: f_grid_id, axis_label: f_axis_label }
+}
+
+priv fn enc_level(mut e: Enc, v: scarpa.datums.Level) -> () {
+    e.put_str(v.id)
+    e.put_str(v.name)
+    e.put_i64(v.elevation_um)
+    match v.storey_height_um {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_i64(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.kind {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            enc_level_kind(mut e, x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_level(mut d: Dec) -> scarpa.datums.Level fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_name = d.get_str()?
+    let f_elevation_um = d.get_i64("level.elevation_um")?
+    let p_1 = d.get_presence("level.storey_height_um")?
+    let f_storey_height_um: Option<i64> = if p_1 == 1u8 {
+        let inner_1 = d.get_i64("level.storey_height_um")?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let p_2 = d.get_presence("level.kind")?
+    let f_kind: Option<scarpa.datums.LevelKind> = if p_2 == 1u8 {
+        let inner_2 = dec_level_kind(mut d)?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    scarpa.datums.Level { id: f_id, name: f_name, elevation_um: f_elevation_um, storey_height_um: f_storey_height_um, kind: f_kind }
+}
+
+priv fn enc_level_kind(mut e: Enc, v: scarpa.datums.LevelKind) -> () {
+    match v {
+        .RoofTopOfStructure => e.put_u8(0u8),
+    }
+}
+
+priv fn dec_level_kind(mut d: Dec) -> scarpa.datums.LevelKind fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.datums.LevelKind.RoofTopOfStructure,
+        _ => fail d.err("unknown LevelKind variant tag $tag"),
+    }
+}
+
+priv fn enc_custom(mut e: Enc, v: scarpa.ecs.Custom) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.r#namespace)
+    e.put_str(v.name)
+    enc_custom_value(mut e, v.value)?
+}
+
+priv fn dec_custom(mut d: Dec) -> scarpa.ecs.Custom fails { scarpa.model.ModelError } {
+    let f_rnamespace = d.get_str()?
+    let f_name = d.get_str()?
+    let f_value = dec_custom_value(mut d)?
+    scarpa.ecs.Custom { r#namespace: f_rnamespace, name: f_name, value: f_value }
+}
+
+priv fn enc_custom_value(mut e: Enc, v: scarpa.ecs.CustomValue) -> () fails { scarpa.model.ModelError } {
+    match v {
+        .Int { value: g_value } => {
+            e.put_u8(0u8)
+            e.put_i64(g_value)
+        },
+        .Float { value: g_value } => {
+            e.put_u8(1u8)
+            e.put_f64(g_value)?
+        },
+        .Bool { value: g_value } => {
+            e.put_u8(2u8)
+            e.put_flag(g_value)
+        },
+        .Text { value: g_value } => {
+            e.put_u8(3u8)
+            e.put_str(g_value)
+        },
+        .Unit { value: g_value, unit: g_unit } => {
+            e.put_u8(4u8)
+            e.put_f64(g_value)?
+            e.put_str(g_unit)
+        },
+    }
+}
+
+priv fn dec_custom_value(mut d: Dec) -> scarpa.ecs.CustomValue fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_value = d.get_i64("custom_value.Int.value")?
+            scarpa.ecs.CustomValue.Int { value: f_value }
+        },
+        1u8 => {
+            let f_value = d.get_f64("custom_value.Float.value")?
+            scarpa.ecs.CustomValue.Float { value: f_value }
+        },
+        2u8 => {
+            let f_value = d.get_flag()?
+            scarpa.ecs.CustomValue.Bool { value: f_value }
+        },
+        3u8 => {
+            let f_value = d.get_str()?
+            scarpa.ecs.CustomValue.Text { value: f_value }
+        },
+        4u8 => {
+            let f_value = d.get_f64("custom_value.Unit.value")?
+            let f_unit = d.get_str()?
+            scarpa.ecs.CustomValue.Unit { value: f_value, unit: f_unit }
+        },
+        _ => fail d.err("unknown CustomValue variant tag $tag"),
+    }
+}
+
+priv fn enc_entity(mut e: Enc, v: scarpa.ecs.Entity) -> () {
+    e.put_str(v.id)
+    enc_entity_kind(mut e, v.kind)
+    e.put_u64(v.kernels.len())
+    for item_1 in v.kernels {
+        enc_kernel(mut e, item_1)
+    }
+    match v.family_instance_id {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            e.put_str(x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_entity(mut d: Dec) -> scarpa.ecs.Entity fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_kind = dec_entity_kind(mut d)?
+    let n_1 = d.get_count("entity.kernels")?
+    let f_kernels: Vec<scarpa.ecs.Kernel> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_kernel(mut d)?
+        f_kernels.push(item_1)
+    }
+    let p_2 = d.get_presence("entity.family_instance_id")?
+    let f_family_instance_id: Option<str> = if p_2 == 1u8 {
+        let inner_2 = d.get_str()?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    scarpa.ecs.Entity { id: f_id, kind: f_kind, kernels: f_kernels, family_instance_id: f_family_instance_id }
+}
+
+priv fn enc_entity_kind(mut e: Enc, v: scarpa.ecs.EntityKind) -> () {
+    match v {
+        .Boundary { kind: g_kind } => {
+            e.put_u8(0u8)
+            enc_boundary_kind(mut e, g_kind)
+        },
+        .Opening => e.put_u8(1u8),
+        .Agent => e.put_u8(2u8),
+        .Space => e.put_u8(3u8),
+        .Custom => e.put_u8(4u8),
+    }
+}
+
+priv fn dec_entity_kind(mut d: Dec) -> scarpa.ecs.EntityKind fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_kind = dec_boundary_kind(mut d)?
+            scarpa.ecs.EntityKind.Boundary { kind: f_kind }
+        },
+        1u8 => scarpa.ecs.EntityKind.Opening,
+        2u8 => scarpa.ecs.EntityKind.Agent,
+        3u8 => scarpa.ecs.EntityKind.Space,
+        4u8 => scarpa.ecs.EntityKind.Custom,
+        _ => fail d.err("unknown EntityKind variant tag $tag"),
+    }
+}
+
+priv fn enc_kernel(mut e: Enc, v: scarpa.ecs.Kernel) -> () {
+    match v {
+        .Geometry => e.put_u8(0u8),
+        .Quantities => e.put_u8(1u8),
+        .Energy => e.put_u8(2u8),
+        .Appearance => e.put_u8(3u8),
+        .Structure => e.put_u8(4u8),
+        .Openings => e.put_u8(5u8),
+        .Agents => e.put_u8(6u8),
+    }
+}
+
+priv fn dec_kernel(mut d: Dec) -> scarpa.ecs.Kernel fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.ecs.Kernel.Geometry,
+        1u8 => scarpa.ecs.Kernel.Quantities,
+        2u8 => scarpa.ecs.Kernel.Energy,
+        3u8 => scarpa.ecs.Kernel.Appearance,
+        4u8 => scarpa.ecs.Kernel.Structure,
+        5u8 => scarpa.ecs.Kernel.Openings,
+        6u8 => scarpa.ecs.Kernel.Agents,
+        _ => fail d.err("unknown Kernel variant tag $tag"),
+    }
+}
+
+priv fn enc_opening(mut e: Enc, v: scarpa.ecs.Opening) -> () {
+    e.put_str(v.host_entity_id)
+    enc_opening_kind(mut e, v.kind)
+    enc_opening_placement(mut e, v.placement_policy)
+    match v.cut_node_id {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_u64(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    e.put_i64(v.min_u_um)
+    e.put_i64(v.min_v_um)
+    e.put_i64(v.width_um)
+    e.put_i64(v.height_um)
+}
+
+priv fn dec_opening(mut d: Dec) -> scarpa.ecs.Opening fails { scarpa.model.ModelError } {
+    let f_host_entity_id = d.get_str()?
+    let f_kind = dec_opening_kind(mut d)?
+    let f_placement_policy = dec_opening_placement(mut d)?
+    let p_1 = d.get_presence("opening.cut_node_id")?
+    let f_cut_node_id: Option<u64> = if p_1 == 1u8 {
+        let inner_1 = d.get_u64("opening.cut_node_id")?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let f_min_u_um = d.get_i64("opening.min_u_um")?
+    let f_min_v_um = d.get_i64("opening.min_v_um")?
+    let f_width_um = d.get_i64("opening.width_um")?
+    let f_height_um = d.get_i64("opening.height_um")?
+    scarpa.ecs.Opening { host_entity_id: f_host_entity_id, kind: f_kind, placement_policy: f_placement_policy, cut_node_id: f_cut_node_id, min_u_um: f_min_u_um, min_v_um: f_min_v_um, width_um: f_width_um, height_um: f_height_um }
+}
+
+priv fn enc_opening_placement(mut e: Enc, v: scarpa.ecs.OpeningPlacement) -> () {
+    match v {
+        .LegacyOriginDefault => e.put_u8(0u8),
+        .AbsoluteInHostFrame => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_opening_placement(mut d: Dec) -> scarpa.ecs.OpeningPlacement fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.ecs.OpeningPlacement.LegacyOriginDefault,
+        1u8 => scarpa.ecs.OpeningPlacement.AbsoluteInHostFrame,
+        _ => fail d.err("unknown OpeningPlacement variant tag $tag"),
+    }
+}
+
+priv fn enc_optics(mut e: Enc, v: scarpa.ecs.Optics) -> () fails { scarpa.model.ModelError } {
+    e.put_f64(v.visible_transmittance)?
+    e.put_f64(v.solar_transmittance)?
+    e.put_f64(v.visible_reflectance)?
+    e.put_f64(v.roughness)?
+}
+
+priv fn dec_optics(mut d: Dec) -> scarpa.ecs.Optics fails { scarpa.model.ModelError } {
+    let f_visible_transmittance = d.get_f64("optics.visible_transmittance")?
+    let f_solar_transmittance = d.get_f64("optics.solar_transmittance")?
+    let f_visible_reflectance = d.get_f64("optics.visible_reflectance")?
+    let f_roughness = d.get_f64("optics.roughness")?
+    scarpa.ecs.Optics { visible_transmittance: f_visible_transmittance, solar_transmittance: f_solar_transmittance, visible_reflectance: f_visible_reflectance, roughness: f_roughness }
+}
+
+priv fn enc_store(mut e: Enc, v: scarpa.ecs.Store) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.entities.len())
+    for item_1 in v.entities {
+        enc_entity(mut e, item_1)
+    }
+    e.put_u64(v.geometry.len())
+    for item_2 in v.geometry {
+        enc_entry_component(mut e, item_2)?
+    }
+    e.put_u64(v.material_stacks.len())
+    for item_3 in v.material_stacks {
+        enc_entry_material_stack(mut e, item_3)?
+    }
+    e.put_u64(v.optics.len())
+    for item_4 in v.optics {
+        enc_entry_optics(mut e, item_4)?
+    }
+    e.put_u64(v.thermal.len())
+    for item_5 in v.thermal {
+        enc_entry_thermal(mut e, item_5)?
+    }
+    e.put_u64(v.structure.len())
+    for item_6 in v.structure {
+        enc_entry_structure(mut e, item_6)?
+    }
+    e.put_u64(v.openings.len())
+    for item_7 in v.openings {
+        enc_entry_opening(mut e, item_7)
+    }
+    e.put_u64(v.agents.len())
+    for item_8 in v.agents {
+        enc_entry_agent_state(mut e, item_8)
+    }
+    e.put_u64(v.spaces.len())
+    for item_9 in v.spaces {
+        enc_entry_space(mut e, item_9)?
+    }
+    e.put_u64(v.assemblies.len())
+    for item_10 in v.assemblies {
+        enc_entry_assembly(mut e, item_10)
+    }
+    e.put_u64(v.ports.len())
+    for item_11 in v.ports {
+        enc_port(mut e, item_11)
+    }
+    e.put_u64(v.relations.len())
+    for item_12 in v.relations {
+        enc_relation(mut e, item_12)
+    }
+    e.put_u64(v.instances.len())
+    for item_13 in v.instances {
+        enc_entry_instance_field(mut e, item_13)?
+    }
+    e.put_u64(v.custom.len())
+    for item_14 in v.custom {
+        enc_entry_custom(mut e, item_14)?
+    }
+    e.put_u64(v.level_refs.len())
+    for item_15 in v.level_refs {
+        enc_entry_str(mut e, item_15)
+    }
+    e.put_u64(v.grid_refs.len())
+    for item_16 in v.grid_refs {
+        enc_entry_grid_ref(mut e, item_16)
+    }
+}
+
+priv fn dec_store(mut d: Dec) -> scarpa.ecs.Store fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("store.entities")?
+    let f_entities: Vec<scarpa.ecs.Entity> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_entity(mut d)?
+        f_entities.push(item_1)
+    }
+    let n_2 = d.get_count("store.geometry")?
+    let f_geometry: Vec<scarpa.ecs.Entry<scarpa.geometry.Component>> = []
+    for _ in 0..n_2 {
+        let item_2 = dec_entry_component(mut d)?
+        f_geometry.push(item_2)
+    }
+    let n_3 = d.get_count("store.material_stacks")?
+    let f_material_stacks: Vec<scarpa.ecs.Entry<scarpa.fields.MaterialStack>> = []
+    for _ in 0..n_3 {
+        let item_3 = dec_entry_material_stack(mut d)?
+        f_material_stacks.push(item_3)
+    }
+    let n_4 = d.get_count("store.optics")?
+    let f_optics: Vec<scarpa.ecs.Entry<scarpa.ecs.Optics>> = []
+    for _ in 0..n_4 {
+        let item_4 = dec_entry_optics(mut d)?
+        f_optics.push(item_4)
+    }
+    let n_5 = d.get_count("store.thermal")?
+    let f_thermal: Vec<scarpa.ecs.Entry<scarpa.ecs.Thermal>> = []
+    for _ in 0..n_5 {
+        let item_5 = dec_entry_thermal(mut d)?
+        f_thermal.push(item_5)
+    }
+    let n_6 = d.get_count("store.structure")?
+    let f_structure: Vec<scarpa.ecs.Entry<scarpa.ecs.Structure>> = []
+    for _ in 0..n_6 {
+        let item_6 = dec_entry_structure(mut d)?
+        f_structure.push(item_6)
+    }
+    let n_7 = d.get_count("store.openings")?
+    let f_openings: Vec<scarpa.ecs.Entry<scarpa.ecs.Opening>> = []
+    for _ in 0..n_7 {
+        let item_7 = dec_entry_opening(mut d)?
+        f_openings.push(item_7)
+    }
+    let n_8 = d.get_count("store.agents")?
+    let f_agents: Vec<scarpa.ecs.Entry<scarpa.model.AgentState>> = []
+    for _ in 0..n_8 {
+        let item_8 = dec_entry_agent_state(mut d)?
+        f_agents.push(item_8)
+    }
+    let n_9 = d.get_count("store.spaces")?
+    let f_spaces: Vec<scarpa.ecs.Entry<scarpa.contracts.Space>> = []
+    for _ in 0..n_9 {
+        let item_9 = dec_entry_space(mut d)?
+        f_spaces.push(item_9)
+    }
+    let n_10 = d.get_count("store.assemblies")?
+    let f_assemblies: Vec<scarpa.ecs.Entry<scarpa.contracts.Assembly>> = []
+    for _ in 0..n_10 {
+        let item_10 = dec_entry_assembly(mut d)?
+        f_assemblies.push(item_10)
+    }
+    let n_11 = d.get_count("store.ports")?
+    let f_ports: Vec<scarpa.contracts.Port> = []
+    for _ in 0..n_11 {
+        let item_11 = dec_port(mut d)?
+        f_ports.push(item_11)
+    }
+    let n_12 = d.get_count("store.relations")?
+    let f_relations: Vec<scarpa.contracts.Relation> = []
+    for _ in 0..n_12 {
+        let item_12 = dec_relation(mut d)?
+        f_relations.push(item_12)
+    }
+    let n_13 = d.get_count("store.instances")?
+    let f_instances: Vec<scarpa.ecs.Entry<scarpa.contracts.InstanceField>> = []
+    for _ in 0..n_13 {
+        let item_13 = dec_entry_instance_field(mut d)?
+        f_instances.push(item_13)
+    }
+    let n_14 = d.get_count("store.custom")?
+    let f_custom: Vec<scarpa.ecs.Entry<scarpa.ecs.Custom>> = []
+    for _ in 0..n_14 {
+        let item_14 = dec_entry_custom(mut d)?
+        f_custom.push(item_14)
+    }
+    let n_15 = d.get_count("store.level_refs")?
+    let f_level_refs: Vec<scarpa.ecs.Entry<str>> = []
+    for _ in 0..n_15 {
+        let item_15 = dec_entry_str(mut d)?
+        f_level_refs.push(item_15)
+    }
+    let n_16 = d.get_count("store.grid_refs")?
+    let f_grid_refs: Vec<scarpa.ecs.Entry<scarpa.datums.GridRef>> = []
+    for _ in 0..n_16 {
+        let item_16 = dec_entry_grid_ref(mut d)?
+        f_grid_refs.push(item_16)
+    }
+    scarpa.ecs.Store { entities: f_entities, geometry: f_geometry, material_stacks: f_material_stacks, optics: f_optics, thermal: f_thermal, structure: f_structure, openings: f_openings, agents: f_agents, spaces: f_spaces, assemblies: f_assemblies, ports: f_ports, relations: f_relations, instances: f_instances, custom: f_custom, level_refs: f_level_refs, grid_refs: f_grid_refs }
+}
+
+priv fn enc_structure(mut e: Enc, v: scarpa.ecs.Structure) -> () fails { scarpa.model.ModelError } {
+    e.put_f64(v.elastic_modulus_mpa)?
+    e.put_f64(v.compressive_strength_mpa)?
+    e.put_f64(v.density_kg_m3)?
+}
+
+priv fn dec_structure(mut d: Dec) -> scarpa.ecs.Structure fails { scarpa.model.ModelError } {
+    let f_elastic_modulus_mpa = d.get_f64("structure.elastic_modulus_mpa")?
+    let f_compressive_strength_mpa = d.get_f64("structure.compressive_strength_mpa")?
+    let f_density_kg_m3 = d.get_f64("structure.density_kg_m3")?
+    scarpa.ecs.Structure { elastic_modulus_mpa: f_elastic_modulus_mpa, compressive_strength_mpa: f_compressive_strength_mpa, density_kg_m3: f_density_kg_m3 }
+}
+
+priv fn enc_thermal(mut e: Enc, v: scarpa.ecs.Thermal) -> () fails { scarpa.model.ModelError } {
+    e.put_f64(v.interior_resistance_m2k_w)?
+    e.put_f64(v.exterior_resistance_m2k_w)?
+    match v.condition_id {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_str(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_thermal(mut d: Dec) -> scarpa.ecs.Thermal fails { scarpa.model.ModelError } {
+    let f_interior_resistance_m2k_w = d.get_f64("thermal.interior_resistance_m2k_w")?
+    let f_exterior_resistance_m2k_w = d.get_f64("thermal.exterior_resistance_m2k_w")?
+    let p_1 = d.get_presence("thermal.condition_id")?
+    let f_condition_id: Option<str> = if p_1 == 1u8 {
+        let inner_1 = d.get_str()?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    scarpa.ecs.Thermal { interior_resistance_m2k_w: f_interior_resistance_m2k_w, exterior_resistance_m2k_w: f_exterior_resistance_m2k_w, condition_id: f_condition_id }
+}
+
+priv fn enc_column_type(mut e: Enc, v: scarpa.families.ColumnType) -> () {
+    e.put_str(v.id)
+    e.put_i64(v.thickness_um)
+    e.put_i64(v.height_um)
+    e.put_u64(v.layers.len())
+    for item_1 in v.layers {
+        enc_type_layer(mut e, item_1)
+    }
+    enc_type_datum(mut e, v.datum)
+    match v.environment {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            enc_environment(mut e, x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_column_type(mut d: Dec) -> scarpa.families.ColumnType fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_thickness_um = d.get_i64("column_type.thickness_um")?
+    let f_height_um = d.get_i64("column_type.height_um")?
+    let n_1 = d.get_count("column_type.layers")?
+    let f_layers: Vec<scarpa.families.TypeLayer> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_type_layer(mut d)?
+        f_layers.push(item_1)
+    }
+    let f_datum = dec_type_datum(mut d)?
+    let p_2 = d.get_presence("column_type.environment")?
+    let f_environment: Option<scarpa.contracts.Environment> = if p_2 == 1u8 {
+        let inner_2 = dec_environment(mut d)?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    scarpa.families.ColumnType { id: f_id, thickness_um: f_thickness_um, height_um: f_height_um, layers: f_layers, datum: f_datum, environment: f_environment }
+}
+
+priv fn enc_element_type(mut e: Enc, v: scarpa.families.ElementType) -> () {
+    match v {
+        .Wall { value: g_value } => {
+            e.put_u8(0u8)
+            enc_wall_type(mut e, g_value)
+        },
+        .Column { value: g_value } => {
+            e.put_u8(1u8)
+            enc_column_type(mut e, g_value)
+        },
+        .Slab { value: g_value } => {
+            e.put_u8(2u8)
+            enc_slab_type(mut e, g_value)
+        },
+        .Opening { value: g_value } => {
+            e.put_u8(3u8)
+            enc_opening_type(mut e, g_value)
+        },
+        .Room { value: g_value } => {
+            e.put_u8(4u8)
+            enc_room_type(mut e, g_value)
+        },
+    }
+}
+
+priv fn dec_element_type(mut d: Dec) -> scarpa.families.ElementType fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_value = dec_wall_type(mut d)?
+            scarpa.families.ElementType.Wall { value: f_value }
+        },
+        1u8 => {
+            let f_value = dec_column_type(mut d)?
+            scarpa.families.ElementType.Column { value: f_value }
+        },
+        2u8 => {
+            let f_value = dec_slab_type(mut d)?
+            scarpa.families.ElementType.Slab { value: f_value }
+        },
+        3u8 => {
+            let f_value = dec_opening_type(mut d)?
+            scarpa.families.ElementType.Opening { value: f_value }
+        },
+        4u8 => {
+            let f_value = dec_room_type(mut d)?
+            scarpa.families.ElementType.Room { value: f_value }
+        },
+        _ => fail d.err("unknown ElementType variant tag $tag"),
+    }
+}
+
+priv fn enc_family_instance(mut e: Enc, v: scarpa.families.FamilyInstance) -> () {
+    e.put_str(v.id)
+    e.put_str(v.type_id)
+    e.put_str(v.level_id)
+    enc_placement_frame(mut e, v.frame)
+    match v.host_id {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_str(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.overrides {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            enc_instance_overrides(mut e, x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_family_instance(mut d: Dec) -> scarpa.families.FamilyInstance fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_type_id = d.get_str()?
+    let f_level_id = d.get_str()?
+    let f_frame = dec_placement_frame(mut d)?
+    let p_1 = d.get_presence("family_instance.host_id")?
+    let f_host_id: Option<str> = if p_1 == 1u8 {
+        let inner_1 = d.get_str()?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let p_2 = d.get_presence("family_instance.overrides")?
+    let f_overrides: Option<scarpa.families.InstanceOverrides> = if p_2 == 1u8 {
+        let inner_2 = dec_instance_overrides(mut d)?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    scarpa.families.FamilyInstance { id: f_id, type_id: f_type_id, level_id: f_level_id, frame: f_frame, host_id: f_host_id, overrides: f_overrides }
+}
+
+priv fn enc_instance_overrides(mut e: Enc, v: scarpa.families.InstanceOverrides) -> () {
+    match v.length_um {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_i64(x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.width_um {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            e.put_i64(x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.depth_um {
+        .Some(x_3) => {
+            e.put_u8(1u8)
+            e.put_i64(x_3)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.height_um {
+        .Some(x_4) => {
+            e.put_u8(1u8)
+            e.put_i64(x_4)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.thickness_um {
+        .Some(x_5) => {
+            e.put_u8(1u8)
+            e.put_i64(x_5)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.sill_um {
+        .Some(x_6) => {
+            e.put_u8(1u8)
+            e.put_i64(x_6)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.name {
+        .Some(x_7) => {
+            e.put_u8(1u8)
+            e.put_str(x_7)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.boundary_ids {
+        .Some(x_8) => {
+            e.put_u8(1u8)
+            e.put_u64(x_8.len())
+            for item_9 in x_8 {
+                e.put_str(item_9)
+            }
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_instance_overrides(mut d: Dec) -> scarpa.families.InstanceOverrides fails { scarpa.model.ModelError } {
+    let p_1 = d.get_presence("instance_overrides.length_um")?
+    let f_length_um: Option<i64> = if p_1 == 1u8 {
+        let inner_1 = d.get_i64("instance_overrides.length_um")?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let p_2 = d.get_presence("instance_overrides.width_um")?
+    let f_width_um: Option<i64> = if p_2 == 1u8 {
+        let inner_2 = d.get_i64("instance_overrides.width_um")?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    let p_3 = d.get_presence("instance_overrides.depth_um")?
+    let f_depth_um: Option<i64> = if p_3 == 1u8 {
+        let inner_3 = d.get_i64("instance_overrides.depth_um")?
+        Option.Some(inner_3)
+    } else {
+        Option.None
+    }
+    let p_4 = d.get_presence("instance_overrides.height_um")?
+    let f_height_um: Option<i64> = if p_4 == 1u8 {
+        let inner_4 = d.get_i64("instance_overrides.height_um")?
+        Option.Some(inner_4)
+    } else {
+        Option.None
+    }
+    let p_5 = d.get_presence("instance_overrides.thickness_um")?
+    let f_thickness_um: Option<i64> = if p_5 == 1u8 {
+        let inner_5 = d.get_i64("instance_overrides.thickness_um")?
+        Option.Some(inner_5)
+    } else {
+        Option.None
+    }
+    let p_6 = d.get_presence("instance_overrides.sill_um")?
+    let f_sill_um: Option<i64> = if p_6 == 1u8 {
+        let inner_6 = d.get_i64("instance_overrides.sill_um")?
+        Option.Some(inner_6)
+    } else {
+        Option.None
+    }
+    let p_7 = d.get_presence("instance_overrides.name")?
+    let f_name: Option<str> = if p_7 == 1u8 {
+        let inner_7 = d.get_str()?
+        Option.Some(inner_7)
+    } else {
+        Option.None
+    }
+    let p_8 = d.get_presence("instance_overrides.boundary_ids")?
+    let f_boundary_ids: Option<Vec<str>> = if p_8 == 1u8 {
+        let n_9 = d.get_count("instance_overrides.boundary_ids")?
+        let inner_8: Vec<str> = []
+        for _ in 0..n_9 {
+            let item_9 = d.get_str()?
+            inner_8.push(item_9)
+        }
+        Option.Some(inner_8)
+    } else {
+        Option.None
+    }
+    scarpa.families.InstanceOverrides { length_um: f_length_um, width_um: f_width_um, depth_um: f_depth_um, height_um: f_height_um, thickness_um: f_thickness_um, sill_um: f_sill_um, name: f_name, boundary_ids: f_boundary_ids }
+}
+
+priv fn enc_opening_type(mut e: Enc, v: scarpa.families.OpeningType) -> () {
+    e.put_str(v.id)
+    enc_opening_kind(mut e, v.kind)
+    e.put_i64(v.width_um)
+    e.put_i64(v.height_um)
+    e.put_i64(v.sill_um)
+    e.put_u64(v.infill.len())
+    for item_1 in v.infill {
+        enc_type_layer(mut e, item_1)
+    }
+}
+
+priv fn dec_opening_type(mut d: Dec) -> scarpa.families.OpeningType fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_kind = dec_opening_kind(mut d)?
+    let f_width_um = d.get_i64("opening_type.width_um")?
+    let f_height_um = d.get_i64("opening_type.height_um")?
+    let f_sill_um = d.get_i64("opening_type.sill_um")?
+    let n_1 = d.get_count("opening_type.infill")?
+    let f_infill: Vec<scarpa.families.TypeLayer> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_type_layer(mut d)?
+        f_infill.push(item_1)
+    }
+    scarpa.families.OpeningType { id: f_id, kind: f_kind, width_um: f_width_um, height_um: f_height_um, sill_um: f_sill_um, infill: f_infill }
+}
+
+priv fn enc_placement_frame(mut e: Enc, v: scarpa.families.PlacementFrame) -> () {
+    enc_point3(mut e, v.origin_um)
+    e.put_i64(v.yaw_millidegrees)
+}
+
+priv fn dec_placement_frame(mut d: Dec) -> scarpa.families.PlacementFrame fails { scarpa.model.ModelError } {
+    let f_origin_um = dec_point3(mut d)?
+    let f_yaw_millidegrees = d.get_i64("placement_frame.yaw_millidegrees")?
+    scarpa.families.PlacementFrame { origin_um: f_origin_um, yaw_millidegrees: f_yaw_millidegrees }
+}
+
+priv fn enc_room_type(mut e: Enc, v: scarpa.families.RoomType) -> () {
+    e.put_str(v.id)
+    e.put_i64(v.width_um)
+    e.put_i64(v.depth_um)
+    e.put_i64(v.height_um)
+    e.put_str(v.name)
+    match v.profile {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            enc_profile2d(mut e, x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_room_type(mut d: Dec) -> scarpa.families.RoomType fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_width_um = d.get_i64("room_type.width_um")?
+    let f_depth_um = d.get_i64("room_type.depth_um")?
+    let f_height_um = d.get_i64("room_type.height_um")?
+    let f_name = d.get_str()?
+    let p_1 = d.get_presence("room_type.profile")?
+    let f_profile: Option<scarpa.profile.Profile2D> = if p_1 == 1u8 {
+        let inner_1 = dec_profile2d(mut d)?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    scarpa.families.RoomType { id: f_id, width_um: f_width_um, depth_um: f_depth_um, height_um: f_height_um, name: f_name, profile: f_profile }
+}
+
+priv fn enc_slab_type(mut e: Enc, v: scarpa.families.SlabType) -> () {
+    e.put_str(v.id)
+    enc_boundary_kind(mut e, v.kind)
+    e.put_i64(v.thickness_um)
+    e.put_i64(v.width_um)
+    e.put_i64(v.depth_um)
+    e.put_u64(v.layers.len())
+    for item_1 in v.layers {
+        enc_type_layer(mut e, item_1)
+    }
+    enc_type_datum(mut e, v.datum)
+    match v.environment {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            enc_environment(mut e, x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_slab_type(mut d: Dec) -> scarpa.families.SlabType fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_kind = dec_boundary_kind(mut d)?
+    let f_thickness_um = d.get_i64("slab_type.thickness_um")?
+    let f_width_um = d.get_i64("slab_type.width_um")?
+    let f_depth_um = d.get_i64("slab_type.depth_um")?
+    let n_1 = d.get_count("slab_type.layers")?
+    let f_layers: Vec<scarpa.families.TypeLayer> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_type_layer(mut d)?
+        f_layers.push(item_1)
+    }
+    let f_datum = dec_type_datum(mut d)?
+    let p_2 = d.get_presence("slab_type.environment")?
+    let f_environment: Option<scarpa.contracts.Environment> = if p_2 == 1u8 {
+        let inner_2 = dec_environment(mut d)?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    scarpa.families.SlabType { id: f_id, kind: f_kind, thickness_um: f_thickness_um, width_um: f_width_um, depth_um: f_depth_um, layers: f_layers, datum: f_datum, environment: f_environment }
+}
+
+priv fn enc_type_datum(mut e: Enc, v: scarpa.families.TypeDatum) -> () {
+    match v {
+        .LevelBase => e.put_u8(0u8),
+        .LevelTop => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_type_datum(mut d: Dec) -> scarpa.families.TypeDatum fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.families.TypeDatum.LevelBase,
+        1u8 => scarpa.families.TypeDatum.LevelTop,
+        _ => fail d.err("unknown TypeDatum variant tag $tag"),
+    }
+}
+
+priv fn enc_type_layer(mut e: Enc, v: scarpa.families.TypeLayer) -> () {
+    e.put_str(v.material_id)
+    e.put_i64(v.thickness_um)
+}
+
+priv fn dec_type_layer(mut d: Dec) -> scarpa.families.TypeLayer fails { scarpa.model.ModelError } {
+    let f_material_id = d.get_str()?
+    let f_thickness_um = d.get_i64("type_layer.thickness_um")?
+    scarpa.families.TypeLayer { material_id: f_material_id, thickness_um: f_thickness_um }
+}
+
+priv fn enc_wall_type(mut e: Enc, v: scarpa.families.WallType) -> () {
+    e.put_str(v.id)
+    enc_boundary_kind(mut e, v.kind)
+    e.put_i64(v.length_um)
+    e.put_i64(v.thickness_um)
+    e.put_i64(v.height_um)
+    e.put_u64(v.layers.len())
+    for item_1 in v.layers {
+        enc_type_layer(mut e, item_1)
+    }
+    enc_type_datum(mut e, v.datum)
+    match v.environment {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            enc_environment(mut e, x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_wall_type(mut d: Dec) -> scarpa.families.WallType fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_kind = dec_boundary_kind(mut d)?
+    let f_length_um = d.get_i64("wall_type.length_um")?
+    let f_thickness_um = d.get_i64("wall_type.thickness_um")?
+    let f_height_um = d.get_i64("wall_type.height_um")?
+    let n_1 = d.get_count("wall_type.layers")?
+    let f_layers: Vec<scarpa.families.TypeLayer> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_type_layer(mut d)?
+        f_layers.push(item_1)
+    }
+    let f_datum = dec_type_datum(mut d)?
+    let p_2 = d.get_presence("wall_type.environment")?
+    let f_environment: Option<scarpa.contracts.Environment> = if p_2 == 1u8 {
+        let inner_2 = dec_environment(mut d)?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    scarpa.families.WallType { id: f_id, kind: f_kind, length_um: f_length_um, thickness_um: f_thickness_um, height_um: f_height_um, layers: f_layers, datum: f_datum, environment: f_environment }
+}
+
+priv fn enc_expression(mut e: Enc, v: scarpa.fields.Expression) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.program_version)
+    e.put_u64(v.nodes.len())
+    for item_1 in v.nodes {
+        enc_scalar_node(mut e, item_1)?
+    }
+    e.put_u64(v.root)
+}
+
+priv fn dec_expression(mut d: Dec) -> scarpa.fields.Expression fails { scarpa.model.ModelError } {
+    let f_program_version = d.get_u64("expression.program_version")?
+    let n_1 = d.get_count("expression.nodes")?
+    let f_nodes: Vec<scarpa.fields.ScalarNode> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_scalar_node(mut d)?
+        f_nodes.push(item_1)
+    }
+    let f_root = d.get_u64("expression.root")?
+    scarpa.fields.Expression { program_version: f_program_version, nodes: f_nodes, root: f_root }
+}
+
+priv fn enc_field_layer(mut e: Enc, v: scarpa.fields.FieldLayer) -> () fails { scarpa.model.ModelError } {
+    enc_material_layer(mut e, v.base)
+    match v.thickness_um {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            enc_expression(mut e, x_1)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.material {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            enc_material_distribution(mut e, x_2)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    e.put_u64(v.properties.len())
+    for item_3 in v.properties {
+        enc_property_distribution(mut e, item_3)?
+    }
+}
+
+priv fn dec_field_layer(mut d: Dec) -> scarpa.fields.FieldLayer fails { scarpa.model.ModelError } {
+    let f_base = dec_material_layer(mut d)?
+    let p_1 = d.get_presence("field_layer.thickness_um")?
+    let f_thickness_um: Option<scarpa.fields.Expression> = if p_1 == 1u8 {
+        let inner_1 = dec_expression(mut d)?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let p_2 = d.get_presence("field_layer.material")?
+    let f_material: Option<scarpa.fields.MaterialDistribution> = if p_2 == 1u8 {
+        let inner_2 = dec_material_distribution(mut d)?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    let n_3 = d.get_count("field_layer.properties")?
+    let f_properties: Vec<scarpa.fields.PropertyDistribution> = []
+    for _ in 0..n_3 {
+        let item_3 = dec_property_distribution(mut d)?
+        f_properties.push(item_3)
+    }
+    scarpa.fields.FieldLayer { base: f_base, thickness_um: f_thickness_um, material: f_material, properties: f_properties }
+}
+
+priv fn enc_material(mut e: Enc, v: scarpa.fields.Material) -> () fails { scarpa.model.ModelError } {
+    e.put_str(v.id)
+    e.put_str(v.name)
+    e.put_f64(v.conductivity_w_mk)?
+    e.put_f64(v.cost_per_m2)?
+    e.put_f64(v.embodied_carbon_kg_co2e_per_m2)?
+    match v.density_kg_m3 {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            e.put_f64(x_1)?
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    match v.classification {
+        .Some(x_2) => {
+            e.put_u8(1u8)
+            e.put_str(x_2)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+    e.put_u64(v.schema_version)
+    e.put_u64(v.properties.len())
+    for item_3 in v.properties {
+        enc_property_metadata(mut e, item_3)?
+    }
+}
+
+priv fn dec_material(mut d: Dec) -> scarpa.fields.Material fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_name = d.get_str()?
+    let f_conductivity_w_mk = d.get_f64("material.conductivity_w_mk")?
+    let f_cost_per_m2 = d.get_f64("material.cost_per_m2")?
+    let f_embodied_carbon_kg_co2e_per_m2 = d.get_f64("material.embodied_carbon_kg_co2e_per_m2")?
+    let p_1 = d.get_presence("material.density_kg_m3")?
+    let f_density_kg_m3: Option<f64> = if p_1 == 1u8 {
+        let inner_1 = d.get_f64("material.density_kg_m3")?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    let p_2 = d.get_presence("material.classification")?
+    let f_classification: Option<str> = if p_2 == 1u8 {
+        let inner_2 = d.get_str()?
+        Option.Some(inner_2)
+    } else {
+        Option.None
+    }
+    let f_schema_version = d.get_u64("material.schema_version")?
+    let n_3 = d.get_count("material.properties")?
+    let f_properties: Vec<scarpa.fields.PropertyMetadata> = []
+    for _ in 0..n_3 {
+        let item_3 = dec_property_metadata(mut d)?
+        f_properties.push(item_3)
+    }
+    scarpa.fields.Material { id: f_id, name: f_name, conductivity_w_mk: f_conductivity_w_mk, cost_per_m2: f_cost_per_m2, embodied_carbon_kg_co2e_per_m2: f_embodied_carbon_kg_co2e_per_m2, density_kg_m3: f_density_kg_m3, classification: f_classification, schema_version: f_schema_version, properties: f_properties }
+}
+
+priv fn enc_material_distribution(mut e: Enc, v: scarpa.fields.MaterialDistribution) -> () fails { scarpa.model.ModelError } {
+    match v {
+        .Striped { first: g_first, second: g_second, frequency_u: g_frequency_u } => {
+            e.put_u8(0u8)
+            e.put_str(g_first)
+            e.put_str(g_second)
+            e.put_f64(g_frequency_u)?
+        },
+    }
+}
+
+priv fn dec_material_distribution(mut d: Dec) -> scarpa.fields.MaterialDistribution fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_first = d.get_str()?
+            let f_second = d.get_str()?
+            let f_frequency_u = d.get_f64("material_distribution.Striped.frequency_u")?
+            scarpa.fields.MaterialDistribution.Striped { first: f_first, second: f_second, frequency_u: f_frequency_u }
+        },
+        _ => fail d.err("unknown MaterialDistribution variant tag $tag"),
+    }
+}
+
+priv fn enc_material_layer(mut e: Enc, v: scarpa.fields.MaterialLayer) -> () {
+    e.put_str(v.material_id)
+    e.put_i64(v.thickness_um)
+}
+
+priv fn dec_material_layer(mut d: Dec) -> scarpa.fields.MaterialLayer fails { scarpa.model.ModelError } {
+    let f_material_id = d.get_str()?
+    let f_thickness_um = d.get_i64("material_layer.thickness_um")?
+    scarpa.fields.MaterialLayer { material_id: f_material_id, thickness_um: f_thickness_um }
+}
+
+priv fn enc_material_property(mut e: Enc, v: scarpa.fields.MaterialProperty) -> () {
+    match v {
+        .Conductivity => e.put_u8(0u8),
+        .Cost => e.put_u8(1u8),
+        .EmbodiedCarbon => e.put_u8(2u8),
+        .Density => e.put_u8(3u8),
+    }
+}
+
+priv fn dec_material_property(mut d: Dec) -> scarpa.fields.MaterialProperty fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.fields.MaterialProperty.Conductivity,
+        1u8 => scarpa.fields.MaterialProperty.Cost,
+        2u8 => scarpa.fields.MaterialProperty.EmbodiedCarbon,
+        3u8 => scarpa.fields.MaterialProperty.Density,
+        _ => fail d.err("unknown MaterialProperty variant tag $tag"),
+    }
+}
+
+priv fn enc_material_stack(mut e: Enc, v: scarpa.fields.MaterialStack) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.layers.len())
+    for item_1 in v.layers {
+        enc_field_layer(mut e, item_1)?
+    }
+    e.put_u64(v.patch_u)
+    e.put_u64(v.patch_v)
+}
+
+priv fn dec_material_stack(mut d: Dec) -> scarpa.fields.MaterialStack fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("material_stack.layers")?
+    let f_layers: Vec<scarpa.fields.FieldLayer> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_field_layer(mut d)?
+        f_layers.push(item_1)
+    }
+    let f_patch_u = d.get_u64("material_stack.patch_u")?
+    let f_patch_v = d.get_u64("material_stack.patch_v")?
+    scarpa.fields.MaterialStack { layers: f_layers, patch_u: f_patch_u, patch_v: f_patch_v }
+}
+
+priv fn enc_property_distribution(mut e: Enc, v: scarpa.fields.PropertyDistribution) -> () fails { scarpa.model.ModelError } {
+    enc_material_property(mut e, v.property)
+    enc_expression(mut e, v.expression)?
+}
+
+priv fn dec_property_distribution(mut d: Dec) -> scarpa.fields.PropertyDistribution fails { scarpa.model.ModelError } {
+    let f_property = dec_material_property(mut d)?
+    let f_expression = dec_expression(mut d)?
+    scarpa.fields.PropertyDistribution { property: f_property, expression: f_expression }
+}
+
+priv fn enc_property_metadata(mut e: Enc, v: scarpa.fields.PropertyMetadata) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.schema_version)
+    enc_material_property(mut e, v.property)
+    e.put_str(v.units)
+    enc_input_provenance(mut e, v.provenance)?
+}
+
+priv fn dec_property_metadata(mut d: Dec) -> scarpa.fields.PropertyMetadata fails { scarpa.model.ModelError } {
+    let f_schema_version = d.get_u64("property_metadata.schema_version")?
+    let f_property = dec_material_property(mut d)?
+    let f_units = d.get_str()?
+    let f_provenance = dec_input_provenance(mut d)?
+    scarpa.fields.PropertyMetadata { schema_version: f_schema_version, property: f_property, units: f_units, provenance: f_provenance }
+}
+
+priv fn enc_scalar_node(mut e: Enc, v: scarpa.fields.ScalarNode) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.id)
+    enc_scalar_operation(mut e, v.operation)?
+}
+
+priv fn dec_scalar_node(mut d: Dec) -> scarpa.fields.ScalarNode fails { scarpa.model.ModelError } {
+    let f_id = d.get_u64("scalar_node.id")?
+    let f_operation = dec_scalar_operation(mut d)?
+    scarpa.fields.ScalarNode { id: f_id, operation: f_operation }
+}
+
+priv fn enc_scalar_operation(mut e: Enc, v: scarpa.fields.ScalarOperation) -> () fails { scarpa.model.ModelError } {
+    match v {
+        .Constant { value: g_value } => {
+            e.put_u8(0u8)
+            e.put_f64(g_value)?
+        },
+        .U => e.put_u8(1u8),
+        .V => e.put_u8(2u8),
+        .Add { left: g_left, right: g_right } => {
+            e.put_u8(3u8)
+            e.put_u64(g_left)
+            e.put_u64(g_right)
+        },
+        .Subtract { left: g_left, right: g_right } => {
+            e.put_u8(4u8)
+            e.put_u64(g_left)
+            e.put_u64(g_right)
+        },
+        .Multiply { left: g_left, right: g_right } => {
+            e.put_u8(5u8)
+            e.put_u64(g_left)
+            e.put_u64(g_right)
+        },
+        .Divide { left: g_left, right: g_right } => {
+            e.put_u8(6u8)
+            e.put_u64(g_left)
+            e.put_u64(g_right)
+        },
+        .Sine { input: g_input } => {
+            e.put_u8(7u8)
+            e.put_u64(g_input)
+        },
+        .Fract { input: g_input } => {
+            e.put_u8(8u8)
+            e.put_u64(g_input)
+        },
+        .LessThan { left: g_left, right: g_right } => {
+            e.put_u8(9u8)
+            e.put_u64(g_left)
+            e.put_u64(g_right)
+        },
+    }
+}
+
+priv fn dec_scalar_operation(mut d: Dec) -> scarpa.fields.ScalarOperation fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_value = d.get_f64("scalar_operation.Constant.value")?
+            scarpa.fields.ScalarOperation.Constant { value: f_value }
+        },
+        1u8 => scarpa.fields.ScalarOperation.U,
+        2u8 => scarpa.fields.ScalarOperation.V,
+        3u8 => {
+            let f_left = d.get_u64("scalar_operation.Add.left")?
+            let f_right = d.get_u64("scalar_operation.Add.right")?
+            scarpa.fields.ScalarOperation.Add { left: f_left, right: f_right }
+        },
+        4u8 => {
+            let f_left = d.get_u64("scalar_operation.Subtract.left")?
+            let f_right = d.get_u64("scalar_operation.Subtract.right")?
+            scarpa.fields.ScalarOperation.Subtract { left: f_left, right: f_right }
+        },
+        5u8 => {
+            let f_left = d.get_u64("scalar_operation.Multiply.left")?
+            let f_right = d.get_u64("scalar_operation.Multiply.right")?
+            scarpa.fields.ScalarOperation.Multiply { left: f_left, right: f_right }
+        },
+        6u8 => {
+            let f_left = d.get_u64("scalar_operation.Divide.left")?
+            let f_right = d.get_u64("scalar_operation.Divide.right")?
+            scarpa.fields.ScalarOperation.Divide { left: f_left, right: f_right }
+        },
+        7u8 => {
+            let f_input = d.get_u64("scalar_operation.Sine.input")?
+            scarpa.fields.ScalarOperation.Sine { input: f_input }
+        },
+        8u8 => {
+            let f_input = d.get_u64("scalar_operation.Fract.input")?
+            scarpa.fields.ScalarOperation.Fract { input: f_input }
+        },
+        9u8 => {
+            let f_left = d.get_u64("scalar_operation.LessThan.left")?
+            let f_right = d.get_u64("scalar_operation.LessThan.right")?
+            scarpa.fields.ScalarOperation.LessThan { left: f_left, right: f_right }
+        },
+        _ => fail d.err("unknown ScalarOperation variant tag $tag"),
+    }
+}
+
+priv fn enc_component(mut e: Enc, v: scarpa.geometry.Component) -> () fails { scarpa.model.ModelError } {
+    enc_source_recipe(mut e, v.source)?
+    enc_surface(mut e, v.surface)
+}
+
+priv fn dec_component(mut d: Dec) -> scarpa.geometry.Component fails { scarpa.model.ModelError } {
+    let f_source = dec_source_recipe(mut d)?
+    let f_surface = dec_surface(mut d)?
+    scarpa.geometry.Component { source: f_source, surface: f_surface }
+}
+
+priv fn enc_extrude_axis(mut e: Enc, v: scarpa.geometry.ExtrudeAxis) -> () {
+    match v {
+        .VerticalZ => e.put_u8(0u8),
+        .HorizontalX => e.put_u8(1u8),
+        .HorizontalY => e.put_u8(2u8),
+    }
+}
+
+priv fn dec_extrude_axis(mut d: Dec) -> scarpa.geometry.ExtrudeAxis fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.geometry.ExtrudeAxis.VerticalZ,
+        1u8 => scarpa.geometry.ExtrudeAxis.HorizontalX,
+        2u8 => scarpa.geometry.ExtrudeAxis.HorizontalY,
+        _ => fail d.err("unknown ExtrudeAxis variant tag $tag"),
+    }
+}
+
+priv fn enc_node(mut e: Enc, v: scarpa.geometry.Node) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.id)
+    enc_operation(mut e, v.operation)?
+}
+
+priv fn dec_node(mut d: Dec) -> scarpa.geometry.Node fails { scarpa.model.ModelError } {
+    let f_id = d.get_u64("node.id")?
+    let f_operation = dec_operation(mut d)?
+    scarpa.geometry.Node { id: f_id, operation: f_operation }
+}
+
+priv fn enc_operation(mut e: Enc, v: scarpa.geometry.Operation) -> () fails { scarpa.model.ModelError } {
+    match v {
+        .SphericalPatch { center: g_center, radius_um: g_radius_um, longitude_min_microrad: g_longitude_min_microrad, longitude_max_microrad: g_longitude_max_microrad, latitude_min_microrad: g_latitude_min_microrad, latitude_max_microrad: g_latitude_max_microrad } => {
+            e.put_u8(0u8)
+            enc_point3(mut e, g_center)
+            e.put_i64(g_radius_um)
+            e.put_i64(g_longitude_min_microrad)
+            e.put_i64(g_longitude_max_microrad)
+            e.put_i64(g_latitude_min_microrad)
+            e.put_i64(g_latitude_max_microrad)
+        },
+        .Extrusion { rectangle: g_rectangle, base_z_um: g_base_z_um, height_um: g_height_um } => {
+            e.put_u8(1u8)
+            enc_rect2(mut e, g_rectangle)
+            e.put_i64(g_base_z_um)
+            e.put_i64(g_height_um)
+        },
+        .ProfileExtrusion { profile: g_profile, axis: g_axis, base_um: g_base_um, length_um: g_length_um } => {
+            e.put_u8(2u8)
+            enc_profile2d(mut e, g_profile)
+            enc_extrude_axis(mut e, g_axis)
+            e.put_i64(g_base_um)
+            e.put_i64(g_length_um)
+        },
+        .Mesh { triangles: g_triangles } => {
+            e.put_u8(3u8)
+            e.put_u64(g_triangles.len())
+            for item_1 in g_triangles {
+                enc_triangle(mut e, item_1)
+            }
+        },
+        .ParametricSurface { rectangle: g_rectangle, base_z_um: g_base_z_um, height_um: g_height_um, cells_u: g_cells_u, cells_v: g_cells_v } => {
+            e.put_u8(4u8)
+            enc_rect2(mut e, g_rectangle)
+            e.put_i64(g_base_z_um)
+            enc_expression(mut e, g_height_um)?
+            e.put_u64(g_cells_u)
+            e.put_u64(g_cells_v)
+        },
+        .Union { left: g_left, right: g_right } => {
+            e.put_u8(5u8)
+            e.put_u64(g_left)
+            e.put_u64(g_right)
+        },
+        .Subtract { left: g_left, right: g_right } => {
+            e.put_u8(6u8)
+            e.put_u64(g_left)
+            e.put_u64(g_right)
+        },
+        .Intersect { left: g_left, right: g_right } => {
+            e.put_u8(7u8)
+            e.put_u64(g_left)
+            e.put_u64(g_right)
+        },
+        .Wave { input: g_input, amplitude_um: g_amplitude_um, period_um: g_period_um, cells_u: g_cells_u, cells_v: g_cells_v } => {
+            e.put_u8(8u8)
+            e.put_u64(g_input)
+            e.put_i64(g_amplitude_um)
+            e.put_i64(g_period_um)
+            e.put_u64(g_cells_u)
+            e.put_u64(g_cells_v)
+        },
+    }
+}
+
+priv fn dec_operation(mut d: Dec) -> scarpa.geometry.Operation fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_center = dec_point3(mut d)?
+            let f_radius_um = d.get_i64("operation.SphericalPatch.radius_um")?
+            let f_longitude_min_microrad = d.get_i64("operation.SphericalPatch.longitude_min_microrad")?
+            let f_longitude_max_microrad = d.get_i64("operation.SphericalPatch.longitude_max_microrad")?
+            let f_latitude_min_microrad = d.get_i64("operation.SphericalPatch.latitude_min_microrad")?
+            let f_latitude_max_microrad = d.get_i64("operation.SphericalPatch.latitude_max_microrad")?
+            scarpa.geometry.Operation.SphericalPatch { center: f_center, radius_um: f_radius_um, longitude_min_microrad: f_longitude_min_microrad, longitude_max_microrad: f_longitude_max_microrad, latitude_min_microrad: f_latitude_min_microrad, latitude_max_microrad: f_latitude_max_microrad }
+        },
+        1u8 => {
+            let f_rectangle = dec_rect2(mut d)?
+            let f_base_z_um = d.get_i64("operation.Extrusion.base_z_um")?
+            let f_height_um = d.get_i64("operation.Extrusion.height_um")?
+            scarpa.geometry.Operation.Extrusion { rectangle: f_rectangle, base_z_um: f_base_z_um, height_um: f_height_um }
+        },
+        2u8 => {
+            let f_profile = dec_profile2d(mut d)?
+            let f_axis = dec_extrude_axis(mut d)?
+            let f_base_um = d.get_i64("operation.ProfileExtrusion.base_um")?
+            let f_length_um = d.get_i64("operation.ProfileExtrusion.length_um")?
+            scarpa.geometry.Operation.ProfileExtrusion { profile: f_profile, axis: f_axis, base_um: f_base_um, length_um: f_length_um }
+        },
+        3u8 => {
+            let n_1 = d.get_count("operation.Mesh.triangles")?
+            let f_triangles: Vec<scarpa.geometry.Triangle> = []
+            for _ in 0..n_1 {
+                let item_1 = dec_triangle(mut d)?
+                f_triangles.push(item_1)
+            }
+            scarpa.geometry.Operation.Mesh { triangles: f_triangles }
+        },
+        4u8 => {
+            let f_rectangle = dec_rect2(mut d)?
+            let f_base_z_um = d.get_i64("operation.ParametricSurface.base_z_um")?
+            let f_height_um = dec_expression(mut d)?
+            let f_cells_u = d.get_u64("operation.ParametricSurface.cells_u")?
+            let f_cells_v = d.get_u64("operation.ParametricSurface.cells_v")?
+            scarpa.geometry.Operation.ParametricSurface { rectangle: f_rectangle, base_z_um: f_base_z_um, height_um: f_height_um, cells_u: f_cells_u, cells_v: f_cells_v }
+        },
+        5u8 => {
+            let f_left = d.get_u64("operation.Union.left")?
+            let f_right = d.get_u64("operation.Union.right")?
+            scarpa.geometry.Operation.Union { left: f_left, right: f_right }
+        },
+        6u8 => {
+            let f_left = d.get_u64("operation.Subtract.left")?
+            let f_right = d.get_u64("operation.Subtract.right")?
+            scarpa.geometry.Operation.Subtract { left: f_left, right: f_right }
+        },
+        7u8 => {
+            let f_left = d.get_u64("operation.Intersect.left")?
+            let f_right = d.get_u64("operation.Intersect.right")?
+            scarpa.geometry.Operation.Intersect { left: f_left, right: f_right }
+        },
+        8u8 => {
+            let f_input = d.get_u64("operation.Wave.input")?
+            let f_amplitude_um = d.get_i64("operation.Wave.amplitude_um")?
+            let f_period_um = d.get_i64("operation.Wave.period_um")?
+            let f_cells_u = d.get_u64("operation.Wave.cells_u")?
+            let f_cells_v = d.get_u64("operation.Wave.cells_v")?
+            scarpa.geometry.Operation.Wave { input: f_input, amplitude_um: f_amplitude_um, period_um: f_period_um, cells_u: f_cells_u, cells_v: f_cells_v }
+        },
+        _ => fail d.err("unknown Operation variant tag $tag"),
+    }
+}
+
+priv fn enc_rect2(mut e: Enc, v: scarpa.geometry.Rect2) -> () {
+    enc_point2(mut e, v.min)
+    enc_point2(mut e, v.max)
+}
+
+priv fn dec_rect2(mut d: Dec) -> scarpa.geometry.Rect2 fails { scarpa.model.ModelError } {
+    let f_min = dec_point2(mut d)?
+    let f_max = dec_point2(mut d)?
+    scarpa.geometry.Rect2 { min: f_min, max: f_max }
+}
+
+priv fn enc_representation(mut e: Enc, v: scarpa.geometry.Representation) -> () fails { scarpa.model.ModelError } {
+    match v {
+        .Nominal => e.put_u8(0u8),
+        .AsBuilt { survey_id: g_survey_id, observed_at_utc_epoch_seconds: g_observed_at_utc_epoch_seconds, provenance: g_provenance } => {
+            e.put_u8(1u8)
+            e.put_str(g_survey_id)
+            e.put_i64(g_observed_at_utc_epoch_seconds)
+            enc_input_provenance(mut e, g_provenance)?
+        },
+        .DocumentedReconstruction { source: g_source } => {
+            e.put_u8(2u8)
+            e.put_str(g_source)
+        },
+    }
+}
+
+priv fn dec_representation(mut d: Dec) -> scarpa.geometry.Representation fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.geometry.Representation.Nominal,
+        1u8 => {
+            let f_survey_id = d.get_str()?
+            let f_observed_at_utc_epoch_seconds = d.get_i64("representation.AsBuilt.observed_at_utc_epoch_seconds")?
+            let f_provenance = dec_input_provenance(mut d)?
+            scarpa.geometry.Representation.AsBuilt { survey_id: f_survey_id, observed_at_utc_epoch_seconds: f_observed_at_utc_epoch_seconds, provenance: f_provenance }
+        },
+        2u8 => {
+            let f_source = d.get_str()?
+            scarpa.geometry.Representation.DocumentedReconstruction { source: f_source }
+        },
+        _ => fail d.err("unknown Representation variant tag $tag"),
+    }
+}
+
+priv fn enc_source_recipe(mut e: Enc, v: scarpa.geometry.SourceRecipe) -> () fails { scarpa.model.ModelError } {
+    enc_tree(mut e, v.tree)?
+    enc_frame(mut e, v.frame)
+    enc_reference_face(mut e, v.datum)
+    enc_representation(mut e, v.representation)?
+}
+
+priv fn dec_source_recipe(mut d: Dec) -> scarpa.geometry.SourceRecipe fails { scarpa.model.ModelError } {
+    let f_tree = dec_tree(mut d)?
+    let f_frame = dec_frame(mut d)?
+    let f_datum = dec_reference_face(mut d)?
+    let f_representation = dec_representation(mut d)?
+    scarpa.geometry.SourceRecipe { tree: f_tree, frame: f_frame, datum: f_datum, representation: f_representation }
+}
+
+priv fn enc_surface(mut e: Enc, v: scarpa.geometry.Surface) -> () {
+    match v {
+        .Vertical => e.put_u8(0u8),
+        .Plan => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_surface(mut d: Dec) -> scarpa.geometry.Surface fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.geometry.Surface.Vertical,
+        1u8 => scarpa.geometry.Surface.Plan,
+        _ => fail d.err("unknown Surface variant tag $tag"),
+    }
+}
+
+priv fn enc_tree(mut e: Enc, v: scarpa.geometry.Tree) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.program_version)
+    e.put_u64(v.nodes.len())
+    for item_1 in v.nodes {
+        enc_node(mut e, item_1)?
+    }
+    e.put_u64(v.root)
+}
+
+priv fn dec_tree(mut d: Dec) -> scarpa.geometry.Tree fails { scarpa.model.ModelError } {
+    let f_program_version = d.get_u64("tree.program_version")?
+    let n_1 = d.get_count("tree.nodes")?
+    let f_nodes: Vec<scarpa.geometry.Node> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_node(mut d)?
+        f_nodes.push(item_1)
+    }
+    let f_root = d.get_u64("tree.root")?
+    scarpa.geometry.Tree { program_version: f_program_version, nodes: f_nodes, root: f_root }
+}
+
+priv fn enc_triangle(mut e: Enc, v: scarpa.geometry.Triangle) -> () {
+    enc_point3(mut e, v.a)
+    enc_point3(mut e, v.b)
+    enc_point3(mut e, v.c)
+}
+
+priv fn dec_triangle(mut d: Dec) -> scarpa.geometry.Triangle fails { scarpa.model.ModelError } {
+    let f_a = dec_point3(mut d)?
+    let f_b = dec_point3(mut d)?
+    let f_c = dec_point3(mut d)?
+    scarpa.geometry.Triangle { a: f_a, b: f_b, c: f_c }
+}
+
+priv fn enc_agent_state(mut e: Enc, v: scarpa.model.AgentState) -> () {
+    e.put_str(v.space_id)
+    enc_point3(mut e, v.position)
+    e.put_str(v.goal)
+    enc_behavior(mut e, v.behavior)
+}
+
+priv fn dec_agent_state(mut d: Dec) -> scarpa.model.AgentState fails { scarpa.model.ModelError } {
+    let f_space_id = d.get_str()?
+    let f_position = dec_point3(mut d)?
+    let f_goal = d.get_str()?
+    let f_behavior = dec_behavior(mut d)?
+    scarpa.model.AgentState { space_id: f_space_id, position: f_position, goal: f_goal, behavior: f_behavior }
+}
+
+priv fn enc_behavior(mut e: Enc, v: scarpa.model.Behavior) -> () {
+    match v {
+        .InspectionRound { boundary_id: g_boundary_id, added_insulation_um: g_added_insulation_um } => {
+            e.put_u8(0u8)
+            e.put_str(g_boundary_id)
+            e.put_i64(g_added_insulation_um)
+        },
+    }
+}
+
+priv fn dec_behavior(mut d: Dec) -> scarpa.model.Behavior fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_boundary_id = d.get_str()?
+            let f_added_insulation_um = d.get_i64("behavior.InspectionRound.added_insulation_um")?
+            scarpa.model.Behavior.InspectionRound { boundary_id: f_boundary_id, added_insulation_um: f_added_insulation_um }
+        },
+        _ => fail d.err("unknown Behavior variant tag $tag"),
+    }
+}
+
+priv fn enc_boundary_kind(mut e: Enc, v: scarpa.model.BoundaryKind) -> () {
+    match v {
+        .Wall => e.put_u8(0u8),
+        .Slab => e.put_u8(1u8),
+        .Roof => e.put_u8(2u8),
+        .Partition => e.put_u8(3u8),
+        .Column => e.put_u8(4u8),
+        .Beam => e.put_u8(5u8),
+    }
+}
+
+priv fn dec_boundary_kind(mut d: Dec) -> scarpa.model.BoundaryKind fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.model.BoundaryKind.Wall,
+        1u8 => scarpa.model.BoundaryKind.Slab,
+        2u8 => scarpa.model.BoundaryKind.Roof,
+        3u8 => scarpa.model.BoundaryKind.Partition,
+        4u8 => scarpa.model.BoundaryKind.Column,
+        5u8 => scarpa.model.BoundaryKind.Beam,
+        _ => fail d.err("unknown BoundaryKind variant tag $tag"),
+    }
+}
+
+priv fn enc_fact_basis(mut e: Enc, v: scarpa.model.FactBasis) -> () {
+    match v {
+        .PublishedFact => e.put_u8(0u8),
+        .Estimate => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_fact_basis(mut d: Dec) -> scarpa.model.FactBasis fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.model.FactBasis.PublishedFact,
+        1u8 => scarpa.model.FactBasis.Estimate,
+        _ => fail d.err("unknown FactBasis variant tag $tag"),
+    }
+}
+
+priv fn enc_import_source(mut e: Enc, v: scarpa.model.ImportSource) -> () {
+    e.put_str(v.file)
+    e.put_str(v.sha256)
+    e.put_str(v.schema)
+    e.put_str(v.exporter)
+}
+
+priv fn dec_import_source(mut d: Dec) -> scarpa.model.ImportSource fails { scarpa.model.ModelError } {
+    let f_file = d.get_str()?
+    let f_sha256 = d.get_str()?
+    let f_schema = d.get_str()?
+    let f_exporter = d.get_str()?
+    scarpa.model.ImportSource { file: f_file, sha256: f_sha256, schema: f_schema, exporter: f_exporter }
+}
+
+priv fn enc_opening_kind(mut e: Enc, v: scarpa.model.OpeningKind) -> () {
+    match v {
+        .Door => e.put_u8(0u8),
+        .Window => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_opening_kind(mut d: Dec) -> scarpa.model.OpeningKind fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.model.OpeningKind.Door,
+        1u8 => scarpa.model.OpeningKind.Window,
+        _ => fail d.err("unknown OpeningKind variant tag $tag"),
+    }
+}
+
+priv fn enc_point2(mut e: Enc, v: scarpa.model.Point2) -> () {
+    e.put_i64(v.x_um)
+    e.put_i64(v.y_um)
+}
+
+priv fn dec_point2(mut d: Dec) -> scarpa.model.Point2 fails { scarpa.model.ModelError } {
+    let f_x_um = d.get_i64("point2.x_um")?
+    let f_y_um = d.get_i64("point2.y_um")?
+    scarpa.model.Point2 { x_um: f_x_um, y_um: f_y_um }
+}
+
+priv fn enc_point3(mut e: Enc, v: scarpa.model.Point3) -> () {
+    e.put_i64(v.x_um)
+    e.put_i64(v.y_um)
+    e.put_i64(v.z_um)
+}
+
+priv fn dec_point3(mut d: Dec) -> scarpa.model.Point3 fails { scarpa.model.ModelError } {
+    let f_x_um = d.get_i64("point3.x_um")?
+    let f_y_um = d.get_i64("point3.y_um")?
+    let f_z_um = d.get_i64("point3.z_um")?
+    scarpa.model.Point3 { x_um: f_x_um, y_um: f_y_um, z_um: f_z_um }
+}
+
+priv fn enc_source_fact(mut e: Enc, v: scarpa.model.SourceFact) -> () {
+    e.put_str(v.id)
+    e.put_str(v.description)
+    e.put_str(v.value)
+    enc_fact_basis(mut e, v.basis)
+    e.put_str(v.source)
+}
+
+priv fn dec_source_fact(mut d: Dec) -> scarpa.model.SourceFact fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_description = d.get_str()?
+    let f_value = d.get_str()?
+    let f_basis = dec_fact_basis(mut d)?
+    let f_source = d.get_str()?
+    scarpa.model.SourceFact { id: f_id, description: f_description, value: f_value, basis: f_basis, source: f_source }
+}
+
+priv fn enc_profile2d(mut e: Enc, v: scarpa.profile.Profile2D) -> () {
+    enc_profile_ring(mut e, v.outer)
+    e.put_u64(v.holes.len())
+    for item_1 in v.holes {
+        enc_profile_ring(mut e, item_1)
+    }
+}
+
+priv fn dec_profile2d(mut d: Dec) -> scarpa.profile.Profile2D fails { scarpa.model.ModelError } {
+    let f_outer = dec_profile_ring(mut d)?
+    let n_1 = d.get_count("profile2d.holes")?
+    let f_holes: Vec<scarpa.profile.ProfileRing> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_profile_ring(mut d)?
+        f_holes.push(item_1)
+    }
+    scarpa.profile.Profile2D { outer: f_outer, holes: f_holes }
+}
+
+priv fn enc_profile_ring(mut e: Enc, v: scarpa.profile.ProfileRing) -> () {
+    enc_point2(mut e, v.start)
+    e.put_u64(v.segments.len())
+    for item_1 in v.segments {
+        enc_ring_segment(mut e, item_1)
+    }
+}
+
+priv fn dec_profile_ring(mut d: Dec) -> scarpa.profile.ProfileRing fails { scarpa.model.ModelError } {
+    let f_start = dec_point2(mut d)?
+    let n_1 = d.get_count("profile_ring.segments")?
+    let f_segments: Vec<scarpa.profile.RingSegment> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_ring_segment(mut d)?
+        f_segments.push(item_1)
+    }
+    scarpa.profile.ProfileRing { start: f_start, segments: f_segments }
+}
+
+priv fn enc_ring_segment(mut e: Enc, v: scarpa.profile.RingSegment) -> () {
+    match v {
+        .Line { to: g_to } => {
+            e.put_u8(0u8)
+            enc_point2(mut e, g_to)
+        },
+        .Arc { to: g_to, sweep_millidegrees: g_sweep_millidegrees } => {
+            e.put_u8(1u8)
+            enc_point2(mut e, g_to)
+            e.put_i64(g_sweep_millidegrees)
+        },
+    }
+}
+
+priv fn dec_ring_segment(mut d: Dec) -> scarpa.profile.RingSegment fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_to = dec_point2(mut d)?
+            scarpa.profile.RingSegment.Line { to: f_to }
+        },
+        1u8 => {
+            let f_to = dec_point2(mut d)?
+            let f_sweep_millidegrees = d.get_i64("ring_segment.Arc.sweep_millidegrees")?
+            scarpa.profile.RingSegment.Arc { to: f_to, sweep_millidegrees: f_sweep_millidegrees }
+        },
+        _ => fail d.err("unknown RingSegment variant tag $tag"),
+    }
+}
+
+priv fn enc_cut_look(mut e: Enc, v: scarpa.scene.CutLook) -> () {
+    match v {
+        .TowardNegativeAxis => e.put_u8(0u8),
+        .TowardPositiveAxis => e.put_u8(1u8),
+    }
+}
+
+priv fn dec_cut_look(mut d: Dec) -> scarpa.scene.CutLook fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.scene.CutLook.TowardNegativeAxis,
+        1u8 => scarpa.scene.CutLook.TowardPositiveAxis,
+        _ => fail d.err("unknown CutLook variant tag $tag"),
+    }
+}
+
+priv fn enc_elevation_side(mut e: Enc, v: scarpa.scene.ElevationSide) -> () {
+    match v {
+        .NegativeX => e.put_u8(0u8),
+        .PositiveX => e.put_u8(1u8),
+        .NegativeY => e.put_u8(2u8),
+        .PositiveY => e.put_u8(3u8),
+    }
+}
+
+priv fn dec_elevation_side(mut d: Dec) -> scarpa.scene.ElevationSide fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => scarpa.scene.ElevationSide.NegativeX,
+        1u8 => scarpa.scene.ElevationSide.PositiveX,
+        2u8 => scarpa.scene.ElevationSide.NegativeY,
+        3u8 => scarpa.scene.ElevationSide.PositiveY,
+        _ => fail d.err("unknown ElevationSide variant tag $tag"),
+    }
+}
+
+// ---------------------------------------------------- Building field sections
+
+priv fn enc_f_schema_version(mut e: Enc, v: u64) -> () {
+    e.put_u64(v)
+}
+
+priv fn dec_f_schema_version(mut d: Dec) -> u64 fails { scarpa.model.ModelError } {
+    let v = d.get_u64("Building.schema_version")?
+    v
+}
+
+priv fn enc_f_id(mut e: Enc, v: str) -> () {
+    e.put_str(v)
+}
+
+priv fn dec_f_id(mut d: Dec) -> str fails { scarpa.model.ModelError } {
+    let v = d.get_str()?
+    v
+}
+
+priv fn enc_f_name(mut e: Enc, v: str) -> () {
+    e.put_str(v)
+}
+
+priv fn dec_f_name(mut d: Dec) -> str fails { scarpa.model.ModelError } {
+    let v = d.get_str()?
+    v
+}
+
+priv fn enc_f_materials(mut e: Enc, v: Vec<scarpa.fields.Material>) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_material(mut e, item_1)?
+    }
+}
+
+priv fn dec_f_materials(mut d: Dec) -> Vec<scarpa.fields.Material> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.materials")?
+    let v: Vec<scarpa.fields.Material> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_material(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_entities(mut e: Enc, v: scarpa.ecs.Store) -> () fails { scarpa.model.ModelError } {
+    enc_store(mut e, v)?
+}
+
+priv fn dec_f_entities(mut d: Dec) -> scarpa.ecs.Store fails { scarpa.model.ModelError } {
+    let v = dec_store(mut d)?
+    v
+}
+
+priv fn enc_f_site(mut e: Enc, v: scarpa.analysis.Site) -> () {
+    enc_site(mut e, v)
+}
+
+priv fn dec_f_site(mut d: Dec) -> scarpa.analysis.Site fails { scarpa.model.ModelError } {
+    let v = dec_site(mut d)?
+    v
+}
+
+priv fn enc_f_scenarios(mut e: Enc, v: Vec<scarpa.analysis.Scenario>) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_scenario(mut e, item_1)?
+    }
+}
+
+priv fn dec_f_scenarios(mut d: Dec) -> Vec<scarpa.analysis.Scenario> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.scenarios")?
+    let v: Vec<scarpa.analysis.Scenario> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_scenario(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_solver_runs(mut e: Enc, v: Vec<scarpa.analysis.SolverRun>) -> () fails { scarpa.model.ModelError } {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_solver_run(mut e, item_1)?
+    }
+}
+
+priv fn dec_f_solver_runs(mut d: Dec) -> Vec<scarpa.analysis.SolverRun> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.solver_runs")?
+    let v: Vec<scarpa.analysis.SolverRun> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_solver_run(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_budget(mut e: Enc, v: scarpa.analysis.ResourceBudget) -> () {
+    enc_resource_budget(mut e, v)
+}
+
+priv fn dec_f_budget(mut d: Dec) -> scarpa.analysis.ResourceBudget fails { scarpa.model.ModelError } {
+    let v = dec_resource_budget(mut d)?
+    v
+}
+
+priv fn enc_f_levels(mut e: Enc, v: Vec<scarpa.datums.Level>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_level(mut e, item_1)
+    }
+}
+
+priv fn dec_f_levels(mut d: Dec) -> Vec<scarpa.datums.Level> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.levels")?
+    let v: Vec<scarpa.datums.Level> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_level(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_grids(mut e: Enc, v: Vec<scarpa.datums.Grid>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_grid(mut e, item_1)
+    }
+}
+
+priv fn dec_f_grids(mut d: Dec) -> Vec<scarpa.datums.Grid> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.grids")?
+    let v: Vec<scarpa.datums.Grid> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_grid(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_source_facts(mut e: Enc, v: Vec<scarpa.model.SourceFact>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_source_fact(mut e, item_1)
+    }
+}
+
+priv fn dec_f_source_facts(mut d: Dec) -> Vec<scarpa.model.SourceFact> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.source_facts")?
+    let v: Vec<scarpa.model.SourceFact> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_source_fact(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_dimensions(mut e: Enc, v: Vec<scarpa.annotations.DimensionSpec>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_dimension_spec(mut e, item_1)
+    }
+}
+
+priv fn dec_f_dimensions(mut d: Dec) -> Vec<scarpa.annotations.DimensionSpec> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.dimensions")?
+    let v: Vec<scarpa.annotations.DimensionSpec> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_dimension_spec(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_view_markers(mut e: Enc, v: Vec<scarpa.annotations.ViewMarkerSpec>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_view_marker_spec(mut e, item_1)
+    }
+}
+
+priv fn dec_f_view_markers(mut d: Dec) -> Vec<scarpa.annotations.ViewMarkerSpec> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.view_markers")?
+    let v: Vec<scarpa.annotations.ViewMarkerSpec> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_view_marker_spec(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_door_swings(mut e: Enc, v: Vec<scarpa.annotations.DoorSwingSpec>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_door_swing_spec(mut e, item_1)
+    }
+}
+
+priv fn dec_f_door_swings(mut d: Dec) -> Vec<scarpa.annotations.DoorSwingSpec> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.door_swings")?
+    let v: Vec<scarpa.annotations.DoorSwingSpec> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_door_swing_spec(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_leaders(mut e: Enc, v: Vec<scarpa.annotations.LeaderSpec>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_leader_spec(mut e, item_1)
+    }
+}
+
+priv fn dec_f_leaders(mut d: Dec) -> Vec<scarpa.annotations.LeaderSpec> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.leaders")?
+    let v: Vec<scarpa.annotations.LeaderSpec> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_leader_spec(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_types(mut e: Enc, v: Vec<scarpa.families.ElementType>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_element_type(mut e, item_1)
+    }
+}
+
+priv fn dec_f_types(mut d: Dec) -> Vec<scarpa.families.ElementType> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.types")?
+    let v: Vec<scarpa.families.ElementType> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_element_type(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_instances(mut e: Enc, v: Vec<scarpa.families.FamilyInstance>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_family_instance(mut e, item_1)
+    }
+}
+
+priv fn dec_f_instances(mut d: Dec) -> Vec<scarpa.families.FamilyInstance> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.instances")?
+    let v: Vec<scarpa.families.FamilyInstance> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_family_instance(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_import_source(mut e: Enc, v: Option<scarpa.model.ImportSource>) -> () {
+    match v {
+        .Some(x_1) => {
+            e.put_u8(1u8)
+            enc_import_source(mut e, x_1)
+        },
+        .None => { e.put_u8(0u8) },
+    }
+}
+
+priv fn dec_f_import_source(mut d: Dec) -> Option<scarpa.model.ImportSource> fails { scarpa.model.ModelError } {
+    let p_1 = d.get_presence("Building.import_source")?
+    let v: Option<scarpa.model.ImportSource> = if p_1 == 1u8 {
+        let inner_1 = dec_import_source(mut d)?
+        Option.Some(inner_1)
+    } else {
+        Option.None
+    }
+    v
+}
+
+// ---------------------------------------------------- Building encoder body
+
+priv fn enc_building_body(mut e: Enc, v: scarpa.model.Building, mut ends: Vec<u64>) -> () fails { scarpa.model.ModelError } {
+    e.begin(2u16)
+    enc_f_schema_version(mut e, v.schema_version)
+    ends.push(e.len())
+    e.begin(3u16)
+    enc_f_id(mut e, v.id)
+    ends.push(e.len())
+    e.begin(4u16)
+    enc_f_name(mut e, v.name)
+    ends.push(e.len())
+    e.begin(5u16)
+    enc_f_materials(mut e, v.materials)?
+    ends.push(e.len())
+    e.begin(6u16)
+    enc_f_entities(mut e, v.entities)?
+    ends.push(e.len())
+    e.begin(7u16)
+    enc_f_site(mut e, v.site)
+    ends.push(e.len())
+    e.begin(8u16)
+    enc_f_scenarios(mut e, v.scenarios)?
+    ends.push(e.len())
+    e.begin(9u16)
+    enc_f_solver_runs(mut e, v.solver_runs)?
+    ends.push(e.len())
+    e.begin(10u16)
+    enc_f_budget(mut e, v.budget)
+    ends.push(e.len())
+    e.begin(11u16)
+    enc_f_levels(mut e, v.levels)
+    ends.push(e.len())
+    e.begin(12u16)
+    enc_f_grids(mut e, v.grids)
+    ends.push(e.len())
+    e.begin(13u16)
+    enc_f_source_facts(mut e, v.source_facts)
+    ends.push(e.len())
+    e.begin(14u16)
+    enc_f_dimensions(mut e, v.dimensions)
+    ends.push(e.len())
+    e.begin(15u16)
+    enc_f_view_markers(mut e, v.view_markers)
+    ends.push(e.len())
+    e.begin(16u16)
+    enc_f_door_swings(mut e, v.door_swings)
+    ends.push(e.len())
+    e.begin(17u16)
+    enc_f_leaders(mut e, v.leaders)
+    ends.push(e.len())
+    e.begin(18u16)
+    enc_f_types(mut e, v.types)
+    ends.push(e.len())
+    e.begin(19u16)
+    enc_f_instances(mut e, v.instances)
+    ends.push(e.len())
+    e.begin(20u16)
+    enc_f_import_source(mut e, v.import_source)
+    ends.push(e.len())
+}
+

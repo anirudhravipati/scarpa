@@ -23,7 +23,7 @@ pub enum ViewerFailure {
 }
 
 pub fn backend_unavailable_reason() -> str {
-    "interactive viewer window not implemented yet (the capture path is available: scarpa view BUILDING.json --capture-png OUT.png --state STATE.json)"
+    "interactive viewer window not implemented yet (the capture path is available: scarpa view BUILDING --capture-png OUT.png --state STATE.json)"
 }
 
 @derive(std.Eq, Copy)

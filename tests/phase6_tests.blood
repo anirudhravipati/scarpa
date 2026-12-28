@@ -19,8 +19,10 @@ fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
     std.f64.abs(actual - expected) <= tolerance
 }
 
+// Reads either authoring format through the leading-byte sniffer (SCMB
+// binary or legacy JSON) — the same reader the CLI uses.
 fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+    scarpa.cli.load(path)?
 }
 
 fn opt_area(value: Option<f64>) -> f64 {
@@ -1344,9 +1346,12 @@ test "type schedule and instance list are SDK queries and CLI schedule kinds; ed
         create_build_dir()
         let families = load(FAMILIES_JSON)?
         // CLI: generate the families fixture; it matches the committed JSON.
-        let generated = "build/phase6-families.json"
+        let generated = "build/phase6-families.scarpa"
         assert scarpa.cli.dispatch(["example", "office-archetype-families", generated.clone()])? == 0
-        assert std.sys.Fs.read_text(generated)? == std.sys.Fs.read_text(FAMILIES_JSON)?
+        // The CLI writes the SCMB binary; it equals the committed .scarpa binary byte for byte.
+        let generated_bytes = std.sys.Fs.read(generated)?
+        let committed_bytes = std.sys.Fs.read("examples/office-archetype-families.scarpa")?
+        assert std.bytes.eq(generated_bytes.view_of(), committed_bytes.view_of())
         // CLI: the new schedule kinds write the committed bytes.
         for kind in ["types", "instances"] {
             let out_path = "build/phase6-${kind}.txt"
@@ -1364,13 +1369,15 @@ test "type schedule and instance list are SDK queries and CLI schedule kinds; ed
         // the validated candidate; two runs are byte-identical.
         std.sys.Stdio.Capture.clear_stdout()
         let families_before = load(FAMILIES_JSON)?
-        assert scarpa.cli.dispatch(["edit-type", FAMILIES_JSON, "meeting-room", "width", "6500000", "build/phase6-edited-a.json"])? == 0
+        assert scarpa.cli.dispatch(["edit-type", FAMILIES_JSON, "meeting-room", "width", "6500000", "build/phase6-edited-a.scarpa"])? == 0
         let edit_line = std.sys.Stdio.Capture.stdout_text()?
         assert edit_line.contains("Edited office-archetype-families: type meeting-room width 6000000 -> 6500000 um; 21 affected instances")
         assert edit_line.contains("design ${families_before.design_hash()[0..12].clone()} ->")
-        assert scarpa.cli.dispatch(["edit-type", FAMILIES_JSON, "meeting-room", "width", "6500000", "build/phase6-edited-b.json"])? == 0
-        assert std.sys.Fs.read_text("build/phase6-edited-a.json")? == std.sys.Fs.read_text("build/phase6-edited-b.json")?
-        let edited = load("build/phase6-edited-a.json")?
+        assert scarpa.cli.dispatch(["edit-type", FAMILIES_JSON, "meeting-room", "width", "6500000", "build/phase6-edited-b.scarpa"])? == 0
+        let edited_a = std.sys.Fs.read("build/phase6-edited-a.scarpa")?
+        let edited_b = std.sys.Fs.read("build/phase6-edited-b.scarpa")?
+        assert std.bytes.eq(edited_a.view_of(), edited_b.view_of())
+        let edited = load("build/phase6-edited-a.scarpa")?
         assert close(space_area(edited, "ground-meet-1")?, 6.5 * 4.7, 0.000_001)
         assert close(scarpa.schedules.space_schedule(edited)?.total_floor_area_m2, 9559.6725, 0.000_001)
         // The original committed fixture is untouched by the edit.

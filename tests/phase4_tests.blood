@@ -524,12 +524,18 @@ test "Phase 4 archetype examples are deterministic and byte-identical to committ
 test "CLI generates both archetype examples and rejects unknown names" {
     provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
-        let school_path = "build/phase4-school.json"
+        // SCMB v1: the CLI writes the canonical binary, byte-identical to the
+        // committed examples/<name>.scarpa fixture.
+        let school_path = "build/phase4-school.scarpa"
         assert scarpa.cli.dispatch(["example", "school-archetype", school_path.clone()])? == 0
-        assert std.sys.Fs.read_text(school_path)? == std.sys.Fs.read_text(SCHOOL_JSON)?
-        let office_path = "build/phase4-office.json"
+        let school_bytes = std.sys.Fs.read(school_path)?
+        let school_committed = std.sys.Fs.read("examples/school-archetype.scarpa")?
+        assert std.bytes.eq(school_bytes.view_of(), school_committed.view_of())
+        let office_path = "build/phase4-office.scarpa"
         assert scarpa.cli.dispatch(["example", "office-archetype", office_path.clone()])? == 0
-        assert std.sys.Fs.read_text(office_path)? == std.sys.Fs.read_text(OFFICE_JSON)?
+        let office_bytes = std.sys.Fs.read(office_path)?
+        let office_committed = std.sys.Fs.read("examples/office-archetype.scarpa")?
+        assert std.bytes.eq(office_bytes.view_of(), office_committed.view_of())
         // A render and a schedule from the CLI reproduce the committed bytes.
         let rendered = "build/phase4-office-plan.svg"
         assert scarpa.cli.dispatch(["render", OFFICE_JSON, rendered.clone(), "plan:l1:1200"])? == 0
