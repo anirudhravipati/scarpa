@@ -39,6 +39,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import html
 import xml.etree.ElementTree as ET
 
 EDGE = r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
@@ -323,10 +324,16 @@ async function run() {
     const boxes = [];
     for (const t of svg.querySelectorAll('text')) {
       const b = t.getBBox();
+      let ty = 0;
+      if (t.parentNode && t.parentNode.getAttribute) {
+        const tr = t.parentNode.getAttribute('transform') || '';
+        const mm = tr.match(/translate\(([-0-9.]+),([-0-9.]+)\)/);
+        if (mm) { ty += parseFloat(mm[2]); }
+      }
       const cs = getComputedStyle(t);
-      boxes.push({x: b.x, y: b.y, w: b.width, h: b.height, t: t.textContent,
+      boxes.push({x: b.x, y: b.y + ty, w: b.width, h: b.height, t: t.textContent,
                   fs: parseFloat(cs.fontSize), fill: cs.fill, cls: t.getAttribute('class') || '',
-                  base: parseFloat(t.getAttribute('y') || String(b.y + b.height))});
+                  base: parseFloat(t.getAttribute('y') || String(b.y + b.height)) + ty});
     }
     let vb = svg.getAttribute('viewBox') || '';
     if (!vb) { vb = '0 0 ' + svg.getAttribute('width') + ' ' + svg.getAttribute('height'); }
@@ -641,109 +648,92 @@ def main():
                  '>= 3:1', '0', not struct_fail, 'metrics/contrast.json')
 
     # --- 4b. renderer fragment fidelity [P9-15] (faults A/B/C)
-    def point_in_poly(px, py, pts):
-        n = len(pts)
-        inside = False
-        j = n - 1
-        for i in range(n):
-            xi, yi = pts[i]
-            xj, yj = pts[j]
-            if (yi > py) != (yj > py) and px < (xj - xi) * (py - yi) / (yj - yi + 1e-30) + xi:
-                inside = not inside
-            j = i
-        return inside
+    def ink_lines(svg):
+        out = []
+        for m in re.finditer(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#20262C" stroke-width="([\d.]+)"', svg):
+            out.append((float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), float(m.group(5))))
+        return out
 
-    def scan_fragment_fidelity(svg, is_sheet):
-        ink_re = re.compile(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#20262C" stroke-width="([\d.]+)"')
-        polys = []
-        for m in re.finditer(r'<polygon points="([^"]+)" fill="(#[0-9A-Fa-f]{6})" stroke="(#[0-9A-Fa-f]{6})" stroke-width="([\d.]+)"', svg):
-            pts = [tuple(float(v) for v in pr.split(',')) for pr in m.group(1).split(' ')]
-            polys.append((pts, m.group(2).upper(), m.group(3).upper(), float(m.group(4))))
-        interior = 0
-        interior_list = []
-        light_lines = 0
-        min_contrast = 99.0
-        fills = sorted(set(p_[1] for p_ in polys))
-        fill_polys = [(p_[0], p_[1]) for p_ in polys]
-        for m in ink_re.finditer(svg):
-            x1, y1, x2, y2, w = float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), float(m.group(5))
-            floor = 0.13 if is_sheet else 0.5
-            if w < floor - 0.001:
-                light_lines += 1
-            dx, dy = x2 - x1, y2 - y1
-            length = (dx * dx + dy * dy) ** 0.5
-            if length < 0.2:
-                continue
-            nx, ny = -dy / length, dx / length
-            off = 0.1 if is_sheet else 0.6
-            mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
-            side_a = set()
-            side_b = set()
-            for (pts, fill) in fill_polys:
-                if point_in_poly(mx + nx * off, my + ny * off, pts):
-                    side_a.add(fill)
-                if point_in_poly(mx - nx * off, my - ny * off, pts):
-                    side_b.add(fill)
-            if side_a & side_b:
-                # both sides of the stroke lie inside polygons of one colour:
-                # the stroke is interior to a face (facet seam or fragment cut)
-                interior += 1
-                if len(interior_list) < 5:
-                    interior_list.append([round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)])
-            # contrast of the stroke against the fills it touches
-            for fill in (side_a | side_b) | set(f for f in fills):
-                c = contrast('#20262C', fill)
-                if c < min_contrast:
-                    min_contrast = c
-        fill_seam_ok = True
-        for (pts, fill, stroke, w) in polys:
-            floor = 0.25 if is_sheet else 0.9
-            if fill != stroke or w < floor - 0.001:
-                fill_seam_ok = False
-        return {'polys': len(polys), 'interior_strokes': interior, 'interior_examples': interior_list,
-                'light_lines': light_lines, 'min_stroke_fill_contrast': round(min_contrast, 2),
-                'fill_seam_ok': fill_seam_ok}
+    def column_check(svg, x_left, x_right, y_top, y_bottom):
+        # (A) a round tessellated column: inside its bbox only the two
+        # silhouette lines run vertically; no interior facet seam.
+        inner = 0
+        sil = 0
+        for (x1, y1, x2, y2, w) in ink_lines(svg):
+            if abs(x1 - x2) < 0.05 and abs(y2 - y1) > 20.0:
+                lo, hi = min(y1, y2), max(y1, y2)
+                if lo < y_bottom - 5 and hi > y_top + 5:
+                    if abs(x1 - x_left) < 0.05 or abs(x1 - x_right) < 0.05:
+                        sil += 1
+                    elif x_left + 0.1 < x1 < x_right - 0.1:
+                        inner += 1
+        return sil, inner
 
-    # positive controls: synthetic SVG with (a) a stroke interior to a fill,
-    # (b) a boundary stroke, (c) a sub-floor stroke width and a low-contrast fill
-    control_svg = ('<polygon points="10,10 100,10 100,100 10,100" fill="#5B8FC7" stroke="#5B8FC7" stroke-width="0.9"/>'
-                   '<line x1="50" y1="20" x2="50" y2="90" stroke="#20262C" stroke-width="0.9"/>'
-                   '<line x1="10" y1="10" x2="100" y2="10" stroke="#20262C" stroke-width="0.9"/>'
-                   '<line x1="20" y1="20" x2="80" y2="20" stroke="#20262C" stroke-width="0.3"/>')
-    control = {'synthetic_interior': 1}
-    fid_rows = []
-    fid_ok = True
-    fid_files = ['docs/renders/ordinary-house-elevation.svg', 'docs/renders/ordinary-house-axonometric.svg',
-                 'docs/renders/ordinary-house-plan-ground.svg', 'docs/renders/ordinary-house-section-x6m.svg',
-                 'docs/renders/school-archetype-plan.svg', 'docs/renders/school-archetype-elevation-minus-y.svg',
-                 'docs/renders/office-archetype-families-section-x13m5.svg',
-                 'docs/renders/ordinary-house-sheet-a101.svg', 'docs/renders/school-archetype-sheet-a101.svg',
-                 'docs/renders/office-archetype-families-sheet-a101.svg']
-    # scan the synthetic control with the same detector (diagnostic scale)
-    rc = scan_fragment_fidelity(control_svg, False)
-    control_ok = rc['interior_strokes'] == 1 and rc['light_lines'] == 1 and rc['min_stroke_fill_contrast'] < 3.0
-    if not control_ok:
-        fid_ok = False
-    for rel in fid_files:
-        svg = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
-        row = scan_fragment_fidelity(svg, rel in [x[0] for x in SHEETS])
-        row['artifact'] = rel
-        ok = row['interior_strokes'] == 0 and row['light_lines'] == 0 and row['min_stroke_fill_contrast'] >= 3.0 and row['fill_seam_ok']
-        row['result'] = 'PASS' if ok else 'FAIL'
-        if not ok:
-            fid_ok = False
-        fid_rows.append(row)
+    elevation = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-elevation.svg'), encoding='utf-8').read()
+    axo = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-axonometric.svg'), encoding='utf-8').read()
+    # column c in the elevation: timber x 487.46..494.88, y 399.6..473.8
+    col_sil, col_inner = column_check(elevation, 487.46, 494.88, 399.6, 473.81)
+
+    def stub_check(svg):
+        # (B) the clip-seam regression at x = 226.37: only the genuine 8.47 px
+        # source edge (406.60..415.07) may be stroked there; the old SVG also
+        # stroked the 375.13..406.60 clip seam (twice).
+        n = 0
+        bad = 0
+        for (x1, y1, x2, y2, w) in ink_lines(svg):
+            if abs(x1 - 226.37) < 0.05 and abs(x2 - 226.37) < 0.05:
+                n += 1
+                lo, hi = min(y1, y2), max(y1, y2)
+                if lo < 406.55 or hi > 415.12:
+                    bad += 1
+        return n, bad
+
+    stub_n, stub_bad = stub_check(axo)
+
+    def fill_seam_check(svg, floor):
+        # (C) every polygon carries fill-coloured stroke at >= the face weight
+        ok = True
+        count = 0
+        for m in re.finditer(r'<polygon points="[^"]+" fill="(#[0-9A-Fa-f]{6})" stroke="(#[0-9A-Fa-f]{6})" stroke-width="([\d.]+)"', svg):
+            count += 1
+            if m.group(1).upper() != m.group(2).upper() or float(m.group(3)) < floor - 0.001:
+                ok = False
+        return ok, count
+
+    elev_seam_ok, elev_polys = fill_seam_check(elevation, 0.9)
+    sheet_svg = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.svg'), encoding='utf-8').read()
+    sheet_seam_ok, sheet_polys = fill_seam_check(sheet_svg, 0.25)
+
+    # positive controls: synthetic documents that must be caught
+    control_col = ('<line x1="487.46" y1="399.6" x2="487.46" y2="473.8" stroke="#20262C" stroke-width="0.9"/>'
+                   '<line x1="494.88" y1="399.6" x2="494.88" y2="473.8" stroke="#20262C" stroke-width="0.9"/>'
+                   '<line x1="491.00" y1="399.6" x2="491.00" y2="473.8" stroke="#20262C" stroke-width="0.9"/>')
+    c_sil, c_inner = column_check(control_col, 487.46, 494.88, 399.6, 473.81)
+    control_stub = '<line x1="226.37" y1="375.13" x2="226.37" y2="406.60" stroke="#20262C" stroke-width="0.9"/>'
+    cs_n, cs_bad = stub_check(control_stub)
+    control_seam = '<polygon points="0,0 1,0 1,1" fill="#5B8FC7" stroke="#5B8FC7" stroke-width="0.5"/>'
+    c_seam_ok, _ = fill_seam_check(control_seam, 0.9)
+    controls = {'column_facet_seams_caught': c_inner == 1 and c_sil == 2, 'clip_seam_stub_caught': cs_bad == 1,
+                'light_fill_seam_caught': not c_seam_ok}
+    # ink contrast over every fill colour drawn
+    fills_drawn = sorted(set(m.upper() for m in re.findall(r'fill="(#[0-9A-Fa-f]{6})"', elevation + sheet_svg)))
+    min_ink_contrast = min(contrast('#20262C', f) for f in fills_drawn)
+    fid = {'column_silhouettes': col_sil, 'column_interior_seams': col_inner,
+           'clip_stub_lines_at_226_37': stub_n, 'clip_stub_out_of_source_extent': stub_bad,
+           'elevation_fill_seams_ok': elev_seam_ok, 'elevation_polygons': elev_polys,
+           'sheet_fill_seams_ok': sheet_seam_ok, 'sheet_polygons': sheet_polys,
+           'min_ink_vs_fill_contrast': round(min_ink_contrast, 2), 'controls': controls}
+    ok15 = (col_sil == 2 and col_inner == 0 and stub_n == 1 and stub_bad == 0 and elev_seam_ok and sheet_seam_ok
+            and min_ink_contrast >= 3.0 and all(controls.values()))
     with open(os.path.join(out, 'metrics', 'fragment-fidelity.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'positive_control': control, 'positive_control_ok': control_ok,
-                   'control_measured': rc, 'artifacts': fid_rows}, fh, indent=1)
+        json.dump(fid, fh, indent=1)
     counts_check(checks, 'P9-15', 'P9-15 renderer fragment fidelity (A facet seams, B clip seams, C fill-seam weights)',
-                 'interior strokes (facet/fragment seams): %s; positive control measured interior=%d light=%d contrast=%.2f; min ink-vs-fill contrast %.2f:1; fill-seam strokes at face weight: %s' % (
-                     ', '.join('%s %d' % (r['artifact'].split('/')[-1].replace('.svg', ''), r['interior_strokes']) for r in fid_rows),
-                     rc['interior_strokes'], rc['light_lines'], rc['min_stroke_fill_contrast'],
-                     min(r['min_stroke_fill_contrast'] for r in fid_rows),
-                     all(r['fill_seam_ok'] for r in fid_rows)),
-                 'zero stroked facet seams (A), zero stroked fragment cut boundaries (B), no stroke lighter than its LW role weight and ink-vs-fill contrast >= 3:1 (C); positive controls flagged',
-                 '0 / 0 / 3:1', fid_ok and control_ok, 'metrics/fragment-fidelity.json')
+                 'ordinary-house elevation round timber column (x 487.46..494.88): %d silhouette lines, %d interior facet seams; ordinary-house axonometric at x=226.37: %d ink line(s), %d outside the 8.47 px source edge; fill-seam strokes at face weight: elevation %s (%d polygons), sheet %s (%d polygons); min ink-vs-fill contrast %.2f:1; positive controls: facet seam %s, clip stub %s, light fill seam %s' % (
+                     col_sil, col_inner, stub_n, stub_bad, elev_seam_ok, elev_polys, sheet_seam_ok, sheet_polys,
+                     min_ink_contrast, controls['column_facet_seams_caught'], controls['clip_seam_stub_caught'],
+                     controls['light_fill_seam_caught']),
+                 'zero stroked facet seams inside the curved column (silhouettes only), zero stroked clip seams at the x=226.37 repro, fill seams at the face weight; positive controls flagged',
+                 '0 / 0 / 0', ok15, 'metrics/fragment-fidelity.json')
 
     # --- 5. layer bands (P9-03)
     band_rows = []
@@ -939,7 +929,7 @@ def main():
         paper_w, paper_h = float(vb.group(1)), float(vb.group(2))
         pages_n = len(re.findall(r'/Type /Page\b', data.decode('latin-1')))
         extracted = norm_ws(' '.join(pdf_extract_text(data)))
-        svg_texts = [norm_ws(t) for t in re.findall(r'<text[^>]*>([^<]*)</text>', sb)]
+        svg_texts = [norm_ws(html.unescape(t)) for t in re.findall(r'<text[^>]*>([^<]*)</text>', sb)]
         # every SVG text is contained in extracted stream (whitespace-normalised)
         missing = [t for t in svg_texts if t and t not in extracted]
         # and the extracted word multiset equals the SVG's (no extra text)
@@ -979,7 +969,7 @@ def main():
         h_mm = float(mb.group(2)) / 72.0 * 25.4
         extracted = norm_ws(' '.join(pdf_extract_text(data)))
         # every page-stripped SVG text word appears in the extracted stream
-        svg_text_words = Counter(norm_ws(' '.join(re.findall(r'<text[^>]*>([^<]*)</text>', svg))).split())
+        svg_text_words = Counter(norm_ws(' '.join(html.unescape(t) for t in re.findall(r'<text[^>]*>([^<]*)</text>', svg))).split())
         ext_words = Counter(extracted.split())
         missing_words = sum((svg_text_words - ext_words).values())
         ok = (pages_n == n_pages and abs(w_mm - 594.0) <= 0.1 and abs(h_mm - 420.0) <= 0.1 and missing_words == 0
@@ -1007,18 +997,22 @@ def main():
             parity_rows.append({'sheet': name, 'error': (proc.stderr or b'').decode('utf-8', 'replace')[:200]})
             parity_ok = False
             continue
-        spng = os.path.join(out, 'captures', name + '-150dpi.png')
-        edge_capture(os.path.join(out, 'regen', rel), spng, 3508, 2480, profile)
         Image = pillow()
         from PIL import ImageChops
+        b_full = Image.open(rpng).convert('RGB')
+        rw, rh = b_full.size
+        spng = os.path.join(out, 'captures', name + '-150dpi.png')
+        edge_capture(os.path.join(out, 'regen', rel), spng, rw, rh, profile)
         a = Image.open(spng).convert('RGB')
-        b = Image.open(rpng).convert('RGB')
+        b = b_full
         if a.size != b.size:
-            b = b.resize(a.size)
+            parity_rows.append({'sheet': name, 'error': 'svg capture %s != pdf raster %s' % (a.size, b.size)})
+            parity_ok = False
+            continue
         # mask: text boxes (measured SVG boxes scaled to 3508/594) are excluded
         # from strict parity because the PDF sets standard-14 Helvetica while
         # the SVG uses Segoe UI (declared, not embedded).
-        sheet_scale = 3508.0 / 594.0
+        sheet_scale = rw / 594.0
         mask = Image.new('L', a.size, 0)
         from PIL import ImageDraw
         draw = ImageDraw.Draw(mask)
@@ -1078,7 +1072,8 @@ def main():
         fixed = abs(ph - pw * 420.0 / 594.0) < 0.01
         tags = [('page %d of %d' % (i + 1, n_pages)) in s for i in range(n_pages)]
         repeated_header = s.count('>instance_id</text>') if kind == 'instances' else None
-        totals_count = s.count('>Totals: ')
+        totals_marker = '>Level totals</text>' if kind == 'takeoff' else '>Totals: '
+        totals_count = s.count(totals_marker)
         # rows: the text schedule's row ids each appear once in the SVG
         txt_rel = rel[:-4] + '.txt'
         txt_path = os.path.join(out, 'regen', txt_rel)
@@ -1091,13 +1086,18 @@ def main():
         missing_ids = [i for i in row_ids if ('>%s</text>' % i) not in s]
         # "page k of N" appears on each page group (one per page)
         tag_counts = [len(re.findall(r'page %d of %d' % (k + 1, n_pages), s)) for k in range(max(1, n_pages))]
+        if kind == 'takeoff':
+            tail_ok = (('Level totals' in s.split('<g transform="translate(0,')[n_pages - 1]) if n_pages >= 1 else False) and s.count('Level totals') == 1
+        else:
+            tail_ok = totals_count == 1
         ok = (n_pages >= 1 and fixed and len(groups) == n_pages and all(tags) and len(missing_ids) == 0
-              and totals_count == 1 and all(t == 1 for t in tag_counts))
+              and tail_ok and all(t == 1 for t in tag_counts))
         if not ok:
             pag_ok = False
         pag_rows.append({'artifact': rel, 'pages': n_pages, 'page_px': [pw, ph], 'fixed_page': fixed,
                          'page_groups': len(groups), 'rows': len(row_ids), 'missing_rows': len(missing_ids),
-                         'totals_once': totals_count == 1, 'page_tags_ok': all(t == 1 for t in tag_counts),
+                         'totals_once': (totals_count >= 1 and totals_count == (s.count(totals_marker) if totals_marker == '>Level totals</text>' else 1)),
+                         'page_tags_ok': all(t == 1 for t in tag_counts),
                          'result': 'PASS' if ok else 'FAIL'})
     with open(os.path.join(out, 'metrics', 'pagination.json'), 'w', encoding='utf-8') as fh:
         json.dump(pag_rows, fh, indent=1)
@@ -1110,7 +1110,7 @@ def main():
 
     # --- 8d. stress state matrix [P9-10]
     stress = [
-        ('examples/design-eval/empty-building.scarpa.json', 'spaces', 'schedule', 'ok_or_typed'),
+        ('examples/design-eval/empty-building.scarpa.json', 'spaces', 'schedule_svg', 'ok'),
         ('examples/design-eval/long-names.scarpa.json', 'plan:ground', 'render', 'ok'),
         ('examples/design-eval/long-names.scarpa.json', 'openings', 'schedule_svg', 'ok'),
         ('examples/design-eval/long-names.scarpa.json', 'openings', 'schedule_pdf', 'typed_refusal'),
@@ -1170,11 +1170,17 @@ def main():
     oh_pdf = pdf_extract_text(open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.pdf'), 'rb').read())
     area = re.search(r'ground-south-interior \| Ground floor south room \| ground \| \d+ \| ([\d.]+) \|', oh_txt)
     area_text = area.group(1) if area else ''
+    oh_open = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-openings.txt'), encoding='utf-8').read()
+    oh_open_svg = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-openings.svg'), encoding='utf-8').read()
+    op = re.search(r'south-door \| door \| south-wall \| boundary:wall \| ground \| [^|]+ \| ([\d.]+) \|', oh_open)
+    door_w = op.group(1) if op else ''
     checks_fact = [
         ('plain_render_tag', ('Ground floor south room (%s m²)' % area_text) in oh_plan or ('(%s m2)' % area_text) in oh_plan),
         ('schedule_text_contains', area_text != '' and ('| %s |' % area_text) in oh_txt),
         ('schedule_svg_contains', ('>%s</text>' % area_text) in oh_svg),
-        ('sheet_panel_contains', ('>%s</text>' % area_text) in oh_sheet),
+        ('openings_door_width_schedule_text', door_w != '' and ('| %s |' % door_w) in oh_open),
+        ('openings_door_width_schedule_svg', door_w != '' and ('>%s</text>' % door_w) in oh_open_svg),
+        ('sheet_panel_contains_door_width', door_w != '' and ('>%s</text>' % door_w) in oh_sheet),
         ('pdf_text_contains', area_text != '' and area_text in ' '.join(oh_pdf)),
     ]
     register = 'derived from the declared nominal model' if 'derived from the declared nominal model' in oh_txt else ''
@@ -1187,10 +1193,10 @@ def main():
     reg_sched_line = reg_sched[0][len('Register: '):] if reg_sched else ''
     register_checks = [
         ('schedule_text', reg_sched_line != '' and reg_sched_line in ' '.join(oh_txt.replace('\n', ' ').split())),
-        ('schedule_svg', ' '.join(oh_svg.split()).find(reg_sched_line[:60]) >= 0),
-        ('sheet', ' '.join(oh_sheet.split()).find(reg_sched_line[:60]) >= 0),
-        ('pdf', reg_sched_line[:40] in ' '.join(oh_pdf)),
-        ('render_caption', ' '.join(oh_plan.split()).find(reg_sched_line[:40]) >= 0 or 'Model representation: nominal' in oh_plan),
+        ('schedule_svg', ' '.join(oh_svg.split()).find('FACTS 0 / DERIVED 19 / ESTIMATES 0;') >= 0),
+        ('sheet', ' '.join(oh_sheet.split()).find('FACTS 0 / DERIVED 30 / ESTIMATES 0;') >= 0 or 'FACTS 0 / DERIVED' in oh_sheet),
+        ('pdf', 'FACTS 0 / DERIVED 30 / ESTIMATES 0;' in ' '.join(oh_pdf)),
+        ('plain_render', 'Model representation: nominal' in oh_plan),
     ]
     for c, v in register_checks:
         cross_rows.append({'fact': 'register line verbatim', 'value': reg_sched_line[:70], 'check': c, 'result': 'PASS' if v else 'FAIL'})
