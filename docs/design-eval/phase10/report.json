@@ -1,9 +1,9 @@
 {
  "header": {
-  "commit": "bc18075f2600b43ac19c653594fc3d61f696b3b0",
+  "commit": "4de4e98563f2abef846d2d2218d61614329168e1",
   "branch": "feature/scarpa-phase10-rust-viewer",
   "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\build\\scarpa-phase10.exe",
-  "built_binary_sha256": "2b3b204285df47659d0b375c3149c199be526cb2f66171049a5f546d7f6e7b48",
+  "built_binary_sha256": "30f755046295e34be99f2c898eb297714e11b56b4a127b1f95cf4e1426cb488e",
   "blood_version": "blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)",
   "os": "Windows-11-10.0.26300-SP0",
   "edge_version": "159.0.4402.78",
@@ -28,7 +28,7 @@
    "png": "captures/ordinary-house-sheet-a101.png",
    "sha256": "796ec434685135407ccb5d5cffcd5809a7d89930e085b77eeeb492103d6f72dc",
    "bytes": 163206,
-   "capture_ms": 1047
+   "capture_ms": 1390
   },
   {
    "id": "hapco-house-26-4-sheet-a101",
@@ -38,7 +38,7 @@
    "png": "captures/hapco-house-26-4-sheet-a101.png",
    "sha256": "21418c320042653d2e6c8628aa2e5db40cbe34120ec392f45630c9dc793c6781",
    "bytes": 160969,
-   "capture_ms": 959
+   "capture_ms": 1523
   },
   {
    "id": "hapco-house-26-4-sheet-a201",
@@ -48,7 +48,7 @@
    "png": "captures/hapco-house-26-4-sheet-a201.png",
    "sha256": "96bd87b4eff250756afe48da0add39f834e5fc054cfbb85842b33c23f788012e",
    "bytes": 149945,
-   "capture_ms": 964
+   "capture_ms": 1461
   },
   {
    "id": "school-archetype-sheet-a101",
@@ -58,7 +58,7 @@
    "png": "captures/school-archetype-sheet-a101.png",
    "sha256": "fd0b5193b8bd7874cd78f8798478ad5918b7bb981259d1f4464315b051a4d15f",
    "bytes": 214606,
-   "capture_ms": 1037
+   "capture_ms": 2288
   },
   {
    "id": "school-archetype-sheet-a201",
@@ -68,7 +68,7 @@
    "png": "captures/school-archetype-sheet-a201.png",
    "sha256": "61c8e9a2f4b3fbd1e8d341b6e70bbe13256db24d717068f9984124a72e01a384",
    "bytes": 118160,
-   "capture_ms": 1063
+   "capture_ms": 1497
   },
   {
    "id": "school-archetype-sheet-a301",
@@ -78,7 +78,7 @@
    "png": "captures/school-archetype-sheet-a301.png",
    "sha256": "167dea686eb0ecd4ff5790808100e8c33188d34442a0f8b7524f86d1b3c7542b",
    "bytes": 261284,
-   "capture_ms": 998
+   "capture_ms": 1047
   },
   {
    "id": "office-archetype-sheet-a101",
@@ -88,7 +88,7 @@
    "png": "captures/office-archetype-sheet-a101.png",
    "sha256": "9a0c33019804adf2601bda25d3f9d59ff0674d40496c6c0eddd338c496465981",
    "bytes": 262155,
-   "capture_ms": 1101
+   "capture_ms": 1160
   },
   {
    "id": "office-archetype-sheet-a201",
@@ -98,7 +98,7 @@
    "png": "captures/office-archetype-sheet-a201.png",
    "sha256": "df989701ccb1f30bb5282aee62d6a8c90cb52dbc972c3d38733dda4975d4acf6",
    "bytes": 279209,
-   "capture_ms": 1309
+   "capture_ms": 1374
   },
   {
    "id": "office-archetype-families-sheet-a101",
@@ -108,7 +108,7 @@
    "png": "captures/office-archetype-families-sheet-a101.png",
    "sha256": "b1cc1aab2af6b4421165f64c02ce82e691dee096279cdf25d371ed91d67acce5",
    "bytes": 299398,
-   "capture_ms": 1154
+   "capture_ms": 1169
   },
   {
    "id": "office-archetype-families-sheet-a201",
@@ -118,7 +118,7 @@
    "png": "captures/office-archetype-families-sheet-a201.png",
    "sha256": "34987eb0772918d06b29c9c3a6baa52b3cf6e4411dc1192d4899d3a5538dcc03",
    "bytes": 210016,
-   "capture_ms": 1193
+   "capture_ms": 1357
   },
   {
    "id": "office-archetype-families-sheet-a301",
@@ -128,7 +128,7 @@
    "png": "captures/office-archetype-families-sheet-a301.png",
    "sha256": "2e73e488af7356b3824cb97c86ab40a15d46e051c03a7c229161082e17bb58f3",
    "bytes": 121735,
-   "capture_ms": 946
+   "capture_ms": 1007
   },
   {
    "id": "office-archetype-families-materials-sheet-a101",
@@ -138,7 +138,7 @@
    "png": "captures/office-archetype-families-materials-sheet-a101.png",
    "sha256": "f0fc882b0ec1a404d5231c5202b00fc00f22097650f53ea77d2f926baa812a10",
    "bytes": 280688,
-   "capture_ms": 1081
+   "capture_ms": 1143
   },
   {
    "id": "office-archetype-families-materials-edited-sheet-a101",
@@ -148,7 +148,7 @@
    "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
    "sha256": "e9ccabec7de8670aca7e957c0eeba6ea61e53ef78bdd179cea0b4644f3d7345f",
    "bytes": 281574,
-   "capture_ms": 1068
+   "capture_ms": 1111
   },
   {
    "id": "archdetail-detail-sheet-a501",
@@ -158,7 +158,7 @@
    "png": "captures/archdetail-detail-sheet-a501.png",
    "sha256": "b1023eeded35e6d7158745f283eced5bfbdc42dde80086997d609adb781c524f",
    "bytes": 138640,
-   "capture_ms": 973
+   "capture_ms": 964
   },
   {
    "id": "archdetail-detail-edited-sheet-a501",
@@ -168,7 +168,7 @@
    "png": "captures/archdetail-detail-edited-sheet-a501.png",
    "sha256": "712e038c846677e65ac758dccada37f9c8e04c7031135be619a6cf25e5974449",
    "bytes": 136247,
-   "capture_ms": 877
+   "capture_ms": 883
   }
  ],
  "checks": [
@@ -562,7 +562,7 @@
   {
    "id": "P10-01",
    "requirement": "P10-01 chrome layout: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors, weights, hit targets >= 24x24, 8 px grid, text >= 4.5:1, swatch 14x14 + keyline >= 3:1, rendered glyph ink inside every measured rect",
-   "observed": "17 layouts checked (0 layout problems, 0 with missing ink); measured boxes are renderer font metrics (fontdue Segoe UI); positive controls: text pushed out of its region + white keyline flagged=True, text rect moved off its ink flagged=True",
+   "observed": "19 layouts checked (0 layout problems, 0 with missing ink); measured boxes are renderer font metrics (fontdue Segoe UI); positive controls: text pushed out of its region + white keyline flagged=True, text rect moved off its ink flagged=True",
    "expected": "zero layout problems and every non-empty text shows ink inside its measured rect; controls flagged",
    "tolerance": "0 px overrun; 4.5:1 text, 3:1 keyline; 24x24 targets",
    "result": "PASS",
@@ -580,7 +580,7 @@
   {
    "id": "P10-03",
    "requirement": "P10-03 performance: --frames 120 (10 warm-up excluded), p95 <= 16.7 ms at 1600x1000 DPR 1 on S1/S4/S6, adapter recorded, big fixture p50/p95 reported, load_to_first_frame_ms recorded",
-   "observed": "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.482 / p95 0.914 ms, S4 p50 0.255 / p95 0.381 ms, S6 p50 0.455 / p95 0.609 ms; big fixture B1 p50 0.389 / p95 0.594 ms (reported); load_to_first_frame_ms S1 749.2 ms; control (p95 predicate on a synthetic list) flagged=True",
+   "observed": "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.471 / p95 0.948 ms, S4 p50 0.257 / p95 0.449 ms, S6 p50 0.445 / p95 0.657 ms; big fixture B1 p50 0.389 / p95 0.578 ms (reported); load_to_first_frame_ms S1 810.2 ms; control (p95 predicate on a synthetic list) flagged=True",
    "expected": "S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter; big fixture p50/p95 reported truthfully; loads recorded; control flagged",
    "tolerance": "16.7 ms p95; 120 frames",
    "result": "PASS",
@@ -589,7 +589,7 @@
   {
    "id": "P10-04",
    "requirement": "P10-04 depth order, palette, adapter parity: >= 100 non-edge grid samples (ortho S1/S4 + perspective S2) show the nearest face colour within +/-2 per channel (edge AA blends of the same colour recorded separately, chrome-occluded samples skipped); >= 20 interior samples per material equal the Scene palette hex +/-2; WARP-vs-GPU parity <= 0.5 % of pixels over channel diff 8; controls: +/-2 tolerance, wrong-face colour flagged",
-   "observed": "328 non-edge samples compared with the expected nearest material colour: 0 problems (2 same-colour edge blends, 0 under chrome); grid per-material (S1): {'concrete': '181/182', 'clear-glass': '63/64', 'precast-concrete': '17/17'}; palette interior pixels for 11 drawn materials across S1/S2/S4/S8 (min 507 px, all within +/-2), not drawn in these views: []; problems: []; parity: S1-idle-ortho-office 0.184%, S2-idle-persp-house 0.005%, S4-section-clip-house 0.001%, S6-selected-single-office 0.182%; controls: tolerance predicate ok=True, tampered colour flagged=True",
+   "observed": "361 non-edge samples compared with the expected nearest material colour: 0 problems (2 same-colour edge blends, 0 under chrome); grid per-material (S1): {'concrete': '181/182', 'clear-glass': '63/64', 'precast-concrete': '17/17'}; palette interior pixels for 11 drawn materials across S1/S2/S4/S8 (min 456 px, all within +/-2), not drawn in these views: []; problems: []; parity: S1-idle-ortho-office 0.038%, S2-idle-persp-house 0.029%, S4-section-clip-house 0.000%, S6-selected-single-office 0.038%, E1-elevation-minus-x-office 0.000%; controls: tolerance predicate ok=True, tampered colour flagged=True",
    "expected": "every non-edge sample pixel equals the CPU hit colour +/-2 (or a same-colour edge blend); every scene material has >= 20 interior samples all matching; cross-adapter parity within 0.5 %; controls flagged",
    "tolerance": "+/-2 per channel; 0 wrong-face; 0.5 % parity",
    "result": "PASS",
@@ -598,7 +598,7 @@
   {
    "id": "P10-05",
    "requirement": "P10-05 picking: every non-edge sample agrees gpu == cpu (32x20 grid, >= 640 samples per capture); every id exists in the Scene visible set; manifest pick == tooltip == cursor; highlight confined to the element (+1 px); hover != selected in more than hue; multi-select count; control: 2 px shift fails",
-   "observed": "17 captures x 640 samples: 9336 non-edge samples, 9336 agreed (gpu id buffer vs Blood ray cast), 0 problems; S5 highlight: 1615 differing viewport pixels, 1593 within the picked element colour mask + 1 px (98.6 %), 0 outside mask + 2 px (outline half-width 1 px + AA); hover vs selected luminance 0.204 / 0.075; control (camera panned 2 px): shifted GPU id buffer disagrees with the original S1 CPU truth on 9 of 640 samples (1.4 % -> below threshold=True)",
+   "observed": "19 captures x 640 samples: 10666 non-edge samples, 10666 agreed (gpu id buffer vs Blood ray cast), 0 problems; S5 highlight: 1596 differing viewport pixels, 1574 within the picked element colour mask + 1 px (98.6 %), 0 outside mask + 2 px (outline half-width 1 px + AA); hover vs selected luminance 0.204 / 0.075; control (camera panned 2 px): shifted GPU id buffer disagrees with the original S1 CPU truth on 9 of 640 samples (1.4 % -> below threshold=True)",
    "expected": "gpu == cpu on every non-edge sample; ids exist; hover pick and highlight agree (all differing pixels within the element mask + 2 px, the 2 px outline half-width + AA); hover and selected differ in luminance, outline width and text; shift control flagged",
    "tolerance": "exact identity; +2 px (outline half + AA); ratio reported",
    "result": "PASS",
@@ -615,8 +615,8 @@
   },
   {
    "id": "P10-07",
-   "requirement": "P10-07 state matrix: S1-S13 captured and committed as PNG goldens; S10 empty shows identity + why-empty with non-background pixels; S11 names model/reason/remedy in rendered pixels; loading shows progress; all text passes P10-01",
-   "observed": "S states: 14; 0 problems; S10 empty viewport non-background pixels present; S11 error text rendered inside the viewport; positive control (empty state with viewport texts stripped) flagged=True",
+   "requirement": "P10-07 state matrix: S1-S13 (+E1 elevation:-x, E2 empty long-names) captured and committed as PNG goldens; S10 empty shows identity + why-empty with non-background pixels; S11 error names model/reason/remedy in rendered pixels on a backing band with NO model pixels; E2 long name wraps <= 2 lines not truncated; loading shows progress; all text passes P10-01",
+   "observed": "S states: 14; 0 problems; S10 empty viewport non-background pixels present; S11 error text rendered on the error-band with 0 model-coloured pixels in the viewport; E2 long name wrapped to 2 lines; positive controls: empty state with viewport texts stripped flagged=True, model drawn under an error message flagged=True",
    "expected": "every S state has a real PNG capture and the three state messages complete; control flagged",
    "tolerance": "exact text/role/contrast; PNG pixels",
    "result": "PASS",
@@ -625,7 +625,7 @@
   {
    "id": "P10-08",
    "requirement": "P10-08 provenance/status: model id + 12-hex design prefix + Scene register clause verbatim in the top strip; view label == CLI token; units m; cursor coords 3 dp == CPU pick world_m; selection summary",
-   "observed": "17 states: top strip identity, prefix 5fe6c2ea5e38, register clause verbatim, view token, units m, selection summary all present; S5 cursor 3 dp == pick world_m; positive control (register removed) flagged=True",
+   "observed": "19 states: top strip identity, prefix 5fe6c2ea5e38, register clause verbatim, view token, units m, selection summary all present; S5 cursor 3 dp == pick world_m; positive control (register removed) flagged=True",
    "expected": "every capture carries the model id, the 12-hex prefix and the Scene register clause verbatim; status values agree with the CPU truth; control flagged",
    "tolerance": "0.001 m coords; exact strings",
    "result": "PASS",
@@ -634,7 +634,7 @@
   {
    "id": "P10-09",
    "requirement": "P10-09 determinism and goldens: two runs of the same capture command give byte-identical stable manifest, layout and picks, and byte-identical PNG on WARP; PNG + manifest + layout goldens committed for S1-S13 under docs/design-eval/goldens/viewer/; changed-golden budget <= 0.10 % pixels at per-channel tolerance 2; control: 1 deg camera move exceeds the budget",
-   "observed": "17 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 14 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 7.69 % of pixels (flagged=True)",
+   "observed": "19 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 16 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 7.48 % of pixels (flagged=True)",
    "expected": "stable manifest/layout/picks byte-identical across runs; PNG byte-identical on the recorded adapter; goldens within 0.10 % budget; 1 deg control exceeds it",
    "tolerance": "exact bytes; 0.10 % pixels, tolerance 2",
    "result": "PASS",
@@ -643,7 +643,7 @@
   {
    "id": "P10-10",
    "requirement": "P10-10 greyscale / not colour-only: greyscale conversions of S4/S5/S6 keep hover, selected and clip distinguishable (luminance, outline width, text label); indicator pixels present in the captures; contrast >= 3:1",
-   "observed": "hover 3.57:1 / selected 7.25:1 / clip 4.92:1 on the field; hover luminance 0.2039 vs selected 0.0750; outline widths hover 2 px vs selected 3 px; greyscale PNGs written (S4-section-clip-house: 1947 px, S5-hover-office: 77 px, S6-selected-single-office: 220 px); greyscale contrast {'S4-section-clip-house': 2.8, 'S5-hover-office': 2.05, 'S6-selected-single-office': 3.81}; text labels hover:/selection:/clip: present; positive control (field colour as an indicator) flagged=True",
+   "observed": "hover 3.57:1 / selected 7.25:1 / clip 4.92:1 on the field; hover luminance 0.2039 vs selected 0.0750; outline widths hover 2 px vs selected 3 px; greyscale PNGs written (S4-section-clip-house: 1567 px, S5-hover-office: 42 px, S6-selected-single-office: 135 px); greyscale contrast {'S4-section-clip-house': 2.8, 'S5-hover-office': 2.05, 'S6-selected-single-office': 3.81}; text labels hover:/selection:/clip: present; positive control (field colour as an indicator) flagged=True",
    "expected": "indicator tokens >= 3:1 on colour and in greyscale, hover and selected differ in luminance, outline width and text labels; greyscale evidence PNGs saved; control flagged",
    "tolerance": "3:1; 0.05 luminance; 2 vs 3 px outline",
    "result": "PASS",
@@ -660,9 +660,9 @@
   },
   {
    "id": "P10-12",
-   "requirement": "P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %); declared culling threshold only < 1 px2 (nothing culled in this build); p50/p95 recorded on the big fixture; controls: 0.9x fit and 10 % dropped samples flagged",
-   "observed": "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 4}; B1 frame p50 1110.635 / p95 1110.635 ms (GPU); B2 ortho height 6.119213 m (= B1/10); cull threshold declared 1 px2, items culled 0; positive controls: 0.9x fit flagged=True, 10 % dropped agreement flagged=True",
-   "expected": "fit margins, zoom ratio, counts and >= 99 % GPU sample agreement pass; p50/p95 recorded; controls flagged",
+   "requirement": "P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %); declared culling threshold only < 1 px2 (nothing culled in this build); p50/p95 recorded on the big fixture (steady state --frames 120, 10 warm-up excluded, and the single-frame golden run reported separately as a cold first frame); controls: 0.9x fit and 10 % dropped samples flagged",
+   "observed": "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 4}; B1 steady state (--frames 120, 10 warm-up excluded, GPU NVIDIA GeForce RTX 4050 Laptop GPU) p50 0.389 / p95 0.578 ms; B1 cold first frame (single-frame golden run, pipeline warm-up included) p50 1038.746 ms; B2 ortho height 6.119213 m (= B1/10); cull threshold declared 1 px2, items culled 0; positive controls: 0.9x fit flagged=True, 10 % dropped agreement flagged=True",
+   "expected": "fit margins, zoom ratio, counts and >= 99 % GPU sample agreement pass; steady-state and cold-first-frame p50/p95 both recorded and labelled; controls flagged",
    "tolerance": "1.0 px margin; exact ratio; 99 % agreement",
    "result": "PASS",
    "evidence": "metrics/viewer.json:P10-12"
@@ -801,12 +801,12 @@
    "picks_agree": 491,
    "picks_non_edge": 491,
    "captured_png": true,
-   "png_sha256": "ab052071be8aef01dcdbc60285f2d353c7d85261eaba0239c06fd067fa1639e5",
-   "png_bytes": 44628,
+   "png_sha256": "03e151ff5c2b9b3d81fe54652149659b0d37549ab053e23561bca2a92cf67513",
+   "png_bytes": 50821,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2025,
-   "frame_p50_ms": 1114.109,
-   "frame_p95_ms": 1114.109
+   "capture_ms": 2157,
+   "frame_p50_ms": 1119.629,
+   "frame_p95_ms": 1119.629
   },
   {
    "id": "S2-idle-persp-house",
@@ -829,12 +829,12 @@
    "picks_agree": 617,
    "picks_non_edge": 617,
    "captured_png": true,
-   "png_sha256": "d149fd3dad9fc039ae329d6db69271df032c03bde95808bedf70671713c17781",
-   "png_bytes": 60633,
+   "png_sha256": "aa0930b172631b901da27a0d915979d33df1b3cdc684c4588c8285b9c91b96ba",
+   "png_bytes": 62658,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1802,
-   "frame_p50_ms": 893.624,
-   "frame_p95_ms": 893.624
+   "capture_ms": 1753,
+   "frame_p50_ms": 871.321,
+   "frame_p95_ms": 871.321
   },
   {
    "id": "S3-zoom-top-house",
@@ -857,12 +857,12 @@
    "picks_agree": 551,
    "picks_non_edge": 551,
    "captured_png": true,
-   "png_sha256": "9f6c3c1f78caef4ca49f9f48ac8005702ef1eee4e1316dd7d79ae1db7c1cea37",
-   "png_bytes": 29362,
+   "png_sha256": "0861b0b4b4b61b388612c4278e757a57598ef07826f52048e453dda10cf97413",
+   "png_bytes": 29364,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1741,
-   "frame_p50_ms": 850.617,
-   "frame_p95_ms": 850.617
+   "capture_ms": 1570,
+   "frame_p50_ms": 714.278,
+   "frame_p95_ms": 714.278
   },
   {
    "id": "S4-section-clip-house",
@@ -885,12 +885,12 @@
    "picks_agree": 614,
    "picks_non_edge": 614,
    "captured_png": true,
-   "png_sha256": "7d780d48ce00ec116a7e05b708700cfb553e87aae254699073a1cf476fb71679",
-   "png_bytes": 52000,
+   "png_sha256": "b5924e235c628372fafd01374468ea71bfa45978ed767f5d74f50da20b423d55",
+   "png_bytes": 54705,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1794,
-   "frame_p50_ms": 858.952,
-   "frame_p95_ms": 858.952
+   "capture_ms": 1701,
+   "frame_p50_ms": 833.018,
+   "frame_p95_ms": 833.018
   },
   {
    "id": "S5-hover-office",
@@ -913,12 +913,12 @@
    "picks_agree": 491,
    "picks_non_edge": 491,
    "captured_png": true,
-   "png_sha256": "341394c75255ec85fe2627721d91868f9017389382e1eca9c6587fc1f0c4f49d",
-   "png_bytes": 52110,
+   "png_sha256": "d162629bc781a88bbe402ed2b57d8288124adedffde4b72d3bc2001891d8f7c3",
+   "png_bytes": 58645,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2082,
-   "frame_p50_ms": 1128.15,
-   "frame_p95_ms": 1128.15
+   "capture_ms": 2128,
+   "frame_p50_ms": 1157.72,
+   "frame_p95_ms": 1157.72
   },
   {
    "id": "S6-selected-single-office",
@@ -941,12 +941,12 @@
    "picks_agree": 491,
    "picks_non_edge": 491,
    "captured_png": true,
-   "png_sha256": "a544249a77b155e33ab4c6e38606159ea1b1c5fb136d2fd7a717e97933a45d13",
-   "png_bytes": 53217,
+   "png_sha256": "988e7afc4c4fadd6bd7d96ddb1bca979ddbcc4145169698d835ca0f4ff9ddb46",
+   "png_bytes": 59205,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2081,
-   "frame_p50_ms": 1134.858,
-   "frame_p95_ms": 1134.858
+   "capture_ms": 2122,
+   "frame_p50_ms": 1150.323,
+   "frame_p95_ms": 1150.323
   },
   {
    "id": "S7-multiselect-office",
@@ -969,12 +969,12 @@
    "picks_agree": 491,
    "picks_non_edge": 491,
    "captured_png": true,
-   "png_sha256": "4d4fa0c273291d3bb44954d19b276b26b3b68d5ee8185b1daa3ac9ee079510fb",
-   "png_bytes": 54589,
+   "png_sha256": "e98d8afb6bffff744215a1b5f1a8ba5931131ca9f32828c5c5b6a1e079cf28b3",
+   "png_bytes": 61406,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1997,
-   "frame_p50_ms": 1025.222,
-   "frame_p95_ms": 1025.222
+   "capture_ms": 2050,
+   "frame_p50_ms": 1131.962,
+   "frame_p95_ms": 1131.962
   },
   {
    "id": "S8-legend-open-many-materials",
@@ -997,12 +997,12 @@
    "picks_agree": 597,
    "picks_non_edge": 597,
    "captured_png": true,
-   "png_sha256": "91e9da8cd19689830efb4cb762eed1f2cd7311a520640a6c8abf488c5f617130",
-   "png_bytes": 33705,
+   "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
+   "png_bytes": 35688,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1745,
-   "frame_p50_ms": 880.11,
-   "frame_p95_ms": 880.11
+   "capture_ms": 1758,
+   "frame_p50_ms": 877.98,
+   "frame_p95_ms": 877.98
   },
   {
    "id": "S9-legend-collapsed-many-materials",
@@ -1025,12 +1025,12 @@
    "picks_agree": 597,
    "picks_non_edge": 597,
    "captured_png": true,
-   "png_sha256": "91e9da8cd19689830efb4cb762eed1f2cd7311a520640a6c8abf488c5f617130",
-   "png_bytes": 33705,
+   "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
+   "png_bytes": 35688,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1741,
-   "frame_p50_ms": 871.448,
-   "frame_p95_ms": 871.448
+   "capture_ms": 1814,
+   "frame_p50_ms": 900.36,
+   "frame_p95_ms": 900.36
   },
   {
    "id": "S10-empty-building",
@@ -1056,9 +1056,9 @@
    "png_sha256": "916de005432b7e3dc770f3743a1378ca4b3b9e9dccfffc183761929684279b1e",
    "png_bytes": 26953,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1669,
-   "frame_p50_ms": 850.254,
-   "frame_p95_ms": 850.254
+   "capture_ms": 1678,
+   "frame_p50_ms": 788.034,
+   "frame_p95_ms": 788.034
   },
   {
    "id": "S11-error-state-house",
@@ -1071,22 +1071,22 @@
    ],
    "dpr": 1,
    "frames": 1,
-   "visible_items": 644,
-   "triangles": 911,
+   "visible_items": 0,
+   "triangles": 0,
    "layout_texts": 6,
-   "layout_regions": 3,
+   "layout_regions": 4,
    "swatches": 0,
-   "picks_hits": 236,
-   "picks_edges": 51,
-   "picks_agree": 589,
-   "picks_non_edge": 589,
+   "picks_hits": 0,
+   "picks_edges": 0,
+   "picks_agree": 640,
+   "picks_non_edge": 640,
    "captured_png": true,
-   "png_sha256": "ef8dc3087eb1dc2b38232d9082eda42597125210613d0fb9e097c6a5dce023cd",
-   "png_bytes": 43639,
+   "png_sha256": "a21c944751dcf5a27179f1b4df9d2b34ede8085e9d1ea2a69cb391d71ace0cea",
+   "png_bytes": 25542,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1785,
-   "frame_p50_ms": 897.699,
-   "frame_p95_ms": 897.699
+   "capture_ms": 1589,
+   "frame_p50_ms": 741.23,
+   "frame_p95_ms": 741.23
   },
   {
    "id": "S12-motion-mid-long-names",
@@ -1109,12 +1109,12 @@
    "picks_agree": 607,
    "picks_non_edge": 607,
    "captured_png": true,
-   "png_sha256": "7b32820848ad253d7cc782292639c3340800aa2fddf3f8652d38168180c56e77",
-   "png_bytes": 51138,
+   "png_sha256": "66b809d286daee68b4f16ffd80df68fcd7168ac8d089110e0fd8ea54f2aec176",
+   "png_bytes": 52975,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1779,
-   "frame_p50_ms": 915.52,
-   "frame_p95_ms": 915.52
+   "capture_ms": 1709,
+   "frame_p50_ms": 831.386,
+   "frame_p95_ms": 831.386
   },
   {
    "id": "S13-dpr2-s1-idle-ortho-office",
@@ -1137,12 +1137,12 @@
    "picks_agree": 491,
    "picks_non_edge": 491,
    "captured_png": true,
-   "png_sha256": "4874aa767a1bfe708868e56fa973129c8f88467a8d5b9bb316f02173b27f22b3",
-   "png_bytes": 114483,
+   "png_sha256": "0da74d60487a6692099636a695e6d429bb8244c39004dbbf1236ef854ac0509a",
+   "png_bytes": 121464,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2294,
-   "frame_p50_ms": 1224.738,
-   "frame_p95_ms": 1224.738
+   "capture_ms": 2320,
+   "frame_p50_ms": 1239.592,
+   "frame_p95_ms": 1239.592
   },
   {
    "id": "S13-dpr2-s6-selected-single-office",
@@ -1165,12 +1165,12 @@
    "picks_agree": 491,
    "picks_non_edge": 491,
    "captured_png": true,
-   "png_sha256": "edea2d6d4916f72a7785fea5f86455b09848a9e9259a1599ad43e42c188492f5",
-   "png_bytes": 133904,
+   "png_sha256": "c81c12a965320405b3f2c0855078b8b7ba8cebde93f4b204d3f3199cb8f164eb",
+   "png_bytes": 143537,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2095,
-   "frame_p50_ms": 990.898,
-   "frame_p95_ms": 990.898
+   "capture_ms": 2316,
+   "frame_p50_ms": 1261.658,
+   "frame_p95_ms": 1261.658
   },
   {
    "id": "L1-loading-office",
@@ -1193,12 +1193,12 @@
    "picks_agree": 491,
    "picks_non_edge": 491,
    "captured_png": true,
-   "png_sha256": "790ca8d3df443c35f7579cf584ed7308fc0c87a17858694af0840ccf3eb4857c",
-   "png_bytes": 46970,
+   "png_sha256": "a44ab50995db7d255985e2998d9cad1ae2a46e43182dd9405f808e1efbe96356",
+   "png_bytes": 53146,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2140,
-   "frame_p50_ms": 1133.087,
-   "frame_p95_ms": 1133.087
+   "capture_ms": 2073,
+   "frame_p50_ms": 1132.563,
+   "frame_p95_ms": 1132.563
   },
   {
    "id": "B1-fit-families",
@@ -1221,12 +1221,12 @@
    "picks_agree": 557,
    "picks_non_edge": 557,
    "captured_png": true,
-   "png_sha256": "a61afb8a03c283aff4f25d8270e49c7fd0e25112e837e8d3ffbf3918afdc50e1",
-   "png_bytes": 37882,
+   "png_sha256": "4d393b2f1683fadab3cdd671752619ab51dd809296dfaf3f32e84109aa40efd9",
+   "png_bytes": 42922,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2044,
-   "frame_p50_ms": 1110.635,
-   "frame_p95_ms": 1110.635
+   "capture_ms": 1969,
+   "frame_p50_ms": 1038.746,
+   "frame_p95_ms": 1038.746
   },
   {
    "id": "B2-zoom10-families",
@@ -1249,17 +1249,73 @@
    "picks_agree": 530,
    "picks_non_edge": 530,
    "captured_png": true,
-   "png_sha256": "9eb283ced4ac18622aae561ee3be22dace979458398daba61f1c0e219b09e48f",
-   "png_bytes": 27258,
+   "png_sha256": "f68c6799d367fd8af75d406cbff726b0b734cbde2d4cd211a4af6150f573acc7",
+   "png_bytes": 26038,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2125,
-   "frame_p50_ms": 1179.399,
-   "frame_p95_ms": 1179.399
+   "capture_ms": 2086,
+   "frame_p50_ms": 1125.004,
+   "frame_p95_ms": 1125.004
+  },
+  {
+   "id": "E1-elevation-minus-x-office",
+   "role": "preview-extra",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/E1-elevation-minus-x-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 853,
+   "triangles": 1706,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 33,
+   "picks_edges": 1,
+   "picks_agree": 639,
+   "picks_non_edge": 639,
+   "captured_png": true,
+   "png_sha256": "6279f5837ff6d0fd850e88710c325d3b6d49492f1fda40e1b490cd4652d8137f",
+   "png_bytes": 25693,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 1903,
+   "frame_p50_ms": 949.762,
+   "frame_p95_ms": 949.762
+  },
+  {
+   "id": "E2-empty-long-names",
+   "role": "preview-extra",
+   "building": "examples/design-eval/long-names-empty.scarpa.json",
+   "state": "examples/design-eval/viewer/E2-empty-long-names.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 0,
+   "triangles": 0,
+   "layout_texts": 8,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 0,
+   "picks_edges": 0,
+   "picks_agree": 640,
+   "picks_non_edge": 640,
+   "captured_png": true,
+   "png_sha256": "62da6486dba3cc34e995f230fab8c13a17d58e77ba581380c82e9dd64daae281",
+   "png_bytes": 30071,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 1742,
+   "frame_p50_ms": 846.542,
+   "frame_p95_ms": 846.542
   }
  ],
  "viewer": {
   "emit_exe": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\build\\scarpa-phase10.exe",
-  "emit_exe_sha256": "2b3b204285df47659d0b375c3149c199be526cb2f66171049a5f546d7f6e7b48",
+  "emit_exe_sha256": "30f755046295e34be99f2c898eb297714e11b56b4a127b1f95cf4e1426cb488e",
   "adapter": {
    "kind": "cpu",
    "name": "Microsoft Basic Render Driver",
@@ -1287,7 +1343,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 507
+    "ms": 504
    },
    {
     "case": "capture-s1-valid",
@@ -1316,7 +1372,7 @@
     ],
     "expect_files_present": true,
     "ok": true,
-    "ms": 1944
+    "ms": 1981
    },
    {
     "case": "positional-view-with-capture",
@@ -1337,7 +1393,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 25
+    "ms": 23
    },
    {
     "case": "capture-png-without-state",
@@ -1355,7 +1411,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 23
    },
    {
     "case": "state-without-capture-png",
@@ -1373,7 +1429,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 21
    },
    {
     "case": "size-out-of-range",
@@ -1395,7 +1451,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 20
+    "ms": 24
    },
    {
     "case": "dpr-out-of-range",
@@ -1417,7 +1473,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 23
    },
    {
     "case": "adapter-unknown",
@@ -1439,7 +1495,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 24
+    "ms": 23
    },
    {
     "case": "frames-zero",
@@ -1461,7 +1517,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 24
+    "ms": 20
    },
    {
     "case": "unknown-flag",
@@ -1483,7 +1539,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 23
+    "ms": 22
    },
    {
     "case": "interactive-valid",
@@ -1499,7 +1555,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 64
+    "ms": 69
    },
    {
     "case": "interactive-unknown-view",
@@ -1536,7 +1592,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 25
+    "ms": 37
    },
    {
     "case": "state-selected-not-visible",
@@ -1556,7 +1612,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 82
+    "ms": 85
    },
    {
     "case": "state-hover-outside-viewport",
@@ -1576,7 +1632,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 80
+    "ms": 86
    },
    {
     "case": "state-missing-file",
@@ -1596,7 +1652,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 21
+    "ms": 23
    },
    {
     "case": "model-missing-file",
@@ -1618,13 +1674,13 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 24
    }
   ],
   "artefacts": {
    "captures": {
     "problems": [],
-    "states": 17
+    "states": 19
    },
    "P10-01": {
     "problems": {},
@@ -1651,7 +1707,7 @@
     "camera_controls_present": true
    },
    "P10-04": {
-    "depth_order_samples": 328,
+    "depth_order_samples": 361,
     "edge_blend_samples": 2,
     "palette_drawn_materials": [
      "brick",
@@ -1685,46 +1741,46 @@
     },
     "palette_pixels": {
      "S1-idle-ortho-office": {
-      "precast-concrete": 84697,
-      "insulation-wool": 12552,
-      "gypsum": 372,
-      "clear-glass": 192118,
-      "concrete": 618913,
-      "screed": 6506,
-      "waterproofing": 1683
+      "precast-concrete": 83883,
+      "insulation-wool": 12083,
+      "gypsum": 279,
+      "clear-glass": 192248,
+      "concrete": 621981,
+      "screed": 4030,
+      "waterproofing": 1341
      },
      "S2-idle-persp-house": {
-      "brick": 47284,
-      "insulation-wool": 19155,
-      "gypsum": 148,
-      "clear-glass": 4047,
-      "concrete": 61065,
+      "brick": 47223,
+      "insulation-wool": 19148,
+      "gypsum": 113,
+      "clear-glass": 3991,
+      "concrete": 61141,
       "screed": 0,
-      "timber": 37962,
+      "timber": 37903,
       "plaster": 0,
       "waterproofing": 63
      },
      "S4-section-clip-house": {
-      "brick": 3967,
-      "insulation-wool": 9837,
-      "gypsum": 274,
-      "clear-glass": 144,
-      "concrete": 10299,
-      "screed": 770,
-      "timber": 291,
+      "brick": 4178,
+      "insulation-wool": 9733,
+      "gypsum": 178,
+      "clear-glass": 138,
+      "concrete": 10283,
+      "screed": 775,
+      "timber": 298,
       "plaster": 0,
-      "waterproofing": 911
+      "waterproofing": 915
      },
      "S8-legend-open-many-materials": {
-      "brick": 103684,
-      "insulation-wool": 28182,
-      "gypsum": 507,
-      "clear-glass": 10830,
-      "concrete": 196421,
+      "brick": 103482,
+      "insulation-wool": 28348,
+      "gypsum": 456,
+      "clear-glass": 10737,
+      "concrete": 196508,
       "screed": 0,
-      "timber": 64147,
+      "timber": 64040,
       "plaster": 0,
-      "waterproofing": 8,
+      "waterproofing": 7,
       "extra-material-01": 0,
       "extra-material-02": 0,
       "extra-material-03": 0,
@@ -1732,8 +1788,8 @@
       "extra-material-05": 0,
       "extra-material-06": 0,
       "extra-material-07": 0,
-      "extra-material-08": 103684,
-      "extra-material-09": 28182
+      "extra-material-08": 103482,
+      "extra-material-09": 28348
      }
     },
     "materials_below_20": [],
@@ -1748,9 +1804,9 @@
         "backend": "dx12",
         "driver": "32.0.16.1719"
        },
-       "pixels_over_8": 2939,
+       "pixels_over_8": 605,
        "total": 1600000,
-       "pct": 0.1836875,
+       "pct": 0.0378125,
        "within_0_5": true
       },
       "S2-idle-persp-house": {
@@ -1760,9 +1816,9 @@
         "backend": "dx12",
         "driver": "32.0.16.1719"
        },
-       "pixels_over_8": 84,
+       "pixels_over_8": 465,
        "total": 1600000,
-       "pct": 0.00525,
+       "pct": 0.0290625,
        "within_0_5": true
       },
       "S4-section-clip-house": {
@@ -1772,9 +1828,9 @@
         "backend": "dx12",
         "driver": "32.0.16.1719"
        },
-       "pixels_over_8": 11,
+       "pixels_over_8": 0,
        "total": 1600000,
-       "pct": 0.0006875,
+       "pct": 0.0,
        "within_0_5": true
       },
       "S6-selected-single-office": {
@@ -1784,9 +1840,21 @@
         "backend": "dx12",
         "driver": "32.0.16.1719"
        },
-       "pixels_over_8": 2919,
+       "pixels_over_8": 605,
        "total": 1600000,
-       "pct": 0.1824375,
+       "pct": 0.0378125,
+       "within_0_5": true
+      },
+      "E1-elevation-minus-x-office": {
+       "adapter": {
+        "kind": "gpu",
+        "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backend": "dx12",
+        "driver": "32.0.16.1719"
+       },
+       "pixels_over_8": 0,
+       "total": 1600000,
+       "pct": 0.0,
        "within_0_5": true
       }
      },
@@ -1796,15 +1864,15 @@
    },
    "P10-05": {
     "problems": [],
-    "cpu_hits": 3473,
-    "non_edge_total": 9336,
-    "agree_total": 9336,
+    "cpu_hits": 3319,
+    "non_edge_total": 10666,
+    "agree_total": 10666,
     "highlight": {
-     "differing": 1615,
-     "inside_colour_mask_plus1": 1593,
+     "differing": 1596,
+     "inside_colour_mask_plus1": 1574,
      "outside_mask_plus2": 0,
-     "inside_share": 98.63777089783282,
-     "mask_px": 93801
+     "inside_share": 98.62155388471177,
+     "mask_px": 93297
     },
     "hover_not_selected": true,
     "shift_control": {
@@ -1975,9 +2043,27 @@
       "changed_px": 0,
       "pct": 0.0,
       "budget_ok": true
+     },
+     {
+      "id": "E1-elevation-minus-x-office",
+      "png": "docs/design-eval/goldens/viewer\\E1-elevation-minus-x-office.png",
+      "manifest": "docs/design-eval/goldens/viewer\\E1-elevation-minus-x-office.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\E1-elevation-minus-x-office.layout.json",
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "E2-empty-long-names",
+      "png": "docs/design-eval/goldens/viewer\\E2-empty-long-names.png",
+      "manifest": "docs/design-eval/goldens/viewer\\E2-empty-long-names.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\E2-empty-long-names.layout.json",
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
      }
     ],
-    "golden_control_pct": 7.69075,
+    "golden_control_pct": 7.48,
     "golden_control_flagged": true
    },
    "P10-10": {
@@ -1993,7 +2079,7 @@
      "S4-section-clip-house": {
       "token": "#7C3AED",
       "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out\\viewer\\grey\\S4-section-clip-house.grey.png",
-      "indicator_pixels": 1947,
+      "indicator_pixels": 1567,
       "grey_luminance": 84.96,
       "relative_luminance": 0.1343,
       "grey_contrast_vs_field": 2.8
@@ -2001,7 +2087,7 @@
      "S5-hover-office": {
       "token": "#2F7FD1",
       "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out\\viewer\\grey\\S5-hover-office.grey.png",
-      "indicator_pixels": 77,
+      "indicator_pixels": 42,
       "grey_luminance": 115.91,
       "relative_luminance": 0.2039,
       "grey_contrast_vs_field": 2.05
@@ -2009,7 +2095,7 @@
      "S6-selected-single-office": {
       "token": "#8E2A1E",
       "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out\\viewer\\grey\\S6-selected-single-office.grey.png",
-      "indicator_pixels": 220,
+      "indicator_pixels": 135,
       "grey_luminance": 62.39,
       "relative_luminance": 0.075,
       "grey_contrast_vs_field": 3.81
@@ -2046,8 +2132,16 @@
      "agree": 530,
      "non_edge": 530
     },
-    "b1_frame_p50_ms": 1110.635,
-    "b1_frame_p95_ms": 1110.635,
+    "b1_cold_first_frame_p50_ms": 1038.746,
+    "b1_cold_first_frame_p95_ms": 1038.746,
+    "b1_steady_state_p50_ms": 0.389,
+    "b1_steady_state_p95_ms": 0.578,
+    "b1_steady_state_adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
     "b2_ortho_height_m": 6.119213
    }
   },
@@ -2061,13 +2155,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.482,
-     "frame_time_p95_ms": 0.914,
-     "frame_time_p99_ms": 1.572,
-     "load_to_first_frame_ms": 749.162,
-     "capture_ms": 859.132,
+     "frame_time_p50_ms": 0.471,
+     "frame_time_p95_ms": 0.948,
+     "frame_time_p99_ms": 1.101,
+     "load_to_first_frame_ms": 810.162,
+     "capture_ms": 920.072,
      "frames": 120,
-     "p95": 0.914,
+     "p95": 0.948,
      "draw_calls": 4,
      "triangles": 4646
     },
@@ -2078,13 +2172,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.255,
-     "frame_time_p95_ms": 0.381,
-     "frame_time_p99_ms": 0.49,
-     "load_to_first_frame_ms": 737.145,
-     "capture_ms": 811.398,
+     "frame_time_p50_ms": 0.257,
+     "frame_time_p95_ms": 0.449,
+     "frame_time_p99_ms": 0.681,
+     "load_to_first_frame_ms": 746.045,
+     "capture_ms": 821.841,
      "frames": 120,
-     "p95": 0.381,
+     "p95": 0.449,
      "draw_calls": 4,
      "triangles": 196
     },
@@ -2095,13 +2189,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.455,
-     "frame_time_p95_ms": 0.609,
-     "frame_time_p99_ms": 0.798,
-     "load_to_first_frame_ms": 735.879,
-     "capture_ms": 837.934,
+     "frame_time_p50_ms": 0.445,
+     "frame_time_p95_ms": 0.657,
+     "frame_time_p99_ms": 0.888,
+     "load_to_first_frame_ms": 790.764,
+     "capture_ms": 892.076,
      "frames": 120,
-     "p95": 0.609,
+     "p95": 0.657,
      "draw_calls": 6,
      "triangles": 4646
     },
@@ -2113,12 +2207,12 @@
       "driver": "32.0.16.1719"
      },
      "frame_time_p50_ms": 0.389,
-     "frame_time_p95_ms": 0.594,
-     "frame_time_p99_ms": 0.935,
-     "load_to_first_frame_ms": 784.834,
-     "capture_ms": 878.172,
+     "frame_time_p95_ms": 0.578,
+     "frame_time_p99_ms": 0.641,
+     "load_to_first_frame_ms": 755.081,
+     "capture_ms": 846.989,
      "frames": 120,
-     "p95": 0.594,
+     "p95": 0.578,
      "draw_calls": 4,
      "triangles": 4548
     }
@@ -2142,9 +2236,9 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "pixels_over_8": 2939,
+     "pixels_over_8": 605,
      "total": 1600000,
-     "pct": 0.1836875,
+     "pct": 0.0378125,
      "within_0_5": true
     },
     "S2-idle-persp-house": {
@@ -2154,9 +2248,9 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "pixels_over_8": 84,
+     "pixels_over_8": 465,
      "total": 1600000,
-     "pct": 0.00525,
+     "pct": 0.0290625,
      "within_0_5": true
     },
     "S4-section-clip-house": {
@@ -2166,9 +2260,9 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "pixels_over_8": 11,
+     "pixels_over_8": 0,
      "total": 1600000,
-     "pct": 0.0006875,
+     "pct": 0.0,
      "within_0_5": true
     },
     "S6-selected-single-office": {
@@ -2178,9 +2272,21 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "pixels_over_8": 2919,
+     "pixels_over_8": 605,
      "total": 1600000,
-     "pct": 0.1824375,
+     "pct": 0.0378125,
+     "within_0_5": true
+    },
+    "E1-elevation-minus-x-office": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "pixels_over_8": 0,
+     "total": 1600000,
+     "pct": 0.0,
      "within_0_5": true
     }
    },
@@ -2191,7 +2297,7 @@
    "S4-section-clip-house": {
     "token": "#7C3AED",
     "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out\\viewer\\grey\\S4-section-clip-house.grey.png",
-    "indicator_pixels": 1947,
+    "indicator_pixels": 1567,
     "grey_luminance": 84.96,
     "relative_luminance": 0.1343,
     "grey_contrast_vs_field": 2.8
@@ -2199,7 +2305,7 @@
    "S5-hover-office": {
     "token": "#2F7FD1",
     "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out\\viewer\\grey\\S5-hover-office.grey.png",
-    "indicator_pixels": 77,
+    "indicator_pixels": 42,
     "grey_luminance": 115.91,
     "relative_luminance": 0.2039,
     "grey_contrast_vs_field": 2.05
@@ -2207,14 +2313,14 @@
    "S6-selected-single-office": {
     "token": "#8E2A1E",
     "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out\\viewer\\grey\\S6-selected-single-office.grey.png",
-    "indicator_pixels": 220,
+    "indicator_pixels": 135,
     "grey_luminance": 62.39,
     "relative_luminance": 0.075,
     "grey_contrast_vs_field": 3.81
    }
   },
   "adapter_probe_exit": 0,
-  "capture_wall_ms": 65944,
+  "capture_wall_ms": 72981,
   "summary_rows": [
    {
     "id": "S1-idle-ortho-office",
@@ -2237,12 +2343,12 @@
     "picks_agree": 491,
     "picks_non_edge": 491,
     "captured_png": true,
-    "png_sha256": "ab052071be8aef01dcdbc60285f2d353c7d85261eaba0239c06fd067fa1639e5",
-    "png_bytes": 44628,
+    "png_sha256": "03e151ff5c2b9b3d81fe54652149659b0d37549ab053e23561bca2a92cf67513",
+    "png_bytes": 50821,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2025,
-    "frame_p50_ms": 1114.109,
-    "frame_p95_ms": 1114.109
+    "capture_ms": 2157,
+    "frame_p50_ms": 1119.629,
+    "frame_p95_ms": 1119.629
    },
    {
     "id": "S2-idle-persp-house",
@@ -2265,12 +2371,12 @@
     "picks_agree": 617,
     "picks_non_edge": 617,
     "captured_png": true,
-    "png_sha256": "d149fd3dad9fc039ae329d6db69271df032c03bde95808bedf70671713c17781",
-    "png_bytes": 60633,
+    "png_sha256": "aa0930b172631b901da27a0d915979d33df1b3cdc684c4588c8285b9c91b96ba",
+    "png_bytes": 62658,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1802,
-    "frame_p50_ms": 893.624,
-    "frame_p95_ms": 893.624
+    "capture_ms": 1753,
+    "frame_p50_ms": 871.321,
+    "frame_p95_ms": 871.321
    },
    {
     "id": "S3-zoom-top-house",
@@ -2293,12 +2399,12 @@
     "picks_agree": 551,
     "picks_non_edge": 551,
     "captured_png": true,
-    "png_sha256": "9f6c3c1f78caef4ca49f9f48ac8005702ef1eee4e1316dd7d79ae1db7c1cea37",
-    "png_bytes": 29362,
+    "png_sha256": "0861b0b4b4b61b388612c4278e757a57598ef07826f52048e453dda10cf97413",
+    "png_bytes": 29364,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1741,
-    "frame_p50_ms": 850.617,
-    "frame_p95_ms": 850.617
+    "capture_ms": 1570,
+    "frame_p50_ms": 714.278,
+    "frame_p95_ms": 714.278
    },
    {
     "id": "S4-section-clip-house",
@@ -2321,12 +2427,12 @@
     "picks_agree": 614,
     "picks_non_edge": 614,
     "captured_png": true,
-    "png_sha256": "7d780d48ce00ec116a7e05b708700cfb553e87aae254699073a1cf476fb71679",
-    "png_bytes": 52000,
+    "png_sha256": "b5924e235c628372fafd01374468ea71bfa45978ed767f5d74f50da20b423d55",
+    "png_bytes": 54705,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1794,
-    "frame_p50_ms": 858.952,
-    "frame_p95_ms": 858.952
+    "capture_ms": 1701,
+    "frame_p50_ms": 833.018,
+    "frame_p95_ms": 833.018
    },
    {
     "id": "S5-hover-office",
@@ -2349,12 +2455,12 @@
     "picks_agree": 491,
     "picks_non_edge": 491,
     "captured_png": true,
-    "png_sha256": "341394c75255ec85fe2627721d91868f9017389382e1eca9c6587fc1f0c4f49d",
-    "png_bytes": 52110,
+    "png_sha256": "d162629bc781a88bbe402ed2b57d8288124adedffde4b72d3bc2001891d8f7c3",
+    "png_bytes": 58645,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2082,
-    "frame_p50_ms": 1128.15,
-    "frame_p95_ms": 1128.15
+    "capture_ms": 2128,
+    "frame_p50_ms": 1157.72,
+    "frame_p95_ms": 1157.72
    },
    {
     "id": "S6-selected-single-office",
@@ -2377,12 +2483,12 @@
     "picks_agree": 491,
     "picks_non_edge": 491,
     "captured_png": true,
-    "png_sha256": "a544249a77b155e33ab4c6e38606159ea1b1c5fb136d2fd7a717e97933a45d13",
-    "png_bytes": 53217,
+    "png_sha256": "988e7afc4c4fadd6bd7d96ddb1bca979ddbcc4145169698d835ca0f4ff9ddb46",
+    "png_bytes": 59205,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2081,
-    "frame_p50_ms": 1134.858,
-    "frame_p95_ms": 1134.858
+    "capture_ms": 2122,
+    "frame_p50_ms": 1150.323,
+    "frame_p95_ms": 1150.323
    },
    {
     "id": "S7-multiselect-office",
@@ -2405,12 +2511,12 @@
     "picks_agree": 491,
     "picks_non_edge": 491,
     "captured_png": true,
-    "png_sha256": "4d4fa0c273291d3bb44954d19b276b26b3b68d5ee8185b1daa3ac9ee079510fb",
-    "png_bytes": 54589,
+    "png_sha256": "e98d8afb6bffff744215a1b5f1a8ba5931131ca9f32828c5c5b6a1e079cf28b3",
+    "png_bytes": 61406,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1997,
-    "frame_p50_ms": 1025.222,
-    "frame_p95_ms": 1025.222
+    "capture_ms": 2050,
+    "frame_p50_ms": 1131.962,
+    "frame_p95_ms": 1131.962
    },
    {
     "id": "S8-legend-open-many-materials",
@@ -2433,12 +2539,12 @@
     "picks_agree": 597,
     "picks_non_edge": 597,
     "captured_png": true,
-    "png_sha256": "91e9da8cd19689830efb4cb762eed1f2cd7311a520640a6c8abf488c5f617130",
-    "png_bytes": 33705,
+    "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
+    "png_bytes": 35688,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1745,
-    "frame_p50_ms": 880.11,
-    "frame_p95_ms": 880.11
+    "capture_ms": 1758,
+    "frame_p50_ms": 877.98,
+    "frame_p95_ms": 877.98
    },
    {
     "id": "S9-legend-collapsed-many-materials",
@@ -2461,12 +2567,12 @@
     "picks_agree": 597,
     "picks_non_edge": 597,
     "captured_png": true,
-    "png_sha256": "91e9da8cd19689830efb4cb762eed1f2cd7311a520640a6c8abf488c5f617130",
-    "png_bytes": 33705,
+    "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
+    "png_bytes": 35688,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1741,
-    "frame_p50_ms": 871.448,
-    "frame_p95_ms": 871.448
+    "capture_ms": 1814,
+    "frame_p50_ms": 900.36,
+    "frame_p95_ms": 900.36
    },
    {
     "id": "S10-empty-building",
@@ -2492,9 +2598,9 @@
     "png_sha256": "916de005432b7e3dc770f3743a1378ca4b3b9e9dccfffc183761929684279b1e",
     "png_bytes": 26953,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1669,
-    "frame_p50_ms": 850.254,
-    "frame_p95_ms": 850.254
+    "capture_ms": 1678,
+    "frame_p50_ms": 788.034,
+    "frame_p95_ms": 788.034
    },
    {
     "id": "S11-error-state-house",
@@ -2507,22 +2613,22 @@
     ],
     "dpr": 1,
     "frames": 1,
-    "visible_items": 644,
-    "triangles": 911,
+    "visible_items": 0,
+    "triangles": 0,
     "layout_texts": 6,
-    "layout_regions": 3,
+    "layout_regions": 4,
     "swatches": 0,
-    "picks_hits": 236,
-    "picks_edges": 51,
-    "picks_agree": 589,
-    "picks_non_edge": 589,
+    "picks_hits": 0,
+    "picks_edges": 0,
+    "picks_agree": 640,
+    "picks_non_edge": 640,
     "captured_png": true,
-    "png_sha256": "ef8dc3087eb1dc2b38232d9082eda42597125210613d0fb9e097c6a5dce023cd",
-    "png_bytes": 43639,
+    "png_sha256": "a21c944751dcf5a27179f1b4df9d2b34ede8085e9d1ea2a69cb391d71ace0cea",
+    "png_bytes": 25542,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1785,
-    "frame_p50_ms": 897.699,
-    "frame_p95_ms": 897.699
+    "capture_ms": 1589,
+    "frame_p50_ms": 741.23,
+    "frame_p95_ms": 741.23
    },
    {
     "id": "S12-motion-mid-long-names",
@@ -2545,12 +2651,12 @@
     "picks_agree": 607,
     "picks_non_edge": 607,
     "captured_png": true,
-    "png_sha256": "7b32820848ad253d7cc782292639c3340800aa2fddf3f8652d38168180c56e77",
-    "png_bytes": 51138,
+    "png_sha256": "66b809d286daee68b4f16ffd80df68fcd7168ac8d089110e0fd8ea54f2aec176",
+    "png_bytes": 52975,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1779,
-    "frame_p50_ms": 915.52,
-    "frame_p95_ms": 915.52
+    "capture_ms": 1709,
+    "frame_p50_ms": 831.386,
+    "frame_p95_ms": 831.386
    },
    {
     "id": "S13-dpr2-s1-idle-ortho-office",
@@ -2573,12 +2679,12 @@
     "picks_agree": 491,
     "picks_non_edge": 491,
     "captured_png": true,
-    "png_sha256": "4874aa767a1bfe708868e56fa973129c8f88467a8d5b9bb316f02173b27f22b3",
-    "png_bytes": 114483,
+    "png_sha256": "0da74d60487a6692099636a695e6d429bb8244c39004dbbf1236ef854ac0509a",
+    "png_bytes": 121464,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2294,
-    "frame_p50_ms": 1224.738,
-    "frame_p95_ms": 1224.738
+    "capture_ms": 2320,
+    "frame_p50_ms": 1239.592,
+    "frame_p95_ms": 1239.592
    },
    {
     "id": "S13-dpr2-s6-selected-single-office",
@@ -2601,12 +2707,12 @@
     "picks_agree": 491,
     "picks_non_edge": 491,
     "captured_png": true,
-    "png_sha256": "edea2d6d4916f72a7785fea5f86455b09848a9e9259a1599ad43e42c188492f5",
-    "png_bytes": 133904,
+    "png_sha256": "c81c12a965320405b3f2c0855078b8b7ba8cebde93f4b204d3f3199cb8f164eb",
+    "png_bytes": 143537,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2095,
-    "frame_p50_ms": 990.898,
-    "frame_p95_ms": 990.898
+    "capture_ms": 2316,
+    "frame_p50_ms": 1261.658,
+    "frame_p95_ms": 1261.658
    },
    {
     "id": "L1-loading-office",
@@ -2629,12 +2735,12 @@
     "picks_agree": 491,
     "picks_non_edge": 491,
     "captured_png": true,
-    "png_sha256": "790ca8d3df443c35f7579cf584ed7308fc0c87a17858694af0840ccf3eb4857c",
-    "png_bytes": 46970,
+    "png_sha256": "a44ab50995db7d255985e2998d9cad1ae2a46e43182dd9405f808e1efbe96356",
+    "png_bytes": 53146,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2140,
-    "frame_p50_ms": 1133.087,
-    "frame_p95_ms": 1133.087
+    "capture_ms": 2073,
+    "frame_p50_ms": 1132.563,
+    "frame_p95_ms": 1132.563
    },
    {
     "id": "B1-fit-families",
@@ -2657,12 +2763,12 @@
     "picks_agree": 557,
     "picks_non_edge": 557,
     "captured_png": true,
-    "png_sha256": "a61afb8a03c283aff4f25d8270e49c7fd0e25112e837e8d3ffbf3918afdc50e1",
-    "png_bytes": 37882,
+    "png_sha256": "4d393b2f1683fadab3cdd671752619ab51dd809296dfaf3f32e84109aa40efd9",
+    "png_bytes": 42922,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2044,
-    "frame_p50_ms": 1110.635,
-    "frame_p95_ms": 1110.635
+    "capture_ms": 1969,
+    "frame_p50_ms": 1038.746,
+    "frame_p95_ms": 1038.746
    },
    {
     "id": "B2-zoom10-families",
@@ -2685,12 +2791,68 @@
     "picks_agree": 530,
     "picks_non_edge": 530,
     "captured_png": true,
-    "png_sha256": "9eb283ced4ac18622aae561ee3be22dace979458398daba61f1c0e219b09e48f",
-    "png_bytes": 27258,
+    "png_sha256": "f68c6799d367fd8af75d406cbff726b0b734cbde2d4cd211a4af6150f573acc7",
+    "png_bytes": 26038,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2125,
-    "frame_p50_ms": 1179.399,
-    "frame_p95_ms": 1179.399
+    "capture_ms": 2086,
+    "frame_p50_ms": 1125.004,
+    "frame_p95_ms": 1125.004
+   },
+   {
+    "id": "E1-elevation-minus-x-office",
+    "role": "preview-extra",
+    "building": "examples/office-archetype.scarpa.json",
+    "state": "examples/design-eval/viewer/E1-elevation-minus-x-office.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 853,
+    "triangles": 1706,
+    "layout_texts": 5,
+    "layout_regions": 3,
+    "swatches": 0,
+    "picks_hits": 33,
+    "picks_edges": 1,
+    "picks_agree": 639,
+    "picks_non_edge": 639,
+    "captured_png": true,
+    "png_sha256": "6279f5837ff6d0fd850e88710c325d3b6d49492f1fda40e1b490cd4652d8137f",
+    "png_bytes": 25693,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 1903,
+    "frame_p50_ms": 949.762,
+    "frame_p95_ms": 949.762
+   },
+   {
+    "id": "E2-empty-long-names",
+    "role": "preview-extra",
+    "building": "examples/design-eval/long-names-empty.scarpa.json",
+    "state": "examples/design-eval/viewer/E2-empty-long-names.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 0,
+    "triangles": 0,
+    "layout_texts": 8,
+    "layout_regions": 3,
+    "swatches": 0,
+    "picks_hits": 0,
+    "picks_edges": 0,
+    "picks_agree": 640,
+    "picks_non_edge": 640,
+    "captured_png": true,
+    "png_sha256": "62da6486dba3cc34e995f230fab8c13a17d58e77ba581380c82e9dd64daae281",
+    "png_bytes": 30071,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 1742,
+    "frame_p50_ms": 846.542,
+    "frame_p95_ms": 846.542
    }
   ]
  },

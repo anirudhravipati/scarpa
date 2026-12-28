@@ -1359,7 +1359,7 @@ on WARP with `--adapter cpu`; performance and WARP↔GPU parity use
 **55 checks: 54 PASS, 0 FAIL, 1 NOT IMPLEMENTED (`P10-06` legend cut for V0),
 overall INCOMPLETE (NOT IMPLEMENTED checks)**; the 43 Phase 9 / 9b checks are
 unchanged and PASS. Report: `docs/design-eval/phase10/report.{md,json}`.
-Tests: **302 native Blood tests** (`tests/phase10_tests.blood`,
+Tests: **304 native Blood tests** (`tests/phase10_tests.blood`,
 `tests/viewer_contract_tests.blood`, `tests/scene_pack_tests.blood` and the
 rest) and 2 Rust camera unit tests (`cargo test --manifest-path
 viewer/Cargo.toml --lib`). With the package `ffi` link a `blood test` cohort

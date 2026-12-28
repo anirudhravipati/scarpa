@@ -19,7 +19,7 @@ window is not implemented** — the capture path and the renderer are
   `scripts/build-viewer.ps1` builds the crate and installs
   `build/scarpa_viewer.dll` and the package-internal import library
   `viewer/lib/scarpa_viewer.lib` (committed).
-- **Tests:** 302 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
+- **Tests:** 304 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
   `PATH` — §2); `blood check` ok, `blood lint` 0 findings.
 - **Harness:** 54 of 54 implemented checks pass (43 Phase 9/9b + P10-CLI + 10
   of 11 P10 checks). **P10-06 (legend)** is **NOT IMPLEMENTED** — the legend
@@ -245,7 +245,7 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 | P10-CLI | PASS | 17 CLI cases: exit codes 0/1/2, stderr wording, files written/absent, `--adapter-probe`, typed missing-building failure with nothing written |
 | P10-01 | PASS | 19 layouts: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors/weights, contrast, rendered glyph ink inside every measured rect; controls: text pushed out of region flagged, text rect moved off its ink flagged |
 | P10-02 | PASS | 9 camera/session unit tests present with controls; independent Python projection cross-check of the S5 hover pick (0.01 px), S12 motion midpoint, fit-all margins, ×10 zoom; controls: 1° yaw nudge and 0.9× fit flagged. The scripted-input *window* path is not built (§8) |
-| P10-03 | PASS | GPU (`--adapter gpu`) `--frames 120` captures on S1/S4/S6: p95 ≤ 16.7 ms (0.38–0.91 ms on the committed report run; p50 0.26–0.48 ms — see `viewer.perf.rows` for the exact run), 10 warm-up frames excluded, 120 frame times recorded, adapter recorded, big fixture B1 p50/p95 reported; control: synthetic p95 list rejected |
+| P10-03 | PASS | GPU (`--adapter gpu`) `--frames 120` captures on S1/S4/S6: p95 ≤ 16.7 ms (0.45–0.95 ms on the committed report run; p50 0.26–0.47 ms — see `viewer.perf.rows` for the exact run), 10 warm-up frames excluded, 120 frame times recorded, adapter recorded, big fixture B1 p50/p95 reported; control: synthetic p95 list rejected |
 | P10-04 | PASS | 328 non-edge grid samples over S1/S2/S4 equal the nearest face's Scene colour ±2/channel (2 same-colour edge blends; beyond-cut fade included); ≥ 20 interior palette pixels per drawn material (±2); WARP↔GPU parity ≤ 0.5 % (0.18 % worst); controls: ±2 tolerance, tampered wrong-face colour flagged |
 | P10-05 | PASS | 19 captures × 640 samples: every non-edge sample gpu == cpu (all non-edge samples across the 19 states), ids exist, manifest pick == tooltip == status cursor, the label's first-line prefix names its source (`hover:` only when `hover` is set, `selected:` for the selection pin — S6/S7/S13-dpr2-s6), S5 highlight all within the picked element mask + 2 px (outline half-width 1 px + AA), hover ≠ selected (luminance, 2 vs 3 px outline, text), multi-select count; control: camera panned 2 px — shifted id buffer disagrees |
 | P10-06 | **NOT IMPLEMENTED** | legend cut from V0 (principal direction 2026-12-29); S8/S9 still captured without a legend. Deferred to V1 with the window |
@@ -267,18 +267,18 @@ driver 32.0.16.1719), AMD Radeon 780M Graphics (integrated, 32.0.31033.3) and
 WARP (Microsoft Basic Render Driver, 10.0.26100.10248). Goldens: **WARP**
 (`--adapter cpu`). Performance: **RTX 4050** (`--adapter gpu`).
 
-**Built DLL:** `build/scarpa_viewer.dll` — the **sha256 below is one build's recording, not a reproducible identity**: the Rust cdylib is not byte-reproducible (each rebuild gives a new hash), so the DLL is identified by its **source commit**; the goldens are enforced by the pixel comparison in P10-09 and the manifest records the `scarpa` executable's `binary_sha256`. The committed `viewer/lib/scarpa_viewer.lib` (sha256 `fdc7e63f…7be67`) is the Blood link dependency.
+**Built DLL:** `build/scarpa_viewer.dll` — the **sha256 recorded for this build is not a reproducible identity**: the Rust cdylib is not byte-reproducible (each rebuild gives a new hash), so the DLL is identified by its **source commit**; the goldens are enforced by the pixel comparison in P10-09 and the manifest records the `scarpa` executable's `binary_sha256`. The committed `viewer/lib/scarpa_viewer.lib` (sha256 `fdc7e63f…7be67`) is the Blood link dependency.
 
 | `--frames 120`, 10 warm-up excluded, 1600×1000 DPR 1, `--adapter gpu` | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls | triangles |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| S1 idle ortho (office-archetype) | 0.482 | 0.914 | 1.572 | 749 | 859 | 4 | 4646 |
-| S4 section clip x = 6 m (ordinary-house) | 0.255 | 0.381 | 0.490 | 737 | 811 | 4 | 196 |
-| S6 selected single (office-archetype) | 0.455 | 0.609 | 0.798 | 736 | 838 | 6 | 4646 |
-| B1 fit-all (office-archetype-families) | 0.389 | 0.594 | 0.935 | 785 | 878 | 4 | 4548 |
+| S1 idle ortho (office-archetype) | 0.471 | 0.948 | 1.101 | 810 | 920 | 4 | 4646 |
+| S4 section clip x = 6 m (ordinary-house) | 0.257 | 0.449 | 0.681 | 746 | 822 | 4 | 196 |
+| S6 selected single (office-archetype) | 0.445 | 0.657 | 0.888 | 791 | 892 | 6 | 4646 |
+| B1 fit-all (office-archetype-families) | 0.389 | 0.578 | 0.641 | 755 | 847 | 4 | 4548 |
 
 `load_to_first_frame_ms` is DX12 device creation (~0.75–0.83 s, cold).
 **Cross-adapter parity** (WARP vs GPU, channel diff > 8; budget 0.5 % of
-1 600 000 px): S1 0.184 %, S2 0.005 %, S4 0.0007 %, S6 0.182 %. **Determinism:**
+1 600 000 px): S1 0.038 %, S2 0.029 %, S4 0.000 %, S6 0.038 %, E1 0.000 % (worst 0.04 %). **Determinism:**
 two WARP runs byte-identical for every state's PNG, stable manifest, layout
 and picks. **Peak working set:** ~294 MB GPU / ~175 MB WARP (measured at the
 first milestone). **Pack (`SCN1`)** (`scarpa.viewer_bench`, 5 repeats):
