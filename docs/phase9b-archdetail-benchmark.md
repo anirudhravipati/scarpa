@@ -193,7 +193,10 @@ whose dimension labels moved clear of a witness line:
 `school-archetype-plan.svg` (`15.000 m`), `school-archetype-sheet-a101.svg`,
 `office-archetype-plan-ground.svg` / `-plan-l1.svg` / `-plan-l6.svg` and
 `office-archetype-sheet-a101.svg` (`38.000 m`), the three
-`office-archetype-families*` plan sets and their two A101 sheets, and
+`office-archetype-families*` plan sets (five plan SVGs: families plan-ground /
+plan-l1 / plan-l6, families-materials plan-ground, families-materials-edited
+plan-ground) and their three A101 sheets (families, families-materials,
+families-materials-edited), and
 `hapco-house-26-4-plan-living.svg` (its annotation overhang grew 3.5 px as a
 moved label takes a higher candidate row, so the drawing shifts 3.5 px up; no
 value, band or digest changes). The two detail sheets are regenerated at the
@@ -212,10 +215,10 @@ All design digests are unchanged:
 
 | Artifact group | Change | Why |
 | --- | --- | --- |
-| 13 sheet SVGs + 13 sheet PDFs | regenerated | Titleblock Paper / Revision / Date blocks, Notes wording, material-key thickness labels (AD-S9, AD-E2); label positions moved off witness lines on 4 of them |
+| 13 sheet SVGs + 13 sheet PDFs | regenerated | Titleblock Paper / Revision / Date blocks, Notes wording, material-key thickness labels (AD-S9, AD-E2); label positions moved off witness lines on 5 of them (school, office, families, families-materials, families-materials-edited a101) |
 | 13 sheet goldens + 2 new A3 goldens + the greyscale proof | re-captured | same |
 | `ordinary-house-section-x6m.svg`, `ordinary-house-elevation*.svg` (4 elevations) | 2 witness lines each moved onto the measured face | witness-line anchor base correction |
-| `school-archetype-plan.svg`, `office-archetype-plan-*.svg` (3), `office-archetype-families*-plan-*.svg` (7), `hapco-house-26-4-plan-living.svg` | one dimension label moved clear of a witness line each (the HAPCo plan's whole drawing shifts 3.5 px with its annotation overhang) | witness lines are label obstacles (P9b-1) |
+| `school-archetype-plan.svg`, `office-archetype-plan-*.svg` (3), `office-archetype-families*-plan-*.svg` (5), `hapco-house-26-4-plan-living.svg` | one dimension label moved clear of a witness line each (the HAPCo plan's whole drawing shifts 3.5 px with its annotation overhang) | witness lines are label obstacles (P9b-1) |
 | 2 new detail sheets (SVG + PDF) + 2 new fixtures | added; regenerated at the new chain | the benchmark |
 
 ## 5. Design-eval harness additions
@@ -353,8 +356,20 @@ is 258 tests):
 - **The witness-line anchor base correction** moves 2 lines on 5 ordinary-house
   diagnostics (declared above); no other pre-existing artifact changed except
   the deliberate sheet regeneration.
-- **The dimension label candidate ladder** extends only for a dimension that
-  declares its view (`DimensionSpec.view`); an undeclared Phase 5 dimension
-  keeps the exact Phase 5 candidate list and the Phase 5 refusal behaviour
-  (the Phase 5 test `a movable label with no clear position fails typed`
-  still passes unchanged).
+- **The dimension label candidate ladder (honest wording).** A declared-view
+  dimension (`DimensionSpec.view`) uses only own-span-centred rows above its
+  line. An undeclared Phase 5 dimension keeps its Phase 5 candidates in their
+  original order and gains stepped beside-the-end candidates up to four rows
+  further out (4 rows x 4 beside-the-line-end positions, appended after the
+  Phase 5 list) when a candidate is blocked — and witness lines are obstacles
+  for every label. A Phase 5 label therefore refuses typed `annotation label
+  fit` only when none of those candidates is clear; the Phase 5 test `a
+  movable label with no clear position fails typed` still passes unchanged
+  (its interior 4.000 m label has no clear candidate even with the steps).
+- **The benchmark fixture is sheet-only for the section view.** The 1120 x 760
+  diagnostic (`scarpa render examples/archdetail-detail.scarpa.json out.svg
+  section:x:1200:-x`) now refuses typed `Unsupported` `annotation label fit`
+  (four chain labels have no clear position inside the diagnostic plot): the
+  diagnostic plot has no room for the stacked chain rows, so the declared
+  fail-closed rule refuses rather than overprinting. The 1:10 A3 sheet is the
+  declared output for this detail; nothing is dropped or drawn over ink.

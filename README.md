@@ -139,9 +139,11 @@ always centred on their own span, and witness lines are obstacles no label may s
 fixing the school/office plans and the detail chain), and `DimensionSpec.view` fail-closed
 validation are declared in
 [docs/phase9b-archdetail-benchmark.md](docs/phase9b-archdetail-benchmark.md),
-which carries the measured AD-M1..M5, AD-S1..S11, AD-E1..E2 verdict table
-(AD-E3 is a human look test, not claimed) and the design-eval harness checks
-(`AD-*` in `metrics/ad-benchmark.json`). Tests: `tests/phase9b_tests.blood`.
+which carries the measured AD-M1..M5, AD-S1..S11 (incl. the successor AD-S6a
+own-span association and AD-S6b zero label/ink crossings), AD-E1..E2 verdict
+table (AD-E3 is a human look test, not claimed) and the 20 `AD-*` design-eval
+harness checks (43 checks in total, `metrics/ad-benchmark.json`). Tests:
+`tests/phase9b_tests.blood`.
 
 ## Explicit boundaries
 

@@ -699,8 +699,11 @@ not the SVG, is where the loss is recorded.
   that cannot draw the declared axis fails typed `Unsupported` `dimension view
   mismatch` (a plan cut draws X and Y; a section at x = const draws Y and Z;
   a section at y = const draws X and Z; an elevation draws Z only; `top` and
-  `axonometric` draw no dimensions). Undeclared dimensions keep the Phase 5
-  rule.
+  `axonometric` draw no dimensions). An undeclared dimension keeps the Phase 5
+  candidates in their original order and gains stepped beside-the-end
+  candidates up to four rows further out when a candidate is blocked (see the
+  witness-line obstacle bullet below); its refusal behaviour is the same typed
+  `annotation label fit` when none is clear.
 - **Crowded-chain placement (P9b-1, successor).** A dimension that declares
   its view is a detail dimension: its value is **always centred over its own
   span** (so the printed number reads against the span it measures), on rows
@@ -709,7 +712,12 @@ not the SVG, is where the loss is recorded.
   a label is never pushed to an arbitrary clear position and a chain of thin
   layers stacks its labels. A vertical declared-view dimension is centred
   beside its line on rows stepped above its top end. A dimension that
-  declares no view keeps the Phase 5 candidate list and convention.
+  declares no view keeps its Phase 5 candidates in their original order and
+  convention, and when a witness line (now a label obstacle) or another label
+  blocks the near candidates the same beside-the-line-end candidates are tried
+  up to four rows further out from the line — still beside the line's end,
+  never an arbitrary position; if none is clear the view fails typed
+  `annotation label fit`.
 - **Witness-line anchor base (correction).** A witness line starts on the
   measured plane: an `EntityFace` anchor base is the face centre (the measured
   coordinate on the face's normal axis, the entity bounds centre on the other

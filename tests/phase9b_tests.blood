@@ -270,6 +270,23 @@ fn validate_detail(building: scarpa.model.Building) -> str {
     }
 }
 
+/// The archdetail building with one extra probe dimension measured on Z
+/// (the floor slab stack, a vertical layer axis: boundary 0 to boundary 3)
+/// declaring `view_id` as its view.
+fn with_z_view_probe(building: scarpa.model.Building, view_id: str) -> scarpa.model.Building {
+    let b = building.clone()
+    let ds: Vec<scarpa.annotations.DimensionSpec> = []
+    for d in b.dimensions { ds.push(d.clone()) }
+    ds.push(scarpa.annotations.DimensionSpec {
+        id: "dim-view-probe-z",
+        from: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "floor-ground", boundary: 0 },
+        to: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "floor-ground", boundary: 3 },
+        direction: 2, offset_um: 0, view: .Some(view_id.clone()),
+    })
+    b.dimensions = ds
+    b
+}
+
 /// The archdetail building with one extra probe dimension (a wall layer span,
 /// direction Y) declaring `view_id` as its view.
 fn with_view_probe(building: scarpa.model.Building, view_id: str) -> scarpa.model.Building {
@@ -850,14 +867,27 @@ test "Phase 9b typed refusals: leader anchors, layer-boundary anchors and view-s
         assert validate_outcome(with_view_probe(building, "section:y=6m")).contains("Unsupported :: dimension view mismatch")
         assert validate_outcome(with_view_probe(building, "top")).contains("Unsupported :: dimension view mismatch")
         assert validate_outcome(with_view_probe(building, "axonometric")).contains("Unsupported :: dimension view mismatch")
-        // direction 2 (Z) in a plan: mismatch (the plan cut draws X and Y only).
-        let z_probe = scarpa.annotations.DimensionSpec {
-            id: "dim-view-probe-z",
-            from: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "roof-flat", boundary: 0 },
-            to: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "roof-flat", boundary: 3 },
-            direction: 1, offset_um: 0, view: .Some("plan:ground"),
+        // direction 2 (Z): valid in a section at x = const (draws Y and Z) and
+        // in an elevation (Z only); a mismatch in `top` and `axonometric` (no
+        // dimensions at all); and in a plan cut (X and Y only) — asserted on the
+        // ordinary house, whose declared level `ground` resolves.
+        assert validate_outcome(with_z_view_probe(building, "top")).contains("Unsupported :: dimension view mismatch")
+        assert validate_outcome(with_z_view_probe(building, "axonometric")).contains("Unsupported :: dimension view mismatch")
+        assert validate_outcome(with_z_view_probe(building, "elevation:-x")) == "ok"
+        assert validate_outcome(with_z_view_probe(building, "section:x=9.99m")) == "ok"
+        let housez = load("examples/ordinary-house.scarpa.json")?
+        let z_in_plan = housez.clone()
+        let zd: Vec<scarpa.annotations.DimensionSpec> = []
+        for d in z_in_plan.dimensions {
+            let copy = d.clone()
+            if copy.id == "dim-house-height-z" { copy.view = .Some("plan:ground") }
+            zd.push(copy)
         }
-        let _ = z_probe
+        z_in_plan.dimensions = zd
+        assert validate_outcome(z_in_plan).contains("Unsupported :: dimension view mismatch")
+        // ... and the same Z dimension in the house's plan is valid only on
+        // its X/Y axes: an undeclared view keeps the Phase 5 rule (PASSES).
+        assert validate_outcome(housez) == "ok"
         // Positive control: a Z dimension declared for an elevation validates
         // and draws in that elevation only.
         let house0 = load("examples/ordinary-house.scarpa.json")?
