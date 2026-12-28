@@ -55,6 +55,20 @@ pub struct SourceFact {
     pub source: str,
 }
 
+/// Phase 8 (schema v6, additive) read-only import provenance: the source
+/// file label, content SHA-256, IFC schema and exporter string of an
+/// imported IFC file. It is file provenance, not evaluated geometry, and is
+/// excluded from the design fingerprint exactly like other optional
+/// metadata; absent on every authored model so existing encodings and
+/// design digests are unchanged.
+@derive(std.Json, std.Eq)
+pub struct ImportSource {
+    pub file: str,
+    pub sha256: str,
+    pub schema: str,
+    pub exporter: str,
+}
+
 /// Model-level source character derived from the declared geometry sources.
 /// AsBuilt dominates (a survey claim is the strongest claim); otherwise any
 /// documented-reconstruction source makes the model a DocumentedReconstruction;
@@ -144,6 +158,10 @@ pub struct Building {
     /// element (marked `Entity.family_instance_id`). Omitted from JSON when
     /// empty so every pre-v6 design encoding and hash is unchanged.
     @std.Json(omit_empty) pub instances: Vec<scarpa.families.FamilyInstance> = [],
+    /// Phase 8 (schema v6, additive) provenance of a read-only IFC import.
+    /// Omitted from JSON when absent so every pre-Phase-8 design encoding and
+    /// design digest is unchanged; excluded from the design fingerprint.
+    @std.Json(omit_empty) pub import_source: Option<ImportSource> = .None,
 }
 
 /// Current building schema version. v6 adds declared element types and family
@@ -313,6 +331,32 @@ fn validate_source_facts(building: Building) -> () fails { ModelError } {
     }
 }
 
+fn validate_import_source(building: Building) -> () fails { ModelError } {
+    match building.import_source {
+        .Some(source) => {
+            if source.file.trim().is_empty() {
+                fail .InvalidModel { detail: "import_source file must be nonempty" }
+            }
+            if source.sha256.len() != 64 {
+                fail .InvalidModel { detail: "import_source sha256 must be 64 lowercase hex digits" }
+            }
+            for i in 0..source.sha256.len() {
+                let b = source.sha256.byte(i)
+                if !((b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)) {
+                    fail .InvalidModel { detail: "import_source sha256 must be 64 lowercase hex digits" }
+                }
+            }
+            if source.schema != "IFC2X3" && source.schema != "IFC4" {
+                fail .InvalidModel { detail: "import_source schema must be IFC2X3 or IFC4" }
+            }
+            if source.exporter.trim().is_empty() {
+                fail .InvalidModel { detail: "import_source exporter must be nonempty" }
+            }
+        },
+        .None => {},
+    }
+}
+
 pub fn Building.validate(building: Building) -> () fails { ModelError } {
     if building.schema_version != CURRENT_SCHEMA_VERSION || building.id.is_empty() || building.name.is_empty() {
         fail .InvalidModel { detail: "current building schema_version must be ${CURRENT_SCHEMA_VERSION} with a nonempty ID/name" }
@@ -343,6 +387,7 @@ fn validate_content(building: Building) -> () fails { ModelError } {
     building.entities.validate_tables(building.budget)?
     scarpa.families.validate_families(building)?
     validate_source_facts(building)?
+    validate_import_source(building)?
     scarpa.annotations.validate_annotations(building)?
     for space in building.entities.spaces {
         if space.value.id != space.entity_id || space.value.name.is_empty() {

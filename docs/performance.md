@@ -348,3 +348,56 @@ process start-up is included in every number; the families edit and the
 insulated-wall edit are different schemas (29 vs 4 entities before resolve)
 and the timings are not a comparison across models or releases — compare rows
 within this table. Re-run the harness on your own host for comparable numbers.
+## Phase 8 — read-only IFC import (one host's recording, not a benchmark claim)
+
+The Phase 8 D7 ride-along: how long one **`scarpa import-ifc`** run takes on
+the two pinned real corpus files (FZK Haus IFC4, 2,570,803 bytes, SHA-256
+`70cc8ff245fc0894201d96496c031005a5cbd7a96b22d8a1b87c5a883fb77994`; Duplex
+IFC2X3, 1,656,153 bytes, SHA-256
+`707a032566dee8e969a44d95509be46d646440e2443624709f8d3ae2b45f4656`). This is
+**one host's recording, not a benchmark claim**: the same host as above
+(Windows 11, AMD Ryzen 7 8845HS, 15.31 GiB RAM), the same busy-poll
+methodology (process start-up included, ~25–32 ms floor), one warm-up run
+(not recorded) then **21 timed runs** per workload, nearest-rank percentiles
+(p99 = the maximum sample for 21 runs).
+
+- **Executable:** `blood build -o build\scarpa-phase8.exe` from the branch
+  `feature/scarpa-phase8-ifc-import`.
+- **Harness:** [`scripts/performance-ifc.ps1`](../scripts/performance-ifc.ps1).
+  Inputs are **hash-checked before timing** against the pinned SHA-256 values
+  in the external corpus cache (`..\scarpa-corpus-cache\ifc`, or
+  `$env:SCARPA_IFC_CORPUS_DIR`, or `-CorpusDir`); a missing or mismatched file
+  stops the harness with an explicit `asset unavailable` message. Corpus
+  files are never copied into the repo. Each run writes the saved schema-v6
+  JSON and the disposition report to the scratch directory.
+- **Reproduce:** from the branch checkout root
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\performance-ifc.ps1 -Exe build\scarpa-phase8.exe -Label phase8 -Runs 21 -Warmup 1 -OutCsv build\perf-phase8-ifc.csv
+  ```
+
+- **Workloads.** `import-fzk` = `scarpa import-ifc fzk_house_arc.ifc
+  build\perf-ifc\fzk.json build\perf-ifc\fzk-report.txt` (2 levels, 7 spaces,
+  14 imported, 43 unsupported, 66 skipped (49 at the recorded head plus 3 counted IfcVirtualElement and 14 IfcAnnotation) — 44,249 STEP entity records read);
+  `import-duplex` = the same command on `duplex_arc.ifc` (4 levels, 21 spaces,
+  83 imported, 95 unsupported, 111 skipped — 27,529 STEP entity records).
+  Each run includes process start-up, STEP scanning/tokenizing, the subset
+  geometry/space/opening resolution, whole-building validation, the
+  deterministic JSON serialisation and the disposition report. **Every one of
+  the 2 × 22 = 44 runs exited 0.**
+
+| Workload | p50 ms | p95 ms | p99 ms | min–max ms | peak WS MB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `import-fzk` (2.57 MB IFC4, 2 levels, 7 spaces) | 105.1 | 116.2 | 121.3 | 96.8–121.3 | 3.71 |
+| `import-duplex` (1.66 MB IFC2X3, 4 levels, 21 spaces) | 87.6 | 97.5 | 100.8 | 77.3–100.8 | 3.81 |
+
+**Reading the table.** Both files are read, tokenized, subset-resolved,
+validated, serialised and reported in under ~0.12 s p50 as a full process on
+this host (about 80–110 ms over the ~25–32 ms launch floor), and the larger
+FZK file (2.57 MB, 44k STEP records, 7 footprints) costs about 17 ms more p50
+than Duplex (1.66 MB, 27.5k records, 21 spaces); peak working set stays in
+the same ~3.7–3.8 MB band. The readings are dominated by process start-up
+and STEP scanning rather than by any evaluation kernel. **Caveats.** One
+host, one executable, one 21-run recording; p95/p99 are a coarse upper bound
+on 21 samples (p99 is the maximum sample); process start-up is included in
+every number; re-run the harness on your own host for comparable numbers.
