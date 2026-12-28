@@ -323,10 +323,11 @@ Nothing is inferred and no pre-Phase-2 design hash changes (wall
   (`sheet titleblock fit`), unknown plan level (`UnknownId`). Nothing is
   written to the output path before the whole sheet is computed; a
   schedule-only sheet builds no Scene and works without evaluable geometry.
-  Datum labels in the diagnostic renders and sheet panels stay legible:
-  labels that overlap geometry get a panel-coloured knockout rectangle
-  behind them, and panel labels are right-aligned into the left margin when
-  it fits.
+  Datum labels never cover evaluated geometry: a section/elevation view in
+  the diagnostic render reserves a left gutter for its level labels (the fit
+  rectangle shifts right by the widest label plus gaps) and sheet panel
+  labels are right-aligned into the left panel margin; no mask or knockout
+  rectangle is drawn.
 - **CLI and SDK.** `scarpa schedule BUILDING.json OUTPUT.(txt|svg)
   spaces|openings|takeoff` and `scarpa sheet BUILDING.json OUTPUT.svg
   SHEET_ID TITLE PANEL...` (PANEL = `VIEW[@<scale_denominator>]` or

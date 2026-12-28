@@ -34,7 +34,7 @@ const PANEL: str = "#FBFAF7"
 const BACKGROUND: str = "#F1EEE7"
 const FRAME: str = "#CBC4B6"
 /// Sheet panel cell fill (the documentation sheet draws each panel cell on
-/// this flat colour; annotation label knockouts in sheet panels use it).
+/// this flat colour).
 pub const SHEET_CELL_FILL: str = "#FFFFFF"
 
 /// Orthographic view requests. `Axonometric`, `Top` (the uncut straight-down
@@ -917,30 +917,17 @@ fn clip_segment_to_rect(ax: f64, ay: f64, bx: f64, by: f64, x0: f64, y0: f64, x1
     .Some((ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy))
 }
 
-fn boxes_overlap(ax0: f64, ay0: f64, ax1: f64, ay1: f64, bx0: f64, by0: f64, bx1: f64, by1: f64) -> bool {
-    ax0 <= bx1 && bx0 <= ax1 && ay0 <= by1 && by0 <= ay1
-}
-
 /// Annotation label placement shared by the diagnostic document and sheet
 /// panels. A horizontal datum/grid line's label is right-aligned just before
-/// the line's left end when that fits inside the clip rectangle (the label
-/// then sits beside the geometry instead of over it); otherwise, and for
-/// vertical lines, the label is placed at the line start as before. When the
-/// label box overlaps the drawn geometry box the caller emits a background
-/// knockout rectangle under the text so the label stays legible over any
-/// geometry (drafting convention: datum label with a mask). Deterministic.
-@derive(std.Eq, Copy)
-struct LabelBox {
-    x: f64,
-    y: f64,
-    x0: f64,
-    y0: f64,
-    x1: f64,
-    y1: f64,
-    knockout: bool,
-}
-
-fn place_annotation_label(
+/// the line's left end when that fits inside the clip rectangle; with the
+/// diagnostic left gutter and the sheet panel margin the label then sits
+/// clear of the geometry (the datum line starts slightly left of the drawn
+/// geometry, so the label ends left of both). Otherwise, and for vertical
+/// lines, the label is placed at the line start as before. No mask or
+/// knockout rectangle is ever drawn: a datum label never covers evaluated
+/// geometry with a fill, and the render never severs or erases the geometry
+/// it exists to show. Deterministic.
+fn annotation_label_position(
     label: str,
     seg: (f64, f64, f64, f64),
     clip_x0: f64,
@@ -951,11 +938,7 @@ fn place_annotation_label(
     below_threshold: f64,
     below_offset: f64,
     above_offset: f64,
-    gx0: f64,
-    gy0: f64,
-    gx1: f64,
-    gy1: f64,
-) -> LabelBox {
+) -> (f64, f64) {
     let text_w = scarpa.scene.text_width_em(label) * font_px
     let horizontal = std.f64.abs(seg.1 - seg.3) <= 0.000_001
     let label_x = if seg.0 < clip_x0 + left_margin { seg.0 + gap } else { seg.0 - gap }
@@ -964,20 +947,32 @@ fn place_annotation_label(
         if candidate >= clip_x0 + gap * 0.25 { label_x = candidate }
     }
     let label_y = if seg.1 < clip_y0 + below_threshold { seg.1 + below_offset } else { seg.1 - above_offset }
-    let pad = font_px * 0.16
-    let box_x0 = label_x - pad
-    let box_x1 = label_x + text_w + pad
-    let box_y0 = label_y - font_px * 0.80
-    let box_y1 = label_y + font_px * 0.22
-    let knockout = boxes_overlap(box_x0, box_y0, box_x1, box_y1, gx0, gy0, gx1, gy1)
-    LabelBox { x: label_x, y: label_y, x0: box_x0, y0: box_y0, x1: box_x1, y1: box_y1, knockout: knockout }
+    (label_x, label_y)
 }
 
-fn knockout_rect(box: LabelBox, fill: str) -> str {
-    "<rect x=\"${fmt_fixed(box.x0, 2)}\" y=\"${fmt_fixed(box.y0, 2)}\" width=\"${fmt_fixed(box.x1 - box.x0, 2)}\" height=\"${fmt_fixed(box.y1 - box.y0, 2)}\" fill=\"${fill}\"/>"
+/// Extra left margin the standalone diagnostic reserves for horizontal datum
+/// labels (declared level annotations): the widest label at the annotation
+/// font plus the label gap and a plot-edge margin. Shifting the drawing fit
+/// rectangle right by this gutter keeps every datum label left of the
+/// drawn geometry, so no label ever covers evaluated geometry. Zero when the
+/// view has no level annotations (plans keep their grid labels; uncut views
+/// carry no annotations).
+fn datum_label_gutter(annotations: [scarpa.scene.SceneAnnotation]) -> f64 {
+    let widest = 0.0
+    for ann in annotations {
+        match ann.kind {
+            .LevelDatum => {
+                let w = scarpa.scene.text_width_em(ann.label) * 9.5
+                if w > widest { widest = w }
+            },
+            .GridAxis => {},
+        }
+    }
+    if widest <= 0.0 { return 0.0 }
+    widest + 4.0 + 12.0
 }
 
-fn annotation_svg_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, gx0: f64, gy0: f64, gx1: f64, gy1: f64) -> Vec<str> fails { scarpa.model.ModelError } {
+fn annotation_svg_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector) -> Vec<str> fails { scarpa.model.ModelError } {
     let out: Vec<str> = []
     let x0 = PLOT_X + 2.0
     let y0 = PLOT_Y + 2.0
@@ -989,9 +984,8 @@ fn annotation_svg_lines(annotations: [scarpa.scene.SceneAnnotation], projector: 
         let (bx, by) = project_point_m(ann.b.x_um.to_f64() / 1_000_000.0, ann.b.y_um.to_f64() / 1_000_000.0, ann.b.z_um.to_f64() / 1_000_000.0, projector)
         if clip_segment_to_rect(ax, ay, bx, by, x0, y0, x1, y1) is .Some(seg) {
             out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"#7B8590\" stroke-width=\"0.9\" stroke-dasharray=\"4 3\"/>")
-            let box = place_annotation_label(ann.label, seg, x0, y0, font, 4.0, 30.0, 16.0, 12.0, 4.0, gx0, gy0, gx1, gy1)
-            if box.knockout { out.push(knockout_rect(box, PANEL.clone())) }
-            out.push("<text x=\"${fmt_fixed(box.x, 2)}\" y=\"${fmt_fixed(box.y, 2)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+            let (label_x, label_y) = annotation_label_position(ann.label, seg, x0, y0, font, 4.0, 30.0, 16.0, 12.0, 4.0)
+            out.push("<text x=\"${fmt_fixed(label_x, 2)}\" y=\"${fmt_fixed(label_y, 2)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
         }
     }
     out
@@ -1085,10 +1079,18 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     let span_v = max_v - min_v
     let safe_u = if span_u > 0.000_000_001 { span_u } else { 0.000_000_001 }
     let safe_v = if span_v > 0.000_000_001 { span_v } else { 0.000_000_001 }
-    let scale_u = FIT_WIDTH / safe_u
+    // Reserve a left gutter for the horizontal datum labels of section and
+    // elevation views before fitting the drawing: the fit rectangle starts
+    // right of the widest label, so labels sit clear of the geometry and no
+    // knockout or mask is ever needed. Views without level annotations (plan
+    // grid labels, uncut views) keep gutter 0 and their exact previous fit.
+    let label_gutter = datum_label_gutter(draw.annotations)
+    let fit_x = FIT_X + label_gutter
+    let fit_w = FIT_WIDTH - label_gutter
+    let scale_u = fit_w / safe_u
     let scale_v = FIT_HEIGHT / safe_v
     let scale = if scale_u < scale_v { scale_u } else { scale_v }
-    let ox = FIT_X + (FIT_WIDTH - span_u * scale) * 0.5
+    let ox = fit_x + (fit_w - span_u * scale) * 0.5
     let oy = FIT_Y + (FIT_HEIGHT - span_v * scale) * 0.5
     let projector = Projector {
         rx: view.right.x, ry: view.right.y, rz: view.right.z,
@@ -1137,7 +1139,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     let words = scarpa.scene.caption(scene, view, visible_face_count, quad_count)
     let view_label = words.view_label.clone()
     let canvas_height = caption_canvas_height(words.scope_lines.len(), legend_swatches.len(), words.legend_notes.len(), legend_neutral_used)
-    let ann_lines = annotation_svg_lines(draw.annotations, projector, ox, oy, ox + span_u * scale, oy + span_v * scale)?
+    let ann_lines = annotation_svg_lines(draw.annotations, projector)?
 
     // --- SVG document ---
     let escaped_title = xml_escape(words.title)?
@@ -1342,7 +1344,7 @@ fn panel_screen_lines(poly: ScreenPoly) -> Vec<str> {
     out
 }
 
-fn panel_annotation_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, x0: f64, y0: f64, x1: f64, y1: f64, gx0: f64, gy0: f64, gx1: f64, gy1: f64) -> Vec<str> fails { scarpa.model.ModelError } {
+fn panel_annotation_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<str> fails { scarpa.model.ModelError } {
     let out: Vec<str> = []
     let font = 2.5
     for ann in annotations {
@@ -1350,9 +1352,8 @@ fn panel_annotation_lines(annotations: [scarpa.scene.SceneAnnotation], projector
         let (bx, by) = project_point_m(ann.b.x_um.to_f64() / 1_000_000.0, ann.b.y_um.to_f64() / 1_000_000.0, ann.b.z_um.to_f64() / 1_000_000.0, projector)
         if clip_segment_to_rect(ax, ay, bx, by, x0, y0, x1, y1) is .Some(seg) {
             out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"#7B8590\" stroke-width=\"0.22\" stroke-dasharray=\"1.4 1.1\"/>")
-            let box = place_annotation_label(ann.label, seg, x0, y0, font, 1.2, 12.0, 6.0, 3.2, 1.0, gx0, gy0, gx1, gy1)
-            if box.knockout { out.push(knockout_rect(box, SHEET_CELL_FILL.clone())) }
-            out.push("<text x=\"${fmt_fixed(box.x, 2)}\" y=\"${fmt_fixed(box.y, 2)}\" font-size=\"2.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+            let (label_x, label_y) = annotation_label_position(ann.label, seg, x0, y0, font, 1.2, 12.0, 6.0, 3.2, 1.0)
+            out.push("<text x=\"${fmt_fixed(label_x, 2)}\" y=\"${fmt_fixed(label_y, 2)}\" font-size=\"2.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
         }
     }
     out
@@ -1488,7 +1489,7 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
         neutral_used = legend.neutral_used
         for line in panel_axis_lines(ordered, projector) { lines.push(line.clone()) }
     }
-    let annotation_lines = panel_annotation_lines(draw.annotations, projector, rect_x + 0.8, rect_y + 0.8, rect_x + rect_w - 0.8, rect_y + rect_h - 0.8, ox, oy, ox + span_u * mm_per_m, oy + span_v * mm_per_m)?
+    let annotation_lines = panel_annotation_lines(draw.annotations, projector, rect_x + 0.8, rect_y + 0.8, rect_x + rect_w - 0.8, rect_y + rect_h - 0.8)?
     for line in annotation_lines { lines.push(line.clone()) }
     ViewPanel {
         lines: lines,

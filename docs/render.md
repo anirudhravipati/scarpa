@@ -342,22 +342,40 @@ outputs — committed text/SVG schedules under
 document layout described above is unchanged and byte-frozen for the same
 building input.
 
-Datum label legibility (Phase 2 review successor): dashed level-datum labels
-in sections and elevations are long strings placed near the line's left end,
-where they can sit over geometry. Annotation labels are now placed by
-`place_annotation_label`: a horizontal datum line's label is right-aligned
-just before the line's left end when that fits inside the clip rectangle (the
-label then sits beside the geometry — this is what sheet panels do in their
-left margin), and otherwise the label stays at the line start and, when its
-measured box overlaps the drawn geometry box, a panel-coloured knockout
-rectangle (`#FBFAF7` in the diagnostic document, the white sheet cell fill in
-panels) is emitted immediately before the text so the label stays legible
-over any geometry. The knockout stays above the dashed line and is omitted
-when the label does not touch geometry (the roof datum label sits above the
-geometry and has none; the plan grid labels are single characters outside the
-geometry and are unchanged in the plan render). The section and elevation
-renders and the A101 sheet panel geometry/digest lines are otherwise
-byte-identical apart from the label placement.
+Datum label placement (Phase 2 review successor, final): dashed level-datum
+labels in sections and elevations are long strings and must never cover the
+evaluated geometry the diagnostic exists to show — no mask, knockout or
+background rectangle is ever drawn over geometry.
+
+- **Standalone diagnostic document.** When a view carries level datum
+  annotations (`LevelDatum`, i.e. sections and elevations of a building with
+  declared levels), the fit rectangle is shifted right by a left gutter equal
+  to the widest datum label (measured with `scarpa.scene.text_width_em` at
+  the 9.5 px annotation font) plus a 4 px label gap and a 12 px plot-edge
+  margin; for the ordinary house that is 103.17 + 16 = 119.17 px, so the drawn
+  geometry starts at `FIT_X + gutter` = 189.17 px and every datum label is
+  right-aligned in the gutter, ending 4 px left of its dashed line start
+  (which itself begins slightly left of the drawn geometry). Nothing is masked
+  or severed: the porch column and the wall base are drawn in full. Views
+  without level annotations (plans with grid labels, uncut axonometric/top
+  views) keep gutter 0 and their exact previous fit, so the plan and uncut
+  renders are byte-identical.
+- **Sheet panels.** The same `annotation_label_position` places a horizontal
+  datum label right-aligned 1.2 mm before its datum line start; the sheet's
+  panel margin is wide enough for the section labels, which therefore sit in
+  the left margin, clear of the section geometry, with no mask rectangle.
+  (If a panel margin were ever too narrow for a label, the label falls back to
+  the datum line start; text may then sit over the drawing, but geometry is
+  never erased or masked.)
+- **Plan grid labels** are single characters at the line ends and unchanged.
+
+The section and elevation renders and the A101 sheet were regenerated for
+this placement: `ordinary-house-section-x6m.svg` and
+`ordinary-house-elevation.svg` now show the gutter fit (geometry from x =
+189.17 px, labels at x = 45.95 / 51.46 / 81.67 px, datum lines from x = 153.12
+px) with the two former knockout rectangles removed; their geometry is drawn
+at the gutter-reduced scale rather than masked. The A101 sheet stays
+byte-identical (its section labels were already in the left margin).
 
 Phase 2 documentation sheet under [`docs/renders/`](renders/):
 [`ordinary-house-sheet-a101.svg`](renders/ordinary-house-sheet-a101.svg) —

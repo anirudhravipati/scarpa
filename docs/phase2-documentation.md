@@ -211,9 +211,9 @@ for a building with no evaluable geometry; a sheet with view panels needs
 an evaluable Scene (unsupported geometry keeps its typed error). On panels
 with datum labels, section/elevation datum labels are right-aligned just
 before the datum line's left end when the panel margin allows (outside the
-geometry); otherwise, and in the diagnostic renders, a label that overlaps
-geometry gets a panel-coloured knockout rectangle behind it (see
-[render.md](render.md)).
+section geometry, in the left panel margin); the standalone diagnostic render
+reserves a left gutter for the same purpose. Neither path draws a mask or
+knockout rectangle over evaluated geometry (see [render.md](render.md)).
 
 ## 5. CLI
 
@@ -245,9 +245,11 @@ surveyed building)”. Geometry, levels, grids and annotations are unchanged;
 the design identity changed twice: the declared spaces (`5a7fb77380a2` →
 `d0e3ad6c57bc`), then the neutral name (`d0e3ad6c57bc` → **`13be9e55ca69`**).
 The five committed `ordinary-house-*.svg` diagnostic renders were regenerated
-for the name and digest lines; the section and elevation renders also gained
-the panel-coloured datum-label knockouts described in
-[render.md](render.md). The wall and wave-field SVGs are byte-identical.
+for the name and digest lines; the section and elevation renders were
+then regenerated once more for the left datum-label gutter (see
+[render.md](render.md)) — labels in the gutter clear of geometry and no
+knockout rectangles. The sheet, plan, top and axonometric renders, and the
+wall and wave-field SVGs, are byte-identical between the two steps.
 
 | Declared space | Footprint | Closed-form area | Perimeter |
 | --- | --- | --- | --- |
