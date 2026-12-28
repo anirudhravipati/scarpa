@@ -1,0 +1,136 @@
+/// Phase 10 viewer v1 interactive session model (pure Blood): the window's
+/// input map and session state as data. The Rust/winit loop routes every
+/// pointer, wheel and keyboard event through `apply_input` — the window owns
+/// no camera math of its own. The session opens with the requested view's
+/// home camera (fit-all over the evaluated Scene bounds) and the declared
+/// transition policy (180 ms cap, reduced motion collapses transitions to
+/// 0 ms). Pre-Rust the interactive `scarpa view` path opens this session and
+/// then refuses typed `viewer backend not available`.
+namespace scarpa.viewer_session
+
+@derive(std.Eq)
+pub struct Session {
+    pub camera: scarpa.viewer_camera.Camera,
+    pub home: scarpa.viewer_camera.Camera,
+    pub reduced_motion: bool,
+    pub viewport_w: f64,
+    pub viewport_h: f64,
+    /// Declared transition duration for this session (0 ms under reduced motion).
+    pub transition_ms: f64,
+    pub transition_from: scarpa.viewer_camera.Camera,
+    pub transition_to: scarpa.viewer_camera.Camera,
+    pub transition_progress: f64,
+    pub has_bounds: bool,
+    pub bounds_lo: scarpa.viewer_camera.Vec3,
+    pub bounds_hi: scarpa.viewer_camera.Vec3,
+}
+
+/// The v1 window input vocabulary (Design Consultant burst §3): left drag
+/// orbits, middle / Shift-drag pans, the wheel zooms anchored at the cursor,
+/// F fits all, R resets, P toggles ortho/perspective, and a transition is a
+/// deterministic progress through the declared curve (interruptible at any
+/// progress, never time-based in this module).
+/// Evaluated Scene bounds handed to `open` (metres; `has_geometry` false for
+/// an empty model, where the session keeps the default 10 m view unfitted).
+@derive(std.Eq, Copy)
+pub struct BoundsRef {
+    pub has_geometry: bool,
+    pub lo: scarpa.viewer_camera.Vec3,
+    pub hi: scarpa.viewer_camera.Vec3,
+}
+
+@derive(std.Eq)
+pub enum Input {
+    Orbit { dx_px: f64, dy_px: f64 },
+    Pan { dx_px: f64, dy_px: f64 },
+    Zoom { notches: f64, x_px: f64, y_px: f64 },
+    Fit,
+    Reset,
+    ToggleProjection,
+    StartTransition { to: scarpa.viewer_camera.Camera },
+    Interrupt { to: scarpa.viewer_camera.Camera },
+    Progress { progress: f64 },
+}
+
+/// Motion policy of a session: full functional transitions (<= 180 ms cap)
+/// or reduced motion (transitions collapse to 0 ms).
+@derive(std.Eq, Copy)
+pub enum MotionPolicy {
+    Full,
+    Reduced,
+}
+
+pub fn MotionPolicy.reduced(policy: MotionPolicy) -> bool {
+    policy == .Reduced
+}
+
+/// Open a session: yaw/pitch from the view direction, ortho projection, the
+/// home camera fitted to the Scene bounds (or the 10 m default view when the
+/// model declares no geometry), transition policy from the motion policy.
+pub fn open(direction_x: f64, direction_y: f64, direction_z: f64, bounds: BoundsRef, viewport_w: f64, viewport_h: f64, policy: MotionPolicy) -> Session {
+    let home = scarpa.viewer_camera.view_home_camera(direction_x, direction_y, direction_z, bounds.has_geometry, bounds.lo, bounds.hi, viewport_w, viewport_h)
+    let seed = Session {
+        camera: home.clone(),
+        home: home.clone(),
+        reduced_motion: policy.reduced(),
+        viewport_w: viewport_w,
+        viewport_h: viewport_h,
+        transition_ms: scarpa.viewer_camera.transition_ms(policy.reduced()),
+        transition_from: home.clone(),
+        transition_to: home,
+        transition_progress: 1.0,
+        has_bounds: bounds.has_geometry,
+        bounds_lo: bounds.lo,
+        bounds_hi: bounds.hi,
+    }
+    if bounds.has_geometry { apply_input(seed, .Fit) } else { seed }
+}
+
+/// Apply one input event. Every handler returns a normalised camera; a
+/// transition interrupted at progress p restarts from the current mid-flight
+/// pose with no jump; `Progress` is the deterministic frame of the curve.
+pub fn apply_input(session: Session, input: Input) -> Session {
+    let out = session.clone()
+    match input {
+        .Orbit { dx_px, dy_px } => {
+            out.camera = scarpa.viewer_camera.orbit(session.camera, dx_px, dy_px)
+        },
+        .Pan { dx_px, dy_px } => {
+            out.camera = scarpa.viewer_camera.pan(session.camera, dx_px, dy_px, session.viewport_h)
+        },
+        .Zoom { notches, x_px, y_px } => {
+            out.camera = scarpa.viewer_camera.zoom_at(session.camera, notches, x_px, y_px, session.viewport_w, session.viewport_h)
+        },
+        .Fit => {
+            if session.has_bounds {
+                out.camera = scarpa.viewer_camera.fit_all(session.camera, session.bounds_lo, session.bounds_hi, session.viewport_w, session.viewport_h)
+            }
+        },
+        .Reset => {
+            out.camera = scarpa.viewer_camera.reset_to(session.home)
+            out.transition_from = session.home.clone()
+            out.transition_to = session.home.clone()
+            out.transition_progress = 1.0
+        },
+        .ToggleProjection => {
+            out.camera = scarpa.viewer_camera.toggle_projection(session.camera, session.viewport_w, session.viewport_h)
+        },
+        .StartTransition { to } => {
+            out.transition_from = session.camera.clone()
+            out.transition_to = to.clone()
+            out.transition_progress = 0.0
+        },
+        .Interrupt { to } => {
+            let pose = scarpa.viewer_camera.apply_motion(session.transition_from, session.transition_to, session.transition_progress)
+            out.camera = pose.clone()
+            out.transition_from = pose
+            out.transition_to = to.clone()
+            out.transition_progress = 0.0
+        },
+        .Progress { progress } => {
+            out.transition_progress = std.f64.clamp(progress, 0.0, 1.0)
+            out.camera = scarpa.viewer_camera.apply_motion(session.transition_from, session.transition_to, out.transition_progress)
+        },
+    }
+    out
+}

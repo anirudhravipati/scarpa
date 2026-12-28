@@ -1,0 +1,304 @@
+/// Phase 10 viewer CPU picking: the independent analytic ray cast against the
+/// drawn Scene geometry (the evaluated quads and convex polygons that
+/// `scarpa.scene.view_draw` selected for the view and its cut/clip).
+///
+/// This is the CPU truth for the `--capture-picks` grid and for the hover
+/// pick: the GPU backend reads its id buffer at the same pixel and the
+/// harness compares the two. A hit is always the Scene's semantic identity
+/// (`item_id`, `entity_id`, `face_group`, `material_id`) plus the world hit
+/// point in metres — never a display or triangle index. Back faces are culled
+/// (the GPU culls them too); the nearest front-facing surface wins.
+namespace scarpa.viewer_pick
+
+@derive(std.Eq)
+pub struct PickHit {
+    pub item_id: str,
+    pub entity_id: str,
+    pub face_group: scarpa.scene.FaceGroup,
+    pub material_id: str,
+    pub role: scarpa.scene.MaterialRole,
+    /// World hit point in metres (unrounded; artefact writers round to 3 dp).
+    pub world_x_m: f64,
+    pub world_y_m: f64,
+    pub world_z_m: f64,
+    pub depth_m: f64,
+    /// True when the sample pixel is within 1 logical px of the hit face's
+    /// projected boundary (an anti-aliased / edge sample excluded from the
+    /// GPU-vs-CPU agreement count).
+    pub edge: bool,
+}
+
+/// Human name of a semantic face group (the picks/layout vocabulary:
+/// Datum, Opposite, Cut, Top, Bottom, End).
+pub fn face_group_name(group: scarpa.scene.FaceGroup) -> str {
+    match group {
+        .Datum => "Datum",
+        .Opposite => "Opposite",
+        .Cut => "Cut",
+        .Top => "Top",
+        .Bottom => "Bottom",
+        .End => "End",
+    }
+}
+
+fn um_to_m(value: i64) -> f64 {
+    value.to_f64() / 1_000_000.0
+}
+
+fn axis_of(axis: u8) -> u8 {
+    axis
+}
+
+fn point_of_um(x_um: i64, y_um: i64, z_um: i64) -> scarpa.viewer_camera.Vec3 {
+    scarpa.viewer_camera.v3(um_to_m(x_um), um_to_m(y_um), um_to_m(z_um))
+}
+
+fn coord(v: scarpa.viewer_camera.Vec3, axis: u8) -> f64 {
+    if axis == 0 { v.x } else if axis == 1 { v.y } else { v.z }
+}
+
+fn unit_normal(axis: u8, sign: i64) -> scarpa.viewer_camera.Vec3 {
+    let n = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    if axis == 0 { n.x = sign.to_f64() } else if axis == 1 { n.y = sign.to_f64() } else { n.z = sign.to_f64() }
+    n
+}
+
+fn quad_corners(quad: scarpa.scene.SceneQuad) -> Vec<scarpa.viewer_camera.Vec3> {
+    let out: Vec<scarpa.viewer_camera.Vec3> = []
+    let a = quad.axis
+    let c = coord(point_of_um(quad.lo.x_um, quad.lo.y_um, quad.lo.z_um), a)
+    let u = if a == 0 { 1u8 } else { 0u8 }
+    let v = if a == 2 { 1u8 } else { 2u8 }
+    let u_lo = coord(point_of_um(quad.lo.x_um, quad.lo.y_um, quad.lo.z_um), u)
+    let u_hi = coord(point_of_um(quad.hi.x_um, quad.hi.y_um, quad.hi.z_um), u)
+    let v_lo = coord(point_of_um(quad.lo.x_um, quad.lo.y_um, quad.lo.z_um), v)
+    let v_hi = coord(point_of_um(quad.hi.x_um, quad.hi.y_um, quad.hi.z_um), v)
+    let u0 = if u_lo <= u_hi { u_lo } else { u_hi }
+    let u1 = if u_lo <= u_hi { u_hi } else { u_lo }
+    let v0 = if v_lo <= v_hi { v_lo } else { v_hi }
+    let v1 = if v_lo <= v_hi { v_hi } else { v_lo }
+    for (cu, cv) in [(u0, v0), (u1, v0), (u1, v1), (u0, v1)] {
+        let p = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+        if a == 0 { p.x = c } else if a == 1 { p.y = c } else { p.z = c }
+        if u == 0 { p.x = cu } else if u == 1 { p.y = cu } else { p.z = cu }
+        if v == 0 { p.x = cv } else if v == 1 { p.y = cv } else { p.z = cv }
+        out.push(p)
+    }
+    out
+}
+
+fn point_segment_distance(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax
+    let dy = by - ay
+    let len2 = dx * dx + dy * dy
+    let mut_t: f64 = 0.0
+    if len2 > 0.000_000_000_001 { mut_t = std.f64.clamp(((px - ax) * dx + (py - ay) * dy) / len2, 0.0, 1.0) }
+    let cx = ax + mut_t * dx
+    let cy = ay + mut_t * dy
+    std.f64.hypot(px - cx, py - cy)
+}
+
+/// Minimum distance in logical pixels from a sample pixel to the projected
+/// outline of a world polygon (the four corners of a quad, or the vertices of
+/// a Scene polygon).
+fn outline_distance_px(camera: scarpa.viewer_camera.Camera, viewport_w: f64, viewport_h: f64, corners: [scarpa.viewer_camera.Vec3], x_px: f64, y_px: f64) -> f64 {
+    let best: f64 = 1.0e30
+    let n = corners.len()
+    if n < 2 { return best }
+    for i in 0..n {
+        let a = corners[i]
+        let b = corners[(i + 1) % n]
+        let pa = scarpa.viewer_camera.project(camera, viewport_w, viewport_h, a)
+        let pb = scarpa.viewer_camera.project(camera, viewport_w, viewport_h, b)
+        match pa {
+            .Some(qa) => match pb {
+                .Some(qb) => {
+                    let d = point_segment_distance(x_px, y_px, qa.x_px, qa.y_px, qb.x_px, qb.y_px)
+                    if d < best { best = d }
+                },
+                .None => {},
+            },
+            .None => {},
+        }
+    }
+    best
+}
+
+fn ray_hits_quad(quad: scarpa.scene.SceneQuad, ray: scarpa.viewer_camera.Ray, best_t: f64) -> Option<f64> {
+    let a = quad.axis
+    let n = unit_normal(a, quad.face_sign)
+    if n.dot(ray.direction) >= -0.000_000_000_001 { return .None }
+    let lo = point_of_um(quad.lo.x_um, quad.lo.y_um, quad.lo.z_um)
+    let hi = point_of_um(quad.hi.x_um, quad.hi.y_um, quad.hi.z_um)
+    let plane_c = coord(lo, a)
+    let denom = coord(ray.direction, a)
+    if std.f64.abs(denom) < 0.000_000_000_001 { return .None }
+    let t = (plane_c - coord(ray.origin, a)) / denom
+    if t <= 0.0 || t >= best_t { return .None }
+    let hit = ray.origin.add(ray.direction.scale(t))
+    let u = if a == 0 { 1u8 } else { 0u8 }
+    let v = if a == 2 { 1u8 } else { 2u8 }
+    let hu = coord(hit, u)
+    let hv = coord(hit, v)
+    let u_lo = coord(lo, u)
+    let u_hi = coord(hi, u)
+    let v_lo = coord(lo, v)
+    let v_hi = coord(hi, v)
+    let eps = 0.000_000_001
+    let u_min = if u_lo <= u_hi { u_lo } else { u_hi }
+    let u_max = if u_lo <= u_hi { u_hi } else { u_lo }
+    let v_min = if v_lo <= v_hi { v_lo } else { v_hi }
+    let v_max = if v_lo <= v_hi { v_hi } else { v_lo }
+    if hu < u_min - eps || hu > u_max + eps || hv < v_min - eps || hv > v_max + eps { return .None }
+    .Some(t)
+}
+
+fn polygon_normal(poly: scarpa.scene.ScenePolygon) -> scarpa.viewer_camera.Vec3 {
+    let n = scarpa.viewer_camera.v3(poly.normal.x_milli.to_f64(), poly.normal.y_milli.to_f64(), poly.normal.z_milli.to_f64())
+    let unit = n.normalised()
+    if unit.length() > 0.5 { return unit }
+    // Fallback: derive the plane normal from the first non-degenerate corner.
+    if poly.vertices.len() >= 3 {
+        let a = point_of_um(poly.vertices[0].x_um, poly.vertices[0].y_um, poly.vertices[0].z_um)
+        let b = point_of_um(poly.vertices[1].x_um, poly.vertices[1].y_um, poly.vertices[1].z_um)
+        let c = point_of_um(poly.vertices[2].x_um, poly.vertices[2].y_um, poly.vertices[2].z_um)
+        return b.sub(a).cross(c.sub(a)).normalised()
+    }
+    scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+}
+
+fn ray_hits_polygon(poly: scarpa.scene.ScenePolygon, ray: scarpa.viewer_camera.Ray, best_t: f64) -> Option<f64> {
+    if poly.vertices.len() < 3 { return .None }
+    let n = polygon_normal(poly)
+    if n.length() < 0.5 { return .None }
+    let denom = n.dot(ray.direction)
+    if denom >= -0.000_000_000_001 { return .None }
+    let v0 = point_of_um(poly.vertices[0].x_um, poly.vertices[0].y_um, poly.vertices[0].z_um)
+    let t = n.dot(v0.sub(ray.origin)) / denom
+    if t <= 0.0 || t >= best_t { return .None }
+    let hit = ray.origin.add(ray.direction.scale(t))
+    let count = poly.vertices.len()
+    for i in 0..count {
+        let a = point_of_um(poly.vertices[i].x_um, poly.vertices[i].y_um, poly.vertices[i].z_um)
+        let b = point_of_um(poly.vertices[(i + 1) % count].x_um, poly.vertices[(i + 1) % count].y_um, poly.vertices[(i + 1) % count].z_um)
+        let edge = b.sub(a)
+        let to_hit = hit.sub(a)
+        let side = edge.cross(to_hit).dot(n)
+        let tolerance = 0.000_000_001 * edge.length()
+        if side < -tolerance { return .None }
+    }
+    .Some(t)
+}
+
+/// Analytic CPU pick at one logical viewport pixel (0-based, top-left
+/// origin). Returns the nearest front-facing drawn Scene item or None when
+/// the pixel sees no drawn geometry.
+pub fn ray_pick(draw: scarpa.scene.ViewDraw, camera: scarpa.viewer_camera.Camera, viewport_w: f64, viewport_h: f64, x_px: f64, y_px: f64) -> Option<PickHit> {
+    let ray = scarpa.viewer_camera.screen_ray(camera, viewport_w, viewport_h, x_px, y_px)
+    let best_t: f64 = 1.0e30
+    let mut_found = false
+    let mut_quad: u64 = 0
+    let mut_poly: u64 = 0
+    let mut_is_poly = false
+    for i in 0..draw.quads.len() {
+        let q = draw.quads[i]
+        match ray_hits_quad(q, ray, best_t) {
+            .Some(t) => {
+                best_t = t
+                mut_quad = i
+                mut_is_poly = false
+                mut_found = true
+            },
+            .None => {},
+        }
+    }
+    for i in 0..draw.polygons.len() {
+        let p = draw.polygons[i]
+        match ray_hits_polygon(p, ray, best_t) {
+            .Some(t) => {
+                best_t = t
+                mut_poly = i
+                mut_is_poly = true
+                mut_found = true
+            },
+            .None => {},
+        }
+    }
+    if !mut_found { return .None }
+    let hit = ray.origin.add(ray.direction.scale(best_t))
+    let corners: Vec<scarpa.viewer_camera.Vec3> = []
+    let mut_item_id: str = ""
+    let mut_entity_id: str = ""
+    let mut_group = scarpa.scene.FaceGroup.End
+    let mut_material: str = ""
+    let mut_role = scarpa.scene.MaterialRole.SurfaceFace
+    if mut_is_poly {
+        let p = draw.polygons[mut_poly]
+        mut_item_id = p.item_id.clone()
+        mut_entity_id = p.entity_id.clone()
+        mut_group = p.face_group
+        mut_material = p.material_id.clone()
+        mut_role = p.role
+        for v in p.vertices { corners.push(point_of_um(v.x_um, v.y_um, v.z_um)) }
+    } else {
+        let q = draw.quads[mut_quad]
+        mut_item_id = q.item_id.clone()
+        mut_entity_id = q.entity_id.clone()
+        mut_group = q.face_group
+        mut_material = q.material_id.clone()
+        mut_role = q.role
+        for c in quad_corners(q) { corners.push(c) }
+    }
+    let distance = outline_distance_px(camera, viewport_w, viewport_h, corners, x_px, y_px)
+    .Some(PickHit {
+        item_id: mut_item_id,
+        entity_id: mut_entity_id,
+        face_group: mut_group,
+        material_id: mut_material,
+        role: mut_role,
+        world_x_m: hit.x,
+        world_y_m: hit.y,
+        world_z_m: hit.z,
+        depth_m: best_t,
+        edge: distance <= 1.0,
+    })
+}
+
+/// Every distinct `item_id` in a view draw (quads then polygons), in draw
+/// order — the Scene's visible item set for the view.
+pub fn visible_item_ids(draw: scarpa.scene.ViewDraw) -> Vec<str> {
+    let seen = Set.new<str>()
+    let out: Vec<str> = []
+    for q in draw.quads {
+        if seen.insert(q.item_id.clone()) { out.push(q.item_id.clone()) }
+    }
+    for p in draw.polygons {
+        if seen.insert(p.item_id.clone()) { out.push(p.item_id.clone()) }
+    }
+    out
+}
+
+pub fn item_is_visible(draw: scarpa.scene.ViewDraw, item_id: str) -> bool {
+    for q in draw.quads {
+        if q.item_id == item_id { return true }
+    }
+    for p in draw.polygons {
+        if p.item_id == item_id { return true }
+    }
+    false
+}
+
+/// Count of drawn Scene items (quads + polygons).
+pub fn visible_item_count(draw: scarpa.scene.ViewDraw) -> u64 {
+    draw.quads.len() + draw.polygons.len()
+}
+
+/// Triangle count the renderer must draw: every quad is two triangles, a
+/// convex n-gon is n - 2 triangles.
+pub fn triangle_count(draw: scarpa.scene.ViewDraw) -> u64 {
+    let total = draw.quads.len() * 2
+    for p in draw.polygons {
+        if p.vertices.len() >= 3 { total += p.vertices.len() - 2 }
+    }
+    total
+}

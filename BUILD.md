@@ -1306,3 +1306,92 @@ test, not claimed), the 20 `AD-*` harness checks (43 checks in total,
 the honest limits are in
 [docs/phase9b-archdetail-benchmark.md](docs/phase9b-archdetail-benchmark.md).
 Tests: `tests/phase9b_tests.blood`.
+
+
+## Phase 10 (pre-Rust) — the embedded viewer capture contract (`scarpa view`)
+
+Rust (`cargo`/`rustc`) is not installed on this workstation, so **only the
+pure-Blood half** of the Phase 10 viewer contract (Design Consultant brief
+`ac847b40` rev 1, rev 2) lands on this branch: the wgpu renderer, the PNG
+readback, the GPU id-buffer picks and the winit window are a follow-up, and
+no Rust crate and no `ffi` block are added to `package.blood`. Schema stays
+v6 and every design digest is unchanged (no model field changed; the state
+files and fixtures live in `examples/design-eval/viewer/`).
+
+What works: `scarpa view BUILDING.json [VIEW]` and the headless capture
+`scarpa view BUILDING.json --capture-png OUT.png --state STATE.json
+[--capture-manifest PATH] [--capture-layout PATH] [--capture-picks PATH]
+[--size WxH] [--dpr N] [--adapter auto|cpu|gpu] [--frames N]`
+(`src/main.blood`, `src/viewer*.blood`) — fail-closed state validation
+(unknown key / wrong type / invalid value -> exit 2 `scarpa view: state
+<file>: <field> <problem>`; a leading UTF-8 BOM on the state file is
+stripped before parsing), camera math (`src/viewer_camera.blood`: orbit
+0.25 deg/px, 1:1 pan, cursor-anchored zoom, fit-all 10 % margin, reset,
+ortho<->perspective, pitch clamp +/-89 deg, smoothstep motion lerp, ray
+unprojection), the v1 input-map session (`src/viewer_session.blood`), CPU
+ray-cast picking (`src/viewer_pick.blood`), chrome layout as data
+(`src/viewer_layout.blood`) and the manifest / layout / picks writers
+(`src/viewer.blood`, `src/viewer_state.blood`, `src/viewer_json.blood`).
+Default sidecars beside the PNG: `<png>.manifest.json`, `<png>.layout.json`,
+`<png>.picks.json`. With no renderer, a valid capture exits 1 with
+`scarpa view for <path>: viewer backend not available (Rust/wgpu backend not
+built)` and writes nothing; usage and state errors exit 2 and write nothing.
+
+Fixtures: `examples/design-eval/viewer/` S1–S13 (+ preflight extras
+`L1-loading-office`, `B1-fit-families`, `B2-zoom10-families`) and
+`manifest.json` (the state table read by the emitter and the harness). S1
+idle ortho (office-archetype, 1600x1000 DPR 1) · S2 idle perspective
+(ordinary-house, fov 45) · S3 zoomed top view (ordinary-house `top`) · S4
+section clip active (ordinary-house, clip x = 6.0 m) · S5 hover (office) ·
+S6 selected single · S7 multi-select 3 · S8 legend expanded (many-materials,
+18) · S9 legend collapsed · S10 empty scene (empty-building) · S11 error
+state (`phase: "error"`) · S12 motion mid-transition (`progress: 0.5`;
+long-names) · S13 DPR 2 of S1 and S6 (two state files).
+
+Pre-Rust artefacts: the development entry `scarpa.viewer_emit`
+(`src/viewer_emit.blood`, built by the harness as
+`build\scarpa-phase10-emit.exe`) reads `examples/design-eval/viewer/manifest.json`
+and runs the same `scarpa.viewer.prepare` code the capture command runs,
+writing `<id>.layout.json`, `<id>.picks.json` (CPU truth only; every `gpu`
+null, `agree: 0`) and `<id>.manifest.json` (preflight: renderer-owned fields
+`adapter`, `reproducibility`, `draw_calls` and `measured` are null).
+
+Harness (`scripts\design-eval.ps1` + `scripts\design-eval.py`): the Phase 10
+viewer section adds `P10-CLI` (15 CLI cases through the built binary) and
+`P10-01`..`P10-12`, each with a positive control. The harness reports
+**64 checks: 54 PASS, 0 FAIL, 10 NOT IMPLEMENTED (pre-Rust), overall
+INCOMPLETE (NOT IMPLEMENTED checks)** — the 43 Phase 9 / 9b checks are
+unchanged and PASS; 11 viewer checks (the artefact-only subset, `P10-06`
+legend and `P10-08` provenance/status) PASS; the 10 frame/PNG checks
+(`P10-01` pixels, `P10-02` scripted window transitions, `P10-03`
+performance, `P10-04` depth/edges/palette/adapter parity, `P10-05` GPU
+id-buffer agreement, `P10-07` PNG captures, `P10-09` PNG goldens, `P10-10`
+greyscale PNGs, `P10-11` cut-cap pixels, `P10-12` GPU sample agreement and
+timings) are reported NOT IMPLEMENTED because the renderer does not exist —
+no renderer, pixel or performance claim is made. Golden layout
+`docs/design-eval/goldens/viewer/`; report
+`docs/design-eval/phase10/report.{md,json}`. Tests:
+`tests/phase10_tests.blood` and `tests/viewer_contract_tests.blood`; the
+full native suite is **296 tests** at the docs/tests successor (295 at the
+Phase 10 code commit `c19105a`; the BOM-strip test adds one). Commands:
+
+```powershell
+# Build the CLI and the pre-Rust viewer artefact emitter.
+blood build -o build\scarpa-phase10.exe
+blood build scarpa.viewer_emit.main -o build\scarpa-phase10-emit.exe
+
+# A capture request validates and then refuses typed (no PNG pre-Rust; exit 1).
+.\build\scarpa-phase10.exe view examples\office-archetype.scarpa.json --capture-png out.png --state examples\design-eval\viewer\S1-idle-ortho-office.json
+# A usage / state error exits 2 and writes nothing.
+.\build\scarpa-phase10.exe view examples\office-archetype.scarpa.json --capture-png out.png --state examples\design-eval\viewer\S1-idle-ortho-office.json --size 100x100
+
+# Write the pre-Rust layout, CPU picks and preflight manifest artefacts for every state.
+.\build\scarpa-phase10-emit.exe build\viewer-out <binary-sha256> "blood 0.0.23"
+
+# Full design-eval harness (Phase 9 + 9b + the Phase 10 viewer section).
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe
+```
+
+See [docs/phase10-viewer.md](docs/phase10-viewer.md) for the CLI, the state
+table, the manifest/layout/picks schemas, the honest limits and the pre-Rust
+boundary; the D7 ride-along is in [docs/performance.md](docs/performance.md).

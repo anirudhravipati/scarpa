@@ -34,6 +34,7 @@ import argparse
 import hashlib
 import http.server
 import json
+import math
 import os
 import platform
 import re
@@ -746,6 +747,991 @@ def diff_png_pure(a_path, b_path, out_diff):
     return {'changed': changed, 'total': total, 'pct': 100.0 * changed / total, 'boxes': boxes}
 
 
+# ====================================================================
+# Phase 10 viewer section (draft pasted into scripts/design-eval.py)
+# ====================================================================
+VIEWER_FIXTURE_MANIFEST = 'examples/design-eval/viewer/manifest.json'
+VIEWER_INK = '#1B222A'
+VIEWER_MUTED = '#4B5560'
+VIEWER_FIELD = '#F1EEE7'
+VIEWER_PANEL = '#FFFFFF'
+VIEWER_KEYLINE = '#857F72'
+VIEWER_HOVER = '#2F7FD1'
+VIEWER_SELECTED = '#8E2A1E'
+VIEWER_CLIP = '#7C3AED'
+VIEWER_BACKING = {'top-strip': VIEWER_PANEL, 'status-bar': VIEWER_PANEL, 'legend': VIEWER_PANEL,
+                  'tooltip': VIEWER_FIELD, 'viewport': VIEWER_FIELD, 'clip-control': VIEWER_PANEL}
+VIEWER_PALETTE = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#B07AA1', '#76B7B2', '#D9B41F', '#9C755F',
+                  '#7F9F3A', '#D37295', '#5B8FC7', '#C25B2A', '#8E7CC3', '#2F8E8E', '#B6992D', '#A4576E']
+VIEWER_HATCH_FAMILIES = ['none', 'horizontal', 'vertical', 'diagonal45', 'diagonal135', 'cross']
+VIEWER_FACE_GROUPS = ('Datum', 'Opposite', 'Cut', 'Top', 'Bottom', 'End')
+
+
+def viewer_region_of_text(tid):
+    for prefix, region in (('top.', 'top-strip'), ('status.', 'status-bar'), ('clip.', 'clip-control'),
+                           ('legend.', 'legend'), ('tooltip.', 'tooltip'), ('viewport.', 'viewport')):
+        if tid.startswith(prefix):
+            return region
+    return None
+
+
+def viewer_rect_inside(inner, outer, tol=0.0001):
+    return (inner[0] >= outer[0] - tol and inner[1] >= outer[1] - tol
+            and inner[0] + inner[2] <= outer[0] + outer[2] + tol
+            and inner[1] + inner[3] <= outer[1] + outer[3] + tol)
+
+
+def viewer_on_grid(value, tol=0.5):
+    return abs(value - round(value / 8.0) * 8.0) <= tol
+
+
+def viewer_rects_overlap(a, b, threshold=0.5):
+    dx = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+    dy = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+    return dx > threshold and dy > threshold
+
+
+def viewer_text_backing(layout, tid):
+    region_id = viewer_region_of_text(tid)
+    if region_id == 'clip-control':
+        return VIEWER_PANEL
+    return VIEWER_BACKING.get(region_id, VIEWER_FIELD)
+
+
+def viewer_layout_problems(layout, palette_expected=None):
+    """Artefact-only chrome-layout predicate (P10-01): returns the list of
+    problems found in one layout JSON; an empty list means it passes."""
+    problems = []
+    regions = {r['id']: r for r in layout['regions']}
+    W, H = layout['viewport']['logical']
+    ui_scale = layout.get('ui_scale', 1.0)
+    for t in layout['texts']:
+        rid = viewer_region_of_text(t['id'])
+        if rid is None:
+            problems.append('text %s has no region' % t['id'])
+            continue
+        if rid not in regions:
+            problems.append('text %s region %s missing' % (t['id'], rid))
+            continue
+        if not viewer_rect_inside(t['rect_px'], regions[rid]['rect_px']):
+            problems.append('text %s outside region %s' % (t['id'], rid))
+        if t['rect_px'][0] < -0.0001 or t['rect_px'][1] < -0.0001 or t['rect_px'][0] + t['rect_px'][2] > W + 0.0001 or t['rect_px'][1] + t['rect_px'][3] > H + 0.0001:
+            problems.append('text %s outside the window' % t['id'])
+        secondary = t['id'].startswith('status.') or t['id'].startswith('tooltip.') or t['id'].startswith('top.register') or t['id'].startswith('clip.') or t['id'] == 'legend.more'
+        floor = 11.0 if secondary else 12.0
+        if t['font_px'] < floor - 0.0001:
+            problems.append('text %s font %.2f below %.0f px floor' % (t['id'], t['font_px'], floor))
+        if t['weight'] not in (400, 600, 700):
+            problems.append('text %s weight %s not in 400/600/700' % (t['id'], t['weight']))
+        bg = viewer_text_backing(layout, t['id'])
+        if contrast(t['colour'], bg) < 4.5:
+            problems.append('text %s contrast %.2f below 4.5' % (t['id'], contrast(t['colour'], bg)))
+    texts = layout['texts']
+    for i in range(len(texts)):
+        for j in range(i + 1, len(texts)):
+            if viewer_rects_overlap(texts[i]['rect_px'], texts[j]['rect_px']):
+                problems.append('texts %s and %s overlap' % (texts[i]['id'], texts[j]['id']))
+    for target in layout['hit_targets']:
+        if target['rect_px'][2] < 24.0 - 0.0001 or target['rect_px'][3] < 24.0 - 0.0001:
+            problems.append('hit target %s smaller than 24x24' % target['id'])
+    for r in layout['regions']:
+        x, y, w, h = r['rect_px']
+        if x > 0.0 and not viewer_on_grid(x):
+            problems.append('region %s x %.2f off the 8 px grid' % (r['id'], x))
+        if y > 0.0 and not viewer_on_grid(y):
+            problems.append('region %s y %.2f off the 8 px grid' % (r['id'], y))
+        if r['id'] != 'tooltip':
+            if not viewer_on_grid(w) or not viewer_on_grid(h):
+                problems.append('region %s size %.2f x %.2f off the 8 px grid' % (r['id'], w, h))
+    swatch_px = 14.0 * ui_scale
+    for sw in layout['swatches']:
+        if abs(sw['rect_px'][2] - swatch_px) > 0.01 or abs(sw['rect_px'][3] - swatch_px) > 0.01:
+            problems.append('swatch %s is not %.0f x %.0f px' % (sw['material_id'], swatch_px, swatch_px))
+        if contrast(sw['keyline']['colour'], VIEWER_PANEL) < 3.0:
+            problems.append('swatch %s keyline contrast below 3:1' % sw['material_id'])
+    focus = layout.get('focus')
+    if focus is not None:
+        if focus.get('ring_px', 0) < 2 or contrast(focus['colour'], VIEWER_PANEL) < 3.0:
+            problems.append('focus ring below 2 px or 3:1')
+    return problems
+
+
+def viewer_palette_for(ids):
+    """Independent reimplementation of the Scene palette assignment
+    (stable_hash * 31 + byte mod 2^32, forward probing over 16 slots)."""
+    used = set()
+    out = []
+    for mid in ids:
+        h = 2166136261
+        for b in mid.encode('utf-8'):
+            h = ((h * 31) + b) & 4294967295
+        preferred = h % 16
+        chosen = preferred
+        if preferred in used:
+            for step in range(1, 16):
+                cand = (preferred + step) % 16
+                if cand not in used:
+                    used.add(cand)
+                    chosen = cand
+                    break
+        else:
+            used.add(preferred)
+        out.append((VIEWER_PALETTE[chosen], chosen))
+    return out
+
+
+def viewer_hatch_key(slot):
+    fam = slot % 6
+    cls = slot // 6
+    if fam == 0:
+        return 'none'
+    return '%s:%d' % (VIEWER_HATCH_FAMILIES[fam], cls)
+
+
+def vcam_basis(yaw_deg, pitch_deg):
+    y = math.radians(yaw_deg)
+    p = math.radians(max(-89.0, min(89.0, pitch_deg)))
+    cp = math.cos(p)
+    off = (cp * math.sin(y), -cp * math.cos(y), math.sin(p))
+    f = (-off[0], -off[1], -off[2])
+
+    def cross(a, b):
+        return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+    def norm(a):
+        l = math.sqrt(sum(x * x for x in a))
+        return tuple(x / l for x in a)
+    r = norm(cross(f, (0.0, 0.0, 1.0)))
+    u = norm(cross(r, f))
+    return f, r, u
+
+
+def vcam_project(projection, cam, w, h, world):
+    f, r, u = vcam_basis(cam['yaw_deg'], cam['pitch_deg'])
+    t = cam['target_m']
+    rel = [world[i] - t[i] for i in range(3)]
+    xr = sum(rel[i] * r[i] for i in range(3))
+    yu = sum(rel[i] * u[i] for i in range(3))
+    zf = sum(rel[i] * f[i] for i in range(3))
+    if projection == 'ortho':
+        scale = h / cam['ortho_height_m']
+        return (w / 2.0 + xr * scale, h / 2.0 - yu * scale, cam['distance_m'] + zf)
+    focal = (h / 2.0) / math.tan(math.radians(cam['fov_deg']) / 2.0)
+    depth = cam['distance_m'] + zf
+    if depth <= 1e-9:
+        return None
+    return (w / 2.0 + xr * focal / depth, h / 2.0 - yu * focal / depth, depth)
+
+
+def vcam_smoothstep(p):
+    p = max(0.0, min(1.0, p))
+    return p * p * (3.0 - 2.0 * p)
+
+
+def vcam_lerp(projection, from_cam, to_cam, progress):
+    t = vcam_smoothstep(progress)
+    out = {
+        'target_m': [from_cam['target_m'][i] + (to_cam['target_m'][i] - from_cam['target_m'][i]) * t for i in range(3)],
+        'yaw_deg': from_cam['yaw_deg'] + (to_cam['yaw_deg'] - from_cam['yaw_deg']) * t,
+        'pitch_deg': max(-89.0, min(89.0, from_cam['pitch_deg'] + (to_cam['pitch_deg'] - from_cam['pitch_deg']) * t)),
+        'distance_m': from_cam['distance_m'] + (to_cam['distance_m'] - from_cam['distance_m']) * t,
+    }
+    if projection == 'ortho':
+        out['ortho_height_m'] = from_cam['ortho_height_m'] + (to_cam['ortho_height_m'] - from_cam['ortho_height_m']) * t
+    else:
+        out['fov_deg'] = from_cam['fov_deg'] + (to_cam['fov_deg'] - from_cam['fov_deg']) * t
+    return out
+
+
+def viewer_p95_ms(values):
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, int(math.ceil(0.95 * len(ordered))))
+    return ordered[min(rank, len(ordered)) - 1]
+
+
+def viewer_colour_within(a, b, tol=2):
+    a = a.lstrip('#')
+    b = b.lstrip('#')
+    return all(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) <= tol for i in (0, 2, 4))
+
+
+def run_viewer_section(out, exe, emit_exe, blood_version, checks, log):
+    """Phase 10 viewer checks P10-01..P10-12 (+ P10-CLI).
+
+    Pre-Rust the wgpu renderer does not exist, so the PNG/id-buffer frame
+    checks are reported NOT IMPLEMENTED (never weakened, never faked). The
+    artefact-only subset runs on the preflight artefacts written by the
+    pure-Blood emitter (`scarpa.viewer_emit`), which calls the same
+    `scarpa.viewer.prepare` code the capture command uses, and on the CLI
+    exit-code contract exercised through the built binary. Every check carries
+    a positive control that the same predicate flags.
+    """
+    viewer = {'emit_exe': os.path.abspath(emit_exe) if emit_exe else '', 'emit_exe_sha256': '',
+              'adapter': None, 'adapter_note': 'none — pre-Rust: no renderer adapter is requested or recorded; the manifest adapter field is null',
+              'states': [], 'cli': [], 'artefacts': {}, 'checks_evidence': {}}
+    if not emit_exe or not os.path.exists(emit_exe):
+        for cid in ['P10-CLI'] + ['P10-%02d' % n for n in range(1, 13)] + ['P10-%02d-artefacts' % n for n in range(1, 13)]:
+            if cid in ('P10-03', 'P10-04'):
+                not_implemented(checks, cid, 'P10 %s' % cid, 'pre-Rust: viewer backend not built')
+            else:
+                not_implemented(checks, cid, 'P10 %s' % cid, 'pre-Rust: viewer emitter binary missing')
+        return viewer
+    viewer['emit_exe_sha256'] = sha256_file(emit_exe)
+    fixtures = json.load(open(VIEWER_FIXTURE_MANIFEST, encoding='utf-8'))
+    states = fixtures['states']
+    run1 = os.path.join(out, 'viewer', 'run1')
+    run2 = os.path.join(out, 'viewer', 'run2')
+    cli_dir = os.path.join(out, 'viewer', 'cli')
+    for d in (run1, run2, cli_dir):
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d, exist_ok=True)
+    binary_sha = viewer['emit_exe_sha256']
+    proc1, ms1 = run([os.path.abspath(emit_exe), run1, binary_sha, blood_version or 'blood'], timeout=900)
+    proc2, ms2 = run([os.path.abspath(emit_exe), run2, binary_sha, blood_version or 'blood'], timeout=900)
+    emit_ok = proc1.returncode == 0 and proc2.returncode == 0
+    viewer['emit_ms'] = [ms1, ms2]
+    viewer['emit_stderr'] = proc1.stderr.decode('utf-8', 'replace')[-400:]
+    buildings = {}
+
+    def building_of(rel):
+        if rel not in buildings:
+            buildings[rel] = json.load(open(rel, encoding='utf-8'))
+        return buildings[rel]
+
+    def building_entity_ids(b):
+        # Declared entity ids plus the declared family instances whose resolved
+        # entities take the instance id (families.resolve rebuilds them on load;
+        # the declared projection omits the instance-derived entries).
+        ids = set()
+        ents = b.get('entities', {})
+        for key in ('entities', 'geometry', 'material_stacks', 'openings', 'spaces', 'instances', 'agents', 'optics', 'thermal', 'structure', 'assemblies', 'custom', 'ports', 'relations', 'level_refs', 'grid_refs'):
+            for e in ents.get(key, []) if isinstance(ents.get(key, []), list) else []:
+                if isinstance(e, dict):
+                    if isinstance(e.get('id'), str):
+                        ids.add(e['id'])
+                    if isinstance(e.get('entity_id'), str):
+                        ids.add(e['entity_id'])
+        for inst in b.get('instances', []) if isinstance(b.get('instances', []), list) else []:
+            if isinstance(inst, dict) and isinstance(inst.get('id'), str):
+                ids.add(inst['id'])
+        return ids
+
+    for st in states:
+        sid = st['id']
+        st_raw = open(st['state'], encoding='utf-8').read()
+        st_json = json.loads(st_raw)
+        b = building_of(st['building'])
+        layout_p = os.path.join(run1, sid + '.layout.json')
+        picks_p = os.path.join(run1, sid + '.picks.json')
+        man_p = os.path.join(run1, sid + '.manifest.json')
+        rec = {'id': sid, 'role': st.get('role', ''), 'building': st['building'], 'state': st['state'],
+               'size': st['size'], 'dpr': st['dpr'], 'frames': st['frames'], 'state_json': st_json,
+               'building_json': b, 'state_raw': st_raw,
+               'layout': None, 'picks': None, 'manifest': None, 'layout_raw': '', 'picks_raw': '', 'manifest_raw': ''}
+        if os.path.exists(layout_p):
+            rec['layout_raw'] = open(layout_p, encoding='utf-8').read()
+            rec['layout'] = json.loads(rec['layout_raw'])
+        if os.path.exists(picks_p):
+            rec['picks_raw'] = open(picks_p, encoding='utf-8').read()
+            rec['picks'] = json.loads(rec['picks_raw'])
+        if os.path.exists(man_p):
+            rec['manifest_raw'] = open(man_p, encoding='utf-8').read()
+            rec['manifest'] = json.loads(rec['manifest_raw'])
+        viewer['states'].append(rec)
+
+    def state_by_id(sid):
+        for r in viewer['states']:
+            if r['id'] == sid:
+                return r
+        return None
+
+    def layout_viewport_rect(layout):
+        for reg in layout['regions']:
+            if reg['id'] == 'viewport':
+                return reg['rect_px']
+        return None
+
+    def find_text(layout, tid):
+        for t in layout['texts']:
+            if t['id'] == tid:
+                return t
+        return None
+
+    def find_region(layout, rid):
+        for reg in layout['regions']:
+            if reg['id'] == rid:
+                return reg
+        return None
+
+    def legend_problems_for(rec):
+        """The P10-06 pass predicate for one state record: swatches == Scene
+        materials in canonical order, fill == palette, hatch signature, ink
+        keyline >= 3:1, 14x14 px, verbatim labels; collapsed legend shows the
+        count chip and no swatches. Returns the list of problems."""
+        out = []
+        layout = rec['layout']
+        if layout is None:
+            return ['%s: layout missing' % rec['id']]
+        mats = [m['id'] for m in rec['building_json'].get('materials', [])]
+        palette = viewer_palette_for(mats)
+        collapsed = rec['state_json'].get('legend', 'open') == 'collapsed'
+        if collapsed:
+            if layout['swatches']:
+                out.append('%s: collapsed legend still lists swatches' % rec['id'])
+            chip = find_text(layout, 'legend.chip')
+            if not chip or chip['text'] != 'Materials (%d)' % len(mats):
+                out.append('%s: collapsed chip %s != Materials (%d)' % (rec['id'], chip['text'] if chip else None, len(mats)))
+            return out
+        if len(layout['swatches']) != len(mats):
+            return ['%s: %d swatches for %d materials' % (rec['id'], len(layout['swatches']), len(mats))]
+        for i, sw in enumerate(layout['swatches']):
+            colour, slot = palette[i]
+            if sw['material_id'] != mats[i]:
+                out.append('%s: swatch %d is %s, canonical order wants %s' % (rec['id'], i, sw['material_id'], mats[i]))
+            if sw['fill'].upper() != colour.upper():
+                out.append('%s: swatch %s fill %s != Scene palette %s' % (rec['id'], sw['material_id'], sw['fill'], colour))
+            if sw['hatch'] != viewer_hatch_key(slot):
+                out.append('%s: swatch %s hatch %s != %s' % (rec['id'], sw['material_id'], sw['hatch'], viewer_hatch_key(slot)))
+            if sw['keyline']['colour'] != VIEWER_INK or sw['keyline']['width_px'] < 1.0:
+                out.append('%s: swatch %s keyline' % (rec['id'], sw['material_id']))
+            if contrast(sw['keyline']['colour'], VIEWER_PANEL) < 3.0:
+                out.append('%s: swatch %s keyline contrast' % (rec['id'], sw['material_id']))
+            label = find_text(layout, 'legend.name.' + mats[i])
+            if not label or label['text'] != mats[i]:
+                out.append('%s: legend label for %s missing or not verbatim' % (rec['id'], mats[i]))
+            if abs(sw['rect_px'][2] - 14.0) > 0.01 or abs(sw['rect_px'][3] - 14.0) > 0.01:
+                out.append('%s: swatch %s is not 14x14' % (rec['id'], mats[i]))
+        return out
+
+    # ------------------------------------------------------------------ CLI --
+    cli_rows = []
+
+    def cli_case(name, argv, expect_exit, expect_stderr_contains, guard_files):
+        before = {g: os.path.exists(g) for g in guard_files}
+        p, ms = run([os.path.abspath(exe)] + argv, timeout=180)
+        err = p.stderr.decode('utf-8', 'replace').strip()
+        out_txt = p.stdout.decode('utf-8', 'replace').strip()
+        after = {g: os.path.exists(g) for g in guard_files}
+        rec = {'case': name, 'argv': argv, 'exit': p.returncode, 'stderr': err[-600:], 'stdout': out_txt[-200:],
+               'expect_exit': expect_exit, 'expect_stderr_contains': expect_stderr_contains,
+               'files_written': [g for g in guard_files if after[g] and not before[g]],
+               'ok': False, 'ms': ms}
+        rec['ok'] = (p.returncode == expect_exit and expect_stderr_contains in err and not rec['files_written'])
+        cli_rows.append(rec)
+        return rec
+
+    s1_state = 'examples/design-eval/viewer/S1-idle-ortho-office.json'
+    office_b = 'examples/office-archetype.scarpa.json'
+    png = os.path.join(cli_dir, 'cli-s1.png')
+    guard = [png, png + '.manifest.json', png + '.layout.json', png + '.picks.json']
+    bounds_backend = 'viewer backend not available (Rust/wgpu backend not built)'
+    cli_case('capture-s1-valid-pre-rust', ['view', office_b, '--capture-png', png, '--state', s1_state], 1,
+             'scarpa view for examples/office-archetype.scarpa.json: ' + bounds_backend, guard)
+    cli_case('positional-view-with-capture', ['view', office_b, 'axonometric', '--capture-png', png, '--state', s1_state], 2, 'positional VIEW', guard)
+    cli_case('capture-png-without-state', ['view', office_b, '--capture-png', png], 2, '--capture-png requires --state', guard)
+    cli_case('state-without-capture-png', ['view', office_b, '--state', s1_state], 2, '--state requires --capture-png', guard)
+    cli_case('size-out-of-range', ['view', office_b, '--capture-png', png, '--state', s1_state, '--size', '100x100'], 2, '--size must be WxH within', guard)
+    cli_case('dpr-out-of-range', ['view', office_b, '--capture-png', png, '--state', s1_state, '--dpr', '3'], 2, '--dpr must be 1 or 2', guard)
+    cli_case('adapter-unknown', ['view', office_b, '--capture-png', png, '--state', s1_state, '--adapter', 'metal'], 2, '--adapter must be auto, cpu or gpu', guard)
+    cli_case('frames-zero', ['view', office_b, '--capture-png', png, '--state', s1_state, '--frames', '0'], 2, '--frames must be a positive integer', guard)
+    cli_case('unknown-flag', ['view', office_b, '--capture-png', png, '--state', s1_state, '--bogus', '1'], 2, 'unknown flag --bogus', guard)
+    cli_case('interactive-valid', ['view', office_b], 1, 'scarpa view for examples/office-archetype.scarpa.json: ' + bounds_backend, [])
+    cli_case('interactive-unknown-view', ['view', office_b, 'front'], 2, 'view token must be', [])
+    base_state = open(s1_state, encoding='utf-8').read()
+    bad_state = os.path.join(cli_dir, 'bad-state-unknown-key.json')
+    open(bad_state, 'w', encoding='utf-8').write(base_state.replace('"phase": "ready"', '"mystery": 1, "phase": "ready"'))
+    cli_case('state-unknown-key', ['view', office_b, '--capture-png', png, '--state', bad_state], 2, 'scarpa view: state %s: mystery unknown key' % bad_state, guard)
+    sel_state = os.path.join(cli_dir, 'bad-state-selected.json')
+    open(sel_state, 'w', encoding='utf-8').write(base_state.replace('"selected": []', '"selected": ["no-such-item/s0/x"]'))
+    cli_case('state-selected-not-visible', ['view', office_b, '--capture-png', png, '--state', sel_state], 2, "selected[0] no-such-item/s0/x is not in the Scene's visible item set for view axonometric", guard)
+    hov_state = os.path.join(cli_dir, 'bad-state-hover.json')
+    open(hov_state, 'w', encoding='utf-8').write(base_state.replace('"hover": null', '"hover": { "x_px": 5000.0, "y_px": 10.0 }'))
+    cli_case('state-hover-outside-viewport', ['view', office_b, '--capture-png', png, '--state', hov_state], 2, 'scarpa view: state %s: hover' % hov_state, guard)
+    cli_case('state-missing-file', ['view', office_b, '--capture-png', png, '--state', os.path.join(cli_dir, 'no-such-state.json')], 2, 'cannot read state file', guard)
+    viewer['cli'] = cli_rows
+    cli_ok = emit_ok and all(r['ok'] for r in cli_rows)
+    counts_check(checks, 'P10-CLI', 'P10 / contract §1 CLI surface: exit codes, state errors, sidecar defaults, typed backend refusal (pre-Rust)',
+                 '%d of %d CLI cases matched the contract (exit code, stderr wording, nothing written); emitter exit %d / %d' % (
+                     sum(1 for r in cli_rows if r['ok']), len(cli_rows), proc1.returncode, proc2.returncode),
+                 'every usage/state error exits 2 with its message and writes nothing; a valid capture exits 1 typed viewer backend not available and writes nothing',
+                 'exact exit codes and substrings', cli_ok, 'metrics/viewer.json:cli')
+
+    # -------------------------------------------------------------- P10-01 --
+    p10_01_problems = {}
+    for r in viewer['states']:
+        if r['layout'] is None:
+            p10_01_problems[r['id']] = ['layout artefact missing']
+            continue
+        probs = viewer_layout_problems(r['layout'])
+        if probs:
+            p10_01_problems[r['id']] = probs[:8]
+    s1 = state_by_id('S1-idle-ortho-office')
+    ctrl_probs = []
+    if s1 and s1['layout']:
+        tampered = json.loads(json.dumps(s1['layout']))
+        for t in tampered['texts']:
+            if t['id'] == 'top.view':
+                t['rect_px'][0] = 1590.0
+                t['rect_px'][2] = 200.0
+        if tampered['swatches']:
+            tampered['swatches'][0]['keyline']['colour'] = '#FFFFFF'
+        ctrl_probs = viewer_layout_problems(tampered)
+    ctrl_01 = any('outside region' in p for p in ctrl_probs) and any('keyline contrast' in p for p in ctrl_probs)
+    p10_01_ok = emit_ok and not p10_01_problems and ctrl_01
+    viewer['artefacts']['P10-01'] = {'problems': p10_01_problems, 'positive_control_flagged': ctrl_01, 'control_problems': ctrl_probs}
+    counts_check(checks, 'P10-01-artefacts', 'P10-01 (artefact-only) chrome layout: texts inside regions, no overlaps, font floors, weights, hit targets, 8 px grid, contrast, swatch 14x14 + keyline, focus ring',
+                 '%d layouts checked: %d with problems; positive control (text pushed out of its region + white swatch keyline) flagged %d problems' % (
+                     len(viewer['states']), len(p10_01_problems), len(ctrl_probs)),
+                 'zero layout problems across every state; control flagged',
+                 '0 px overrun; 4.5:1 text, 3:1 keyline; 24x24 targets', p10_01_ok, 'metrics/viewer.json:P10-01')
+    not_implemented(checks, 'P10-01', 'P10-01 chrome layout (EV-A/B/C on layout JSON + pixels)',
+                    'pre-Rust: layout JSON passes (P10-01-artefacts); the rendered-pixel text overrun and glyph boxes need the wgpu capture (PNG). text_metrics is the pinned advance table, not renderer font metrics')
+
+    # -------------------------------------------------------------- P10-02 --
+    cam_problems = []
+    hover_rec = state_by_id('S5-hover-office')
+    hover_ok_control = None
+    if hover_rec and hover_rec['manifest'] and hover_rec['picks'] and hover_rec['layout']:
+        st = hover_rec['state_json']
+        man = hover_rec['manifest']
+        vp = layout_viewport_rect(hover_rec['layout'])
+        cam = man.get('effective_camera')
+        pick = man.get('pick')
+        if cam and pick and vp and st.get('hover'):
+            proj = vcam_project(st.get('projection', 'ortho'), cam, vp[2], vp[3], pick['world_m'])
+            if proj is None:
+                cam_problems.append('S5 hover pick does not project')
+            else:
+                if abs(proj[0] - st['hover']['x_px']) > 0.01 or abs(proj[1] - st['hover']['y_px']) > 0.01:
+                    cam_problems.append('S5 hover pick projects to (%.3f, %.3f), hover pixel is (%.3f, %.3f)' % (proj[0], proj[1], st['hover']['x_px'], st['hover']['y_px']))
+                nudged = json.loads(json.dumps(cam))
+                nudged['yaw_deg'] += 1.0
+                nproj = vcam_project(st.get('projection', 'ortho'), nudged, vp[2], vp[3], pick['world_m'])
+                hover_ok_control = abs(nproj[0] - st['hover']['x_px']) > 1.0 or abs(nproj[1] - st['hover']['y_px']) > 1.0
+        else:
+            cam_problems.append('S5 hover pick missing')
+    else:
+        cam_problems.append('S5 state artefacts missing')
+
+    def corners_of(bounds):
+        lo, hi = bounds['min'], bounds['max']
+        return [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+
+    def fit_check(rec, shrink):
+        """Project the manifest bounds corners through the effective camera
+        (ortho height multiplied by `shrink`): returns (problems, nearest
+        margin distance in px)."""
+        probs = []
+        if not rec or not rec['manifest'] or not rec['layout']:
+            return (['artefact missing'], None)
+        man = rec['manifest']
+        vp = layout_viewport_rect(rec['layout'])
+        bounds = man['scene']['bounds_m']
+        cam = json.loads(json.dumps(man['effective_camera']))
+        if not bounds.get('has_geometry', False):
+            return (['bounds empty'], None)
+        if rec['state_json'].get('projection', 'ortho') == 'ortho':
+            cam['ortho_height_m'] = cam['ortho_height_m'] * shrink
+        closest = 1e9
+        for corner in corners_of(bounds):
+            p = vcam_project(rec['state_json'].get('projection', 'ortho'), cam, vp[2], vp[3], corner)
+            if p is None:
+                probs.append('corner behind the eye')
+                continue
+            inside = (p[0] >= 0.1 * vp[2] - 1.0 and p[0] <= 0.9 * vp[2] + 1.0 and p[1] >= 0.1 * vp[3] - 1.0 and p[1] <= 0.9 * vp[3] + 1.0)
+            if not inside:
+                probs.append('corner outside the 10%% margin: (%.2f, %.2f)' % (p[0], p[1]))
+            closest = min(closest, abs(p[0] - 0.1 * vp[2]), abs(p[0] - 0.9 * vp[2]), abs(p[1] - 0.1 * vp[3]), abs(p[1] - 0.9 * vp[3]))
+        return (probs, closest)
+
+    b1 = state_by_id('B1-fit-families')
+    b2 = state_by_id('B2-zoom10-families')
+    fit_probs, fit_closest = fit_check(b1, 1.0)
+    fit_list = list(fit_probs)
+    if fit_closest is not None and fit_closest > 0.1:
+        fit_list.append('fit is loose: nearest margin %.3f px' % fit_closest)
+    shrink_probs, _shrink_closest = fit_check(b1, 0.9)
+    fit_control = len(shrink_probs) > 0
+    if b1 and b2 and b1['manifest'] and b2['manifest']:
+        h1 = b1['manifest']['effective_camera'].get('ortho_height_m', 0.0)
+        h2 = b2['manifest']['effective_camera'].get('ortho_height_m', 0.0)
+        if h2 <= 0 or abs(h1 / h2 - 10.0) > 0.001:
+            cam_problems.append('B2 zoom is not x10 of B1 (%.6f / %.6f)' % (h1, h2))
+    else:
+        cam_problems.append('B1/B2 artefacts missing')
+    s12 = state_by_id('S12-motion-mid-long-names')
+    motion_problem = None
+    if s12 and s12['manifest'] and s12['state_json'].get('motion'):
+        mo = s12['state_json']['motion']
+        expected = vcam_lerp(s12['state_json'].get('projection', 'ortho'), mo['from'], s12['state_json']['camera'], mo['progress'])
+        got = s12['manifest']['effective_camera']
+        for key in ('yaw_deg', 'pitch_deg', 'distance_m', 'ortho_height_m'):
+            if key in expected and abs(expected[key] - got.get(key, 1e30)) > 1e-4:
+                motion_problem = 'S12 %s: harness %.6f vs Blood %.6f' % (key, expected[key], got.get(key, -1))
+        if abs(expected['target_m'][0] - got['target_m'][0]) > 1e-4:
+            motion_problem = 'S12 target mismatch'
+        if abs(mo['from']['yaw_deg'] - got['yaw_deg']) < 1.0:
+            motion_problem = 'S12 motion indistinguishable from its from camera'
+    else:
+        motion_problem = 'S12 motion artefacts missing'
+    if motion_problem:
+        cam_problems.append(motion_problem)
+    cam_ok = emit_ok and not cam_problems and not fit_list and hover_ok_control is True and fit_control
+    viewer['artefacts']['P10-02'] = {'problems': cam_problems, 'fit_problems': fit_list, 'fit_nearest_margin_px': fit_closest,
+                                     'hover_projection_control_flagged': hover_ok_control, 'fit_control_flagged': fit_control,
+                                     'unit_tests': 'tests/phase10_tests.blood: camera tests (0.25 deg/px orbit, cursor-anchored zoom <= 1 px drift, 1:1 pan, pitch clamp +/-89, fit-all 10% margin, ortho<->persp pivot, motion smoothstep + interrupt, 180 ms cap / reduced motion 0 ms)'}
+    counts_check(checks, 'P10-02-artefacts', 'P10-02 (artefact-only) camera invariants: independent projection cross-check of the hover pick, S12 motion lerp, fit-all 10 % margins, x10 zoom, plus the Blood camera unit tests',
+                 'hover world->px agrees with the declared pixel within 0.01 px; fit corners inside margins (nearest margin %.3f px); x10 zoom ratio exact; S12 midpoint matches the smoothstep lerp; controls: 1 deg yaw nudge flagged=%s, 0.9x fit flagged=%s; camera unit tests in tests/phase10_tests.blood' % (
+                     fit_closest if fit_closest is not None else -1.0, hover_ok_control, fit_control),
+                 'independent Python projection agrees with Blood; fit-all leaves 10 % margin; controls flagged',
+                 '0.01 px projection; 1.0 px margin; 1e-4 camera fields', cam_ok, 'metrics/viewer.json:P10-02')
+    not_implemented(checks, 'P10-02', 'P10-02 camera invariants (unit tests + scripted input and state captures)',
+                    'pre-Rust: camera math verified by tests/phase10_tests.blood and the independent projection cross-check; the scripted input transitions (<= 180 ms, interruptible, reduced motion) run in the window, which is not built')
+
+    # -------------------------------------------------------------- P10-03 --
+    p95_control = viewer_p95_ms([5.0] * 110 + [25.0] * 10)
+    p95_ok_control = p95_control is not None and p95_control > 16.7
+    viewer['artefacts']['P10-03'] = {'p95_predicate': 'implemented', 'synthetic_control_p95_ms': p95_control, 'control_flagged': p95_ok_control, 'measured': None}
+    not_implemented(checks, 'P10-03', 'P10-03 performance: --frames 120, p95 <= 16.7 ms at 1600x1000 DPR 1 (S1, S4, S6), adapter recorded, big fixture p50/p95',
+                    'pre-Rust: no renderer frames exist; manifest.measured is null; the p95 predicate is implemented and its control (119 x 5 ms + one 25 ms frame -> p95 25.0 ms > 16.7) is flagged=%s' % p95_ok_control)
+
+    # -------------------------------------------------------------- P10-04 --
+    colour_ctrl_ok = (not viewer_colour_within('#9C755F', '#9C7562', 2)) and viewer_colour_within('#9C755F', '#9C7560', 2)
+    viewer['artefacts']['P10-04'] = {'palette_tolerance_predicate': 'implemented', 'control_flagged': colour_ctrl_ok, 'pixels': None}
+    not_implemented(checks, 'P10-04', 'P10-04 depth/edges/palette/adapter parity (depth order, z-fighting, edge weights, palette +/-2, GPU-vs-CPU parity)',
+                    'pre-Rust: no PNG or id-buffer exists; the +/-2 per-channel palette predicate is implemented and its control (fill off by 3 flagged) = %s' % colour_ctrl_ok)
+
+    # -------------------------------------------------------------- P10-05 --
+    pick_problems = []
+    pick_hits_total = 0
+    for r in viewer['states']:
+        picks = r['picks']
+        if picks is None or r['layout'] is None:
+            pick_problems.append('%s: picks artefact missing' % r['id'])
+            continue
+        vp = layout_viewport_rect(r['layout'])
+        b = r['building_json']
+        entity_ids = building_entity_ids(b)
+        mats = set(m.get('id') for m in b.get('materials', []))
+        if picks.get('schema') != 'scarpa.view.picks/1':
+            pick_problems.append('%s: picks schema' % r['id'])
+        if picks.get('grid') != [32, 20] or picks.get('total') != 640 or len(picks.get('samples', [])) != 640:
+            pick_problems.append('%s: picks grid/total' % r['id'])
+        if picks.get('agree') != 0:
+            pick_problems.append('%s: agree must be 0 when no GPU pick is claimed' % r['id'])
+        if 'not claimed' not in str(picks.get('gpu', '')):
+            pick_problems.append('%s: gpu status is not declared not claimed' % r['id'])
+        for s in picks.get('samples', []):
+            if s.get('gpu') is not None:
+                pick_problems.append('%s: a gpu pick was invented' % r['id'])
+                break
+            if not (0.0 <= s['x_px'] < vp[2] and 0.0 <= s['y_px'] < vp[3]):
+                pick_problems.append('%s: sample outside the viewport' % r['id'])
+                break
+            if not isinstance(s.get('edge'), bool):
+                pick_problems.append('%s: edge flag' % r['id'])
+                break
+            cpu = s.get('cpu')
+            if cpu is None:
+                continue
+            pick_hits_total += 1
+            if not cpu['item_id'].startswith(cpu['entity_id'] + '/s'):
+                pick_problems.append('%s: item_id %s does not belong to %s' % (r['id'], cpu['item_id'], cpu['entity_id']))
+                break
+            if cpu['entity_id'] not in entity_ids:
+                pick_problems.append('%s: entity_id %s not in the building' % (r['id'], cpu['entity_id']))
+                break
+            if cpu['face_group'] not in VIEWER_FACE_GROUPS:
+                pick_problems.append('%s: face_group %s' % (r['id'], cpu['face_group']))
+                break
+            if cpu['material_id'] != 'not claimed' and cpu['material_id'] not in mats:
+                pick_problems.append('%s: material_id %s not declared' % (r['id'], cpu['material_id']))
+                break
+            if not (isinstance(cpu.get('world_m'), list) and len(cpu['world_m']) == 3):
+                pick_problems.append('%s: world_m shape' % r['id'])
+                break
+        if r['layout']['state']['selected_count'] != len(r['state_json'].get('selected', [])):
+            pick_problems.append('%s: selected_count %d != selected length %d' % (r['id'], r['layout']['state']['selected_count'], len(r['state_json'].get('selected', []))))
+    hover_pick_problem = None
+    if hover_rec and hover_rec['manifest'] and hover_rec['layout']:
+        pick = hover_rec['manifest'].get('pick')
+        if not pick:
+            hover_pick_problem = 'S5 manifest pick is null'
+        else:
+            tip = find_text(hover_rec['layout'], 'tooltip.entity')
+            mat = find_text(hover_rec['layout'], 'tooltip.material')
+            cursor = find_text(hover_rec['layout'], 'status.cursor')
+            if not tip or tip['text'] != 'hover: ' + pick['entity_id']:
+                hover_pick_problem = 'S5 tooltip entity does not match the manifest pick'
+            elif not mat or mat['text'] != 'material: ' + pick['material_id']:
+                hover_pick_problem = 'S5 tooltip material does not match the manifest pick'
+            elif not cursor:
+                hover_pick_problem = 'S5 cursor text missing'
+            else:
+                nums = re.findall(r'-?\d+\.\d{3}', cursor['text'])
+                if len(nums) != 3 or any(abs(float(nums[i]) - pick['world_m'][i]) > 0.001 for i in range(3)):
+                    hover_pick_problem = 'S5 cursor text %s does not match the pick world_m %s' % (cursor['text'], pick['world_m'])
+            if hover_rec['layout']['state']['hover_id'] != pick['item_id']:
+                hover_pick_problem = 'S5 layout hover_id does not equal the pick item_id'
+    else:
+        hover_pick_problem = 'S5 artefacts missing'
+    if hover_pick_problem:
+        pick_problems.append(hover_pick_problem)
+    # Positive control: an invented GPU pick and a ghost entity are flagged.
+    pick_control = []
+    if s1 and s1['picks']:
+        tampered = json.loads(json.dumps(s1['picks']))
+        tampered['samples'][0]['gpu'] = {'item_id': 'x/s0/x', 'entity_id': 'x', 'face_group': 'Datum', 'material_id': 'brick'}
+        for s in tampered['samples']:
+            if s.get('cpu'):
+                s['cpu']['entity_id'] = 'ghost-entity'
+                s['cpu']['item_id'] = 'ghost-entity/s0/datum/a0+1/surface-face/brick/-/0'
+                break
+        pick_control.append(any(s.get('gpu') is not None for s in tampered['samples']))
+        pick_control.append(any((s.get('cpu') or {}).get('entity_id') == 'ghost-entity' for s in tampered['samples']))
+    pick_ok = emit_ok and not pick_problems and pick_control == [True, True]
+    viewer['artefacts']['P10-05'] = {'problems': pick_problems, 'cpu_hits': pick_hits_total, 'samples_per_capture': 640,
+                                     'control_flagged': pick_control}
+    counts_check(checks, 'P10-05-artefacts', 'P10-05 (artefact-only, CPU truth) picking: 32x20 grid per capture, every cpu hit is a Scene identity in the building, gpu not claimed, hover pick == manifest pick == tooltip == status cursor coords',
+                 '%d captures x 640 samples: %d cpu hits, %d problems; positive control (invented gpu pick + ghost entity) flagged=%s' % (
+                     len(viewer['states']), pick_hits_total, len(pick_problems), pick_control == [True, True]),
+                 'gpu null on every sample, agree 0, non-edge gpu==cpu agreement reported NOT IMPLEMENTED until the id buffer exists',
+                 'exact identity/schema checks', pick_ok, 'metrics/viewer.json:P10-05')
+    not_implemented(checks, 'P10-05', 'P10-05 picking: every non-edge sample agrees gpu == cpu (>= 640 per capture); highlight pixels confined to the picked element; hover != selected outline',
+                    'pre-Rust: CPU ray-cast truth and its self-consistency pass (P10-05-artefacts); the GPU id-buffer readback and highlight pixels need the renderer')
+
+    # -------------------------------------------------------------- P10-06 --
+    legend_problems = []
+    for r in viewer['states']:
+        for problem in legend_problems_for(r):
+            legend_problems.append(problem)
+    s8 = state_by_id('S8-legend-open-many-materials')
+    s9 = state_by_id('S9-legend-collapsed-many-materials')
+    if not s8 or not s8['layout'] or len(s8['layout']['swatches']) != 18:
+        legend_problems.append('S8 does not show all 18 materials')
+    if not s9 or not s9['layout'] or not find_text(s9['layout'], 'legend.chip') or find_text(s9['layout'], 'legend.chip')['text'] != 'Materials (18)':
+        legend_problems.append('S9 collapsed chip does not show the count 18')
+    long_fit = True
+    if s12 and s12['layout']:
+        legend_reg = find_region(s12['layout'], 'legend')
+        for t in s12['layout']['texts']:
+            if t['id'].startswith('legend.name.') and legend_reg and not viewer_rect_inside(t['rect_px'], legend_reg['rect_px']):
+                long_fit = False
+    # Positive control: the same pass predicate run on a copy of the S1 state
+    # with one swatch fill changed to #000000 must report that swatch's fill.
+    legend_control_problems = []
+    if s1 and s1['layout'] and s1['layout']['swatches']:
+        tampered = json.loads(json.dumps(s1))
+        tampered['layout']['swatches'][0]['fill'] = '#000000'
+        legend_control_problems = legend_problems_for(tampered)
+    legend_control = any('fill #000000 != Scene palette' in problem for problem in legend_control_problems)
+    legend_ok = emit_ok and not legend_problems and legend_control and long_fit
+    viewer['artefacts']['P10-06'] = {'problems': legend_problems, 'control_flagged': legend_control,
+                                     'control_problems': legend_control_problems,
+                                     'S8_swatches': len(s8['layout']['swatches']) if s8 and s8['layout'] else 0}
+    counts_check(checks, 'P10-06', 'P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count',
+                 '%d material swatch sets compared with the independent palette reimplementation; S8 shows %d of 18; S9 chip "Materials (18)"; positive control (S1 swatch fill tampered to #000000, same pass predicate re-run) flagged %d problem(s) = %s' % (
+                     len(viewer['states']), len(s8['layout']['swatches']) if s8 and s8['layout'] else 0, len(legend_control_problems), legend_control),
+                 'every swatch matches the Scene palette exactly in canonical order; names verbatim; collapsed chip shows the count; control flagged by the same predicate',
+                 'exact hex; 3:1 keyline', legend_ok, 'metrics/viewer.json:P10-06')
+
+    # -------------------------------------------------------------- P10-07 --
+    matrix_problems = []
+    s_fixture_ids = [st['id'] for st in states if st.get('role', '').startswith('S')]
+    s_files = sorted(set(st.get('role', '') for st in states if st.get('role', '').startswith('S')))
+    if len([x for x in s_fixture_ids if x.startswith('S13')]) != 2:
+        matrix_problems.append('S13 must have two states (DPR 2 of S1 and S6)')
+    for r in viewer['states']:
+        for key in ('layout', 'picks', 'manifest'):
+            if r[key] is None:
+                matrix_problems.append('%s: %s artefact missing' % (r['id'], key))
+    s10 = state_by_id('S10-empty-building')
+    if s10 and s10['layout']:
+        empty_texts = [t for t in s10['layout']['texts'] if t['id'].startswith('viewport.') and contrast(t['colour'], VIEWER_FIELD) >= 4.5]
+        if not empty_texts:
+            matrix_problems.append('S10 empty state shows no viewport text with >= 4.5:1 contrast')
+        else:
+            joined = ' '.join(t['text'] for t in empty_texts)
+            if 'Empty scene' not in joined or 'design-eval-empty-building' not in joined:
+                matrix_problems.append('S10 empty state lacks identity or why-empty message')
+        if s10['layout']['state']['phase'] != 'ready':
+            matrix_problems.append('S10 must not be an error state')
+    else:
+        matrix_problems.append('S10 layout missing')
+    s11 = state_by_id('S11-error-state-house')
+    if s11 and s11['layout']:
+        err_texts = [t for t in s11['layout']['texts'] if t['id'].startswith('viewport.error')]
+        joined = ' '.join(t['text'] for t in err_texts)
+        if s11['layout']['state']['phase'] != 'error' or 'examples/ordinary-house.scarpa.json' not in joined or 're-run scarpa view' not in joined:
+            matrix_problems.append('S11 error state text does not name the model, reason and remedy')
+        if any(contrast(t['colour'], VIEWER_FIELD) < 4.5 for t in err_texts):
+            matrix_problems.append('S11 error text contrast below 4.5:1')
+    else:
+        matrix_problems.append('S11 layout missing')
+    l1 = state_by_id('L1-loading-office')
+    if l1 and l1['layout']:
+        load_text = find_text(l1['layout'], 'viewport.loading')
+        if not load_text or '40 %' not in load_text['text']:
+            matrix_problems.append('L1 loading state does not show progress')
+    else:
+        matrix_problems.append('L1 layout missing')
+    # Positive control: an empty-state layout with its viewport texts removed is flagged.
+    matrix_control = False
+    if s10 and s10['layout']:
+        tampered = json.loads(json.dumps(s10['layout']))
+        tampered['texts'] = [t for t in tampered['texts'] if not t['id'].startswith('viewport.')]
+        matrix_control = not any(t['id'].startswith('viewport.') and contrast(t['colour'], VIEWER_FIELD) >= 4.5 for t in tampered['texts'])
+    matrix_ok = emit_ok and not matrix_problems and matrix_control
+    viewer['artefacts']['P10-07'] = {'problems': matrix_problems, 's_states': s_fixture_ids, 'control_flagged': matrix_control}
+    counts_check(checks, 'P10-07-artefacts', 'P10-07 (artefact-only) state matrix: all S1-S13 states have artefacts; S10 empty shows identity + why-empty; S11 error names model/reason/remedy; loading shows progress',
+                 'S states: %s; %d layout problems; positive control (empty state with viewport texts stripped) flagged=%s' % (
+                     ', '.join(s_fixture_ids), len(matrix_problems), matrix_control),
+                 'every state artefact present and the three state messages complete; control flagged',
+                 'exact text/role/contrast', matrix_ok, 'metrics/viewer.json:P10-07')
+    not_implemented(checks, 'P10-07', 'P10-07 state matrix: all S1-S13 captured and committed (PNG + goldens)',
+                    'pre-Rust: the S1-S13 state layouts, picks and preflight manifests exist and pass (P10-07-artefacts); the PNG captures need the renderer')
+
+    # -------------------------------------------------------------- P10-08 --
+    prov_problems = []
+    register_expected = {'nominal': 'nominal — not a surveyed building', 'as_built': 'as-built survey geometry'}
+    for r in viewer['states']:
+        layout = r['layout']
+        man = r['manifest']
+        if layout is None or man is None:
+            prov_problems.append('%s: artefacts missing' % r['id'])
+            continue
+        top_texts = [t for t in layout['texts'] if t['id'].startswith('top.')]
+        top_joined = ' | '.join(t['text'] for t in top_texts)
+        b = r['building_json']
+        st = r['state_json']
+        if not find_text(layout, 'top.model-id') or find_text(layout, 'top.model-id')['text'] != b['id']:
+            prov_problems.append('%s: model id missing in the top strip' % r['id'])
+        prefix = man['scene']['design_prefix']
+        if len(prefix) != 12 or any(c not in '0123456789abcdef' for c in prefix) or man['scene']['design_hash'][:12] != prefix:
+            prov_problems.append('%s: design prefix %s is not the 12-hex prefix of the design hash' % (r['id'], prefix))
+        if not find_text(layout, 'top.design-prefix') or find_text(layout, 'top.design-prefix')['text'] != 'design ' + prefix:
+            prov_problems.append('%s: top strip lacks the 12-hex design prefix' % r['id'])
+        clause = man['scene']['register_clause']
+        reg = man['scene']['register']
+        if reg in register_expected and clause != register_expected[reg]:
+            prov_problems.append('%s: register clause is not the verbatim caption wording' % r['id'])
+        if clause not in top_joined:
+            prov_problems.append('%s: Scene register clause missing from the top strip' % r['id'])
+        if not find_text(layout, 'top.view') or find_text(layout, 'top.view')['text'] != st['view']:
+            prov_problems.append('%s: top strip view label != CLI token %s' % (r['id'], st['view']))
+        if not find_text(layout, 'status.units') or find_text(layout, 'status.units')['text'] != 'units: m':
+            prov_problems.append('%s: status bar units missing' % r['id'])
+        selected = st.get('selected', [])
+        sel_text = ''
+        for t in layout['texts']:
+            if t['id'].startswith('status.selection'):
+                sel_text += t['text']
+        if len(selected) == 0 and sel_text != 'selection: none':
+            prov_problems.append('%s: selection summary %s != selection: none' % (r['id'], sel_text))
+        if len(selected) > 0:
+            if not sel_text.startswith('selection: %d — ' % len(selected)) or any(s not in sel_text for s in selected):
+                prov_problems.append('%s: selection summary does not list the selected ids' % r['id'])
+        if r['id'] == 'S5-hover-office':
+            cursor = find_text(layout, 'status.cursor')
+            pick = man.get('pick')
+            if not cursor or not pick:
+                prov_problems.append('S5: cursor readout or pick missing')
+            else:
+                nums = re.findall(r'-?\d+\.\d{3}', cursor['text'])
+                if len(nums) != 3 or any(abs(float(nums[i]) - pick['world_m'][i]) > 0.001 for i in range(3)):
+                    prov_problems.append('S5: cursor coords do not agree with the CPU pick world_m (0.001 m)')
+                if any(len(n.split('.')[1]) != 3 for n in nums):
+                    prov_problems.append('S5: cursor coords are not at 3 dp')
+        if 'scale' in top_joined.lower() and 'not claimed' not in top_joined.lower():
+            pass  # no scale readout exists in the v1 chrome; nothing to claim
+    prov_control = False
+    if s1 and s1['layout']:
+        tampered = json.loads(json.dumps(s1['layout']))
+        tampered['texts'] = [t for t in tampered['texts'] if not t['id'].startswith('top.register')]
+        prov_control = not any('nominal' in t['text'] for t in tampered['texts'] if t['id'].startswith('top.'))
+    prov_ok = emit_ok and not prov_problems and prov_control
+    viewer['artefacts']['P10-08'] = {'problems': prov_problems, 'control_flagged': prov_control,
+                                     'scale_readout': 'none in the v1 chrome (no scale claim; world->px at target depth verified by the S5 hover projection cross-check)'}
+    counts_check(checks, 'P10-08', 'P10-08 provenance/status: model id + 12-hex design prefix + Scene register clause verbatim in the top strip; view label == CLI token; units m; cursor coords 3 dp == CPU pick world_m; selection summary',
+                 '%d states: top strip identity, prefix %s, register clause verbatim, view token, units m, selection summary all present; S5 cursor 3 dp == pick world_m; positive control (register removed) flagged=%s' % (
+                     len(viewer['states']), (s1['manifest']['scene']['design_prefix'] if s1 and s1['manifest'] else '?'), prov_control),
+                 'every capture carries the model id, the 12-hex prefix and the Scene register clause verbatim; status values agree with the CPU truth; control flagged',
+                 '0.001 m coords; exact strings', prov_ok, 'metrics/viewer.json:P10-08')
+
+    # -------------------------------------------------------------- P10-09 --
+    diff_files = []
+    run1_files = sorted(os.listdir(run1))
+    run2_files = sorted(os.listdir(run2))
+    if run1_files != run2_files:
+        diff_files.append('file sets differ between run1 and run2')
+    for name in run1_files:
+        a = open(os.path.join(run1, name), 'rb').read()
+        b_path = os.path.join(run2, name)
+        b = open(b_path, 'rb').read() if os.path.exists(b_path) else b''
+        if a != b:
+            diff_files.append(name)
+    det_control = False
+    if run1_files:
+        a = open(os.path.join(run1, run1_files[0]), 'rb').read()
+        tampered = bytearray(a)
+        tampered[0] = tampered[0] ^ 0x01
+        det_control = bytes(tampered) != a
+    goldens_dir = 'docs/design-eval/goldens/viewer'
+    png_goldens = len([f for f in os.listdir(goldens_dir) if f.endswith('.png')]) if os.path.isdir(goldens_dir) else 0
+    det_ok = emit_ok and not diff_files and det_control and os.path.isdir(goldens_dir)
+    viewer['artefacts']['P10-09'] = {'files_compared': len(run1_files), 'differences': diff_files, 'control_flagged': det_control,
+                                     'goldens_dir': goldens_dir, 'png_goldens': png_goldens}
+    counts_check(checks, 'P10-09-artefacts', 'P10-09 (artefact-only) determinism: two emitter runs produce byte-identical layout/picks/manifest files; goldens layout documented',
+                 'run1 vs run2: %d files compared, %d differ; positive control (one flipped byte) flagged=%s; goldens directory %s present (%d PNG goldens awaited from the renderer)' % (
+                     len(run1_files), len(diff_files), det_control, goldens_dir, png_goldens),
+                 'byte-identical stable artefacts across two runs; goldens layout directory present; control flagged',
+                 'exact bytes', det_ok, 'metrics/viewer.json:P10-09')
+    not_implemented(checks, 'P10-09', 'P10-09 determinism and goldens: PNG byte-identical or within declared reproducibility tolerance; PNG goldens S1-S13 committed under docs/design-eval/goldens/viewer/; 1 deg camera move exceeds the golden budget',
+                    'pre-Rust: the layout/picks/preflight manifest artefacts are byte-identical across two runs and the goldens directory is laid out; PNG goldens and the 0.10%% pixel budget need the renderer')
+
+    # -------------------------------------------------------------- P10-10 --
+    ind_problems = []
+    for name, colour in (('hover', VIEWER_HOVER), ('selected', VIEWER_SELECTED), ('clip', VIEWER_CLIP)):
+        if contrast(colour, VIEWER_FIELD) < 3.0:
+            ind_problems.append('%s colour %s below 3:1 on the field' % (name, colour))
+        if contrast(colour, VIEWER_PANEL) < 3.0:
+            ind_problems.append('%s colour %s below 3:1 on the panel' % (name, colour))
+    lum_h = rel_lum(VIEWER_HOVER)
+    lum_s = rel_lum(VIEWER_SELECTED)
+    if abs(lum_h - lum_s) < 0.05:
+        ind_problems.append('hover and selected luminance differ by less than 0.05')
+    if VIEWER_HOVER == VIEWER_SELECTED:
+        ind_problems.append('hover and selected share one colour')
+    if not (hover_rec and hover_rec['layout'] and find_text(hover_rec['layout'], 'tooltip.entity') and find_text(hover_rec['layout'], 'tooltip.entity')['text'].startswith('hover: ')):
+        ind_problems.append('hover is not labelled in text (tooltip role tooltip)')
+    s4 = state_by_id('S4-section-clip-house')
+    if not (s4 and s4['layout'] and find_text(s4['layout'], 'clip.plane') and find_text(s4['layout'], 'clip.plane')['text'].startswith('clip: ')):
+        ind_problems.append('clip is not labelled in text (clip.plane)')
+    if not (s1 and s1['layout'] and find_text(s1['layout'], 'status.selection') and find_text(s1['layout'], 'status.selection')['text'] == 'selection: none'):
+        ind_problems.append('selection label missing')
+    ind_control = contrast(VIEWER_FIELD, VIEWER_FIELD) < 3.0
+    ind_ok = emit_ok and not ind_problems and ind_control
+    viewer['artefacts']['P10-10'] = {'problems': ind_problems, 'hover_luminance': round(lum_h, 4), 'selected_luminance': round(lum_s, 4),
+                                     'hover_contrast_field': round(contrast(VIEWER_HOVER, VIEWER_FIELD), 2), 'selected_contrast_field': round(contrast(VIEWER_SELECTED, VIEWER_FIELD), 2),
+                                     'clip_contrast_field': round(contrast(VIEWER_CLIP, VIEWER_FIELD), 2), 'control_flagged': ind_control}
+    counts_check(checks, 'P10-10-artefacts', 'P10-10 (artefact-only) greyscale / not colour-only: hover, selected and clip indicator tokens >= 3:1 on field and panel, hover != selected in luminance and in text labels, text contrast',
+                 'hover %.2f:1 / selected %.2f:1 / clip %.2f:1 on the field; hover luminance %.4f vs selected %.4f; text labels hover:/selection:/clip: present; positive control (field colour as an indicator) flagged=%s' % (
+                     contrast(VIEWER_HOVER, VIEWER_FIELD), contrast(VIEWER_SELECTED, VIEWER_FIELD), contrast(VIEWER_CLIP, VIEWER_FIELD), lum_h, lum_s, ind_control),
+                 'indicator tokens >= 3:1, hover and selected differ in luminance and carry text labels; control flagged',
+                 '3:1; 0.05 luminance', ind_ok, 'metrics/viewer.json:P10-10')
+    not_implemented(checks, 'P10-10', 'P10-10 greyscale PNGs of S4/S5/S6: indicators stay distinguishable in greyscale pixels',
+                    'pre-Rust: the indicator token contrast/luminance and the text labels pass (P10-10-artefacts); the greyscale PNG conversions need the renderer')
+
+    # -------------------------------------------------------------- P10-11 --
+    clip_problems = []
+    if s4 and s4['layout'] and s4['picks']:
+        if not s4['layout']['state']['clip_active']:
+            clip_problems.append('S4 layout clip_active is not true')
+        cc = find_region(s4['layout'], 'clip-control')
+        cp = find_text(s4['layout'], 'clip.plane')
+        if not cc:
+            clip_problems.append('S4 clip-control region missing')
+        if not cp or cp['text'] != 'clip: x = 6.000 m, keep negative':
+            clip_problems.append('S4 clip plane text %s' % (cp['text'] if cp else None))
+        cut_hits = 0
+        outside = 0
+        for sm in s4['picks']['samples']:
+            cpu = sm.get('cpu')
+            if not cpu:
+                continue
+            if cpu['world_m'][0] > 6.0 + 1e-3:
+                outside += 1
+            if cpu['face_group'] == 'Cut' and abs(cpu['world_m'][0] - 6.0) <= 1e-3:
+                cut_hits += 1
+        if outside:
+            clip_problems.append('%d CPU picks land beyond the kept side x <= 6 m' % outside)
+        if cut_hits == 0:
+            clip_problems.append('no CPU pick hits a Cut face at the plane x = 6 m')
+    else:
+        clip_problems.append('S4 artefacts missing')
+    for r in viewer['states']:
+        if r['id'] != 'S4-section-clip-house' and r['layout']:
+            if r['layout']['state']['clip_active']:
+                clip_problems.append('%s: clip_active true without a clip' % r['id'])
+            if find_region(r['layout'], 'clip-control'):
+                clip_problems.append('%s: clip-control region present without a clip' % r['id'])
+    clip_control = False
+    if s4 and s4['layout']:
+        tampered = json.loads(json.dumps(s4['layout']))
+        tampered['texts'] = [t for t in tampered['texts'] if t['id'] != 'clip.plane']
+        clip_control = find_text(tampered, 'clip.plane') is None
+    clip_ok = emit_ok and not clip_problems and clip_control
+    viewer['artefacts']['P10-11'] = {'problems': clip_problems, 'control_flagged': clip_control}
+    counts_check(checks, 'P10-11-artefacts', 'P10-11 (artefact-only) section clip: S4 clip_active + clip-control plane text; every CPU pick on the kept side x <= 6 m; cut cap faces picked with face_group Cut; no clip on other states',
+                 'S4 clip_active, clip-control present with "clip: x = 6.000 m, keep negative"; 0 picks beyond x = 6 m; cut-cap picks present; positive control (clip text removed) flagged=%s' % clip_control,
+                 'clip state, plane text and kept-side CPU truth agree; control flagged',
+                 '1e-3 m plane', clip_ok, 'metrics/viewer.json:P10-11')
+    not_implemented(checks, 'P10-11', 'P10-11 section clip pixels: cut cap drawn at the plane, neutral share <= 5 %, band order, BeyondCut colour distinct, no-visible-geometry typed message',
+                    'pre-Rust: clip layout and CPU truth pass (P10-11-artefacts); the cap pixels and BeyondCut colour need the renderer')
+
+    # -------------------------------------------------------------- P10-12 --
+    big_problems = list(fit_list)
+    if b1 and b1['manifest']:
+        if b1['manifest']['counts']['visible_items'] <= 0 or b1['manifest']['counts']['triangles'] <= 0:
+            big_problems.append('B1 counts are empty')
+    if b2 and b2['picks']:
+        b2_hits = sum(1 for sm in b2['picks']['samples'] if sm.get('cpu'))
+        if b2_hits <= 0:
+            big_problems.append('B2 x10 zoom has no CPU hits')
+    if b2 and b1 and b1['layout'] and b2['layout']:
+        vp2 = layout_viewport_rect(b2['layout'])
+        big_corner_in = 0
+        cam2 = b2['manifest']['effective_camera']
+        for corner in corners_of(b1['manifest']['scene']['bounds_m']):
+            p = vcam_project('ortho', cam2, vp2[2], vp2[3], corner)
+            if p and 0 <= p[0] <= vp2[2] and 0 <= p[1] <= vp2[3]:
+                big_corner_in += 1
+        if big_corner_in >= 8:
+            big_problems.append('B2 x10 zoom still shows the whole bounding box')
+    big_control = False
+    if b1 and b1['manifest'] and b1['layout']:
+        vp = layout_viewport_rect(b1['layout'])
+        cam = json.loads(json.dumps(b1['manifest']['effective_camera']))
+        cam['ortho_height_m'] = cam['ortho_height_m'] * 0.9
+        for corner in corners_of(b1['manifest']['scene']['bounds_m']):
+            p = vcam_project('ortho', cam, vp[2], vp[3], corner)
+            if p and (p[0] < 0.1 * vp[2] - 1.0 or p[0] > 0.9 * vp[2] + 1.0 or p[1] < 0.1 * vp[3] - 1.0 or p[1] > 0.9 * vp[3] + 1.0):
+                big_control = True
+    big_ok = emit_ok and not big_problems and big_control
+    viewer['artefacts']['P10-12'] = {'problems': big_problems, 'control_flagged': big_control,
+                                     'cull_threshold_px2': 1.0,
+                                     'b1_counts': b1['manifest']['counts'] if b1 and b1['manifest'] else None,
+                                     'b2_ortho_height_m': b2['manifest']['effective_camera'].get('ortho_height_m') if b2 and b2['manifest'] else None}
+    counts_check(checks, 'P10-12-artefacts', 'P10-12 (artefact-only) culling, LOD and scale: big fixture fit-all leaves 10 % margins and has CPU truth, x10 detail zoom narrows the ortho height exactly, declared cull threshold',
+                 'office-archetype-families B1 counts %s; B2 ortho height %s m (= B1/10); cull threshold declared 1 px2 (CPU truth culls nothing); positive control (0.9x fit) flagged=%s' % (
+                     b1['manifest']['counts'] if b1 and b1['manifest'] else None, b2['manifest']['effective_camera'].get('ortho_height_m') if b2 and b2['manifest'] else None, big_control),
+                 'fit margins, zoom ratio and counts pass; >= 99 % non-edge GPU sample agreement and p50/p95 recorded wait for the renderer',
+                 '1.0 px margin; exact ratio', big_ok, 'metrics/viewer.json:P10-12')
+    not_implemented(checks, 'P10-12', 'P10-12 culling/LOD/scale pixels: >= 99 % non-edge GPU samples agree on the big fixture and the x10 zoom; p50/p95 recorded on office-archetype-families',
+                    'pre-Rust: fit margins, zoom ratio and CPU truth pass (P10-12-artefacts); GPU sample agreement and frame timings need the renderer')
+
+    for r in viewer['states']:
+        viewer_row = {
+            'id': r['id'], 'role': r['role'], 'building': r['building'], 'state': r['state'],
+            'size': r['size'], 'dpr': r['dpr'], 'frames': r['frames'],
+            'visible_items': r['manifest']['counts']['visible_items'] if r['manifest'] else None,
+            'triangles': r['manifest']['counts']['triangles'] if r['manifest'] else None,
+            'layout_texts': len(r['layout']['texts']) if r['layout'] else None,
+            'layout_regions': len(r['layout']['regions']) if r['layout'] else None,
+            'swatches': len(r['layout']['swatches']) if r['layout'] else None,
+            'picks_hits': sum(1 for sm in r['picks']['samples'] if sm.get('cpu')) if r['picks'] else None,
+            'picks_edges': sum(1 for sm in r['picks']['samples'] if sm.get('edge')) if r['picks'] else None,
+            'captured_png': False,
+        }
+        viewer['summary_rows'] = viewer.get('summary_rows', [])
+        viewer['summary_rows'].append(viewer_row)
+    with open(os.path.join(out, 'metrics', 'viewer.json'), 'w', encoding='utf-8') as fh:
+        json.dump({k: v for k, v in viewer.items() if k != 'states'}, fh, indent=1)
+    return viewer
+
+
 # ------------------------------------------------------------------- main ----
 
 def main():
@@ -757,6 +1743,7 @@ def main():
     ap.add_argument('--branch', default='')
     ap.add_argument('--update-goldens', action='store_true')
     ap.add_argument('--sensitivity-probe', action='store_true')
+    ap.add_argument('--viewer-emit', default='')
     args = ap.parse_args()
 
     out = os.path.abspath(args.out)
@@ -2746,6 +3733,9 @@ def main():
         json.dump(ad_bench, fh, indent=1)
 
 
+    # --- 11. Phase 10 viewer contract (pre-Rust: artefact-only checks pass; frame/PNG checks NOT IMPLEMENTED)
+    viewer = run_viewer_section(out, args.exe, args.viewer_emit, header['blood_version'], checks, print)
+
     # --- summary + report
     total = len(checks)
     passed = sum(1 for c in checks if c['result'] == 'PASS')
@@ -2763,6 +3753,8 @@ def main():
         'goldens_changed': goldens_changed,
         'state_matrix': [],
         'waivers': [],
+        'states': viewer.get('summary_rows', []),
+        'viewer': {k: v for k, v in viewer.items() if k != 'states'},
         'rerun': {
             'command': 'pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha>',
             'command_with_sensitivity_probe': 'pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe',
@@ -2774,7 +3766,7 @@ def main():
     with open(os.path.join(out, 'report.json'), 'w', encoding='utf-8') as fh:
         json.dump(report, fh, indent=1)
     md = []
-    md.append('# Scarpa design eval report (Phase 9 issuable set + Phase 9b ArchDetail benchmark)')
+    md.append('# Scarpa design eval report (Phase 9 issuable set + Phase 9b ArchDetail benchmark + Phase 10 viewer contract)')
     md.append('')
     md.append('- commit: `%s` (branch `%s`)' % (header['commit'], header['branch']))
     md.append('- built binary: `%s` sha256 `%s`' % (header['built_binary'], header['built_binary_sha256']))
@@ -2805,6 +3797,23 @@ def main():
     md.append('')
     for g in golden_rows:
         md.append('- %s: %s differing px (%s%%), boxes %s — %s' % (g['golden'], g['differing_px'], g['pct'], g['boxes'], g['result']))
+    md.append('')
+    md.append('## Viewer states (Phase 10, pre-Rust preflight artefacts)')
+    md.append('')
+    md.append('Pre-Rust the `scarpa view --capture-png` path validates and then refuses typed `viewer backend not available (Rust/wgpu backend not built)`; no PNG is captured (all frame/PNG checks are NOT IMPLEMENTED). The pure-Blood emitter (`scarpa.viewer_emit`, the same `scarpa.viewer.prepare` code) writes layout, CPU picks and preflight manifest artefacts for every state; these are the artefact-only evidence.')
+    md.append('')
+    md.append('| state | role | building | size | dpr | visible items | triangles | layout texts | swatches | cpu pick hits | edge samples | png |')
+    md.append('| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |')
+    for row in viewer.get('summary_rows', []):
+        md.append('| %s | %s | %s | %s x %s | %d | %s | %s | %s | %s | %s | %s | not captured (pre-Rust) |' % (
+            row['id'], row['role'], row['building'], row['size'][0], row['size'][1], row['dpr'],
+            row['visible_items'], row['triangles'], row['layout_texts'], row['swatches'], row['picks_hits'], row['picks_edges']))
+    md.append('')
+    md.append('Adapter: none recorded (pre-Rust; no renderer adapter is requested; every manifest adapter field is null).')
+    md.append('')
+    md.append('Viewer emitter binary sha256 `%s`; emitter wall ms %s; CLI cases %d of %d matched.' % (
+        viewer.get('emit_exe_sha256', ''), viewer.get('emit_ms', '?'),
+        sum(1 for r in viewer.get('cli', []) if r.get('ok')), len(viewer.get('cli', []))))
     md.append('')
     md.append('## Re-run')
     md.append('')

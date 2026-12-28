@@ -4311,6 +4311,32 @@ pub fn section_has_beyond_cut(scene: Scene, view: ViewDefinition) -> bool {
     false
 }
 
+/// Core-owned register clause of the Scene's provenance register. This is
+/// the exact wording the diagnostic caption prints after "Model
+/// representation: " — the viewer top strip prints the same clause verbatim
+/// and never re-words it (north-star: an output's register claim is
+/// core-owned, never re-worded by a backend).
+pub fn register_clause(facts: CaptionFacts) -> str {
+    register_clause_for(facts.register, facts.fact_count, facts.estimate_count)
+}
+
+/// Register clause from a provenance register and ledger counts (same wording
+/// as `register_clause(facts)`; the viewer uses it for an empty model whose
+/// Scene is not built).
+pub fn register_clause_for(register: GeometryRegister, fact_count: u64, estimate_count: u64) -> str {
+    match register {
+        .Nominal => "nominal — not a surveyed building",
+        .AsBuilt => "as-built survey geometry",
+        .DocumentedReconstruction => "documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: ${fact_count} published facts, ${estimate_count} estimates)",
+    }
+}
+
+/// Core-owned legend panel title ("Materials") shared by every backend;
+/// never re-worded.
+pub fn legend_title() -> str {
+    "Materials"
+}
+
 /// glazing facts). The word "substrate" is not used for the datum layer.
 pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, drawn_polygon_count: u64) -> CaptionLines {
     let facts = scene.facts.clone()
@@ -4330,11 +4356,7 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     }
     let sentences: Vec<str> = []
     sentences.push("Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and not an interactive viewer.")
-    match facts.register {
-        .Nominal => sentences.push("Model representation: nominal — not a surveyed building."),
-        .AsBuilt => sentences.push("Model representation: as-built survey geometry."),
-        .DocumentedReconstruction => sentences.push("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: ${facts.fact_count} published facts, ${facts.estimate_count} estimates)."),
-    }
+    sentences.push("Model representation: ${register_clause(facts)}.")
     match view.kind {
         .Plan => match view.cut {
             .Some(cut) => {
@@ -4469,7 +4491,7 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
         facts_line: facts_line,
         faces_line: faces_line,
         scope_lines: scope_lines,
-        legend_title: "Materials",
+        legend_title: legend_title(),
         legend_subtitle: "evaluated material id to flat colour",
         neutral_label: "unmapped / neutral face",
         legend_notes: note_lines,

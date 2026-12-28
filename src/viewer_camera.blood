@@ -1,0 +1,495 @@
+/// Phase 10 viewer camera math (pure Blood, deterministic, no wall clock).
+///
+/// This module is the single source of the 3D viewer's camera: the orbit pose
+/// (target, yaw, pitch, distance), the orthographic and perspective projection
+/// matrices in world metres and logical viewport pixels, the interactive
+/// operations (orbit, pan, cursor-anchored zoom, fit-all, reset,
+/// ortho/perspective toggle, pitch clamp) and the deterministic transition
+/// curve (`motion` lerp). It is also the CPU truth for picking: the ray
+/// unprojection here is what `scarpa.viewer_pick` casts against the Scene.
+///
+/// Conventions (declared, never inferred):
+/// - World is right-handed, Z up, metres. `yaw_deg` is the azimuth of the eye
+///   around +Z measured so that yaw 0 looks from -Y toward +Y (the `elevation`
+///   direction) and yaw 45, pitch 30 looks from (+X, -Y, +Z) (the
+///   `axonometric` octant); `pitch_deg` is the elevation of the eye above the
+///   target plane, clamped to +/-89 deg.
+/// - The eye sits at `target + distance * (cos(pitch) sin(yaw),
+///   -cos(pitch) cos(yaw), sin(pitch))`. Forward points from the eye to the
+///   target; right = forward x world_up (+Z); up = right x forward.
+/// - Logical viewport pixels are 0-based, origin top-left, x right, y down.
+/// - Orthographic: `ortho_height_m` is the world height visible vertically;
+///   pixels per metre = viewport_height / ortho_height_m on both axes.
+/// - Perspective: `fov_deg` is the vertical field of view; focal length in
+///   pixels = (viewport_height / 2) / tan(fov / 2); a world point at depth
+///   `t` along forward from the eye projects to (w/2 + x_r * focal / t,
+///   h/2 - y_u * focal / t).
+/// - Transition curve: smoothstep t' = t*t*(3 - 2t) on the clamped progress,
+///   then a field-by-field linear interpolation. 180 ms declared maximum;
+///   reduced motion collapses transitions to 0 ms (no wall clock is read).
+namespace scarpa.viewer_camera
+
+@derive(std.Eq, Copy)
+pub struct Vec3 {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+pub fn v3(x: f64, y: f64, z: f64) -> Vec3 {
+    Vec3 { x: x, y: y, z: z }
+}
+
+pub fn Vec3.add(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+pub fn Vec3.sub(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+
+pub fn Vec3.scale(a: Vec3, k: f64) -> Vec3 {
+    Vec3 { x: a.x * k, y: a.y * k, z: a.z * k }
+}
+
+pub fn Vec3.dot(a: Vec3, b: Vec3) -> f64 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 {
+        x: a.y * b.z - a.z * b.y,
+        y: a.z * b.x - a.x * b.z,
+        z: a.x * b.y - a.y * b.x,
+    }
+}
+
+pub fn Vec3.length(a: Vec3) -> f64 {
+    std.f64.sqrt(a.dot(a))
+}
+
+pub fn Vec3.normalised(a: Vec3) -> Vec3 {
+    let length = a.length()
+    if length <= 0.000_000_000_001 { Vec3 { x: 0.0, y: 0.0, z: 0.0 } } else { a.scale(1.0 / length) }
+}
+
+@derive(std.Eq, Copy)
+pub enum Projection {
+    Ortho,
+    Perspective,
+}
+
+pub fn Projection.key(projection: Projection) -> str {
+    match projection {
+        .Ortho => "ortho",
+        .Perspective => "perspective",
+    }
+}
+
+/// Viewer camera pose. `ortho_height_m` is > 0 and `fov_deg` is 0 for an
+/// orthographic camera; `fov_deg` is in 10..90 and `ortho_height_m` is 0 for a
+/// perspective camera. `pitch_deg` is always stored clamped to +/-89.
+@derive(std.Eq)
+pub struct Camera {
+    pub target: Vec3,
+    pub yaw_deg: f64,
+    pub pitch_deg: f64,
+    pub distance_m: f64,
+    pub ortho_height_m: f64,
+    pub fov_deg: f64,
+    pub projection: Projection,
+}
+
+@derive(std.Eq)
+pub struct Basis {
+    pub forward: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+}
+
+@derive(std.Eq, Copy)
+pub struct Projected {
+    pub x_px: f64,
+    pub y_px: f64,
+    /// Depth along `forward` from the eye, in metres (> 0 in front of the eye).
+    pub depth_m: f64,
+}
+
+@derive(std.Eq, Copy)
+pub struct Ray {
+    pub origin: Vec3,
+    pub direction: Vec3,
+}
+
+pub fn pitch_limit_deg() -> f64 {
+    89.0
+}
+
+/// Clamp a pitch to the declared +/-89 deg limit (the viewer never looks
+/// exactly straight down or up; no discontinuity at the limit).
+pub fn clamp_pitch(pitch_deg: f64) -> f64 {
+    std.f64.clamp(pitch_deg, -89.0, 89.0)
+}
+
+pub fn to_radians(deg: f64) -> f64 {
+    deg * std.f64.PI / 180.0
+}
+
+pub fn to_degrees(rad: f64) -> f64 {
+    rad * 180.0 / std.f64.PI
+}
+
+pub fn default_fov_deg() -> f64 {
+    45.0
+}
+
+/// Orthographic camera constructor: the ortho height must be > 0.
+pub fn ortho_camera(target: Vec3, yaw_deg: f64, pitch_deg: f64, distance_m: f64, ortho_height_m: f64) -> Camera {
+    Camera {
+        target: target,
+        yaw_deg: yaw_deg,
+        pitch_deg: clamp_pitch(pitch_deg),
+        distance_m: distance_m,
+        ortho_height_m: ortho_height_m,
+        fov_deg: 0.0,
+        projection: .Ortho,
+    }
+}
+
+/// Perspective camera constructor: the vertical fov must be in 10..90 deg.
+pub fn perspective_camera(target: Vec3, yaw_deg: f64, pitch_deg: f64, distance_m: f64, fov_deg: f64) -> Camera {
+    Camera {
+        target: target,
+        yaw_deg: yaw_deg,
+        pitch_deg: clamp_pitch(pitch_deg),
+        distance_m: distance_m,
+        ortho_height_m: 0.0,
+        fov_deg: fov_deg,
+        projection: .Perspective,
+    }
+}
+
+/// Camera with its pitch re-clamped (every operation returns a normalised
+/// camera; the invariant `-89 <= pitch_deg <= 89` always holds).
+pub fn normalised(camera: Camera) -> Camera {
+    let out = Camera {
+        target: camera.target,
+        yaw_deg: camera.yaw_deg,
+        pitch_deg: clamp_pitch(camera.pitch_deg),
+        distance_m: camera.distance_m,
+        ortho_height_m: camera.ortho_height_m,
+        fov_deg: camera.fov_deg,
+        projection: camera.projection,
+    }
+    if camera.projection == .Ortho {
+        out.fov_deg = 0.0
+    } else {
+        out.ortho_height_m = 0.0
+    }
+    out
+}
+
+/// Unit eye offset direction from the target (cos(pitch) sin(yaw),
+/// -cos(pitch) cos(yaw), sin(pitch)).
+pub fn eye_offset_direction(yaw_deg: f64, pitch_deg: f64) -> Vec3 {
+    let yaw = to_radians(yaw_deg)
+    let pitch = to_radians(clamp_pitch(pitch_deg))
+    let cos_pitch = std.f64.cos(pitch)
+    Vec3 {
+        x: cos_pitch * std.f64.sin(yaw),
+        y: -cos_pitch * std.f64.cos(yaw),
+        z: std.f64.sin(pitch),
+    }
+}
+
+/// Eye position in world metres.
+pub fn eye(camera: Camera) -> Vec3 {
+    camera.target.add(eye_offset_direction(camera.yaw_deg, camera.pitch_deg).scale(camera.distance_m))
+}
+
+/// Orthonormal view basis: forward (eye -> target), right (screen +x), up
+/// (screen +y in world). right = forward x world_up, up = right x forward.
+pub fn basis(camera: Camera) -> Basis {
+    let forward = eye_offset_direction(camera.yaw_deg, camera.pitch_deg).scale(-1.0)
+    let right = forward.cross(Vec3 { x: 0.0, y: 0.0, z: 1.0 }).normalised()
+    let up = right.cross(forward).normalised()
+    Basis { forward: forward, right: right, up: up }
+}
+
+/// Pixels per world metre at the target depth: the ortho scale
+/// (height / ortho_height_m) or the perspective scale at `distance_m`
+/// ((height / 2) / tan(fov / 2) / distance_m).
+pub fn px_per_metre_at_target(camera: Camera, viewport_h: f64) -> f64 {
+    if camera.projection == .Ortho {
+        if camera.ortho_height_m <= 0.0 { return 0.0 }
+        viewport_h / camera.ortho_height_m
+    } else {
+        let focal = (viewport_h * 0.5) / std.f64.tan(to_radians(camera.fov_deg) * 0.5)
+        if camera.distance_m <= 0.0 { return 0.0 }
+        focal / camera.distance_m
+    }
+}
+
+/// Focal length in pixels of a perspective camera (0 for ortho).
+pub fn focal_px(camera: Camera, viewport_h: f64) -> f64 {
+    if camera.projection == .Ortho { 0.0 } else { (viewport_h * 0.5) / std.f64.tan(to_radians(camera.fov_deg) * 0.5) }
+}
+
+/// Project a world point (metres) to logical viewport pixels. Returns None
+/// when a perspective point lies at or behind the eye plane.
+pub fn project(camera: Camera, viewport_w: f64, viewport_h: f64, world: Vec3) -> Option<Projected> {
+    let b = basis(camera)
+    let rel = world.sub(camera.target)
+    let x_r = rel.dot(b.right)
+    let y_u = rel.dot(b.up)
+    let z_f = rel.dot(b.forward)
+    if camera.projection == .Ortho {
+        let scale = px_per_metre_at_target(camera, viewport_h)
+        .Some(Projected {
+            x_px: viewport_w * 0.5 + x_r * scale,
+            y_px: viewport_h * 0.5 - y_u * scale,
+            depth_m: camera.distance_m + z_f,
+        })
+    } else {
+        let depth = camera.distance_m + z_f
+        if depth <= 0.000_000_001 { return .None }
+        let focal = focal_px(camera, viewport_h)
+        .Some(Projected {
+            x_px: viewport_w * 0.5 + x_r * focal / depth,
+            y_px: viewport_h * 0.5 - y_u * focal / depth,
+            depth_m: depth,
+        })
+    }
+}
+
+/// World ray through a logical viewport pixel (0-based, top-left origin).
+/// The direction is unit length and points from the eye into the scene. For
+/// the orthographic camera the origin is placed one kilometre on the eye
+/// side of the target plane (opposite `forward`) so every scene point lies at t > 0.
+pub fn screen_ray(camera: Camera, viewport_w: f64, viewport_h: f64, x_px: f64, y_px: f64) -> Ray {
+    let b = basis(camera)
+    if camera.projection == .Ortho {
+        let scale = px_per_metre_at_target(camera, viewport_h)
+        let sx = if scale > 0.0 { (x_px - viewport_w * 0.5) / scale } else { 0.0 }
+        let sy = if scale > 0.0 { (viewport_h * 0.5 - y_px) / scale } else { 0.0 }
+        let on_plane = camera.target.add(b.right.scale(sx)).add(b.up.scale(sy))
+        let origin = on_plane.sub(b.forward.scale(1000.0))
+        Ray { origin: origin, direction: b.forward }
+    } else {
+        let focal = focal_px(camera, viewport_h)
+        let sx = (x_px - viewport_w * 0.5) / focal
+        let sy = (viewport_h * 0.5 - y_px) / focal
+        let direction = b.forward.add(b.right.scale(sx)).add(b.up.scale(sy)).normalised()
+        Ray { origin: eye(camera), direction: direction }
+    }
+}
+
+// ------------------------------------------------------------- interaction --
+
+/// Orbit: 0.25 deg per pixel of drag on both yaw and pitch; pitch clamps at
+/// +/-89 deg with no discontinuity and yaw is unbounded.
+pub fn orbit(camera: Camera, dx_px: f64, dy_px: f64) -> Camera {
+    let out = normalised(camera)
+    out.yaw_deg = camera.yaw_deg + 0.25 * dx_px
+    out.pitch_deg = clamp_pitch(camera.pitch_deg + 0.25 * dy_px)
+    out
+}
+
+/// Pan: 1:1 with the pointer at the target depth. Dragging the pointer right
+/// moves the model right by the same number of pixels; dragging down moves it
+/// down.
+pub fn pan(camera: Camera, dx_px: f64, dy_px: f64, viewport_h: f64) -> Camera {
+    let out = normalised(camera)
+    let scale = px_per_metre_at_target(camera, viewport_h)
+    if scale <= 0.0 { return out }
+    let b = basis(camera)
+    out.target = camera.target.sub(b.right.scale(dx_px / scale)).add(b.up.scale(dy_px / scale))
+    out
+}
+
+/// Zoom anchored at the cursor: positive `notches` zoom in, each notch
+/// multiplies the ortho height (or the eye distance) by 0.9. The world point
+/// on the target plane under the cursor stays under the cursor exactly.
+pub fn zoom_at(camera: Camera, notches: f64, x_px: f64, y_px: f64, viewport_w: f64, viewport_h: f64) -> Camera {
+    let out = normalised(camera)
+    let scale_before = px_per_metre_at_target(camera, viewport_h)
+    if scale_before <= 0.0 { return out }
+    let factor = std.f64.pow(0.9, notches)
+    if camera.projection == .Ortho {
+        let height = camera.ortho_height_m * factor
+        out.ortho_height_m = std.f64.clamp(height, 0.0001, 1_000_000.0)
+    } else {
+        let distance = camera.distance_m * factor
+        out.distance_m = std.f64.clamp(distance, 0.001, 1_000_000.0)
+    }
+    let scale_after = px_per_metre_at_target(out, viewport_h)
+    let b = basis(camera)
+    let offset_x = (x_px - viewport_w * 0.5) / scale_before
+    let offset_y = (viewport_h * 0.5 - y_px) / scale_before
+    let anchor = camera.target.add(b.right.scale(offset_x)).add(b.up.scale(offset_y))
+    let new_x = (x_px - viewport_w * 0.5) / scale_after
+    let new_y = (viewport_h * 0.5 - y_px) / scale_after
+    out.target = anchor.sub(b.right.scale(new_x)).sub(b.up.scale(new_y))
+    out
+}
+
+/// Fit-all: re-centre the target on the bounding box and set the ortho
+/// height (or perspective distance) so every bounding-box corner stays inside
+/// the viewport inset by a 10 % margin on all four sides (one corner touches
+/// a margin edge when the box is non-degenerate). Nothing about the yaw or
+/// pitch changes.
+pub fn fit_all(camera: Camera, lo_m: Vec3, hi_m: Vec3, viewport_w: f64, viewport_h: f64) -> Camera {
+    let out = normalised(camera)
+    let centre = Vec3 { x: (lo_m.x + hi_m.x) * 0.5, y: (lo_m.y + hi_m.y) * 0.5, z: (lo_m.z + hi_m.z) * 0.5 }
+    out.target = centre
+    let b = basis(out)
+    let xs = [lo_m.x, hi_m.x]
+    let ys = [lo_m.y, hi_m.y]
+    let zs = [lo_m.z, hi_m.z]
+    let half_w: f64 = 0.0
+    let half_h: f64 = 0.0
+    let min_f: f64 = 1.0e30
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                let corner = Vec3 { x: xs[ix], y: ys[iy], z: zs[iz] }
+                let rel = corner.sub(centre)
+                let x_r = std.f64.abs(rel.dot(b.right))
+                let y_u = std.f64.abs(rel.dot(b.up))
+                let z_f = rel.dot(b.forward)
+                if x_r > half_w { half_w = x_r }
+                if y_u > half_h { half_h = y_u }
+                if z_f < min_f { min_f = z_f }
+            }
+        }
+    }
+    if viewport_w <= 0.0 || viewport_h <= 0.0 {
+        return out
+    }
+    let margin = 0.8
+    if out.projection == .Ortho {
+        let fit_h = 2.0 * half_h / margin
+        let fit_w = 2.0 * half_w * viewport_h / (margin * viewport_w)
+        let chosen = if fit_h > fit_w { fit_h } else { fit_w }
+        out.ortho_height_m = std.f64.max(chosen, 0.01)
+    } else {
+        let tan_v = std.f64.tan(to_radians(out.fov_deg) * 0.5)
+        let tan_h = tan_v * viewport_w / viewport_h
+        let mut_distance: f64 = 0.01 - min_f
+        for ix in 0..2 {
+            for iy in 0..2 {
+                for iz in 0..2 {
+                    let corner = Vec3 { x: xs[ix], y: ys[iy], z: zs[iz] }
+                    let rel = corner.sub(centre)
+                    let x_r = std.f64.abs(rel.dot(b.right))
+                    let y_u = std.f64.abs(rel.dot(b.up))
+                    let z_f = rel.dot(b.forward)
+                    let need_x = x_r / (margin * tan_h) - z_f
+                    let need_y = y_u / (margin * tan_v) - z_f
+                    if need_x > mut_distance { mut_distance = need_x }
+                    if need_y > mut_distance { mut_distance = need_y }
+                }
+            }
+        }
+        out.distance_m = std.f64.max(mut_distance, 0.01)
+    }
+    out
+}
+
+/// Reset view: return the declared home pose (the pose captured when the
+/// view opened). Reset never edits the Scene or the state.
+pub fn reset_to(home: Camera) -> Camera {
+    normalised(home)
+}
+
+/// Ortho <-> perspective toggle: keeps the yaw, pitch and target, and picks
+/// the ortho height / fov pair so the pixel scale at the target depth is
+/// identical on both sides (the pivot's screen position and the view
+/// direction are preserved). The perspective fov is 45 deg unless the camera
+/// already carries a valid one.
+pub fn toggle_projection(camera: Camera, viewport_w: f64, viewport_h: f64) -> Camera {
+    let _ = viewport_w
+    let _ = viewport_h
+    let out = normalised(camera)
+    if camera.projection == .Ortho {
+        let fov = default_fov_deg()
+        out.projection = .Perspective
+        out.fov_deg = fov
+        out.ortho_height_m = 0.0
+        out.distance_m = camera.ortho_height_m / (2.0 * std.f64.tan(to_radians(fov) * 0.5))
+    } else {
+        out.projection = .Ortho
+        out.ortho_height_m = 2.0 * camera.distance_m * std.f64.tan(to_radians(camera.fov_deg) * 0.5)
+        out.fov_deg = 0.0
+    }
+    out
+}
+
+// -------------------------------------------------------------- transition --
+
+/// Declared transition duration cap in milliseconds (no wall clock is read;
+/// the caller owns the clock and the reduced-motion preference).
+pub fn transition_max_ms() -> f64 {
+    180.0
+}
+
+/// Reduced motion collapses transitions to 0 ms.
+pub fn transition_ms(reduced_motion: bool) -> f64 {
+    if reduced_motion { 0.0 } else { transition_max_ms() }
+}
+
+/// Declared deterministic transition curve: smoothstep on the clamped
+/// progress (t' = t*t*(3 - 2t); t' = t at 0, 0.5 and 1).
+pub fn transition_curve(progress: f64) -> f64 {
+    let p = std.f64.clamp(progress, 0.0, 1.0)
+    p * p * (3.0 - 2.0 * p)
+}
+
+/// Deterministic mid-transition frame: `camera = lerp(from, camera, curve)`
+/// through the declared curve. Both cameras share the state's projection; the
+/// result is normalised (pitch clamped).
+pub fn apply_motion(from: Camera, to: Camera, progress: f64) -> Camera {
+    let t = transition_curve(progress)
+    let out = normalised(to)
+    out.target = Vec3 {
+        x: std.f64.lerp(from.target.x, to.target.x, t),
+        y: std.f64.lerp(from.target.y, to.target.y, t),
+        z: std.f64.lerp(from.target.z, to.target.z, t),
+    }
+    out.yaw_deg = std.f64.lerp(from.yaw_deg, to.yaw_deg, t)
+    out.pitch_deg = clamp_pitch(std.f64.lerp(from.pitch_deg, to.pitch_deg, t))
+    out.distance_m = std.f64.lerp(from.distance_m, to.distance_m, t)
+    if to.projection == .Ortho {
+        out.ortho_height_m = std.f64.lerp(from.ortho_height_m, to.ortho_height_m, t)
+        out.fov_deg = 0.0
+    } else {
+        out.fov_deg = std.f64.lerp(from.fov_deg, to.fov_deg, t)
+        out.ortho_height_m = 0.0
+    }
+    out.projection = to.projection
+    out
+}
+
+/// Home camera of a view direction (the ViewDefinition direction points from
+/// the scene toward the viewer): yaw/pitch derived from that direction, ortho
+/// projection, fit-all over the bounds (or a 10 m default view when the scene
+/// has no geometry).
+pub fn view_home_camera(direction_x: f64, direction_y: f64, direction_z: f64, has_bounds: bool, lo_m: Vec3, hi_m: Vec3, viewport_w: f64, viewport_h: f64) -> Camera {
+    let unit = v3(direction_x, direction_y, direction_z).normalised()
+    let yaw = to_degrees(std.f64.atan2(unit.x, -unit.y))
+    let pitch = clamp_pitch(to_degrees(std.f64.asin(std.f64.clamp(unit.z, -1.0, 1.0))))
+    let centre = if has_bounds {
+        Vec3 { x: (lo_m.x + hi_m.x) * 0.5, y: (lo_m.y + hi_m.y) * 0.5, z: (lo_m.z + hi_m.z) * 0.5 }
+    } else {
+        Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    }
+    let mut_seed = ortho_camera(centre, yaw, pitch, 10.0, 10.0)
+    if has_bounds {
+        let fitted = fit_all(mut_seed, lo_m, hi_m, viewport_w, viewport_h)
+        let diagonal = hi_m.sub(lo_m).length()
+        fitted.distance_m = std.f64.max(diagonal * 2.0, 10.0)
+        normalised(fitted)
+    } else {
+        mut_seed
+    }
+}
