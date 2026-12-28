@@ -3,7 +3,7 @@
 **Status:** the two gaps the Consultant named before authoring real-building
 P1 fixtures are closed in software — (a) all four principal elevations and
 (b) the published-fact provenance channel — and the first real-building
-fixture, GP-01b HAPCo House No. 26-4 (HABS HI-547), is authored as a
+fixture, GP-01b HAPCo House, 644 Lanai Avenue (HABS HI-547), is authored as a
 **documented reconstruction from published dimensions — not a survey; not the
 real building**. Nothing here is signed off: A7 review and Consultant
 D-scoring are outstanding. This is not a claim that P1 exit is accepted.
@@ -153,14 +153,17 @@ Schema v5 changes only the `schema_version` line of persisted models:
   panel-centring fix the three committed sheets — ordinary-house A101, HAPCo
   A101 and HAPCo A201 — were regenerated; see §1 and §6.)
 
-## 3. GP-01b — HAPCo House No. 26-4 (HABS HI-547)
+## 3. GP-01b — HAPCo House, 644 Lanai Avenue (HABS HI-547)
 
 The first real-building fixture. Full provenance register, checks and the
 A1–A7 checklist: [docs/fixtures/hapco-house-26-4.md](fixtures/hapco-house-26-4.md).
 
 - Generator `scarpa.examples.hapco_house_26_4()`; CLI
   `scarpa example hapco-house-26-4 examples/hapco-house-26-4.scarpa.json`.
-  Schema v5, digest `89db5298cc1c`, representation `DocumentedReconstruction`
+  Schema v5, digest `89db5298cc1c` at this Phase 3 head — **superseded**: the
+  Archivist's source-fact sign-off (2026-12-28) corrected two ledger values
+  and the building name, re-pinning the digest to `5edc9313d1a6` in the
+  Phase 4 branch (see §7). Representation `DocumentedReconstruction`
   on every geometry source, ledger **15 published facts + 7 estimates**.
 - Source: HABS HI-547 / LOC `hi0934`, sheet 2 of 3 ("Floor Plan and
   Sections"), public domain, read at full resolution by the Archivist on
@@ -168,8 +171,8 @@ A1–A7 checklist: [docs/fixtures/hapco-house-26-4.md](fixtures/hapco-house-26-4
   length chain 5′-0¾″ + 21′-5¾″ + 10′-0″, depth chain 5′-3″ + 4′-9½″ +
   8′-3½″, wall height 7′-10″ (2.3876 m), ridge 16′-3½″ (4.9657 m above the
   lower datum), eave overhang 2′-4½″ (0.7239 m), roof pitch 6/12, finish
-  notes (corrugated metal roof, wood boards cladding, wood floors, concrete
-  garage floor). Derived: gross rectangle 62.2385852 m², raised living floor
+  notes (corrugated metal roof, `1" × 11 5/8" WD. BOARDS` cladding, wood
+  floor, lanai WOOD DECK, concrete garage floor). Derived: gross rectangle 62.2385852 m², raised living floor
   +1.1811 m, wall plate +3.5687 m. Estimates (labelled): wall thickness
   0.1524 m, slab depths, roof-band thickness 0.100 m, and three opening
   placeholders (one door, two windows) with 24 mm clear-glass infill panes.
@@ -188,8 +191,9 @@ A1–A7 checklist: [docs/fixtures/hapco-house-26-4.md](fixtures/hapco-house-26-4
   DERIVED 21 / ESTIMATES 7`) and A201 (four principal elevations; `FACTS 15 /
   DERIVED 4 / ESTIMATES 7`).
 - Honest gaps: rooms, stair, posts, closets and the enclosed lower garage
-  storey wait on the 14 HABS data pages; they are **Unchecked**, not modelled
-  and not invented. NDSS `Unchecked(inapplicable jurisdiction)`. A1–A7 status
+  storey are not modelled; the 14 HABS data pages carry no room or stair
+  dimensions, so they are **Unchecked**, not invented. NDSS
+  `Unchecked(inapplicable jurisdiction)`. A1–A7 status
   and the Consultant checks that are computable are recorded in the fixture
   doc; **A7 is pending** sign-off.
 
@@ -274,7 +278,51 @@ timeout. Numbers are one host's recording, not a benchmark claim.
   detail (`a nominal or as-built model asserts no published facts`). The
   fixture A4 row is now sustained by a passing panel-containment test.
 
-## 7. What this does and does not claim
+## 7. Source-fact corrections (2026-12-28, Phase 4 branch)
+
+The Archivist's formal GP-01b source-fact sign-off against HABS HI-547 /
+LOC `hi0934` (brief `e2665d31` rev 2; 14 data pages read 2026-12-27,
+sheet 2 re-cropped 2026-12-28) was **conditional on corrections**, applied as
+a separate commit on `feature/scarpa-phase4-p1-fixtures` that does not touch
+the Phase 4 fixtures:
+
+1. **Ledger `floor-finish-note` value corrected** — sheet 2 labels the lanai
+   **WOOD DECK** (not wood floor); 101 LIVING ROOM, 102 KITCHEN and 103/104
+   BEDROOM are WOOD FLOOR; 106 GARAGE is CONCRETE; 105 BATHROOM carries no
+   finish note.
+2. **Ledger `wall-cladding-note` sharpened** to the exact section A note
+   `1" × 11 5/8" WD. BOARDS`.
+3. **`wall-thickness` estimate rationale reworded** — the data pages
+   supersede the placeholder (single-wall boards 7/8″ thick); the modelled
+   0.1524 m thickness is **unchanged** (v2 follow-up), still a labelled
+   ESTIMATE.
+4. **Document room labels corrected** — full-resolution re-crops show
+   103 BEDROOM, 104 BEDROOM, 105 BATHROOM (the earlier "103 BATHROOM / 105
+   BEDROOM" was a thumbnail misread, withdrawn); the address is read directly
+   from data pages p.1–2; the stale "room layout waits on the 14 data pages"
+   wording is replaced because the data pages contain **no room dimensions**
+   (rooms remain Unchecked).
+5. **Building name corrected** — "No. 26-4" is not on HI-547; the record is
+   "HAPCo House, 644 Lanai Avenue". `hapco-house-26-4` is retained only as
+   the command/file/id slug.
+6. **New §6 "Source conflict register (HABS-internal)"** in the fixture doc:
+   the fixture follows sheet 2 for all geometry and quotes both sources
+   (width 18′-4″ vs 18′-5″; depth 36′-6½″ vs 35′-11¾″; garage 10′-0″ vs
+   9′-7¾″; ridge 16′-3½″ vs 16′-7″; gable planes drawn vs text "hipped";
+   room 103 BEDROOM vs enclosed porch/laundry) plus the data-page build-up
+   facts as context only.
+7. **Re-pin** — the ledger value and name changes move the design digest from
+   `89db5298cc1c` to **`5edc9313d1a6`**. All 17 HAPCo committed artifacts
+   (example JSON, 7 renders, 6 schedules, sheets A101/A201), the tests and
+   the digest references in this doc, the fixture doc, README and BUILD were
+   regenerated/updated. Every non-HAPCo digest and artifact is unchanged
+   (wall `6b222819a37c`, wave-field `7577213a4a30`, layered `12c091dbb8d0`,
+   highrise `eb6bdb1c8aa1`, ordinary-house `13be9e55ca69`; ordinary-house,
+   wave-field, wall and insulated-wall outputs byte-identical). The earlier
+   sign-off pin (`d30c9e4` / `89db5298cc1c`) is superseded; the re-pinned
+   digest awaits re-sign-off.
+
+## 8. What this does and does not claim
 
 - **Does:** closes the two software gaps (four principal elevations; a
   published-fact provenance channel that reads honestly on every output) and

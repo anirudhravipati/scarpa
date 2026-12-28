@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="861" viewBox="0 0 1120 861" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>hapco-house-26-4 - HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from published dimensions, not a survey (plan:living evaluated-geometry diagnostic)</title>
+<title>hapco-house-26-4 - HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey (plan:living evaluated-geometry diagnostic)</title>
 <desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>
 <rect x="0" y="0" width="1120" height="861" fill="#F1EEE7"/>
-<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">hapco-house-26-4 - HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from published dimensions, not a survey</text>
+<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">hapco-house-26-4 - HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey</text>
 <text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | plan:living view | orthographic | looking down -Z; +X right, +Y up; horizontal plan cut at z=2.3811 m; cut poche at the plane, evaluated surfaces below</text>
-<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 89db5298cc1c | 12 geometry entities | 17 prisms | 0 height cells | 3 profile regions | bbox 11.1379 x 7.0358 x 5.0657 m</text>
+<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 5edc9313d1a6 | 12 geometry entities | 17 prisms | 0 height cells | 3 profile regions | bbox 11.1379 x 7.0358 x 5.0657 m</text>
 <text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated solids after CSG | 17 evaluated material patches | 17 drawn visible fragments after exact occlusion clipping | 14 viewer-facing faces</text>
 <rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
