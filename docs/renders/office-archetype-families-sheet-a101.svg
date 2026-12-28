@@ -2105,7 +2105,7 @@
 <text class="ann-marker" x="19.10" y="103.70" font-size="2.5" fill="#4B5560">elevation</text>
 <text class="ann-marker" x="19.10" y="107.45" font-size="2.5" fill="#4B5560">-x</text>
 <text class="ann-dim" x="31.30" y="189.75" font-size="2.5" fill="#4B5560">38.000 m</text>
-<text class="ann-dim" x="189.30" y="189.15" font-size="2.5" fill="#4B5560">38.000 m</text>
+<text class="ann-dim" x="189.30" y="30.95" font-size="2.5" fill="#4B5560">38.000 m</text>
 <line x1="13.40" y1="205.50" x2="53.40" y2="205.50" stroke="#1B222A" stroke-width="0.25"/>
 <line x1="13.40" y1="204.50" x2="13.40" y2="206.50" stroke="#1B222A" stroke-width="0.18"/>
 <line x1="53.40" y1="204.50" x2="53.40" y2="206.50" stroke="#1B222A" stroke-width="0.18"/>
@@ -6836,7 +6836,7 @@
 <text class="ann-marker" x="241.60" y="103.70" font-size="2.5" fill="#4B5560">elevation</text>
 <text class="ann-marker" x="241.60" y="107.45" font-size="2.5" fill="#4B5560">-x</text>
 <text class="ann-dim" x="253.80" y="189.75" font-size="2.5" fill="#4B5560">38.000 m</text>
-<text class="ann-dim" x="411.80" y="189.15" font-size="2.5" fill="#4B5560">38.000 m</text>
+<text class="ann-dim" x="411.80" y="30.95" font-size="2.5" fill="#4B5560">38.000 m</text>
 <line x1="235.90" y1="205.50" x2="275.90" y2="205.50" stroke="#1B222A" stroke-width="0.25"/>
 <line x1="235.90" y1="204.50" x2="235.90" y2="206.50" stroke="#1B222A" stroke-width="0.18"/>
 <line x1="275.90" y1="204.50" x2="275.90" y2="206.50" stroke="#1B222A" stroke-width="0.18"/>

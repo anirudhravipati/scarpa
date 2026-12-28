@@ -85,6 +85,15 @@ pub struct DimensionSpec {
     /// one view and lets a horizontal dimension whose direction spans the
     /// view's screen horizontal (a Y dimension in a section at x = const, an
     /// X dimension in a section at y = const) be drawn in that vertical view.
+    /// Fail-closed: the id is parsed and canonicalised (a section position
+    /// `1.20` and `1.2` name the same view), an id that names no core view
+    /// fails typed `Unsupported` `unknown dimension view`, a `plan:` level
+    /// that is not declared fails typed `UnknownId`, and a view that cannot
+    /// draw a dimension on the declared axis (X in a section at x = const, any
+    /// dimension in the uncut top projection or the axonometric) fails typed
+    /// `Unsupported` `dimension view mismatch`. A valid declared view that the
+    /// requested sheet or render simply does not draw is not an error: the
+    /// dimension belongs to its declared view and draws only there.
     @std.Json(omit_empty) pub view: Option<str> = .None,
 }
 
@@ -152,6 +161,101 @@ pub struct LeaderSpec {
     pub id: str,
     pub anchor: LeaderAnchor,
     pub text: str,
+}
+
+/// Phase 9b: parse a decimal metre value (`1.2`, `-0.45`, `6`) into exact
+/// integer micrometres; `None` for any other text or a value finer than one
+/// micrometre or outside the bounded coordinate range.
+fn parse_metres_um(text: str) -> Option<i64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .None }
+    let negative = trimmed.starts_with("-")
+    let digits = if negative { trimmed[1..trimmed.len()].clone() } else { trimmed.clone() }
+    if digits.is_empty() { return .None }
+    let value: i64 = 0
+    let frac_digits: u64 = 0
+    let seen_point = false
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b == 46u8 {
+            if seen_point || i == 0 { return .None }
+            seen_point = true
+        } else if b >= 48u8 && b <= 57u8 {
+            if seen_point {
+                frac_digits += 1
+                if frac_digits > 6 { return .None }
+            }
+            if value > 100_000_000_000_000 { return .None }
+            value = value * 10 + (b - 48u8).to_i64()
+        } else {
+            return .None
+        }
+    }
+    let um = value
+    let placed: u64 = 0
+    while placed < 6 - frac_digits {
+        if um > 1_000_000_000_000_000 { return .None }
+        um = um * 10
+        placed += 1
+    }
+    if um > COORDINATE_LIMIT_UM { return .None }
+    if negative { .Some(-um) } else { .Some(um) }
+}
+
+/// Phase 9b: the canonical core view id of a declared `DimensionSpec.view`, or
+/// `None` when the text names no core view id. Accepted forms: `axonometric`,
+/// `top`, `elevation` / `elevation:<+x|-x|+y|-y>`, `plan:<level_id>` and
+/// `section:x=<metres>m` / `section:y=<metres>m`. A section position is
+/// canonicalised to the core view id's own 4-decimal metre form (`1.20m` and
+/// `1.2m` both name `section:x=1.2m`); a position the view id cannot represent
+/// exactly (finer than 0.1 mm) returns None.
+pub fn canonical_dimension_view(view_id: str) -> Option<str> {
+    let text = view_id.trim()
+    if text == "axonometric" { return .Some("axonometric") }
+    if text == "top" { return .Some("top") }
+    if text == "elevation" { return .Some("elevation") }
+    if text.starts_with("elevation:") {
+        match scarpa.scene.parse_elevation_side(text[10..text.len()].clone()) {
+            .Some(side) => return .Some(scarpa.scene.view_directional_elevation(side).view_id.clone()),
+            .None => return .None,
+        }
+    }
+    if text.starts_with("plan:") {
+        let level_id = text[5..text.len()].clone()
+        if level_id.trim().is_empty() { return .None }
+        return .Some("plan:${level_id}")
+    }
+    if text.starts_with("section:x=") || text.starts_with("section:y=") {
+        let axis = if text.starts_with("section:x=") { "x" } else { "y" }
+        let label = text[10..text.len()].clone()
+        if !label.ends_with("m") { return .None }
+        let number = label[0..label.len() - 1].clone()
+        match parse_metres_um(number) {
+            .Some(um) => {
+                let canonical = scarpa.scene.fmt_trimmed(um.to_f64() / 1_000_000.0, 4)
+                match parse_metres_um(canonical) {
+                    .Some(back) => if back == um { return .Some("section:${axis}=${canonical}m") } else { return .None },
+                    .None => return .None,
+                }
+            },
+            .None => return .None,
+        }
+    }
+    .None
+}
+
+/// Phase 9b: whether a canonical declared view can draw a dimension measured
+/// on `direction` (0 = X, 1 = Y, 2 = Z). A plan cut draws X and Y, a section
+/// at x = const draws Y (its screen horizontal) and Z, a section at y = const
+/// draws X and Z, an elevation draws Z only; the uncut top projection and the
+/// axonometric draw no dimensions.
+fn dimension_view_accepts_direction(canonical: str, direction: u8) -> bool {
+    if canonical == "axonometric" || canonical == "top" { return false }
+    if canonical == "elevation" || canonical.starts_with("elevation:") { return direction == 2 }
+    if canonical.starts_with("plan:") { return direction == 0 || direction == 1 }
+    if canonical.starts_with("section:x=") { return direction == 1 || direction == 2 }
+    if canonical.starts_with("section:y=") { return direction == 0 || direction == 2 }
+    false
 }
 
 /// Exact world axis index and sign of a quantized normal, when it is one
@@ -270,6 +374,20 @@ pub fn validate_annotations(building: scarpa.model.Building) -> () fails { scarp
         match spec.view {
             .Some(view_id) => {
                 if view_id.trim().is_empty() { fail invalid("dimension ${spec.id} declares an empty view id; omit the declared view or name a core view id such as section:x=1.2m") }
+                match canonical_dimension_view(view_id) {
+                    .Some(canonical) => {
+                        if canonical.starts_with("plan:") {
+                            let level_id = canonical[5..canonical.len()].clone()
+                            if scarpa.datums.find_level(building.levels, level_id) is .None {
+                                fail .UnknownId { kind: "level", id: level_id.clone() }
+                            }
+                        }
+                        if !dimension_view_accepts_direction(canonical, spec.direction) {
+                            fail unsupported("dimension view mismatch", "dimension ${spec.id} measures axis ${spec.direction} but view ${canonical} draws no such dimension: a plan cut draws X and Y, a section at x = const draws Y and Z, a section at y = const draws X and Z, an elevation draws Z only, and the uncut top projection and the axonometric draw no dimensions")
+                        }
+                    },
+                    .None => fail unsupported("unknown dimension view", "dimension ${spec.id} declares view \"${view_id}\", which names no core view; declared views are axonometric, top, elevation[:<+x|-x|+y|-y>], plan:<level_id> (a declared level) or section:<x|y>:<metres>m (for example section:x=1.2m)"),
+                }
             },
             .None => {},
         }

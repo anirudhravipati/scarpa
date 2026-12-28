@@ -2015,7 +2015,7 @@
 <text class="ann-marker" x="212.87" y="107.45" font-size="2.5" fill="#4B5560">+x</text>
 <text class="ann-marker" x="16.28" y="127.35" font-size="2.5" fill="#4B5560">elevation</text>
 <text class="ann-marker" x="25.43" y="131.10" font-size="2.5" fill="#4B5560">-x</text>
-<text class="ann-dim" x="210.45" y="125.75" font-size="2.5" fill="#4B5560">89.600 m</text>
+<text class="ann-dim" x="210.45" y="130.35" font-size="2.5" fill="#4B5560">89.600 m</text>
 <text class="ann-dim" x="201.70" y="91.95" font-size="2.5" fill="#4B5560">15.000 m</text>
 <line x1="13.40" y1="205.50" x2="53.40" y2="205.50" stroke="#1B222A" stroke-width="0.25"/>
 <line x1="13.40" y1="204.50" x2="13.40" y2="206.50" stroke="#1B222A" stroke-width="0.18"/>

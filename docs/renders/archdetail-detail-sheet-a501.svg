@@ -634,51 +634,51 @@
 <line x1="100.20" y1="222.90" x2="101.80" y2="222.90" stroke="#1B222A" stroke-width="0.18"/>
 <line class="ann-witness" x1="145.25" y1="247.90" x2="99.00" y2="247.90" stroke="#1B222A" stroke-width="0.18"/>
 <line class="ann-witness" x1="145.25" y1="222.90" x2="99.00" y2="222.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="124.00" y1="37.90" x2="125.80" y2="37.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="124.00" y1="37.10" x2="124.00" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="125.80" y1="37.10" x2="125.80" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="124.00" y1="71.65" x2="124.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="125.80" y1="71.65" x2="125.80" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="125.80" y1="37.90" x2="135.80" y2="37.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="125.80" y1="37.10" x2="125.80" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="135.80" y1="37.10" x2="135.80" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="125.80" y1="71.65" x2="125.80" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="135.80" y1="71.65" x2="135.80" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="135.80" y1="37.90" x2="137.00" y2="37.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="135.80" y1="37.10" x2="135.80" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="137.00" y1="37.10" x2="137.00" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="135.80" y1="71.65" x2="135.80" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="137.00" y1="71.65" x2="137.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="137.00" y1="37.90" x2="145.00" y2="37.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="137.00" y1="37.10" x2="137.00" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="145.00" y1="37.10" x2="145.00" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="137.00" y1="71.65" x2="137.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="145.00" y1="71.65" x2="145.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="145.00" y1="37.90" x2="147.50" y2="37.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="145.00" y1="37.10" x2="145.00" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="147.50" y1="37.10" x2="147.50" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="145.00" y1="71.65" x2="145.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="147.50" y1="71.65" x2="147.50" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="147.50" y1="37.90" x2="149.00" y2="37.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="147.50" y1="37.10" x2="147.50" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="149.00" y1="37.10" x2="149.00" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="147.50" y1="71.65" x2="147.50" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="149.00" y1="71.65" x2="149.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="124.00" y1="37.90" x2="149.00" y2="37.90" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="124.00" y1="37.10" x2="124.00" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line x1="149.00" y1="37.10" x2="149.00" y2="38.70" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="124.00" y1="71.65" x2="124.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<line class="ann-witness" x1="149.00" y1="71.65" x2="149.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
-<text class="ann-dim" x="87.05" y="187.40" font-size="2.5" fill="#4B5560">0.700 m</text>
-<text class="ann-dim" x="88.55" y="77.40" font-size="2.5" fill="#4B5560">0.250 m</text>
-<text class="ann-dim" x="90.05" y="252.40" font-size="2.5" fill="#4B5560">0.250 m</text>
-<text class="ann-dim" x="113.05" y="37.00" font-size="2.5" fill="#4B5560">0.018 m</text>
-<text class="ann-dim" x="114.85" y="41.60" font-size="2.5" fill="#4B5560">0.100 m</text>
-<text class="ann-dim" x="124.85" y="37.00" font-size="2.5" fill="#4B5560">0.012 m</text>
-<text class="ann-dim" x="126.05" y="41.60" font-size="2.5" fill="#4B5560">0.080 m</text>
-<text class="ann-dim" x="148.60" y="37.00" font-size="2.5" fill="#4B5560">0.025 m</text>
-<text class="ann-dim" x="136.55" y="37.00" font-size="2.5" fill="#4B5560">0.015 m</text>
-<text class="ann-dim" x="150.10" y="41.60" font-size="2.5" fill="#4B5560">0.250 m</text>
+<line x1="124.00" y1="35.90" x2="125.80" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="124.00" y1="35.10" x2="124.00" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="125.80" y1="35.10" x2="125.80" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="124.00" y1="46.65" x2="124.00" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="125.80" y1="46.65" x2="125.80" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="125.80" y1="35.90" x2="135.80" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="125.80" y1="35.10" x2="125.80" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="135.80" y1="35.10" x2="135.80" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="125.80" y1="46.65" x2="125.80" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="135.80" y1="46.65" x2="135.80" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="135.80" y1="35.90" x2="137.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="135.80" y1="35.10" x2="135.80" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="137.00" y1="35.10" x2="137.00" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="135.80" y1="46.65" x2="135.80" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="137.00" y1="46.65" x2="137.00" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="137.00" y1="35.90" x2="145.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="137.00" y1="35.10" x2="137.00" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="145.00" y1="35.10" x2="145.00" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="137.00" y1="46.65" x2="137.00" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="145.00" y1="46.65" x2="145.00" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="145.00" y1="35.90" x2="147.50" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="145.00" y1="35.10" x2="145.00" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="147.50" y1="35.10" x2="147.50" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="145.00" y1="46.65" x2="145.00" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="147.50" y1="46.65" x2="147.50" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="147.50" y1="35.90" x2="149.00" y2="35.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="147.50" y1="35.10" x2="147.50" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="149.00" y1="35.10" x2="149.00" y2="36.70" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="147.50" y1="46.65" x2="147.50" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="149.00" y1="46.65" x2="149.00" y2="33.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="124.00" y1="26.90" x2="149.00" y2="26.90" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="124.00" y1="26.10" x2="124.00" y2="27.70" stroke="#1B222A" stroke-width="0.18"/>
+<line x1="149.00" y1="26.10" x2="149.00" y2="27.70" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="124.00" y1="46.65" x2="124.00" y2="24.90" stroke="#1B222A" stroke-width="0.18"/>
+<line class="ann-witness" x1="149.00" y1="46.65" x2="149.00" y2="24.90" stroke="#1B222A" stroke-width="0.18"/>
+<text class="ann-dim" x="87.05" y="148.77" font-size="2.5" fill="#4B5560">0.700 m</text>
+<text class="ann-dim" x="88.55" y="61.28" font-size="2.5" fill="#4B5560">0.250 m</text>
+<text class="ann-dim" x="90.05" y="236.28" font-size="2.5" fill="#4B5560">0.250 m</text>
+<text class="ann-dim" x="119.98" y="24.36" font-size="2.5" fill="#4B5560">0.018 m</text>
+<text class="ann-dim" x="125.88" y="33.30" font-size="2.5" fill="#4B5560">0.100 m</text>
+<text class="ann-dim" x="131.48" y="30.32" font-size="2.5" fill="#4B5560">0.012 m</text>
+<text class="ann-dim" x="136.07" y="33.30" font-size="2.5" fill="#4B5560">0.080 m</text>
+<text class="ann-dim" x="141.32" y="24.36" font-size="2.5" fill="#4B5560">0.025 m</text>
+<text class="ann-dim" x="143.32" y="21.38" font-size="2.5" fill="#4B5560">0.015 m</text>
+<text class="ann-dim" x="131.57" y="21.32" font-size="2.5" fill="#4B5560">0.250 m</text>
 <line class="ann-leader" x1="124.90" y1="202.90" x2="182.50" y2="202.03" stroke="#1B222A" stroke-width="0.18"/>
 <line class="ann-leader" x1="182.50" y1="202.03" x2="186.70" y2="202.03" stroke="#1B222A" stroke-width="0.18"/>
 <line x1="124.90" y1="202.90" x2="127.95" y2="204.30" stroke="#1B222A" stroke-width="0.18" stroke-linecap="round"/>

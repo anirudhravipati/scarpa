@@ -682,32 +682,60 @@ not the SVG, is where the loss is recorded.
   geometry rectangle, in rows stepping from the anchor's own height
   (offset 0, +1, -1, +2, -2 … rows); the leader line runs from the anchor to
   an elbow on the label's own row with a short shoulder to the label and an
-  arrowhead at the anchor end. Clearance is the Phase 5 rule unchanged: the
-  label box lies inside the clip rectangle, covers no projected geometry and
-  hits no other label, or the view fails typed `annotation label fit`. A view
+  arrowhead at the anchor end. Clearance is the Phase 5 rule plus the Phase 9b
+  obstacle: the label box lies inside the clip rectangle, covers no projected
+  geometry, hits no other label and is not crossed by a witness line, or the
+  view fails typed `annotation label fit`. (Honest note: the leader line and
+  arrowhead themselves are not collision-checked, only the note text.) A view
   that draws no cut band of the anchored layer fails typed `Unsupported`
   `leader note anchor` (`view_draw`), never drawing a floating note.
-- **View-scoped dimensions.** A dimension may declare `view` (a core view id
-  such as `section:x=1.2m`); it is then drawn only in that view, and in a
-  vertical view it draws as a horizontal dimension line when its direction is
-  the view's screen horizontal (the 1:10 wall-layer chain). Undeclared
-  dimensions keep the Phase 5 rule.
+- **View-scoped dimensions (fail-closed).** A dimension may declare `view` (a
+  core view id such as `section:x=1.2m`); it is then drawn only in that view,
+  and in a vertical view it draws as a horizontal dimension line when its
+  direction is the view's screen horizontal (the 1:10 wall-layer chain). The
+  id is parsed and canonicalised at validation (`1.20m` = `1.2m`); an id that
+  names no core view fails typed `Unsupported` `unknown dimension view`, a
+  `plan:<level>` that is not a declared level fails `UnknownId`, and a view
+  that cannot draw the declared axis fails typed `Unsupported` `dimension view
+  mismatch` (a plan cut draws X and Y; a section at x = const draws Y and Z;
+  a section at y = const draws X and Z; an elevation draws Z only; `top` and
+  `axonometric` draw no dimensions). Undeclared dimensions keep the Phase 5
+  rule.
+- **Crowded-chain placement (P9b-1, successor).** A dimension that declares
+  its view is a detail dimension: its value is **always centred over its own
+  span** (so the printed number reads against the span it measures), on rows
+  stepped above the dimension line — clear of the witness-line overshoot —
+  one label per row; the Phase 5 end-beside candidates are not used for it, so
+  a label is never pushed to an arbitrary clear position and a chain of thin
+  layers stacks its labels. A vertical declared-view dimension is centred
+  beside its line on rows stepped above its top end. A dimension that
+  declares no view keeps the Phase 5 candidate list and convention.
 - **Witness-line anchor base (correction).** A witness line starts on the
   measured plane: an `EntityFace` anchor base is the face centre (the measured
   coordinate on the face's normal axis, the entity bounds centre on the other
-  two axes) and a `LayerBoundary` anchor base lies on the boundary plane.
-  Previously every dimension of one entity shared the entity bounds centre, so
-  a Z dimension between a slab's two faces drew two identical witness lines at
-  mid-thickness. Measured effect on the committed diagnostics: the two witness
+  two axes); a `LayerBoundary` anchor base lies on the boundary plane when the
+  layer axis is vertical (a slab stack), and for a horizontal layer axis (a
+  wall stack measured across its thickness) it rises from the **top of the
+  stack drawn over the anchor** — the highest evaluated element whose world
+  bounds cover that X/Y point (the roof top over the wall), never lower than
+  the element's own top. So a wall's top-of-wall chain sits above the roof and
+  its witness lines never cross the roof bands. Previously every dimension of
+  one entity shared the entity bounds centre, so a Z dimension between a
+  slab's two faces drew two identical witness lines at mid-thickness and a
+  wall chain started inside the wall/roof. Declared effect: the two witness
   lines of `dim-house-height-z` move onto the slab top (z = 0) and roof top
-  (z = 5.7 m) on `ordinary-house-section-x6m.svg` and the four ordinary-house
-  elevations; no label, dimension value or geometry position moved.
-- **Candidate ladder.** The dimension label candidate list keeps every Phase 5
-  candidate in its original order and appends a row ladder just left and right
-  of the projected geometry rectangle (sheet: the material/leader columns;
-  diagnostic: the free margin beside the geometry), so a dense chain of
-  small-layer dimensions finds a clear position instead of refusing. Earlier
-  placements are unchanged.
+  (z = 5.7 m) on `ordinary-house-section-x6m.svg`, the four ordinary-house
+  elevations and the ordinary-house A101 sheet's embedded section panel; the
+  detail chain witnesses base at the roof top (z = 1.75 m).
+- **Witness lines are label obstacles (P9b-1, successor).** Every extension
+  (witness) line drawn in a view is kept as an obstacle box (its stroke
+  extent), and a movable annotation label never sits on one — for every label
+  kind, not only declared-view dimensions. Labels of the Phase 5 fixtures that
+  had touched a witness line move clear: the school plan `15.000 m`, the
+  office plans' `38.000 m`, the `office-archetype-families*` plans and their
+  A101 sheets, and `hapco-house-26-4-plan-living.svg` (its annotation
+  overhang grows 3.5 px, shifting the drawing 3.5 px up). If no candidate is
+  clear the view still fails typed `annotation label fit`.
 - **Titleblock fields (AD-S9).** The sheet titleblock prints three further
   blocks after Panels: `Paper` (`A3 — 420 x 297 mm landscape`),
   `Revision` (the declared `SheetSpec.revision`, else `not claimed`) and

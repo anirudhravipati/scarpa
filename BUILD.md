@@ -1299,8 +1299,10 @@ lines now start on the measured face. Commands:
 pwsh -NoProfile scripts\design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe
 ```
 
-The measured AD-M1..M5, AD-S1..S11, AD-E1..E2 verdict table (AD-E3 is a human
-look test, not claimed), the harness checks (`metrics/ad-benchmark.json`) and
+The measured AD-M1..M5, AD-S1..S11, AD-S6a/AD-S6b (label-on-own-span association
+and zero label/ink crossings), AD-E1..E2 verdict table (AD-E3 is a human look
+test, not claimed), the 20 `AD-*` harness checks (43 checks in total,
+`metrics/ad-benchmark.json`), the Phase 9b D7 row in `docs/performance.md` and
 the honest limits are in
 [docs/phase9b-archdetail-benchmark.md](docs/phase9b-archdetail-benchmark.md).
 Tests: `tests/phase9b_tests.blood`.

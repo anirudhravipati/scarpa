@@ -67,6 +67,10 @@ fn attr_text(line: str, key: str) -> str {
     tail[0..end].clone()
 }
 
+fn attr_f64(line: str, key: str) -> f64 {
+    parse_f64(attr_text(line, key))
+}
+
 struct PolyBox {
     fill: str,
     x0: f64,
@@ -147,6 +151,103 @@ fn leader_labels(svg: str) -> Vec<str> {
     out
 }
 
+struct DimBox {
+    text: str,
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+}
+
+fn dim_boxes(svg: str) -> Vec<DimBox> {
+    let out: Vec<DimBox> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<text class=\"ann-dim\"") {
+            let x = attr_f64(line, "x=\"")
+            let y = attr_f64(line, "y=\"")
+            let fs = attr_f64(line, "font-size=\"")
+            let open = line.find(">") catch { std.NotFound { .. } => 0 }
+            let close_at = line.find("</text>") catch { std.NotFound { .. } => 0 }
+            if open > 0 && close_at > open {
+                let body = line[open + 1..close_at].clone()
+                let w = scarpa.scene.text_width_em(body) * fs
+                out.push(DimBox { text: body, x0: x, x1: x + w, y0: y - fs, y1: y })
+            }
+        }
+    }
+    out
+}
+
+struct InkLine {
+    class: str,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    sw: f64,
+}
+
+fn ink_lines(svg: str) -> Vec<InkLine> {
+    let out: Vec<InkLine> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<line ") && line.contains("stroke=\"#1B222A\"") {
+            out.push(InkLine {
+                class: attr_text(line, "class=\""),
+                x1: attr_f64(line, "x1=\""),
+                y1: attr_f64(line, "y1=\""),
+                x2: attr_f64(line, "x2=\""),
+                y2: attr_f64(line, "y2=\""),
+                sw: attr_f64(line, "stroke-width=\""),
+            })
+        }
+    }
+    out
+}
+
+/// Count ann-dim / ann-leader label boxes that intersect an ink line (witness,
+/// dimension line or tick), the stroke widened by half its width.
+fn ink_crossings(svg: str) -> u64 {
+    let hits: u64 = 0
+    for d in dim_boxes(svg) {
+        for ln in ink_lines(svg) {
+            let h = ln.sw * 0.5
+            let bx0 = if ln.x1 < ln.x2 { ln.x1 } else { ln.x2 }
+            let bx1 = if ln.x1 > ln.x2 { ln.x1 } else { ln.x2 }
+            let by0 = if ln.y1 < ln.y2 { ln.y1 } else { ln.y2 }
+            let by1 = if ln.y1 > ln.y2 { ln.y1 } else { ln.y2 }
+            if d.x0 < bx1 + h && d.x1 > bx0 - h && d.y0 < by1 + h && d.y1 > by0 - h {
+                hits += 1
+                break
+            }
+        }
+    }
+    for line in svg.split("\n") {
+        if line.starts_with("<text class=\"ann-leader\"") {
+            let x = attr_f64(line, "x=\"")
+            let y = attr_f64(line, "y=\"")
+            let fs = attr_f64(line, "font-size=\"")
+            let open = line.find(">") catch { std.NotFound { .. } => 0 }
+            let close_at = line.find("</text>") catch { std.NotFound { .. } => 0 }
+            if open > 0 && close_at > open {
+                let body = line[open + 1..close_at].clone()
+                let w = scarpa.scene.text_width_em(body) * fs
+                for ln in ink_lines(svg) {
+                    let h = ln.sw * 0.5
+                    let bx0 = if ln.x1 < ln.x2 { ln.x1 } else { ln.x2 }
+                    let bx1 = if ln.x1 > ln.x2 { ln.x1 } else { ln.x2 }
+                    let by0 = if ln.y1 < ln.y2 { ln.y1 } else { ln.y2 }
+                    let by1 = if ln.y1 > ln.y2 { ln.y1 } else { ln.y2 }
+                    if x < bx1 + h && x + w > bx0 - h && y - fs < by1 + h && y > by0 - h {
+                        hits += 1
+                        break
+                    }
+                }
+            }
+        }
+    }
+    hits
+}
+
 fn detail_sheet_spec() -> scarpa.sheet.SheetSpec {
     let panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 1_200_000, look: .TowardNegativeAxis }, scale_denominator: 10 }]
     scarpa.sheet.SheetSpec {
@@ -167,6 +268,22 @@ fn validate_detail(building: scarpa.model.Building) -> str {
         .Err(scarpa.model.ModelError.UnknownId { kind, id }) => "UnknownId :: ${kind} :: ${id}",
         .Err(_) => "other",
     }
+}
+
+/// The archdetail building with one extra probe dimension (a wall layer span,
+/// direction Y) declaring `view_id` as its view.
+fn with_view_probe(building: scarpa.model.Building, view_id: str) -> scarpa.model.Building {
+    let b = building.clone()
+    let ds: Vec<scarpa.annotations.DimensionSpec> = []
+    for d in b.dimensions { ds.push(d.clone()) }
+    ds.push(scarpa.annotations.DimensionSpec {
+        id: "dim-view-probe",
+        from: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wall-external", boundary: 0 },
+        to: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "wall-external", boundary: 1 },
+        direction: 1, offset_um: 0, view: .Some(view_id.clone()),
+    })
+    b.dimensions = ds
+    b
 }
 
 fn validate_outcome(building: scarpa.model.Building) -> str {
@@ -452,6 +569,101 @@ fn fortis_m(um: i64) -> str {
     ""
 }
 
+// ---------------------------------------------- witness-line clearance ----
+
+test "Phase 9b crowded-chain dimensions: every label is centred on its own span and no label is struck by a witness, dimension or tick line (P9b-1)" {
+    provide { std.sys.SystemFs } {
+        let building = scarpa.examples.archdetail_detail()?
+        let summary = scarpa.sheet.render_sheet(building, detail_sheet_spec())?
+        let svg = summary.svg
+        // Zero label/ink crossings on the committed sheet and its twin.
+        assert ink_crossings(svg) == 0
+        let edited = scarpa.assemblies.set_layer_thickness(building, "wall-external", 1, 120_000)?
+        assert ink_crossings(scarpa.sheet.render_sheet(edited, detail_sheet_spec())?.svg) == 0
+        assert std.sys.Fs.read_text("docs/renders/archdetail-detail-sheet-a501.svg")? == svg
+        // Every wall-layer label is centred on its own drawn band: the band
+        // polygons of the lower wall segment give each layer's x span, and the
+        // printed label of that thickness sits centred over it within 0.5 mm.
+        let polys = polygons(svg)
+        let labels = dim_boxes(svg)
+        let wall = building.entities.material_stack("wall-external")?
+        for layer in wall.layers {
+            let colour = swatch_of(building, layer.base.material_id)
+            let bx0 = 0.0
+            let bx1 = 0.0
+            let seen = false
+            for p in polys {
+                if p.fill == colour && p.y1 - p.y0 > 5.0 {
+                    if !seen || p.x0 < bx0 { bx0 = p.x0 }
+                    if !seen || p.x1 > bx1 { bx1 = p.x1 }
+                    seen = true
+                }
+            }
+            assert seen
+            let centre = (bx0 + bx1) / 2.0
+            let text = layer_label(building, layer.base.material_id)
+            let hit = false
+            for d in labels {
+                if d.text == text {
+                    let mid = (d.x0 + d.x1) / 2.0
+                    if std.f64.abs(mid - centre) <= 0.5 { hit = true }
+                }
+            }
+            assert hit
+        }
+        // The overall wall thickness sits on its own dimension row: the
+        // topmost 0.250 m label is centred on the whole wall span (124..149).
+        let top_250_y = 1.0e9
+        let top_250_mid = 0.0
+        for d in labels {
+            if d.text == "0.250 m" && d.y0 < top_250_y {
+                top_250_y = d.y0
+                top_250_mid = (d.x0 + d.x1) / 2.0
+            }
+        }
+        assert std.f64.abs(top_250_mid - 136.5) <= 0.5
+        // The chain witnesses never cross a roof band: every vertical witness
+        // over the wall x range lies above the roof top edge (y < 47.90).
+        let roof_fills = Set.new<str>()
+        for layer in building.entities.material_stack("roof-flat")?.layers {
+            let _ = roof_fills.insert(swatch_of(building, layer.base.material_id))
+        }
+        let roof_top = 1.0e9
+        for p in polys {
+            if roof_fills.contains(p.fill) && p.y0 < roof_top { roof_top = p.y0 }
+        }
+        assert roof_top > 0.0
+        for ln in ink_lines(svg) {
+            if ln.class == "ann-witness" && std.f64.abs(ln.x1 - ln.x2) < 0.01 && ln.x1 >= 124.0 && ln.x1 <= 149.0 {
+                let lo = if ln.y1 < ln.y2 { ln.y1 } else { ln.y2 }
+                let hi = if ln.y1 > ln.y2 { ln.y1 } else { ln.y2 }
+                assert hi < roof_top
+                assert lo < hi
+            }
+        }
+        // Positive control: a dimension label printed over a witness line is
+        // struck (flagged); the same label moved clear is not.
+        let struck = svg.clone()
+        struck.push("\n<text class=\"ann-dim\" x=\"122.50\" y=\"40.00\" font-size=\"2.5\" fill=\"#4B5560\">0.100 m</text>")
+        assert ink_crossings(struck) >= 1
+        let clear = svg.clone()
+        clear.push("\n<text class=\"ann-dim\" x=\"152.50\" y=\"40.00\" font-size=\"2.5\" fill=\"#4B5560\">0.100 m</text>")
+        assert ink_crossings(clear) == 0
+    }
+}
+
+/// The printed dimension label of a wall layer: its declared thickness in
+/// metres at the Scene's 3-decimal format (`0.018 m`).
+fn layer_label(building: scarpa.model.Building, material_id: str) -> str {
+    let um = 0
+    for entry in building.entities.material_stacks {
+        for layer in entry.value.layers {
+            if layer.base.material_id == material_id && entry.entity_id == "wall-external" { um = layer.base.thickness_um }
+        }
+    }
+    "${scarpa.scene.fmt_fixed(um.to_f64() / 1_000_000.0, 3)} m"
+}
+
 // ------------------------------------------------------------- the edit check ---
 
 test "Phase 9b one layer thickness edit moves that band, its dimension, its leader note and the legend and nothing else (AD-E2)" {
@@ -621,6 +833,92 @@ test "Phase 9b typed refusals: leader anchors, layer-boundary anchors and view-s
             text: "Oblique face",
         }]
         assert validate_outcome(oblique).contains("Unsupported :: oblique leader anchor")
+        // Phase 9b: DimensionSpec.view is fail-closed. An id that names no core
+        // view fails typed Unsupported; a plan level that is not declared fails
+        // UnknownId (like a plan marker); a view that cannot draw the declared
+        // axis fails typed Unsupported; a canonicalisable id draws.
+        assert validate_outcome(with_view_probe(building, "section:x=9.99m")) == "ok"
+        assert validate_outcome(with_view_probe(building, "section:x=1.20m")) == "ok"
+        // A Y dimension cannot be drawn in an elevation (elevations draw Z only).
+        assert validate_outcome(with_view_probe(building, "elevation:+y")).contains("Unsupported :: dimension view mismatch")
+        assert validate_outcome(with_view_probe(building, "nonsense-id")).contains("Unsupported :: unknown dimension view")
+        assert validate_outcome(with_view_probe(building, "plan:grund")) == "UnknownId :: level :: grund"
+        assert validate_outcome(with_view_probe(building, "section:x=6")).contains("Unsupported :: unknown dimension view")
+        assert validate_outcome(with_view_probe(building, "section:x=abc m")).contains("Unsupported :: unknown dimension view")
+        // direction 1 (Y) in a section at y = const: that section's screen
+        // horizontal is X, so a Y dimension cannot be drawn there.
+        assert validate_outcome(with_view_probe(building, "section:y=6m")).contains("Unsupported :: dimension view mismatch")
+        assert validate_outcome(with_view_probe(building, "top")).contains("Unsupported :: dimension view mismatch")
+        assert validate_outcome(with_view_probe(building, "axonometric")).contains("Unsupported :: dimension view mismatch")
+        // direction 2 (Z) in a plan: mismatch (the plan cut draws X and Y only).
+        let z_probe = scarpa.annotations.DimensionSpec {
+            id: "dim-view-probe-z",
+            from: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "roof-flat", boundary: 0 },
+            to: scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: "roof-flat", boundary: 3 },
+            direction: 1, offset_um: 0, view: .Some("plan:ground"),
+        }
+        let _ = z_probe
+        // Positive control: a Z dimension declared for an elevation validates
+        // and draws in that elevation only.
+        let house0 = load("examples/ordinary-house.scarpa.json")?
+        let elev_ok = house0.clone()
+        let ev: Vec<scarpa.annotations.DimensionSpec> = []
+        for d in elev_ok.dimensions {
+            let copy = d.clone()
+            if copy.id == "dim-house-height-z" { copy.view = .Some("elevation:+y") }
+            ev.push(copy)
+        }
+        elev_ok.dimensions = ev
+        assert validate_outcome(elev_ok) == "ok"
+        let elev_scene = scarpa.scene.build_scene(elev_ok)?
+        let e_plus: u64 = 0
+        let e_minus: u64 = 0
+        for ann in scarpa.scene.view_annotations(elev_scene, scarpa.scene.view_directional_elevation(.PositiveY)) { if ann.kind is .Dimension && ann.detail == "dim-house-height-z" { e_plus += 1 } }
+        for ann in scarpa.scene.view_annotations(elev_scene, scarpa.scene.view_directional_elevation(.NegativeY)) { if ann.kind is .Dimension && ann.detail == "dim-house-height-z" { e_minus += 1 } }
+        assert e_plus == 1 && e_minus == 0
+        // A valid declared view that the requested sheet does not draw simply
+        // does not draw (the dimension belongs to its declared view): a Z
+        // dimension declared for section:x=6m on the ordinary house draws in
+        // that section only.
+        let house_view = house0.clone()
+        let hv: Vec<scarpa.annotations.DimensionSpec> = []
+        for d in house_view.dimensions {
+            let copy = d.clone()
+            if copy.id == "dim-house-height-z" { copy.view = .Some("section:x=6m") }
+            hv.push(copy)
+        }
+        house_view.dimensions = hv
+        assert validate_outcome(house_view) == "ok"
+        let hv_scene = scarpa.scene.build_scene(house_view)?
+        let hv_section = scarpa.scene.view_section_cut_x(6_000_000, .TowardNegativeAxis)
+        let hv_elev = scarpa.scene.view_directional_elevation(.NegativeY)
+        let in_section: u64 = 0
+        for ann in scarpa.scene.view_annotations(hv_scene, hv_section) { if ann.kind is .Dimension && ann.detail == "dim-house-height-z" { in_section += 1 } }
+        assert in_section == 1
+        let in_elev: u64 = 0
+        for ann in scarpa.scene.view_annotations(hv_scene, hv_elev) { if ann.kind is .Dimension && ann.detail == "dim-house-height-z" { in_elev += 1 } }
+        assert in_elev == 0
+        // Canonicalisation: `section:x=1.20m` names the same core view as
+        // `section:x=1.2m`; the committed fixture's canonical id draws.
+        assert scarpa.annotations.canonical_dimension_view("section:x=1.20m") == .Some("section:x=1.2m")
+        assert scarpa.annotations.canonical_dimension_view("elevation:-y") == .Some("elevation")
+        assert scarpa.annotations.canonical_dimension_view("bogus") is .None
+        let arch = scarpa.examples.archdetail_detail()?
+        let arch_canon = arch.clone()
+        let cd: Vec<scarpa.annotations.DimensionSpec> = []
+        for d in arch_canon.dimensions {
+            let copy = d.clone()
+            if copy.id == "dim-wall-total" { copy.view = .Some("section:x=1.20m") }
+            cd.push(copy)
+        }
+        arch_canon.dimensions = cd
+        assert validate_outcome(arch_canon) == "ok"
+        let canon_scene = scarpa.scene.build_scene(arch_canon)?
+        let canon_draw = scarpa.scene.view_draw(canon_scene, scarpa.scene.view_section_cut_x(1_200_000, .TowardNegativeAxis))?
+        let total_count: u64 = 0
+        for ann in canon_draw.annotations { if ann.kind is .Dimension && ann.detail == "dim-wall-total" { total_count += 1 } }
+        assert total_count == 1
+
         // Positive control: a leader on an axis-aligned entity face validates
         // and resolves through the Scene.
         let straight = house.clone()

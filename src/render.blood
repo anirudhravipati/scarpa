@@ -2185,6 +2185,12 @@ fn ann_label_json(text: AnnText, chosen: AnnCand) -> Vec<str> fails { scarpa.mod
 fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, clip_x0: f64, clip_y0: f64, clip_x1: f64, clip_y1: f64, geo_x0: f64, geo_y0: f64, geo_x1: f64, geo_y1: f64, style: AnnStyle, clip_left_fallback: bool, reserved: [AnnBox]) -> AnnOut fails { scarpa.model.ModelError } {
     let out = AnnOut { lines: [], min_x: 0.0, max_x: 0.0, min_y: 0.0, max_y: 0.0, has: false, unresolved: [] }
     let placed: Vec<AnnBox> = []
+    // Phase 9b: the boxes of every extension (witness) line drawn so far in
+    // this view — the stroke's own extent. A movable label never sits on a
+    // witness line: a struck dimension value (`0.|100 m`) is unreadable, so a
+    // witness line is an obstacle exactly like drawn geometry and every label
+    // already placed (docs/render.md, "Annotation clearance").
+    let wires: Vec<AnnBox> = []
     let pending: Vec<AnnPending> = []
     let ink = "#1B222A"
     let muted = MUTED_INK
@@ -2351,6 +2357,12 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                         out.lines.push("<line class=\"ann-witness\" x1=\"${f2(sx)}\" y1=\"${f2(sy)}\" x2=\"${f2(tx)}\" y2=\"${f2(ty)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.ext_stroke)}\"/>")
                         ann_note(mut out, sx, sy)
                         ann_note(mut out, tx, ty)
+                        let half = style.ext_stroke * 0.5
+                        let wx0 = if sx < tx { sx } else { tx }
+                        let wx1 = if sx > tx { sx } else { tx }
+                        let wy0 = if sy < ty { sy } else { ty }
+                        let wy1 = if sy > ty { sy } else { ty }
+                        wires.push(AnnBox { x0: wx0 - half, x1: wx1 + half, y0: wy0 - half, y1: wy1 + half })
                     }
                 }
                 let t = ann_single("ann-dim", style.dim_font, muted, ann.label)
@@ -2365,18 +2377,39 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                     ann_push_cand(mut cands, t, ann_cand(0, hi_x + style.tick + style.gap * 0.25, line_y + style.gap + style.dim_font), clip_x0, clip_y0, clip_x1, clip_y1)
                     ann_push_cand(mut cands, t, ann_cand(2, (ax + bx) * 0.5, line_y + style.gap * 0.75 + style.dim_font * 0.8), clip_x0, clip_y0, clip_x1, clip_y1)
                     ann_push_cand(mut cands, t, ann_cand(2, (ax + bx) * 0.5, line_y - style.gap * 0.75 - style.tick), clip_x0, clip_y0, clip_x1, clip_y1)
-                    // Phase 9b fallback: a fixed row ladder just left and right
-                    // of the projected geometry rectangle, appended after every
-                    // Phase 5 candidate for a dimension that declares its view
-                    // (`DimensionSpec.view`), so a dense chain of small-layer
-                    // detail dimensions finds a clear position. An undeclared
-                    // dimension keeps exactly the Phase 5 candidate list.
+                    // Phase 9b (P9b-1): a dimension that declares its view
+                    // (`DimensionSpec.view`) is a detail dimension. Its value
+                    // is ALWAYS centred over its own span — the span centre is
+                    // the association a reader (and the harness AD-S6a check)
+                    // reads, so a label is never pushed to an arbitrary clear
+                    // position. The rows step ABOVE the dimension line (clear
+                    // of the witness lines, whose overshoot there is only
+                    // `ext_overshoot`), so a crowded chain of thin layers
+                    // stacks one label per row, each still centred on its own
+                    // span. The Phase 5 candidates are not used: if no row
+                    // fits, the view fails typed `annotation label fit`.
                     if ann.declared_view {
-                        let row = style.dim_font + style.gap * 0.6
-                        for step in 0..16u64 {
-                            let row_y = line_y - style.gap * 0.75 + row * step.to_f64()
-                            ann_push_cand(mut cands, t, ann_cand(1, geo_x0 - style.gap, row_y), clip_x0, clip_y0, clip_x1, clip_y1)
-                            ann_push_cand(mut cands, t, ann_cand(0, geo_x1 + style.gap, row_y), clip_x0, clip_y0, clip_x1, clip_y1)
+                        cands.clear()
+                        let row = style.dim_font + style.gap * 0.4
+                        let first = line_y - style.ext_overshoot - style.gap * 0.5
+                        for step in 0..18u64 {
+                            let row_y = first - row * step.to_f64()
+                            ann_push_cand(mut cands, t, ann_cand(2, (lo_x + hi_x) * 0.5, row_y), clip_x0, clip_y0, clip_x1, clip_y1)
+                        }
+                    } else {
+                        // Phase 5 dimensions keep their candidate list and
+                        // their refusal; when a witness line (now a label
+                        // obstacle) blocks the near candidates, the same
+                        // beside-the-end candidates are tried stepped one to
+                        // four rows further out from the line (still beside
+                        // the line's end, never an arbitrary position).
+                        let row = style.dim_font + style.gap * 0.4
+                        for step in 1..5u64 {
+                            let off = row * step.to_f64()
+                            ann_push_cand(mut cands, t, ann_cand(1, lo_x - style.tick - style.gap * 0.25, line_y - style.gap * 0.75 - off), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, hi_x + style.tick + style.gap * 0.25, line_y - style.gap * 0.75 - off), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, lo_x - style.tick - style.gap * 0.25, line_y + style.gap + style.dim_font + off), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, hi_x + style.tick + style.gap * 0.25, line_y + style.gap + style.dim_font + off), clip_x0, clip_y0, clip_x1, clip_y1)
                         }
                     }
                 } else {
@@ -2389,15 +2422,35 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                     ann_push_cand(mut cands, t, ann_cand(0, line_x + style.tick + style.gap * 0.25, top_y - style.tick - style.gap * 0.75), clip_x0, clip_y0, clip_x1, clip_y1)
                     ann_push_cand(mut cands, t, ann_cand(1, line_x - style.gap * 0.25, low_y - style.gap * 0.5), clip_x0, clip_y0, clip_x1, clip_y1)
                     ann_push_cand(mut cands, t, ann_cand(1, line_x - style.gap, top_y - style.gap), clip_x0, clip_y0, clip_x1, clip_y1)
-                    // Phase 9b fallback: a fixed column ladder stepping left,
-                    // appended after every Phase 5 candidate for a dimension
-                    // that declares its view.
+                    // Phase 9b (P9b-1): a declared-view vertical dimension is
+                    // always centred on its own dimension line, on rows
+                    // stepped above the top end (clear of the horizontal top
+                    // witness line) — never beside the line at an arbitrary
+                    // offset. Phase 5 candidates are not used for it.
                     if ann.declared_view {
-                        let row = style.dim_font + style.gap * 0.6
-                        for step in 0..16u64 {
-                            let col_x = line_x - style.gap - row * step.to_f64()
-                            ann_push_cand(mut cands, t, ann_cand(1, col_x, low_y + style.tick + style.gap + style.dim_font), clip_x0, clip_y0, clip_x1, clip_y1)
-                            ann_push_cand(mut cands, t, ann_cand(1, col_x, top_y - style.tick - style.gap * 0.75), clip_x0, clip_y0, clip_x1, clip_y1)
+                        cands.clear()
+                        let row = style.dim_font + style.gap * 0.4
+                        let mid_y = (top_y + low_y) * 0.5
+                        let label_x = line_x - style.tick - style.gap * 0.25
+                        let base0 = mid_y + style.dim_font * 0.35
+                        for step in 0..18u64 {
+                            let off = row * step.to_f64()
+                            ann_push_cand(mut cands, t, ann_cand(1, label_x, base0 - off), clip_x0, clip_y0, clip_x1, clip_y1)
+                            if step > 0 {
+                                ann_push_cand(mut cands, t, ann_cand(1, label_x, base0 + off), clip_x0, clip_y0, clip_x1, clip_y1)
+                            }
+                        }
+                    } else {
+                        // Phase 5 vertical dimension: same beside-the-end
+                        // candidates stepped one to four rows further out
+                        // when a witness line blocks the near ones.
+                        let row = style.dim_font + style.gap * 0.4
+                        for step in 1..5u64 {
+                            let off = row * step.to_f64()
+                            ann_push_cand(mut cands, t, ann_cand(1, line_x - style.tick - style.gap * 0.25, low_y + style.tick + style.gap + style.dim_font + off), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, line_x - style.tick - style.gap * 0.25, top_y - style.tick - style.gap * 0.75 - off), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, line_x + style.tick + style.gap * 0.25, low_y + style.tick + style.gap + style.dim_font + off), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, line_x + style.tick + style.gap * 0.25, top_y - style.tick - style.gap * 0.75 - off), clip_x0, clip_y0, clip_x1, clip_y1)
                         }
                     }
                 }
@@ -2568,7 +2621,7 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
         for cand in item.cands {
             if !picked {
                 let box = ann_box(text, cand)
-                if ann_inside(box, clip_x0, clip_y0, clip_x1, clip_y1, 0.2) && !ann_hits(box, placed) && !ann_hits(box, [geo]) {
+                if ann_inside(box, clip_x0, clip_y0, clip_x1, clip_y1, 0.2) && !ann_hits(box, placed) && !ann_hits(box, [geo]) && !ann_hits(box, wires) {
                     chosen = cand
                     picked = true
                 }
@@ -2578,7 +2631,7 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
             for cand in item.cands {
                 if !picked {
                     let box = ann_box(text, cand)
-                    if ann_inside(box, clip_x0, clip_y0, clip_x1, clip_y1, 0.0) && !ann_hits(box, placed) && !ann_hits(box, [geo]) {
+                    if ann_inside(box, clip_x0, clip_y0, clip_x1, clip_y1, 0.0) && !ann_hits(box, placed) && !ann_hits(box, [geo]) && !ann_hits(box, wires) {
                         chosen = cand
                         picked = true
                     }

@@ -134,7 +134,10 @@ schema v6 additive, omitted when empty, excluded from the design fingerprint,
 so **every pre-existing design digest is unchanged**. The deliberate
 regeneration of every committed sheet (titleblock fields, material-key
 thickness) and the 5 ordinary-house diagnostics (section + four elevations) whose vertical witness lines
-now start on the measured face are declared in
+now start on the measured face, the crowded-chain rule (declared-view dimension labels are
+always centred on their own span, and witness lines are obstacles no label may sit on —
+fixing the school/office plans and the detail chain), and `DimensionSpec.view` fail-closed
+validation are declared in
 [docs/phase9b-archdetail-benchmark.md](docs/phase9b-archdetail-benchmark.md),
 which carries the measured AD-M1..M5, AD-S1..S11, AD-E1..E2 verdict table
 (AD-E3 is a human look test, not claimed) and the design-eval harness checks

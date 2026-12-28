@@ -70,6 +70,8 @@ bar it is measured against is the Staff Architect's checklist (brief
 | AD-S4 | Insulation layer recognisable (own fill/hatch + legend name) | **PASS** | `insulation-batt` fill `#9C755F` with hatch lines inside its band; material key row `insulation-batt — 100 mm` | harness `AD-S4`; test |
 | AD-S5 | Lineweight hierarchy ≥ 3 weights from one declared set | **PASS** | strokes present exactly {0.13, 0.18, 0.25, 0.35, 0.50} mm: 0.35 cut outline, 0.25 fill seams (cut faces and layer bands), 0.18 annotation lines / table rules / keyline, 0.13 hatch, 0.50 sheet border | harness `AD-S5` |
 | AD-S6 | ≥ 6 dimension strings measuring real model values, each with extension lines | **PASS** | 10 labels: 0.018, 0.100, 0.012, 0.080, 0.025, 0.015, 0.250 (wall chain + total), 0.700 (opening height), 0.250 (roof), 0.250 (floor) m — multiset equals the evaluated model values at 3 decimals; 20 witness lines (2 per dimension, 0.18 mm, perpendicular) | harness `AD-S6`; test |
+| AD-S6a | Every dimension label is centred on its own span (≤ 0.5 mm); a label one span over is flagged | **PASS** | detail sheet: 10 labels one-to-one with 10 dimension lines, worst |label centre − own span centre| 0.005 mm (0.018 m @ 124.90, 0.100 m @ 130.80, 0.012 m @ 136.40, 0.080 m @ 141.00, 0.025 m @ 146.25, 0.015 m @ 148.25, total 0.250 m @ 136.50, the three vertical labels at their line mid-heights); edited sheet likewise (spans to 151.00); positive control: the 0.012 m label moved 5.60 mm onto the 0.100 m span centre is flagged | harness `AD-S6a`; `phase9b_tests` "crowded-chain dimensions" |
+| AD-S6b | No ann-dim / ann-leader text box is crossed by a witness, dimension or tick line | **PASS** | all 67 regenerated SVGs (renders, sheets, both detail sheets): 0 ink crossings; positive control (a label printed over a witness line) flagged | harness `AD-S6b`; `phase5_tests` clearance scan `ink_crossings` + positive controls; `phase9b_tests` "crowded-chain dimensions" |
 | AD-S7 | ≥ 1 leader note per material layer visible in the cut, attached to that layer | **PASS** | 13 notes for the 13 cut layers (6 wall + 3 roof + 3 floor + 1 pane); text = declared wording + evaluated thickness (e.g. `Mineral-wool batt insulation — 100 mm`); 13/13 carry a leader line from an anchor inside that layer's drawn band to the label | harness `AD-S7`; test |
 | AD-S8 | Material key naming every material shown with its swatch | **PASS** | 12 key rows (4 × 3 mm swatch + name + thickness where unique); every drawn material has a row and its swatch fill equals the band fill | harness `AD-S8`; test |
 | AD-S9 | Titleblock: title, sheet id, scale, sheet size, date or `undated`, revision, model digest, honesty register line | **PASS** | `A501`; title `detail section at 1:10 (authored nominal detail, not a survey)`; `exact scale 1:10`; `Paper`: `A3 — 420 x 297 mm landscape`; `Revision`: `A`; `Date`: `undated` (no year stamp anywhere in the titleblock); `schema v6 \| design ff82289109f3`; `FACTS 0 / DERIVED 1 / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing`; `nominal source, not a surveyed building` | harness `AD-S9`; test |
@@ -135,6 +137,42 @@ each); no label, value or geometry
    uses that material as a layer at exactly one uniform thickness, else the
    bare id (no ambiguous number). This is what lets the AD-E2 edit move the
    legend row with the band and its dimension.
+6. **Crowded-chain dimension placement (P9b-1)** — a dimension line's witness
+   lines and dimension line are obstacles to every movable label
+   (`annotation_emit` keeps a `wires` box for each extension line and rejects
+   any candidate that hits it, Phase 5 candidates included, so the school plan
+   `15.000 m` and the office plans' `38.000 m` move off their witness lines —
+   the pre-existing Phase 9 debt is fixed too). A dimension that declares its
+   view (`DimensionSpec.view`) is a detail dimension: its value is **always
+   centred over its own span** on rows stepped above the dimension line (clear
+   of the witness overshoot), one label per row; its Phase 5 end-beside
+   candidates are not used, so a label is never pushed to an arbitrary clear
+   position — if no row fits the view fails typed `annotation label fit`.
+   The wall-layer chain (7 dimensions on one line, 6 layers + total) stacks
+   its labels on rows above the line, each centred on its own span; the
+   overall wall thickness sits on its own dimension row. A vertical
+   declared-view dimension is centred beside its line on rows stepped above it.
+7. **Witness-line anchor base on the drawn stack top** — a `LayerBoundary`
+   anchor of a horizontal layer axis (a wall stack measured across its
+   thickness) bases its witness lines at the top of the stack drawn over the
+   anchor: the highest evaluated element whose world bounds cover that X/Y
+   point (the roof top over the wall, z = 1.75 m), never lower than the
+   element's own top. The chain line is 120 mm above that base and the overall
+   thickness row 90 mm above the chain, so the wall's top-of-wall chain sits
+   above the roof and its witness lines never cross the roof bands (P9b-3).
+   An `EntityFace` anchor base stays the evaluated face centre; a vertical
+   layer axis (a slab stack) keeps the boundary-plane base at the bounds
+   centre.
+8. **`DimensionSpec.view` is fail-closed** — `validate_annotations` parses and
+   canonicalises the declared view id (`1.20m` and `1.2m` name the same
+   `section:x=1.2m`): an id that names no core view fails typed `Unsupported`
+   `unknown dimension view`; a `plan:<level_id>` whose level is not declared
+   fails `UnknownId` (like a plan marker); a view that cannot draw the declared
+   axis (X in a section at x = const, Y in a section at y = const, anything in
+   a plan on Z, anything in `top` or `axonometric`) fails typed `Unsupported`
+   `dimension view mismatch`. A valid declared view that the requested sheet
+   or render simply does not draw is not an error: the dimension belongs to its
+   declared view and draws only there (pinned by a test).
 5. **The 1:10 detail fixture and sheet** — `examples/archdetail-detail.scarpa.json`,
    its edited state, `docs/renders/archdetail-detail-sheet-a501.svg`/`.pdf`,
    `docs/renders/archdetail-detail-edited-sheet-a501.svg`/`.pdf`, golden
@@ -144,11 +182,27 @@ each); no label, value or geometry
 ## 4. Declared artifact changes (deliberate regeneration)
 
 The titleblock fields and the material-key thickness regenerate **every
-committed sheet** (13 existing sheets, SVG + PDF, and every sheet golden), and
-the witness-line anchor base correction regenerates 5 ordinary-house
-diagnostics (the section `ordinary-house-section-x6m.svg` and its four
-elevations; the plan witnesses are Y/X anchors whose base was already on the
-plane, so no plan changed).
+committed sheet** (13 existing sheets, SVG + PDF, and every sheet golden); the
+`ordinary-house` A101 sheet's embedded section panel also carries the moved
+`dim-house-height-z` witness pair. The witness-line anchor base correction
+(successor) regenerates the 5 ordinary-house diagnostics (the section
+`ordinary-house-section-x6m.svg` and its four elevations; the plan witnesses
+are Y/X anchors whose base was already on the plane). The witness-line obstacle
+and own-span placement rule (P9b-1) regenerates the diagnostics and sheets
+whose dimension labels moved clear of a witness line:
+`school-archetype-plan.svg` (`15.000 m`), `school-archetype-sheet-a101.svg`,
+`office-archetype-plan-ground.svg` / `-plan-l1.svg` / `-plan-l6.svg` and
+`office-archetype-sheet-a101.svg` (`38.000 m`), the three
+`office-archetype-families*` plan sets and their two A101 sheets, and
+`hapco-house-26-4-plan-living.svg` (its annotation overhang grew 3.5 px as a
+moved label takes a higher candidate row, so the drawing shifts 3.5 px up; no
+value, band or digest changes). The two detail sheets are regenerated at the
+new chain (offsets 120 mm / 210 mm from the roof-top anchor base) and the
+detail fixtures' dimension offsets change (`120000` / `210000`; digests
+unchanged). The greyscale proof
+(`docs/design-eval/phase9/greyscale-ordinary-house-a101.png`) is rewritten
+from the changed ordinary-house A101 capture; the harness goldens are
+re-captured (13 A2 + 2 A3) and the report committed at the new code SHA.
 All design digests are unchanged:
 
 `wall 6b222819a37c`, `wave 7577213a4a30`, `layered 12c091dbb8d0`,
@@ -158,31 +212,40 @@ All design digests are unchanged:
 
 | Artifact group | Change | Why |
 | --- | --- | --- |
-| 13 sheet SVGs + 13 sheet PDFs | regenerated | Titleblock Paper / Revision / Date blocks, Notes wording, material-key thickness labels (AD-S9, AD-E2) |
-| 13 sheet goldens + 2 new A3 goldens | re-captured | same |
+| 13 sheet SVGs + 13 sheet PDFs | regenerated | Titleblock Paper / Revision / Date blocks, Notes wording, material-key thickness labels (AD-S9, AD-E2); label positions moved off witness lines on 4 of them |
+| 13 sheet goldens + 2 new A3 goldens + the greyscale proof | re-captured | same |
 | `ordinary-house-section-x6m.svg`, `ordinary-house-elevation*.svg` (4 elevations) | 2 witness lines each moved onto the measured face | witness-line anchor base correction |
-| 2 new detail sheets (SVG + PDF) + 2 new fixtures | added | the benchmark |
+| `school-archetype-plan.svg`, `office-archetype-plan-*.svg` (3), `office-archetype-families*-plan-*.svg` (7), `hapco-house-26-4-plan-living.svg` | one dimension label moved clear of a witness line each (the HAPCo plan's whole drawing shifts 3.5 px with its annotation overhang) | witness lines are label obstacles (P9b-1) |
+| 2 new detail sheets (SVG + PDF) + 2 new fixtures | added; regenerated at the new chain | the benchmark |
 
 ## 5. Design-eval harness additions
 
 `scripts/design-eval.py` extends the manifest with the two detail sheets
-(SVG + PDF, A3 capture 1587 × 1122) and adds the checks `AD-M1`..`AD-M5`,
-`AD-S1`..`AD-S11`, `AD-E1`, `AD-E2` (metrics `metrics/ad-benchmark.json`),
-each derived from the declared model JSON and the regenerated sheet bytes
-(palette slots replicated from `scarpa.scene.material_palette`, fade colours,
-polygon boxes, annotation classes, witness/leader lines, PDF text extraction).
-`AD-S2` carries its own positive control (a 10.5 mm 100 mm layer is flagged).
-No existing check is weakened: the same manifest artifacts, the same counts,
-the same tolerances. The harness result at code commit `f64047f` was **41 of 41
-checks PASS, 0 NOT IMPLEMENTED** with `-SensitivityProbe`; the report is
-committed at `docs/design-eval/phase9b/report.md`, `report.json` and
-`ad-benchmark.json`, with 15 sheet captures (13 A2 + 2 A3) and
-`goldens_changed: []` on the final run (the 15 goldens were re-captured in the
-code commit).
+(SVG + PDF, A3 capture 1587 × 1122) and adds **20 `AD-*` checks**: the
+18 counting items `AD-M1`..`AD-M5`, `AD-S1`..`AD-S11`, `AD-E1`, `AD-E2` plus
+the two successor checks `AD-S6a` (every dimension label is centred on its own
+span ≤ 0.5 mm, one-to-one with the dimension lines parsed from the SVG, with
+a label-one-span-over positive control) and `AD-S6b` (zero intersections
+between any ann-dim / ann-leader text box and any witness, dimension or tick
+line across all 67 regenerated SVGs, with a label-under-witness positive
+control). Metrics `metrics/ad-benchmark.json`; every value derived from the
+declared model JSON and the regenerated sheet bytes (palette slots replicated
+from `scarpa.scene.material_palette`, fade colours, polygon boxes, annotation
+classes, witness/leader lines, PDF text extraction). `AD-S2` carries a real
+perturbation positive control: the measured insulation band's own width scaled
+× 1.05 (10.00 → 10.50 mm) is run through the same measuring predicate and
+must be flagged. No existing check is weakened: the same manifest artifacts,
+the same counts, the same tolerances. The harness result at the successor code
+commit is **43 of 43 checks PASS, 0 NOT IMPLEMENTED** with `-SensitivityProbe`
+(23 Phase 9 + 20 `AD-*`); the report is committed at
+`docs/design-eval/phase9b/report.md`, `report.json` and `ad-benchmark.json`,
+with 15 sheet captures (13 A2 + 2 A3) and `goldens_changed: []` on the final
+run (the 15 goldens are re-captured in the code commit).
 
 ## 6. Tests
 
-`tests/phase9b_tests.blood` (7 tests, positive and negative controls):
+`tests/phase9b_tests.blood` (9 tests, positive and negative controls; the suite
+is 258 tests):
 - reader notes (AD-S7): 13 leaders for 13 cut layers, anchored on the cut
   plane, text = declared + evaluated thickness; an elevation refuses the layer
   anchor typed `leader note anchor`, and a leader-free model draws an elevation
@@ -211,10 +274,26 @@ code commit).
   absent entity, blank declared view, mixed anchor axes (`Unsupported`), a
   non-constant stack boundary (`Unsupported` `non-constant layer stack`), an
   oblique leader face (`Unsupported`), and a positive control on an
-  axis-aligned face;
+  axis-aligned face; `DimensionSpec.view` fail-closed cases (an unknown id
+  `Unsupported` `unknown dimension view`, `plan:grund` `UnknownId`, `section:x=6`
+  and `section:x=abc m` unknown, Y in a section at y = const / in an elevation /
+  in `top` / in `axonometric` `Unsupported` `dimension view mismatch`), a
+  canonicalising id (`section:x=1.20m` resolves to the core view and draws
+  `dim-wall-total`), a Z dimension declared for `section:x=6m` drawing in that
+  section only, and a Z dimension declared for `elevation:+y` drawing in that
+  elevation only;
 - the declared-view dimension draws only in its declared view (10 dimensions
   in the section; a leader-free detail elevation draws 0; the undeclared
-  ordinary-house height dimension still draws in its elevation).
+  ordinary-house height dimension still draws in its elevation);
+- crowded-chain dimensions (P9b-1): zero label/ink crossings on the committed
+  detail sheet and its edited twin, every wall-layer label centred on its own
+  drawn band within 0.5 mm, the total on its own row centred on the wall span
+  (136.5 mm), every wall-chain witness above the roof top edge (never crossing
+  the roof bands), and positive controls (a label printed over a witness is
+  struck; one moved clear is not). The Phase 5 clearance scanner
+  (`tests/phase5_tests.blood`) gains `ink_crossings` over all 37 annotation
+  files with its own positive controls (a struck dimension label, a clear one,
+  a leader label on a dimension line).
 
 ## 7. Honest limits
 
@@ -240,6 +319,37 @@ code commit).
   bands together; the roof and floor are `FixedEnvelope` projected-field
   stacks whose cut faces and ends draw the declared bands.
 - **AD-E3 is not claimed.** It is a person's look test on a printed A3 sheet.
+- **The AD bar measures drawing mechanics, not buildability or thermal
+  continuity.** This is a schematic, authored detail slice: the wall insulation
+  stops at the roof-deck underside (no continuous insulation layer around the
+  parapet or the slab edge), the floor insulation is not continuous under the
+  wall, there is no frame, sill, head or reveal closer around the opening, the
+  pane is a 24 mm placeholder flush at the exterior datum (no cavity, no
+  spacer, no thermal break), and there is no DPC upstand or damp-proof course.
+  The sheet shows what the model declares; it does not claim a buildable or
+  thermally continuous junction (see the thermal-continuity bullet above).
+- **Register count.** The A501 titleblock register prints `DERIVED 1` although
+  the sheet draws 10 dimension values and 13 layer-thickness labels: the
+  register counts **view panels plus schedule cells** (the Phase 2 convention
+  unchanged — this sheet has one view panel), not each printed annotation. The
+  count is deliberately consistent with every other sheet rather than a new
+  per-annotation register rule.
+- **Dimensions are not exhaustive.** Only the opening **height** is dimensioned
+  (0.700 m), not its width; the roof and floor build-ups carry their overall
+  thickness only (0.250 m each), not their layer chain; the wall carries every
+  layer plus its overall. The declaration set is the benchmark fixture's, not
+  a full dimensioning scheme.
+- **Leader notes are not collision-checked against ink**, only against other
+  labels and the projected geometry (Phase 5 rule); a leader line or arrowhead
+  is drawn from the anchor straight to its label's row and is not itself
+  tested for crossing another leader line. The note rows step from the
+  anchor's own height by a fixed 1.5 × font pitch over a ±14-row ladder: enough
+  for the 13 notes of this detail, and a dense enough note set would exhaust it
+  and fail typed `annotation label fit`.
+- **A declared view that the requested render does not draw is simply not
+  drawn** — the dimension belongs to its declared view (validation now refuses
+  an unknown view id, a missing level and a direction the view cannot draw; a
+  valid view that is not the one requested is not an error).
 - **The witness-line anchor base correction** moves 2 lines on 5 ordinary-house
   diagnostics (declared above); no other pre-existing artifact changed except
   the deliberate sheet regeneration.

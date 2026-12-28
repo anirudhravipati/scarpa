@@ -2128,11 +2128,17 @@ def main():
     ad_scale_rows = []
     ad_scale_ok = True
     tol = 0.15
+
+    def ad_band_within_tol(measured_mm, expected_mm):
+        # the measuring predicate: a band's measured drawn width against its
+        # declared thickness x 0.1 mm, within the 0.15 mm tolerance
+        return measured_mm is not None and abs(measured_mm - expected_mm) <= tol
+
     for l in ad_wall:
         p = next((q for q in wall_lower_sorted if q['fill'] == ad_colour[l['material_id']]), None)
         measured = None if p is None else p['x1'] - p['x0']
         expected = l['thickness_um'] * MM_PER_UM
-        ok = measured is not None and abs(measured - expected) <= tol
+        ok = ad_band_within_tol(measured, expected)
         ad_scale_rows.append({'stack': 'wall-external', 'material': l['material_id'], 'thickness_mm': l['thickness_um'] / 1000.0,
                               'expected_mm': round(expected, 3), 'measured_mm': None if measured is None else round(measured, 3),
                               'result': 'PASS' if ok else 'FAIL'})
@@ -2142,20 +2148,29 @@ def main():
             p = next((q for q in bands if q['fill'] == ad_colour[l['material_id']]), None)
             measured = None if p is None else p['y1'] - p['y0']
             expected = l['thickness_um'] * MM_PER_UM
-            ok = measured is not None and abs(measured - expected) <= tol
+            ok = ad_band_within_tol(measured, expected)
             ad_scale_rows.append({'stack': stack_name, 'material': l['material_id'], 'thickness_mm': l['thickness_um'] / 1000.0,
                                   'expected_mm': round(expected, 3), 'measured_mm': None if measured is None else round(measured, 3),
                                   'result': 'PASS' if ok else 'FAIL'})
             ad_scale_ok = ad_scale_ok and ok
-    ad_scale_control = not (abs(10.5 - 10.0) <= tol)
+    # Positive control: a REAL perturbation of the measured band — the
+    # insulation band's own measured width scaled by 1.05 (10.00 -> 10.50 mm)
+    # is run through the same predicate and must be flagged.
+    ad_ins_measured = next((r['measured_mm'] for r in ad_scale_rows if r['material'] == 'insulation-batt' and r['stack'] == 'wall-external'), None)
+    ad_ins_expected = next((r['expected_mm'] for r in ad_scale_rows if r['material'] == 'insulation-batt' and r['stack'] == 'wall-external'), None)
+    ad_ins_perturbed = None if ad_ins_measured is None else round(ad_ins_measured * 1.05, 3)
+    ad_scale_control = (ad_ins_perturbed is not None and ad_ins_expected is not None
+                        and ad_band_within_tol(ad_ins_measured, ad_ins_expected)
+                        and not ad_band_within_tol(ad_ins_perturbed, ad_ins_expected))
     ad_bench['scale_rows'] = ad_scale_rows
-    ad_bench['scale_positive_control_flagged'] = ad_scale_control
+    ad_bench['scale_positive_control'] = {'measured_mm': ad_ins_measured, 'perturbed_x1.05_mm': ad_ins_perturbed,
+                                           'expected_mm': ad_ins_expected, 'flagged': ad_scale_control}
     counts_check(checks, 'AD-S2', 'AD-S2 the 1:10 detail: a 100 mm layer measures 10 mm (+/-0.15 mm)',
-                 '%d layer bands measured on the committed sheet at 1:10: %s; positive control (a 10.5 mm 100 mm layer) flagged = %s' % (
+                 '%d layer bands measured on the committed sheet at 1:10: %s; positive control: the measured insulation band %.2f mm scaled x1.05 = %s mm is flagged by the same predicate = %s' % (
                      len(ad_scale_rows),
                      ', '.join('%s %.2f/%.2f' % (r['material'], r['measured_mm'] if r['measured_mm'] is not None else -1, r['expected_mm']) for r in ad_scale_rows),
-                     ad_scale_control),
-                 'every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm',
+                     ad_ins_measured if ad_ins_measured is not None else -1, ad_ins_perturbed, ad_scale_control),
+                 'every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm; a 5 % perturbation of the measured band is rejected',
                  '0.15 mm', ad_scale_ok and ad_scale_control and len(ad_scale_rows) == len(ad_wall) + len(ad_roof) + len(ad_floor),
                  'metrics/ad-benchmark.json')
 
@@ -2260,6 +2275,197 @@ def main():
                      len(ad_witness), ad_witness_ok),
                  '>= 6 dimension strings incl. overall wall thickness, every layer thickness and the opening height; each equals the model value; two witness lines per dimension',
                  'exact / 1e-6', ad_s6_ok, 'metrics/ad-benchmark.json')
+
+    # --- AD-S6a: every dimension label sits ON its own span, and AD-S6b: no
+    # ann-dim / ann-leader text box is crossed by any witness, dimension or
+    # tick line (P9b-1 / P9b-2). The dimension lines are read from the SVG
+    # itself: an ink line with a perpendicular tick crossing each end.
+    def ad_ink_segments(svg):
+        is_a3_sheet = 'viewBox="0 0 420 297"' in svg or 'viewBox="0 0 594 420"' in svg or 'viewBox="0 0 841 594"' in svg or 'viewBox="0 0 1189 841"' in svg
+        solid = 0.18 if is_a3_sheet else 0.8
+        tick_len = 1.6 if is_a3_sheet else 7.0
+        segs = []
+        for m in re.finditer(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', svg):
+            x1, y1, x2, y2, sw = (float(m.group(i)) for i in range(1, 6))
+            if abs(sw - solid) < 0.001:
+                segs.append((x1, y1, x2, y2, sw))
+        wit = []
+        for m in re.finditer(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', svg):
+            wit.append((float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), float(m.group(5))))
+        return segs, wit, tick_len
+
+    def ad_dim_lines(svg):
+        segs, _wit, tick_len = ad_ink_segments(svg)
+        v_ticks = [(s[0], s[1], s[3]) for s in segs if abs(s[0] - s[2]) < 0.01 and abs(abs(s[3] - s[1]) - tick_len) < 0.05]
+        h_ticks = [(s[1], s[0], s[2]) for s in segs if abs(s[1] - s[3]) < 0.01 and abs(abs(s[2] - s[0]) - tick_len) < 0.05]
+        out = []
+        for (x1, y1, x2, y2, _sw) in segs:
+            if abs(y1 - y2) < 0.01:
+                lo, hi = min(x1, x2), max(x1, x2)
+                a = any(abs(tx - lo) <= 0.02 and min(ty1, ty2) < y1 < max(ty1, ty2) for tx, ty1, ty2 in v_ticks)
+                b = any(abs(tx - hi) <= 0.02 and min(ty1, ty2) < y1 < max(ty1, ty2) for tx, ty1, ty2 in v_ticks)
+                if a and b and hi - lo > 0.05:
+                    out.append({'axis': 'h', 'lo': lo, 'hi': hi, 'mid': (lo + hi) / 2.0, 'len': hi - lo})
+            elif abs(x1 - x2) < 0.01:
+                lo, hi = min(y1, y2), max(y1, y2)
+                a = any(abs(ty - lo) <= 0.02 and min(tx1, tx2) < x1 < max(tx1, tx2) for ty, tx1, tx2 in h_ticks)
+                b = any(abs(ty - hi) <= 0.02 and min(tx1, tx2) < x1 < max(tx1, tx2) for ty, tx1, tx2 in h_ticks)
+                if a and b and hi - lo > 0.05:
+                    out.append({'axis': 'v', 'lo': lo, 'hi': hi, 'mid': (lo + hi) / 2.0, 'len': hi - lo})
+        return out
+
+    def ad_text_em_width(text):
+        def cw(c):
+            c = ord(c)
+            if c == 32: return 0.30
+            if c in (46, 44, 58, 59, 39, 124, 33, 96): return 0.32
+            if c in (105, 108, 106, 116, 102, 114, 73, 40, 41, 91, 93, 47, 45): return 0.38
+            if c in (109, 119, 77, 87, 64, 37, 38): return 0.92
+            if 65 <= c <= 90: return 0.72
+            if 48 <= c <= 57: return 0.60
+            if 97 <= c <= 122: return 0.58
+            if c < 128: return 0.60
+            return 1.0
+        return sum(cw(ch) for ch in text)
+
+    def ad_association(svg, label_shift=None):
+        # label -> own span: one-to-one match by value, nearest along the
+        # dimension line's axis; every label's along-axis centre must lie
+        # within 0.5 mm of its own span's centre.
+        dims = ad_dim_lines(svg)
+        labels = []
+        for t in ad_texts(svg):
+            if t['cls'] != 'ann-dim':
+                continue
+            mm = re.match(r'^(-?[\d.]+) m$', t['body'])
+            if not mm:
+                continue
+            val_um = int(round(float(mm.group(1)) * 1000000.0))
+            w = ad_text_em_width(t['body']) * t['fs']
+            cx = t['x'] + w / 2.0
+            cy = t['y'] - t['fs'] / 2.0
+            if label_shift and label_shift[0] == t['body']:
+                cx += label_shift[1]
+            labels.append({'text': t['body'], 'value_um': val_um, 'cx': cx, 'cy': cy})
+        used = [False] * len(dims)
+        rows = []
+        ok = True
+        for lab in labels:
+            best = None
+            best_d = 1e9
+            for i, d in enumerate(dims):
+                if used[i]:
+                    continue
+                if abs(d['len'] * 10000.0 - lab['value_um']) > 150.0:
+                    continue
+                dist = abs(lab['cx'] - d['mid']) if d['axis'] == 'h' else abs(lab['cy'] - d['mid'])
+                if dist < best_d:
+                    best_d = dist
+                    best = i
+            if best is None:
+                rows.append({'label': lab['text'], 'span_centre': None, 'label_centre': None, 'distance_mm': None, 'result': 'FAIL'})
+                ok = False
+                continue
+            used[best] = True
+            d = dims[best]
+            within = best_d <= 0.5
+            ok = ok and within
+            rows.append({'label': lab['text'], 'axis': d['axis'], 'span_centre': round(d['mid'], 3),
+                         'label_centre': round(lab['cx'] if d['axis'] == 'h' else lab['cy'], 3),
+                         'distance_mm': round(best_d, 3), 'result': 'PASS' if within else 'FAIL'})
+        unmatched_dims = sum(1 for u in used if not u)
+        if unmatched_dims:
+            ok = False
+        return {'ok': ok, 'labels': len(labels), 'dim_lines': len(dims), 'unmatched_dim_lines': unmatched_dims, 'rows': rows}
+
+    ad_assoc = ad_association(ad_svg)
+    ad_assoc_edit = ad_association(ad_edit_svg)
+    # Positive control: the 0.012 m label moved one span over (its centre moved
+    # onto the 0.100 m span centre, the defect the reviewer measured) is flagged.
+    ad_probe_shift = None
+    for r in ad_assoc['rows']:
+        if r['label'] == '0.012 m' and r.get('span_centre') is not None:
+            for r2 in ad_assoc['rows']:
+                if r2['label'] == '0.100 m' and r2.get('span_centre') is not None and r2.get('axis') == 'h':
+                    ad_probe_shift = r2['span_centre'] - r['span_centre']
+    ad_assoc_control = False
+    if ad_probe_shift is not None:
+        ad_assoc_bad = ad_association(ad_svg, label_shift=('0.012 m', ad_probe_shift))
+        ad_assoc_control = not ad_assoc_bad['ok']
+    ad_s6a_ok = ad_assoc['ok'] and ad_assoc_edit['ok'] and ad_assoc_control
+    ad_bench['association'] = {'detail': ad_assoc, 'edited': ad_assoc_edit,
+                               'positive_control_shift_mm': None if ad_probe_shift is None else round(ad_probe_shift, 3),
+                               'positive_control_flagged': ad_assoc_control}
+    counts_check(checks, 'AD-S6a', 'AD-S6a every dimension label is centred on its own span (<= 0.5 mm); a label one span over is flagged',
+                 'detail sheet: %d labels, %d dimension lines, every label centre within %.3f mm of its own span centre = %s; edited sheet = %s; positive control (0.012 m label moved %s mm onto the 0.100 m span) flagged = %s' % (
+                     ad_assoc['labels'], ad_assoc['dim_lines'],
+                     max([r['distance_mm'] for r in ad_assoc['rows'] if r.get('distance_mm') is not None] or [-1]),
+                     ad_assoc['ok'], ad_assoc_edit['ok'],
+                     None if ad_probe_shift is None else round(ad_probe_shift, 2), ad_assoc_control),
+                 'each ann-dim label centre equals its own dimension span centre within 0.5 mm, one-to-one, on both detail sheets',
+                 '0.5 mm', ad_s6a_ok, 'metrics/ad-benchmark.json')
+
+    def ad_ink_crossings(svg):
+        segs, wit, _tick_len = ad_ink_segments(svg)
+        boxes = []
+        for t in ad_texts(svg):
+            if t['cls'] in ('ann-dim', 'ann-leader'):
+                w = ad_text_em_width(t['body']) * t['fs']
+                boxes.append((t['cls'], t['body'], t['x'], t['x'] + w, t['y'] - t['fs'], t['y']))
+        # every witness, dimension and tick line, widened by its own stroke half
+        lines = segs + wit
+        hits = []
+        for (cls, body, x0, x1, y0, y1) in boxes:
+            for (ax, ay, bx, by, sw) in lines:
+                h = sw / 2.0
+                sx0, sx1 = min(ax, bx) - h, max(ax, bx) + h
+                sy0, sy1 = min(ay, by) - h, max(ay, by) + h
+                if min(x1, sx1) - max(x0, sx0) > 0.01 and min(y1, sy1) - max(y0, sy0) > 0.01:
+                    hits.append({'class': cls, 'text': body, 'line': [ax, ay, bx, by]})
+                    break
+        return {'boxes': len(boxes), 'hits': hits}
+
+    ad_ink_files = [ad_svg_rel, ad_edit_rel] + [r for r, _f, _s in RENDERS] + [s[0] for s in SHEETS]
+    ad_ink_rows = []
+    ad_ink_total = 0
+    ad_ink_boxes = 0
+    ad_ink_bad = []
+    for rel in ad_ink_files:
+        path = os.path.join(out, 'regen', rel)
+        if not os.path.exists(path):
+            ad_ink_bad.append({'artifact': rel, 'error': 'missing'})
+            continue
+        res = ad_ink_crossings(open(path, encoding='utf-8').read())
+        ad_ink_boxes += res['boxes']
+        ad_ink_total += len(res['hits'])
+        if res['hits']:
+            ad_ink_bad.append({'artifact': rel, 'hits': res['hits'][:6]})
+        ad_ink_rows.append({'artifact': rel, 'labels': res['boxes'], 'ink_crossings': len(res['hits'])})
+    # Positive control: a dimension label sitting on a witness line is flagged,
+    # and the same label moved clear of it is not. The sheet's first drawing
+    # cell is the probe: a top chain label drown over the witness that runs
+    # through it, exactly the defect the reviewer measured.
+    ad_ink_probe_svg = ad_svg
+    ad_ink_probe_witness = None
+    for m in re.finditer(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', ad_svg):
+        x1, y1, x2, y2 = float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4))
+        if abs(x1 - x2) < 0.01 and abs(y2 - y1) > 1.0:
+            ad_ink_probe_witness = (x1, min(y1, y2), max(y1, y2))
+            break
+    ad_ink_control = False
+    if ad_ink_probe_witness is not None:
+        wx, wlo, whi = ad_ink_probe_witness
+        wmid = (wlo + whi) / 2.0
+        probe = (ad_svg + '\n<text class="ann-dim" x="%.2f" y="%.2f" font-size="2.5" fill="#4B5560">0.012 m</text>' % (wx - 4.2, wmid + 0.9))
+        ad_ink_control = len(ad_ink_crossings(probe)['hits']) >= 1
+    ad_s6b_ok = ad_ink_total == 0 and not ad_ink_bad and ad_ink_control and len(ad_ink_files) >= 50
+    ad_bench['ink_crossings'] = {'files': len(ad_ink_files), 'label_boxes': ad_ink_boxes, 'crossings': ad_ink_total,
+                                 'offenders': ad_ink_bad[:10], 'positive_control_flagged': ad_ink_control}
+    counts_check(checks, 'AD-S6b', 'AD-S6b no ann-dim / ann-leader text box is crossed by a witness, dimension or tick line',
+                 '%d regenerated SVGs scanned (all renders, all sheets, both detail sheets): %d annotation label boxes, %d ink crossings (witness / dimension / tick lines, text box from the conservative em width); positive control (a label printed over a witness line) flagged = %s' % (
+                     len(ad_ink_files), ad_ink_boxes, ad_ink_total, ad_ink_control),
+                 'zero intersections between any ann-dim/ann-leader label box and any ann-witness, dimension-line or tick segment in every regenerated SVG',
+                 '0.01 mm / 0.01 mm', ad_s6b_ok, 'metrics/ad-benchmark.json')
 
     # --- AD-S7: >= 1 leader note per material layer visible in the cut, attached
     ad_leaders_declared = ad_model.get('leaders', [])

@@ -2808,15 +2808,17 @@ fn archdetail_dimensions() -> Vec<scarpa.annotations.DimensionSpec> {
         // The 1:10 wall build-up chain, declared outside to inside: each layer
         // measured between its evaluated boundary planes and the overall wall
         // thickness from the datum face (boundary 0) to the back face (6). The
-        // boundary anchor base sits at the wall top (z = 1.5 m) and the chain
-        // line 350 mm above it (z = 1.85 m, 100 mm clear above the roof top).
-        dim_spec_in_view("dim-wall-layer-render", layer_boundary_anchor("wall-external", 0), layer_boundary_anchor("wall-external", 1), 1, 350_000, ARCHDETAIL_VIEW),
-        dim_spec_in_view("dim-wall-layer-insulation", layer_boundary_anchor("wall-external", 1), layer_boundary_anchor("wall-external", 2), 1, 350_000, ARCHDETAIL_VIEW),
-        dim_spec_in_view("dim-wall-layer-sheathing", layer_boundary_anchor("wall-external", 2), layer_boundary_anchor("wall-external", 3), 1, 350_000, ARCHDETAIL_VIEW),
-        dim_spec_in_view("dim-wall-layer-framing", layer_boundary_anchor("wall-external", 3), layer_boundary_anchor("wall-external", 4), 1, 350_000, ARCHDETAIL_VIEW),
-        dim_spec_in_view("dim-wall-layer-cavity", layer_boundary_anchor("wall-external", 4), layer_boundary_anchor("wall-external", 5), 1, 350_000, ARCHDETAIL_VIEW),
-        dim_spec_in_view("dim-wall-layer-gypsum", layer_boundary_anchor("wall-external", 5), layer_boundary_anchor("wall-external", 6), 1, 350_000, ARCHDETAIL_VIEW),
-        dim_spec_in_view("dim-wall-total", layer_boundary_anchor("wall-external", 0), layer_boundary_anchor("wall-external", 6), 1, 350_000, ARCHDETAIL_VIEW),
+        // boundary anchor base sits at the top of the stack drawn over the
+        // anchor (the roof top, z = 1.75 m): the layer chain line is 120 mm
+        // above it (z = 1.87 m) and the overall thickness is on its own
+        // dimension row a further 90 mm up (offset 210 mm, z = 1.96 m).
+        dim_spec_in_view("dim-wall-layer-render", layer_boundary_anchor("wall-external", 0), layer_boundary_anchor("wall-external", 1), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-insulation", layer_boundary_anchor("wall-external", 1), layer_boundary_anchor("wall-external", 2), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-sheathing", layer_boundary_anchor("wall-external", 2), layer_boundary_anchor("wall-external", 3), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-framing", layer_boundary_anchor("wall-external", 3), layer_boundary_anchor("wall-external", 4), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-cavity", layer_boundary_anchor("wall-external", 4), layer_boundary_anchor("wall-external", 5), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-gypsum", layer_boundary_anchor("wall-external", 5), layer_boundary_anchor("wall-external", 6), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-total", layer_boundary_anchor("wall-external", 0), layer_boundary_anchor("wall-external", 6), 1, 210_000, ARCHDETAIL_VIEW),
         // Vertical dimensions: the opening height (pane sill to head) and the
         // roof and floor build-up thicknesses, each between evaluated faces.
         dim_spec_in_view("dim-opening-height", face_anchor("window-south-01", .NegativeZ), face_anchor("window-south-01", .PositiveZ), 2, 60_000, ARCHDETAIL_VIEW),

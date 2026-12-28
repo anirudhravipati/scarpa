@@ -1159,7 +1159,7 @@
         }
       },
       "direction": 1,
-      "offset_um": 350000,
+      "offset_um": 120000,
       "view": "section:x=1.2m"
     },
     {
@@ -1177,7 +1177,7 @@
         }
       },
       "direction": 1,
-      "offset_um": 350000,
+      "offset_um": 120000,
       "view": "section:x=1.2m"
     },
     {
@@ -1195,7 +1195,7 @@
         }
       },
       "direction": 1,
-      "offset_um": 350000,
+      "offset_um": 120000,
       "view": "section:x=1.2m"
     },
     {
@@ -1213,7 +1213,7 @@
         }
       },
       "direction": 1,
-      "offset_um": 350000,
+      "offset_um": 120000,
       "view": "section:x=1.2m"
     },
     {
@@ -1231,7 +1231,7 @@
         }
       },
       "direction": 1,
-      "offset_um": 350000,
+      "offset_um": 120000,
       "view": "section:x=1.2m"
     },
     {
@@ -1249,7 +1249,7 @@
         }
       },
       "direction": 1,
-      "offset_um": 350000,
+      "offset_um": 120000,
       "view": "section:x=1.2m"
     },
     {
@@ -1267,7 +1267,7 @@
         }
       },
       "direction": 1,
-      "offset_um": 350000,
+      "offset_um": 210000,
       "view": "section:x=1.2m"
     },
     {

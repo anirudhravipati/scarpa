@@ -2417,17 +2417,42 @@ fn anchor_point(building: scarpa.model.Building, anchor: scarpa.annotations.Dime
             let growth = -sign
             let cumulative: i64 = 0
             for i in 0..boundary {
-                if i < stack.layers.len() { cumulative += stack.layers[i].base.thickness_um }
+                if i < stack.layers.len() {
+                    // Phase 9b: the evaluated uniform thickness of the layer
+                    // (a declared base thickness or a literal constant
+                    // expression), the same measure the drawn bands and the
+                    // sheet material key use — never the raw base value.
+                    let thickness = match stack.layers[i].uniform_thickness_um() {
+                        .Some(value) => value,
+                        .None => stack.layers[i].base.thickness_um,
+                    }
+                    cumulative += thickness
+                }
             }
             let coord = datum_coord + growth * cumulative
             // Phase 9b: the boundary anchor base point lies on the boundary
-            // plane: at the entity's top face (+Z max) for a horizontal layer
-            // axis (a wall stack measured over its top), at the entity's
-            // bounds centre in X/Y for a vertical (Z) layer axis (a slab
-            // stack).
+            // plane: its X/Y position is the entity bounds centre on the
+            // perpendicular axis and the measured boundary coordinate on the
+            // layer axis (a slab stack, vertical layer axis: the base itself).
+            // For a horizontal layer axis (a wall stack measured across its
+            // thickness) the witness lines rise from the TOP OF THE STACK
+            // drawn over the anchor: the highest evaluated element whose world
+            // bounds cover that X/Y point (a wall below a roof draws its
+            // top-of-wall chain above the roof, with witness lines that do not
+            // cross the roof bands). Never lower than the element's own top.
             let cx_b = (entry.min_um.x_um + entry.max_um.x_um) / 2
             let cy_b = (entry.min_um.y_um + entry.max_um.y_um) / 2
-            let base = if axis == 0 { point3(coord, cy_b, entry.max_um.z_um) } else if axis == 1 { point3(cx_b, coord, entry.max_um.z_um) } else { point3(cx_b, cy_b, coord) }
+            let base_x = if axis == 0 { coord } else { cx_b }
+            let base_y = if axis == 1 { coord } else { cy_b }
+            let top_z = entry.max_um.z_um
+            if axis != 2 {
+                for other in entity_bounds {
+                    if other.has_geometry && other.min_um.x_um <= base_x && base_x <= other.max_um.x_um && other.min_um.y_um <= base_y && base_y <= other.max_um.y_um {
+                        if other.max_um.z_um > top_z { top_z = other.max_um.z_um }
+                    }
+                }
+            }
+            let base = if axis == 0 { point3(coord, cy_b, top_z) } else if axis == 1 { point3(cx_b, coord, top_z) } else { point3(cx_b, cy_b, coord) }
             (coord, base)
         },
     }
@@ -2451,7 +2476,10 @@ fn build_dimensions(building: scarpa.model.Building, entity_bounds: [SceneEntity
             to_base: to_base,
             offset_um: spec.offset_um,
             label: label,
-            view: spec.view.clone(),
+            // Phase 9b: the canonical core view id (`section:x=1.20m` and
+            // `section:x=1.2m` name the same view); validation has already
+            // refused an id that names no core view.
+            view: match spec.view.clone() { .Some(view_id) => scarpa.annotations.canonical_dimension_view(view_id), .None => .None },
         })
     }
     out
@@ -2490,7 +2518,12 @@ fn build_leaders(building: scarpa.model.Building, entity_bounds: [SceneEntityBou
         match spec.anchor.clone() {
             .LayerBand { entity_id, layer_index } => {
                 let stack = building.entities.material_stack(entity_id)?
-                let thickness_um = if layer_index < stack.layers.len() { stack.layers[layer_index].base.thickness_um } else { 0 }
+                let thickness_um = if layer_index < stack.layers.len() {
+                    match stack.layers[layer_index].uniform_thickness_um() {
+                        .Some(value) => value,
+                        .None => stack.layers[layer_index].base.thickness_um,
+                    }
+                } else { 0 }
                 out.push(SceneLeader { id: spec.id.clone(), text: spec.text.clone(), anchor: spec.anchor.clone(), thickness_um: thickness_um, face_point: point3(0, 0, 0) })
             },
             .EntityFace { entity_id, face } => {

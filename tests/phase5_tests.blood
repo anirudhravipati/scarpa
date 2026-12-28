@@ -195,6 +195,12 @@ struct ClearanceScan {
     marker_labels: u64,
     datum_labels: u64,
     out_of_panel: u64,
+    /// Phase 9b (P9b-1/P9b-2): ann-dim / ann-leader label boxes intersected by
+    /// an ink line — an extension (witness) line, a dimension line or an end
+    /// tick (any `<line>` stroked in ink `#1B222A`), the stroke widened by half
+    /// its width. A struck dimension value (`0.|100 m`) is unreadable; zero is
+    /// the only acceptable count.
+    ink_crossings: u64,
 }
 
 /// Count annotation-label text-box overlaps against each other inside one
@@ -322,6 +328,33 @@ fn scan_clearance(svg: str) -> ClearanceScan {
     }
     // Out-of-panel check for sheet labels against the panel cell rectangles.
     let out_of_panel: u64 = 0
+    let ink_boxes: Vec<(f64, f64, f64, f64)> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<line ") && line.contains("stroke=\"#1B222A\"") {
+            let sw = attr_at(line, "stroke-width=\"")
+            let x1 = attr_at(line, "x1=\"")
+            let y1 = attr_at(line, "y1=\"")
+            let x2 = attr_at(line, "x2=\"")
+            let y2 = attr_at(line, "y2=\"")
+            let half = sw * 0.5
+            let bx0 = if x1 < x2 { x1 } else { x2 }
+            let bx1 = if x1 > x2 { x1 } else { x2 }
+            let by0 = if y1 < y2 { y1 } else { y2 }
+            let by1 = if y1 > y2 { y1 } else { y2 }
+            ink_boxes.push((bx0 - half, bx1 + half, by0 - half, by1 + half))
+        }
+    }
+    let ink_crossings: u64 = 0
+    for label in labels {
+        if label.kind == "ann-dim" || label.kind == "ann-leader" {
+            for box in ink_boxes {
+                if label.x0 < box.1 && label.x1 > box.0 && label.y0 < box.3 && label.y1 > box.2 {
+                    ink_crossings += 1
+                    break
+                }
+            }
+        }
+    }
     let rects: Vec<(f64, f64, f64, f64)> = []
     if sheet_mode {
         for line in svg.split("\n") {
@@ -351,6 +384,7 @@ fn scan_clearance(svg: str) -> ClearanceScan {
         marker_labels: marker_labels,
         datum_labels: datum_labels,
         out_of_panel: out_of_panel,
+        ink_crossings: ink_crossings,
     }
 }
 
@@ -823,6 +857,7 @@ test "annotation clearance: no label overlaps drawn geometry (all annotation kin
             let scan = scan_clearance(std.sys.Fs.read_text(file.clone())?)
             assert scan.non_tag_overlaps == 0
             assert scan.label_overlaps == 0
+            assert scan.ink_crossings == 0
             assert scan.out_of_panel == 0
             total_dims += scan.dim_labels
             total_bubbles += scan.bubble_labels
@@ -849,6 +884,16 @@ test "annotation clearance: no label overlaps drawn geometry (all annotation kin
         // Marker label over a grid-bubble label is the other Phase 5 case.
         let edge = "<svg viewBox=\"0 0 1120 760\">\n<text class=\"ann-bubble\" x=\"104.70\" y=\"197.10\" font-size=\"8.8\" fill=\"#1B222A\">2</text>\n<text class=\"ann-marker\" x=\"98.00\" y=\"197.00\" font-size=\"8.5\" fill=\"#4B5560\">elevation</text>\n</svg>"
         assert scan_clearance(edge).label_overlaps == 1
+        // Phase 9b positive control for the ink-crossing pass: a dimension
+        // value printed over a witness line is struck (flagged); the same
+        // label moved clear of the witness is not. An ann-leader label on a
+        // dimension line is flagged the same way.
+        let struck = "<svg viewBox=\"0 0 1120 760\">\n<line class=\"ann-witness\" x1=\"150.00\" y1=\"100.00\" x2=\"150.00\" y2=\"200.00\" stroke=\"#1B222A\" stroke-width=\"0.6\"/>\n<text class=\"ann-dim\" x=\"144.00\" y=\"150.00\" font-size=\"9\" fill=\"#4B5560\">0.100 m</text>\n</svg>"
+        assert scan_clearance(struck).ink_crossings == 1
+        let beside = "<svg viewBox=\"0 0 1120 760\">\n<line class=\"ann-witness\" x1=\"150.00\" y1=\"100.00\" x2=\"150.00\" y2=\"200.00\" stroke=\"#1B222A\" stroke-width=\"0.6\"/>\n<text class=\"ann-dim\" x=\"152.00\" y=\"150.00\" font-size=\"9\" fill=\"#4B5560\">0.100 m</text>\n</svg>"
+        assert scan_clearance(beside).ink_crossings == 0
+        let leader_hit = "<svg viewBox=\"0 0 1120 760\">\n<line x1=\"100.00\" y1=\"150.00\" x2=\"200.00\" y2=\"150.00\" stroke=\"#1B222A\" stroke-width=\"0.8\"/>\n<text class=\"ann-leader\" x=\"120.00\" y=\"152.00\" font-size=\"9\" fill=\"#1B222A\">Insulation — 100 mm</text>\n</svg>"
+        assert scan_clearance(leader_hit).ink_crossings == 1
     }
 }
 

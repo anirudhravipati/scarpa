@@ -189,16 +189,26 @@ thickness); a view that draws no cut band of that layer fails typed
 entity_id, face }` anchor attaches to the evaluated face centre the Scene
 resolved at build time. `DimensionSpec.view` (optional) names the one core
 view id (`section:x=1.2m`) a dimension is drawn in; an undeclared dimension
-keeps the Phase 5 rule. A declared vertical view (a section at x = const)
-draws horizontal dimensions whose direction is the view's screen horizontal as
-a horizontal dimension line at `offset_um` in world Z. `DimensionAnchor` gains
-`LayerBoundary { entity_id, boundary }`: the evaluated boundary plane of a
-declared constant stack measured on the layer axis from the declared datum
-face inward (boundary 0 = the datum face, boundary k = between layer k-1 and
-layer k, boundary `layers` = the back face); a non-constant stack fails typed
-`Unsupported` `non-constant layer stack`, an out-of-range boundary
-`InvalidModel`. All of it is drawing metadata: omitted from JSON when empty
-and excluded from the design fingerprint.
+keeps the Phase 5 rule. The id is validated fail-closed (`canonical_dimension_view`:
+`1.20m` resolves to `1.2m`; an id that names no core view fails typed
+`Unsupported` `unknown dimension view`; a `plan:` level that is not declared
+fails `UnknownId`; a view that cannot draw the declared axis fails typed
+`Unsupported` `dimension view mismatch`; a valid view the requested render
+does not draw is simply not drawn there). A declared vertical view (a section
+at x = const) draws horizontal dimensions whose direction is the view's screen
+horizontal as a horizontal dimension line at `offset_um` in world Z.
+`DimensionAnchor` gains `LayerBoundary { entity_id, boundary }`: the evaluated
+boundary plane of a declared constant stack measured on the layer axis from
+the declared datum face inward (boundary 0 = the datum face, boundary k =
+between layer k-1 and layer k, boundary `layers` = the back face), summed with
+`FieldLayer.uniform_thickness_um()` (the same evaluated thickness the drawn
+bands use); a non-constant stack fails typed `Unsupported` `non-constant layer
+stack`, an out-of-range boundary `InvalidModel`. Its anchor base lies on the
+boundary plane for a vertical layer axis; for a horizontal layer axis the
+witness lines rise from the top of the stack drawn over the anchor (the
+highest evaluated element covering that X/Y point). All of it is drawing
+metadata: omitted from JSON when empty and excluded from the design
+fingerprint.
 
 In a section view, solids wholly on the kept side are emitted with
 `MaterialRole.BeyondCut` and `fade_colour` (55 % toward white), for axis quads
