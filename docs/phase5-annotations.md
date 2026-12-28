@@ -391,8 +391,11 @@ Not modelled in this milestone, and stated as such:
   text has none (an interior dimension at offset 0, for example) fails typed
   `annotation label fit` rather than printing over the drawing (§10). There are
   no interior dimension strings or interior label leaders in this milestone.
-- **PDF export** is not implemented — the SVG backend is the only output;
-  PDF is deferred as a typed not-implemented feature rather than faked.
+- **PDF export** is not implemented at this milestone — the SVG backend is the
+  only output; PDF is deferred as a typed not-implemented feature rather than
+  faked (Phase 9 delivers deterministic vector PDF export, P9-05 — see
+  [docs/phase9-issuable-set.md](phase9-issuable-set.md); this record stays the
+  Phase 5 state).
 - **Multi-layer poche** applies to constant stacks that tile the extrusion
   length; distributed thicknesses, single layers and non-tiling stacks stay a
   single poche band.

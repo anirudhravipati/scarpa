@@ -399,8 +399,17 @@ and legend note say so.
 **Sheets.** `SheetSpec.page` selects A3/A2/A1/A0 landscape (A2 default); the
 `<title>` metadata names the page, so even an explicitly selected A2 sheet
 differs from the Phase 4 sheets in that title line. **Phase 9** adds the
-material hatch convention and the titleblock vertical composition (P9-09;
-docs/phase9-issuable-set.md). PDF export is still not implemented.
+material hatch convention, the titleblock vertical composition (P9-09),
+paginated schedule sheets (P9-07) and vector PDF export (P9-05;
+docs/phase9-issuable-set.md). A `sheet` or `schedule` output path ending in
+`.pdf` writes a deterministic vector PDF of the same document instead of the
+SVG (`src/pdf.blood`): every drawing element becomes a PDF path, text is
+real extractable text in the standard-14 Helvetica / Helvetica-Bold with
+WinAnsi encoding (not embedded, no PDF/A claim; a code point outside WinAnsi
+fails typed `pdf text encoding`), the page box is the paper size in points,
+`/Title` and `/Subject` are written, there are no timestamps and no image
+XObjects, and the output is byte-identical on re-run. `scarpa schedule …
+<out>.pdf` writes one PDF page per paginated schedule page.
 
 ## Phase 6 — instance-derived elements render like authored ones
 

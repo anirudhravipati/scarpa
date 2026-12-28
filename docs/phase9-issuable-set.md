@@ -1,16 +1,17 @@
-# Phase 9 — the issuable drawing set: typography, lineweights, contrast, extension lines, storey column, titleblock composition, layer-band cuts and hatch
+# Phase 9 — the issuable drawing set: typography, lineweights, contrast, extension lines, storey column, titleblock composition, layer-band cuts, hatch and vector PDF
 
 **Status:** schema stays **v6**; **every design digest is unchanged** (no
 declared model field changes; hatch is a Scene-owned render convention outside
-the fingerprint — §8). The milestone is **partially delivered**: the
-drawing-surface defect fixes (P9-01, P9-02, P9-03, P9-04, P9-06, P9-08, P9-09,
-P9-11, P9-12, P9-14) are implemented and measured by the committed design-eval
-harness; **PDF export (P9-05), paginated schedule sheets (P9-07), the stress
-state matrix (P9-10) and the cross-output sweep (P9-13) are NOT IMPLEMENTED**
-and are reported as such by the harness, so the milestone result is **not
-PASS**. See §11. The Design Consultant's brief "Scarpa interface design bar
-and programmatic design-eval spec" (rev 1) is the bar this document is
-measured against; requirement IDs are cited throughout.
+the fingerprint — §8). The milestone is **delivered**: the drawing-surface
+defect fixes (P9-01, P9-02, P9-03, P9-04, P9-06, P9-08, P9-09, P9-11, P9-12,
+P9-14), vector PDF export (P9-05), paginated schedule sheets (P9-07), the
+stress state matrix (P9-10), the cross-output sweep (P9-13) and the renderer
+fragment-fidelity addendum (P9-15, faults A/B/C) are implemented and measured
+by the committed design-eval harness. The PR head harness result is **20 of
+20 checks PASS, 0 NOT IMPLEMENTED**. See §15. The Design Consultant's brief
+"Scarpa interface design bar and programmatic design-eval spec" (rev 1, rev 2
+adds P9-15) is the bar this document is measured against; requirement IDs are
+cited throughout.
 
 ## 1. What changed (declared changes to committed artifacts)
 
@@ -38,6 +39,12 @@ are unchanged (`insulated-wall 6b222819a37c`, `wave-field 7577213a4a30`,
 | Layer-band cuts for every layered `FixedEnvelope` stack (authored and family-resolved) with a constant tiling stack; family bands anchor on the instance PLACEMENT frame datum | P9-03 / N1 §2.2 | `scarpa.scene` (`add_family_band_quads`) |
 | Hatch per material on cut faces, layer bands and the legend swatch | P9-04 / CO-6 | `scarpa.scene` hatch table, `scarpa.render` hatch emitters |
 | `carbon kg` → `carbon kg CO2e` in the materials sheet panel header | N2 | `schedule_table_panel` |
+| Vector PDF export of sheets and schedules (`<out>.pdf` target), deterministic, standard-14 Helvetica, WinAnsi text, no images | P9-05 | `src/pdf.blood`, `main.blood` `sheet`/`schedule` commands |
+| Paginated schedule sheets: fixed 1152 × 814.545 px page frame, repeated header and register, `page k of N`, totals once on the last page; single-document SVG stacks the pages | P9-07 | `scarpa.schedules` (`schedule_svg_pages`), `render_schedule_svg` |
+| Stress state-matrix fixtures: empty building, long names + CJK/emoji, 18 materials, missing claims, 121 openings, 5–12 mm layers | P9-10 / EV-F | `examples/design-eval/*.scarpa.json` |
+| Cross-output consistency sweep (floor-area fact and register clause agree across render, schedules, sheet and PDF text) | P9-13 | `scripts/design-eval.py` |
+| Renderer fragment fidelity: no stroked interior facet seams on curved profiles, no stroked clip seams, fill-seam strokes at the face weight in the fill colour (≥ 3:1 against the fill) | P9-15 A/B/C | `src/render.blood`, `src/sheet.blood` |
+| PDF line caps follow the SVG (`stroke-linecap`: round → `1 J`, otherwise `0 J`); fill-only circles emit no stroke in the PDF | P9-05 | `src/pdf.blood` |
 | Fixture-doc A7 sync: Consultant D-scoring recorded (materials 3.00, office 2.63, families 2.89, pack 2.56) | ride | `docs/fixtures/*.md`, `docs/phase8b-n1-datum-fix.md`, `BUILD.md` |
 
 ## 2. Typography and header fit (P9-01, P9-02, TY-1, TY-3)
@@ -168,9 +175,110 @@ bottom 410.00 mm on every sheet with a legend.
   continuous pattern. Hatch is drawn on cut faces and layer bands, and in
   every legend swatch. `None` prints fill only (three palette slots).
 
-## 9. Tests
+## 9. Vector PDF export (P9-05)
 
-`tests/phase9_tests.blood` (8 tests, positive and negative controls):
+`src/pdf.blood` turns the SVG document that `scarpa.sheet.render_sheet` or
+`scarpa.schedules.schedule_svg_pages` emits into a deterministic vector PDF:
+the `sheet` and `schedule` commands write a PDF instead of SVG when the
+output path ends in `.pdf`. Every drawing element of the restricted SVG subset
+the renderers emit becomes a PDF path or a real PDF text operator — `rect` →
+`re` (fill, stroke, or fill+stroke, following which the SVG sets), `line` →
+`m … l S` with the SVG's own `stroke-linecap` (`round` → `1 J`, `square` →
+`2 J`, otherwise `0 J`), `polygon` → closed path with a round join, `circle`
+→ four Bézier quadrants (κ = 0.552285; a fill-only circle emits no stroke),
+`path` arcs → polylines of at most 7.5° per chord — with the SVG stroke width
+in points and the SVG colour as `r g b rg / RG`. Text is real text: `BT /F1
+Tf … Tm <WinAnsi hex> Tj ET` in the standard-14 Helvetica / Helvetica-Bold
+(not embedded; no PDF/A claim), right-anchored strings (`text-anchor="end"`)
+offset by the Helvetica advance widths. A code point outside WinAnsi fails
+typed `pdf text encoding`; nothing is dropped or substituted silently.
+
+- Page box = the paper size (`/MediaBox [0 0 1683.780 1190.551]` for A2,
+  594 × 420 mm; the sheet's own page size for A3/A1/A0), one page per sheet;
+  a schedule PDF has one page per schedule page (P9-07) on the same A2 box.
+- `/Title` and `/Subject` are hex strings; no dates, no random ids, no
+  `/Image` XObjects (vector only); object order is fixed, so a re-run is
+  byte-identical.
+- The harness checks every sheet and schedule PDF (`metrics/pdf.json`): 13
+  sheet PDFs and 19 schedule PDFs — page box = paper ±0.1 mm, page count =
+  schedule pages, the extracted WinAnsi text word multiset equals the SVG text
+  set, Title/Subject present, no timestamps, no /Image, byte-identical re-run.
+- Raster parity (`metrics/pdf-parity.json`): the PDF is rasterised with WinRT
+  `Windows.Data.Pdf` and compared with Edge's capture of the same SVG on the
+  150 dpi grid (3508 × 2480), text boxes masked (the declared
+  Helvetica-vs-Segoe-UI substitution), per-channel tolerance 48/255, budget
+  0.5 % of the page outside the mask. Measured: ordinary-house 0.006 %,
+  school 0.016 %, families 0.018 %.
+  - Measurement note: WinRT snaps every axis-aligned stroke or fill edge to a
+    whole device pixel while Edge anti-aliases the same geometry — on an
+    identical-geometry probe page a 0.25 mm horizontal stroke renders coverage
+    1.00 on one pixel in WinRT and 0.15 / 1.00 / 0.03 in Edge, and `re`,
+    closed-path and open-line forms behave alike. A 1:1 comparison therefore
+    measures that rasteriser quantisation, not the document (it reads
+    0.348 % / 0.371 % / 0.631 % at the 96 dpi CSS size, recorded as
+    `native_1x_outside_text_pct`). The check takes both rasters at a
+    supersampled size (WinRT requested at 300 dpi → 8770 px for 594 mm; the
+    SVG captured at the matching device scale) and box-filters both onto the
+    150 dpi grid before applying the unchanged mask, tolerance and budget. The
+    box filter removes the ±0.5 px edge quantisation; it does not hide
+    content (a missing 0.13 mm hairline still exceeds the tolerance after
+    filtering).
+
+## 10. Paginated schedule sheets (P9-07)
+
+`scarpa.schedules.schedule_svg_pages` lays a schedule out on fixed page frames
+— width = the measured table canvas (1120 px minimum), height = width ×
+420 / 594 so the frame is A2 landscape at the schedule's pixel scale, with a
+16 px frame inset — and `render_schedule_svg` stacks those pages in one SVG
+(`Paginated: N page(s), each W x H px`). Every page repeats the schedule
+header, building line, column header row and the register clause; the page tag
+`page k of N` appears once per page; totals appear only on the last page; the
+rows assigned to the pages cover the text schedule exactly once with identical
+column widths on every page; a schedule with no rows shows an explicit
+zero-row page. The 479-instance schedule is 18 pages of 1152 × 814.545 px
+(`metrics/pagination.json`): school spaces 2 pages / 31 rows, openings 3 / 57,
+takeoff 2 / 36; office spaces 5 / 119, openings 5 / 121, takeoff 9 / 239;
+families spaces 5 / 119, openings 5 / 121, takeoff 9 / 239, types 2 / 39,
+instances 18 / 479. Text schedules (`.txt`) keep their single table.
+
+## 11. Stress state matrix (P9-10) and cross-output sweep (P9-13)
+
+- **Stress fixtures** (`examples/design-eval/`): `empty-building`,
+  `long-names` (long identifiers plus CJK and emoji names), `many-materials`
+  (18 materials), `missing-claims` (undeclared levels and facts),
+  `dense-openings` (121 openings) and `thin-layers` (5–12 mm layers). The
+  harness runs 14 states across them (`metrics/state-matrix.json`): each state
+  either succeeds or fails typed (exit 1, typed message, no output file
+  written — e.g. the PDF writer's `pdf text encoding` refusal on a name
+  outside WinAnsi).
+- **Cross-output sweep** (`metrics/cross-output.json`): one measured fact (the
+  ground-south-interior floor area, 44.969 m2) is read back from the plain
+  render caption, the spaces schedule text, the spaces schedule SVG, the A101
+  sheet panel and the extracted PDF text; the register clause is present
+  verbatim on every output kind.
+
+## 12. Renderer fragment fidelity (P9-15)
+
+The three addendum faults raised in review of PR #15 are fixed and asserted
+(`metrics/fragment-fidelity.json`):
+
+- **A — curved-profile facet seams**: a circular-arc profile tessellated into
+  chords strokes only its true silhouette edges; interior tessellation chords
+  are fill-only. Measured on the ordinary-house elevation round timber column
+  (x 487.46–494.88): 2 silhouette lines, 0 interior facet seams (positive
+  control: one stroked chord is flagged).
+- **B — clip-seam outlines**: a fragment produced by occlusion clipping does
+  not stroke its clip seam. Measured on the ordinary-house axonometric at
+  x = 226.37: 1 ink line, 0 outside the 8.47 px source extent (positive
+  control: a clip stub is flagged).
+- **C — pale fragment hairlines**: fill-seam strokes sit at the face weight in
+  the polygon's own fill colour — elevation 69 polygons and sheet 1716
+  polygons at face weight, minimum ink-vs-fill contrast 3.03:1 (positive
+  control: a lighter seam is flagged).
+
+## 13. Tests
+
+`tests/phase9_tests.blood` (11 tests, positive and negative controls):
 diagnostic 10 px / sheet 2.5 mm floors and ISO 128 stroke series; header
 wrapping at the 1120 px canvas; structural contrast tokens and old token
 absence; witness lines (two per dimension, perpendicular, overshoot, zero on
@@ -181,40 +289,56 @@ bands in canonical plans (≤ 5 % neutral, ≥ 3 distinct fills) and sections,
 the families placement-frame check, the wave-field non-tiling negative
 control; hatch signature uniqueness over the 16-slot palette, hatch evidence
 in the committed plan, neutral no-hatch and fill-only positive control,
-vector-only. Existing tests that pinned old geometry/type were re-pinned to
-the declared changes (phase 2 pinned label positions and scale cue, phase 4
-panel datum gutter positions and centre, phase 5 clearances and stroke
-tokens, phase 6/7 phrasing through wrapped titleblock text).
+vector-only; renderer faults A/B/C (facet seams and clip seams not stroked,
+positive controls flagged); vector PDF (page box, extractable WinAnsi hex
+text, determinism, metadata, no timestamps, no image, A3 page box, typed
+refusal, committed PDF on disk equal to regeneration); paginated schedule
+sheets (fixed page frame, `page k of N` once per page, repeated header and
+register, totals once on the last page, rows cover the source exactly once).
+Existing tests that pinned old geometry/type were re-pinned to the declared
+changes (phase 2 pinned label positions and scale cue, phase 4 panel datum
+gutter positions and centre, phase 5 clearances and stroke tokens, phase 6/7
+phrasing through wrapped titleblock text).
 
-## 10. Design-eval harness and report (DC brief §3)
+## 14. Design-eval harness and report (DC brief §3)
 
 `scripts/design-eval.ps1` (one command, builds the CLI, calls
 `scripts/design-eval.py`) writes `design-eval-out/report.md`,
 `report.json`, `captures/*.png`, `metrics/*.json`, `diff/*.png`. It
-regenerates all 119 committed artifacts and compares bytes (P9-14, EV-H),
-measures real text boxes of every regenerated SVG in Edge 159 via a localhost
+regenerates every committed render, sheet and schedule — including the 13
+sheet PDFs and 19 schedule PDFs — and compares bytes (P9-14, EV-H), measures
+real text boxes of every regenerated SVG in Edge 159 via a localhost
 `getBBox()` page (EV-B, P9-01, P9-02, TY-1, TY-3), checks contrast tokens
 (EV-C, CO-2), layer bands (P9-03), hatch (P9-04), witness lines (P9-06),
-storey column (P9-08), titleblock composition (P9-09), captures the 13
-committed sheets at intrinsic A2 size DPR 1 with Edge `--screenshot` and
-diffs them against committed goldens under `docs/design-eval/goldens/` (EV-E,
-P9-12), writes DPR 2 evidence and the greyscale proof
-(`docs/design-eval/phase9/greyscale-ordinary-house-a101.png`, P9-11), and
-reports PDF export, paginated schedules, the state matrix and the
-cross-output sweep as `NOT IMPLEMENTED`. The PR head report is committed at
-`docs/design-eval/phase9/report.md` + `report.json`.
+storey column (P9-08), titleblock composition (P9-09), the fragment-fidelity
+counts (P9-15), the PDF page box / text / determinism / the 150 dpi raster
+parity (P9-05), schedule pagination (P9-07), the stress state matrix (P9-10)
+and the cross-output sweep (P9-13), captures the 13 committed sheets at
+intrinsic A2 size DPR 1 with Edge `--screenshot` and diffs them against
+committed goldens under `docs/design-eval/goldens/` (EV-E, P9-12), writes DPR
+2 evidence and the greyscale proof
+(`docs/design-eval/phase9/greyscale-ordinary-house-a101.png`, P9-11). The PR
+head report is committed at `docs/design-eval/phase9/report.md` +
+`report.json`.
 
-## 11. Verification and honest limits
+## 15. Verification and honest limits
 
 Gate results at the PR head are recorded in the PR body (check, tests, lint,
 build, artifact byte identity, digests, design-eval summary). Honest limits:
 
-- **Not implemented in this PR (harness `NOT IMPLEMENTED`, overall not PASS):**
-  vector PDF export (P9-05; SVG remains the only output backend, no PDF/A
-  claim), paginated schedule sheets (P9-07; schedules stay one document per
-  kind, the 479-instance schedule is one tall SVG), the stress state-matrix
-  fixtures under `examples/design-eval/` (P9-10), and the cross-output
-  consistency sweep (P9-13, spot-checked by unit tests only).
+- **PDF limits:** the text is set in the PDF standard-14 Helvetica /
+  Helvetica-Bold with WinAnsi encoding — the fonts are not embedded, so a
+  reader without the standard-14 fonts substitutes, and the PDF is not claimed
+  as PDF/A. Only code points representable in WinAnsi can be written to a PDF;
+  anything else fails typed `pdf text encoding`. Circles are Bézier
+  approximations (κ, 0.03 % of the radius) and `path` arcs are flattened to
+  at most 7.5° chords. The PDF raster parity is measured against the SVG
+  capture through WinRT, whose axis-aligned edge snapping is removed by the
+  supersampled box filter described in §9 (`native_1x_outside_text_pct`
+  records the unfiltered 1:1 figure).
+- **Schedule pagination:** page breaks fall between rows (a row is never
+  split); the page frame is fixed by the measured table canvas, so a wider
+  table widens every page.
 - Hatch is a declared rendering convention over the 16-slot palette, not a
   material library; it is vector-only and never derives from `classification`.
   Beyond 16 materials hues repeat and the hatch signature repeats with the
