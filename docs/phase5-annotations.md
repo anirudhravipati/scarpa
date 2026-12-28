@@ -163,9 +163,12 @@ Drawn on **plans only** (`view_annotations`):
   fabricated) **and** the axis plane crosses the projected model extent. Each
   applicable axis draws a vertical dashed line from `min_z − 6 %` to
   `max_z + 6 %` of the model height, with a bubble one radius beyond its top
-  end. The ordinary house section at x = 6 m shows only the y = 0.15 m grid
-  line (the others lie outside the sectioned depth); the school cross section
-  shows grid 1–4 and the long section shows grid A–L.
+  end. The ordinary house section at x = 6 m shows grid 1–3 (its y-grid lines
+  sit at y = 0, 3.5 and 7.0 m and all three lie within the projected extent);
+  its ±X elevations show the same three and its ±Y elevations show A–D. The
+  school cross section shows grid 1–4 and its long section A–L — the same 4
+  or 12 in the elevations (±X 1–4, ±Y A–L). The office sections and
+  elevations show 1–5 or A–E, HAPCo 1–4 or A–D.
 
 ## 6. Door swings and window reveal lines
 
@@ -249,40 +252,73 @@ declared level are not tagged; a dangling level binding is refused typed (§2).
   ordinary house, school and office roof levels (each is the top of the roof
   slab). HAPCo's `Roof ridge` level is the ridge height, not a top-of-structure
   datum, and is left undeclared.
-- **Exterior/interior designation**: `Assembly.environment` — `Exterior` for
-  envelope walls, roofs, ground slabs, columns/beam and the garden-room walls;
-  `Interior` for partitions, the upper slab, the curved screen, the garden slab
-  and the HAPCo garage slab; opening infill panes stay undeclared (they are
-  placeholders, not envelope elements). The office's four facade walls, floor
-  slabs and roof slab are `Exterior`, its core walls and partitions `Interior`.
+- **Exterior/interior designation**: `Assembly.environment` is declared drawing
+  metadata only (no Scene fact, schedule, render or digest reads it) and follows
+  the enum's own wording: `Exterior` for envelope and external elements —
+  facade walls, roof slabs, the ground-contact slab, external columns and
+  beams, the garden-room walls and its ground slab — and `Interior` for
+  interior elements — partitions, inter-storey slabs, the curved screen and a
+  raised internal floor. Applied consistently across the four fixtures: the
+  office's L1–L6 slabs are `Interior` while its ground and roof slabs and its
+  four facade walls per level are `Exterior`; the ordinary house's `slab-upper`
+  is `Interior` and `slab-ground` / `slab-roof` `Exterior`; the school's ground
+  and roof slabs are `Exterior`; HAPCo's garage slab is the ground-contact slab
+  (`Exterior`) and the raised timber living floor `Interior`. Opening infill
+  panes stay undeclared (they are placeholders, not envelope elements).
 - **Sheet sizes**: `SheetSpec.page: SheetPage = .A2` selects A3 (420 × 297 mm),
-  A2 (594 × 420 mm, the default and byte-identical to the Phase 2–4 sheets when
-  selected explicitly), A1 (841 × 594 mm) or A0 (1189 × 841 mm), landscape.
-  Border, drawing region, titleblock column height and the legend anchored to
-  the bottom of the column are derived from the page. Exact-scale panels are
-  never rescaled: a panel that no longer fits the smaller page fails typed
-  (`sheet view scale`, or `sheet view annotations` when the annotation margins
-  do not fit).
+  A2 (594 × 420 mm, the default), A1 (841 × 594 mm) or A0 (1189 × 841 mm),
+  landscape. Border, drawing region, titleblock column height and the legend
+  anchored to the bottom of the column are derived from the page, and the
+  document `<title>` names the page (`… (model-derived documentation sheet,
+  A2)`), so even an explicitly selected A2 sheet differs from its Phase 4 bytes
+  in that title line: the Phase 5 sheets are not byte-identical to the Phase 4
+  sheets. Exact-scale panels are never rescaled: a panel that no longer fits the
+  smaller page fails typed (`sheet view scale`, or `sheet view annotations`
+  when the annotation margins do not fit).
 
 ## 10. Annotation clearance discipline
 
 The Phase 4 datum-label gutter is generalised to every annotation kind:
 
-- labels of dimensions, grid bubbles, view markers and level datums are **never
-  allowed to cover drawn geometry**: the tests scan the 37 annotation-bearing committed diagnostics and sheets
-  (every Phase 3–5 fixture render and sheet; the wall, wave-field, ordinary-house
+- **no label overprints another label.** Labels come in two groups. Fixed
+  labels — level datums, grid bubbles and space-tag texts — are placed once, at
+  their own rule, and are recorded as placed boxes. Every movable label — a
+  dimension value and every view-marker label — then walks a deterministic
+  candidate list (beside the dimension line's left end above it for a
+  horizontal span, below the lower tick for a vertical span; below, above and
+  beside the marker line or arrow for a marker) and takes the **first**
+  candidate whose text box lies inside the clip rectangle, covers no part of
+  the projected geometry rectangle and intersects no label already placed; a
+  candidate is also tried clamped inside the clip. A label is never dropped: if
+  no candidate is clear, the first candidate inside the clip off the geometry
+  is used, else the first candidate. The diagnostic `axes` triad label is
+  reserved as a placed box, so no annotation label sits on it. A space-tag
+  plate stays inside its own declared footprint (§7) — that is a room tag, not
+  a mask — but tag **texts** are checked against every other label;
+- labels of dimensions, grid bubbles, view markers, space tags and level
+  datums are **never allowed to cover drawn geometry either**: the tests scan
+  the 37 annotation-bearing committed diagnostics and sheets (every Phase 3–5
+  fixture render and sheet; the wall, wave-field, ordinary-house
   axonometric/top and schedule SVGs carry no annotations and are covered by the
-  existing byte-identity tests) and assert zero label/polygon box intersections,
-  zero out-of-panel labels, and non-vacuity counts for each kind; the same
-  scanner is exercised by a positive control (an overlapping dimension label
-  is flagged, a touching box is not);
+  existing byte-identity tests) and assert zero label/polygon box
+  intersections, zero **label/label** box intersections, zero out-of-panel
+  labels, and non-vacuity counts for each kind; the same scanner is exercised
+  by positive controls (an overlapping dimension label over a polygon, a
+  dimension value printed on a datum label's baseline, a marker label over a
+  grid bubble are each flagged, and boxes that only touch are not);
 - the diagnostic reserves the annotation margin it needs (`annotation_overhang`
-  measured with the emitter's own placement arithmetic and `text_width_em`
-  table): marker arrows and their two-line labels, dimension lines and their
-  value text. Only views whose annotations exceed the free plot margin shrink
-  the fit from that side — every other view keeps its exact previous fit and
-  bytes, which is why the datum label positions in the Phase 2/3 tests are
-  unchanged where no new annotation is drawn there;
+  measured from the layout `annotation_emit` actually produces at the fit
+  projector — chosen label positions included — with the emitter's own
+  `text_width_em` table): marker arrows and their two-line labels, dimension
+  lines, ticks and their value text. Only views whose annotations exceed the
+  free plot margin shrink the fit from that side; every other view keeps its
+  previous fit bytes. Where a new annotation is drawn, the Phase 2/4 position
+  assertions were re-pinned with their properties intact: the ordinary house
+  section geometry starts at 270.40 px (was 269.90), its elevation at 230.58 px
+  (was 230.08), and on the ordinary-house A101 sheet the label sits at
+  x = 269.33 mm instead of 277.38 mm because the text itself is now
+  `Roof (TOS) +5.700 m` rather than `Roof +5.700 m`. Datum label positions in
+  views with no new annotation there are unchanged;
 - a sheet panel can shift its geometry (the datum gutter) but never rescale;
   an annotation that does not fit the panel clip rectangle fails typed
   (`sheet view annotations`);
@@ -299,16 +335,18 @@ byte-identical.
 | Artefact | Change |
 | --- | --- |
 | `examples/{ordinary-house,hapco-house-26-4,school-archetype,office-archetype}.scarpa.json` | regenerated JSON carrying the new optional declarations (`dimensions`, `view_markers`, `door_swings`, level `kind`, assembly `environment`); design digest unchanged |
-| `ordinary-house-plan-ground.svg` | grid bubbles, the declared door swings and window reveal lines, three space tags, the five view markers, the X/Y dimensions; geometry fit shrinks for the annotation margin |
-| `ordinary-house-section-x6m.svg`, `-elevation*.svg` (four) | section: grid line 1 only, Z dimension, BeyondCut faded polygons and hairlines, multi-layer slab poche; the four elevations: grid lines A–D with bubbles, Z dimension, `Roof (TOS)` label |
+| `ordinary-house-plan-ground.svg` | 7 grid bubbles (1–3 and A–D), the declared door swings (2) and window reveal lines, three space tags, the five view markers (nine label lines), the X/Y dimensions; geometry fit shrinks for the annotation margin |
+| `ordinary-house-section-x6m.svg`, `-elevation*.svg` (four) | section: grid 1–3 with bubbles, Z dimension, BeyondCut faded polygons and hairlines, multi-layer slab poche; the four elevations: ±X grid 1–3 and ±Y grid A–D with bubbles, Z dimension, `Roof (TOS)` label |
 | `ordinary-house-sheet-a101.svg` | plan and section panels gain the annotations above (bubbles, tags, markers, dimensions) |
-| `hapco-house-26-4-plan-living.svg` | bubbles, declared door swing (lanai door) and window reveals, one zone tag, five markers, X/Y dimensions |
-| `hapco-house-26-4-section-*.svg`, `-elevation-*.svg` | projected grid lines with bubbles, Z dimension (garage → plate, 3.569 m), BeyondCut faded surfaces in the sections |
+| `hapco-house-26-4-plan-living.svg` | 8 grid bubbles (1–4 and A–D), declared door swing (lanai door) and window reveals, one zone tag, six markers (two sections, four elevations — eleven label lines), X/Y dimensions |
+| `hapco-house-26-4-section-*.svg`, `-elevation-*.svg` | projected grid lines with bubbles (1–4 in the x sections and ±X elevations, A–D in the y section and ±Y elevations), Z dimension (garage → plate, 3.569 m), BeyondCut faded surfaces in the sections |
 | `hapco-house-26-4-sheet-a101.svg`, `-a201.svg` | panels gain the annotations above |
-| `school-archetype-plan.svg` | 12 + 4 grid bubbles, 31 + reveals/swings, 31 space tags, 6 markers, X/Y dimensions |
-| `school-archetype-section-cross.svg`, `-long.svg`, `-elevation-*.svg` | projected grid lines with bubbles (4 and 12 lines in the sections; 4 or 3 in the elevations), Z dimension, `Roof (TOS)` labels, BeyondCut faded surfaces, heavy cut-face weights |
-| `school-archetype-sheet-a101.svg`, `-a201.svg` | as above; `-a301.svg` changes only in the titleblock datum list (`Roof (TOS) +4.200 m`) |
-| `office-archetype-plan-*.svg`, `-section-*.svg`, `-elevation-*.svg`, `-sheet-a10*.svg`, `-sheet-a20*.svg` | grid bubbles (5 × 5 families), 121 door/openings graphics per storey, 119 space tags across the three plans (small rooms fall back to ids or dots), 6 markers, X/Y/Z dimensions, BeyondCut sections, `Roof (TOS)` |
+| `school-archetype-plan.svg` | 16 grid bubbles (12 x-axis A–L and 4 y-axis 1–4), 31 declared door swings and window reveal lines, 31 space tags (15 with a printed label and 16 as id labels or anchor dots), six markers (eleven label lines), X/Y dimensions |
+| `school-archetype-section-cross.svg`, `-long.svg`, `-elevation-*.svg` | projected grid lines with bubbles (4 in the cross section and the ±X elevations, 12 in the long section and the ±Y elevations), Z dimension, `Roof (TOS)` labels, BeyondCut faded surfaces, heavy cut-face weights |
+| `school-archetype-sheet-a101.svg`, `-a201.svg` | as above; `-a301.svg` is a schedule-only sheet and changes in exactly two lines: the `<title>` page tag `, A2` and the titleblock datum list (`Roof (TOS) +4.200 m`) |
+| `office-archetype-plan-ground.svg`, `-l1.svg`, `-l6.svg` | 10 grid bubbles (1–5 and A–E), 16 door swings on the ground plan and 15 on each of L1 and L6 (106 doors and 15 window bands building-wide, 121 openings), 17 space tags per plan (8 printed labels and 9 anchor dots; 51 across the three committed plans), six markers (eleven label lines), X/Y dimensions |
+| `office-archetype-section-*.svg`, `-elevation-*.svg` | grid bubbles (5: 1–5 in the x sections and ±X elevations, A–E in the y section and ±Y elevations), Z dimension, `Roof (TOS)` label, BeyondCut faded surfaces |
+| `office-archetype-sheet-a101.svg`, `-a201.svg` | the panels above (A101: 30 grid bubbles, 6 dimension lines, 22 marker label lines, 18 tag labels + 16 dots, 31 door-swing arcs) |
 | `ordinary-house-axonometric.svg`, `ordinary-house-top.svg`, all `wall-*.svg`, `wave-field-*.svg` | **unchanged** |
 
 ## 12. Honest limits and typed `Unsupported`
@@ -351,19 +389,25 @@ Native gates (see `BUILD.md` for the exact commands): `blood pkg fetch` →
 2 verified dependencies; `blood check --all-errors` → ok; `blood lint src tests`
 → 0 findings; `blood build -o build\scarpa-phase5.exe` → ok;
 `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching --engine native --timeout
-120` → **195 of 195 passed** (186 pre-existing + 9 Phase 5 tests; no existing
-test weakened — three Phase 2/4 assertions were re-pinned to the new annotation
-geometry with their properties intact: datum labels still sit left of the
-geometry, the sheet panel labels still clear the polygons).
+120` → **196 of 196 passed** (186 pre-existing + 10 Phase 5 tests; no existing
+test weakened — the Phase 2/4 position assertions were re-pinned to the new
+annotation geometry with their properties intact: datum labels still sit left of
+the geometry, the sheet panel labels still clear the polygons, the section and
+elevation scale cues now read 126.7 px and 155.7 px because the annotation
+margin shrank the fit by half a pixel).
 
-The nine Phase 5 tests cover: dimension oracles and one-edit propagation; typed
+The ten Phase 5 tests cover: dimension oracles and one-edit propagation; typed
 refusals (oblique, mismatched, dangling anchors; swing and marker
 declarations); markers referencing resolved committed view ids; swings only for
 Door openings and reveals only for Window openings; space tags (closed-form
-areas, interior anchors, never dropped); zero annotation/geometry overlaps
-across the 37 annotation-bearing committed SVGs with a positive control; BeyondCut, the
-lineweight hierarchy and multi-layer profile poche; roof level kind,
-environments, sheet pages and unchanged digests; byte-determinism of the
+areas, interior anchors, never dropped); zero annotation/geometry **and zero
+annotation/annotation** overlaps across the 37 annotation-bearing committed
+SVGs with positive controls for both; the movable-label placement rule on the
+four collision sites the Staff Architect and the reviewer measured (the Z
+dimension value clear of the datum labels, the plan dimension value clear of
+the section marker, the reserved `axes` box, the school and HAPCo pile-ups);
+BeyondCut, the lineweight hierarchy and multi-layer profile poche; roof level
+kind, environments, sheet pages and unchanged digests; byte-determinism of the
 annotation layer.
 
 ## 14. Rides folded in

@@ -1685,7 +1685,7 @@
             "growth": "Inward",
             "build_up": "FixedEnvelope"
           },
-          "environment": "Exterior"
+          "environment": "Interior"
         }
       },
       {
@@ -1705,7 +1705,7 @@
             "growth": "Inward",
             "build_up": "FixedEnvelope"
           },
-          "environment": "Interior"
+          "environment": "Exterior"
         }
       },
       {

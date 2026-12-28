@@ -78,8 +78,11 @@ pub struct LayerReference {
 
 /// Exterior/interior designation of a declared assembly. A declared role, not
 /// inferred from the datum face: the datum face is never presumed exterior.
-/// `Exterior` marks an exterior envelope element, `Interior` an interior
-/// element (partition, internal slab, and so on). Undeclared by default.
+/// `Exterior` marks an exterior envelope element or an external element
+/// (facade walls, roof slabs, ground-contact slabs, external columns/beams and
+/// outbuildings); `Interior` marks an interior element (partitions,
+/// inter-storey slabs, internal screens and raised floors). Undeclared by
+/// default.
 @derive(std.Json, std.Eq, Copy)
 pub enum Environment {
     Exterior,

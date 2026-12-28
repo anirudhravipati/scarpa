@@ -458,17 +458,6 @@ fn id_in_list(ids: [str], id: str) -> bool {
     false
 }
 
-fn designate_environments(mut store: scarpa.ecs.Store, exterior_ids: [str], interior_ids: [str]) -> () {
-    let updated: Vec<scarpa.ecs.Entry<scarpa.contracts.Assembly>> = []
-    for entry in store.assemblies {
-        let value = entry.value.clone()
-        if id_in_list(exterior_ids, entry.entity_id) { value.environment = .Some(.Exterior) }
-        else if id_in_list(interior_ids, entry.entity_id) { value.environment = .Some(.Interior) }
-        updated.push(scarpa.ecs.Entry { entity_id: entry.entity_id.clone(), value: value })
-    }
-    store.assemblies = updated
-}
-
 /// Declare every non-opening assembly as Exterior (when its id is listed) or
 /// Interior (otherwise); opening infill panes stay undeclared.
 fn designate_environment_by_role(mut store: scarpa.ecs.Store, exterior_ids: [str]) -> () {
@@ -842,11 +831,15 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
     ]
     for entry in grid_refs { store.grid_refs.push(entry.clone()) }
     store.reindex()?
+    // Exterior: envelope and external elements (facade walls, ground-contact
+    // floor and roof slabs, external porch columns and beam, the garden-room
+    // walls and its ground slab). Interior: partitions, the inter-storey upper
+    // slab and the internal curved screen.
     designate_environment_by_role(mut store, [
         "south-wall", "north-wall", "east-wall", "west-wall",
         "slab-ground", "slab-roof",
         "column-b", "column-c", "porch-beam",
-        "garden-wall-south", "garden-wall-north", "garden-wall-west", "garden-wall-east",
+        "garden-wall-south", "garden-wall-north", "garden-wall-west", "garden-wall-east", "garden-slab",
     ])
 
     let levels: Vec<scarpa.datums.Level> = [
@@ -1430,9 +1423,12 @@ pub fn hapco_house_26_4() -> scarpa.model.Building fails { scarpa.model.ModelErr
     ]
     for entry in grid_refs { store.grid_refs.push(entry.clone()) }
     store.reindex()?
+    // Exterior: the perimeter walls and gables, the gable roof band and the
+    // ground-contact garage slab. Interior: the raised timber living floor
+    // over the enclosed crawl space.
     designate_environment_by_role(mut store, [
         "wall-minus-y", "wall-plus-y", "wall-minus-x", "wall-plus-x",
-        "roof-gable", "gable-minus-x", "gable-plus-x", "floor-raised",
+        "roof-gable", "gable-minus-x", "gable-plus-x", "floor-garage",
     ])
 
     // Datum stack from the printed heights: the lower (garage/basement) datum
@@ -2265,13 +2261,15 @@ pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
         },
     ]
     store.reindex()?
-    let exterior_ids: Vec<str> = ["slab-roof"]
+    // Exterior: the four facade walls on every level plus the ground-contact
+    // slab and the roof slab. Interior: the inter-storey slabs L1..L6, the core
+    // walls, partitions and meeting-room partitions.
+    let exterior_ids: Vec<str> = ["slab-ground", "slab-roof"]
     for lid in office_level_ids() {
         exterior_ids.push("wall-s-${lid}")
         exterior_ids.push("wall-n-${lid}")
         exterior_ids.push("wall-w-${lid}")
         exterior_ids.push("wall-e-${lid}")
-        exterior_ids.push("slab-${lid}")
     }
     designate_environment_by_role(mut store, exterior_ids)
     let door_swings = door_swings_toward_centre(store, OFFICE_SIZE_UM / 2)

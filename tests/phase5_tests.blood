@@ -1,4 +1,4 @@
-/// Phase 5: documentation completion — the annotation and drawing-convention
+﻿/// Phase 5: documentation completion — the annotation and drawing-convention
 /// layer. Dimensions anchored to stable IDs (values from evaluated geometry),
 /// section/elevation markers referencing real view ids, grid bubbles and
 /// projected grid lines, door swings and window reveals, space tags, the
@@ -172,6 +172,7 @@ struct ClearanceScan {
     polygons: Vec<PolyBox>,
     labels: Vec<AnnLabel>,
     non_tag_overlaps: u64,
+    label_overlaps: u64,
     tag_texts: u64,
     tag_dots: u64,
     dim_labels: u64,
@@ -179,6 +180,38 @@ struct ClearanceScan {
     marker_labels: u64,
     datum_labels: u64,
     out_of_panel: u64,
+}
+
+/// Count annotation-label text-box overlaps against each other inside one
+/// panel: every annotation label (class ann-* and the muted datum labels,
+/// space tags included) against every other. Box = x..x+w with w =
+/// text_width_em * font, y-font..y, strict intersection (touching edges do
+/// not collide). A space-tag plate inside its own declared footprint is by
+/// design; its text still must not overprint any other label.
+/// First label of one kind with exactly this text (an empty kind marks a miss).
+fn find_label(labels: [AnnLabel], kind: str, text: str) -> AnnLabel {
+    for lab in labels {
+        if lab.kind == kind && lab.text == text { return lab.clone() }
+    }
+    AnnLabel { panel: 999, kind: "", text: "", x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0, overlaps: 0 }
+}
+
+/// Strict text-box intersection of two annotation labels.
+fn box_hits(a: AnnLabel, b: AnnLabel) -> bool {
+    a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0
+}
+
+fn count_label_overlaps(labels: [AnnLabel]) -> u64 {
+    let hits: u64 = 0
+    let n = labels.len()
+    for i in 0..n {
+        let a = labels[i]
+        for j in (i + 1)..n {
+            let b = labels[j]
+            if a.panel == b.panel && a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0 { hits += 1 }
+        }
+    }
+    hits
 }
 
 /// Scan one Scarpa SVG (diagnostic or sheet): polygon bounding boxes per
@@ -286,10 +319,12 @@ fn scan_clearance(svg: str) -> ClearanceScan {
             }
         }
     }
+    let label_overlaps = count_label_overlaps(labels)
     ClearanceScan {
         polygons: polygons,
         labels: labels,
         non_tag_overlaps: non_tag_overlaps,
+        label_overlaps: label_overlaps,
         tag_texts: tag_texts,
         tag_dots: tag_dots,
         dim_labels: dim_labels,
@@ -768,6 +803,7 @@ test "annotation clearance: no label overlaps drawn geometry (all annotation kin
         for file in files {
             let scan = scan_clearance(std.sys.Fs.read_text(file.clone())?)
             assert scan.non_tag_overlaps == 0
+            assert scan.label_overlaps == 0
             assert scan.out_of_panel == 0
             total_dims += scan.dim_labels
             total_bubbles += scan.bubble_labels
@@ -784,7 +820,110 @@ test "annotation clearance: no label overlaps drawn geometry (all annotation kin
         assert scan_clearance(bad).non_tag_overlaps == 1
         let clear = "<svg viewBox=\"0 0 1120 760\">\n<polygon points=\"100,100 100,200 300,200 300,100\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text class=\"ann-dim\" x=\"150.00\" y=\"99.00\" font-size=\"9\" fill=\"#4B5560\">12.000 m</text>\n</svg>"
         assert scan_clearance(clear).non_tag_overlaps == 0
+        // Positive control for the label-vs-label pass: a dimension value
+        // printed on a level-datum label's baseline collides; the same two
+        // labels a font height apart do not (touching edges never count).
+        let piled = "<svg viewBox=\"0 0 1120 760\">\n<text x=\"100.00\" y=\"200.00\" font-size=\"9.5\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>\n<text class=\"ann-dim\" x=\"140.00\" y=\"200.00\" font-size=\"9\" fill=\"#4B5560\">5.700 m</text>\n</svg>"
+        assert scan_clearance(piled).label_overlaps == 1
+        let apart = "<svg viewBox=\"0 0 1120 760\">\n<text x=\"100.00\" y=\"200.00\" font-size=\"9.5\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>\n<text class=\"ann-dim\" x=\"140.00\" y=\"212.00\" font-size=\"9\" fill=\"#4B5560\">5.700 m</text>\n</svg>"
+        assert scan_clearance(apart).label_overlaps == 0
+        // Marker label over a grid-bubble label is the other Phase 5 case.
+        let edge = "<svg viewBox=\"0 0 1120 760\">\n<text class=\"ann-bubble\" x=\"104.70\" y=\"197.10\" font-size=\"8.8\" fill=\"#1B222A\">2</text>\n<text class=\"ann-marker\" x=\"98.00\" y=\"197.00\" font-size=\"8.5\" fill=\"#4B5560\">elevation</text>\n</svg>"
+        assert scan_clearance(edge).label_overlaps == 1
     }
+}
+
+// ============================== label-vs-label placement rule ================
+
+test "label placement: movable labels dodge every placed label and are never dropped" {
+    // The Phase 5 successor rule (docs/render.md "Annotation clearance"):
+    // fixed labels (level datums, grid bubbles, space tags) are placed once,
+    // then each movable label (dimension value, view-marker label) takes the
+    // first candidate that is inside the clip, off the projected geometry and
+    // clear of every label already placed. These four views are the collision
+    // sites the Staff Architect and the reviewer measured.
+    let house = scarpa.examples.ordinary_house()?
+    let section = scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
+    let sscan = scan_clearance(section.svg)
+    assert sscan.label_overlaps == 0
+    assert sscan.non_tag_overlaps == 0
+    // The Z dimension value sits wholly below the lowest level-datum label in
+    // the left gutter: it used to print on the `Roof (TOS) +5.700 m` baseline
+    // (datum box y 162..171, dimension box y 167..176 at the old head).
+    let dim = find_label(sscan.labels, "ann-dim", "5.700 m")
+    assert dim.kind == "ann-dim"
+    assert sscan.dim_labels == 1
+    let lowest_datum = 0.0
+    for lab in sscan.labels {
+        if lab.kind == "ann-datum" && lab.x1 < 260.0 && lab.y1 > lowest_datum { lowest_datum = lab.y1 }
+    }
+    assert lowest_datum > 500.0
+    assert dim.y0 > lowest_datum
+    // ... and still in the gutter, left of the drawn geometry.
+    assert dim.x1 < 270.0
+
+    // Ordinary house plan: the X dimension value no longer sits on the
+    // section marker's label below the cut line (old: both at y ~545).
+    let plan = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+    let pscan = scan_clearance(plan.svg)
+    assert pscan.label_overlaps == 0
+    assert pscan.non_tag_overlaps == 0
+    assert pscan.dim_labels == 2
+    let dim_x = find_label(pscan.labels, "ann-dim", "12.000 m")
+    let sec_label = find_label(pscan.labels, "ann-marker", "section")
+    assert dim_x.kind == "ann-dim" && sec_label.kind == "ann-marker"
+    assert !box_hits(dim_x, sec_label)
+    // The dimension value moved to the left end of its line, left of the
+    // geometry's left edge; the marker label stays below the cut line.
+    assert dim_x.x1 < 107.88
+    assert sec_label.y0 > 530.0
+
+    // Mid-rise office L1 plan: the four-way pile-up of the X dimension value,
+    // the section label, the elevation label and the reserved `axes` triad
+    // label is gone; the `axes` box is reserved, so no annotation label sits
+    // on it (old: the 38.000 m value overlapped `axes`).
+    let office = scarpa.examples.office_archetype()?
+    let oplan = scarpa.render.render_building(office, .PlanCut { level_id: "l1", cut_height_um: 1_200_000 })?
+    let oscan = scan_clearance(oplan.svg)
+    assert oscan.label_overlaps == 0
+    assert oscan.non_tag_overlaps == 0
+    assert oscan.dim_labels == 2
+    let axes = find_label(oscan.labels, "ann-datum", "axes")
+    assert axes.kind == "ann-datum"
+    assert close(axes.x0, 704.0, 0.000_001)
+    for lab in oscan.labels {
+        if lab.kind != "ann-datum" || lab.text != "axes" {
+            assert !box_hits(lab, axes)
+        }
+    }
+
+    // Primary school ground plan: the six-way pile-up of the 89.600 m value,
+    // the two section labels and the elevation label at the cut-line crossing
+    // is gone; the 15.000 m value clears the elevation marker at the top end.
+    let school = scarpa.examples.school_archetype()?
+    let splan = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+    let scscan = scan_clearance(splan.svg)
+    assert scscan.label_overlaps == 0
+    assert scscan.non_tag_overlaps == 0
+    assert scscan.dim_labels == 2
+    let long_dim = find_label(scscan.labels, "ann-dim", "89.600 m")
+    assert long_dim.kind == "ann-dim"
+    for lab in scscan.labels {
+        if lab.kind != "ann-dim" { assert !box_hits(long_dim, lab) }
+    }
+    // Grid bubble labels are placed first and never yield: every bubble of the
+    // 12 + 4 family is still printed (no bubble displaced or dropped).
+    assert scscan.bubble_labels == 16
+
+    // HAPCo living-zone plan: the elevation markers no longer overprint grid
+    // bubble 3 at the left edge, and every marker label keeps its two lines.
+    let hapco = scarpa.examples.hapco_house_26_4()?
+    let hplan = scarpa.render.render_building(hapco, .PlanCut { level_id: "living", cut_height_um: 1_200_000 })?
+    let hscan = scan_clearance(hplan.svg)
+    assert hscan.label_overlaps == 0
+    assert hscan.non_tag_overlaps == 0
+    assert hscan.bubble_labels == 8
+    assert hscan.marker_labels == 11
 }
 
 // ============================== BeyondCut, lineweights, multi-layer poche ====
@@ -913,7 +1052,17 @@ test "data semantics: roof level kind, environments, sheet pages, unchanged dige
         assert office.entities.assembly("core-wall-s-ground")?.environment == .Some(.Interior)
         assert office.entities.assembly("slab-roof")?.environment == .Some(.Exterior)
         assert hapco.entities.assembly("roof-gable")?.environment == .Some(.Exterior)
-        assert hapco.entities.assembly("floor-garage")?.environment == .Some(.Interior)
+        // Exterior = envelope and external elements (facade walls, roof slabs,
+        // ground-contact slabs, external columns, outbuildings); Interior =
+        // partitions, inter-storey slabs, internal screens and raised floors.
+        assert hapco.entities.assembly("floor-garage")?.environment == .Some(.Exterior)
+        assert hapco.entities.assembly("floor-raised")?.environment == .Some(.Interior)
+        assert school.entities.assembly("slab-ground")?.environment == .Some(.Exterior)
+        assert school.entities.assembly("slab-roof")?.environment == .Some(.Exterior)
+        assert office.entities.assembly("slab-l1")?.environment == .Some(.Interior)
+        assert office.entities.assembly("slab-l6")?.environment == .Some(.Interior)
+        assert office.entities.assembly("slab-ground")?.environment == .Some(.Exterior)
+        assert house.entities.assembly("garden-slab")?.environment == .Some(.Exterior)
 
         // ---- declarations are drawing metadata: the design hash is invariant ----
         let stripped = house.clone()

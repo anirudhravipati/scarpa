@@ -2213,35 +2213,35 @@
 <line x1="91.43" y1="63.84" x2="91.43" y2="67.12" stroke="#1B222A" stroke-width="0.2"/>
 <line x1="91.43" y1="67.12" x2="91.89" y2="66.15" stroke="#1B222A" stroke-width="0.2" stroke-linecap="round"/>
 <line x1="91.43" y1="67.12" x2="90.97" y2="66.15" stroke="#1B222A" stroke-width="0.2" stroke-linecap="round"/>
-<text class="ann-marker" x="92.63" y="154.16" font-size="2.2" fill="#4B5560">section</text>
-<text class="ann-marker" x="92.63" y="156.80" font-size="2.2" fill="#4B5560">x=6m</text>
 <line x1="118.25" y1="152.81" x2="118.25" y2="149.94" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="118.25" y1="149.94" x2="117.78" y2="150.93" stroke="#1B222A" stroke-width="0.28" stroke-linecap="round"/>
 <line x1="118.25" y1="149.94" x2="118.72" y2="150.93" stroke="#1B222A" stroke-width="0.28" stroke-linecap="round"/>
-<text class="ann-marker" x="113.17" y="156.21" font-size="2.2" fill="#4B5560">elevation</text>
 <line x1="118.25" y1="61.79" x2="118.25" y2="64.66" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="118.25" y1="64.66" x2="118.72" y2="63.67" stroke="#1B222A" stroke-width="0.28" stroke-linecap="round"/>
 <line x1="118.25" y1="64.66" x2="117.78" y2="63.67" stroke="#1B222A" stroke-width="0.28" stroke-linecap="round"/>
-<text class="ann-marker" x="113.17" y="57.95" font-size="2.2" fill="#4B5560">elevation</text>
-<text class="ann-marker" x="116.95" y="60.59" font-size="2.2" fill="#4B5560">+y</text>
 <line x1="212.58" y1="107.30" x2="209.71" y2="107.30" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="209.71" y1="107.30" x2="210.70" y2="107.77" stroke="#1B222A" stroke-width="0.28" stroke-linecap="round"/>
 <line x1="209.71" y1="107.30" x2="210.70" y2="106.83" stroke="#1B222A" stroke-width="0.28" stroke-linecap="round"/>
-<text class="ann-marker" x="212.58" y="103.46" font-size="2.2" fill="#4B5560">elevation</text>
-<text class="ann-marker" x="212.58" y="106.10" font-size="2.2" fill="#4B5560">+x</text>
 <line x1="23.92" y1="107.30" x2="26.79" y2="107.30" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="26.79" y1="107.30" x2="25.80" y2="106.83" stroke="#1B222A" stroke-width="0.28" stroke-linecap="round"/>
 <line x1="26.79" y1="107.30" x2="25.80" y2="107.77" stroke="#1B222A" stroke-width="0.28" stroke-linecap="round"/>
-<text class="ann-marker" x="13.76" y="103.46" font-size="2.2" fill="#4B5560">elevation</text>
-<text class="ann-marker" x="21.81" y="106.10" font-size="2.2" fill="#4B5560">-x</text>
 <line x1="31.43" y1="151.30" x2="151.43" y2="151.30" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="31.43" y1="150.50" x2="31.43" y2="152.10" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="151.43" y1="150.50" x2="151.43" y2="152.10" stroke="#1B222A" stroke-width="0.28"/>
-<text class="ann-dim" x="86.21" y="154.04" font-size="2.3" fill="#4B5560">12.000 m</text>
 <line x1="154.43" y1="139.30" x2="154.43" y2="69.30" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="153.63" y1="139.30" x2="155.23" y2="139.30" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="153.63" y1="69.30" x2="155.23" y2="69.30" stroke="#1B222A" stroke-width="0.28"/>
-<text class="ann-dim" x="144.17" y="68.10" font-size="2.3" fill="#4B5560">7.000 m</text>
+<text class="ann-marker" x="92.63" y="154.16" font-size="2.2" fill="#4B5560">section</text>
+<text class="ann-marker" x="92.63" y="156.80" font-size="2.2" fill="#4B5560">x=6m</text>
+<text class="ann-marker" x="113.17" y="156.21" font-size="2.2" fill="#4B5560">elevation</text>
+<text class="ann-marker" x="113.17" y="57.95" font-size="2.2" fill="#4B5560">elevation</text>
+<text class="ann-marker" x="116.95" y="60.59" font-size="2.2" fill="#4B5560">+y</text>
+<text class="ann-marker" x="213.78" y="103.46" font-size="2.2" fill="#4B5560">elevation</text>
+<text class="ann-marker" x="213.78" y="106.10" font-size="2.2" fill="#4B5560">+x</text>
+<text class="ann-marker" x="13.76" y="110.70" font-size="2.2" fill="#4B5560">elevation</text>
+<text class="ann-marker" x="21.81" y="113.34" font-size="2.2" fill="#4B5560">-x</text>
+<text class="ann-dim" x="19.89" y="150.40" font-size="2.3" fill="#4B5560">12.000 m</text>
+<text class="ann-dim" x="144.27" y="67.60" font-size="2.3" fill="#4B5560">7.000 m</text>
 <line x1="13.40" y1="205.50" x2="33.40" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="13.40" y1="204.70" x2="13.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="33.40" y1="204.70" x2="33.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
@@ -2640,7 +2640,7 @@
 <line x1="291.25" y1="136.40" x2="291.25" y2="79.40" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="290.45" y1="136.40" x2="292.05" y2="136.40" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="290.45" y1="79.40" x2="292.05" y2="79.40" stroke="#1B222A" stroke-width="0.28"/>
-<text class="ann-dim" x="280.99" y="78.20" font-size="2.3" fill="#4B5560">5.700 m</text>
+<text class="ann-dim" x="281.09" y="140.70" font-size="2.3" fill="#4B5560">5.700 m</text>
 <line x1="235.90" y1="205.50" x2="255.90" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="235.90" y1="204.70" x2="235.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="255.90" y1="204.70" x2="255.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>

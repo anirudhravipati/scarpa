@@ -1,4 +1,4 @@
-﻿/// Core-owned, in-memory Scene over the shared evaluated model.
+/// Core-owned, in-memory Scene over the shared evaluated model.
 ///
 /// The Scene is derived only from shared evaluated data: `SourceRecipe.evaluate()`
 /// for solids, `quantities.evaluated_material_patches()` for face material

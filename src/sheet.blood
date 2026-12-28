@@ -1,4 +1,4 @@
-﻿/// Documentation sheets with titleblock and per-output register line.
+/// Documentation sheets with titleblock and per-output register line.
 ///
 /// A sheet composes one or more views (plan cut, section cut, elevation,
 /// axonometric, top) drawn at exact declared scale denominators from the core

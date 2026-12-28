@@ -1,4 +1,4 @@
-﻿/// Deterministic orthographic SVG backend over the core-owned Scene.
+/// Deterministic orthographic SVG backend over the core-owned Scene.
 /// It lays out the Scene's view-neutral world-space draw items (evaluated
 /// prisms, flat height cells, evaluated material patches and EnvelopeCoupled
 /// layer bands) for one view definition: back/front face selection, exact
@@ -1161,7 +1161,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         ux: view.up.x, uy: view.up.y, uz: view.up.z,
         min_u: min_u, max_v: max_v, scale: scale0, ox: ox0, oy: oy0,
     }
-    let over = annotation_overhang(draw.annotations, probe, ox0, oy0, ox0 + span_u * scale0, oy0 + span_v * scale0, style0)
+    let over = annotation_overhang(draw.annotations, probe, ox0, oy0, ox0 + span_u * scale0, oy0 + span_v * scale0, style0, PLOT_X + 2.0, PLOT_Y + 2.0, PLOT_X + PLOT_WIDTH - 2.0, PLOT_Y + PLOT_HEIGHT - 2.0, false, [ann_axes_box()])?
     if over.0 > free_left { extra_l = over.0 - free_left }
     if over.1 > free_right { extra_r = over.1 - free_right }
     if over.2 > free_top { extra_t = over.2 - free_top }
@@ -1230,7 +1230,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     let words = scarpa.scene.caption(scene, view, visible_face_count, quad_count)
     let view_label = words.view_label.clone()
     let canvas_height = caption_canvas_height(words.scope_lines.len(), legend_swatches.len(), words.legend_notes.len(), legend_neutral_used)
-    let ann_lines = annotation_emit(draw.annotations, projector, PLOT_X + 2.0, PLOT_Y + 2.0, PLOT_X + PLOT_WIDTH - 2.0, PLOT_Y + PLOT_HEIGHT - 2.0, diag_style(), false)?
+    let ann_out = annotation_emit(draw.annotations, projector, PLOT_X + 2.0, PLOT_Y + 2.0, PLOT_X + PLOT_WIDTH - 2.0, PLOT_Y + PLOT_HEIGHT - 2.0, ox, oy, ox + span_u * scale, oy + span_v * scale, diag_style(), false, [ann_axes_box()])?
 
     // --- SVG document ---
     let escaped_title = xml_escape(words.title)?
@@ -1253,7 +1253,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     lines.push("<line x1=\"36\" y1=\"${fmt_fixed(STRIP_Y, 1)}\" x2=\"824\" y2=\"${fmt_fixed(STRIP_Y, 1)}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
 
     for line in shape_lines { lines.push(line.clone()) }
-    for line in ann_lines { lines.push(line.clone()) }
+    for line in ann_out.lines { lines.push(line.clone()) }
 
     // Legend panel: entries come from the Scene palette and the materials drawn.
     lines.push("<text x=\"852\" y=\"136\" font-size=\"13\" font-weight=\"700\" fill=\"${INK}\">${xml_escape(words.legend_title)?}</text>")
@@ -1631,19 +1631,196 @@ fn arrow_barb_lines(sx: f64, sy: f64, tx: f64, ty: f64, length: f64, stroke_widt
     out
 }
 
-/// Emit every Scene annotation kind inside the clip rectangle. Deterministic.
-fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, clip_x0: f64, clip_y0: f64, clip_x1: f64, clip_y1: f64, style: AnnStyle, clip_left_fallback: bool) -> Vec<str> fails { scarpa.model.ModelError } {
+/// A movable annotation text label: one or more lines in one class and font.
+/// Its placement is chosen from a deterministic candidate list so that labels
+/// never overprint each other (docs/render.md, "Annotation clearance").
+struct AnnText {
+    class: str,
+    font: f64,
+    fill: str,
+    lines: Vec<str>,
+    line_h: f64,
+}
+
+/// One candidate placement: horizontal alignment (0 left-aligned at x, 1
+/// right-aligned at x, 2 centred on x) and the first line's baseline y.
+@derive(Copy)
+struct AnnCand {
+    align: u8,
+    x: f64,
+    y: f64,
+    /// The unclamped anchor this candidate came from: drawing margins are
+    /// measured from the natural placement, while the label itself is clamped
+    /// into the clip rectangle.
+    raw_x: f64,
+    raw_y: f64,
+}
+
+fn ann_cand(align: u8, x: f64, y: f64) -> AnnCand {
+    AnnCand { align: align, x: x, y: y, raw_x: x, raw_y: y }
+}
+
+/// The static `axes` triad label of the diagnostic document: a muted 9.5 px
+/// text at (704, 612) inside the plot panel, reserved so that no annotation
+/// label is placed over it.
+const AXES_LABEL_X: f64 = 704.0
+const AXES_LABEL_Y: f64 = 612.0
+const AXES_LABEL_FONT: f64 = 9.5
+
+fn ann_axes_box() -> AnnBox {
+    AnnBox { x0: AXES_LABEL_X, x1: AXES_LABEL_X + scarpa.scene.text_width_em("axes") * AXES_LABEL_FONT, y0: AXES_LABEL_Y - AXES_LABEL_FONT, y1: AXES_LABEL_Y }
+}
+
+struct AnnPending {
+    text: AnnText,
+    cands: Vec<AnnCand>,
+}
+
+/// Conservative label text box: x..x+w (w = text_width_em * font), y-font..y
+/// for a single line and first-baseline-font..last-baseline for a block.
+@derive(Copy)
+struct AnnBox {
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+}
+
+/// Emission result: SVG lines plus the extents of the items that need drawing
+/// margin (dimension lines, ticks and value text; marker arrows and labels).
+/// Datum and grid lines are clipped by design, bubbles sit on the declared
+/// grid line ends, and space tags and opening graphics live inside the
+/// geometry, so none of those contribute.
+struct AnnOut {
+    lines: Vec<str>,
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+    has: bool,
+}
+
+fn ann_text(class: str, font: f64, fill: str, lines: Vec<str>, line_h: f64) -> AnnText {
+    AnnText { class: class.clone(), font: font, fill: fill.clone(), lines: lines.clone(), line_h: line_h }
+}
+
+fn ann_single(class: str, font: f64, fill: str, label: str) -> AnnText {
+    let lines: Vec<str> = []
+    lines.push(label.clone())
+    AnnText { class: class.clone(), font: font, fill: fill.clone(), lines: lines, line_h: 0.0 }
+}
+
+fn ann_widest(text: AnnText) -> f64 {
+    let widest = 0.0
+    for line in text.lines {
+        let w = scarpa.scene.text_width_em(line) * text.font
+        if w > widest { widest = w }
+    }
+    widest
+}
+
+fn ann_box(text: AnnText, cand: AnnCand) -> AnnBox {
+    let w = ann_widest(text)
+    let n = text.lines.len()
+    let last = if n > 0 { (n - 1).to_f64() } else { 0.0 }
+    let x0 = if cand.align == 1 { cand.x - w } else if cand.align == 2 { cand.x - w * 0.5 } else { cand.x }
+    AnnBox { x0: x0, x1: x0 + w, y0: cand.y - text.font, y1: cand.y + text.line_h * last }
+}
+
+fn ann_hits(box: AnnBox, placed: [AnnBox]) -> bool {
+    for other in placed {
+        if box.x0 < other.x1 && box.x1 > other.x0 && box.y0 < other.y1 && box.y1 > other.y0 { return true }
+    }
+    false
+}
+
+fn ann_inside(box: AnnBox, clip_x0: f64, clip_y0: f64, clip_x1: f64, clip_y1: f64, pad: f64) -> bool {
+    box.x0 >= clip_x0 + pad && box.x1 <= clip_x1 - pad && box.y0 >= clip_y0 + pad && box.y1 <= clip_y1 - pad
+}
+
+/// Clamp one candidate so its label box lies inside the clip rectangle (a
+/// candidate that already fits is returned unchanged; one wider or taller
+/// than the clip is left as given and rejected by `ann_inside`).
+fn ann_clamp(text: AnnText, cand: AnnCand, clip_x0: f64, clip_y0: f64, clip_x1: f64, clip_y1: f64, pad: f64) -> AnnCand {
+    let w = ann_widest(text)
+    let n = text.lines.len()
+    let last = if n > 0 { (n - 1).to_f64() } else { 0.0 }
+    let xlo = if cand.align == 1 { clip_x0 + pad + w } else if cand.align == 2 { clip_x0 + pad + w * 0.5 } else { clip_x0 + pad }
+    let xhi = if cand.align == 1 { clip_x1 - pad } else if cand.align == 2 { clip_x1 - pad - w * 0.5 } else { clip_x1 - pad - w }
+    let ylo = clip_y0 + pad + text.font
+    let yhi = clip_y1 - pad - text.line_h * last
+    let x = if xhi < xlo { cand.x } else if cand.x < xlo { xlo } else if cand.x > xhi { xhi } else { cand.x }
+    let y = if yhi < ylo { cand.y } else if cand.y < ylo { ylo } else if cand.y > yhi { yhi } else { cand.y }
+    AnnCand { align: cand.align, x: x, y: y, raw_x: cand.raw_x, raw_y: cand.raw_y }
+}
+
+/// Append one candidate and, when clamping changes it, its clip-clamped twin
+/// directly after it (preferred placements stay first in the list).
+fn ann_push_cand(mut cands: Vec<AnnCand>, text: AnnText, cand: AnnCand, clip_x0: f64, clip_y0: f64, clip_x1: f64, clip_y1: f64) -> () {
+    let clamped = ann_clamp(text, cand, clip_x0, clip_y0, clip_x1, clip_y1, 0.25)
+    cands.push(cand)
+    if clamped.x != cand.x || clamped.y != cand.y { cands.push(clamped) }
+}
+
+fn ann_note(mut out: AnnOut, x: f64, y: f64) -> () {
+    if !out.has {
+        out.min_x = x
+        out.max_x = x
+        out.min_y = y
+        out.max_y = y
+        out.has = true
+    } else {
+        if x < out.min_x { out.min_x = x }
+        if x > out.max_x { out.max_x = x }
+        if y < out.min_y { out.min_y = y }
+        if y > out.max_y { out.max_y = y }
+    }
+}
+
+fn ann_note_box(mut out: AnnOut, box: AnnBox) -> () {
+    ann_note(mut out, box.x0, box.y0)
+    ann_note(mut out, box.x1, box.y1)
+}
+
+/// One SVG text element per label line (each on its own document line).
+fn ann_label_json(text: AnnText, chosen: AnnCand) -> Vec<str> fails { scarpa.model.ModelError } {
     let out: Vec<str> = []
+    for i in 0..text.lines.len() {
+        let line = text.lines[i]
+        let w = scarpa.scene.text_width_em(line) * text.font
+        let x = if chosen.align == 1 { chosen.x - w } else if chosen.align == 2 { chosen.x - w * 0.5 } else { chosen.x }
+        let y = chosen.y + text.line_h * i.to_f64()
+        out.push("<text class=\"${text.class}\" x=\"${f2(x)}\" y=\"${f2(y)}\" font-size=\"${fn3(text.font)}\" fill=\"${text.fill}\">${xml_escape(line)?}</text>")
+    }
+    out
+}
+
+/// Emit every Scene annotation kind inside the clip rectangle. Deterministic.
+/// Fixed-position labels (level datums, grid bubbles, space tags) are placed
+/// first and recorded; movable labels (dimension values, view-marker labels)
+/// pick the first candidate in their list that lies inside the clip rectangle
+/// and intersects no label already placed. A label is never dropped: when no
+/// candidate is clear, the first candidate inside the clip (else the first
+/// candidate) is used.
+fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, clip_x0: f64, clip_y0: f64, clip_x1: f64, clip_y1: f64, geo_x0: f64, geo_y0: f64, geo_x1: f64, geo_y1: f64, style: AnnStyle, clip_left_fallback: bool, reserved: [AnnBox]) -> AnnOut fails { scarpa.model.ModelError } {
+    let out = AnnOut { lines: [], min_x: 0.0, max_x: 0.0, min_y: 0.0, max_y: 0.0, has: false }
+    let placed: Vec<AnnBox> = []
+    let pending: Vec<AnnPending> = []
     let ink = "#1B222A"
+    let muted = MUTED_INK
+    let geo = AnnBox { x0: geo_x0, x1: geo_x1, y0: geo_y0, y1: geo_y1 }
+    for r in reserved { placed.push(r) }
     for ann in annotations {
         match ann.kind {
             .LevelDatum => {
                 let (ax, ay) = proj_point(ann.a, projector)
                 let (bx, by) = proj_point(ann.b, projector)
                 if clip_segment_to_rect(ax, ay, bx, by, clip_x0, clip_y0, clip_x1, clip_y1) is .Some(seg) {
-                    out.push("<line x1=\"${f2(seg.0)}\" y1=\"${f2(seg.1)}\" x2=\"${f2(seg.2)}\" y2=\"${f2(seg.3)}\" stroke=\"#7B8590\" stroke-width=\"${fn3(style.line_stroke)}\" stroke-dasharray=\"${style.dash}\"/>")
+                    out.lines.push("<line x1=\"${f2(seg.0)}\" y1=\"${f2(seg.1)}\" x2=\"${f2(seg.2)}\" y2=\"${f2(seg.3)}\" stroke=\"#7B8590\" stroke-width=\"${fn3(style.line_stroke)}\" stroke-dasharray=\"${style.dash}\"/>")
                     let (label_x, label_y) = annotation_label_position(ann.label, seg, clip_x0, clip_y0, style.font, style.gap, style.left_margin, style.below_threshold, style.below_offset, style.above_offset, clip_left_fallback)
-                    out.push("<text x=\"${f2(label_x)}\" y=\"${f2(label_y)}\" font-size=\"${fn3(style.font)}\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+                    out.lines.push("<text x=\"${f2(label_x)}\" y=\"${f2(label_y)}\" font-size=\"${fn3(style.font)}\" fill=\"${muted}\">${xml_escape(ann.label)?}</text>")
+                    let lw = scarpa.scene.text_width_em(ann.label) * style.font
+                    placed.push(AnnBox { x0: label_x, x1: label_x + lw, y0: label_y - style.font, y1: label_y })
                 }
             },
             .GridAxis => {
@@ -1652,7 +1829,7 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                 let (ax, ay) = proj_point(ann.a, projector)
                 let (bx, by) = proj_point(ann.b, projector)
                 if clip_segment_to_rect(ax, ay, bx, by, clip_x0, clip_y0, clip_x1, clip_y1) is .Some(seg) {
-                    out.push("<line x1=\"${f2(seg.0)}\" y1=\"${f2(seg.1)}\" x2=\"${f2(seg.2)}\" y2=\"${f2(seg.3)}\" stroke=\"#7B8590\" stroke-width=\"${fn3(style.line_stroke)}\" stroke-dasharray=\"${style.dash}\"/>")
+                    out.lines.push("<line x1=\"${f2(seg.0)}\" y1=\"${f2(seg.1)}\" x2=\"${f2(seg.2)}\" y2=\"${f2(seg.3)}\" stroke=\"#7B8590\" stroke-width=\"${fn3(style.line_stroke)}\" stroke-dasharray=\"${style.dash}\"/>")
                 }
             },
             .GridBubble => {
@@ -1677,9 +1854,12 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                     if cx > clip_x1 - r { cx = clip_x1 - r }
                     if cy < clip_y0 + r { cy = clip_y0 + r }
                     if cy > clip_y1 - r { cy = clip_y1 - r }
-                    out.push("<circle cx=\"${f2(cx)}\" cy=\"${f2(cy)}\" r=\"${fn3(r)}\" fill=\"${style.knockout}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.bubble_stroke)}\"/>")
+                    out.lines.push("<circle cx=\"${f2(cx)}\" cy=\"${f2(cy)}\" r=\"${fn3(r)}\" fill=\"${style.knockout}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.bubble_stroke)}\"/>")
                     let w = scarpa.scene.text_width_em(ann.label) * style.bubble_font
-                    out.push("<text class=\"ann-bubble\" x=\"${f2(cx - w * 0.5)}\" y=\"${f2(cy + style.bubble_font * 0.35)}\" font-size=\"${fn3(style.bubble_font)}\" fill=\"${ink}\">${xml_escape(ann.label)?}</text>")
+                    let tx = cx - w * 0.5
+                    let ty = cy + style.bubble_font * 0.35
+                    out.lines.push("<text class=\"ann-bubble\" x=\"${f2(tx)}\" y=\"${f2(ty)}\" font-size=\"${fn3(style.bubble_font)}\" fill=\"${ink}\">${xml_escape(ann.label)?}</text>")
+                    placed.push(AnnBox { x0: tx, x1: tx + w, y0: ty - style.bubble_font, y1: ty })
                 }
             },
             .DoorSwing => {
@@ -1688,10 +1868,10 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                 let (hx, hy) = proj_point(ann.a, projector)
                 let (cx, cy) = proj_point(ann.b, projector)
                 let (ox, oy) = proj_point(ann.c, projector)
-                out.push("<line x1=\"${f2(hx)}\" y1=\"${f2(hy)}\" x2=\"${f2(ox)}\" y2=\"${f2(oy)}\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.solid_stroke)}\" stroke-linecap=\"round\"/>")
+                out.lines.push("<line x1=\"${f2(hx)}\" y1=\"${f2(hy)}\" x2=\"${f2(ox)}\" y2=\"${f2(oy)}\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.solid_stroke)}\" stroke-linecap=\"round\"/>")
                 let r = std.f64.hypot(cx - hx, cy - hy)
                 let sweep: i64 = if ann.arc_turn > 0 { 1 } else { 0 }
-                out.push("<path d=\"M ${f2(cx)} ${f2(cy)} A ${f2(r)} ${f2(r)} 0 0 ${sweep} ${f2(ox)} ${f2(oy)}\" fill=\"none\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.symbol_stroke)}\" stroke-linecap=\"round\"/>")
+                out.lines.push("<path d=\"M ${f2(cx)} ${f2(cy)} A ${f2(r)} ${f2(r)} 0 0 ${sweep} ${f2(ox)} ${f2(oy)}\" fill=\"none\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.symbol_stroke)}\" stroke-linecap=\"round\"/>")
             },
             .WindowReveal => {
                 // Two jamb reveal lines across the host wall thickness.
@@ -1699,8 +1879,8 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                 let (bx, by) = proj_point(ann.b, projector)
                 let (cx, cy) = proj_point(ann.c, projector)
                 let (dx, dy) = proj_point(ann.d, projector)
-                out.push("<line x1=\"${f2(ax)}\" y1=\"${f2(ay)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.solid_stroke)}\" stroke-linecap=\"round\"/>")
-                out.push("<line x1=\"${f2(cx)}\" y1=\"${f2(cy)}\" x2=\"${f2(dx)}\" y2=\"${f2(dy)}\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.solid_stroke)}\" stroke-linecap=\"round\"/>")
+                out.lines.push("<line x1=\"${f2(ax)}\" y1=\"${f2(ay)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.solid_stroke)}\" stroke-linecap=\"round\"/>")
+                out.lines.push("<line x1=\"${f2(cx)}\" y1=\"${f2(cy)}\" x2=\"${f2(dx)}\" y2=\"${f2(dy)}\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.solid_stroke)}\" stroke-linecap=\"round\"/>")
             },
             .SpaceTag => {
                 // Three deterministic fit levels: the full "name (area)"
@@ -1718,228 +1898,243 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                 let full_fits = full_w + 2.0 * pad <= span_u && font + 2.0 * pad <= span_v && ax - full_w * 0.5 - pad >= clip_x0 && ax + full_w * 0.5 + pad <= clip_x1 && ay - font * 0.8 >= clip_y0 && ay + font * 0.6 <= clip_y1
                 let short_fits = short_w + 2.0 * pad <= span_u && short_font + 2.0 * pad <= span_v && ax - short_w * 0.5 - pad >= clip_x0 && ax + short_w * 0.5 + pad <= clip_x1 && ay - short_font * 0.8 >= clip_y0 && ay + short_font * 0.6 <= clip_y1
                 if full_fits {
-                    out.push("<rect x=\"${f2(ax - full_w * 0.5 - pad)}\" y=\"${f2(ay - font * 0.95)}\" width=\"${f2(full_w + 2.0 * pad)}\" height=\"${f2(font * 1.35)}\" fill=\"${style.knockout}\"/>")
-                    out.push("<text class=\"ann-tag\" x=\"${f2(ax - full_w * 0.5)}\" y=\"${f2(ay + font * 0.35)}\" font-size=\"${fn3(font)}\" fill=\"${ink}\">${xml_escape(ann.label)?}</text>")
+                    let tx = ax - full_w * 0.5
+                    let ty = ay + font * 0.35
+                    out.lines.push("<rect x=\"${f2(ax - full_w * 0.5 - pad)}\" y=\"${f2(ay - font * 0.95)}\" width=\"${f2(full_w + 2.0 * pad)}\" height=\"${f2(font * 1.35)}\" fill=\"${style.knockout}\"/>")
+                    out.lines.push("<text class=\"ann-tag\" x=\"${f2(tx)}\" y=\"${f2(ty)}\" font-size=\"${fn3(font)}\" fill=\"${ink}\">${xml_escape(ann.label)?}</text>")
+                    placed.push(AnnBox { x0: tx, x1: tx + full_w, y0: ty - font, y1: ty })
                 } else if short_fits {
-                    out.push("<rect x=\"${f2(ax - short_w * 0.5 - pad)}\" y=\"${f2(ay - short_font * 0.95)}\" width=\"${f2(short_w + 2.0 * pad)}\" height=\"${f2(short_font * 1.35)}\" fill=\"${style.knockout}\"/>")
-                    out.push("<text class=\"ann-tag\" x=\"${f2(ax - short_w * 0.5)}\" y=\"${f2(ay + short_font * 0.35)}\" font-size=\"${fn3(short_font)}\" fill=\"${ink}\">${xml_escape(ann.detail)?}</text>")
+                    let tx = ax - short_w * 0.5
+                    let ty = ay + short_font * 0.35
+                    out.lines.push("<rect x=\"${f2(ax - short_w * 0.5 - pad)}\" y=\"${f2(ay - short_font * 0.95)}\" width=\"${f2(short_w + 2.0 * pad)}\" height=\"${f2(short_font * 1.35)}\" fill=\"${style.knockout}\"/>")
+                    out.lines.push("<text class=\"ann-tag\" x=\"${f2(tx)}\" y=\"${f2(ty)}\" font-size=\"${fn3(short_font)}\" fill=\"${ink}\">${xml_escape(ann.detail)?}</text>")
+                    placed.push(AnnBox { x0: tx, x1: tx + short_w, y0: ty - short_font, y1: ty })
                 } else if ax >= clip_x0 && ax <= clip_x1 && ay >= clip_y0 && ay <= clip_y1 {
                     // Neither label fits the interior span: a bare anchor dot
                     // marks the declared space (the tag is never dropped).
-                    out.push("<circle class=\"ann-tag-dot\" cx=\"${f2(ax)}\" cy=\"${f2(ay)}\" r=\"${fn3(font * 0.22)}\" fill=\"${ink}\"/>")
+                    out.lines.push("<circle class=\"ann-tag-dot\" cx=\"${f2(ax)}\" cy=\"${f2(ay)}\" r=\"${fn3(font * 0.22)}\" fill=\"${ink}\"/>")
                 }
             },
             .Dimension => {
                 // Dimension line between the two anchor coordinates at the
-                // declared offset, with end ticks and the computed value text:
-                // centred below a horizontal line, right of a vertical line
-                // above its top end.
+                // declared offset, with perpendicular end ticks; the value text
+                // is a pending label that avoids every other label (placed
+                // beside the line's left end above it for a horizontal span,
+                // below the lower tick for a vertical span).
                 let (ax, ay) = proj_point(ann.a, projector)
                 let (bx, by) = proj_point(ann.b, projector)
-                out.push("<line x1=\"${f2(ax)}\" y1=\"${f2(ay)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                out.lines.push("<line x1=\"${f2(ax)}\" y1=\"${f2(ay)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                ann_note(mut out, ax, ay)
+                ann_note(mut out, bx, by)
                 let dx = bx - ax
                 let dy = by - ay
                 let len = std.f64.hypot(dx, dy)
                 if len > 0.000_001 {
                     let nx = -dy / len * style.tick
                     let ny = dx / len * style.tick
-                    out.push("<line x1=\"${f2(ax - nx)}\" y1=\"${f2(ay - ny)}\" x2=\"${f2(ax + nx)}\" y2=\"${f2(ay + ny)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
-                    out.push("<line x1=\"${f2(bx - nx)}\" y1=\"${f2(by - ny)}\" x2=\"${f2(bx + nx)}\" y2=\"${f2(by + ny)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                    out.lines.push("<line x1=\"${f2(ax - nx)}\" y1=\"${f2(ay - ny)}\" x2=\"${f2(ax + nx)}\" y2=\"${f2(ay + ny)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                    out.lines.push("<line x1=\"${f2(bx - nx)}\" y1=\"${f2(by - ny)}\" x2=\"${f2(bx + nx)}\" y2=\"${f2(by + ny)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                    ann_note(mut out, ax - nx, ay - ny)
+                    ann_note(mut out, ax + nx, ay + ny)
+                    ann_note(mut out, bx - nx, by - ny)
+                    ann_note(mut out, bx + nx, by + ny)
                 }
-                let w = scarpa.scene.text_width_em(ann.label) * style.dim_font
+                let t = ann_single("ann-dim", style.dim_font, muted, ann.label)
+                let cands: Vec<AnnCand> = []
                 if std.f64.abs(dx) >= std.f64.abs(dy) {
-                    let mx = (ax + bx) * 0.5
-                    let my = if ay > by { ay } else { by }
-                    out.push("<text class=\"ann-dim\" x=\"${f2(mx - w * 0.5)}\" y=\"${f2(my + style.gap * 0.75 + style.dim_font * 0.8)}\" font-size=\"${fn3(style.dim_font)}\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+                    let lo_x = if ax < bx { ax } else { bx }
+                    let hi_x = if ax > bx { ax } else { bx }
+                    let line_y = ay
+                    ann_push_cand(mut cands, t, ann_cand(1, lo_x - style.tick - style.gap * 0.25, line_y - style.gap * 0.75), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(1, lo_x - style.tick - style.gap * 0.25, line_y + style.gap + style.dim_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(0, hi_x + style.tick + style.gap * 0.25, line_y - style.gap * 0.75), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(0, hi_x + style.tick + style.gap * 0.25, line_y + style.gap + style.dim_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(2, (ax + bx) * 0.5, line_y + style.gap * 0.75 + style.dim_font * 0.8), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(2, (ax + bx) * 0.5, line_y - style.gap * 0.75 - style.tick), clip_x0, clip_y0, clip_x1, clip_y1)
                 } else {
-                    // Vertical dimension: value text right-aligned to the left
-                    // of the line, just above its top end (never crossing the
-                    // line towards the drawing).
                     let top_y = if ay < by { ay } else { by }
-                    out.push("<text class=\"ann-dim\" x=\"${f2(ax - style.gap - w)}\" y=\"${f2(top_y - style.gap)}\" font-size=\"${fn3(style.dim_font)}\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+                    let low_y = if ay > by { ay } else { by }
+                    let line_x = ax
+                    ann_push_cand(mut cands, t, ann_cand(1, line_x - style.tick - style.gap * 0.25, low_y + style.tick + style.gap + style.dim_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(1, line_x - style.tick - style.gap * 0.25, top_y - style.tick - style.gap * 0.75), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(0, line_x + style.tick + style.gap * 0.25, low_y + style.tick + style.gap + style.dim_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(0, line_x + style.tick + style.gap * 0.25, top_y - style.tick - style.gap * 0.75), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(1, line_x - style.gap * 0.25, low_y - style.gap * 0.5), clip_x0, clip_y0, clip_x1, clip_y1)
+                    ann_push_cand(mut cands, t, ann_cand(1, line_x - style.gap, top_y - style.gap), clip_x0, clip_y0, clip_x1, clip_y1)
                 }
+                pending.push(AnnPending { text: t, cands: cands })
             },
             .ViewMarker => {
                 // Section marker: dashed cut line at the plane, look arrows at
                 // both ends. Elevation marker: an arrow outside the plan edge
-                // pointing at the elevation. The two-line label carries the
-                // referenced core view id (wrapped at the first ':').
+                // pointing at the elevation. The label carries the referenced
+                // core view id (wrapped at the first ':').
                 let section_marker = ann.c.x_um != 0 || ann.c.y_um != 0 || ann.c.z_um != 0 || ann.d.x_um != 0 || ann.d.y_um != 0 || ann.d.z_um != 0
                 let (ax, ay) = proj_point(ann.a, projector)
                 let (bx, by) = proj_point(ann.b, projector)
                 let label_lines = scarpa.scene.marker_label_lines(ann.label)
                 let line_h = style.marker_font * 1.2
+                let t = ann_text("ann-marker", style.marker_font, muted, label_lines, line_h)
+                let last = (label_lines.len() - 1).to_f64()
+                let n = label_lines.len().to_f64()
+                let cands: Vec<AnnCand> = []
                 if section_marker {
                     let (cx, cy) = proj_point(ann.c, projector)
                     let (dx, dy) = proj_point(ann.d, projector)
                     if clip_segment_to_rect(ax, ay, bx, by, clip_x0, clip_y0, clip_x1, clip_y1) is .Some(seg) {
-                        out.push("<line x1=\"${f2(seg.0)}\" y1=\"${f2(seg.1)}\" x2=\"${f2(seg.2)}\" y2=\"${f2(seg.3)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.symbol_stroke)}\" stroke-dasharray=\"${style.symbol_dash}\"/>")
+                        out.lines.push("<line x1=\"${f2(seg.0)}\" y1=\"${f2(seg.1)}\" x2=\"${f2(seg.2)}\" y2=\"${f2(seg.3)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.symbol_stroke)}\" stroke-dasharray=\"${style.symbol_dash}\"/>")
                     }
                     for end in [(ax, ay, cx, cy), (bx, by, dx, dy)] {
-                        out.push("<line x1=\"${f2(end.0)}\" y1=\"${f2(end.1)}\" x2=\"${f2(end.2)}\" y2=\"${f2(end.3)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.symbol_stroke)}\"/>")
-                        for barb in arrow_barb_lines(end.0, end.1, end.2, end.3, style.symbol_stroke * 2.2, style.symbol_stroke, ink) { out.push(barb.clone()) }
+                        out.lines.push("<line x1=\"${f2(end.0)}\" y1=\"${f2(end.1)}\" x2=\"${f2(end.2)}\" y2=\"${f2(end.3)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.symbol_stroke)}\"/>")
+                        for barb in arrow_barb_lines(end.0, end.1, end.2, end.3, style.symbol_stroke * 2.2, style.symbol_stroke, ink) { out.lines.push(barb.clone()) }
+                        let ext = style.symbol_stroke * 2.2 * 3.4
+                        ann_note(mut out, end.2 - ext, end.3 - ext)
+                        ann_note(mut out, end.2 + ext, end.3 + ext)
+                        ann_note(mut out, end.0, end.1)
                     }
                     if std.f64.abs(ax - bx) <= std.f64.abs(ay - by) {
-                        // Vertical cut line: the label sits below its lower end.
-                        let base_y = (if ay > by { ay } else { by }) + style.gap + style.marker_font
-                        for i in 0..label_lines.len() {
-                            out.push("<text class=\"ann-marker\" x=\"${f2(ax + style.gap)}\" y=\"${f2(base_y + line_h * i.to_f64())}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
-                        }
+                        // Vertical cut line: candidates below its lower end
+                        // (right, then left of the line), above its upper end,
+                        // then the same pushed one and two label heights out.
+                        let low_y = if ay > by { ay } else { by }
+                        let top_y = if ay < by { ay } else { by }
+                        ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, low_y + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(1, ax - style.gap, low_y + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, top_y - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(1, ax - style.gap, top_y - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, low_y + style.gap + style.marker_font + line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(1, ax - style.gap, low_y + style.gap + style.marker_font + line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, low_y + style.gap + style.marker_font + 2.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(1, ax - style.gap, low_y + style.gap + style.marker_font + 2.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, top_y - style.gap - line_h * last - line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(1, ax - style.gap, top_y - style.gap - line_h * last - line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
                     } else {
-                        // Horizontal cut line: the label sits left of its left end.
-                        for i in 0..label_lines.len() {
-                            let w = scarpa.scene.text_width_em(label_lines[i]) * style.marker_font
-                            let by_line = ay - line_h * ((label_lines.len() - 1 - i).to_f64()) + style.marker_font * 0.15
-                            out.push("<text class=\"ann-marker\" x=\"${f2(ax - style.gap - w)}\" y=\"${f2(by_line)}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
-                        }
+                        // Horizontal cut line: candidates left of its left end
+                        // (on the line, below, above), then right of its right
+                        // end, then pushed further out.
+                        let left_x = if ax < bx { ax } else { bx }
+                        let right_x = if ax > bx { ax } else { bx }
+                        let mid_y = ay - line_h * last + style.marker_font * 0.15
+                        ann_push_cand(mut cands, t, ann_cand(1, left_x - style.gap, mid_y), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(1, left_x - style.gap, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(1, left_x - style.gap, ay - style.gap - style.marker_font - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(0, right_x + style.gap, mid_y), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(0, right_x + style.gap, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(0, right_x + style.gap, ay - style.gap - style.marker_font - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(1, left_x - style.gap - line_h * 3.0, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                        ann_push_cand(mut cands, t, ann_cand(0, right_x + style.gap + line_h * 3.0, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
                     }
                 } else {
                     // Elevation marker: tail a (outer), tip b (pointing at the plan).
-                    out.push("<line x1=\"${f2(ax)}\" y1=\"${f2(ay)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
-                    for barb in arrow_barb_lines(ax, ay, bx, by, style.solid_stroke * 1.6, style.solid_stroke, ink) { out.push(barb.clone()) }
+                    out.lines.push("<line x1=\"${f2(ax)}\" y1=\"${f2(ay)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                    for barb in arrow_barb_lines(ax, ay, bx, by, style.solid_stroke * 1.6, style.solid_stroke, ink) { out.lines.push(barb.clone()) }
+                    let ext = style.solid_stroke * 1.6 * 3.4
+                    ann_note(mut out, bx - ext, by - ext)
+                    ann_note(mut out, bx + ext, by + ext)
+                    ann_note(mut out, ax, ay)
                     let out_x = ax - bx
                     let out_y = ay - by
                     if std.f64.abs(out_y) >= std.f64.abs(out_x) {
-                        // Vertical arrow: label above the tail (top side) or
-                        // below it (bottom side), centred on the arrow.
+                        // Vertical arrow: above the tail (top side) or below it
+                        // (bottom side), beside the arrow, then pushed further
+                        // out one and two label heights.
                         if out_y < 0.0 {
-                            let base_y = ay - style.gap - line_h * (label_lines.len() - 1).to_f64()
-                            for i in 0..label_lines.len() {
-                                let w = scarpa.scene.text_width_em(label_lines[i]) * style.marker_font
-                                out.push("<text class=\"ann-marker\" x=\"${f2(ax - w * 0.5)}\" y=\"${f2(base_y + line_h * i.to_f64())}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
-                            }
+                            ann_push_cand(mut cands, t, ann_cand(2, ax, ay - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay + style.marker_font * 0.45), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax - style.gap, ay + style.marker_font * 0.45), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(2, ax, ay - style.gap - line_h * last - line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(2, ax, ay - style.gap - line_h * last - 2.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax - style.gap, ay - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
                         } else {
-                            let base_y = ay + style.gap + style.marker_font
-                            for i in 0..label_lines.len() {
-                                let w = scarpa.scene.text_width_em(label_lines[i]) * style.marker_font
-                                out.push("<text class=\"ann-marker\" x=\"${f2(ax - w * 0.5)}\" y=\"${f2(base_y + line_h * i.to_f64())}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
-                            }
+                            ann_push_cand(mut cands, t, ann_cand(2, ax, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay + style.marker_font * 0.45), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax - style.gap, ay + style.marker_font * 0.45), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(2, ax, ay + style.gap + style.marker_font + line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(2, ax, ay + style.gap + style.marker_font + 2.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax - style.gap, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
                         }
                     } else {
-                        // Horizontal arrow: label above the arrow, run outward
-                        // from the tail (never crossing the tail towards the plan).
-                        let base_y = ay - style.gap - line_h * (label_lines.len() - 1).to_f64()
-                        for i in 0..label_lines.len() {
-                            let w = scarpa.scene.text_width_em(label_lines[i]) * style.marker_font
-                            let lx = if out_x >= 0.0 { ax } else { ax - w }
-                            out.push("<text class=\"ann-marker\" x=\"${f2(lx)}\" y=\"${f2(base_y + line_h * i.to_f64())}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
+                        // Horizontal arrow: above the arrow run outward from
+                        // the tail, below the arrow, at the bubble column's
+                        // inner edge on the left side, then further out.
+                        let col_inner = clip_x0 + style.bubble_r * 2.0 + style.gap
+                        if out_x >= 0.0 {
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay - style.gap - line_h * last - line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay + style.gap + style.marker_font + line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax, ay - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                        } else {
+                            ann_push_cand(mut cands, t, ann_cand(1, ax, ay - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, col_inner, ay - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, col_inner, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax, ay + style.gap + style.marker_font + line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax, ay - style.gap - line_h * last - line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
                         }
                     }
                 }
+                pending.push(AnnPending { text: t, cands: cands })
             },
         }
+    }
+    // Resolve the movable labels in emission order: the first candidate whose
+    // label box lies inside the clip rectangle, covers no part of the
+    // projected geometry rectangle and hits no label already placed. If none
+    // is clear, the first candidate that stays inside the clip and off the
+    // geometry (else the first candidate) is used so a label is never dropped.
+    for item in pending {
+        let text = item.text
+        let chosen = ann_cand(0, 0.0, 0.0)
+        let picked = false
+        for cand in item.cands {
+            if !picked {
+                let box = ann_box(text, cand)
+                if ann_inside(box, clip_x0, clip_y0, clip_x1, clip_y1, 0.2) && !ann_hits(box, placed) && !ann_hits(box, [geo]) {
+                    chosen = cand
+                    picked = true
+                }
+            }
+        }
+        if !picked {
+            for cand in item.cands {
+                if !picked {
+                    let box = ann_box(text, cand)
+                    if ann_inside(box, clip_x0, clip_y0, clip_x1, clip_y1, 0.0) && !ann_hits(box, [geo]) {
+                        chosen = cand
+                        picked = true
+                    }
+                }
+            }
+        }
+        if !picked { chosen = item.cands[0] }
+        let box = ann_box(text, chosen)
+        placed.push(box)
+        // Drawing margins come from the natural (unclamped) anchor of the
+        // chosen candidate so the diagnostic fit reserves the space the label
+        // really needs; the drawn box itself is the clamped one.
+        let natural = ann_box(text, ann_cand(chosen.align, chosen.raw_x, chosen.raw_y))
+        ann_note_box(mut out, natural)
+        for text_line in ann_label_json(text, chosen)? { out.lines.push(text_line.clone()) }
     }
     out
 }
 
 /// Extra drawing-unit margins (left, right, top, bottom) beyond the projected
-/// geometry rectangle that annotations need to be drawn whole: marker arrows
-/// and their two-line labels, dimension lines, ticks and value text. Measured
-/// with the same placement arithmetic and `text_width_em` table the emitter
-/// uses. Datum and grid lines are clipped by design and contribute nothing;
-/// space tags and opening graphics live inside the geometry.
-fn annotation_overhang(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, geo_x0: f64, geo_y0: f64, geo_x1: f64, geo_y1: f64, style: AnnStyle) -> (f64, f64, f64, f64) {
-    let left = 0.0
-    let right = 0.0
-    let top = 0.0
-    let bottom = 0.0
-    let line_h = style.marker_font * 1.2
-    for ann in annotations {
-        if ann.kind == .ViewMarker {
-            let section_marker = ann.c.x_um != 0 || ann.c.y_um != 0 || ann.c.z_um != 0 || ann.d.x_um != 0 || ann.d.y_um != 0 || ann.d.z_um != 0
-            let (ax, ay) = proj_point(ann.a, projector)
-            let label_lines = scarpa.scene.marker_label_lines(ann.label)
-            let n_lines = label_lines.len().to_f64()
-            let wmax = scarpa.scene.text_width_em(ann.label) * style.marker_font
-            // The wrapped label lines are no wider than the whole id; use the
-            // exact widest line instead.
-            let widest = 0.0
-            for line in label_lines {
-                let w = scarpa.scene.text_width_em(line) * style.marker_font
-                if w > widest { widest = w }
-            }
-            let _ = wmax
-            let _ = n_lines
-            if section_marker {
-                let (bx, by) = proj_point(ann.b, projector)
-                if std.f64.abs(ax - bx) <= std.f64.abs(ay - by) {
-                    let low = if ay > by { ay } else { by }
-                    let need_b = low + style.gap + style.marker_font + line_h * (label_lines.len() - 1).to_f64() - geo_y1
-                    if need_b > bottom { bottom = need_b }
-                    let need_r = ax + style.gap + widest - geo_x1
-                    if need_r > right { right = need_r }
-                    let need_l = geo_x0 - ax
-                    if need_l > left { left = need_l }
-                } else {
-                    let widest_edge = ax - style.gap - widest
-                    let need_l = geo_x0 - widest_edge
-                    if need_l > left { left = need_l }
-                    let need_t = geo_y0 - (ay - line_h * (label_lines.len() - 1).to_f64() - style.marker_font * 0.85)
-                    if need_t > top { top = need_t }
-                    let need_b = ay + style.marker_font * 0.15 - geo_y1
-                    if need_b > bottom { bottom = need_b }
-                }
-                continue
-            }
-            let (bx, by) = proj_point(ann.b, projector)
-            let out_x = ax - bx
-            let out_y = ay - by
-            if std.f64.abs(out_y) >= std.f64.abs(out_x) {
-                if out_y < 0.0 {
-                    let need = geo_y0 - (ay - style.gap - line_h * (label_lines.len() - 1).to_f64() - style.marker_font)
-                    if need > top { top = need }
-                } else {
-                    let need = ay + style.gap + style.marker_font + line_h * (label_lines.len() - 1).to_f64() - geo_y1
-                    if need > bottom { bottom = need }
-                }
-                let half = widest * 0.5
-                let need_l = geo_x0 - (ax - half)
-                if need_l > left { left = need_l }
-                let need_r = ax + half - geo_x1
-                if need_r > right { right = need_r }
-            } else {
-                let base_y = ay - style.gap - line_h * (label_lines.len() - 1).to_f64()
-                let need_t = geo_y0 - (base_y - style.marker_font)
-                if need_t > top { top = need_t }
-                if out_x >= 0.0 {
-                    let need_r = ax + widest - geo_x1
-                    if need_r > right { right = need_r }
-                } else {
-                    let need_l = geo_x0 - (ax - widest)
-                    if need_l > left { left = need_l }
-                }
-                // the label sits above the arrow's tail: its vertical band is
-                // far inside the geometry's vertical extent on the ±X edges
-                let need_b = (base_y + line_h * (label_lines.len() - 1).to_f64()) - geo_y1
-                if need_b > bottom { bottom = need_b }
-            }
-        } else if ann.kind == .Dimension {
-            let (ax, ay) = proj_point(ann.a, projector)
-            let (bx, by) = proj_point(ann.b, projector)
-            let w = scarpa.scene.text_width_em(ann.label) * style.dim_font
-            if std.f64.abs(by - ay) <= 0.000_001 {
-                let line_y = ay
-                let low = line_y + style.gap * 0.75 + style.dim_font * 1.8 - geo_y1
-                if low > bottom { bottom = low }
-                let high = geo_y0 - (line_y - style.tick)
-                if high > top { top = high }
-                let need_l = geo_x0 - (if ax < bx { ax } else { bx })
-                if need_l > left { left = need_l }
-                let need_r = (if ax > bx { ax } else { bx }) - geo_x1
-                if need_r > right { right = need_r }
-            } else {
-                let top_y = if ay < by { ay } else { by }
-                let high = geo_y0 - (top_y - style.gap - style.dim_font)
-                if high > top { top = high }
-                let low = (if ay > by { ay } else { by }) + style.tick - geo_y1
-                if low > bottom { bottom = low }
-                let need_l = geo_x0 - (ax - style.gap - w)
-                if need_l > left { left = need_l }
-                let need_r = ax + style.tick - geo_x1
-                if need_r > right { right = need_r }
-            }
-        }
-    }
+/// geometry rectangle that annotations need to be drawn whole. Measured from
+/// the layout `annotation_emit` actually produces at this projector (their
+/// chosen label positions included), so the fit reserves exactly what the
+/// annotations occupy; datum and grid lines, bubbles, tags and opening
+/// graphics contribute nothing (clipped by design or inside the geometry).
+fn annotation_overhang(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, geo_x0: f64, geo_y0: f64, geo_x1: f64, geo_y1: f64, style: AnnStyle, clip_x0: f64, clip_y0: f64, clip_x1: f64, clip_y1: f64, clip_left_fallback: bool, reserved: [AnnBox]) -> (f64, f64, f64, f64) fails { scarpa.model.ModelError } {
+    let out = annotation_emit(annotations, projector, clip_x0, clip_y0, clip_x1, clip_y1, geo_x0, geo_y0, geo_x1, geo_y1, style, clip_left_fallback, reserved)?
+    if !out.has { return (0.0, 0.0, 0.0, 0.0) }
+    let left = if out.min_x < geo_x0 { geo_x0 - out.min_x } else { 0.0 }
+    let right = if out.max_x > geo_x1 { out.max_x - geo_x1 } else { 0.0 }
+    let top = if out.min_y < geo_y0 { geo_y0 - out.min_y } else { 0.0 }
+    let bottom = if out.max_y > geo_y1 { out.max_y - geo_y1 } else { 0.0 }
     (left, right, top, bottom)
 }
 
@@ -2114,7 +2309,7 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
     let geo_y0 = oy
     let geo_x1 = ox + need_w
     let geo_y1 = oy + need_h
-    let over = annotation_overhang(draw.annotations, projector, geo_x0, geo_y0, geo_x1, geo_y1, panel_style())
+    let over = annotation_overhang(draw.annotations, projector, geo_x0, geo_y0, geo_x1, geo_y1, panel_style(), clip_x0, clip_y0, clip_x1, clip_y1, gutter.clip_left, [])?
     let slack = 0.02
     let need_left = over.0 + slack - (geo_x0 - clip_x0)
     let need_right = over.1 + slack - (clip_x1 - geo_x1)
@@ -2152,8 +2347,8 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
         neutral_used = legend.neutral_used
         for line in panel_axis_lines(ordered, projector, draw.cut_active) { lines.push(line.clone()) }
     }
-    let annotation_lines = annotation_emit(draw.annotations, projector, clip_x0, clip_y0, clip_x1, clip_y1, panel_style(), gutter.clip_left)?
-    for line in annotation_lines { lines.push(line.clone()) }
+    let annotation_out = annotation_emit(draw.annotations, projector, clip_x0, clip_y0, clip_x1, clip_y1, geo_x0, geo_y0, geo_x1, geo_y1, panel_style(), gutter.clip_left, [])?
+    for line in annotation_out.lines { lines.push(line.clone()) }
     ViewPanel {
         lines: lines,
         width_mm: need_w,

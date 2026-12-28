@@ -325,11 +325,12 @@ model and honesty limits):
   family parallel to the view direction whose plane crosses the projected model
   draws a vertical dashed line with a bubble at its top;
 - **dimensions** — the line between the two anchor coordinates at the declared
-  offset with perpendicular end ticks, and the computed value text (centred
-  below a horizontal line, right-aligned left of a vertical line above its top
-  end). No extension lines are drawn. Horizontal (X/Y) dimensions appear in
-  plan cuts; vertical (Z) dimensions in elevations and sections at a gap left of
-  the drawing;
+  offset with perpendicular end ticks, and the computed value text placed as a
+  movable label (see **Clearance** below: beside the line's left end above it
+  for a horizontal span, below the lower tick for a vertical span, then
+  alternate candidates). No extension lines are drawn. Horizontal (X/Y)
+  dimensions appear in plan cuts; vertical (Z) dimensions in elevations and
+  sections at a gap left of the drawing;
 - **view markers** — section cut lines (dash-dot) with look arrows at both
   ends, or elevation arrows outside the plan edge pointing at the plan, with a
   two-line label carrying the referenced core view id (split at the first `:`);
@@ -341,15 +342,24 @@ model and honesty limits):
   text, inside its own declared footprint (a room tag, never a mask over
   linework).
 
-**Clearance.** Annotation labels never cover drawn geometry: the diagnostic
-reserves an annotation margin (`annotation_overhang`, measured with the
-emitter's own placement arithmetic and `text_width_em`) for marker arrows and
-labels and dimension text, shrinking the fit from that side only when the
-annotations exceed the free plot margin; a sheet panel shifts its geometry
-(datum gutter) but never rescales and fails typed `sheet view annotations` (or
-`sheet view scale`) when a panel or an annotation cannot fit. The scanner in
-`tests/phase5_tests.blood` asserts zero label/polygon overlaps and zero
-out-of-panel labels across the committed SVGs.
+**Clearance.** Annotation labels never cover drawn geometry **and never
+overprint another label**. Fixed labels — level datums, grid bubbles, space-tag
+texts (plus the static `axes` triad label of the diagnostic) — are placed once
+and recorded as boxed obstacles; every movable label (a dimension value, every
+view-marker label) then takes the **first** candidate in a deterministic
+candidate list whose text box stays inside the clip rectangle, covers no part
+of the projected geometry rectangle and intersects no label already placed
+(candidates are also tried clamped inside the clip); a label is never dropped —
+if no candidate is clear the first in-clip candidate is used. The diagnostic
+reserves an annotation margin (`annotation_overhang`, measured from the layout
+the emitter actually produces at the fit projector, with its own `text_width_em`
+table) for marker arrows and labels and for dimension lines, ticks and text,
+shrinking the fit from that side only when the annotations exceed the free plot
+margin; a sheet panel shifts its geometry (datum gutter) but never rescales and
+fails typed `sheet view annotations` (or `sheet view scale`) when a panel or an
+annotation cannot fit. The scanner in `tests/phase5_tests.blood` asserts zero
+label/polygon overlaps, zero **label/label** overlaps and zero out-of-panel
+labels across the committed SVGs, with positive controls for both kinds.
 
 **Lineweights.** Cut views use a role-based hierarchy: cut faces (cut caps with
 face group `Cut`, `CutPoche`, `SectionLayer`) heaviest (1.2 px diagnostic,
@@ -360,9 +370,10 @@ hairlines 0.5 px / 0.14 mm. Uncut views keep the Phase 0–4 weights.
 `BeyondCut` role in their evaluated colour faded 55 % toward white; the caption
 and legend note say so.
 
-**Sheets.** `SheetSpec.page` selects A3/A2/A1/A0 landscape (A2 default, byte
-identical when selected explicitly); the `<title>` metadata names the page.
-Hatch patterns and PDF export are not implemented.
+**Sheets.** `SheetSpec.page` selects A3/A2/A1/A0 landscape (A2 default); the
+`<title>` metadata names the page, so even an explicitly selected A2 sheet
+differs from the Phase 4 sheets in that title line. Hatch patterns and PDF
+export are not implemented.
 
 ## Examples
 

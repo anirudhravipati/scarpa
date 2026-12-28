@@ -723,22 +723,34 @@ D7 pack timings: [docs/performance.md](docs/performance.md).
   diagnostic and sheet panels draws grid bubbles, dimensions with ticks and
   value text, section/elevation markers with arrows and two-line labels, door
   swings (leaf + quarter-arc path) and window reveal lines, and space tags with
-  a three-level fit (full label / space id / anchor dot, never dropped).
-  `annotation_overhang` reserves the annotation margin in the diagnostic fit;
-  panels fail typed when annotations or panels do not fit; `edge_stroke_for`
-  applies the lineweight hierarchy (cut faces 1.2/0.34, surface outlines
-  0.9/0.24, BeyondCut hairlines 0.5/0.14) in cut views only.
+  a three-level fit (full label / space id / anchor dot, never dropped). Labels
+  never overprint each other: fixed labels (level datums, grid bubbles, tag
+  texts, plus the diagnostic's static `axes` label) are placed first and
+  recorded as boxed obstacles, then every movable label (dimension value,
+  view-marker label) takes the first candidate of a deterministic list that is
+  inside the clip, off the projected geometry rectangle and clear of every
+  placed label; a label is never dropped. `annotation_overhang` measures the
+  margin from the layout the emitter actually produces (chosen label positions
+  included) and reserves it in the diagnostic fit; panels fail typed when
+  annotations or panels do not fit; `edge_stroke_for` applies the lineweight
+  hierarchy (cut faces 1.2/0.34, surface outlines 0.9/0.24, BeyondCut hairlines
+  0.5/0.14) in cut views only.
 - **Sheets** (`src/sheet.blood`): `SheetSpec.page: SheetPage = .A2` (A3 420×297,
   A2 594×420, A1 841×594, A0 1189×841 landscape); the layout is derived from
-  the selected page; the `<title>` metadata names the page; A2 bytes are
-  unchanged when the default (or `.A2`) is selected apart from the annotation
-  content. PDF export and hatch patterns are **not** implemented.
+  the selected page; the `<title>` metadata names the page, so an explicitly
+  selected A2 sheet still differs from its Phase 4 bytes in that title line (and
+  the Phase 5 annotations, and `Roof (TOS)` labels, in its panels). PDF export
+  and hatch patterns are **not** implemented.
 - **Fixtures**: `examples/{ordinary-house,hapco-house-26-4,school-archetype,office-archetype}.scarpa.json`
   carry the new declarations; `docs/renders/*` were regenerated. Changed:
   ordinary-house plan/section/four elevations/A101 sheet; HAPCo plan/two
   sections/four elevations/A101+A201; school plan/two sections/four
-  elevations/A101+A201 (A301 changed only in the titleblock datum list
-  `Roof (TOS)`); office 3 plans/two sections/four elevations/A101+A201.
+  elevations/A101+A201 (A301 changed only in the `<title>` page tag and the
+  titleblock datum list `Roof (TOS)`); office 3 plans/two sections/four
+  elevations/A101+A201. Label positions moved in the successor commit so that
+  no annotation label overprints another (Z dimension values below the lower
+  tick, plan dimension values beside the line's left end, elevation marker
+  labels beside the arrow or inside the bubble column).
   **Unchanged**: `ordinary-house-axonometric.svg`, `ordinary-house-top.svg`,
   every `wall-*.svg`, every `wave-field-*.svg`, all 18 schedule files. The
   changes are declared annotations (markers, bubbles, tags, dimensions, door
@@ -748,10 +760,13 @@ D7 pack timings: [docs/performance.md](docs/performance.md).
   dependencies`; `blood check --all-errors` → `ok: check`; `blood lint src tests`
   → `ok: 0 lint findings`; `blood build -o build\scarpa-phase5.exe` → `ok:
   built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching
-  --engine native --timeout 120` → **195 of 195 passed** (186 pre-existing + 9
-  Phase 5 tests in `tests/phase5_tests.blood`; three Phase 2/4 label-position
+  --engine native --timeout 120` → **196 of 196 passed** (186 pre-existing + 10
+  Phase 5 tests in `tests/phase5_tests.blood`; the Phase 2/4 label-position
   assertions were re-pinned to the new annotation geometry and the sheet
-  `<title>` assertion to the `, A2` page tag, properties intact).
+  `<title>` assertion to the `, A2` page tag, properties intact). The scanner
+  in `tests/phase5_tests.blood` asserts zero label/polygon **and zero
+  label/label** overlaps across the 37 annotation-bearing committed SVGs, with
+  positive controls for both.
 - **D7 performance** (`docs/performance.md`): p50/p95/p99 + peak working set
   for wall, ordinary house, HAPCo, school and office (load/report, render
   elevation, render plan, takeoff schedule, sheet) on this host, 21 timed runs

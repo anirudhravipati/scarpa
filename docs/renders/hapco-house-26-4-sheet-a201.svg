@@ -68,7 +68,7 @@
 <line x1="54.06" y1="132.98" x2="54.06" y2="97.29" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="53.26" y1="132.98" x2="54.86" y2="132.98" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="53.26" y1="97.29" x2="54.86" y2="97.29" stroke="#1B222A" stroke-width="0.28"/>
-<text class="ann-dim" x="43.80" y="96.09" font-size="2.3" fill="#4B5560">3.569 m</text>
+<text class="ann-dim" x="43.90" y="137.28" font-size="2.3" fill="#4B5560">3.569 m</text>
 <line x1="13.40" y1="205.50" x2="33.40" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="13.40" y1="204.70" x2="13.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="33.40" y1="204.70" x2="33.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
@@ -136,7 +136,7 @@
 <line x1="297.07" y1="132.98" x2="297.07" y2="97.29" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="296.27" y1="132.98" x2="297.87" y2="132.98" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="296.27" y1="97.29" x2="297.87" y2="97.29" stroke="#1B222A" stroke-width="0.28"/>
-<text class="ann-dim" x="286.81" y="96.09" font-size="2.3" fill="#4B5560">3.569 m</text>
+<text class="ann-dim" x="286.91" y="137.28" font-size="2.3" fill="#4B5560">3.569 m</text>
 <line x1="235.90" y1="205.50" x2="255.90" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="235.90" y1="204.70" x2="235.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="255.90" y1="204.70" x2="255.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
@@ -204,7 +204,7 @@
 <line x1="74.57" y1="334.48" x2="74.57" y2="298.79" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="73.77" y1="334.48" x2="75.37" y2="334.48" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="73.77" y1="298.79" x2="75.37" y2="298.79" stroke="#1B222A" stroke-width="0.28"/>
-<text class="ann-dim" x="64.31" y="297.59" font-size="2.3" fill="#4B5560">3.569 m</text>
+<text class="ann-dim" x="64.41" y="338.78" font-size="2.3" fill="#4B5560">3.569 m</text>
 <line x1="13.40" y1="407.00" x2="33.40" y2="407.00" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="13.40" y1="406.20" x2="13.40" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="33.40" y1="406.20" x2="33.40" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
@@ -283,7 +283,7 @@
 <line x1="276.56" y1="334.48" x2="276.56" y2="298.79" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="275.76" y1="334.48" x2="277.36" y2="334.48" stroke="#1B222A" stroke-width="0.28"/>
 <line x1="275.76" y1="298.79" x2="277.36" y2="298.79" stroke="#1B222A" stroke-width="0.28"/>
-<text class="ann-dim" x="266.30" y="297.59" font-size="2.3" fill="#4B5560">3.569 m</text>
+<text class="ann-dim" x="266.40" y="338.78" font-size="2.3" fill="#4B5560">3.569 m</text>
 <line x1="235.90" y1="407.00" x2="255.90" y2="407.00" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="235.90" y1="406.20" x2="235.90" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="255.90" y1="406.20" x2="255.90" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>

@@ -3594,7 +3594,7 @@
             "growth": "Inward",
             "build_up": "FixedEnvelope"
           },
-          "environment": "Interior"
+          "environment": "Exterior"
         }
       }
     ],
