@@ -178,9 +178,12 @@ import libraries cover the 8 toolkits `build.rs` links.
   `OCCT_LGPL_EXCEPTION.txt` at the root of the prebuilt). The spike links the OCCT DLLs
   dynamically (import libs only), so the LGPL relinking obligation is satisfiable; shipping the
   kernel means shipping the OCCT DLLs alongside the app and keeping the licence texts.
-- **Manifold 4.0.0** — Apache-2.0 (`elalish/manifold`). Statically linked into the wrapper DLL.
-  The `manifold3d-sys` 4.0.1 crate declares `Apache-2.0 AND MIT AND Apache-2.0 WITH
-  LLVM-exception` in its Cargo.toml (bundled third-party notices).
+- **Manifold 4.0.0** — Apache-2.0 (`elalish/manifold`). Statically linked into the wrapper DLL,
+  so Apache-2.0 §4 requires its **LICENSE and NOTICE to travel with the runtime set** alongside
+  the OCCT LGPL texts. The `manifold3d-sys` 4.0.1 crate declares `Apache-2.0 AND MIT AND
+  Apache-2.0 WITH LLVM-exception` in its Cargo.toml; its bundled third-party notice (Manifold's
+  own bundled dependencies, built statically into the DLL) must be carried in the package notice
+  file too. The spike itself does not yet copy those notice files into `build/probe-run/`.
 - **manifold3d 0.5.1 / manifold3d-sys 4.0.1** — Apache-2.0 (crate repo `zmerlynn/manifold-csg`).
 - No GPL code is involved in this spike.
 
@@ -190,7 +193,15 @@ import libraries cover the 8 toolkits `build.rs` links.
   building geometry (coplanar faces, tangent cuts, many-hole walls), performance, or memory.
 - No tessellation, STEP/BREP/STL I/O, persistent shape handles, error strings or caching yet —
   each call builds, measures and drops its shape.
-- Single-threaded, no concurrency test, no CI job.
+- Single-threaded, no concurrency test, no CI job; no multi-threaded use of either kernel.
+- No declared-tolerance model: nothing yet decides how the f64 kernel results are rounded or
+  declared against the exact integer-micrometre core.
+- No stale-DLL / version-mismatch refusal: the `versions` handshake is sketched but never
+  exercised against a mismatched or missing DLL.
+- Panic safety across the C ABI is only what `catch_unwind` gives; no test drives a panic through
+  a struct-returning or buffer-filling call.
+- The **2.76e-16** figure is the probe's full-f64 computation printed truncated to 13 digits —
+  accurate as printed, not rounded to a different value.
 
 ## Alternative kernels (survey, 2026-12-28)
 
@@ -202,11 +213,11 @@ import libraries cover the 8 toolkits `build.rs` links.
 | **truck** (truck-modeling, truck-shapeops, …) | Pure-Rust B-rep on NURBS + booleans (`truck-shapeops`), tessellation | Apache-2.0 | Active (pushed 2026-12-24), 1.7k stars; modeling 0.6.0 (Sep 2024) | Pure Rust, no C++ needed | Plausible; fewer guarantees than OCCT, not spike-tested |
 | `csgrs` 0.20.1 | CSG on triangle meshes via BSP trees | MIT | 275 stars, active | Pure Rust | Yes for mesh CSG; weaker predicates than Manifold |
 | `curvo` 0.5.2 | NURBS curves and surfaces | MIT | Active (Dec 2026), 512k downloads | Pure Rust | No — geometry library, no solid booleans |
-| `cavalier_contours` 0.9.0 | 2D polyline offsetting and boolean ops | Apache-2.0 | Active | Pure Rust | No — 2D only |
-| `i_overlay` 9.5.0 | 2D polygon boolean ops | Apache-2.0 | Very active, 16.8M downloads | Pure Rust | No — 2D only |
+| `cavalier_contours` 0.9.0 | 2D polyline offsetting and boolean ops | MIT OR Apache-2.0 | Active | Pure Rust | No — 2D only |
+| `i_overlay` 9.5.0 | 2D polygon boolean ops | MIT OR Apache-2.0 | Very active, 16.8M downloads | Pure Rust | No — 2D only |
 | `geo` 0.34 | 2D geospatial primitives and algorithms | MIT OR Apache-2.0 | Active | Pure Rust | No — 2D, not solid modelling |
 | `parry3d` 0.31 | Collision detection and proximity queries in 3D | Apache-2.0 | Active, dimforge | Pure Rust | No — queries, not solid modelling |
-| **CGAL** | Exact-arithmetic B-rep/polyhedra, Nef, booleans | GPL-3.0-or-later (some LGPL packages; commercial licence sold separately) | Mature, very heavy | CMake + MSVC via vcpkg; long builds | No — GPL conflicts with a permissive core |
+| **CGAL** | Exact-arithmetic B-rep/polyhedra, Nef, booleans | Dual-licensed: GPL-3.0+ (open-source) or LGPL-3.0+ for the foundation layer, or a commercial licence from GeometryFactory | Mature, very heavy | CMake + MSVC via vcpkg; long builds | No — GPL conflicts with a permissive core |
 | **libigl** | Mesh processing (geometry, ARAP, etc.) | MPL-2.0 (some GPL-3.0 parts) | Active | CMake; heavy template builds | No — mesh processing, not solid modelling |
 | `fj` (Fornjot) 0.49 | Early Rust B-rep CAD kernel | 0BSD | **Archived / shut down June 2026** | — | No — dead |
 
