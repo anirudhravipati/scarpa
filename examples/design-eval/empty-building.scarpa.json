@@ -1,0 +1,147 @@
+{
+  "schema_version": 6,
+  "id": "design-eval-empty-building",
+  "name": "Empty building stress fixture: no spaces, openings, materials or geometry",
+  "materials": [],
+  "entities": {
+    "entities": [],
+    "geometry": [],
+    "material_stacks": [],
+    "optics": [],
+    "thermal": [],
+    "structure": [],
+    "openings": [],
+    "agents": [],
+    "spaces": [],
+    "assemblies": [],
+    "ports": [],
+    "relations": [],
+    "instances": [],
+    "custom": [],
+    "index": {
+      "entities": {},
+      "geometry": {},
+      "stacks": {},
+      "optics": {},
+      "thermal": {},
+      "structure": {},
+      "openings": {},
+      "agents": {},
+      "assemblies": {},
+      "spaces": {},
+      "custom": {},
+      "ports": {},
+      "relations": {},
+      "instances": {},
+      "opening_hosts": {},
+      "port_relations": {}
+    }
+  },
+  "site": {
+    "location": "Authored synthetic example site, not a survey",
+    "latitude_microdegrees": 51500000,
+    "longitude_microdegrees": -100000,
+    "north_azimuth_millidegrees": 180000,
+    "azimuth_convention": "ClockwiseFromNorth"
+  },
+  "scenarios": [
+    {
+      "schema_version": 1,
+      "id": "house-steady-demo",
+      "units": "SI_v1",
+      "kind": "Steady",
+      "time": {
+        "Instant": {
+          "utc_epoch_seconds": 0
+        }
+      },
+      "conditions": [
+        {
+          "id": "legacy-steady-air",
+          "sample": {
+            "indoor_air_temperature_millic": 21000,
+            "outdoor_air_temperature_millic": -5000,
+            "ground_temperature_millic": 10000,
+            "outdoor_relative_humidity_ppm": null,
+            "direct_normal_irradiance_w_m2": null,
+            "diffuse_horizontal_irradiance_w_m2": null,
+            "longwave_sky_irradiance_w_m2": null,
+            "wind_pressure_pa": null,
+            "wind_direction_millidegrees": null,
+            "rain_rate_mm_h": null,
+            "snow_load_pa": null,
+            "surface_wetness_fraction": null,
+            "dust_extinction_fraction": null,
+            "occupancy_gain_w_m2": null
+          },
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ],
+      "time_series": null,
+      "graph": {
+        "nodes": [
+          {
+            "id": "boundary-inputs",
+            "kernel": "scarpa.boundary.constant/1",
+            "depends_on": [],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 0.0,
+              "relative": 0.0,
+              "units": "millicelsius"
+            }
+          },
+          {
+            "id": "static-1d",
+            "kernel": "scarpa.quantities.static-1d/1",
+            "depends_on": [
+              "boundary-inputs"
+            ],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 1e-9,
+              "relative": 1e-9,
+              "units": "SI report units"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "solver_runs": [],
+  "budget": {
+    "max_entities": 16384,
+    "max_component_records": 131072,
+    "max_recipe_nodes": 512,
+    "max_evaluated_solids": 16384,
+    "max_material_patch_evaluations": 1048576
+  },
+  "levels": [
+    {
+      "id": "ground",
+      "name": "Ground floor",
+      "elevation_um": 0,
+      "storey_height_um": 3000000
+    },
+    {
+      "id": "upper",
+      "name": "Upper floor",
+      "elevation_um": 3000000,
+      "storey_height_um": 2700000
+    },
+    {
+      "id": "roof",
+      "name": "Roof",
+      "elevation_um": 5700000,
+      "storey_height_um": null,
+      "kind": "RoofTopOfStructure"
+    }
+  ]
+}

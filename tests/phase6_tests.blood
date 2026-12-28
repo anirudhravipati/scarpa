@@ -1264,7 +1264,7 @@ test "committed families artifacts are byte-identical to regeneration; rows equa
         let sheet = scarpa.sheet.render_sheet(families, families_sheet_a101_spec())?
         assert sheet.register_line.starts_with("FACTS 0 / DERIVED ")
         assert sheet.register_line.ends_with("; model-derived drawing from the declared nominal model — not a surveyed drawing")
-        assert sheet.svg.contains("nominal source, not a surveyed building")
+        assert svg_text_flat(sheet.svg).contains("nominal source, not a surveyed building")
         // Schedules, text and SVG, for every kind including the new family
         // kinds.
         for kind in [scarpa.schedules.ScheduleKind.Spaces, .Openings, .Takeoff, .Types, .Instances] {
@@ -1466,4 +1466,26 @@ test "a 300-instance wall family resolves, edits and reports deterministically" 
     refreshed.validate()?
     assert refreshed.entities.entities.len() == 299
     assert type_row(scarpa.families.type_schedule(refreshed)?, "scale-wall")?.instance_count == 299
+}
+
+
+/// Concatenated text content of every `<text>` element of an SVG, each
+/// element separated by one space: lets a test assert a sentence that the
+/// titleblock wraps over two lines (P9-09 / TY-3: the composed titleblock
+/// wraps its values at 2.5 mm instead of shrinking the type).
+fn svg_text_flat(svg: str) -> str {
+    let out: str = ""
+    for line in svg.split("\n") {
+        if line.starts_with("<text") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 {
+                    out.push(body[0].clone())
+                    out.push(" ")
+                }
+            }
+        }
+    }
+    out
 }

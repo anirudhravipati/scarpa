@@ -716,9 +716,10 @@ test "plan and section cuts draw poche, openings and annotations from the Scene"
         // layers, not glazing; the datum is the declared host datum.
         assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 24 mm: homogeneous conduction layer") == 1
         assert count_occurrences(axonometric.svg, "Door infill layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a door-leaf specification)") == 1
-        assert axonometric.svg.contains("flush at declared host datum (-Y)")
+        let axonometric_flat = svg_text_flat(axonometric.svg)
+        assert axonometric_flat.contains("flush at declared host datum (-Y)")
         assert !axonometric.svg.contains("exterior datum")
-        assert axonometric.svg.contains("Glazing layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a glazed-unit specification); flush at declared host datum (-Y); no frame, sill, head, jamb or reveal modelled.")
+        assert axonometric_flat.contains("Glazing layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a glazed-unit specification); flush at declared host datum (-Y); no frame, sill, head, jamb or reveal modelled.")
         let top = scarpa.render.render_building(house, .Top)?
         assert top.svg.contains("uncut top projection, not a plan cut")
         let elevation = scarpa.render.render_building(house, .Elevation)?
@@ -1139,4 +1140,25 @@ test "committed wave-field example matches schema v3 generator output (L2)" {
         assert generated.schema_version == 6
         assert std.sys.Fs.read_text("examples/wave-field-roof.scarpa.json")? == generated.to_json()?
     }
+}
+
+
+/// Concatenated text content of every `<text>` element of an SVG, each
+/// element separated by one space: lets a test assert a sentence that the
+/// 1120 px diagnostic wraps over several `<text>` lines (P9-01 / AC-8).
+fn svg_text_flat(svg: str) -> str {
+    let out: str = ""
+    for line in svg.split("\n") {
+        if line.starts_with("<text") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 {
+                    out.push(body[0].clone())
+                    out.push(" ")
+                }
+            }
+        }
+    }
+    out
 }

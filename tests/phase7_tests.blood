@@ -1059,7 +1059,10 @@ test "materials schedule CLI, SVG and sheet panel: register counts, determinism 
         assert text.contains("precast-concrete | 1.400 | 2400.000 | 443.616 | 1064678.400 | 155265.600 | 48797.760")
         assert text.contains("insulation-wool | 0.035 | 30.000 | 942.814 | 28284.420 | 136890.535 | 21614.295")
         assert text.contains("Totals: 7 declared materials; total volume 5049.196 m3; total mass 9533385.595 kg; total cost 1493543.715; total embodied carbon 471904.246 kg CO2e")
-        assert svg.starts_with("<svg ") && svg.contains("Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon) [materials]")
+        // The paginated schedule header wraps its 20 px title at the page
+        // width (P9-07); the title pieces are both present.
+        assert svg.starts_with("<svg ") && svg.contains("Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon)")
+        assert svg.contains(">[materials]</text>") && svg.contains("page 1 of 1")
         assert svg.contains("FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model")
         assert svg.contains(">precast-concrete</text>") && svg.contains(">1064678.400</text>")
         assert scarpa.schedules.schedule_register_line(materials, .Materials)? == "FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building"

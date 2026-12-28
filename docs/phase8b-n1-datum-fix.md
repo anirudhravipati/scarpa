@@ -9,7 +9,7 @@ digests at the PR #14 review (head `b09fdf11`; N1 closed), after the earlier
 A7 ACCEPTs recorded against the previous digests (see
 [docs/fixtures/office-archetype.md](fixtures/office-archetype.md) §4 and
 [docs/fixtures/office-archetype-families.md](fixtures/office-archetype-families.md));
-Consultant D-scoring is outstanding. The successor commit after that review is
+Consultant D-scoring is recorded (materials 3.00, office 2.63, families 2.89, pack 2.56). The successor commit after that review is
 documentation-only (numeric and wording corrections in the docs; no code,
 fixture, artifact or test change).
 

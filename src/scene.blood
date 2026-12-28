@@ -86,6 +86,52 @@ pub fn neutral_colour() -> str {
     NEUTRAL_COLOUR.clone()
 }
 
+// ---------------------------------------------------------- hatch ----------
+//
+// Phase 9 declared hatch convention (P9-04 / CO-6). Hatch is a Scene-owned
+// render convention keyed by the palette slot of an evaluated material
+// colour, never derived from `classification`, density or any material
+// property, and it is NOT part of the design fingerprint: every design digest
+// is unchanged. The signature (family, spacing class) is unique for the 16
+// palette slots: six families x three spacing classes = 18 combinations.
+// `None` (slot 0, 6, 12) prints fill only.
+@derive(std.Eq, Copy)
+pub enum HatchFamily {
+    None,
+    Horizontal,
+    Vertical,
+    Diagonal45,
+    Diagonal135,
+    Cross,
+}
+
+fn palette_slot_of_colour(colour: str) -> Option<u64> {
+    for i in 0..PALETTE_LENGTH {
+        if palette_colour(i) == colour { return .Some(i) }
+    }
+    .None
+}
+
+/// Hatch family of an evaluated material colour (palette slot % 6); a colour
+/// outside the palette (the neutral role colour) has no hatch.
+pub fn hatch_family_for_colour(colour: str) -> HatchFamily {
+    match palette_slot_of_colour(colour) {
+        .Some(slot) => {
+            let r = slot % 6
+            if r == 0 { .None } else if r == 1 { .Horizontal } else if r == 2 { .Vertical } else if r == 3 { .Diagonal45 } else if r == 4 { .Diagonal135 } else { .Cross }
+        },
+        .None => .None,
+    }
+}
+
+/// Spacing class (0..2) of an evaluated material colour (palette slot / 6).
+pub fn hatch_class_for_colour(colour: str) -> u64 {
+    match palette_slot_of_colour(colour) {
+        .Some(slot) => slot / 6,
+        .None => 0,
+    }
+}
+
 // ------------------------------------------------------------ formatting ----
 
 fn pow10(count: u64) -> i64 {
@@ -805,6 +851,14 @@ pub struct ScenePolygon {
     pub normal: scarpa.contracts.Normal,
     pub vertices: Vec<scarpa.model.Point3>,
     pub edge_outline: Vec<bool>,
+    /// Phase 9 renderer fault A: for a smooth-surface facet seam (an arc
+    /// chord boundary that is not a crease), the outward normal of the
+    /// neighbouring facet across this edge, aligned with `vertices` and
+    /// `edge_outline`; the zero normal where the edge is not a smooth seam.
+    /// The renderer outlines a smooth seam only when that neighbour faces away
+    /// from the viewer (the facet silhouette), never as an interior facet
+    /// seam.
+    pub edge_seam_normal: Vec<scarpa.contracts.Normal> = [],
 }
 
 /// Axis-aligned world box of one evaluated prism/height-cell solid, kept on
@@ -1028,6 +1082,9 @@ pub struct CaptionFacts {
     pub bounds: SceneBounds,
     pub coupled_any: bool,
     pub fixed_any: bool,
+    /// Phase 9: some FixedEnvelope stack is a constant tiling family stack
+    /// whose cut faces and ends draw declared layer bands (not neutral).
+    pub banded_any: bool = false,
     pub has_openings: bool,
     pub has_prisms: bool,
     pub has_height_cells: bool,
@@ -1139,6 +1196,16 @@ struct EntityContext {
     bounds_max_u: i64,
     bounds_min_v: i64,
     bounds_max_v: i64,
+    /// Phase 9 family band path (P9-03): a family-resolved element with a
+    /// constant tiling stack draws its declared layers as bands on its cut
+    /// faces and wall ends, anchored on the instance PLACEMENT frame datum
+    /// (`band_axis`, `band_sign` is the outward normal of the type datum
+    /// face; the stack grows inward along -`band_sign`). The baked world -Y
+    /// datum of a quarter-turn placement is not the type datum
+    /// (docs/phase8b-n1-datum-fix.md section 2.2).
+    banded: bool = false,
+    band_axis: u8 = 1,
+    band_sign: i64 = -1,
 }
 
 @derive(std.Eq, Copy)
@@ -1418,6 +1485,42 @@ fn add_patch_quads(
     }
 }
 
+/// True when every declared layer of a stack is a constant physical layer
+/// (a declared base thickness or a literal constant thickness expression):
+/// the "constant tiling stack" whose layers a cut face can print as bands.
+fn stack_is_constant_tiling(stack: scarpa.fields.MaterialStack) -> bool {
+    if stack.layers.len() == 0 { return false }
+    for layer in stack.layers {
+        if layer.uniform_thickness_um() is .None { return false }
+    }
+    true
+}
+
+/// Placement-frame datum of a family instance: the outward normal (axis,
+/// sign) of the type datum face in the world, from the authored instance
+/// origin + yaw. A wall or column type datum is its local -Y face (the
+/// declared first layer at local v = 0); a slab type datum is its local +Z
+/// face. Returns None for a non-quarter-turn placement (its resolved frame is
+/// the placement frame itself, so the component datum already is the world
+/// datum) or when the instance is not declared.
+fn family_placement_datum(building: scarpa.model.Building, instance_id: str, datum: scarpa.contracts.ReferenceFace) -> Option<(u8, i64)> fails { scarpa.model.ModelError } {
+    for instance in building.instances {
+        if instance.id == instance_id {
+            let yaw = instance.frame.yaw_millidegrees
+            if !scarpa.contracts.yaw_is_quarter_turn(yaw) { return .None }
+            if datum == .PositiveZ { return .Some((2, 1)) }
+            if datum == .NegativeY {
+                let rotated = scarpa.contracts.rotate_xy_um(0, -1_000_000, yaw)?
+                if rotated.y_um == 1_000_000 { return .Some((1, 1)) }
+                if rotated.y_um == -1_000_000 { return .Some((1, -1)) }
+                if rotated.x_um == 1_000_000 { return .Some((0, 1)) }
+                if rotated.x_um == -1_000_000 { return .Some((0, -1)) }
+            }
+        }
+    }
+    .None
+}
+
 /// EnvelopeCoupled cut faces carry the evaluated layer build-up: bands across
 /// the validated layer axis from the solid's datum face, sampled through the
 /// shared layer field evaluation at the face centre.
@@ -1464,6 +1567,58 @@ fn add_band_quads(
     }
 }
 
+/// Family-resolved constant tiling stack: declared layers as bands across
+/// the placement layer axis from the placement datum face inward (declared
+/// order). Faces perpendicular to the layer axis carry no band extent and
+/// draw neutral (the wall's face-on view); every other face (wall ends, top
+/// and bottom faces, hence every cloned cut cap in a plan or section cut)
+/// draws the bands. Sampled through the shared layer field evaluation so the
+/// constant layers evaluate to their declared thickness and material.
+fn add_family_band_quads(
+    mut quads: Vec<QuadDraft>,
+    face: FaceBox,
+    ctx: EntityContext,
+    stack: Option<scarpa.fields.MaterialStack>,
+    materials: [scarpa.fields.Material],
+    swatches: [MaterialSwatch],
+) -> () fails { scarpa.model.ModelError } {
+    let .Some(stack_value) = stack else { return }
+    if face.axis == ctx.band_axis { return }
+    let centre_x = (face.lo.x_um + face.hi.x_um) / 2
+    let centre_y = (face.lo.y_um + face.hi.y_um) / 2
+    let centre_z = (face.lo.z_um + face.hi.z_um) / 2
+    let (u, v) = surface_uv(ctx, centre_x, centre_y, centre_z)
+    let solid_lo = axis_coordinate(face.lo, ctx.band_axis)
+    let solid_hi = axis_coordinate(face.hi, ctx.band_axis)
+    let growth = -ctx.band_sign
+    let datum_plane = if ctx.band_sign < 0 { solid_lo } else { solid_hi }
+    let cumulative: i64 = 0
+    for k in 0..stack_value.layers.len() {
+        let sample = stack_value.layers[k].evaluate(materials, u, v)?
+        let thickness = sample.thickness_um
+        let start_c = datum_plane + growth * cumulative
+        let end_c = start_c + growth * thickness
+        cumulative += thickness
+        let raw_lo = if start_c < end_c { start_c } else { end_c }
+        let raw_hi = if start_c > end_c { start_c } else { end_c }
+        let band_lo = if raw_lo > solid_lo { raw_lo } else { solid_lo }
+        let band_hi = if raw_hi < solid_hi { raw_hi } else { solid_hi }
+        if band_hi > band_lo {
+            let material = sample.material_id.clone()
+            let colour = swatch_colour(swatches, material)
+            quads.push(QuadDraft {
+                lo: set_axis(face.lo, ctx.band_axis, band_lo),
+                hi: set_axis(face.hi, ctx.band_axis, band_hi),
+                axis: face.axis,
+                colour: colour,
+                material: material,
+                role: .SectionLayer,
+                layer_index: .Some(k),
+            })
+        }
+    }
+}
+
 fn build_face_quads(
     face: FaceBox,
     ctx: EntityContext,
@@ -1495,6 +1650,9 @@ fn build_face_quads(
         } else if ctx.coupled && is_back {
             add_patch_quads(mut quads, face, ctx, patches, materials, swatches, face_u0, face_u1, face_v0, face_v1, 2, patch_start, patch_end, .SurfaceFace, last_layer)
         }
+    }
+    if quads.len() == 0 && ctx.banded && ctx.has_stack {
+        add_family_band_quads(mut quads, face, ctx, stack, materials, swatches)?
     }
     if quads.len() == 0 {
         quads.push(QuadDraft { lo: face.lo, hi: face.hi, axis: face.axis, colour: NEUTRAL_COLOUR.clone(), material: "", role: .NeutralUnmapped, layer_index: .None })
@@ -1738,6 +1896,10 @@ fn polygon_normal_milli(vertices: [scarpa.model.Point3]) -> scarpa.contracts.Nor
 /// polygon list. Vertices are reordered (with their outline flags) so the
 /// polygon is counterclockwise seen from outside along the desired normal;
 /// degenerate rounded-away polygons are dropped.
+fn no_seam() -> scarpa.contracts.Normal {
+    scarpa.contracts.Normal { x_milli: 0, y_milli: 0, z_milli: 0 }
+}
+
 fn push_general_polygon(
     mut polygons: Vec<ScenePolygon>,
     entity_id: str,
@@ -1749,24 +1911,29 @@ fn push_general_polygon(
     group: FaceGroup,
     vertices_in: [scarpa.model.Point3],
     outlines_in: [bool],
+    seams_in: [scarpa.contracts.Normal],
     desired: (f64, f64, f64),
 ) -> () {
     let cleaned_v: Vec<scarpa.model.Point3> = []
     let cleaned_f: Vec<bool> = []
+    let cleaned_s: Vec<scarpa.contracts.Normal> = []
     for i in 0..vertices_in.len() {
         let p = vertices_in[i]
         if cleaned_v.len() == 0 || cleaned_v[cleaned_v.len() - 1] != p {
             cleaned_v.push(p)
             cleaned_f.push(outlines_in[i])
+            cleaned_s.push(seams_in[i])
         }
     }
     if cleaned_v.len() > 1 && cleaned_v[cleaned_v.len() - 1] == cleaned_v[0] {
         let n = cleaned_v.len() - 1
         let trimmed_v: Vec<scarpa.model.Point3> = []
         let trimmed_f: Vec<bool> = []
-        for j in 0..n { trimmed_v.push(cleaned_v[j]); trimmed_f.push(cleaned_f[j]) }
+        let trimmed_s: Vec<scarpa.contracts.Normal> = []
+        for j in 0..n { trimmed_v.push(cleaned_v[j]); trimmed_f.push(cleaned_f[j]); trimmed_s.push(cleaned_s[j]) }
         cleaned_v = trimmed_v
         cleaned_f = trimmed_f
+        cleaned_s = trimmed_s
     }
     if cleaned_v.len() < 3 { return }
     let normal = polygon_normal_milli(cleaned_v)
@@ -1774,15 +1941,17 @@ fn push_general_polygon(
     let dot = normal.x_milli.to_f64() * desired.0 + normal.y_milli.to_f64() * desired.1 + normal.z_milli.to_f64() * desired.2
     let final_v: Vec<scarpa.model.Point3> = []
     let final_f: Vec<bool> = []
+    let final_s: Vec<scarpa.contracts.Normal> = []
     let n = cleaned_v.len()
     if dot < 0.0 {
         for j in 0..n {
             final_v.push(cleaned_v[n - 1 - j])
             let flag_index = (2 * n - 2 - j) % n
             final_f.push(cleaned_f[flag_index])
+            final_s.push(cleaned_s[flag_index])
         }
     } else {
-        for j in 0..n { final_v.push(cleaned_v[j]); final_f.push(cleaned_f[j]) }
+        for j in 0..n { final_v.push(cleaned_v[j]); final_f.push(cleaned_f[j]); final_s.push(cleaned_s[j]) }
     }
     let final_normal = polygon_normal_milli(final_v)
     if final_normal.x_milli == 0 && final_normal.y_milli == 0 && final_normal.z_milli == 0 { return }
@@ -1802,6 +1971,7 @@ fn push_general_polygon(
         normal: final_normal,
         vertices: final_v,
         edge_outline: final_f,
+        edge_seam_normal: final_s,
     })
 }
 
@@ -1836,12 +2006,31 @@ fn push_profile_polygons(
     let rings: Vec<scarpa.profile.TessRing> = []
     rings.push(tess.outer.clone())
     for hole in tess.holes { rings.push(hole.clone()) }
+    let crease_rings: Vec<Vec<bool>> = []
+    crease_rings.push(scarpa.profile.ring_crease_flags(profile.outer)?)
+    for hole in profile.holes { crease_rings.push(scarpa.profile.ring_crease_flags(hole)?) }
     let boundary_edges = Set.new<str>()
-    for ring in rings {
+    for ri in 0..rings.len() {
+        let ring = rings[ri]
+        let creases = crease_rings[ri]
         let count = ring.points.len()
+        // Outward facet normal per chord (the same desired direction the
+        // quad is built from), used as the neighbour normal of smooth seams.
+        let facet_normals: Vec<scarpa.contracts.Normal> = []
         for i in 0..count {
             let a = ring.points[i]
             let b = ring.points[(if i + 1 == count { 0 } else { i + 1 })]
+            let du = (b.x_um - a.x_um).to_f64()
+            let dv = (b.y_um - a.y_um).to_f64()
+            let local_vec = local_extrude_vector(axis, dv, -du, 0.0)
+            let desired = rotate_vector(frame, local_vec.0, local_vec.1, local_vec.2)
+            facet_normals.push(quantize_normal(desired.0, desired.1, desired.2))
+        }
+        for i in 0..count {
+            let a = ring.points[i]
+            let next_i = if i + 1 == count { 0 } else { i + 1 }
+            let prev_i = if i == 0 { count - 1 } else { i - 1 }
+            let b = ring.points[next_i]
             let _ = boundary_edges.insert(edge_key(a, b))
             let du = (b.x_um - a.x_um).to_f64()
             let dv = (b.y_um - a.y_um).to_f64()
@@ -1852,7 +2041,19 @@ fn push_profile_polygons(
             let p1 = scarpa.geometry.transform_point(local_extrude_point(axis, b.x_um, b.y_um, start_um), frame)?
             let p2 = scarpa.geometry.transform_point(local_extrude_point(axis, b.x_um, b.y_um, end_um), frame)?
             let p3 = scarpa.geometry.transform_point(local_extrude_point(axis, a.x_um, a.y_um, end_um), frame)?
-            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group_for_direction(desired), [p0, p1, p2, p3], [true, true, true, true], desired)
+            // Outlines (renderer fault A): the two rim edges (cap boundary)
+            // and the vertical edges at true creases only. A vertical edge at
+            // a smooth tessellation vertex is a facet seam: it carries the
+            // neighbouring facet's outward normal as its seam normal and is
+            // outlined by the renderer only when that neighbour faces away
+            // (the facet silhouette).
+            let crease_b = next_i < creases.len() && creases[next_i]
+            let crease_a = i < creases.len() && creases[i]
+            let seam_b = if crease_b { no_seam() } else { facet_normals[next_i] }
+            let seam_a = if crease_a { no_seam() } else { facet_normals[prev_i] }
+            let outlines: [bool] = [true, crease_b, true, crease_a]
+            let seams: [scarpa.contracts.Normal] = [no_seam(), seam_b, no_seam(), seam_a]
+            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group_for_direction(desired), [p0, p1, p2, p3], outlines, seams, desired)
         }
     }
     let tris = profile.triangulate()?
@@ -1869,7 +2070,7 @@ fn push_profile_polygons(
             let o0 = boundary_edges.contains(edge_key(tri.a, tri.b))
             let o1 = boundary_edges.contains(edge_key(tri.b, tri.c))
             let o2 = boundary_edges.contains(edge_key(tri.c, tri.a))
-            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group, [v0, v1, v2], [o0, o1, o2], desired)
+            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group, [v0, v1, v2], [o0, o1, o2], [no_seam(), no_seam(), no_seam()], desired)
         }
     }
 }
@@ -2213,6 +2414,7 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
     let bounds = SceneBounds.empty()
     let coupled_any = false
     let fixed_any = false
+    let banded_any = false
     let datum_faces: Vec<DatumFaceFact> = []
     let glazing: Vec<GlazingFact> = []
     let exact_prismatic = false
@@ -2381,6 +2583,42 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
             bv0 = bound_v0
             bv1 = bound_v1
         }
+        // Phase 9 layer-band path for every layered FixedEnvelope element
+        // (authored and family-resolved): an element whose declared stack is
+        // a constant tiling stack draws its declared layers as bands on its
+        // cut faces and wall ends instead of neutral. The bands anchor on the
+        // PLACEMENT frame datum: a quarter-turn family instance uses its
+        // placement-frame datum (the type datum on the exterior face; the
+        // baked world -Y face of the resolved component is not the type
+        // datum — docs/phase8b-n1-datum-fix.md section 2.2); an authored
+        // element uses its declared world datum face. The resolved component's
+        // datum still drives the datum-face projected patch exactly as before;
+        // only the previously neutral faces gain bands. EnvelopeCoupled stacks
+        // keep their own coupled band path above.
+        let banded = false
+        let band_axis: u8 = 1
+        let band_sign: i64 = -1
+        if stack_opt is .Some(stack_probe) && !coupled && stack_is_constant_tiling(stack_probe) {
+            if building.entities.index.assemblies.lookup(id) is .Some(_) {
+                let band_assembly = building.entities.assembly(id)?
+                if band_assembly.policy.build_up == .FixedEnvelope {
+                    let entity_record = building.entities.entity(id)?
+                    let placed: Option<(u8, i64)> = match entity_record.family_instance_id {
+                        .Some(instance_id) => family_placement_datum(building, instance_id, component.source.datum)?,
+                        .None => .Some((datum_axis, datum_sign)),
+                    }
+                    match placed {
+                        .Some(pair) => {
+                            banded = true
+                            band_axis = pair.0
+                            band_sign = pair.1
+                        },
+                        .None => {},
+                    }
+                }
+            }
+        }
+        if banded { banded_any = true }
         let ctx = EntityContext {
             surface_vertical: surface_vertical,
             datum_axis: datum_axis,
@@ -2394,6 +2632,9 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
             bounds_max_u: bu1,
             bounds_min_v: bv0,
             bounds_max_v: bv1,
+            banded: banded,
+            band_axis: band_axis,
+            band_sign: band_sign,
         }
         for i in 0..evaluated.backend.prisms.len() {
             let prism = evaluated.backend.prisms[i]
@@ -2489,6 +2730,7 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         bounds: bounds,
         coupled_any: coupled_any,
         fixed_any: fixed_any,
+        banded_any: banded_any,
         has_openings: building.entities.openings.len() > 0,
         has_prisms: prism_count > 0,
         has_height_cells: height_cell_count > 0,
@@ -2730,7 +2972,7 @@ fn quad_to_polygon(mut polygons: Vec<ScenePolygon>, quad: SceneQuad) -> () {
     else if quad.face_axis == 1 { desired = (0.0, quad.face_sign.to_f64(), 0.0) }
     else { desired = (0.0, 0.0, quad.face_sign.to_f64()) }
     let before = polygons.len()
-    push_general_polygon(mut polygons, quad.entity_id, quad.solid_index, quad.material_id, quad.colour, quad.layer_index, quad.role, quad.face_group, corners, outlines, desired)
+    push_general_polygon(mut polygons, quad.entity_id, quad.solid_index, quad.material_id, quad.colour, quad.layer_index, quad.role, quad.face_group, corners, outlines, [no_seam(), no_seam(), no_seam(), no_seam()], desired)
     if polygons.len() > before {
         polygons[polygons.len() - 1].item_id = quad.item_id.clone()
     }
@@ -2883,7 +3125,7 @@ fn push_region_cap_at_plane(
         let o1 = keys.contains(edge_key(tri.b, tri.c))
         let o2 = keys.contains(edge_key(tri.c, tri.a))
         let _ = horizontal_plane
-        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [v0, v1, v2], [o0, o1, o2], desired)
+        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [v0, v1, v2], [o0, o1, o2], [no_seam(), no_seam(), no_seam()], desired)
     }
 }
 
@@ -3040,7 +3282,7 @@ fn push_section_band_quads(mut polygons: Vec<ScenePolygon>, part: SceneProfileRe
         let wb = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w0), part.frame)?
         let wc = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w1), part.frame)?
         let wd = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, w1), part.frame)?
-        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [wa, wb, wc, wd], [true, true, true, true], view_dir)
+        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [wa, wb, wc, wd], [true, true, true, true], [no_seam(), no_seam(), no_seam(), no_seam()], view_dir)
     }
 }
 
@@ -3112,7 +3354,7 @@ pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePol
                             let b = scarpa.geometry.transform_point(local_extrude_point(part.axis, u1, vv, part.start_um), part.frame)?
                             let cc = scarpa.geometry.transform_point(local_extrude_point(part.axis, u1, vv, part.end_um), part.frame)?
                             let d = scarpa.geometry.transform_point(local_extrude_point(part.axis, u0, vv, part.end_um), part.frame)?
-                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [a, b, cc, d], [true, true, true, true], (0.0, 0.0, 1.0))
+                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [a, b, cc, d], [true, true, true, true], [no_seam(), no_seam(), no_seam(), no_seam()], (0.0, 0.0, 1.0))
                         }
                     }
                 }
@@ -3207,7 +3449,7 @@ pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePol
                             let wb = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, part.start_um), frame)?
                             let wc = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, part.end_um), frame)?
                             let wd = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, part.end_um), frame)?
-                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [wa, wb, wc, wd], [true, true, true, true], (view.direction.x, view.direction.y, view.direction.z))
+                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [wa, wb, wc, wd], [true, true, true, true], [no_seam(), no_seam(), no_seam(), no_seam()], (view.direction.x, view.direction.y, view.direction.z))
                         }
                     } else {
                         fail .Unsupported { feature: "oblique section through a horizontal profile extrusion", detail: "a vertical section plane must be perpendicular or parallel to a horizontal extrusion axis; oblique plane and beam are not intersected" }
@@ -3929,8 +4171,14 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     }
     if facts.fixed_any {
         note_lines.push("FixedEnvelope datum = thickest layer.")
-        note_lines.push("FixedEnvelope: projected fields, not a")
-        note_lines.push("coupled build-up; cut faces stay neutral.")
+        if facts.banded_any {
+            note_lines.push("FixedEnvelope: projected fields on the datum")
+            note_lines.push("face; constant tiling stacks draw layer")
+            note_lines.push("bands on cut faces and wall ends.")
+        } else {
+            note_lines.push("FixedEnvelope: projected fields, not a")
+            note_lines.push("coupled build-up; cut faces stay neutral.")
+        }
     }
     note_lines.push("Visible edges = evaluated face outlines.")
     if facts.has_general_geometry {
@@ -3946,9 +4194,10 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     note_lines.push("a nearer face occludes another face.")
     if view.cut is .Some(_) {
         note_lines.push("Cut faces (CutPoche/SectionLayer) show cut-plane")
-        note_lines.push("poche: evaluated layer bands where a coupled")
-        note_lines.push("stack exists, first declared layer colour for")
-        note_lines.push("profile extrusions with a stack, neutral poche otherwise.")
+        note_lines.push("poche: evaluated layer bands where a coupled or")
+        note_lines.push("constant-tiling family stack exists, first declared")
+        note_lines.push("layer colour for profile extrusions with a stack,")
+        note_lines.push("neutral poche otherwise.")
     }
     if facts.level_count > 0 || facts.grid_count > 0 {
         note_lines.push("Dashed datum/grid lines are declared levels and grids.")

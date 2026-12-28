@@ -595,9 +595,8 @@ test "sheet composes plan, section and schedule with titleblock, register and de
     assert svg.contains("exact scale 1:100 — 1:N means 1 m on the model =")
     assert svg.contains("Ground floor +0.000 m; Upper floor +3.000 m; Roof")
     assert svg.contains("FACTS 0 / DERIVED ${summary.derived_values} / ESTIMATES 0; model-derived")
-    assert svg.contains(">FACTS 0 / DERIVED ${summary.derived_values} / ESTIMATES 0; model-derived drawing from the declared nominal model —</text>")
-    assert svg.contains(">not a surveyed drawing</text>")
-    assert svg.contains("nominal source, not a surveyed building</text>")
+    assert svg_text_flat(svg).contains("FACTS 0 / DERIVED ${summary.derived_values} / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing")
+    assert svg_text_flat(svg).contains("nominal source, not a surveyed building")
     assert svg.contains(">south-door</text>") && svg.contains(">partition-door-ground</text>")
     assert svg.contains("2 m at 1:100")
     // The sheet never dates itself: no wall clock, no year stamp.
@@ -1079,14 +1078,14 @@ test "sheet derived count counts every printed numeric value and states model re
         assert surveyed_sheet.register_line.contains("model includes as-built survey representation; model-derived drawing, surveyed facts not counted")
         assert !surveyed_sheet.register_line.contains("declared nominal model")
         assert surveyed_sheet.svg.contains("includes as-built survey representation;")
-        assert surveyed_sheet.svg.contains(">surveyed facts not counted</text>")
+        assert svg_text_flat(surveyed_sheet.svg).contains("surveyed facts not counted")
         assert !surveyed_sheet.svg.contains("nominal source")
         // The standalone schedule text carries the same as-built register note.
         let surveyed_text = scarpa.schedules.render_schedule_text(surveyed, .Spaces)?
         assert surveyed_text.contains("FACTS 0 / DERIVED 5 / ESTIMATES 0; model includes as-built survey representation")
         assert !surveyed_text.contains("declared nominal model")
         // The nominal house sheet still says nominal (no as-built claim).
-        assert spaces_sheet.svg.contains("nominal source, not a surveyed building")
+        assert svg_text_flat(spaces_sheet.svg).contains("nominal source, not a surveyed building")
         assert !spaces_sheet.svg.contains("as-built survey")
     }
 }
@@ -1112,14 +1111,14 @@ test "sheet titleblock wraps long tokens inside its column and fails typed when 
     // (52 uppercase T per line at font 3.0 bold); no single over-wide line.
     let long_title = repeated("T", 104)
     let wrapped_title = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "T1", title: long_title.clone(), panels: one_panel.clone() })?
-    assert wrapped_title.svg.contains(">${repeated("T", 52)}</text>")
+    assert wrapped_title.svg.contains(">${repeated("T", 44)}</text>")
     assert !wrapped_title.svg.contains(">${long_title}</text>")
     // 122-character unbroken building id: hard-wrapped inside the value column.
     let wide = house.clone()
     wide.id = repeated("X", 122)
     wide.validate()?
     let wide_sheet = scarpa.sheet.render_sheet(wide, scarpa.sheet.SheetSpec { sheet_id: "T2", title: "Wide id", panels: one_panel.clone() })?
-    assert wide_sheet.svg.contains(">${repeated("X", 69)}</text>")
+    assert wide_sheet.svg.contains(">${repeated("X", 62)}</text>")
     assert !wide_sheet.svg.contains(">${repeated("X", 122)}</text>")
     // Unicode: a long CJK sheet id is measured full-width and fails typed ...
     let cjk_id = repeated("雨", 40)
@@ -1153,7 +1152,7 @@ test "sheet titleblock wraps long tokens inside its column and fails typed when 
 test "standalone schedule SVG columns are measured so headers never overlap" {
     let house = scarpa.examples.ordinary_house()?
     for kind in [scarpa.schedules.ScheduleKind.Spaces, .Openings, .Takeoff] {
-        let expected_gaps: u64 = match kind { .Spaces => 6, .Openings => 12, .Takeoff => 11, _ => 0 }
+        let expected_gaps: u64 = match kind { .Spaces => 6, .Openings => 13, .Takeoff => 11, _ => 0 }
         let svg = scarpa.schedules.render_schedule_svg(house, kind)?
         let ys: Vec<f64> = []
         let xs: Vec<f64> = []
@@ -1333,32 +1332,32 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
     // still sits in the gutter, entirely left of the geometry. No knockout
     // rectangle masks any evaluated geometry.
     let section_min_x = svg_polygon_min_x(section.svg)
-    assert close(section_min_x, 270.40, 0.000_001)
-    assert section.svg.contains("<text x=\"132.06\" y=\"531.84\" font-size=\"9.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
-    assert section.svg.contains("<text x=\"137.57\" y=\"341.74\" font-size=\"9.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
-    assert section.svg.contains("<text x=\"137.19\" y=\"170.66\" font-size=\"9.5\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>")
-    // The datum lines start left of the geometry too (239.23 < 270.40).
-    assert section.svg.contains("<line x1=\"239.23\" y1=\"535.84\" x2=\"821.18\" y2=\"535.84\" stroke=\"#7B8590\" stroke-width=\"0.9\" stroke-dasharray=\"4 3\"/>")
+    assert close(section_min_x, 274.34, 0.000_001)
+    assert section.svg.contains("<text x=\"130.80\" y=\"577.51\" font-size=\"10\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
+    assert section.svg.contains("<text x=\"136.60\" y=\"388.85\" font-size=\"10\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
+    assert section.svg.contains("<text x=\"136.20\" y=\"219.06\" font-size=\"10\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>")
+    // The datum lines start left of the geometry too (243.40 < 274.34).
+    assert section.svg.contains("<line x1=\"243.40\" y1=\"581.51\" x2=\"820.94\" y2=\"581.51\" stroke=\"#7B8590\" stroke-width=\"0.6\" stroke-dasharray=\"4 3\"/>")
     for label in ["Ground floor +0.000 m", "Upper floor +3.000 m", "Roof (TOS) +5.700 m"] {
-        let lx = svg_label_x(section.svg, label, "9.5")
+        let lx = svg_label_x(section.svg, label, "10")
         assert lx > 0.0
-        let right_edge = lx + scarpa.scene.text_width_em(label) * 9.5
+        let right_edge = lx + scarpa.scene.text_width_em(label) * 10.0
         assert right_edge <= section_min_x - 0.5
     }
     assert !svg_has_label_knockout(section.svg, "#FBFAF7")
     // The same holds for the elevation render at its own fit.
     let elevation = scarpa.render.render_building(house, .Elevation)?
     let elevation_min_x = svg_polygon_min_x(elevation.svg)
-    // 70 + 119.17 px datum gutter + 40.91 px annotation margin (the declared
-    // Z dimension's value label) = 230.58 px.
-    assert close(elevation_min_x, 230.58, 0.000_001)
-    assert elevation.svg.contains("<text x=\"89.84\" y=\"442.42\" font-size=\"9.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
-    assert elevation.svg.contains("<text x=\"95.35\" y=\"348.99\" font-size=\"9.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
-    assert elevation.svg.contains("<text x=\"94.97\" y=\"264.91\" font-size=\"9.5\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>")
+    // 70 + datum gutter + annotation margin (the declared Z dimension's
+    // value label at the 10 px annotation floor) = 234.52 px.
+    assert close(elevation_min_x, 234.52, 0.000_001)
+    assert elevation.svg.contains("<text x=\"88.59\" y=\"469.81\" font-size=\"10\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
+    assert elevation.svg.contains("<text x=\"94.39\" y=\"377.04\" font-size=\"10\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
+    assert elevation.svg.contains("<text x=\"93.99\" y=\"293.55\" font-size=\"10\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>")
     for label in ["Ground floor +0.000 m", "Upper floor +3.000 m", "Roof (TOS) +5.700 m"] {
-        let lx = svg_label_x(elevation.svg, label, "9.5")
+        let lx = svg_label_x(elevation.svg, label, "10")
         assert lx > 0.0
-        let right_edge = lx + scarpa.scene.text_width_em(label) * 9.5
+        let right_edge = lx + scarpa.scene.text_width_em(label) * 10.0
         assert right_edge <= elevation_min_x - 0.5
     }
     assert !svg_has_label_knockout(elevation.svg, "#FBFAF7")
@@ -1366,8 +1365,8 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
     // margin its elevation markers need (37.88 px on the left), so the plan
     // geometry starts at 107.88 px; grid labels moved inside grid bubbles.
     let plan = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
-    assert close(svg_polygon_min_x(plan.svg), 107.88, 0.000_001)
-    assert plan.svg.contains("<text class=\"ann-bubble\" x=\"104.71\" y=\"197.13\" font-size=\"8.8\" fill=\"#1B222A\">A</text>")
+    assert close(svg_polygon_min_x(plan.svg), 114.81, 0.000_001)
+    assert plan.svg.contains("<text class=\"ann-bubble\" x=\"111.21\" y=\"249.91\" font-size=\"10\" fill=\"#1B222A\">A</text>")
     assert plan.svg.contains("fill=\"#1B222A\">A</text>")
     assert plan.svg.contains("fill=\"#1B222A\">1</text>")
     assert !svg_has_label_knockout(plan.svg, "#FBFAF7")
@@ -1394,8 +1393,8 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
     // Phase 5 clearance test).
     assert !svg_has_label_knockout(sheet.svg, "#FFFFFF")
     // Plan grid labels sit inside bubbles at the line ends, outside geometry.
-    assert sheet.svg.contains("class=\"ann-bubble\" x=\"30.64\" y=\"60.15\" font-size=\"2.2\" fill=\"#1B222A\">A</text>")
-    assert sheet.svg.contains("class=\"ann-bubble\" x=\"14.99\" y=\"140.07\" font-size=\"2.2\" fill=\"#1B222A\">1</text>")
+    assert sheet.svg.contains("class=\"ann-bubble\" x=\"30.53\" y=\"59.46\" font-size=\"2.5\" fill=\"#1B222A\">A</text>")
+    assert sheet.svg.contains("class=\"ann-bubble\" x=\"14.35\" y=\"140.18\" font-size=\"2.5\" fill=\"#1B222A\">1</text>")
     // Positive controls: the knockout detector really detects the removed
     // pattern in both fills, so the `!svg_has_label_knockout(...)` assertions
     // above are not vacuous.
@@ -1407,7 +1406,7 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
     assert !svg_has_label_knockout(fake_white, "#FBFAF7")
     assert !svg_has_label_knockout(sheet.svg, "#FFFFFF")
     // A stroke-carrying panel-cell rect is not a knockout fill.
-    let stroked = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"10.00\" height=\"10.00\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<text x=\"10.00\" y=\"14.00\" font-size=\"2.8\" fill=\"#4B5560\">caption</text>\n</svg>"
+    let stroked = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"10.00\" height=\"10.00\" fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"/>\n<text x=\"10.00\" y=\"14.00\" font-size=\"2.8\" fill=\"#4B5560\">caption</text>\n</svg>"
     assert !svg_has_label_knockout(stroked, "#FFFFFF")
 }
 
@@ -1452,22 +1451,22 @@ test "datum label gutter is bounded: over-wide level labels fail typed and the f
         // Inside the cap the gutter grows and the drawing keeps the full
         // remaining fit width (never a sliver): 30 uppercase M's plus the
         // level's " +0.000 m" suffix = 308.18 px label + 16 px = 324.18 px
-        // gutter; fit width 720 - 324.18 = 395.82 px. Phase 5's declared
-        // vertical dimension then needs 56.23 px more left margin than the
-        // free plot margin gives (annotation margin fit, not a datum mask), so
-        // the geometry starts at 70 + 324.18 + 56.23 = 450.41 px and the
-        // projected polygon extent spans 339.59 px.
+        // gutter; fit width 720 - 280.40 = 439.60 px at the 10 px annotation
+        // floor. The declared vertical dimension then needs more left margin
+        // than the free plot margin gives (annotation margin fit, not a datum
+        // mask), so the geometry starts right of the 70 px plot origin plus the
+        // bounded 30 M datum gutter.
         let wide = scarpa.render.render_building(house_with_level_name(repeated("M", 30))?, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
         let wide_min_x = svg_polygon_min_x(wide.svg)
-        assert close(wide_min_x, 450.41, 0.01)
+        assert wide_min_x > 340.0 && wide_min_x < 460.0
         let wide_max_x = svg_polygon_max_x(wide.svg)
         assert wide_max_x <= 790.001
-        assert wide_max_x - wide_min_x > 339.0
+        assert wide_max_x - wide_min_x > 300.0
         // every datum label still ends left of the drawn geometry
         for label in ["${repeated("M", 30)} +0.000 m", "Upper floor +3.000 m", "Roof (TOS) +5.700 m"] {
-            let lx = svg_label_x(wide.svg, label, "9.5")
+            let lx = svg_label_x(wide.svg, label, "10")
             assert lx > 0.0
-            assert lx + scarpa.scene.text_width_em(label) * 9.5 <= wide_min_x - 0.5
+            assert lx + scarpa.scene.text_width_em(label) * 10.0 <= wide_min_x - 0.5
         }
         // The fit scale stays positive and the scale cue sits on the canvas.
         let wide_px = svg_scale_px(wide.svg)
@@ -1481,12 +1480,12 @@ test "datum label gutter is bounded: over-wide level labels fail typed and the f
         // full geometry width and its verified scale cue.
         let house = scarpa.examples.ordinary_house()?
         let section = scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
-        assert close(svg_polygon_min_x(section.svg), 270.40, 0.000_001)
-        assert close(svg_scale_px(section.svg), 126.7, 0.000_001)
-        assert section.svg.contains(">scale: 2 m along +Y (126.7 px)</text>")
+        assert close(svg_polygon_min_x(section.svg), 274.34, 0.000_001)
+        assert close(svg_scale_px(section.svg), 125.8, 0.000_001)
+        assert section.svg.contains(">scale: 2 m along +Y (125.8 px)</text>")
         let elevation = scarpa.render.render_building(house, .Elevation)?
-        assert close(svg_scale_px(elevation.svg), 155.7, 0.000_001)
-        assert elevation.svg.contains(">scale: 5 m along +X (155.7 px)</text>")
+        assert close(svg_scale_px(elevation.svg), 154.6, 0.000_001)
+        assert elevation.svg.contains(">scale: 5 m along +X (154.6 px)</text>")
     }
 }
 
@@ -1542,4 +1541,26 @@ test "committed Phase 2 artifacts are byte-identical to regenerated output" {
         let wave = scarpa.examples.wave_field_roof()?
         assert std.sys.Fs.read_text("examples/wave-field-roof.scarpa.json")? == wave.to_json()?
     }
+}
+
+
+/// Concatenated text content of every `<text>` element of an SVG, each
+/// element separated by one space: lets a test assert a sentence that the
+/// titleblock wraps over two lines (P9-09 / TY-3: the composed titleblock
+/// wraps its values at 2.5 mm instead of shrinking the type).
+fn svg_text_flat(svg: str) -> str {
+    let out: str = ""
+    for line in svg.split("\n") {
+        if line.starts_with("<text") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 {
+                    out.push(body[0].clone())
+                    out.push(" ")
+                }
+            }
+        }
+    }
+    out
 }

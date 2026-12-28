@@ -445,7 +445,7 @@ test "GP-02/GP-03 outputs print the nominal register and never claim a survey or
         let a101 = scarpa.sheet.render_sheet(school, school_sheet_a101_spec())?
         assert a101.register_line.starts_with("FACTS 0 / DERIVED ")
         assert a101.register_line.ends_with("; model-derived drawing from the declared nominal model — not a surveyed drawing")
-        assert a101.svg.contains("nominal source, not a surveyed building")
+        assert svg_text_flat(a101.svg).contains("nominal source, not a surveyed building")
         let oa101 = scarpa.sheet.render_sheet(office, office_sheet_a101_spec())?
         assert oa101.register_line.starts_with("FACTS 0 / DERIVED ")
         assert oa101.register_line.ends_with("; model-derived drawing from the declared nominal model — not a surveyed drawing")
@@ -698,7 +698,7 @@ fn scan_sheet_labels(svg: str) -> SheetLabelScan {
     let seen_panel = false
     let panel_index: u64 = 0
     for line in svg.split("\n") {
-        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"") {
+        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"") {
             panel_index = panels.len()
             panels.push(SheetPanelScan {
                 index: panel_index,
@@ -745,13 +745,20 @@ fn scan_sheet_labels(svg: str) -> SheetLabelScan {
                     poly_boxes.push((panel_index, min_x, max_x, min_y, max_y))
                 }
             }
-        } else if seen_panel && line.starts_with("<text ") && line.contains("font-size=\"2.5\" fill=\"#4B5560\"") {
+        } else if seen_panel && line.starts_with("<text ") && line.contains("font-size=\"2.5\" fill=\"#4B5560\"") && !line.contains("class=\"ann-") && attr_f64(line, "x=\"") < 456.0 {
+            // Labels at x >= 456 sit in the sheet titleblock column, not in a
+            // drawing panel: the titleblock's muted 2.5 mm labels are not
+            // level datum labels.
             let x = attr_f64(line, "x=\"")
             let y = attr_f64(line, "y=\"")
             let open = find_after(line, ">")
             let close = find_after(line, "</text>")
             if open > 0 && close > open {
                 let text = line[open + 1..close].clone()
+                // Only level datum labels (`<name> +0.000 m`) are scanned here;
+                // the sheet now sets its scale cue and table notes at the same
+                // 2.5 mm floor and muted colour, and they are not datum labels.
+                if text.ends_with(" m") {
                 let w = scarpa.scene.text_width_em(text) * 2.5
                 let x0 = x
                 let x1 = x + w
@@ -762,6 +769,7 @@ fn scan_sheet_labels(svg: str) -> SheetLabelScan {
                     if b.0 == panel_index && x0 < b.2 && x1 > b.1 && y0 < b.4 && y1 > b.3 { hits = hits + 1 }
                 }
                 labels.push(SheetLabelBox { panel: panel_index, text: text, x0: x0, x1: x1, y0: y0, y1: y1, overlaps: hits })
+                }
             }
         }
     }
@@ -858,9 +866,9 @@ test "sheet panel datum labels never overlap drawn geometry (successor fix for t
         // (41.46..221.86 mm, inside the 10..229.5 mm cell).
         let s_elev = sheet_panel(s_a101, 2)
         let s_elev_floor = panel_label(s_a101, 2, "Ground floor +0.000 m")
-        assert close(s_elev_floor.x0, 13.10, 0.01)
+        assert close(s_elev_floor.x0, 12.60, 0.01)
         assert s_elev_floor.x1 < s_elev.min_x
-        assert s_elev.min_x > 41.0 && s_elev.max_x < 222.5
+        assert s_elev.min_x > 40.5 && s_elev.max_x < 222.5
         assert s_elev.max_x <= s_elev.rect_x + s_elev.rect_w + 0.005
 
         // ---- GP-02 school A201: four elevations (panels 0 and 3 changed) ----
@@ -899,9 +907,9 @@ test "sheet panel datum labels never overlap drawn geometry (successor fix for t
         // end right-aligned before the geometry (40.41 < 45.73).
         let o_sec = sheet_panel(o_a101, 2)
         let o_sec_floor = panel_label(o_a101, 2, "Ground floor +0.000 m")
-        assert o_sec_floor.x0 > 13.2 && o_sec_floor.x0 < 13.3
+        assert o_sec_floor.x0 > 12.7 && o_sec_floor.x0 < 12.8
         assert o_sec_floor.x1 < o_sec.min_x - 5.0
-        assert o_sec.min_x > 50.5 && o_sec.min_x < 51.0
+        assert o_sec.min_x > 50.0 && o_sec.min_x < 50.5
         let o_elev = sheet_panel(o_a101, 3)
         assert panel_label(o_a101, 3, "Ground floor +0.000 m").x1 < o_elev.min_x
         assert o_elev.max_x <= o_elev.rect_x + o_elev.rect_w + 0.005
@@ -959,7 +967,7 @@ test "sheet panel datum labels never overlap drawn geometry (successor fix for t
         // The school A101 elevation label at x 19.93 (box 19.93..47.08 x
         // 310.55..313.05) over polygons spanning x 29.55..209.95 and the same
         // y band: one polygon box inside the old label box is an overlap.
-        let old_section_svg = "<svg>\n<rect x=\"232.50\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"264.25,131.15 264.25,86.15 420.25,86.15 420.25,131.15\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text x=\"253.69\" y=\"127.15\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n<text x=\"235.61\" y=\"127.15\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
+        let old_section_svg = "<svg>\n<rect x=\"232.50\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"/>\n<polygon points=\"264.25,131.15 264.25,86.15 420.25,86.15 420.25,131.15\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text x=\"253.69\" y=\"127.15\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n<text x=\"235.61\" y=\"127.15\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
         let old_scan = scan_sheet_labels(old_section_svg)
         assert old_scan.labels.len() == 2
         assert old_scan.labels[0].overlaps == 1
@@ -968,10 +976,10 @@ test "sheet panel datum labels never overlap drawn geometry (successor fix for t
         // The overlap test is strict and box-based: a polygon whose top edge
         // touches the label baseline (y 157.45) does not overlap the box
         // (154.95..157.45); one that reaches 157.44 does.
-        let touching = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"13.11,200.00 13.11,157.45 100.00,157.45 100.00,200.00\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text x=\"13.11\" y=\"157.45\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
+        let touching = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"/>\n<polygon points=\"13.11,200.00 13.11,157.45 100.00,157.45 100.00,200.00\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text x=\"13.11\" y=\"157.45\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
         let touching_scan = scan_sheet_labels(touching)
         assert touching_scan.labels.len() == 1 && touching_scan.labels[0].overlaps == 0
-        let intruding = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"13.11,200.00 13.11,157.44 100.00,157.44 100.00,200.00\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text x=\"13.11\" y=\"157.45\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
+        let intruding = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"/>\n<polygon points=\"13.11,200.00 13.11,157.44 100.00,157.44 100.00,200.00\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text x=\"13.11\" y=\"157.45\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
         let intruding_scan = scan_sheet_labels(intruding)
         assert intruding_scan.labels.len() == 1 && intruding_scan.labels[0].overlaps == 1
 
@@ -981,4 +989,25 @@ test "sheet panel datum labels never overlap drawn geometry (successor fix for t
         assert s_a101_sheet.panel_labels[2].ends_with("1:500")
         assert s_a101_sheet.view_count == 3 && s_a101_sheet.schedule_count == 1
     }
+}
+
+/// Concatenated text content of every `<text>` element of an SVG, each
+/// element separated by one space: lets a test assert a sentence that the
+/// titleblock wraps over two lines (P9-09 / TY-3: the composed titleblock
+/// wraps its values at 2.5 mm instead of shrinking the type).
+fn svg_text_flat(svg: str) -> str {
+    let out: str = ""
+    for line in svg.split("\n") {
+        if line.starts_with("<text") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 {
+                    out.push(body[0].clone())
+                    out.push(" ")
+                }
+            }
+        }
+    }
+    out
 }

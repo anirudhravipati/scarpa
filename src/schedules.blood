@@ -243,6 +243,11 @@ pub struct OpeningRow {
     pub host_kind: str,
     /// Host's declared level id; "" when unassigned.
     pub host_level_id: str,
+    /// Declared storey of the host: the host level's name with its elevation
+    /// in metres (`Ground floor +0.000 m`, AC-3), or `not claimed` when the
+    /// host level is not declared (AC-5). `host_level_id` stays the host's
+    /// declared level id unchanged; this column is the reading aid.
+    pub storey: str,
     pub width_m: f64,
     pub height_m: f64,
     pub area_m2: f64,
@@ -271,6 +276,20 @@ fn opening_kind_label(kind: scarpa.model.OpeningKind) -> str {
     match kind {
         .Door => "door",
         .Window => "window",
+    }
+}
+
+/// Storey text for an opening's declared host level: level name with signed
+/// elevation in metres, or `not claimed` when no level is declared.
+fn storey_text(building: scarpa.model.Building, level_id: str) -> str {
+    if level_id.is_empty() { return "not claimed" }
+    match scarpa.datums.find_level(building.levels, level_id) {
+        .Some(level) => {
+            let elevation_m = level.elevation_um.to_f64() / 1_000_000.0
+            let sign_prefix = if level.elevation_um >= 0 { "+" } else { "" }
+            "${level.display_name()} ${sign_prefix}${f3(elevation_m)} m"
+        },
+        .None => "not claimed",
     }
 }
 
@@ -313,6 +332,8 @@ pub fn opening_schedule(building: scarpa.model.Building) -> OpeningSchedule fail
             for layer in stack.layers { infill_materials.push(layer.base.material_id.clone()) }
         }
         let kind_label = opening_kind_label(opening.kind)
+        let host_level_id = declared_level_of(building, opening.host_entity_id)
+        let storey = storey_text(building, host_level_id)
         if opening.kind is .Door { door_count += 1 } else { window_count += 1 }
         total_area += area_m2
         rows.push(OpeningRow {
@@ -320,7 +341,8 @@ pub fn opening_schedule(building: scarpa.model.Building) -> OpeningSchedule fail
             kind: kind_label,
             host_id: opening.host_entity_id.clone(),
             host_kind: host_kind,
-            host_level_id: declared_level_of(building, opening.host_entity_id),
+            host_level_id: host_level_id,
+            storey: storey,
             width_m: width_m,
             height_m: height_m,
             area_m2: area_m2,
@@ -943,7 +965,7 @@ fn openings_row_line(row: OpeningRow) -> str {
     let head_text = match row.head_above_host_base_m { .Some(value) => f3(value), .None => "not evaluated" }
     let cut_text = if row.cut_attributed { "yes" } else { "no" }
     let materials = if row.infill_materials.len() == 0 { "(none)" } else { std.text.join(row.infill_materials, ", ") }
-    "${row.opening_id} | ${row.kind} | ${row.host_id} | ${row.host_kind} | ${level_text(row.host_level_id)} | ${f3(row.width_m)} | ${f3(row.height_m)} | ${f3(row.area_m2)} | ${sill_text} | ${head_text} | ${cut_text} | ${row.infill_layer_count} | ${materials}"
+    "${row.opening_id} | ${row.kind} | ${row.host_id} | ${row.host_kind} | ${level_text(row.host_level_id)} | ${row.storey} | ${f3(row.width_m)} | ${f3(row.height_m)} | ${f3(row.area_m2)} | ${sill_text} | ${head_text} | ${cut_text} | ${row.infill_layer_count} | ${materials}"
 }
 
 fn openings_totals_line(schedule: OpeningSchedule) -> str {
@@ -1054,7 +1076,7 @@ pub fn render_schedule_text(building: scarpa.model.Building, kind: ScheduleKind)
             let schedule = opening_schedule(building)?
             let derived = opening_schedule_derived_count(schedule)
             for line in header_lines(building, kind, derived) { lines.push(line.clone()) }
-            lines.push("Columns: opening_id | kind | host | host_kind | host_level | width_m | height_m | area_m2 | sill_above_host_base_m | head_above_host_base_m | cut | infill_layers | infill_materials")
+            lines.push("Columns: opening_id | kind | host | host_kind | host_level | storey | width_m | height_m | area_m2 | sill_above_host_base_m | head_above_host_base_m | cut | infill_layers | infill_materials")
             for row in schedule.rows { lines.push(openings_row_line(row)) }
             lines.push(openings_totals_line(schedule))
         },
@@ -1124,10 +1146,10 @@ const SVG_BOLD_FACTOR: f64 = 1.06
 const SVG_HEADER_TEXT_WIDTH: f64 = 1064.0
 const SVG_INK: str = "#1B222A"
 const SVG_MUTED: str = "#4B5560"
-const SVG_FRAME: str = "#CBC4B6"
+const SVG_FRAME: str = "#857F72"
 const SVG_PANEL: str = "#FBFAF7"
 const SVG_BACKGROUND: str = "#F1EEE7"
-const SVG_ACTIVE: str = "#9A9484"
+const SVG_ACTIVE: str = "#857F72"
 
 fn svg_text_width(text: str, font_px: f64, bold: bool) -> f64 {
     let factor = if bold { SVG_BOLD_FACTOR } else { 1.0 }
@@ -1302,13 +1324,13 @@ fn schedule_table_layout(building: scarpa.model.Building, kind: ScheduleKind) ->
         },
         .Openings => {
             let schedule = opening_schedule(building)?
-            for h in ["opening_id", "kind", "host", "host_kind", "host_level", "width_m", "height_m", "area_m2", "sill_m", "head_m", "cut", "layers", "infill_materials"] { headers.push(h.clone()) }
+            for h in ["opening_id", "kind", "host", "host_kind", "host_level", "storey", "width_m", "height_m", "area_m2", "sill_m", "head_m", "cut", "layers", "infill_materials"] { headers.push(h.clone()) }
             for row in schedule.rows {
                 let sill_text = match row.sill_above_host_base_m { .Some(value) => f3(value), .None => "n/e" }
                 let head_text = match row.head_above_host_base_m { .Some(value) => f3(value), .None => "n/e" }
                 let cut_text = if row.cut_attributed { "yes" } else { "no" }
                 let materials = if row.infill_materials.len() == 0 { "(none)" } else { std.text.join(row.infill_materials, ", ") }
-                rows.push(["${row.opening_id}", "${row.kind}", "${row.host_id}", "${row.host_kind}", "${level_text(row.host_level_id)}", "${f3(row.width_m)}", "${f3(row.height_m)}", "${f3(row.area_m2)}", "${sill_text}", "${head_text}", "${cut_text}", "${row.infill_layer_count}", "${materials}"])
+                rows.push(["${row.opening_id}", "${row.kind}", "${row.host_id}", "${row.host_kind}", "${level_text(row.host_level_id)}", "${row.storey}", "${f3(row.width_m)}", "${f3(row.height_m)}", "${f3(row.area_m2)}", "${sill_text}", "${head_text}", "${cut_text}", "${row.infill_layer_count}", "${materials}"])
             }
             footer.push(footer_line(openings_totals_line(schedule), SVG_HEADER_FONT_PX, true, false, 6.0, 15.0))
         },
@@ -1364,30 +1386,230 @@ fn svg_table(building: scarpa.model.Building, kind: ScheduleKind, start_y: f64) 
     emit_svg_table(start_y, schedule_table_layout(building, kind)?)?
 }
 
-pub fn render_schedule_svg(building: scarpa.model.Building, kind: ScheduleKind) -> str fails { scarpa.model.ModelError } {
+// ------------------------------------------------- scheduled pages (P9-07) --
+//
+// A schedule SVG is paginated: one or more fixed page frames (width = the
+// measured table canvas, 1120 px minimum; height = width * 420 / 594 so the
+// frame is A2 landscape at the schedule's pixel scale), 16 px frame inset.
+// Every page repeats the full header block (title, building, model line,
+// register line, basis lines) and the column header row; the row range is
+// printed as `page k of N` beside the title; the totals and notes (footer)
+// appear exactly once, on the last page; rows never split across pages. A
+// schedule with zero rows still produces one page, stating `no rows`. A row
+// or header that cannot fit a page fails typed (`schedule page fit`).
+const SCHEDULE_PAGE_W_MM: f64 = 594.0
+const SCHEDULE_PAGE_H_MM: f64 = 420.0
+const SCHEDULE_PAGE_GAP: f64 = 24.0
+const SCHEDULE_PAGE_INSET: f64 = 16.0
+const SCHEDULE_PAGE_BOTTOM: f64 = 30.0
+
+fn schedule_page_height(page_w: f64) -> f64 {
+    page_w * SCHEDULE_PAGE_H_MM / SCHEDULE_PAGE_W_MM
+}
+
+/// Page header with the page tag: title (wrapped at the page width, 20 px
+/// bold), then `Building: id — name — page k of N`, model line, register line
+/// and basis lines. Identical text on every page except the page tag.
+fn svg_page_header(building: scarpa.model.Building, kind: ScheduleKind, derived: u64, page_tag: str) -> HeaderBlock fails { scarpa.model.ModelError } {
+    let out: Vec<str> = []
+    let source = scarpa.model.model_source(building)
+    let title = "Scarpa schedule — ${kind.title()} [${kind.key()}]"
+    let y = 36.0
+    for line in svg_wrap(title, SVG_HEADER_TEXT_WIDTH, 20.0, true) {
+        out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"20\" font-weight=\"700\" fill=\"${SVG_INK}\">${xml_escape(line)?}</text>")
+        y += 24.0
+    }
+    y += if y > 40.0 { 0.0 } else { 14.0 }
+    let building_line = "Building: ${building.id} — ${building.name} — ${page_tag}"
+    for line in svg_wrap(building_line, SVG_HEADER_TEXT_WIDTH, 12.5, false) {
+        out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"12.5\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
+        y += 16.0
+    }
+    y += 2.0
+    for line in svg_wrap(model_line(building), SVG_HEADER_TEXT_WIDTH, 11.5, false) {
+        out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"11.5\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
+        y += 15.0
+    }
+    for line in svg_wrap(register_line_for(building, derived), SVG_HEADER_TEXT_WIDTH, 11.5, false) {
+        out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"11.5\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
+        y += 15.0
+    }
+    for sentence in basis_lines(building, kind, source) {
+        for line in svg_wrap(sentence, SVG_HEADER_TEXT_WIDTH, 11.0, false) {
+            out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"11\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
+            y += 14.0
+        }
+    }
+    HeaderBlock { lines: out, next_y: y }
+}
+
+fn schedule_table_width(layout: ScheduleTableLayout) -> (Vec<f64>, f64) fails { scarpa.model.ModelError } {
+    let widths = svg_column_widths(layout, SVG_TABLE_WIDTH)?
+    let table_w: f64 = 0.0
+    for w in widths { table_w += w }
+    if table_w < SVG_TABLE_WIDTH { table_w = SVG_TABLE_WIDTH }
+    (widths, table_w)
+}
+
+/// Wrapped footer lines as (text, font_px, bold, muted, line_step) with the
+/// gap before each item already applied to `y`.
+fn footer_height(layout: ScheduleTableLayout, table_w: f64) -> f64 {
+    let h: f64 = 0.0
+    for item in layout.footer {
+        h += item.gap_before
+        let lines = svg_wrap(item.text, table_w, item.font_px, item.bold)
+        h += lines.len().to_f64() * item.line_step
+    }
+    h
+}
+
+fn emit_footer(mut out: Vec<str>, y_in: f64, layout: ScheduleTableLayout, table_w: f64) -> f64 fails { scarpa.model.ModelError } {
+    let y = y_in
+    for item in layout.footer {
+        y += item.gap_before
+        let lines = svg_wrap(item.text, table_w, item.font_px, item.bold)
+        let weight = if item.bold { "700" } else { "400" }
+        let fill = if item.muted { SVG_MUTED } else { SVG_INK }
+        for line in lines {
+            out.push("<text x=\"${scarpa.scene.fmt_fixed(SVG_MARGIN_X, 1)}\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"${svg_font_text(item.font_px)}\" font-weight=\"${weight}\" fill=\"${fill}\">${xml_escape(line)?}</text>")
+            y += item.line_step
+        }
+    }
+    y
+}
+
+/// Per-page SVG documents of one schedule (page-local coordinates, each a
+/// complete SVG with the page viewBox). Deterministic: fixed page size, row
+/// assignment = maximal fill of full pages leaving the footer its room on the
+/// last page, identical column widths on every page.
+pub fn schedule_svg_pages(building: scarpa.model.Building, kind: ScheduleKind) -> Vec<str> fails { scarpa.model.ModelError } {
     let derived = schedule_derived_count(building, kind)?
+    let layout = schedule_table_layout(building, kind)?
+    let (widths, table_w) = schedule_table_width(layout)?
+    let needed_width = table_w + 2.0 * SVG_MARGIN_X
+    let page_w: f64 = if needed_width > SVG_WIDTH.to_f64() { std.f64.ceil(needed_width) } else { SVG_WIDTH.to_f64() }
+    let page_h = schedule_page_height(page_w)
+    let probe_header = svg_page_header(building, kind, derived, "page 1 of 1")?
+    let top = probe_header.next_y + 12.0
+    let head_row = SVG_ROW_HEIGHT + 4.0
+    let fh = footer_height(layout, table_w)
+    let bottom_limit = page_h - SCHEDULE_PAGE_BOTTOM
+    let avail_full = bottom_limit - (top + head_row)
+    if avail_full < SVG_ROW_HEIGHT {
+        fail .Unsupported { feature: "schedule page fit", detail: "the ${kind.key()} schedule header block (${scarpa.scene.fmt_fixed(top, 1)} px) leaves no room for a row on a ${scarpa.scene.fmt_fixed(page_w, 0)} x ${scarpa.scene.fmt_fixed(page_h, 1)} px page; shorten the building name or basis text" }
+    }
+    let max_full = std.f64.floor(avail_full / SVG_ROW_HEIGHT).to_u64()
+    let avail_last = avail_full - fh
+    if avail_last < 0.0 {
+        fail .Unsupported { feature: "schedule page fit", detail: "the ${kind.key()} schedule footer (${scarpa.scene.fmt_fixed(fh, 1)} px) does not fit below the header block on a ${scarpa.scene.fmt_fixed(page_w, 0)} x ${scarpa.scene.fmt_fixed(page_h, 1)} px page" }
+    }
+    let max_last = std.f64.floor(avail_last / SVG_ROW_HEIGHT).to_u64()
+    // Row chunks [start, end) per page.
+    let chunks: Vec<(u64, u64)> = []
+    let total = layout.rows.len()
+    if total == 0 {
+        chunks.push((0, 0))
+    } else {
+        let start: u64 = 0
+        let remaining = total
+        while remaining > max_last {
+            if max_full == 0 {
+                fail .Unsupported { feature: "schedule page fit", detail: "a ${kind.key()} schedule row cannot fit the ${scarpa.scene.fmt_fixed(page_w, 0)} x ${scarpa.scene.fmt_fixed(page_h, 1)} px page with its header and footer; shorten the text or widen the page" }
+            }
+            if start + max_full > total { break }
+            chunks.push((start, start + max_full))
+            start += max_full
+            remaining -= max_full
+        }
+        chunks.push((start, total))
+    }
+    let n = chunks.len()
+    let pages: Vec<str> = []
+    let title_text = "Scarpa schedule — ${kind.title()} — ${building.id}"
+    for pi in 0..n {
+        let (row_start, row_end) = chunks[pi]
+        let page_tag = "page ${pi + 1} of ${n}"
+        let header = svg_page_header(building, kind, derived, page_tag)?
+        let page: Vec<str> = []
+        page.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${scarpa.scene.fmt_trimmed(page_w, 3)}\" height=\"${scarpa.scene.fmt_trimmed(page_h, 3)}\" viewBox=\"0 0 ${scarpa.scene.fmt_trimmed(page_w, 3)} ${scarpa.scene.fmt_trimmed(page_h, 3)}\" font-family=\"'Segoe UI', 'Helvetica Neue', Arial, sans-serif\">")
+        page.push("<title>${xml_escape(title_text)?} — ${xml_escape(page_tag)?}</title>")
+        page.push("<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>")
+        page.push("<rect x=\"0\" y=\"0\" width=\"${scarpa.scene.fmt_trimmed(page_w, 3)}\" height=\"${scarpa.scene.fmt_trimmed(page_h, 3)}\" fill=\"${SVG_BACKGROUND}\"/>")
+        page.push("<rect x=\"16\" y=\"16\" width=\"${scarpa.scene.fmt_trimmed(page_w - 32.0, 3)}\" height=\"${scarpa.scene.fmt_trimmed(page_h - 32.0, 3)}\" fill=\"${SVG_PANEL}\" stroke=\"${SVG_FRAME}\" stroke-width=\"1\"/>")
+        for line in header.lines { page.push(line.clone()) }
+        let y = header.next_y + 12.0
+        svg_row(mut page, y, layout.headers, widths, true, table_w)?
+        y += SVG_ROW_HEIGHT + 4.0
+        if total == 0 {
+            page.push("<text x=\"${scarpa.scene.fmt_fixed(SVG_MARGIN_X, 1)}\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"${svg_font_text(SVG_ROW_FONT_PX)}\" font-weight=\"400\" fill=\"${SVG_INK}\">no rows</text>")
+            y += SVG_ROW_HEIGHT
+        }
+        for ri in row_start..row_end {
+            svg_row(mut page, y, layout.rows[ri], widths, false, table_w)?
+            y += SVG_ROW_HEIGHT
+        }
+        if pi + 1 == n {
+            let _ = emit_footer(mut page, y, layout, table_w)?
+        }
+        page.push("</svg>")
+        pages.push(std.text.join(page, "\n"))
+    }
+    pages
+}
+
+/// The committed paginated schedule SVG: the page documents stacked in one
+/// SVG with a fixed gap between page frames (each page frame is exactly the
+/// fixed page size above; the stacked canvas height is N * page + gaps).
+pub fn render_schedule_svg(building: scarpa.model.Building, kind: ScheduleKind) -> str fails { scarpa.model.ModelError } {
+    let pages = schedule_svg_pages(building, kind)?
+    let n = pages.len()
+    // Read the page geometry back from the first page's viewBox.
+    let first = pages[0].clone()
+    let at = first.find("viewBox=\"0 0 ") catch { std.NotFound { .. } => 0 }
+    let tail = first[at + 13..first.len()].clone()
+    let end = tail.find("\"") catch { std.NotFound { .. } => 0 }
+    let dims = tail[0..end].clone().split(" ")
+    let page_w = svg_parse_num(dims[0].clone())
+    let page_h = svg_parse_num(dims[1].clone())
+    let total_h = page_h * n.to_f64() + SCHEDULE_PAGE_GAP * (n - 1).to_f64()
     let lines: Vec<str> = []
-    let header = svg_header_lines(building, kind, derived)?
-    // Header block height fixes the table start y deterministically.
-    let table_y = header.next_y + 12.0
-    let table = svg_table(building, kind, table_y)?
-    let content: Vec<str> = []
-    for line in header.lines { content.push(line.clone()) }
-    for line in table.lines { content.push(line.clone()) }
-    // Canvas height: last text baseline plus bottom margin. Table rows are the
-    // tallest block, so scan the emitted y coordinates.
-    let height = canvas_height_for(text_baselines(content))
-    let needed_width = table.width + 2.0 * SVG_MARGIN_X
-    let canvas_width: u64 = if needed_width > SVG_WIDTH.to_f64() { std.f64.ceil(needed_width).to_u64() } else { SVG_WIDTH }
-    lines.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${canvas_width}\" height=\"${height}\" viewBox=\"0 0 ${canvas_width} ${height}\" font-family=\"'Segoe UI', 'Helvetica Neue', Arial, sans-serif\">")
+    lines.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${scarpa.scene.fmt_trimmed(page_w, 3)}\" height=\"${scarpa.scene.fmt_trimmed(total_h, 3)}\" viewBox=\"0 0 ${scarpa.scene.fmt_trimmed(page_w, 3)} ${scarpa.scene.fmt_trimmed(total_h, 3)}\" font-family=\"'Segoe UI', 'Helvetica Neue', Arial, sans-serif\">")
     let title_text = "Scarpa schedule — ${kind.title()} — ${building.id}"
     lines.push("<title>${xml_escape(title_text)?}</title>")
-    lines.push("<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>")
-    lines.push("<rect x=\"0\" y=\"0\" width=\"${canvas_width}\" height=\"${height}\" fill=\"${SVG_BACKGROUND}\"/>")
-    lines.push("<rect x=\"16\" y=\"16\" width=\"${canvas_width - 32}\" height=\"${height - 32}\" fill=\"${SVG_PANEL}\" stroke=\"${SVG_FRAME}\" stroke-width=\"1\"/>")
-    for line in content { lines.push(line.clone()) }
+    lines.push("<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey. Paginated: ${n} page(s), each ${scarpa.scene.fmt_trimmed(page_w, 3)} x ${scarpa.scene.fmt_trimmed(page_h, 3)} px.</desc>")
+    for pi in 0..n {
+        let off = (page_h + SCHEDULE_PAGE_GAP) * pi.to_f64()
+        lines.push("<g transform=\"translate(0,${scarpa.scene.fmt_trimmed(off, 3)})\">")
+        for line in pages[pi].split("\n") {
+            if line.starts_with("<svg ") || line.starts_with("</svg>") || line.starts_with("<title>") || line.starts_with("<desc>") { continue }
+            lines.push(line.clone())
+        }
+        lines.push("</g>")
+    }
     lines.push("</svg>")
     std.text.join(lines, "\n")
+}
+
+fn svg_parse_num(text: str) -> f64 {
+    let trimmed = text.trim()
+    let negative = trimmed.starts_with("-")
+    let digits = if negative { trimmed[1..trimmed.len()].clone() } else { trimmed.clone() }
+    let value: f64 = 0.0
+    let seen_point = false
+    let scale: f64 = 1.0
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b == 46u8 { seen_point = true } else if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_f64()
+            if seen_point {
+                scale = scale / 10.0
+                value += d * scale
+            } else {
+                value = value * 10.0 + d
+            }
+        }
+    }
+    if negative { -value } else { value }
 }
 
 fn text_baselines(lines: [str]) -> Vec<f64> {

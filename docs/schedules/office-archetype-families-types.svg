@@ -1,298 +1,321 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1460" height="1088" viewBox="0 0 1460 1088" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1460" height="2088.646" viewBox="0 0 1460 2088.646" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
 <title>Scarpa schedule — element types (instances, total area and volume) — office-archetype-families</title>
-<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
-<rect x="0" y="0" width="1460" height="1088" fill="#F1EEE7"/>
-<rect x="16" y="16" width="1428" height="1056" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
-<text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element types (instances, total area and volume) [types]</text>
-<text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)</text>
-<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001</text>
-<text x="28" y="90.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 119 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
-<text x="28" y="105.0" font-size="11" fill="#4B5560">Basis: each declared element type in declaration order with its instance count and the closed-form totals over its resolved instances; the area and volume basis is stated on every row and differ</text>
-<text x="28" y="119.0" font-size="11" fill="#4B5560">by type kind, so no cross-kind sum is printed. Totals come from the same evaluated element reports, declared space footprints and opening cut volumes the other schedules use.</text>
-<text x="28" y="133.0" font-size="11" fill="#4B5560">Note: a type is a declared named parameter record — no formulas, no expressions, no constraints and no nested families in v6; an unsupported parameter combination fails typed and is never</text>
-<text x="28" y="147.0" font-size="11" fill="#4B5560">approximated.</text>
-<text x="28" y="161.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
-<line x1="28.0" y1="172.0" x2="1431.4" y2="172.0" stroke="#9A9484" stroke-width="0.8"/>
-<text x="28.0" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">type_id</text>
-<text x="146.0" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">kind</text>
-<text x="198.6" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">instances</text>
-<text x="269.3" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">total_area_m2</text>
-<text x="368.4" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">total_volume_m3</text>
-<text x="485.7" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">area_basis</text>
-<text x="950.2" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">volume_basis</text>
-<text x="28.0" y="212.0" font-size="10.5" font-weight="400" fill="#1B222A">external-wall</text>
-<text x="146.0" y="212.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="212.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
-<text x="269.3" y="212.0" font-size="10.5" font-weight="400" fill="#1B222A">1755.600</text>
-<text x="368.4" y="212.0" font-size="10.5" font-weight="400" fill="#1B222A">147.060</text>
-<text x="485.7" y="212.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="212.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="233.0" font-size="10.5" font-weight="400" fill="#1B222A">external-return-wall</text>
-<text x="146.0" y="233.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="233.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
-<text x="269.3" y="233.0" font-size="10.5" font-weight="400" fill="#1B222A">1727.880</text>
-<text x="368.4" y="233.0" font-size="10.5" font-weight="400" fill="#1B222A">518.364</text>
-<text x="485.7" y="233.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="233.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="254.0" font-size="10.5" font-weight="400" fill="#1B222A">core-wall</text>
-<text x="146.0" y="254.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="254.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
-<text x="269.3" y="254.0" font-size="10.5" font-weight="400" fill="#1B222A">924.000</text>
-<text x="368.4" y="254.0" font-size="10.5" font-weight="400" fill="#1B222A">271.908</text>
-<text x="485.7" y="254.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="254.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="275.0" font-size="10.5" font-weight="400" fill="#1B222A">core-wall-return</text>
-<text x="146.0" y="275.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="275.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
-<text x="269.3" y="275.0" font-size="10.5" font-weight="400" fill="#1B222A">526.680</text>
-<text x="368.4" y="275.0" font-size="10.5" font-weight="400" fill="#1B222A">158.004</text>
-<text x="485.7" y="275.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="275.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="296.0" font-size="10.5" font-weight="400" fill="#1B222A">meet-partition</text>
-<text x="146.0" y="296.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="296.0" font-size="10.5" font-weight="400" fill="#1B222A">21</text>
-<text x="269.3" y="296.0" font-size="10.5" font-weight="400" fill="#1B222A">296.100</text>
-<text x="368.4" y="296.0" font-size="10.5" font-weight="400" fill="#1B222A">44.415</text>
-<text x="485.7" y="296.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="296.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="317.0" font-size="10.5" font-weight="400" fill="#1B222A">meet-front-partition</text>
-<text x="146.0" y="317.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="317.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="317.0" font-size="10.5" font-weight="400" fill="#1B222A">387.450</text>
-<text x="368.4" y="317.0" font-size="10.5" font-weight="400" fill="#1B222A">51.503</text>
-<text x="485.7" y="317.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="317.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="338.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-9300</text>
-<text x="146.0" y="338.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="338.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="338.0" font-size="10.5" font-weight="400" fill="#1B222A">195.300</text>
-<text x="368.4" y="338.0" font-size="10.5" font-weight="400" fill="#1B222A">23.184</text>
-<text x="485.7" y="338.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="338.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="359.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-8100</text>
-<text x="146.0" y="359.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="359.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="359.0" font-size="10.5" font-weight="400" fill="#1B222A">170.100</text>
-<text x="368.4" y="359.0" font-size="10.5" font-weight="400" fill="#1B222A">26.082</text>
-<text x="485.7" y="359.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="359.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="380.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-8800</text>
-<text x="146.0" y="380.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="380.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
-<text x="269.3" y="380.0" font-size="10.5" font-weight="400" fill="#1B222A">369.600</text>
-<text x="368.4" y="380.0" font-size="10.5" font-weight="400" fill="#1B222A">73.920</text>
-<text x="485.7" y="380.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="380.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="401.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-4000</text>
-<text x="146.0" y="401.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="401.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
-<text x="269.3" y="401.0" font-size="10.5" font-weight="400" fill="#1B222A">168.000</text>
-<text x="368.4" y="401.0" font-size="10.5" font-weight="400" fill="#1B222A">33.600</text>
-<text x="485.7" y="401.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="401.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="422.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-6500</text>
-<text x="146.0" y="422.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="422.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="422.0" font-size="10.5" font-weight="400" fill="#1B222A">136.500</text>
-<text x="368.4" y="422.0" font-size="10.5" font-weight="400" fill="#1B222A">27.300</text>
-<text x="485.7" y="422.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="422.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="443.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-5300</text>
-<text x="146.0" y="443.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="443.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="443.0" font-size="10.5" font-weight="400" fill="#1B222A">111.300</text>
-<text x="368.4" y="443.0" font-size="10.5" font-weight="400" fill="#1B222A">22.260</text>
-<text x="485.7" y="443.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="443.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="464.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-3800</text>
-<text x="146.0" y="464.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="464.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="464.0" font-size="10.5" font-weight="400" fill="#1B222A">79.800</text>
-<text x="368.4" y="464.0" font-size="10.5" font-weight="400" fill="#1B222A">15.960</text>
-<text x="485.7" y="464.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="464.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="485.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-14200</text>
-<text x="146.0" y="485.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="485.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="485.0" font-size="10.5" font-weight="400" fill="#1B222A">298.200</text>
-<text x="368.4" y="485.0" font-size="10.5" font-weight="400" fill="#1B222A">48.762</text>
-<text x="485.7" y="485.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="485.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="506.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-3100</text>
-<text x="146.0" y="506.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
-<text x="198.6" y="506.0" font-size="10.5" font-weight="400" fill="#1B222A">21</text>
-<text x="269.3" y="506.0" font-size="10.5" font-weight="400" fill="#1B222A">195.300</text>
-<text x="368.4" y="506.0" font-size="10.5" font-weight="400" fill="#1B222A">39.060</text>
-<text x="485.7" y="506.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
-<text x="950.2" y="506.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
-<text x="28.0" y="527.0" font-size="10.5" font-weight="400" fill="#1B222A">interior-column</text>
-<text x="146.0" y="527.0" font-size="10.5" font-weight="400" fill="#1B222A">column</text>
-<text x="198.6" y="527.0" font-size="10.5" font-weight="400" fill="#1B222A">56</text>
-<text x="269.3" y="527.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
-<text x="368.4" y="527.0" font-size="10.5" font-weight="400" fill="#1B222A">46.200</text>
-<text x="485.7" y="527.0" font-size="10.5" font-weight="400" fill="#1B222A">evaluated plan area (declared square section)</text>
-<text x="950.2" y="527.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume</text>
-<text x="28.0" y="548.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-slab</text>
-<text x="146.0" y="548.0" font-size="10.5" font-weight="400" fill="#1B222A">slab</text>
-<text x="198.6" y="548.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
-<text x="269.3" y="548.0" font-size="10.5" font-weight="400" fill="#1B222A">1444.000</text>
-<text x="368.4" y="548.0" font-size="10.5" font-weight="400" fill="#1B222A">433.200</text>
-<text x="485.7" y="548.0" font-size="10.5" font-weight="400" fill="#1B222A">evaluated plan area (declared width x depth)</text>
-<text x="950.2" y="548.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume</text>
-<text x="28.0" y="569.0" font-size="10.5" font-weight="400" fill="#1B222A">floor-slab</text>
-<text x="146.0" y="569.0" font-size="10.5" font-weight="400" fill="#1B222A">slab</text>
-<text x="198.6" y="569.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
-<text x="269.3" y="569.0" font-size="10.5" font-weight="400" fill="#1B222A">8664.000</text>
-<text x="368.4" y="569.0" font-size="10.5" font-weight="400" fill="#1B222A">2599.200</text>
-<text x="485.7" y="569.0" font-size="10.5" font-weight="400" fill="#1B222A">evaluated plan area (declared width x depth)</text>
-<text x="950.2" y="569.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume</text>
-<text x="28.0" y="590.0" font-size="10.5" font-weight="400" fill="#1B222A">roof-slab</text>
-<text x="146.0" y="590.0" font-size="10.5" font-weight="400" fill="#1B222A">slab</text>
-<text x="198.6" y="590.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
-<text x="269.3" y="590.0" font-size="10.5" font-weight="400" fill="#1B222A">1444.000</text>
-<text x="368.4" y="590.0" font-size="10.5" font-weight="400" fill="#1B222A">433.200</text>
-<text x="485.7" y="590.0" font-size="10.5" font-weight="400" fill="#1B222A">evaluated plan area (declared width x depth)</text>
-<text x="950.2" y="590.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume</text>
-<text x="28.0" y="611.0" font-size="10.5" font-weight="400" fill="#1B222A">ribbon-window</text>
-<text x="146.0" y="611.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
-<text x="198.6" y="611.0" font-size="10.5" font-weight="400" fill="#1B222A">15</text>
-<text x="269.3" y="611.0" font-size="10.5" font-weight="400" fill="#1B222A">1258.200</text>
-<text x="368.4" y="611.0" font-size="10.5" font-weight="400" fill="#1B222A">377.460</text>
-<text x="485.7" y="611.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
-<text x="950.2" y="611.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
-<text x="28.0" y="632.0" font-size="10.5" font-weight="400" fill="#1B222A">door-900</text>
-<text x="146.0" y="632.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
-<text x="198.6" y="632.0" font-size="10.5" font-weight="400" fill="#1B222A">49</text>
-<text x="269.3" y="632.0" font-size="10.5" font-weight="400" fill="#1B222A">92.610</text>
-<text x="368.4" y="632.0" font-size="10.5" font-weight="400" fill="#1B222A">18.522</text>
-<text x="485.7" y="632.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
-<text x="950.2" y="632.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
-<text x="28.0" y="653.0" font-size="10.5" font-weight="400" fill="#1B222A">door-1000</text>
-<text x="146.0" y="653.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
-<text x="198.6" y="653.0" font-size="10.5" font-weight="400" fill="#1B222A">28</text>
-<text x="269.3" y="653.0" font-size="10.5" font-weight="400" fill="#1B222A">58.800</text>
-<text x="368.4" y="653.0" font-size="10.5" font-weight="400" fill="#1B222A">9.555</text>
-<text x="485.7" y="653.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
-<text x="950.2" y="653.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
-<text x="28.0" y="674.0" font-size="10.5" font-weight="400" fill="#1B222A">door-1200</text>
-<text x="146.0" y="674.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
-<text x="198.6" y="674.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="674.0" font-size="10.5" font-weight="400" fill="#1B222A">17.640</text>
-<text x="368.4" y="674.0" font-size="10.5" font-weight="400" fill="#1B222A">5.292</text>
-<text x="485.7" y="674.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
-<text x="950.2" y="674.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
-<text x="28.0" y="695.0" font-size="10.5" font-weight="400" fill="#1B222A">door-1500</text>
-<text x="146.0" y="695.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
-<text x="198.6" y="695.0" font-size="10.5" font-weight="400" fill="#1B222A">21</text>
-<text x="269.3" y="695.0" font-size="10.5" font-weight="400" fill="#1B222A">66.150</text>
-<text x="368.4" y="695.0" font-size="10.5" font-weight="400" fill="#1B222A">13.230</text>
-<text x="485.7" y="695.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
-<text x="950.2" y="695.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
-<text x="28.0" y="716.0" font-size="10.5" font-weight="400" fill="#1B222A">door-entrance</text>
-<text x="146.0" y="716.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
-<text x="198.6" y="716.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
-<text x="269.3" y="716.0" font-size="10.5" font-weight="400" fill="#1B222A">7.200</text>
-<text x="368.4" y="716.0" font-size="10.5" font-weight="400" fill="#1B222A">2.160</text>
-<text x="485.7" y="716.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
-<text x="950.2" y="716.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
-<text x="28.0" y="737.0" font-size="10.5" font-weight="400" fill="#1B222A">open-office-south</text>
-<text x="146.0" y="737.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="737.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="737.0" font-size="10.5" font-weight="400" fill="#1B222A">2698.483</text>
-<text x="368.4" y="737.0" font-size="10.5" font-weight="400" fill="#1B222A">8095.448</text>
-<text x="485.7" y="737.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="737.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="758.0" font-size="10.5" font-weight="400" fill="#1B222A">open-office-west</text>
-<text x="146.0" y="758.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="758.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="758.0" font-size="10.5" font-weight="400" fill="#1B222A">730.800</text>
-<text x="368.4" y="758.0" font-size="10.5" font-weight="400" fill="#1B222A">2192.400</text>
-<text x="485.7" y="758.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="758.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="779.0" font-size="10.5" font-weight="400" fill="#1B222A">open-office-east</text>
-<text x="146.0" y="779.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="779.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="779.0" font-size="10.5" font-weight="400" fill="#1B222A">730.800</text>
-<text x="368.4" y="779.0" font-size="10.5" font-weight="400" fill="#1B222A">2192.400</text>
-<text x="485.7" y="779.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="779.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="800.0" font-size="10.5" font-weight="400" fill="#1B222A">open-office-north</text>
-<text x="146.0" y="800.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="800.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="800.0" font-size="10.5" font-weight="400" fill="#1B222A">3324.860</text>
-<text x="368.4" y="800.0" font-size="10.5" font-weight="400" fill="#1B222A">9974.580</text>
-<text x="485.7" y="800.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="800.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="821.0" font-size="10.5" font-weight="400" fill="#1B222A">meeting-room</text>
-<text x="146.0" y="821.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="821.0" font-size="10.5" font-weight="400" fill="#1B222A">21</text>
-<text x="269.3" y="821.0" font-size="10.5" font-weight="400" fill="#1B222A">592.200</text>
-<text x="368.4" y="821.0" font-size="10.5" font-weight="400" fill="#1B222A">1776.600</text>
-<text x="485.7" y="821.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="821.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="842.0" font-size="10.5" font-weight="400" fill="#1B222A">core-circulation</text>
-<text x="146.0" y="842.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="842.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="842.0" font-size="10.5" font-weight="400" fill="#1B222A">533.820</text>
-<text x="368.4" y="842.0" font-size="10.5" font-weight="400" fill="#1B222A">1601.460</text>
-<text x="485.7" y="842.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="842.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="863.0" font-size="10.5" font-weight="400" fill="#1B222A">stair-well</text>
-<text x="146.0" y="863.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="863.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
-<text x="269.3" y="863.0" font-size="10.5" font-weight="400" fill="#1B222A">295.680</text>
-<text x="368.4" y="863.0" font-size="10.5" font-weight="400" fill="#1B222A">887.040</text>
-<text x="485.7" y="863.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="863.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="884.0" font-size="10.5" font-weight="400" fill="#1B222A">lift-well</text>
-<text x="146.0" y="884.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="884.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="884.0" font-size="10.5" font-weight="400" fill="#1B222A">172.900</text>
-<text x="368.4" y="884.0" font-size="10.5" font-weight="400" fill="#1B222A">518.700</text>
-<text x="485.7" y="884.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="884.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="905.0" font-size="10.5" font-weight="400" fill="#1B222A">plant-room</text>
-<text x="146.0" y="905.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="905.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="905.0" font-size="10.5" font-weight="400" fill="#1B222A">69.160</text>
-<text x="368.4" y="905.0" font-size="10.5" font-weight="400" fill="#1B222A">207.480</text>
-<text x="485.7" y="905.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="905.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="926.0" font-size="10.5" font-weight="400" fill="#1B222A">it-room</text>
-<text x="146.0" y="926.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="926.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="926.0" font-size="10.5" font-weight="400" fill="#1B222A">66.500</text>
-<text x="368.4" y="926.0" font-size="10.5" font-weight="400" fill="#1B222A">199.500</text>
-<text x="485.7" y="926.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="926.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="947.0" font-size="10.5" font-weight="400" fill="#1B222A">wc-male</text>
-<text x="146.0" y="947.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="947.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="947.0" font-size="10.5" font-weight="400" fill="#1B222A">84.630</text>
-<text x="368.4" y="947.0" font-size="10.5" font-weight="400" fill="#1B222A">253.890</text>
-<text x="485.7" y="947.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="947.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="968.0" font-size="10.5" font-weight="400" fill="#1B222A">wc-female</text>
-<text x="146.0" y="968.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="968.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="968.0" font-size="10.5" font-weight="400" fill="#1B222A">84.630</text>
-<text x="368.4" y="968.0" font-size="10.5" font-weight="400" fill="#1B222A">253.890</text>
-<text x="485.7" y="968.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="968.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="989.0" font-size="10.5" font-weight="400" fill="#1B222A">wc-accessible</text>
-<text x="146.0" y="989.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="989.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="989.0" font-size="10.5" font-weight="400" fill="#1B222A">65.100</text>
-<text x="368.4" y="989.0" font-size="10.5" font-weight="400" fill="#1B222A">195.300</text>
-<text x="485.7" y="989.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="989.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="1010.0" font-size="10.5" font-weight="400" fill="#1B222A">cleaner-store</text>
-<text x="146.0" y="1010.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
-<text x="198.6" y="1010.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
-<text x="269.3" y="1010.0" font-size="10.5" font-weight="400" fill="#1B222A">60.760</text>
-<text x="368.4" y="1010.0" font-size="10.5" font-weight="400" fill="#1B222A">182.280</text>
-<text x="485.7" y="1010.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
-<text x="950.2" y="1010.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
-<text x="28.0" y="1037.0" font-size="11.5" font-weight="700" fill="#1B222A">Totals: 39 declared types; 479 instances; area and volume bases differ by type kind and are not summed across kinds</text>
-<text x="28.0" y="1060.0" font-size="10.5" font-weight="400" fill="#4B5560">Row basis: area and volume bases are stated per type kind and never summed across kinds; instances resolve into ordinary evaluated elements, so these totals equal the corresponding element-report, space-schedule and opening-schedule values.</text>
+<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey. Paginated: 2 page(s), each 1460 x 1032.323 px.</desc>
+<g transform="translate(0,0)">
+<rect x="0" y="0" width="1460" height="1032.323" fill="#F1EEE7"/>
+<rect x="16" y="16" width="1428" height="1000.323" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
+<text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element types (instances, total area and volume) [types]</text>
+<text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building) — page 1 of 2</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 119 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
+<text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: each declared element type in declaration order with its instance count and the closed-form totals over its resolved instances; the area and volume basis is stated on every row and differ</text>
+<text x="28" y="122.0" font-size="11" fill="#4B5560">by type kind, so no cross-kind sum is printed. Totals come from the same evaluated element reports, declared space footprints and opening cut volumes the other schedules use.</text>
+<text x="28" y="136.0" font-size="11" fill="#4B5560">Note: a type is a declared named parameter record — no formulas, no expressions, no constraints and no nested families in v6; an unsupported parameter combination fails typed and is never</text>
+<text x="28" y="150.0" font-size="11" fill="#4B5560">approximated.</text>
+<text x="28" y="164.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
+<line x1="28.0" y1="175.0" x2="1431.4" y2="175.0" stroke="#857F72" stroke-width="0.8"/>
+<text x="28.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">type_id</text>
+<text x="146.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">kind</text>
+<text x="198.6" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">instances</text>
+<text x="269.3" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">total_area_m2</text>
+<text x="368.4" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">total_volume_m3</text>
+<text x="485.7" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">area_basis</text>
+<text x="950.2" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">volume_basis</text>
+<text x="28.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">external-wall</text>
+<text x="146.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
+<text x="269.3" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">1755.600</text>
+<text x="368.4" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">147.060</text>
+<text x="485.7" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">external-return-wall</text>
+<text x="146.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
+<text x="269.3" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">1727.880</text>
+<text x="368.4" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">518.364</text>
+<text x="485.7" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">core-wall</text>
+<text x="146.0" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
+<text x="269.3" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">924.000</text>
+<text x="368.4" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">271.908</text>
+<text x="485.7" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="257.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">core-wall-return</text>
+<text x="146.0" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
+<text x="269.3" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">526.680</text>
+<text x="368.4" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">158.004</text>
+<text x="485.7" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="278.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">meet-partition</text>
+<text x="146.0" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">21</text>
+<text x="269.3" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">296.100</text>
+<text x="368.4" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">44.415</text>
+<text x="485.7" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="299.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="320.0" font-size="10.5" font-weight="400" fill="#1B222A">meet-front-partition</text>
+<text x="146.0" y="320.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="320.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="320.0" font-size="10.5" font-weight="400" fill="#1B222A">387.450</text>
+<text x="368.4" y="320.0" font-size="10.5" font-weight="400" fill="#1B222A">51.503</text>
+<text x="485.7" y="320.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="320.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="341.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-9300</text>
+<text x="146.0" y="341.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="341.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="341.0" font-size="10.5" font-weight="400" fill="#1B222A">195.300</text>
+<text x="368.4" y="341.0" font-size="10.5" font-weight="400" fill="#1B222A">23.184</text>
+<text x="485.7" y="341.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="341.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="362.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-8100</text>
+<text x="146.0" y="362.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="362.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="362.0" font-size="10.5" font-weight="400" fill="#1B222A">170.100</text>
+<text x="368.4" y="362.0" font-size="10.5" font-weight="400" fill="#1B222A">26.082</text>
+<text x="485.7" y="362.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="362.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="383.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-8800</text>
+<text x="146.0" y="383.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="383.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
+<text x="269.3" y="383.0" font-size="10.5" font-weight="400" fill="#1B222A">369.600</text>
+<text x="368.4" y="383.0" font-size="10.5" font-weight="400" fill="#1B222A">73.920</text>
+<text x="485.7" y="383.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="383.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="404.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-4000</text>
+<text x="146.0" y="404.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="404.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
+<text x="269.3" y="404.0" font-size="10.5" font-weight="400" fill="#1B222A">168.000</text>
+<text x="368.4" y="404.0" font-size="10.5" font-weight="400" fill="#1B222A">33.600</text>
+<text x="485.7" y="404.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="404.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="425.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-6500</text>
+<text x="146.0" y="425.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="425.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="425.0" font-size="10.5" font-weight="400" fill="#1B222A">136.500</text>
+<text x="368.4" y="425.0" font-size="10.5" font-weight="400" fill="#1B222A">27.300</text>
+<text x="485.7" y="425.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="425.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="446.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-5300</text>
+<text x="146.0" y="446.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="446.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="446.0" font-size="10.5" font-weight="400" fill="#1B222A">111.300</text>
+<text x="368.4" y="446.0" font-size="10.5" font-weight="400" fill="#1B222A">22.260</text>
+<text x="485.7" y="446.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="446.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="467.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-3800</text>
+<text x="146.0" y="467.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="467.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="467.0" font-size="10.5" font-weight="400" fill="#1B222A">79.800</text>
+<text x="368.4" y="467.0" font-size="10.5" font-weight="400" fill="#1B222A">15.960</text>
+<text x="485.7" y="467.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="467.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="488.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-14200</text>
+<text x="146.0" y="488.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="488.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="488.0" font-size="10.5" font-weight="400" fill="#1B222A">298.200</text>
+<text x="368.4" y="488.0" font-size="10.5" font-weight="400" fill="#1B222A">48.762</text>
+<text x="485.7" y="488.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="488.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="509.0" font-size="10.5" font-weight="400" fill="#1B222A">core-partition-3100</text>
+<text x="146.0" y="509.0" font-size="10.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="198.6" y="509.0" font-size="10.5" font-weight="400" fill="#1B222A">21</text>
+<text x="269.3" y="509.0" font-size="10.5" font-weight="400" fill="#1B222A">195.300</text>
+<text x="368.4" y="509.0" font-size="10.5" font-weight="400" fill="#1B222A">39.060</text>
+<text x="485.7" y="509.0" font-size="10.5" font-weight="400" fill="#1B222A">gross elevation area of the outer face (length x height; same basis as the takeoff gross)</text>
+<text x="950.2" y="509.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume after openings</text>
+<text x="28.0" y="530.0" font-size="10.5" font-weight="400" fill="#1B222A">interior-column</text>
+<text x="146.0" y="530.0" font-size="10.5" font-weight="400" fill="#1B222A">column</text>
+<text x="198.6" y="530.0" font-size="10.5" font-weight="400" fill="#1B222A">56</text>
+<text x="269.3" y="530.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="368.4" y="530.0" font-size="10.5" font-weight="400" fill="#1B222A">46.200</text>
+<text x="485.7" y="530.0" font-size="10.5" font-weight="400" fill="#1B222A">evaluated plan area (declared square section)</text>
+<text x="950.2" y="530.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume</text>
+<text x="28.0" y="551.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-slab</text>
+<text x="146.0" y="551.0" font-size="10.5" font-weight="400" fill="#1B222A">slab</text>
+<text x="198.6" y="551.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
+<text x="269.3" y="551.0" font-size="10.5" font-weight="400" fill="#1B222A">1444.000</text>
+<text x="368.4" y="551.0" font-size="10.5" font-weight="400" fill="#1B222A">433.200</text>
+<text x="485.7" y="551.0" font-size="10.5" font-weight="400" fill="#1B222A">evaluated plan area (declared width x depth)</text>
+<text x="950.2" y="551.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume</text>
+<text x="28.0" y="572.0" font-size="10.5" font-weight="400" fill="#1B222A">floor-slab</text>
+<text x="146.0" y="572.0" font-size="10.5" font-weight="400" fill="#1B222A">slab</text>
+<text x="198.6" y="572.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
+<text x="269.3" y="572.0" font-size="10.5" font-weight="400" fill="#1B222A">8664.000</text>
+<text x="368.4" y="572.0" font-size="10.5" font-weight="400" fill="#1B222A">2599.200</text>
+<text x="485.7" y="572.0" font-size="10.5" font-weight="400" fill="#1B222A">evaluated plan area (declared width x depth)</text>
+<text x="950.2" y="572.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume</text>
+<text x="28.0" y="593.0" font-size="10.5" font-weight="400" fill="#1B222A">roof-slab</text>
+<text x="146.0" y="593.0" font-size="10.5" font-weight="400" fill="#1B222A">slab</text>
+<text x="198.6" y="593.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
+<text x="269.3" y="593.0" font-size="10.5" font-weight="400" fill="#1B222A">1444.000</text>
+<text x="368.4" y="593.0" font-size="10.5" font-weight="400" fill="#1B222A">433.200</text>
+<text x="485.7" y="593.0" font-size="10.5" font-weight="400" fill="#1B222A">evaluated plan area (declared width x depth)</text>
+<text x="950.2" y="593.0" font-size="10.5" font-weight="400" fill="#1B222A">net evaluated element volume</text>
+<text x="28.0" y="614.0" font-size="10.5" font-weight="400" fill="#1B222A">ribbon-window</text>
+<text x="146.0" y="614.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="198.6" y="614.0" font-size="10.5" font-weight="400" fill="#1B222A">15</text>
+<text x="269.3" y="614.0" font-size="10.5" font-weight="400" fill="#1B222A">1258.200</text>
+<text x="368.4" y="614.0" font-size="10.5" font-weight="400" fill="#1B222A">377.460</text>
+<text x="485.7" y="614.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
+<text x="950.2" y="614.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
+<text x="28.0" y="635.0" font-size="10.5" font-weight="400" fill="#1B222A">door-900</text>
+<text x="146.0" y="635.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="198.6" y="635.0" font-size="10.5" font-weight="400" fill="#1B222A">49</text>
+<text x="269.3" y="635.0" font-size="10.5" font-weight="400" fill="#1B222A">92.610</text>
+<text x="368.4" y="635.0" font-size="10.5" font-weight="400" fill="#1B222A">18.522</text>
+<text x="485.7" y="635.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
+<text x="950.2" y="635.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
+<text x="28.0" y="656.0" font-size="10.5" font-weight="400" fill="#1B222A">door-1000</text>
+<text x="146.0" y="656.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="198.6" y="656.0" font-size="10.5" font-weight="400" fill="#1B222A">28</text>
+<text x="269.3" y="656.0" font-size="10.5" font-weight="400" fill="#1B222A">58.800</text>
+<text x="368.4" y="656.0" font-size="10.5" font-weight="400" fill="#1B222A">9.555</text>
+<text x="485.7" y="656.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
+<text x="950.2" y="656.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
+<text x="28.0" y="677.0" font-size="10.5" font-weight="400" fill="#1B222A">door-1200</text>
+<text x="146.0" y="677.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="198.6" y="677.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="677.0" font-size="10.5" font-weight="400" fill="#1B222A">17.640</text>
+<text x="368.4" y="677.0" font-size="10.5" font-weight="400" fill="#1B222A">5.292</text>
+<text x="485.7" y="677.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
+<text x="950.2" y="677.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
+<text x="28.0" y="698.0" font-size="10.5" font-weight="400" fill="#1B222A">door-1500</text>
+<text x="146.0" y="698.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="198.6" y="698.0" font-size="10.5" font-weight="400" fill="#1B222A">21</text>
+<text x="269.3" y="698.0" font-size="10.5" font-weight="400" fill="#1B222A">66.150</text>
+<text x="368.4" y="698.0" font-size="10.5" font-weight="400" fill="#1B222A">13.230</text>
+<text x="485.7" y="698.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
+<text x="950.2" y="698.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
+<text x="28.0" y="719.0" font-size="10.5" font-weight="400" fill="#1B222A">door-entrance</text>
+<text x="146.0" y="719.0" font-size="10.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="198.6" y="719.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
+<text x="269.3" y="719.0" font-size="10.5" font-weight="400" fill="#1B222A">7.200</text>
+<text x="368.4" y="719.0" font-size="10.5" font-weight="400" fill="#1B222A">2.160</text>
+<text x="485.7" y="719.0" font-size="10.5" font-weight="400" fill="#1B222A">declared opening area (width x height)</text>
+<text x="950.2" y="719.0" font-size="10.5" font-weight="400" fill="#1B222A">removed host volume of the cut opening</text>
+<text x="28.0" y="740.0" font-size="10.5" font-weight="400" fill="#1B222A">open-office-south</text>
+<text x="146.0" y="740.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="740.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="740.0" font-size="10.5" font-weight="400" fill="#1B222A">2698.483</text>
+<text x="368.4" y="740.0" font-size="10.5" font-weight="400" fill="#1B222A">8095.448</text>
+<text x="485.7" y="740.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="740.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="761.0" font-size="10.5" font-weight="400" fill="#1B222A">open-office-west</text>
+<text x="146.0" y="761.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="761.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="761.0" font-size="10.5" font-weight="400" fill="#1B222A">730.800</text>
+<text x="368.4" y="761.0" font-size="10.5" font-weight="400" fill="#1B222A">2192.400</text>
+<text x="485.7" y="761.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="761.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="782.0" font-size="10.5" font-weight="400" fill="#1B222A">open-office-east</text>
+<text x="146.0" y="782.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="782.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="782.0" font-size="10.5" font-weight="400" fill="#1B222A">730.800</text>
+<text x="368.4" y="782.0" font-size="10.5" font-weight="400" fill="#1B222A">2192.400</text>
+<text x="485.7" y="782.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="782.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="803.0" font-size="10.5" font-weight="400" fill="#1B222A">open-office-north</text>
+<text x="146.0" y="803.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="803.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="803.0" font-size="10.5" font-weight="400" fill="#1B222A">3324.860</text>
+<text x="368.4" y="803.0" font-size="10.5" font-weight="400" fill="#1B222A">9974.580</text>
+<text x="485.7" y="803.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="803.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="824.0" font-size="10.5" font-weight="400" fill="#1B222A">meeting-room</text>
+<text x="146.0" y="824.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="824.0" font-size="10.5" font-weight="400" fill="#1B222A">21</text>
+<text x="269.3" y="824.0" font-size="10.5" font-weight="400" fill="#1B222A">592.200</text>
+<text x="368.4" y="824.0" font-size="10.5" font-weight="400" fill="#1B222A">1776.600</text>
+<text x="485.7" y="824.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="824.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="845.0" font-size="10.5" font-weight="400" fill="#1B222A">core-circulation</text>
+<text x="146.0" y="845.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="845.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="845.0" font-size="10.5" font-weight="400" fill="#1B222A">533.820</text>
+<text x="368.4" y="845.0" font-size="10.5" font-weight="400" fill="#1B222A">1601.460</text>
+<text x="485.7" y="845.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="845.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="866.0" font-size="10.5" font-weight="400" fill="#1B222A">stair-well</text>
+<text x="146.0" y="866.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="866.0" font-size="10.5" font-weight="400" fill="#1B222A">14</text>
+<text x="269.3" y="866.0" font-size="10.5" font-weight="400" fill="#1B222A">295.680</text>
+<text x="368.4" y="866.0" font-size="10.5" font-weight="400" fill="#1B222A">887.040</text>
+<text x="485.7" y="866.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="866.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="887.0" font-size="10.5" font-weight="400" fill="#1B222A">lift-well</text>
+<text x="146.0" y="887.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="887.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="887.0" font-size="10.5" font-weight="400" fill="#1B222A">172.900</text>
+<text x="368.4" y="887.0" font-size="10.5" font-weight="400" fill="#1B222A">518.700</text>
+<text x="485.7" y="887.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="887.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="908.0" font-size="10.5" font-weight="400" fill="#1B222A">plant-room</text>
+<text x="146.0" y="908.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="908.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="908.0" font-size="10.5" font-weight="400" fill="#1B222A">69.160</text>
+<text x="368.4" y="908.0" font-size="10.5" font-weight="400" fill="#1B222A">207.480</text>
+<text x="485.7" y="908.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="908.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="929.0" font-size="10.5" font-weight="400" fill="#1B222A">it-room</text>
+<text x="146.0" y="929.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="929.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="929.0" font-size="10.5" font-weight="400" fill="#1B222A">66.500</text>
+<text x="368.4" y="929.0" font-size="10.5" font-weight="400" fill="#1B222A">199.500</text>
+<text x="485.7" y="929.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="929.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="950.0" font-size="10.5" font-weight="400" fill="#1B222A">wc-male</text>
+<text x="146.0" y="950.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="950.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="950.0" font-size="10.5" font-weight="400" fill="#1B222A">84.630</text>
+<text x="368.4" y="950.0" font-size="10.5" font-weight="400" fill="#1B222A">253.890</text>
+<text x="485.7" y="950.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="950.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="971.0" font-size="10.5" font-weight="400" fill="#1B222A">wc-female</text>
+<text x="146.0" y="971.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="971.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="971.0" font-size="10.5" font-weight="400" fill="#1B222A">84.630</text>
+<text x="368.4" y="971.0" font-size="10.5" font-weight="400" fill="#1B222A">253.890</text>
+<text x="485.7" y="971.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="971.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+</g>
+<g transform="translate(0,1056.323)">
+<rect x="0" y="0" width="1460" height="1032.323" fill="#F1EEE7"/>
+<rect x="16" y="16" width="1428" height="1000.323" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
+<text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element types (instances, total area and volume) [types]</text>
+<text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building) — page 2 of 2</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 119 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
+<text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: each declared element type in declaration order with its instance count and the closed-form totals over its resolved instances; the area and volume basis is stated on every row and differ</text>
+<text x="28" y="122.0" font-size="11" fill="#4B5560">by type kind, so no cross-kind sum is printed. Totals come from the same evaluated element reports, declared space footprints and opening cut volumes the other schedules use.</text>
+<text x="28" y="136.0" font-size="11" fill="#4B5560">Note: a type is a declared named parameter record — no formulas, no expressions, no constraints and no nested families in v6; an unsupported parameter combination fails typed and is never</text>
+<text x="28" y="150.0" font-size="11" fill="#4B5560">approximated.</text>
+<text x="28" y="164.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
+<line x1="28.0" y1="175.0" x2="1431.4" y2="175.0" stroke="#857F72" stroke-width="0.8"/>
+<text x="28.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">type_id</text>
+<text x="146.0" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">kind</text>
+<text x="198.6" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">instances</text>
+<text x="269.3" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">total_area_m2</text>
+<text x="368.4" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">total_volume_m3</text>
+<text x="485.7" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">area_basis</text>
+<text x="950.2" y="190.0" font-size="11.5" font-weight="700" fill="#1B222A">volume_basis</text>
+<text x="28.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">wc-accessible</text>
+<text x="146.0" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">65.100</text>
+<text x="368.4" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">195.300</text>
+<text x="485.7" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="215.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">cleaner-store</text>
+<text x="146.0" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">room</text>
+<text x="198.6" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="269.3" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">60.760</text>
+<text x="368.4" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">182.280</text>
+<text x="485.7" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">declared floor area (footprint, closed form)</text>
+<text x="950.2" y="236.0" font-size="10.5" font-weight="400" fill="#1B222A">declared room envelope volume (floor area x declared room height; no ceiling is modelled)</text>
+<text x="28.0" y="263.0" font-size="11.5" font-weight="700" fill="#1B222A">Totals: 39 declared types; 479 instances; area and volume bases differ by type kind and are not summed across kinds</text>
+<text x="28.0" y="286.0" font-size="10.5" font-weight="400" fill="#4B5560">Row basis: area and volume bases are stated per type kind and never summed across kinds; instances resolve into ordinary evaluated elements, so these totals equal the corresponding element-report, space-schedule and opening-schedule values.</text>
+</g>
 </svg>

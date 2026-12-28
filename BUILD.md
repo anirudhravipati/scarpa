@@ -769,7 +769,9 @@ D7 pack timings: [docs/performance.md](docs/performance.md).
   the selected page; the `<title>` metadata names the page, so an explicitly
   selected A2 sheet still differs from its Phase 4 bytes in that title line (and
   the Phase 5 annotations, and `Roof (TOS)` labels, in its panels). PDF export
-  and hatch patterns are **not** implemented.
+  and hatch patterns are not implemented in Phase 4; Phase 9 adds both (vector
+  PDF export P9-05 in `src/pdf.blood`, hatch P9-04 — see the Phase 9 section
+  below).
 - **Fixtures**: `examples/{ordinary-house,hapco-house-26-4,school-archetype,office-archetype}.scarpa.json`
   carry the new declarations; `docs/renders/*` were regenerated. Changed:
   ordinary-house plan/section/four elevations/A101 sheet; HAPCo plan/two
@@ -1124,6 +1126,63 @@ no existing committed artifact modified; D7 rows and D8 evidence are in
 [docs/phase8-ifc-import.md](docs/phase8-ifc-import.md) and
 [docs/performance.md](docs/performance.md).
 
+## Phase 9 — the issuable drawing set (schema v6, digests unchanged)
+
+**Scope delivered:** typography floors and header wrapping (P9-01, P9-02,
+TY-1, TY-3), ISO 128 lineweights (LW-1 … LW-5), structural contrast and
+legend keylines (CO-2, CO-4), the material hatch convention (P9-04, CO-6),
+dimension witness lines (P9-06), the opening `storey` column (P9-08), the
+titleblock vertical composition (P9-09), layer-band cuts for every layered
+`FixedEnvelope` stack — authored and family-resolved — anchored on the
+placement frame datum (P9-03), **deterministic vector PDF export** of sheets
+and schedules (`src/pdf.blood`, P9-05), **paginated schedule sheets**
+(P9-07), the **stress state-matrix fixtures** under `examples/design-eval/`
+(P9-10), the **cross-output consistency sweep** (P9-13), the **renderer
+fragment-fidelity fixes** — no stroked facet or clip seams, fill seams at face
+weight (P9-15 A/B/C) — the greyscale proof (P9-11), committed sheet goldens
+(P9-12) and the deterministic design-eval harness (`scripts/design-eval.ps1` +
+`scripts/design-eval.py`, report under `docs/design-eval/phase9/`; 23 of 23
+checks PASS with `-SensitivityProbe`, 0 NOT IMPLEMENTED). Full write-up:
+[docs/phase9-issuable-set.md](docs/phase9-issuable-set.md).
+
+**Successor (arc-sweep fix + coverage):** `src/pdf.blood` `arc_ops` now does
+the SVG-spec endpoint-to-centre conversion (the centre sign comes from the
+large-arc and sweep flags, the signed sweep follows the sweep flag) — the
+earlier code produced 270° loops for 48 quarter arcs on 6 sheet PDFs; the 6
+sheet PDFs were re-issued and the harness now asserts **PDF vector-content
+equality with the SVG** (P9-05-vector: 128 arcs matched, constant radius,
+exact sweep ≤ 7.5°, element counts equal) plus an **A3 capture** check
+(P9-02-a3, `scarpa sheet … page:A3`). The three committed schedule PDFs with
+no SVG twin are in the regeneration manifest (P9-14 covers 141 artifacts).
+
+**Digests:** unchanged. Hatch is a Scene-owned render convention keyed by
+palette slot, outside the design fingerprint; no model field changed and no
+committed example JSON changed. Every committed render, sheet, schedule and
+the `wall-after` render regenerates byte-identically from the unchanged
+models, and the 35 committed PDFs (13 sheets + 22 schedule PDFs) regenerate
+byte-identically from the same sheet/schedule documents (`blood check
+--all-errors` ok; `blood lint src tests` 0 findings; `blood test
+--all-reaching --engine native --timeout 300`: 249 / 249 passed; `blood build
+-o build\scarpa-phase9.exe` ok). The exact head SHA, gate table and
+design-eval summary are in the PR body.
+
+**Honest limits:** the PDF text is standard-14 Helvetica / Helvetica-Bold with
+WinAnsi encoding — not embedded, no PDF/A claim, and a code point outside
+WinAnsi fails typed `pdf text encoding`; PDF circles are Bézier approximations
+and `path` arcs are flattened to at most 7.5° chords; the PDF raster parity is
+measured through WinRT whose axis-aligned edge snapping is removed by a
+supersampled box filter (`native_1x_outside_text_pct` records the unfiltered
+1:1 figure); hatch is a declared rendering convention (16 fill+hatch
+signatures over the palette), not a material library and never derived from
+`classification`; the diagnostic and sheet type are set in the pinned system
+font stack with em-estimated widths (the harness measures real `getBBox()`
+widths and reports the worst overrun); the FixedEnvelope section cut cap is
+neutral where the declared stack does not reach the cut plane (for example
+authored office return walls whose stack runs along the wall length from the
+south end); wall junctions and corners have no mitre or join hatch; the
+titleblock composition refuses typed when the column cannot fit inside its
+gap cap.
+
 ## Phase 8b (N1) — envelope wall datum orientation correction (fixture-only, schema v6)
 
 Full detail: [docs/phase8b-n1-datum-fix.md](docs/phase8b-n1-datum-fix.md). The
@@ -1190,7 +1249,8 @@ Validation at the PR #14 head `b09fdf11`: `blood check --all-errors` ok,
 300` → **238 of 238 passed** (235 + 3 new `tests/phase8b_tests.blood`), `blood
 lint src tests` 0 findings, `blood build -o build\scarpa-n1.exe` ok. **Staff
 Architect A7 review: re-affirmed** for the re-pinned digests at the PR #14
-review (head `b09fdf11`; N1 closed); Consultant D-scoring is outstanding.
+review (head `b09fdf11`; N1 closed); Consultant D-scoring is recorded: materials 3.00,
+office 2.63, families 2.89, pack 2.56.
 
 **Docs-only successor (after the PR #14 review at head `b09fdf11`).** Four
 numeric corrections measured from the committed artifacts: regenerated

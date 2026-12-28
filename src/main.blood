@@ -453,11 +453,33 @@ fn fail_document(command: str, path: str, error: scarpa.model.ModelError) -> () 
     fail error.clone()
 }
 
+/// PDF page geometry of one schedule SVG page: the SVG viewBox width maps to
+/// A2 landscape width (594 mm); the page box is A2 landscape unless the scaled
+/// content is taller, in which case the page grows to hold it exactly.
+fn schedule_pdf_geometry(svg: str) -> (f64, f64, f64) {
+    // viewBox="0 0 W H" -> svg units per millimetre = W / 594.
+    let at = svg.find("viewBox=\"0 0 ") catch { std.NotFound { .. } => 0 }
+    let tail = svg[at + 13..svg.len()].clone()
+    let end = tail.find("\"") catch { std.NotFound { .. } => 0 }
+    let parts = tail[0..end].clone().split(" ")
+    let w: f64 = if parts.len() >= 2 {
+        parse_f64_str(parts[0].clone())
+    } else { 1120.0 }
+    let h: f64 = if parts.len() >= 2 {
+        parse_f64_str(parts[1].clone())
+    } else { 792.0 }
+    let scale = w / 594.0
+    let content_h = h / scale
+    let page_h = if content_h > 420.0 { content_h } else { 420.0 }
+    (594.0, page_h, scale)
+}
+
 fn schedule_command(arguments: Vec<str>, kind: scarpa.schedules.ScheduleKind) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let path = arguments[1].clone()
     let out_path = arguments[2].clone()
     let building = document_input("schedule", path)?
-    let as_svg = out_path.ends_with(".svg")
+    let as_pdf = out_path.ends_with(".pdf")
+    let as_svg = out_path.ends_with(".svg") || as_pdf
     let produced = if as_svg {
         try { scarpa.schedules.render_schedule_svg(building, kind)? }
     } else {
@@ -466,14 +488,62 @@ fn schedule_command(arguments: Vec<str>, kind: scarpa.schedules.ScheduleKind) ->
     let produced_attempt = produced
     match produced_attempt {
         .Ok(output) => {
-            std.sys.write_text(out_path, output)?
-            let register = try { scarpa.schedules.schedule_register_line(building, kind)? }
-            match register {
-                .Ok(line) => emit_line("Wrote ${kind.key()} schedule for ${building.id} to ${out_path}: ${line}")?,
+            let written: Result<str, scarpa.model.ModelError> = if as_pdf {
+                try { schedule_pdf_document(building, kind)? }
+            } else {
+                .Ok(output)
+            }
+            match written {
+                .Ok(bytes) => {
+                    std.sys.write_text(out_path, bytes)?
+                    let register = try { scarpa.schedules.schedule_register_line(building, kind)? }
+                    match register {
+                        .Ok(line) => emit_line("Wrote ${kind.key()} schedule for ${building.id} to ${out_path}: ${line}")?,
+                        .Err(error) => fail_document("schedule", path, error)?,
+                    }
+                },
                 .Err(error) => fail_document("schedule", path, error)?,
             }
         },
         .Err(error) => fail_document("schedule", path, error)?,
+    }
+}
+
+fn parse_f64_str(text: str) -> f64 {
+    let trimmed = text.trim()
+    let negative = trimmed.starts_with("-")
+    let digits = if negative { trimmed[1..trimmed.len()].clone() } else { trimmed.clone() }
+    let value: f64 = 0.0
+    let seen_point = false
+    let scale: f64 = 1.0
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b == 46u8 { seen_point = true } else if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_f64()
+            if seen_point {
+                scale = scale / 10.0
+                value += d * scale
+            } else {
+                value = value * 10.0 + d
+            }
+        }
+    }
+    if negative { -value } else { value }
+}
+
+/// Deterministic vector PDF of one schedule: one PDF page per schedule
+/// page. Each schedule page is a fixed page frame (width = the measured
+/// table canvas, height = width * 420 / 594), mapped to A2 landscape
+/// (594 x 420 mm) with scale = page width / 594.
+fn schedule_pdf_document(building: scarpa.model.Building, kind: scarpa.schedules.ScheduleKind) -> Result<str, scarpa.model.ModelError> {
+    try {
+        let pages = scarpa.schedules.schedule_svg_pages(building, kind)?
+        let (page_w_px, _page_h_mm, scale) = schedule_pdf_geometry(pages[0].clone())
+        let page_h_px = page_w_px * 420.0 / 594.0
+        let _ = page_h_px
+        let title = "${kind.title()} — ${building.id}"
+        let subject = "${building.id} — ${building.name}"
+        scarpa.pdf.pages_pdf(pages, 594.0, 420.0, scale, title, subject)?
     }
 }
 
@@ -518,7 +588,7 @@ fn parse_sheet_panel(text: str) -> Option<scarpa.sheet.SheetPanel> {
     }
 }
 
-fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>, page: scarpa.sheet.SheetPage) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let path = arguments[1].clone()
     let out_path = arguments[2].clone()
     let building = document_input("sheet", path)?
@@ -526,12 +596,25 @@ fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>) -> (
         sheet_id: arguments[3].clone(),
         title: arguments[4].clone(),
         panels: panels.clone(),
+        page: page,
     }
     let attempt = try { scarpa.sheet.render_sheet(building, spec)? }
     match attempt {
         .Ok(summary) => {
-            std.sys.write_text(out_path, summary.svg)?
-            emit_line("Wrote sheet ${summary.sheet_id} for ${building.id} (${summary.panel_count} panels: ${summary.view_count} views, ${summary.schedule_count} schedules) to ${out_path}: ${summary.register_line} | design ${summary.design_digest}")?
+            let written: Result<str, scarpa.model.ModelError> = if out_path.ends_with(".pdf") {
+                let title = "${summary.sheet_id} ${summary.title} — ${building.id} (model-derived documentation sheet, ${spec.page.tag()})"
+                let subject = "${building.id} — ${building.name}"
+                try { scarpa.pdf.svg_to_pdf(summary.svg, spec.page.width_mm(), spec.page.height_mm(), 1.0, title, subject)? }
+            } else {
+                .Ok(summary.svg)
+            }
+            match written {
+                .Ok(bytes) => {
+                    std.sys.write_text(out_path, bytes)?
+                    emit_line("Wrote sheet ${summary.sheet_id} for ${building.id} (${summary.panel_count} panels: ${summary.view_count} views, ${summary.schedule_count} schedules) to ${out_path}: ${summary.register_line} | design ${summary.design_digest}")?
+                },
+                .Err(error) => fail_document("sheet", path, error)?,
+            }
         },
         .Err(error) => fail_document("sheet", path, error)?,
     }
@@ -731,8 +814,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     else if arguments[0] == "schedule" {
         if arguments.len() != 4 {
             reject_input("schedule needs BUILDING.json, OUTPUT.(txt|svg) and spaces|openings|takeoff|types|instances|materials")
-        } else if !(arguments[2].ends_with(".txt") || arguments[2].ends_with(".svg")) {
-            reject_input("schedule output must end with .txt (text table) or .svg (SVG table)")
+        } else if !(arguments[2].ends_with(".txt") || arguments[2].ends_with(".svg") || arguments[2].ends_with(".pdf")) {
+            reject_input("schedule output must end with .txt (text table), .svg (SVG table) or .pdf (vector PDF)")
         } else {
             match scarpa.schedules.parse_schedule_kind(arguments[3]) {
                 .Some(kind) => { schedule_command(arguments, kind)?; 0 },
@@ -743,21 +826,30 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     else if arguments[0] == "sheet" {
         if arguments.len() < 6 {
             reject_input("sheet needs BUILDING.json, OUTPUT.svg, SHEET_ID, TITLE and 1..6 panels (VIEW[@<scale_denominator>] or schedule:spaces|openings|takeoff|types|instances|materials)")
-        } else if !arguments[2].ends_with(".svg") {
-            reject_input("sheet output must end with .svg (the sheet is written as SVG)")
+        } else if !(arguments[2].ends_with(".svg") || arguments[2].ends_with(".pdf")) {
+            reject_input("sheet output must end with .svg (vector SVG sheet) or .pdf (vector PDF sheet)")
         } else {
             let panels: Vec<scarpa.sheet.SheetPanel> = []
             let bad_panel = false
+            let mut_page = scarpa.sheet.SheetPage.A2
             for i in 5..arguments.len() {
-                match parse_sheet_panel(arguments[i]) {
-                    .Some(panel) => panels.push(panel),
-                    .None => { bad_panel = true },
+                if arguments[i].starts_with("page:") {
+                    let tag = arguments[i][5..arguments[i].len()].clone()
+                    match scarpa.sheet.parse_sheet_page(tag) {
+                        .Some(chosen) => { mut_page = chosen },
+                        .None => { bad_panel = true },
+                    }
+                } else {
+                    match parse_sheet_panel(arguments[i]) {
+                        .Some(panel) => panels.push(panel),
+                        .None => { bad_panel = true },
+                    }
                 }
             }
             if bad_panel {
-                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff|types|instances|materials")
+                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff|types|instances|materials; optional page:A3|A2|A1|A0 selects the paper size (default A2)")
             } else {
-                sheet_command(arguments, panels)?
+                sheet_command(arguments, panels, mut_page)?
                 0
             }
         }

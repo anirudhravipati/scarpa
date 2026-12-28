@@ -10,7 +10,7 @@ re-pinned together by the Phase 8b N1 datum correction — see
 A7 review: ACCEPT** (stands at `main` `3243126`, digest `af1bf84b6a8b`;
 **re-affirmed for the re-pinned digest `a968fd79f198`** at the PR #14 review,
 head `b09fdf11`, N1 closed);
-Consultant D-scoring is outstanding. Phase 7 adds a materials-density sibling of this fixture and the
+Consultant D-scoring is recorded: families 2.89 (pack 2.56). Phase 7 adds a materials-density sibling of this fixture and the
 coupled layer-edit surface — see
 [docs/fixtures/office-archetype-families-materials.md](office-archetype-families-materials.md)
 and [docs/phase7-assemblies.md](../phase7-assemblies.md).

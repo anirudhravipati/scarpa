@@ -2,274 +2,277 @@
 <title>A301 Mid-rise office archetype: element types schedule (39 types, 479 instances) — office-archetype-families (model-derived documentation sheet, A2)</title>
 <desc>Deterministic Scarpa documentation sheet composed from the evaluated model: exact-scale views, schedules and titleblock. A model-derived drawing, not a surveyed drawing and not a photoreal render.</desc>
 <rect x="0" y="0" width="594" height="420" fill="#FBFAF7"/>
-<rect x="8" y="8" width="578" height="404" fill="none" stroke="#B9B3A6" stroke-width="0.5"/>
-<rect x="10.00" y="10.00" width="442.00" height="400.00" fill="#FFFFFF" stroke="#B9B3A6" stroke-width="0.25"/>
-<text x="12.40" y="14.40" font-size="2.8" font-weight="700" fill="#1B222A">Element types — instances, total area and volume</text>
-<text x="12.40" y="18.00" font-size="2.35" font-weight="700" fill="#1B222A">type_id</text>
-<text x="147.93" y="18.00" font-size="2.35" font-weight="700" fill="#1B222A">kind</text>
-<text x="247.49" y="18.00" font-size="2.35" font-weight="700" fill="#1B222A" text-anchor="end">instances</text>
-<text x="343.67" y="18.00" font-size="2.35" font-weight="700" fill="#1B222A" text-anchor="end">total_area_m2</text>
-<text x="448.60" y="18.00" font-size="2.35" font-weight="700" fill="#1B222A" text-anchor="end">total_volume_m3</text>
-<text x="12.40" y="23.40" font-size="2.35" font-weight="400" fill="#1B222A">external-wall</text>
-<text x="147.93" y="23.40" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="23.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
-<text x="343.67" y="23.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1755.600</text>
-<text x="448.60" y="23.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">147.060</text>
-<line x1="12.40" y1="24.60" x2="449.60" y2="24.60" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="27.80" font-size="2.35" font-weight="400" fill="#1B222A">external-return-wall</text>
-<text x="147.93" y="27.80" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="27.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
-<text x="343.67" y="27.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1727.880</text>
-<text x="448.60" y="27.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">518.364</text>
-<line x1="12.40" y1="29.00" x2="449.60" y2="29.00" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="32.20" font-size="2.35" font-weight="400" fill="#1B222A">core-wall</text>
-<text x="147.93" y="32.20" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="32.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
-<text x="343.67" y="32.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">924.000</text>
-<text x="448.60" y="32.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">271.908</text>
-<line x1="12.40" y1="33.40" x2="449.60" y2="33.40" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="36.60" font-size="2.35" font-weight="400" fill="#1B222A">core-wall-return</text>
-<text x="147.93" y="36.60" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="36.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
-<text x="343.67" y="36.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">526.680</text>
-<text x="448.60" y="36.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">158.004</text>
-<line x1="12.40" y1="37.80" x2="449.60" y2="37.80" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="41.00" font-size="2.35" font-weight="400" fill="#1B222A">meet-partition</text>
-<text x="147.93" y="41.00" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="41.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">21</text>
-<text x="343.67" y="41.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">296.100</text>
-<text x="448.60" y="41.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">44.415</text>
-<line x1="12.40" y1="42.20" x2="449.60" y2="42.20" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="45.40" font-size="2.35" font-weight="400" fill="#1B222A">meet-front-partition</text>
-<text x="147.93" y="45.40" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="45.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="45.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">387.450</text>
-<text x="448.60" y="45.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">51.503</text>
-<line x1="12.40" y1="46.60" x2="449.60" y2="46.60" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="49.80" font-size="2.35" font-weight="400" fill="#1B222A">core-partition-9300</text>
-<text x="147.93" y="49.80" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="49.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="49.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">195.300</text>
-<text x="448.60" y="49.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">23.184</text>
-<line x1="12.40" y1="51.00" x2="449.60" y2="51.00" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="54.20" font-size="2.35" font-weight="400" fill="#1B222A">core-partition-8100</text>
-<text x="147.93" y="54.20" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="54.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="54.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">170.100</text>
-<text x="448.60" y="54.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">26.082</text>
-<line x1="12.40" y1="55.40" x2="449.60" y2="55.40" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="58.60" font-size="2.35" font-weight="400" fill="#1B222A">core-partition-8800</text>
-<text x="147.93" y="58.60" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="58.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
-<text x="343.67" y="58.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">369.600</text>
-<text x="448.60" y="58.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">73.920</text>
-<line x1="12.40" y1="59.80" x2="449.60" y2="59.80" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="63.00" font-size="2.35" font-weight="400" fill="#1B222A">core-partition-4000</text>
-<text x="147.93" y="63.00" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="63.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
-<text x="343.67" y="63.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">168.000</text>
-<text x="448.60" y="63.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">33.600</text>
-<line x1="12.40" y1="64.20" x2="449.60" y2="64.20" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="67.40" font-size="2.35" font-weight="400" fill="#1B222A">core-partition-6500</text>
-<text x="147.93" y="67.40" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="67.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="67.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">136.500</text>
-<text x="448.60" y="67.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">27.300</text>
-<line x1="12.40" y1="68.60" x2="449.60" y2="68.60" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="71.80" font-size="2.35" font-weight="400" fill="#1B222A">core-partition-5300</text>
-<text x="147.93" y="71.80" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="71.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="71.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">111.300</text>
-<text x="448.60" y="71.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">22.260</text>
-<line x1="12.40" y1="73.00" x2="449.60" y2="73.00" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="76.20" font-size="2.35" font-weight="400" fill="#1B222A">core-partition-3800</text>
-<text x="147.93" y="76.20" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="76.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="76.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">79.800</text>
-<text x="448.60" y="76.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">15.960</text>
-<line x1="12.40" y1="77.40" x2="449.60" y2="77.40" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="80.60" font-size="2.35" font-weight="400" fill="#1B222A">core-partition-14200</text>
-<text x="147.93" y="80.60" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="80.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="80.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">298.200</text>
-<text x="448.60" y="80.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">48.762</text>
-<line x1="12.40" y1="81.80" x2="449.60" y2="81.80" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="85.00" font-size="2.35" font-weight="400" fill="#1B222A">core-partition-3100</text>
-<text x="147.93" y="85.00" font-size="2.35" font-weight="400" fill="#1B222A">wall</text>
-<text x="247.49" y="85.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">21</text>
-<text x="343.67" y="85.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">195.300</text>
-<text x="448.60" y="85.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">39.060</text>
-<line x1="12.40" y1="86.20" x2="449.60" y2="86.20" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="89.40" font-size="2.35" font-weight="400" fill="#1B222A">interior-column</text>
-<text x="147.93" y="89.40" font-size="2.35" font-weight="400" fill="#1B222A">column</text>
-<text x="247.49" y="89.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">56</text>
-<text x="343.67" y="89.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">14.000</text>
-<text x="448.60" y="89.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">46.200</text>
-<line x1="12.40" y1="90.60" x2="449.60" y2="90.60" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="93.80" font-size="2.35" font-weight="400" fill="#1B222A">ground-slab</text>
-<text x="147.93" y="93.80" font-size="2.35" font-weight="400" fill="#1B222A">slab</text>
-<text x="247.49" y="93.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1</text>
-<text x="343.67" y="93.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1444.000</text>
-<text x="448.60" y="93.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">433.200</text>
-<line x1="12.40" y1="95.00" x2="449.60" y2="95.00" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="98.20" font-size="2.35" font-weight="400" fill="#1B222A">floor-slab</text>
-<text x="147.93" y="98.20" font-size="2.35" font-weight="400" fill="#1B222A">slab</text>
-<text x="247.49" y="98.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">6</text>
-<text x="343.67" y="98.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">8664.000</text>
-<text x="448.60" y="98.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">2599.200</text>
-<line x1="12.40" y1="99.40" x2="449.60" y2="99.40" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="102.60" font-size="2.35" font-weight="400" fill="#1B222A">roof-slab</text>
-<text x="147.93" y="102.60" font-size="2.35" font-weight="400" fill="#1B222A">slab</text>
-<text x="247.49" y="102.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1</text>
-<text x="343.67" y="102.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1444.000</text>
-<text x="448.60" y="102.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">433.200</text>
-<line x1="12.40" y1="103.80" x2="449.60" y2="103.80" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="107.00" font-size="2.35" font-weight="400" fill="#1B222A">ribbon-window</text>
-<text x="147.93" y="107.00" font-size="2.35" font-weight="400" fill="#1B222A">opening</text>
-<text x="247.49" y="107.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">15</text>
-<text x="343.67" y="107.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1258.200</text>
-<text x="448.60" y="107.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">377.460</text>
-<line x1="12.40" y1="108.20" x2="449.60" y2="108.20" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="111.40" font-size="2.35" font-weight="400" fill="#1B222A">door-900</text>
-<text x="147.93" y="111.40" font-size="2.35" font-weight="400" fill="#1B222A">opening</text>
-<text x="247.49" y="111.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">49</text>
-<text x="343.67" y="111.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">92.610</text>
-<text x="448.60" y="111.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">18.522</text>
-<line x1="12.40" y1="112.60" x2="449.60" y2="112.60" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="115.80" font-size="2.35" font-weight="400" fill="#1B222A">door-1000</text>
-<text x="147.93" y="115.80" font-size="2.35" font-weight="400" fill="#1B222A">opening</text>
-<text x="247.49" y="115.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">28</text>
-<text x="343.67" y="115.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">58.800</text>
-<text x="448.60" y="115.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">9.555</text>
-<line x1="12.40" y1="117.00" x2="449.60" y2="117.00" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="120.20" font-size="2.35" font-weight="400" fill="#1B222A">door-1200</text>
-<text x="147.93" y="120.20" font-size="2.35" font-weight="400" fill="#1B222A">opening</text>
-<text x="247.49" y="120.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="120.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">17.640</text>
-<text x="448.60" y="120.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">5.292</text>
-<line x1="12.40" y1="121.40" x2="449.60" y2="121.40" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="124.60" font-size="2.35" font-weight="400" fill="#1B222A">door-1500</text>
-<text x="147.93" y="124.60" font-size="2.35" font-weight="400" fill="#1B222A">opening</text>
-<text x="247.49" y="124.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">21</text>
-<text x="343.67" y="124.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">66.150</text>
-<text x="448.60" y="124.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">13.230</text>
-<line x1="12.40" y1="125.80" x2="449.60" y2="125.80" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="129.00" font-size="2.35" font-weight="400" fill="#1B222A">door-entrance</text>
-<text x="147.93" y="129.00" font-size="2.35" font-weight="400" fill="#1B222A">opening</text>
-<text x="247.49" y="129.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1</text>
-<text x="343.67" y="129.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7.200</text>
-<text x="448.60" y="129.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">2.160</text>
-<line x1="12.40" y1="130.20" x2="449.60" y2="130.20" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="133.40" font-size="2.35" font-weight="400" fill="#1B222A">open-office-south</text>
-<text x="147.93" y="133.40" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="133.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="133.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">2698.483</text>
-<text x="448.60" y="133.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">8095.448</text>
-<line x1="12.40" y1="134.60" x2="449.60" y2="134.60" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="137.80" font-size="2.35" font-weight="400" fill="#1B222A">open-office-west</text>
-<text x="147.93" y="137.80" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="137.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="137.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">730.800</text>
-<text x="448.60" y="137.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">2192.400</text>
-<line x1="12.40" y1="139.00" x2="449.60" y2="139.00" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="142.20" font-size="2.35" font-weight="400" fill="#1B222A">open-office-east</text>
-<text x="147.93" y="142.20" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="142.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="142.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">730.800</text>
-<text x="448.60" y="142.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">2192.400</text>
-<line x1="12.40" y1="143.40" x2="449.60" y2="143.40" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="146.60" font-size="2.35" font-weight="400" fill="#1B222A">open-office-north</text>
-<text x="147.93" y="146.60" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="146.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="146.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">3324.860</text>
-<text x="448.60" y="146.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">9974.580</text>
-<line x1="12.40" y1="147.80" x2="449.60" y2="147.80" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="151.00" font-size="2.35" font-weight="400" fill="#1B222A">meeting-room</text>
-<text x="147.93" y="151.00" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="151.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">21</text>
-<text x="343.67" y="151.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">592.200</text>
-<text x="448.60" y="151.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1776.600</text>
-<line x1="12.40" y1="152.20" x2="449.60" y2="152.20" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="155.40" font-size="2.35" font-weight="400" fill="#1B222A">core-circulation</text>
-<text x="147.93" y="155.40" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="155.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="155.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">533.820</text>
-<text x="448.60" y="155.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">1601.460</text>
-<line x1="12.40" y1="156.60" x2="449.60" y2="156.60" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="159.80" font-size="2.35" font-weight="400" fill="#1B222A">stair-well</text>
-<text x="147.93" y="159.80" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="159.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
-<text x="343.67" y="159.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">295.680</text>
-<text x="448.60" y="159.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">887.040</text>
-<line x1="12.40" y1="161.00" x2="449.60" y2="161.00" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="164.20" font-size="2.35" font-weight="400" fill="#1B222A">lift-well</text>
-<text x="147.93" y="164.20" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="164.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="164.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">172.900</text>
-<text x="448.60" y="164.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">518.700</text>
-<line x1="12.40" y1="165.40" x2="449.60" y2="165.40" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="168.60" font-size="2.35" font-weight="400" fill="#1B222A">plant-room</text>
-<text x="147.93" y="168.60" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="168.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="168.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">69.160</text>
-<text x="448.60" y="168.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">207.480</text>
-<line x1="12.40" y1="169.80" x2="449.60" y2="169.80" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="173.00" font-size="2.35" font-weight="400" fill="#1B222A">it-room</text>
-<text x="147.93" y="173.00" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="173.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="173.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">66.500</text>
-<text x="448.60" y="173.00" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">199.500</text>
-<line x1="12.40" y1="174.20" x2="449.60" y2="174.20" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="177.40" font-size="2.35" font-weight="400" fill="#1B222A">wc-male</text>
-<text x="147.93" y="177.40" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="177.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="177.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">84.630</text>
-<text x="448.60" y="177.40" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">253.890</text>
-<line x1="12.40" y1="178.60" x2="449.60" y2="178.60" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="181.80" font-size="2.35" font-weight="400" fill="#1B222A">wc-female</text>
-<text x="147.93" y="181.80" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="181.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="181.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">84.630</text>
-<text x="448.60" y="181.80" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">253.890</text>
-<line x1="12.40" y1="183.00" x2="449.60" y2="183.00" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="186.20" font-size="2.35" font-weight="400" fill="#1B222A">wc-accessible</text>
-<text x="147.93" y="186.20" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="186.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="186.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">65.100</text>
-<text x="448.60" y="186.20" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">195.300</text>
-<line x1="12.40" y1="187.40" x2="449.60" y2="187.40" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="190.60" font-size="2.35" font-weight="400" fill="#1B222A">cleaner-store</text>
-<text x="147.93" y="190.60" font-size="2.35" font-weight="400" fill="#1B222A">room</text>
-<text x="247.49" y="190.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
-<text x="343.67" y="190.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">60.760</text>
-<text x="448.60" y="190.60" font-size="2.35" font-weight="400" fill="#1B222A" text-anchor="end">182.280</text>
-<line x1="12.40" y1="191.80" x2="449.60" y2="191.80" stroke="#E2DDD0" stroke-width="0.1"/>
-<text x="12.40" y="199.60" font-size="2.35" font-weight="700" fill="#1B222A">Totals: 39 declared types; 479 instances; bases are per type kind and not summed across kinds</text>
-<text x="12.40" y="203.60" font-size="2.05" fill="#4B5560">Closed-form totals over each type&apos;s resolved instances; area and volume bases differ by type kind (wall: gross elevation area / net volume; column and slab: plan area / net volume; opening: opening area / removed host volume; room: declared floor area / declared envelope volume) and are never summed across kinds. No formulas, constraints or nested families in v6.</text>
-<rect x="456.00" y="10.00" width="128.00" height="400.00" fill="#FFFFFF" stroke="#B9B3A6" stroke-width="0.35"/>
+<rect x="8" y="8" width="578" height="404" fill="none" stroke="#857F72" stroke-width="0.5"/>
+<rect x="10.00" y="10.00" width="442.00" height="400.00" fill="#FFFFFF" stroke="#857F72" stroke-width="0.25"/>
+<text x="12.40" y="14.40" font-size="3.0" font-weight="700" fill="#1B222A">Element types — instances, total area and volume</text>
+<text x="12.40" y="18.00" font-size="2.5" font-weight="700" fill="#1B222A">type_id</text>
+<text x="147.93" y="18.00" font-size="2.5" font-weight="700" fill="#1B222A">kind</text>
+<text x="247.49" y="18.00" font-size="2.5" font-weight="700" fill="#1B222A" text-anchor="end">instances</text>
+<text x="343.67" y="18.00" font-size="2.5" font-weight="700" fill="#1B222A" text-anchor="end">total_area_m2</text>
+<text x="448.60" y="18.00" font-size="2.5" font-weight="700" fill="#1B222A" text-anchor="end">total_volume_m3</text>
+<text x="12.40" y="23.40" font-size="2.5" font-weight="400" fill="#1B222A">external-wall</text>
+<text x="147.93" y="23.40" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="23.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
+<text x="343.67" y="23.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1755.600</text>
+<text x="448.60" y="23.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">147.060</text>
+<line x1="12.40" y1="24.60" x2="449.60" y2="24.60" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="27.80" font-size="2.5" font-weight="400" fill="#1B222A">external-return-wall</text>
+<text x="147.93" y="27.80" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="27.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
+<text x="343.67" y="27.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1727.880</text>
+<text x="448.60" y="27.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">518.364</text>
+<line x1="12.40" y1="29.00" x2="449.60" y2="29.00" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="32.20" font-size="2.5" font-weight="400" fill="#1B222A">core-wall</text>
+<text x="147.93" y="32.20" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="32.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
+<text x="343.67" y="32.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">924.000</text>
+<text x="448.60" y="32.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">271.908</text>
+<line x1="12.40" y1="33.40" x2="449.60" y2="33.40" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="36.60" font-size="2.5" font-weight="400" fill="#1B222A">core-wall-return</text>
+<text x="147.93" y="36.60" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="36.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
+<text x="343.67" y="36.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">526.680</text>
+<text x="448.60" y="36.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">158.004</text>
+<line x1="12.40" y1="37.80" x2="449.60" y2="37.80" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="41.00" font-size="2.5" font-weight="400" fill="#1B222A">meet-partition</text>
+<text x="147.93" y="41.00" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="41.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">21</text>
+<text x="343.67" y="41.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">296.100</text>
+<text x="448.60" y="41.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">44.415</text>
+<line x1="12.40" y1="42.20" x2="449.60" y2="42.20" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="45.40" font-size="2.5" font-weight="400" fill="#1B222A">meet-front-partition</text>
+<text x="147.93" y="45.40" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="45.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="45.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">387.450</text>
+<text x="448.60" y="45.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">51.503</text>
+<line x1="12.40" y1="46.60" x2="449.60" y2="46.60" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="49.80" font-size="2.5" font-weight="400" fill="#1B222A">core-partition-9300</text>
+<text x="147.93" y="49.80" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="49.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="49.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">195.300</text>
+<text x="448.60" y="49.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">23.184</text>
+<line x1="12.40" y1="51.00" x2="449.60" y2="51.00" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="54.20" font-size="2.5" font-weight="400" fill="#1B222A">core-partition-8100</text>
+<text x="147.93" y="54.20" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="54.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="54.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">170.100</text>
+<text x="448.60" y="54.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">26.082</text>
+<line x1="12.40" y1="55.40" x2="449.60" y2="55.40" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="58.60" font-size="2.5" font-weight="400" fill="#1B222A">core-partition-8800</text>
+<text x="147.93" y="58.60" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="58.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
+<text x="343.67" y="58.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">369.600</text>
+<text x="448.60" y="58.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">73.920</text>
+<line x1="12.40" y1="59.80" x2="449.60" y2="59.80" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="63.00" font-size="2.5" font-weight="400" fill="#1B222A">core-partition-4000</text>
+<text x="147.93" y="63.00" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="63.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
+<text x="343.67" y="63.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">168.000</text>
+<text x="448.60" y="63.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">33.600</text>
+<line x1="12.40" y1="64.20" x2="449.60" y2="64.20" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="67.40" font-size="2.5" font-weight="400" fill="#1B222A">core-partition-6500</text>
+<text x="147.93" y="67.40" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="67.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="67.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">136.500</text>
+<text x="448.60" y="67.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">27.300</text>
+<line x1="12.40" y1="68.60" x2="449.60" y2="68.60" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="71.80" font-size="2.5" font-weight="400" fill="#1B222A">core-partition-5300</text>
+<text x="147.93" y="71.80" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="71.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="71.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">111.300</text>
+<text x="448.60" y="71.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">22.260</text>
+<line x1="12.40" y1="73.00" x2="449.60" y2="73.00" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="76.20" font-size="2.5" font-weight="400" fill="#1B222A">core-partition-3800</text>
+<text x="147.93" y="76.20" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="76.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="76.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">79.800</text>
+<text x="448.60" y="76.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">15.960</text>
+<line x1="12.40" y1="77.40" x2="449.60" y2="77.40" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="80.60" font-size="2.5" font-weight="400" fill="#1B222A">core-partition-14200</text>
+<text x="147.93" y="80.60" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="80.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="80.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">298.200</text>
+<text x="448.60" y="80.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">48.762</text>
+<line x1="12.40" y1="81.80" x2="449.60" y2="81.80" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="85.00" font-size="2.5" font-weight="400" fill="#1B222A">core-partition-3100</text>
+<text x="147.93" y="85.00" font-size="2.5" font-weight="400" fill="#1B222A">wall</text>
+<text x="247.49" y="85.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">21</text>
+<text x="343.67" y="85.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">195.300</text>
+<text x="448.60" y="85.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">39.060</text>
+<line x1="12.40" y1="86.20" x2="449.60" y2="86.20" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="89.40" font-size="2.5" font-weight="400" fill="#1B222A">interior-column</text>
+<text x="147.93" y="89.40" font-size="2.5" font-weight="400" fill="#1B222A">column</text>
+<text x="247.49" y="89.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">56</text>
+<text x="343.67" y="89.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">14.000</text>
+<text x="448.60" y="89.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">46.200</text>
+<line x1="12.40" y1="90.60" x2="449.60" y2="90.60" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="93.80" font-size="2.5" font-weight="400" fill="#1B222A">ground-slab</text>
+<text x="147.93" y="93.80" font-size="2.5" font-weight="400" fill="#1B222A">slab</text>
+<text x="247.49" y="93.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1</text>
+<text x="343.67" y="93.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1444.000</text>
+<text x="448.60" y="93.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">433.200</text>
+<line x1="12.40" y1="95.00" x2="449.60" y2="95.00" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="98.20" font-size="2.5" font-weight="400" fill="#1B222A">floor-slab</text>
+<text x="147.93" y="98.20" font-size="2.5" font-weight="400" fill="#1B222A">slab</text>
+<text x="247.49" y="98.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">6</text>
+<text x="343.67" y="98.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">8664.000</text>
+<text x="448.60" y="98.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">2599.200</text>
+<line x1="12.40" y1="99.40" x2="449.60" y2="99.40" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="102.60" font-size="2.5" font-weight="400" fill="#1B222A">roof-slab</text>
+<text x="147.93" y="102.60" font-size="2.5" font-weight="400" fill="#1B222A">slab</text>
+<text x="247.49" y="102.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1</text>
+<text x="343.67" y="102.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1444.000</text>
+<text x="448.60" y="102.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">433.200</text>
+<line x1="12.40" y1="103.80" x2="449.60" y2="103.80" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="107.00" font-size="2.5" font-weight="400" fill="#1B222A">ribbon-window</text>
+<text x="147.93" y="107.00" font-size="2.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="247.49" y="107.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">15</text>
+<text x="343.67" y="107.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1258.200</text>
+<text x="448.60" y="107.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">377.460</text>
+<line x1="12.40" y1="108.20" x2="449.60" y2="108.20" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="111.40" font-size="2.5" font-weight="400" fill="#1B222A">door-900</text>
+<text x="147.93" y="111.40" font-size="2.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="247.49" y="111.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">49</text>
+<text x="343.67" y="111.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">92.610</text>
+<text x="448.60" y="111.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">18.522</text>
+<line x1="12.40" y1="112.60" x2="449.60" y2="112.60" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="115.80" font-size="2.5" font-weight="400" fill="#1B222A">door-1000</text>
+<text x="147.93" y="115.80" font-size="2.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="247.49" y="115.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">28</text>
+<text x="343.67" y="115.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">58.800</text>
+<text x="448.60" y="115.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">9.555</text>
+<line x1="12.40" y1="117.00" x2="449.60" y2="117.00" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="120.20" font-size="2.5" font-weight="400" fill="#1B222A">door-1200</text>
+<text x="147.93" y="120.20" font-size="2.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="247.49" y="120.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="120.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">17.640</text>
+<text x="448.60" y="120.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">5.292</text>
+<line x1="12.40" y1="121.40" x2="449.60" y2="121.40" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="124.60" font-size="2.5" font-weight="400" fill="#1B222A">door-1500</text>
+<text x="147.93" y="124.60" font-size="2.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="247.49" y="124.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">21</text>
+<text x="343.67" y="124.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">66.150</text>
+<text x="448.60" y="124.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">13.230</text>
+<line x1="12.40" y1="125.80" x2="449.60" y2="125.80" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="129.00" font-size="2.5" font-weight="400" fill="#1B222A">door-entrance</text>
+<text x="147.93" y="129.00" font-size="2.5" font-weight="400" fill="#1B222A">opening</text>
+<text x="247.49" y="129.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1</text>
+<text x="343.67" y="129.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7.200</text>
+<text x="448.60" y="129.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">2.160</text>
+<line x1="12.40" y1="130.20" x2="449.60" y2="130.20" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="133.40" font-size="2.5" font-weight="400" fill="#1B222A">open-office-south</text>
+<text x="147.93" y="133.40" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="133.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="133.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">2698.483</text>
+<text x="448.60" y="133.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">8095.448</text>
+<line x1="12.40" y1="134.60" x2="449.60" y2="134.60" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="137.80" font-size="2.5" font-weight="400" fill="#1B222A">open-office-west</text>
+<text x="147.93" y="137.80" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="137.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="137.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">730.800</text>
+<text x="448.60" y="137.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">2192.400</text>
+<line x1="12.40" y1="139.00" x2="449.60" y2="139.00" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="142.20" font-size="2.5" font-weight="400" fill="#1B222A">open-office-east</text>
+<text x="147.93" y="142.20" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="142.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="142.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">730.800</text>
+<text x="448.60" y="142.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">2192.400</text>
+<line x1="12.40" y1="143.40" x2="449.60" y2="143.40" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="146.60" font-size="2.5" font-weight="400" fill="#1B222A">open-office-north</text>
+<text x="147.93" y="146.60" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="146.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="146.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">3324.860</text>
+<text x="448.60" y="146.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">9974.580</text>
+<line x1="12.40" y1="147.80" x2="449.60" y2="147.80" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="151.00" font-size="2.5" font-weight="400" fill="#1B222A">meeting-room</text>
+<text x="147.93" y="151.00" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="151.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">21</text>
+<text x="343.67" y="151.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">592.200</text>
+<text x="448.60" y="151.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1776.600</text>
+<line x1="12.40" y1="152.20" x2="449.60" y2="152.20" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="155.40" font-size="2.5" font-weight="400" fill="#1B222A">core-circulation</text>
+<text x="147.93" y="155.40" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="155.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="155.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">533.820</text>
+<text x="448.60" y="155.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">1601.460</text>
+<line x1="12.40" y1="156.60" x2="449.60" y2="156.60" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="159.80" font-size="2.5" font-weight="400" fill="#1B222A">stair-well</text>
+<text x="147.93" y="159.80" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="159.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">14</text>
+<text x="343.67" y="159.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">295.680</text>
+<text x="448.60" y="159.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">887.040</text>
+<line x1="12.40" y1="161.00" x2="449.60" y2="161.00" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="164.20" font-size="2.5" font-weight="400" fill="#1B222A">lift-well</text>
+<text x="147.93" y="164.20" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="164.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="164.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">172.900</text>
+<text x="448.60" y="164.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">518.700</text>
+<line x1="12.40" y1="165.40" x2="449.60" y2="165.40" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="168.60" font-size="2.5" font-weight="400" fill="#1B222A">plant-room</text>
+<text x="147.93" y="168.60" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="168.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="168.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">69.160</text>
+<text x="448.60" y="168.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">207.480</text>
+<line x1="12.40" y1="169.80" x2="449.60" y2="169.80" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="173.00" font-size="2.5" font-weight="400" fill="#1B222A">it-room</text>
+<text x="147.93" y="173.00" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="173.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="173.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">66.500</text>
+<text x="448.60" y="173.00" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">199.500</text>
+<line x1="12.40" y1="174.20" x2="449.60" y2="174.20" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="177.40" font-size="2.5" font-weight="400" fill="#1B222A">wc-male</text>
+<text x="147.93" y="177.40" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="177.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="177.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">84.630</text>
+<text x="448.60" y="177.40" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">253.890</text>
+<line x1="12.40" y1="178.60" x2="449.60" y2="178.60" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="181.80" font-size="2.5" font-weight="400" fill="#1B222A">wc-female</text>
+<text x="147.93" y="181.80" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="181.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="181.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">84.630</text>
+<text x="448.60" y="181.80" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">253.890</text>
+<line x1="12.40" y1="183.00" x2="449.60" y2="183.00" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="186.20" font-size="2.5" font-weight="400" fill="#1B222A">wc-accessible</text>
+<text x="147.93" y="186.20" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="186.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="186.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">65.100</text>
+<text x="448.60" y="186.20" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">195.300</text>
+<line x1="12.40" y1="187.40" x2="449.60" y2="187.40" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="190.60" font-size="2.5" font-weight="400" fill="#1B222A">cleaner-store</text>
+<text x="147.93" y="190.60" font-size="2.5" font-weight="400" fill="#1B222A">room</text>
+<text x="247.49" y="190.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">7</text>
+<text x="343.67" y="190.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">60.760</text>
+<text x="448.60" y="190.60" font-size="2.5" font-weight="400" fill="#1B222A" text-anchor="end">182.280</text>
+<line x1="12.40" y1="191.80" x2="449.60" y2="191.80" stroke="#8F897B" stroke-width="0.18"/>
+<text x="12.40" y="199.60" font-size="2.5" font-weight="700" fill="#1B222A">Totals: 39 declared types; 479 instances; bases are per type kind and not summed across kinds</text>
+<text x="12.40" y="203.60" font-size="2.5" fill="#4B5560">Closed-form totals over each type&apos;s resolved instances; area and volume bases differ by type kind (wall: gross elevation area / net volume; column and slab: plan area / net volume; opening: opening area / removed host volume; room: declared floor area / declared envelope volume) and are never summed across kinds. No formulas, constraints or nested</text>
+<text x="12.40" y="207.00" font-size="2.5" fill="#4B5560">families in v6.</text>
+<rect x="456.00" y="10.00" width="128.00" height="400.00" fill="#FFFFFF" stroke="#857F72" stroke-width="0.35"/>
 <text x="460.00" y="20.00" font-size="6.0" font-weight="700" fill="#1B222A">SCARPA</text>
-<text x="460.00" y="24.60" font-size="2.1" fill="#4B5560">model-derived building documentation</text>
-<line x1="460.00" y1="27.20" x2="580.00" y2="27.20" stroke="#1B222A" stroke-width="0.45"/>
-<text x="460.00" y="31.60" font-size="2.0" fill="#4B5560">SHEET</text>
-<text x="460.00" y="40.20" font-size="9.0" font-weight="700" fill="#1B222A">A301</text>
-<text x="460.00" y="45.40" font-size="3.0" font-weight="700" fill="#1B222A">Mid-rise office archetype: element types schedule (39 types, 479 instances)</text>
-<line x1="460.00" y1="50.60" x2="580.00" y2="50.60" stroke="#B9B3A6" stroke-width="0.25"/>
-<text x="460.00" y="55.60" font-size="2.0" fill="#4B5560">Project / building</text>
-<text x="460.00" y="59.10" font-size="2.4" fill="#1B222A">office-archetype-families — Mid-rise office archetype, families re-expression (authored UK</text>
-<text x="460.00" y="62.60" font-size="2.4" fill="#1B222A">programme, not a real named building)</text>
-<text x="460.00" y="67.70" font-size="2.0" fill="#4B5560">Model</text>
-<text x="460.00" y="71.20" font-size="2.4" fill="#1B222A">schema v6 | design a968fd79f198 | units: m, m2, m3 | nominal source, not a surveyed building</text>
-<text x="460.00" y="76.30" font-size="2.0" fill="#4B5560">Scales</text>
-<text x="460.00" y="79.80" font-size="2.4" fill="#1B222A">no view panels (schedules only)</text>
-<text x="460.00" y="84.90" font-size="2.0" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
-<text x="460.00" y="88.40" font-size="2.4" fill="#1B222A">Ground floor +0.000 m; Level 1 +3.600 m; Level 2 +7.200 m; Level 3 +10.800 m; Level 4 +14.400 m;</text>
-<text x="460.00" y="91.90" font-size="2.4" fill="#1B222A">Level 5 +18.000 m; Level 6 +21.600 m; Roof (TOS) +25.200 m</text>
-<text x="460.00" y="97.00" font-size="2.0" fill="#4B5560">Panels</text>
-<text x="460.00" y="100.50" font-size="2.4" fill="#1B222A">Element types — instances, total area and volume</text>
-<text x="460.00" y="105.60" font-size="2.0" fill="#4B5560">Register</text>
-<text x="460.00" y="109.10" font-size="2.4" fill="#1B222A">FACTS 0 / DERIVED 119 / ESTIMATES 0; model-derived drawing from the declared nominal model</text>
-<text x="460.00" y="112.60" font-size="2.4" fill="#1B222A">— not a surveyed drawing</text>
-<text x="460.00" y="117.70" font-size="2.0" fill="#4B5560">Notes</text>
-<text x="460.00" y="121.20" font-size="2.4" fill="#1B222A">Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are diagnostic</text>
-<text x="460.00" y="124.70" font-size="2.4" fill="#1B222A">evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill.</text>
+<text x="460.00" y="24.80" font-size="2.5" fill="#4B5560">model-derived building documentation</text>
+<line x1="460.00" y1="27.60" x2="580.00" y2="27.60" stroke="#1B222A" stroke-width="0.25"/>
+<text x="460.00" y="31.80" font-size="2.5" fill="#4B5560">SHEET</text>
+<text x="460.00" y="41.50" font-size="9.0" font-weight="700" fill="#1B222A">A301</text>
+<text x="460.00" y="47.10" font-size="3.5" font-weight="700" fill="#1B222A">Mid-rise office archetype: element types schedule (39 types, 479</text>
+<text x="460.00" y="51.80" font-size="3.5" font-weight="700" fill="#1B222A">instances)</text>
+<text x="460.00" y="108.88" font-size="2.5" fill="#4B5560">Project / building</text>
+<text x="460.00" y="112.28" font-size="2.5" fill="#1B222A">office-archetype-families — Mid-rise office archetype, families re-expression (authored UK</text>
+<text x="460.00" y="115.68" font-size="2.5" fill="#1B222A">programme, not a real named building)</text>
+<text x="460.00" y="148.42" font-size="2.5" fill="#4B5560">Model</text>
+<text x="460.00" y="151.82" font-size="2.5" fill="#1B222A">schema v6 | design a968fd79f198 | units: m, m2, m3 | nominal source, not a surveyed</text>
+<text x="460.00" y="155.22" font-size="2.5" fill="#1B222A">building</text>
+<text x="460.00" y="187.96" font-size="2.5" fill="#4B5560">Scales</text>
+<text x="460.00" y="191.36" font-size="2.5" fill="#1B222A">no view panels (schedules only)</text>
+<text x="460.00" y="224.10" font-size="2.5" fill="#4B5560">Panels</text>
+<text x="460.00" y="227.50" font-size="2.5" fill="#1B222A">Element types — instances, total area and volume</text>
+<text x="460.00" y="287.98" font-size="2.5" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
+<text x="460.00" y="291.38" font-size="2.5" fill="#1B222A">Ground floor +0.000 m; Level 1 +3.600 m; Level 2 +7.200 m; Level 3 +10.800 m; Level 4</text>
+<text x="460.00" y="294.78" font-size="2.5" fill="#1B222A">+14.400 m; Level 5 +18.000 m; Level 6 +21.600 m; Roof (TOS) +25.200 m</text>
+<text x="460.00" y="355.26" font-size="2.5" fill="#4B5560">Register</text>
+<text x="460.00" y="358.66" font-size="2.5" fill="#1B222A">FACTS 0 / DERIVED 119 / ESTIMATES 0; model-derived drawing from the declared</text>
+<text x="460.00" y="362.06" font-size="2.5" fill="#1B222A">nominal model — not a surveyed drawing</text>
+<text x="460.00" y="394.80" font-size="2.5" fill="#4B5560">Notes</text>
+<text x="460.00" y="398.20" font-size="2.5" fill="#1B222A">Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are</text>
+<text x="460.00" y="401.60" font-size="2.5" fill="#1B222A">diagnostic evaluated-material colours, not a photoreal rendering; cut poche is a flat</text>
+<text x="460.00" y="405.00" font-size="2.5" fill="#1B222A">cut-plane fill.</text>
 </svg>

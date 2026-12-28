@@ -1,0 +1,466 @@
+{
+ "header": {
+  "commit": "194e734",
+  "branch": "feature/scarpa-phase9-issuable-set",
+  "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-phase9\\build\\scarpa-phase9.exe",
+  "built_binary_sha256": "ed102ad27c94ba3f9c5c762a915645520c5dc2fd820cad8da194c777c5147c84",
+  "blood_version": "blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)",
+  "os": "Windows-11-10.0.26300-SP0",
+  "edge_version": "159.0.4402.78",
+  "font_resolved": "'Segoe UI' (pinned stack first family; system font, no downloads)",
+  "python": "3.14.5",
+  "pillow": "12.3.0"
+ },
+ "summary": {
+  "total": 23,
+  "passed": 23,
+  "failed": 0,
+  "waived": 0,
+  "not_implemented": 0,
+  "overall": "PASS"
+ },
+ "captures": [
+  {
+   "id": "ordinary-house-sheet-a101",
+   "input": "docs/renders/ordinary-house-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/ordinary-house-sheet-a101.png",
+   "sha256": "ce51a1cd89da15e4f3afc333be849089e0cfc42b5cd3b4761ea0d7d6a4d3a57c",
+   "bytes": 156882,
+   "capture_ms": 1001
+  },
+  {
+   "id": "hapco-house-26-4-sheet-a101",
+   "input": "docs/renders/hapco-house-26-4-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/hapco-house-26-4-sheet-a101.png",
+   "sha256": "797ea8f91c02118253469f42ad6df3a6faa6a9d6d39bd5bd25ec3fd83083f163",
+   "bytes": 154210,
+   "capture_ms": 1005
+  },
+  {
+   "id": "hapco-house-26-4-sheet-a201",
+   "input": "docs/renders/hapco-house-26-4-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/hapco-house-26-4-sheet-a201.png",
+   "sha256": "700bfd14d09adee437757cccdca28c61575075300f9a21faa7574442852da253",
+   "bytes": 143513,
+   "capture_ms": 987
+  },
+  {
+   "id": "school-archetype-sheet-a101",
+   "input": "docs/renders/school-archetype-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/school-archetype-sheet-a101.png",
+   "sha256": "43c6045086baca59b322600645b1d90c4bb51110b8bc77b2433d7b0ec795b802",
+   "bytes": 206171,
+   "capture_ms": 1054
+  },
+  {
+   "id": "school-archetype-sheet-a201",
+   "input": "docs/renders/school-archetype-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/school-archetype-sheet-a201.png",
+   "sha256": "54cee1a0495f1071d77b282698317ca5636df02e79a25da74382b2b22afb17b3",
+   "bytes": 111941,
+   "capture_ms": 1035
+  },
+  {
+   "id": "school-archetype-sheet-a301",
+   "input": "docs/renders/school-archetype-sheet-a301.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/school-archetype-sheet-a301.png",
+   "sha256": "8c9a5b02447cd191ced3e2f94f6a8df2b12d3cb5f42172ef6cb649b76833b12b",
+   "bytes": 254882,
+   "capture_ms": 1060
+  },
+  {
+   "id": "office-archetype-sheet-a101",
+   "input": "docs/renders/office-archetype-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-sheet-a101.png",
+   "sha256": "b299a32175904f1459ddbbba9500c4612b218e64894eb3ba2b04d8c67247f57e",
+   "bytes": 254451,
+   "capture_ms": 1141
+  },
+  {
+   "id": "office-archetype-sheet-a201",
+   "input": "docs/renders/office-archetype-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-sheet-a201.png",
+   "sha256": "41ffc24acf077353ec377eada761758852036481b434dd3aa97d0ef7ec78567c",
+   "bytes": 273934,
+   "capture_ms": 1286
+  },
+  {
+   "id": "office-archetype-families-sheet-a101",
+   "input": "docs/renders/office-archetype-families-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-sheet-a101.png",
+   "sha256": "97940bca1192155a89ca7d0ac05170210c8ad925f6135282ce2011ae1863b139",
+   "bytes": 291684,
+   "capture_ms": 1187
+  },
+  {
+   "id": "office-archetype-families-sheet-a201",
+   "input": "docs/renders/office-archetype-families-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-sheet-a201.png",
+   "sha256": "b97da1426d4080a5afbb2218194c4264407df8f8541f273057321d0dad3a7fa0",
+   "bytes": 204629,
+   "capture_ms": 1237
+  },
+  {
+   "id": "office-archetype-families-sheet-a301",
+   "input": "docs/renders/office-archetype-families-sheet-a301.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-sheet-a301.png",
+   "sha256": "8944efd4a1586fbdc25dc77298483ca0ae11743b7f48b9b95d0000298944334f",
+   "bytes": 116146,
+   "capture_ms": 991
+  },
+  {
+   "id": "office-archetype-families-materials-sheet-a101",
+   "input": "docs/renders/office-archetype-families-materials-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-materials-sheet-a101.png",
+   "sha256": "1f603796cca4ea2ffe207b2ebdc02df5ba7a00d1cc3cc54d9437b6ae69ffae37",
+   "bytes": 273836,
+   "capture_ms": 1142
+  },
+  {
+   "id": "office-archetype-families-materials-edited-sheet-a101",
+   "input": "docs/renders/office-archetype-families-materials-edited-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
+   "sha256": "cef5e10a32fdf9c10f4deed760ca5601abca65fe2edc36419d219c5041e55027",
+   "bytes": 274647,
+   "capture_ms": 1132
+  }
+ ],
+ "checks": [
+  {
+   "id": "P9-14",
+   "requirement": "EV-H / P9-14 artifact byte identity",
+   "observed": "141 of 141 committed artifacts regenerate byte-identically",
+   "expected": "every committed render, sheet and schedule byte-identical to regeneration",
+   "tolerance": "exact bytes",
+   "result": "PASS",
+   "evidence": "report.json:regen_mismatches"
+  },
+  {
+   "id": "EV-H",
+   "requirement": "EV-H determinism",
+   "observed": "re-render of the A101 sheet and the instances schedule byte-identical: True",
+   "expected": "byte-identical",
+   "tolerance": "exact bytes",
+   "result": "PASS",
+   "evidence": "report.json:determinism"
+  },
+  {
+   "id": "P9-01",
+   "requirement": "EV-B / P9-01 / TY-1 / AC-8 header and text fit",
+   "observed": "worst measured text right overrun 0.00 px (none); 26607 texts measured; outside-canvas texts 0",
+   "expected": "zero text right edge beyond the canvas (<= 0.5 px)",
+   "tolerance": "0.5 px",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "EV-B-clearance",
+   "requirement": "EV-B text/text clearance",
+   "observed": "0 text/text box overlaps (>0.3 unit both axes)",
+   "expected": "0 overlaps",
+   "tolerance": "0.3 unit",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "TY-1",
+   "requirement": "TY-1 diagnostic type floor",
+   "observed": "minimum diagnostic/schedule text 10.00 px",
+   "expected": ">= 10 px",
+   "tolerance": "0 px",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "P9-02",
+   "requirement": "P9-02 / TY-3 sheet type floor",
+   "observed": "minimum sheet text 2.50 mm (docs/renders/ordinary-house-sheet-a101.svg); 2729 sheet texts",
+   "expected": ">= 2.5 mm",
+   "tolerance": "0 mm",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "EV-C-text",
+   "requirement": "EV-C / CO-1 text contrast",
+   "observed": "minimum text token contrast against its backgrounds 6.55:1",
+   "expected": ">= 4.5:1",
+   "tolerance": "0",
+   "result": "PASS",
+   "evidence": "metrics/contrast.json"
+  },
+  {
+   "id": "CO-2",
+   "requirement": "EV-C / CO-2 non-text structural contrast",
+   "observed": "minimum structural stroke contrast 3.00:1 over 4 structural colours (#20262C, #7B8590, #857F72, #8F897B)",
+   "expected": ">= 3:1",
+   "tolerance": "0",
+   "result": "PASS",
+   "evidence": "metrics/contrast.json"
+  },
+  {
+   "id": "P9-15",
+   "requirement": "P9-15 renderer fragment fidelity (A facet seams, B clip seams, C fill-seam weights)",
+   "observed": "ordinary-house elevation round timber column (x 487.46..494.88): 2 silhouette lines, 0 interior facet seams; ordinary-house axonometric at x=226.37: 1 ink line(s), 0 outside the 8.47 px source edge; fill-seam strokes at face weight: elevation True (69 polygons), sheet True (1716 polygons); min ink-vs-fill contrast 3.03:1; positive controls: facet seam True, clip stub True, light fill seam True",
+   "expected": "zero stroked facet seams inside the curved column (silhouettes only), zero stroked clip seams at the x=226.37 repro, fill seams at the face weight; positive controls flagged",
+   "tolerance": "0 / 0 / 0",
+   "result": "PASS",
+   "evidence": "metrics/fragment-fidelity.json"
+  },
+  {
+   "id": "P9-03",
+   "requirement": "P9-03 layer-band cuts",
+   "observed": "neutral-role polygon share in canonical plans/sections: ordinary-house-plan-ground 0.00% (7 fills), school-archetype-plan 0.00% (5 fills), office-archetype-plan-ground 0.00% (5 fills), office-archetype-families-plan-ground 0.00% (5 fills), office-archetype-families-materials-plan-ground 0.00% (5 fills), school-archetype-section-cross 0.00% (11 fills), office-archetype-section-y19m 17.34% (6 fills), office-archetype-section-x13m5 0.00% (12 fills), office-archetype-families-section-x13m5 0.00% (13 fills), office-archetype-families-section-y19m 2.84% (10 fills)",
+   "expected": "neutral share <= 5% in every canonical plan; >= 3 distinct fills in every plan and section",
+   "tolerance": "5%",
+   "result": "PASS",
+   "evidence": "metrics/layer-bands.json"
+  },
+  {
+   "id": "P9-06",
+   "requirement": "P9-06 / LW-5 dimension extension lines",
+   "observed": "witness lines = 2 x dimension labels with 0.18 mm / 0.6 px stroke and measured overshoot 2.0 mm / 4.0 px: ordinary-house-plan-ground.svg 4/4 over [4.0], ordinary-house-section-x6m.svg 2/2 over [4.0], school-archetype-plan.svg 4/4 over [4.0], ordinary-house-sheet-a101.svg 6/6 over [2.0], school-archetype-sheet-a101.svg 8/8 over [2.0]",
+   "expected": "two per dimension, gap 1.0-1.5 mm, overshoot 1.5-2.5 mm (2-3 px / 3-5 px)",
+   "tolerance": "0.5 mm / 1 px",
+   "result": "PASS",
+   "evidence": "metrics/extension-lines.json"
+  },
+  {
+   "id": "P9-08",
+   "requirement": "P9-08 opening storey column",
+   "observed": "text + schedule SVG + embedded A101 panel carry the storey column: ordinary-house 5 rows (5 claimed, 0 not claimed), office-archetype 121 rows (121 claimed, 0 not claimed), office-archetype-families 121 rows (121 claimed, 0 not claimed), school-archetype 57 rows (57 claimed, 0 not claimed); panel header True",
+   "expected": "storey column with declared level + elevation or not claimed; text rows = SVG rows",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/storey-column.json"
+  },
+  {
+   "id": "P9-09",
+   "requirement": "P9-09 titleblock vertical composition",
+   "observed": "largest empty vertical gap per sheet: ordinary-house a101 51.0 mm, hapco-house-26-4 a101 51.7 mm, hapco-house-26-4 a201 51.9 mm, school-archetype a101 50.9 mm, school-archetype a201 51.1 mm, school-archetype a301 58.0 mm, office-archetype a101 49.5 mm, office-archetype a201 50.4 mm, office-archetype-families a101 49.5 mm, office-archetype-families a201 50.4 mm, office-archetype-families a301 58.0 mm, office-archetype-families-materials a101 47.8 mm, office-archetype-families-materials-edited a101 47.8 mm; legend bottom anchors: 410.0, 410.0, 410.0, 410.0, 410.0, None, 410.0, 410.0, 410.0, 410.0, None, 410.0, 410.0",
+   "expected": "<= 60 mm on A2; legend bottom-anchored at page_h - 10 mm +/-0.1 mm; shared left margin",
+   "tolerance": "0.1 mm",
+   "result": "PASS",
+   "evidence": "metrics/titleblock.json"
+  },
+  {
+   "id": "P9-02-a3",
+   "requirement": "P9-02 / TY-3 A3 capture (420 x 297 mm): type floor, titleblock gap cap, legend anchor",
+   "observed": "ordinary-house-a3 viewBox A3, min font 2.50 mm (measured 2.50 mm), titleblock largest gap 26.4 mm (cap 42.4), legend bottom 287.0 mm, capture [1587, 1122]; school-archetype-a3 viewBox A3, min font 2.50 mm (measured 2.50 mm), titleblock largest gap 27.9 mm (cap 42.4), legend bottom 287.0 mm, capture [1587, 1122]; office-archetype-a3 viewBox A3, min font 2.50 mm (measured 2.50 mm), titleblock largest gap 27.2 mm (cap 42.4), legend bottom 287.0 mm, capture [1587, 1122]",
+   "expected": "three A3 sheets: viewBox 0 0 420 297; min text >= 2.5 mm (font-size and measured); titleblock largest gap <= 60 x 297/420 = 42.4 mm; legend bottom-anchored at 287.0 mm; text inside the canvas; Edge capture at 1587 x 1122",
+   "tolerance": "2.5 mm / 42.4 mm / 0.5 px",
+   "result": "PASS",
+   "evidence": "metrics/a3-capture.json"
+  },
+  {
+   "id": "P9-05",
+   "requirement": "P9-05 vector PDF",
+   "observed": "sheet PDFs: 13/13 page box = paper mm +/-0.1, 1 page, text = SVG text set, Title/Subject, no timestamps, byte-identical re-run; schedule PDFs: 19, page count = schedule pages, A2 box, text covered; raster parity at 150 dpi (3508 x 2480, WinRT rasterised at 300 dpi and box-filtered; text boxes masked for the declared Helvetica-vs-Segoe-UI font substitution): ordinary-house-sheet-a101 0.000%, school-archetype-sheet-a101 0.000%, office-archetype-families-sheet-a101 0.000%",
+   "expected": "page box = paper mm +/-0.1; one PDF page per sheet/schedule page; extracted text = SVG text; differing pixels <= 0.5% outside substituted-font glyph boxes; deterministic; metadata; no timestamps; no /Image",
+   "tolerance": "0.1 mm / 0.5% / exact bytes",
+   "result": "PASS",
+   "evidence": "metrics/pdf.json, metrics/pdf-parity.json"
+  },
+  {
+   "id": "P9-05-vector",
+   "requirement": "P9-05 vector-content equality with the SVG (DC brief rev 3): arcs, sweeps and element counts",
+   "observed": "13 sheet PDFs: 128 SVG arcs, 128 matched to a PDF stroked polyline, 0 missing, 0 wrong sweep (>7.5 deg), 0 wrong radius (>0.02 mm); max |sweep error| 0.01 deg; element counts (rect/line/polygon/circle/path) equal: True",
+   "expected": "every SVG arc has a matching PDF stroked polyline with the same endpoints, constant radius and exact sweep (<= 7.5 deg); PDF element counts equal the SVG element counts",
+   "tolerance": "0 missing / 0 wrong / 7.5 deg",
+   "result": "PASS",
+   "evidence": "metrics/pdf-vector-equality.json"
+  },
+  {
+   "id": "P9-05-sensitivity",
+   "requirement": "P9-05 sensitivity controls (one deleted 0.13 mm hatch stroke; one deleted arc) \u2014 opt-in -SensitivityProbe",
+   "observed": "parity: deleted one 152.00 mm 0.13 mm hatch stroke (stroke block 8672) from a copy of the office-archetype-families-sheet-a101 PDF: differing pixels outside the text mask rose from 0.000% to 0.010% (+889 px = +0.0102% of the page); vector: deleted one arc stroke polyline from a copy of the same PDF: arc missing count 0 -> 1 (matched 31 -> 30) of 31 SVG arcs, so the vector-equality check catches a deleted arc",
+   "expected": "the box-filtered parity measure responds to one missing 0.13 mm hairline (rise >= 0.005% of the page; one missing hairline on A2 is far below the 0.5% budget) and the vector-equality check catches a deleted arc",
+   "tolerance": "rise > 0 / missing >= 1",
+   "result": "PASS",
+   "evidence": "metrics/pdf-parity-sensitivity.json"
+  },
+  {
+   "id": "P9-07",
+   "requirement": "P9-07 paginated schedule sheets",
+   "observed": "19 schedules: fixed page frame (height = width * 420/594), page k of N once per page, totals once on the last page, every text-schedule row present exactly once; multi-page schedules: school-archetype-spaces 2 pages / 31 rows, school-archetype-openings 3 pages / 57 rows, school-archetype-takeoff 2 pages / 36 rows, office-archetype-spaces 5 pages / 119 rows, office-archetype-openings 5 pages / 121 rows, office-archetype-takeoff 9 pages / 239 rows, office-archetype-families-spaces 5 pages / 119 rows, office-archetype-families-openings 5 pages / 121 rows, office-archetype-families-takeoff 9 pages / 239 rows, office-archetype-families-types 2 pages / 39 rows, office-archetype-families-instances 18 pages / 479 rows",
+   "expected": "fixed page size; repeated header and register on every page; totals once; rows cover the source exactly once; page k of N; zero-row page explicit",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/pagination.json"
+  },
+  {
+   "id": "P9-10",
+   "requirement": "P9-10 / EV-F stress state matrix",
+   "observed": "14 states across 6 stress fixtures (empty, long names + CJK/emoji, 18 materials, missing claims, 121 openings, 5-12 mm layers): empty-building/schedule_svg=PASS, long-names/render=PASS, long-names/schedule_svg=PASS, long-names/schedule_pdf=PASS, many-materials/render=PASS, many-materials/schedule_svg=PASS, missing-claims/render=PASS, missing-claims/schedule_svg=PASS ...",
+   "expected": "each state passes for its output kind or fails typed (exit 1, typed message, no output file)",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/state-matrix.json"
+  },
+  {
+   "id": "P9-13",
+   "requirement": "P9-13 cross-output consistency sweep",
+   "observed": "fact ground-south-interior floor area 44.969 m2 equal across plain render tag, spaces schedule text, spaces schedule SVG, sheet A101 panel and extracted PDF text; register clause present on every output kind",
+   "expected": "the same fact equals across render caption, sheet, schedule text, schedule SVG and PDF",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/cross-output.json"
+  },
+  {
+   "id": "P9-12",
+   "requirement": "EV-E / P9-12 goldens",
+   "observed": "13 canonical sheet captures compared with the committed goldens; max differing px 0.0%",
+   "expected": "diff budget 0.10% at DPR 1 with per-channel tolerance 2",
+   "tolerance": "0.10%",
+   "result": "PASS",
+   "evidence": "metrics/goldens.json"
+  },
+  {
+   "id": "P9-11",
+   "requirement": "P9-11 greyscale proof",
+   "observed": "greyscale proof saved at docs/design-eval/phase9/greyscale-ordinary-house-a101.png; plan fills 7 colours, minimum luminance separation 0.0129",
+   "expected": "bands and fills distinguishable in greyscale (nearest two plan fills differ by >= 0.01 relative luminance; distinct hatch patterns back the palette)",
+   "tolerance": "0.01",
+   "result": "PASS",
+   "evidence": "metrics/greyscale.json"
+  },
+  {
+   "id": "P9-04",
+   "requirement": "P9-04 / CO-6 hatch",
+   "observed": "13 unique hatch signatures over the 16-slot palette (neutral none); hatch lines in 6 artifacts, clipped inside fill polygons, ink coverage <= 35%, vector only: ordinary-house-plan-ground 0.1%, school-archetype-plan 0.5%, office-archetype-plan-ground 0.7%, office-archetype-families-plan-ground 1.0%, ordinary-house-sheet-a101 0.6%, office-archetype-families-sheet-a101 0.5%",
+   "expected": "unique signatures; hatch clipped inside polygons; coverage <= 35%; vector only; legend swatch carries hatch",
+   "tolerance": "0.02 unit / 35%",
+   "result": "PASS",
+   "evidence": "metrics/hatch.json"
+  }
+ ],
+ "regen_mismatches": [],
+ "pixel_diffs": [
+  {
+   "golden": "ordinary-house-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "hapco-house-26-4-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "hapco-house-26-4-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "school-archetype-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "school-archetype-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "school-archetype-sheet-a301",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-sheet-a301",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-materials-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-materials-edited-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  }
+ ],
+ "goldens_changed": [],
+ "state_matrix": [],
+ "waivers": [],
+ "rerun": {
+  "command": "pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha>",
+  "command_with_sensitivity_probe": "pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe",
+  "sensitivity_probe_enabled": true,
+  "environment": "Windows, Blood 0.0.23, Edge 159 headless, Python 3.14.5 + Pillow 12.3.0, Segoe UI"
+ }
+}

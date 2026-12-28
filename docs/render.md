@@ -328,7 +328,12 @@ model and honesty limits):
   offset with perpendicular end ticks, and the computed value text placed as a
   movable label (see **Clearance** below: beside the line's left end above it
   for a horizontal span, below the lower tick for a vertical span, then
-  alternate candidates). No extension lines are drawn. Horizontal (X/Y)
+  alternate candidates). **Phase 9 extension (witness) lines:** two per
+  dimension (class `ann-witness`), each running perpendicular to the
+  dimension line from its anchor to the dimension-line end and past it —
+  sheet gap 1.25 mm, overshoot 2.0 mm, 0.18 mm stroke; diagnostic gap 2.5 px,
+  overshoot 4.0 px, 0.6 px stroke (LW-5). A witness line is not drawn when
+  the anchor sits closer than the gap. Horizontal (X/Y)
   dimensions appear in plan cuts; vertical (Z) dimensions in elevations and
   sections at a gap left of the drawing;
 - **view markers** — section cut lines (dash-dot) with look arrows at both
@@ -374,10 +379,21 @@ labels across the committed SVGs, with positive controls for both kinds, and
 pins the typed refusal on both no-clear sites (an interior dimension, a dense
 marker set).
 
-**Lineweights.** Cut views use a role-based hierarchy: cut faces (cut caps with
-face group `Cut`, `CutPoche`, `SectionLayer`) heaviest (1.2 px diagnostic,
-0.34 mm sheet), evaluated surface outlines 0.9 px / 0.24 mm, `BeyondCut`
-hairlines 0.5 px / 0.14 mm. Uncut views keep the Phase 0–4 weights.
+**Lineweights (Phase 9, ISO 128 series, LW-1 … LW-3).** Sheet strokes are
+only {0.13, 0.18, 0.25, 0.35, 0.50} mm: cut faces (cut caps with face group
+`Cut`, `CutPoche`, `SectionLayer`) 0.35 mm, evaluated surface outlines
+0.25 mm, annotation lines (datums, grids, dimension lines, witness lines,
+ticks, bubbles, markers, swings, reveals), layer-band boundaries on fills
+and table rules 0.18 mm, `BeyondCut` hairlines and hatch lines 0.13 mm,
+panel frames 0.25 mm, titleblock border 0.35 mm, sheet border 0.50 mm.
+Diagnostic pixel weights: cut 1.2 px (dark edge `#20262C`), evaluated face
+0.9 px, annotation 0.6–0.8 px, `BeyondCut` 0.5 px; polygon fill-seam strokes
+at the face weight — 0.9 px diagnostic / 0.25 mm sheet (the polygon's own
+fill colour), confirmed on every committed polygon (`src/render.blood` emits
+face weight for the fill seam; ordinary-house-plan-ground 1 698 polygons at
+0.9 px, ordinary-house-sheet-a101 1 716 polygons at 0.25 mm). The former
+0.10 / 0.12 / 0.14 / 0.20 / 0.22 / 0.24 / 0.28 / 0.30 / 0.34 / 0.45 mm
+widths are gone.
 
 **BeyondCut.** In a section view, solids wholly on the kept side draw with the
 `BeyondCut` role in their evaluated colour faded 55 % toward white; the caption
@@ -385,8 +401,18 @@ and legend note say so.
 
 **Sheets.** `SheetSpec.page` selects A3/A2/A1/A0 landscape (A2 default); the
 `<title>` metadata names the page, so even an explicitly selected A2 sheet
-differs from the Phase 4 sheets in that title line. Hatch patterns and PDF
-export are not implemented.
+differs from the Phase 4 sheets in that title line. **Phase 9** adds the
+material hatch convention, the titleblock vertical composition (P9-09),
+paginated schedule sheets (P9-07) and vector PDF export (P9-05;
+docs/phase9-issuable-set.md). A `sheet` or `schedule` output path ending in
+`.pdf` writes a deterministic vector PDF of the same document instead of the
+SVG (`src/pdf.blood`): every drawing element becomes a PDF path, text is
+real extractable text in the standard-14 Helvetica / Helvetica-Bold with
+WinAnsi encoding (not embedded, no PDF/A claim; a code point outside WinAnsi
+fails typed `pdf text encoding`), the page box is the paper size in points,
+`/Title` and `/Subject` are written, there are no timestamps and no image
+XObjects, and the output is byte-identical on re-run. `scarpa schedule …
+<out>.pdf` writes one PDF page per paginated schedule page.
 
 ## Phase 6 — instance-derived elements render like authored ones
 
@@ -409,9 +435,13 @@ rendered views. Phase 7 adds the `materials` schedule kind (`scarpa schedule …
 materials`, `schedule:materials` sheet panel) — a declared-material takeoff,
 not a rendered view — and the materials fixture's own committed renders under
 `docs/renders/office-archetype-families-materials-*.svg` (byte-checked by
-`tests/phase7_tests.blood`). Family walls are `FixedEnvelope` (projected), so
-their cut faces draw neutral poche (`#B9C0C7`) and no committed Phase 7
-render shows layer-band colour; after the Phase 8b N1 datum correction the
+`tests/phase7_tests.blood`). Family walls are `FixedEnvelope` (projected); until Phase 9 their cut faces
+drew neutral poche (`#B9C0C7`) and no Phase 7 render showed layer-band
+colour. **Phase 9** draws declared layer bands on every cut face and wall
+end of a `FixedEnvelope` element whose stack is a constant tiling stack
+(authored and family-resolved), anchored on the placement-frame datum, so
+the committed families and materials plans and sections now show the
+precast/insulation/gypsum bands. After the Phase 8b N1 datum correction the
 edited state's committed ground plan draws the 325 mm wall bands growing
 **inward** on the 38 × 38 m frame (3.61 → 3.91 px at the fitted scale of
 12.04 px/m; 1.2 → 1.3 mm at 1:250 on the A101 sheet) with both dimensions
@@ -617,11 +647,12 @@ Temporary renders from tests/builds stay under the ignored `build/` directory
   A legend may list a colour whose far faces are fully occluded.
 - No agent/effect overlays, no solver fields, no annual-energy or physical
   claims; static field evaluation only.
-- The diagnostic title line (21 px bold, unwrapped) is not width-checked
-  against the canvas, so a long building name runs past the right edge (for
-  example the materials fixture's title is about 1.9–2.0 k px wide on the
-  1120 px canvas) — a known cosmetic limit, pre-existing and unchanged by
-  Phase 7.
+- **Phase 9 header fit:** the diagnostic title (21 px bold), header line,
+  facts and faces lines, caption sentences and legend notes wrap at the
+  1120 px canvas width with the deterministic em estimate; the drawing
+  area, legend, strip and caption shift down by the extra header lines and
+  the canvas grows with them (P9-01 / AC-8). Nothing is clipped, ellipsised
+  or scaled down. The former unwrapped-title overrun is fixed.
 - `render` is a command on the existing CLI, not a new application.
 - Phase 2 sheets and schedules are separate documentation outputs
   (`scarpa.sheet`, `scarpa.schedules`); this diagnostic renderer is unchanged

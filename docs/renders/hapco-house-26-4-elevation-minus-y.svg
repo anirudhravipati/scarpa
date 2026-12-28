@@ -1,138 +1,182 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="832" viewBox="0 0 1120 832" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="947" viewBox="0 0 1120 947" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
 <title>hapco-house-26-4 - HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey (elevation evaluated-geometry diagnostic)</title>
 <desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>
-<rect x="0" y="0" width="1120" height="832" fill="#F1EEE7"/>
-<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">hapco-house-26-4 - HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey</text>
-<text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | elevation view | orthographic | looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)</text>
-<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 5edc9313d1a6 | 12 geometry entities | 17 prisms | 0 height cells | 3 profile regions | bbox 11.1379 x 7.0358 x 5.0657 m</text>
-<text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated solids after CSG | 17 evaluated material patches | 10 drawn visible fragments after exact occlusion clipping | 22 viewer-facing faces</text>
-<rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
-<rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
-<rect x="36" y="594.0" width="788" height="70.0" fill="#FBFAF7"/>
-<line x1="36" y1="594.0" x2="824" y2="594.0" stroke="#CBC4B6" stroke-width="1"/>
-<polygon points="367.14,331.18 367.14,413.53 328.65,413.53 328.65,331.18" fill="#9C755F" stroke="#9C755F" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="367.14" y1="331.18" x2="367.14" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="367.14" y1="413.53" x2="328.65" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="328.65" y1="413.53" x2="328.65" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="328.65" y1="331.18" x2="367.14" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<polygon points="523.23,331.18 523.23,375.04 484.74,375.04 484.74,331.18" fill="#9C755F" stroke="#9C755F" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="523.23" y1="331.18" x2="523.23" y2="375.04" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="523.23" y1="375.04" x2="484.74" y2="375.04" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="484.74" y1="375.04" x2="484.74" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="484.74" y1="331.18" x2="523.23" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<polygon points="328.65,331.18 328.65,413.53 313.68,413.53 313.68,331.18" fill="#76B7B2" stroke="#76B7B2" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="328.65" y1="331.18" x2="328.65" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="328.65" y1="413.53" x2="313.68" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="313.68" y1="413.53" x2="313.68" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<polygon points="484.74,331.18 484.74,413.53 367.14,413.53 367.14,331.18" fill="#76B7B2" stroke="#76B7B2" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="484.74" y1="331.18" x2="484.74" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="484.74" y1="413.53" x2="367.14" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="367.14" y1="413.53" x2="367.14" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="367.14" y1="331.18" x2="484.74" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<polygon points="790.00,331.18 790.00,413.53 523.23,413.53 523.23,331.18" fill="#76B7B2" stroke="#76B7B2" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="790.00" y1="331.18" x2="790.00" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="790.00" y1="413.53" x2="523.23" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="523.23" y1="413.53" x2="523.23" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="523.23" y1="331.18" x2="790.00" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<polygon points="484.74,375.04 523.23,375.04 523.23,413.53 484.74,413.53" fill="#76B7B2" stroke="#76B7B2" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="484.74" y1="375.04" x2="523.23" y2="375.04" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="523.23" y1="375.04" x2="523.23" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="523.23" y1="413.53" x2="484.74" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="484.74" y1="413.53" x2="484.74" y2="375.04" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<polygon points="313.68,413.53 659.65,413.53 659.65,419.95 313.68,419.95" fill="#B9C0C7" stroke="#B9C0C7" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="313.68" y1="413.53" x2="659.65" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="659.65" y1="413.53" x2="659.65" y2="419.95" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="659.65" y1="419.95" x2="313.68" y2="419.95" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="313.68" y1="419.95" x2="313.68" y2="413.53" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<polygon points="659.65,464.04 790.00,464.04 790.00,468.32 659.65,468.32" fill="#B9C0C7" stroke="#B9C0C7" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="659.65" y1="464.04" x2="790.00" y2="464.04" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="790.00" y1="464.04" x2="790.00" y2="468.32" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="790.00" y1="468.32" x2="659.65" y2="468.32" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="659.65" y1="468.32" x2="659.65" y2="464.04" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<polygon points="790.00,251.68 790.00,326.90 313.68,326.90 313.68,251.68" fill="#A4576E" stroke="#A4576E" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="790.00" y1="251.68" x2="790.00" y2="326.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="790.00" y1="326.90" x2="313.68" y2="326.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="313.68" y1="326.90" x2="313.68" y2="251.68" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="313.68" y1="251.68" x2="790.00" y2="251.68" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<polygon points="790.00,326.90 790.00,331.18 313.68,331.18 313.68,326.90" fill="#A4576E" stroke="#A4576E" stroke-width="0.45" stroke-linejoin="round"/>
-<line x1="790.00" y1="326.90" x2="790.00" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="790.00" y1="331.18" x2="313.68" y2="331.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="313.68" y1="331.18" x2="313.68" y2="326.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="313.68" y1="326.90" x2="790.00" y2="326.90" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
-<line x1="285.10" y1="464.04" x2="818.58" y2="464.04" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
-<text x="109.15" y="460.04" font-size="9.5" fill="#4B5560">Garage floor (lower datum) +0.000 m</text>
-<line x1="285.10" y1="413.53" x2="818.58" y2="413.53" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
-<text x="147.72" y="409.53" font-size="9.5" fill="#4B5560">Raised living floor +1.181 m</text>
-<line x1="285.10" y1="311.42" x2="818.58" y2="311.42" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
-<text x="187.05" y="307.42" font-size="9.5" fill="#4B5560">Wall plate +3.569 m</text>
-<line x1="285.10" y1="251.68" x2="818.58" y2="251.68" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
-<text x="187.05" y="247.68" font-size="9.5" fill="#4B5560">Roof ridge +4.966 m</text>
-<line x1="313.68" y1="481.32" x2="313.68" y2="238.68" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
-<circle cx="313.68" cy="230.68" r="8" fill="#FBFAF7" stroke="#1B222A" stroke-width="0.9"/>
-<text class="ann-bubble" x="310.51" y="233.76" font-size="8.8" fill="#1B222A">A</text>
-<line x1="379.67" y1="481.32" x2="379.67" y2="238.68" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
-<circle cx="379.67" cy="230.68" r="8" fill="#FBFAF7" stroke="#1B222A" stroke-width="0.9"/>
-<text class="ann-bubble" x="376.50" y="233.76" font-size="8.8" fill="#1B222A">B</text>
-<line x1="659.65" y1="481.32" x2="659.65" y2="238.68" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
-<circle cx="659.65" cy="230.68" r="8" fill="#FBFAF7" stroke="#1B222A" stroke-width="0.9"/>
-<text class="ann-bubble" x="656.48" y="233.76" font-size="8.8" fill="#1B222A">C</text>
-<line x1="790.00" y1="481.32" x2="790.00" y2="238.68" stroke="#7B8590" stroke-width="0.9" stroke-dasharray="4 3"/>
-<circle cx="790.00" cy="230.68" r="8" fill="#FBFAF7" stroke="#1B222A" stroke-width="0.9"/>
-<text class="ann-bubble" x="786.83" y="233.76" font-size="8.8" fill="#1B222A">D</text>
-<line x1="270.91" y1="464.04" x2="270.91" y2="311.42" stroke="#1B222A" stroke-width="1.1"/>
-<line x1="267.41" y1="464.04" x2="274.41" y2="464.04" stroke="#1B222A" stroke-width="1.1"/>
-<line x1="267.41" y1="311.42" x2="274.41" y2="311.42" stroke="#1B222A" stroke-width="1.1"/>
-<text class="ann-dim" x="230.95" y="480.54" font-size="9" fill="#4B5560">3.569 m</text>
-<text x="852" y="136" font-size="13" font-weight="700" fill="#1B222A">Materials</text>
-<text x="852" y="152" font-size="10" fill="#4B5560">evaluated material id to flat colour</text>
-<rect x="852" y="167.0" width="16" height="11" fill="#76B7B2" stroke="#20262C" stroke-width="0.6"/>
-<text x="876" y="176.0" font-size="11.5" fill="#1B222A">wood-cladding</text>
-<rect x="852" y="189.0" width="16" height="11" fill="#A4576E" stroke="#20262C" stroke-width="0.6"/>
-<text x="876" y="198.0" font-size="11.5" fill="#1B222A">corrugated-metal</text>
-<rect x="852" y="211.0" width="16" height="11" fill="#9C755F" stroke="#20262C" stroke-width="0.6"/>
-<text x="876" y="220.0" font-size="11.5" fill="#1B222A">clear-glass</text>
-<rect x="852" y="235.0" width="16" height="11" fill="#B9C0C7" stroke="#20262C" stroke-width="0.6"/>
-<text x="876" y="244.0" font-size="11.5" fill="#1B222A">unmapped / neutral face</text>
-<line x1="852" y1="262.0" x2="1068" y2="262.0" stroke="#CBC4B6" stroke-width="1"/>
-<text x="852" y="281.0" font-size="9.5" fill="#4B5560">Surface patches: colour = evaluated</text>
-<text x="852" y="294.5" font-size="9.5" fill="#4B5560">material at the patch midpoint.</text>
-<text x="852" y="308.0" font-size="9.5" fill="#4B5560">Coupled datum face = first declared layer</text>
-<text x="852" y="321.5" font-size="9.5" fill="#4B5560">(outward -Y here); opposite face =</text>
-<text x="852" y="335.0" font-size="9.5" fill="#4B5560">last declared layer. EnvelopeCoupled cut</text>
-<text x="852" y="348.5" font-size="9.5" fill="#4B5560">faces show the evaluated layer build-up</text>
-<text x="852" y="362.0" font-size="9.5" fill="#4B5560">as bands.</text>
-<text x="852" y="375.5" font-size="9.5" fill="#4B5560">FixedEnvelope datum = thickest layer.</text>
-<text x="852" y="389.0" font-size="9.5" fill="#4B5560">FixedEnvelope: projected fields, not a</text>
-<text x="852" y="402.5" font-size="9.5" fill="#4B5560">coupled build-up; cut faces stay neutral.</text>
-<text x="852" y="416.0" font-size="9.5" fill="#4B5560">Visible edges = evaluated face outlines.</text>
-<text x="852" y="429.5" font-size="9.5" fill="#4B5560">Visibility = exact screen-space clipping of</text>
-<text x="852" y="443.0" font-size="9.5" fill="#4B5560">far polygons against nearer planar faces; no</text>
-<text x="852" y="456.5" font-size="9.5" fill="#4B5560">transparency or z-buffer approximation is faked.</text>
-<text x="852" y="470.0" font-size="9.5" fill="#4B5560">Legend lists emitted colours even where</text>
-<text x="852" y="483.5" font-size="9.5" fill="#4B5560">a nearer face occludes another face.</text>
-<text x="852" y="497.0" font-size="9.5" fill="#4B5560">Dashed datum/grid lines are declared levels and grids.</text>
-<line x1="74.00" y1="628.00" x2="159.53" y2="628.00" stroke="#1B222A" stroke-width="1.8"/>
-<line x1="74.00" y1="624.00" x2="74.00" y2="632.00" stroke="#1B222A" stroke-width="1.4"/>
-<line x1="159.53" y1="624.00" x2="159.53" y2="632.00" stroke="#1B222A" stroke-width="1.4"/>
-<text x="169.53" y="632.00" font-size="10.5" fill="#1B222A">scale: 2 m along +X (85.5 px)</text>
-<line x1="762.00" y1="646.00" x2="786.00" y2="646.00" stroke="#1B222A" stroke-width="1.3"/>
-<circle cx="786.00" cy="646.00" r="2" fill="#1B222A"/>
-<text x="791.00" y="650.00" font-size="11" font-weight="600" fill="#1B222A">X</text>
-<line x1="762.00" y1="646.00" x2="762.00" y2="622.00" stroke="#1B222A" stroke-width="1.3"/>
-<circle cx="762.00" cy="622.00" r="2" fill="#1B222A"/>
-<text x="758.50" y="617.00" font-size="11" font-weight="600" fill="#1B222A">Z</text>
-<circle cx="762.00" cy="646.00" r="6" fill="#FBFAF7" stroke="#1B222A" stroke-width="1.1"/>
-<text x="746.00" y="664.00" font-size="9.5" fill="#1B222A">Y into page</text>
-<text x="704" y="612" font-size="9.5" fill="#4B5560">axes</text>
-<text x="36" y="678.0" font-size="10.5" fill="#4B5560">Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal render and not an interactive viewer.</text>
-<text x="36" y="692.5" font-size="10.5" fill="#4B5560">Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 15 published facts, 7 estimates).</text>
-<text x="36" y="707.0" font-size="10.5" fill="#4B5560">Door infill layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a door-leaf specification); flush at declared host datum (-Y); no frame, sill, head, jamb or reveal</text>
-<text x="36" y="721.5" font-size="10.5" fill="#4B5560">modelled.</text>
-<text x="36" y="736.0" font-size="10.5" fill="#4B5560">Glazing layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a glazed-unit specification); flush at declared host datum (-Y); no frame, sill, head, jamb or reveal modelled.</text>
-<text x="36" y="750.5" font-size="10.5" fill="#4B5560">General profile geometry: 3 evaluated profile regions; faces are side polygons and triangulated caps, with far polygons clipped against the screen projections of nearer planar faces (exact for</text>
-<text x="36" y="765.0" font-size="10.5" fill="#4B5560">non-intersecting faces; no z-buffer, transparency or depth fade).</text>
-<text x="36" y="779.5" font-size="10.5" fill="#4B5560">Profile extrusion uses straight integer-micrometre edges only (exact polygonal result).</text>
-<text x="36" y="794.0" font-size="10.5" fill="#4B5560">Dashed annotation lines are declared datums: 4 named levels and 2 grid families; nothing is inferred.</text>
-<text x="36" y="808.5" font-size="10.5" fill="#4B5560">Opening cuts are the evaluated subtract-chain fragments of the prism, not a rectangular fallback.</text>
-<text x="36" y="823.0" font-size="10.5" fill="#4B5560">Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field evaluation, no time step.</text>
+<rect x="0" y="0" width="1120" height="947" fill="#F1EEE7"/>
+<text x="36" y="38.0" font-size="21" font-weight="700" fill="#1B222A">hapco-house-26-4 - HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction</text>
+<text x="36" y="66.0" font-size="21" font-weight="700" fill="#1B222A">from published dimensions, not a survey</text>
+<text x="36" y="88.0" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | elevation view | orthographic | looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)</text>
+<text x="36" y="107.0" font-size="11.5" fill="#4B5560">Static evaluated model | design 5edc9313d1a6 | 12 geometry entities | 17 prisms | 0 height cells | 3 profile regions | bbox 11.1379 x 7.0358 x 5.0657 m</text>
+<text x="36" y="124.0" font-size="11.5" fill="#4B5560">Faces from evaluated solids after CSG | 17 evaluated material patches | 10 drawn visible fragments after exact occlusion clipping | 22 viewer-facing faces</text>
+<rect x="36" y="132" width="788" height="560" fill="#FBFAF7" stroke="#857F72" stroke-width="0.8"/>
+<rect x="836" y="132" width="248" height="560" fill="#FBFAF7" stroke="#857F72" stroke-width="0.8"/>
+<rect x="36" y="622" width="788" height="70.0" fill="#FBFAF7"/>
+<line x1="36" y1="622" x2="824" y2="622" stroke="#857F72" stroke-width="0.5"/>
+<polygon points="370.63,359.42 370.63,441.09 332.46,441.09 332.46,359.42" fill="#9C755F" stroke="#9C755F" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="370.63" y1="359.42" x2="370.63" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="370.63" y1="441.09" x2="332.46" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="332.46" y1="441.09" x2="332.46" y2="359.42" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<polygon points="525.44,359.42 525.44,402.92 487.27,402.92 487.27,359.42" fill="#9C755F" stroke="#9C755F" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="525.44" y1="359.42" x2="525.44" y2="402.92" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="525.44" y1="402.92" x2="487.27" y2="402.92" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="487.27" y1="402.92" x2="487.27" y2="359.42" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<polygon points="332.46,359.42 332.46,441.09 317.62,441.09 317.62,359.42" fill="#76B7B2" stroke="#76B7B2" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="332.46" y1="359.42" x2="332.46" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="332.46" y1="441.09" x2="317.62" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="317.62" y1="441.09" x2="317.62" y2="359.42" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<polygon points="487.27,359.42 487.27,441.09 370.63,441.09 370.63,359.42" fill="#76B7B2" stroke="#76B7B2" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="487.27" y1="359.42" x2="487.27" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="487.27" y1="441.09" x2="370.63" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="370.63" y1="441.09" x2="370.63" y2="359.42" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<polygon points="790.00,359.42 790.00,441.09 525.44,441.09 525.44,359.42" fill="#76B7B2" stroke="#76B7B2" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="790.00" y1="359.42" x2="790.00" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="790.00" y1="441.09" x2="525.44" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="525.44" y1="441.09" x2="525.44" y2="359.42" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<polygon points="487.27,402.92 525.44,402.92 525.44,441.09 487.27,441.09" fill="#76B7B2" stroke="#76B7B2" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="487.27" y1="402.92" x2="525.44" y2="402.92" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="525.44" y1="402.92" x2="525.44" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="525.44" y1="441.09" x2="487.27" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="487.27" y1="441.09" x2="487.27" y2="402.92" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<polygon points="317.62,441.09 660.73,441.09 660.73,447.45 317.62,447.45" fill="#F28E2B" stroke="#F28E2B" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="317.62" y1="441.09" x2="660.73" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="660.73" y1="441.09" x2="660.73" y2="447.45" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="660.73" y1="447.45" x2="317.62" y2="447.45" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="317.62" y1="447.45" x2="317.62" y2="441.09" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<polygon points="660.73,491.18 790.00,491.18 790.00,495.42 660.73,495.42" fill="#5B8FC7" stroke="#5B8FC7" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="660.73" y1="491.18" x2="790.00" y2="491.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="790.00" y1="491.18" x2="790.00" y2="495.42" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="790.00" y1="495.42" x2="660.73" y2="495.42" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="660.73" y1="495.42" x2="660.73" y2="491.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<polygon points="790.00,280.58 790.00,355.18 317.62,355.18 317.62,280.58" fill="#A4576E" stroke="#A4576E" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="790.00" y1="280.58" x2="790.00" y2="355.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="317.62" y1="355.18" x2="317.62" y2="280.58" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="317.62" y1="280.58" x2="790.00" y2="280.58" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<polygon points="790.00,355.18 790.00,359.42 317.62,359.42 317.62,355.18" fill="#A4576E" stroke="#A4576E" stroke-width="0.9" stroke-linejoin="round"/>
+<line x1="790.00" y1="355.18" x2="790.00" y2="359.42" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="790.00" y1="359.42" x2="317.62" y2="359.42" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="317.62" y1="359.42" x2="317.62" y2="355.18" stroke="#20262C" stroke-width="0.9" stroke-linecap="round"/>
+<line x1="289.28" y1="491.18" x2="818.34" y2="491.18" stroke="#7B8590" stroke-width="0.6" stroke-dasharray="4 3"/>
+<text x="104.28" y="487.18" font-size="10" fill="#4B5560">Garage floor (lower datum) +0.000 m</text>
+<line x1="289.28" y1="441.09" x2="818.34" y2="441.09" stroke="#7B8590" stroke-width="0.6" stroke-dasharray="4 3"/>
+<text x="144.88" y="437.09" font-size="10" fill="#4B5560">Raised living floor +1.181 m</text>
+<line x1="289.28" y1="339.83" x2="818.34" y2="339.83" stroke="#7B8590" stroke-width="0.6" stroke-dasharray="4 3"/>
+<text x="186.28" y="335.83" font-size="10" fill="#4B5560">Wall plate +3.569 m</text>
+<line x1="289.28" y1="280.58" x2="818.34" y2="280.58" stroke="#7B8590" stroke-width="0.6" stroke-dasharray="4 3"/>
+<text x="186.28" y="276.58" font-size="10" fill="#4B5560">Roof ridge +4.966 m</text>
+<line x1="317.62" y1="508.31" x2="317.62" y2="267.69" stroke="#7B8590" stroke-width="0.6" stroke-dasharray="4 3"/>
+<circle cx="317.62" cy="258.19" r="9.5" fill="#FBFAF7" stroke="#1B222A" stroke-width="0.6"/>
+<text class="ann-bubble" x="314.02" y="261.69" font-size="10" fill="#1B222A">A</text>
+<line x1="383.06" y1="508.31" x2="383.06" y2="267.69" stroke="#7B8590" stroke-width="0.6" stroke-dasharray="4 3"/>
+<circle cx="383.06" cy="258.19" r="9.5" fill="#FBFAF7" stroke="#1B222A" stroke-width="0.6"/>
+<text class="ann-bubble" x="379.46" y="261.69" font-size="10" fill="#1B222A">B</text>
+<line x1="660.73" y1="508.31" x2="660.73" y2="267.69" stroke="#7B8590" stroke-width="0.6" stroke-dasharray="4 3"/>
+<circle cx="660.73" cy="258.19" r="9.5" fill="#FBFAF7" stroke="#1B222A" stroke-width="0.6"/>
+<text class="ann-bubble" x="657.13" y="261.69" font-size="10" fill="#1B222A">C</text>
+<line x1="790.00" y1="508.31" x2="790.00" y2="267.69" stroke="#7B8590" stroke-width="0.6" stroke-dasharray="4 3"/>
+<circle cx="790.00" cy="258.19" r="9.5" fill="#FBFAF7" stroke="#1B222A" stroke-width="0.6"/>
+<text class="ann-bubble" x="786.40" y="261.69" font-size="10" fill="#1B222A">D</text>
+<line x1="275.21" y1="491.18" x2="275.21" y2="339.83" stroke="#1B222A" stroke-width="0.8"/>
+<line x1="271.71" y1="491.18" x2="278.71" y2="491.18" stroke="#1B222A" stroke-width="0.8"/>
+<line x1="271.71" y1="339.83" x2="278.71" y2="339.83" stroke="#1B222A" stroke-width="0.8"/>
+<line class="ann-witness" x1="551.31" y1="491.18" x2="271.21" y2="491.18" stroke="#1B222A" stroke-width="0.6"/>
+<line class="ann-witness" x1="551.31" y1="339.83" x2="271.21" y2="339.83" stroke="#1B222A" stroke-width="0.6"/>
+<text class="ann-dim" x="231.31" y="508.68" font-size="10" fill="#4B5560">3.569 m</text>
+<text x="852" y="164" font-size="13" font-weight="700" fill="#1B222A">Materials</text>
+<text x="852" y="180" font-size="10" fill="#4B5560">evaluated material id to flat colour</text>
+<rect x="852" y="190.0" width="24" height="18" fill="#76B7B2" stroke="#20262C" stroke-width="0.6"/>
+<line x1="852.00" y1="192.50" x2="876.00" y2="192.50" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="196.00" x2="876.00" y2="196.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="199.50" x2="876.00" y2="199.50" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="203.00" x2="876.00" y2="203.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="206.50" x2="876.00" y2="206.50" stroke="#20262C" stroke-width="0.5"/>
+<line x1="854.00" y1="190.00" x2="854.00" y2="208.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="857.50" y1="190.00" x2="857.50" y2="208.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="861.00" y1="190.00" x2="861.00" y2="208.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="864.50" y1="190.00" x2="864.50" y2="208.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="868.00" y1="190.00" x2="868.00" y2="208.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="871.50" y1="190.00" x2="871.50" y2="208.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="875.00" y1="190.00" x2="875.00" y2="208.00" stroke="#20262C" stroke-width="0.5"/>
+<text x="884" y="204.0" font-size="11.5" fill="#1B222A">wood-cladding</text>
+<rect x="852" y="212.0" width="24" height="18" fill="#A4576E" stroke="#20262C" stroke-width="0.6"/>
+<line x1="852.00" y1="229.75" x2="852.25" y2="230.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="222.67" x2="859.33" y2="230.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="215.60" x2="866.40" y2="230.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="855.47" y1="212.00" x2="873.47" y2="230.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="862.54" y1="212.00" x2="876.00" y2="225.46" stroke="#20262C" stroke-width="0.5"/>
+<line x1="869.61" y1="212.00" x2="876.00" y2="218.39" stroke="#20262C" stroke-width="0.5"/>
+<text x="884" y="226.0" font-size="11.5" fill="#1B222A">corrugated-metal</text>
+<rect x="852" y="234.0" width="24" height="18" fill="#F28E2B" stroke="#20262C" stroke-width="0.6"/>
+<line x1="852.00" y1="234.50" x2="876.00" y2="234.50" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="238.00" x2="876.00" y2="238.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="241.50" x2="876.00" y2="241.50" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="245.00" x2="876.00" y2="245.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="248.50" x2="876.00" y2="248.50" stroke="#20262C" stroke-width="0.5"/>
+<text x="884" y="248.0" font-size="11.5" fill="#1B222A">wood-floor</text>
+<rect x="852" y="256.0" width="24" height="18" fill="#5B8FC7" stroke="#20262C" stroke-width="0.6"/>
+<line x1="852.00" y1="259.93" x2="855.93" y2="256.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="265.94" x2="861.94" y2="256.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="271.95" x2="867.95" y2="256.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="855.96" y1="274.00" x2="873.96" y2="256.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="861.97" y1="274.00" x2="876.00" y2="259.97" stroke="#20262C" stroke-width="0.5"/>
+<line x1="867.98" y1="274.00" x2="876.00" y2="265.98" stroke="#20262C" stroke-width="0.5"/>
+<line x1="873.99" y1="274.00" x2="876.00" y2="271.99" stroke="#20262C" stroke-width="0.5"/>
+<text x="884" y="270.0" font-size="11.5" fill="#1B222A">concrete</text>
+<rect x="852" y="278.0" width="24" height="18" fill="#9C755F" stroke="#20262C" stroke-width="0.6"/>
+<line x1="852.00" y1="280.50" x2="876.00" y2="280.50" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="284.75" x2="876.00" y2="284.75" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="289.00" x2="876.00" y2="289.00" stroke="#20262C" stroke-width="0.5"/>
+<line x1="852.00" y1="293.25" x2="876.00" y2="293.25" stroke="#20262C" stroke-width="0.5"/>
+<text x="884" y="292.0" font-size="11.5" fill="#1B222A">clear-glass</text>
+<line x1="852" y1="310.0" x2="1068" y2="310.0" stroke="#857F72" stroke-width="0.5"/>
+<text x="852" y="329.0" font-size="10" fill="#4B5560">Surface patches: colour = evaluated</text>
+<text x="852" y="343.5" font-size="10" fill="#4B5560">material at the patch midpoint.</text>
+<text x="852" y="358.0" font-size="10" fill="#4B5560">Coupled datum face = first declared layer</text>
+<text x="852" y="372.5" font-size="10" fill="#4B5560">(outward -Y here); opposite face =</text>
+<text x="852" y="387.0" font-size="10" fill="#4B5560">last declared layer. EnvelopeCoupled cut</text>
+<text x="852" y="401.5" font-size="10" fill="#4B5560">faces show the evaluated layer build-up</text>
+<text x="852" y="416.0" font-size="10" fill="#4B5560">as bands.</text>
+<text x="852" y="430.5" font-size="10" fill="#4B5560">FixedEnvelope datum = thickest layer.</text>
+<text x="852" y="445.0" font-size="10" fill="#4B5560">FixedEnvelope: projected fields on the</text>
+<text x="852" y="459.5" font-size="10" fill="#4B5560">datum</text>
+<text x="852" y="474.0" font-size="10" fill="#4B5560">face; constant tiling stacks draw layer</text>
+<text x="852" y="488.5" font-size="10" fill="#4B5560">bands on cut faces and wall ends.</text>
+<text x="852" y="503.0" font-size="10" fill="#4B5560">Visible edges = evaluated face outlines.</text>
+<text x="852" y="517.5" font-size="10" fill="#4B5560">Visibility = exact screen-space clipping of</text>
+<text x="852" y="532.0" font-size="10" fill="#4B5560">far polygons against nearer planar faces;</text>
+<text x="852" y="546.5" font-size="10" fill="#4B5560">no</text>
+<text x="852" y="561.0" font-size="10" fill="#4B5560">transparency or z-buffer approximation is</text>
+<text x="852" y="575.5" font-size="10" fill="#4B5560">faked.</text>
+<text x="852" y="590.0" font-size="10" fill="#4B5560">Legend lists emitted colours even where</text>
+<text x="852" y="604.5" font-size="10" fill="#4B5560">a nearer face occludes another face.</text>
+<text x="852" y="619.0" font-size="10" fill="#4B5560">Dashed datum/grid lines are declared</text>
+<text x="852" y="633.5" font-size="10" fill="#4B5560">levels and grids.</text>
+<line x1="74.00" y1="656.00" x2="158.82" y2="656.00" stroke="#1B222A" stroke-width="1.2"/>
+<line x1="74.00" y1="652.00" x2="74.00" y2="660.00" stroke="#1B222A" stroke-width="0.6"/>
+<line x1="158.82" y1="652.00" x2="158.82" y2="660.00" stroke="#1B222A" stroke-width="0.6"/>
+<text x="168.82" y="660.00" font-size="10.5" fill="#1B222A">scale: 2 m along +X (84.8 px)</text>
+<line x1="762.00" y1="652.00" x2="786.00" y2="652.00" stroke="#1B222A" stroke-width="0.8"/>
+<circle cx="786.00" cy="652.00" r="2" fill="#1B222A"/>
+<text x="791.00" y="656.00" font-size="11" font-weight="600" fill="#1B222A">X</text>
+<line x1="762.00" y1="652.00" x2="762.00" y2="628.00" stroke="#1B222A" stroke-width="0.8"/>
+<circle cx="762.00" cy="628.00" r="2" fill="#1B222A"/>
+<text x="758.50" y="623.00" font-size="11" font-weight="600" fill="#1B222A">Z</text>
+<circle cx="762.00" cy="652.00" r="6" fill="#FBFAF7" stroke="#1B222A" stroke-width="0.8"/>
+<text x="746.00" y="670.00" font-size="10" fill="#1B222A">Y into page</text>
+<text x="704" y="640" font-size="10" fill="#4B5560">axes</text>
+<text x="36" y="706.0" font-size="10.5" fill="#4B5560">Evaluated-geometry diagnostic of the shared Scarpa model: orthographic projection, flat material colours, visible face outlines; not a photoreal</text>
+<text x="36" y="720.5" font-size="10.5" fill="#4B5560">render and not an interactive viewer.</text>
+<text x="36" y="735.0" font-size="10.5" fill="#4B5560">Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 15</text>
+<text x="36" y="749.5" font-size="10.5" fill="#4B5560">published facts, 7 estimates).</text>
+<text x="36" y="764.0" font-size="10.5" fill="#4B5560">Door infill layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a door-leaf specification); flush at declared host datum</text>
+<text x="36" y="778.5" font-size="10.5" fill="#4B5560">(-Y); no frame, sill, head, jamb or reveal</text>
+<text x="36" y="793.0" font-size="10.5" fill="#4B5560">modelled.</text>
+<text x="36" y="807.5" font-size="10.5" fill="#4B5560">Glazing layer clear-glass 24 mm: homogeneous conduction layer (1D conduction proxy, not a glazed-unit specification); flush at declared host datum</text>
+<text x="36" y="822.0" font-size="10.5" fill="#4B5560">(-Y); no frame, sill, head, jamb or reveal modelled.</text>
+<text x="36" y="836.5" font-size="10.5" fill="#4B5560">General profile geometry: 3 evaluated profile regions; faces are side polygons and triangulated caps, with far polygons clipped against the screen</text>
+<text x="36" y="851.0" font-size="10.5" fill="#4B5560">projections of nearer planar faces (exact for</text>
+<text x="36" y="865.5" font-size="10.5" fill="#4B5560">non-intersecting faces; no z-buffer, transparency or depth fade).</text>
+<text x="36" y="880.0" font-size="10.5" fill="#4B5560">Profile extrusion uses straight integer-micrometre edges only (exact polygonal result).</text>
+<text x="36" y="894.5" font-size="10.5" fill="#4B5560">Dashed annotation lines are declared datums: 4 named levels and 2 grid families; nothing is inferred.</text>
+<text x="36" y="909.0" font-size="10.5" fill="#4B5560">Opening cuts are the evaluated subtract-chain fragments of the prism, not a rectangular fallback.</text>
+<text x="36" y="923.5" font-size="10.5" fill="#4B5560">Deterministic: the same building JSON and view always produce byte-identical SVG; no randomness, wall clock or external assets. Static field</text>
+<text x="36" y="938.0" font-size="10.5" fill="#4B5560">evaluation, no time step.</text>
 </svg>

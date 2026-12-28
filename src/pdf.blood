@@ -1,0 +1,459 @@
+/// Deterministic vector PDF writer for Scarpa sheets and schedules (P9-05).
+///
+/// The input is the SVG document `scarpa.sheet.render_sheet` or
+/// `scarpa.schedules.render_schedule_svg` emits (a restricted, deterministic
+/// subset of SVG: `rect`, `line`, `polygon`, `circle`, `path` with one
+/// circular arc, and `text`). Every drawing element becomes a PDF path or a
+/// real PDF text operator: nothing is rasterised. Text is set in the PDF
+/// standard-14 Helvetica / Helvetica-Bold with WinAnsiEncoding (not embedded;
+/// no PDF/A claim), so the text is extractable and the page box is the exact
+/// paper size in points. The output is byte-identical on re-run: fixed object
+/// order, no timestamps, no random ids, no external resources.
+namespace scarpa.pdf
+
+const PT_PER_MM: f64 = 2.834_645_669_291_338
+const KAPPA: f64 = 0.552_284_749_830_793_4
+
+fn unsupported(feature: str, detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+}
+
+fn num(value: f64) -> str {
+    let v = value
+    if std.f64.abs(v) < 0.000_5 { v = 0.0 }
+    scarpa.scene.fmt_fixed(v, 3)
+}
+
+fn mm_pt(value_mm: f64) -> str {
+    num(value_mm * PT_PER_MM)
+}
+
+fn strip_hash(colour: str) -> str {
+    if colour.starts_with("#") && colour.len() == 7 { colour[1..7].clone() } else { colour.clone() }
+}
+
+fn hex_digit(c: u8) -> i64 {
+    if c >= 48u8 && c <= 57u8 { (c - 48u8).to_i64() }
+    else if c >= 65u8 && c <= 70u8 { (c - 55u8).to_i64() }
+    else if c >= 97u8 && c <= 102u8 { (c - 87u8).to_i64() }
+    else { 0 }
+}
+
+fn hex_component(hex: str, at: u64) -> f64 {
+    (hex_digit(hex.byte(at)) * 16 + hex_digit(hex.byte(at + 1))).to_f64() / 255.0
+}
+
+fn rgb(colour: str, stroke: bool) -> str {
+    let h = strip_hash(colour)
+    if h.len() < 6 { return "0 0 0 ${if stroke { "RG" } else { "rg" }}" }
+    "${num(hex_component(h, 0))} ${num(hex_component(h, 2))} ${num(hex_component(h, 4))} ${if stroke { "RG" } else { "rg" }}"
+}
+
+// ------------------------------------------------------------- attributes ---
+
+fn attr(line: str, key: str) -> str {
+    if !line.contains(key) { return "" }
+    let at = line.find(key) catch { std.NotFound { .. } => return "" }
+    let from = at + key.len()
+    let tail = line[from..line.len()].clone()
+    let end = tail.find("\"") catch { std.NotFound { .. } => return "" }
+    if end < 0 { return "" }
+    tail[0..end].clone()
+}
+
+fn attr_f64(line: str, key: str, fallback: f64) -> f64 {
+    let text = attr(line, key)
+    if text.is_empty() { return fallback }
+    parse_number(text)
+}
+
+fn parse_number(text: str) -> f64 {
+    let trimmed = text.trim()
+    let negative = trimmed.starts_with("-")
+    let digits = if negative { trimmed[1..trimmed.len()].clone() } else { trimmed.clone() }
+    let value: f64 = 0.0
+    let seen_point = false
+    let scale: f64 = 1.0
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b == 46u8 { seen_point = true } else if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_f64()
+            if seen_point {
+                scale = scale / 10.0
+                value += d * scale
+            } else {
+                value = value * 10.0 + d
+            }
+        }
+    }
+    if negative { -value } else { value }
+}
+
+// ---------------------------------------------------------------- text -----
+
+/// XML entity unescape for the text bodies our emitter produces.
+fn unescape(body: str) -> str {
+    let s = body.replace("&amp;", "&")
+    s = s.replace("&lt;", "<")
+    s = s.replace("&gt;", ">")
+    s = s.replace("&quot;", "\"")
+    s = s.replace("&apos;", "'")
+    s
+}
+
+/// Map one scalar to its WinAnsi code point; Option::None when the code point
+/// has no WinAnsi representation (typed refusal: the PDF text stays
+/// extractable and never silently drops characters).
+fn winansi(cp: u32) -> Option<u32> {
+    if cp >= 32 && cp <= 126 { return .Some(cp) }
+    if cp == 0x2014 { return .Some(0x97) }  // em dash
+    if cp == 0x2013 { return .Some(0x96) }  // en dash
+    if cp == 0x2018 { return .Some(0x91) }
+    if cp == 0x2019 { return .Some(0x92) }
+    if cp == 0x201C { return .Some(0x93) }
+    if cp == 0x201D { return .Some(0x94) }
+    if cp == 0x2022 { return .Some(0x95) }
+    if cp == 0x2026 { return .Some(0x85) }
+    if cp >= 160 && cp <= 255 { return .Some(cp) }
+    .None
+}
+
+/// Helvetica / Helvetica-Bold advance width (1/1000 em) of a WinAnsi code.
+fn helvetica_width(code: u32, bold: bool) -> u64 {
+    if !bold {
+        if code == 32 { 278 } else if code == 33 { 278 } else if code == 34 { 355 } else if code == 35 { 556 }
+        else if code == 36 { 556 } else if code == 37 { 889 } else if code == 38 { 667 } else if code == 39 { 191 }
+        else if code == 40 { 333 } else if code == 41 { 333 } else if code == 42 { 389 } else if code == 43 { 584 }
+        else if code == 44 { 278 } else if code == 45 { 333 } else if code == 46 { 278 } else if code == 47 { 278 }
+        else if code >= 48 && code <= 57 { 556 } else if code == 58 { 278 } else if code == 59 { 278 }
+        else if code == 60 { 584 } else if code == 61 { 584 } else if code == 62 { 584 } else if code == 63 { 556 }
+        else if code == 64 { 1015 } else if code == 65 { 667 } else if code == 66 { 667 } else if code == 67 { 722 }
+        else if code == 68 { 722 } else if code == 69 { 667 } else if code == 70 { 611 } else if code == 71 { 778 }
+        else if code == 72 { 722 } else if code == 73 { 278 } else if code == 74 { 500 } else if code == 75 { 667 }
+        else if code == 76 { 556 } else if code == 77 { 833 } else if code == 78 { 722 } else if code == 79 { 778 }
+        else if code == 80 { 667 } else if code == 81 { 778 } else if code == 82 { 722 } else if code == 83 { 667 }
+        else if code == 84 { 611 } else if code == 85 { 722 } else if code == 86 { 667 } else if code == 87 { 944 }
+        else if code == 88 { 667 } else if code == 89 { 667 } else if code == 90 { 611 } else if code == 91 { 278 }
+        else if code == 92 { 278 } else if code == 93 { 278 } else if code == 94 { 469 } else if code == 95 { 556 }
+        else if code == 96 { 333 } else if code == 97 { 556 } else if code == 98 { 556 } else if code == 99 { 500 }
+        else if code == 100 { 556 } else if code == 101 { 556 } else if code == 102 { 278 } else if code == 103 { 556 }
+        else if code == 104 { 556 } else if code == 105 { 222 } else if code == 106 { 222 } else if code == 107 { 500 }
+        else if code == 108 { 222 } else if code == 109 { 833 } else if code == 110 { 556 } else if code == 111 { 556 }
+        else if code == 112 { 556 } else if code == 113 { 556 } else if code == 114 { 333 } else if code == 115 { 500 }
+        else if code == 116 { 278 } else if code == 117 { 556 } else if code == 118 { 500 } else if code == 119 { 722 }
+        else if code == 120 { 500 } else if code == 121 { 500 } else if code == 122 { 500 } else if code == 123 { 334 }
+        else if code == 124 { 260 } else if code == 125 { 334 } else if code == 126 { 584 }
+        else if code == 0x97 { 1000 } else if code == 0x96 { 556 } else if code == 0x85 { 1000 } else if code == 0x95 { 350 }
+        else if code == 0xB7 { 278 } else if code == 0xB2 { 333 } else if code == 0xB0 { 400 } else if code == 0xD7 { 584 }
+        else if code == 0x91 || code == 0x92 { 222 } else if code == 0x93 || code == 0x94 { 333 }
+        else { 556 }
+    } else {
+        if code == 32 { 278 } else if code == 33 { 333 } else if code == 34 { 474 } else if code == 35 { 556 }
+        else if code == 36 { 556 } else if code == 37 { 889 } else if code == 38 { 722 } else if code == 39 { 238 }
+        else if code == 40 { 333 } else if code == 41 { 333 } else if code == 42 { 389 } else if code == 43 { 584 }
+        else if code == 44 { 278 } else if code == 45 { 333 } else if code == 46 { 278 } else if code == 47 { 278 }
+        else if code >= 48 && code <= 57 { 556 } else if code == 58 { 333 } else if code == 59 { 333 }
+        else if code == 60 { 584 } else if code == 61 { 584 } else if code == 62 { 584 } else if code == 63 { 611 }
+        else if code == 64 { 975 } else if code == 65 { 722 } else if code == 66 { 722 } else if code == 67 { 722 }
+        else if code == 68 { 722 } else if code == 69 { 667 } else if code == 70 { 611 } else if code == 71 { 778 }
+        else if code == 72 { 722 } else if code == 73 { 278 } else if code == 74 { 556 } else if code == 75 { 722 }
+        else if code == 76 { 611 } else if code == 77 { 833 } else if code == 78 { 722 } else if code == 79 { 778 }
+        else if code == 80 { 667 } else if code == 81 { 778 } else if code == 82 { 722 } else if code == 83 { 667 }
+        else if code == 84 { 611 } else if code == 85 { 722 } else if code == 86 { 667 } else if code == 87 { 944 }
+        else if code == 88 { 667 } else if code == 89 { 667 } else if code == 90 { 611 } else if code == 91 { 333 }
+        else if code == 92 { 278 } else if code == 93 { 333 } else if code == 94 { 584 } else if code == 95 { 556 }
+        else if code == 96 { 333 } else if code == 97 { 556 } else if code == 98 { 611 } else if code == 99 { 556 }
+        else if code == 100 { 611 } else if code == 101 { 556 } else if code == 102 { 333 } else if code == 103 { 611 }
+        else if code == 104 { 611 } else if code == 105 { 278 } else if code == 106 { 278 } else if code == 107 { 556 }
+        else if code == 108 { 278 } else if code == 109 { 889 } else if code == 110 { 611 } else if code == 111 { 611 }
+        else if code == 112 { 611 } else if code == 113 { 611 } else if code == 114 { 389 } else if code == 115 { 556 }
+        else if code == 116 { 333 } else if code == 117 { 611 } else if code == 118 { 556 } else if code == 119 { 778 }
+        else if code == 120 { 556 } else if code == 121 { 556 } else if code == 122 { 500 } else if code == 123 { 389 }
+        else if code == 124 { 280 } else if code == 125 { 389 } else if code == 126 { 584 }
+        else if code == 0x97 { 1000 } else if code == 0x96 { 556 } else if code == 0x85 { 1000 } else if code == 0x95 { 350 }
+        else if code == 0xB7 { 278 } else if code == 0xB2 { 333 } else if code == 0xB0 { 400 } else if code == 0xD7 { 584 }
+        else if code == 0x91 || code == 0x92 { 278 } else if code == 0x93 || code == 0x94 { 500 }
+        else { 556 }
+    }
+}
+
+/// Encoded PDF hex string (WinAnsi bytes as `<hex>` — pure ASCII, so any
+/// WinAnsi byte including the 0x80..0xFF range is written byte-exact and no
+/// escaping is needed) plus its advance width in em for right alignment.
+fn pdf_string(text: str, bold: bool) -> (str, f64) fails { scarpa.model.ModelError } {
+    let out: str = "<"
+    let units: u64 = 0
+    let at: u64 = 0
+    let hex = "0123456789ABCDEF"
+    while at < text.len() {
+        let decoded = std.text.decode_char(text, at)
+        at += decoded.len
+        let .Some(code) = winansi(decoded.c) else {
+            fail unsupported("pdf text encoding", "text contains a code point outside the PDF WinAnsi character set; the PDF writer refuses rather than dropping or substituting a character")
+        }
+        units += helvetica_width(code, bold)
+        let hi = code / 16
+        let lo = code % 16
+        out.push(hex[hi..hi + 1].clone())
+        out.push(hex[lo..lo + 1].clone())
+    }
+    out.push(">")
+    (out, units.to_f64() / 1000.0)
+}
+
+// ------------------------------------------------------------- content ----
+
+fn x_pt(unit: f64, scale: f64) -> f64 {
+    unit / scale * PT_PER_MM
+}
+
+fn y_pt(unit: f64, page_h_mm: f64, scale: f64) -> f64 {
+    (page_h_mm - unit / scale) * PT_PER_MM
+}
+
+fn stroke_op(line: str, scale: f64) -> str {
+    let w = attr_f64(line, "stroke-width=\"", 0.25)
+    let dash = attr(line, "stroke-dasharray=\"")
+    let out = "${num(w / scale * PT_PER_MM)} w\n"
+    if !dash.is_empty() {
+        out.push("[")
+        let first = true
+        for p in dash.split(" ") {
+            if !first { out.push(" ") }
+            out.push(num(parse_number(p) / scale * PT_PER_MM))
+            first = false
+        }
+        out.push("] 0 d\n")
+    }
+    out
+}
+
+fn circle_ops(cx: f64, cy: f64, r: f64, page_h_mm: f64, scale: f64) -> str {
+    let k = r * KAPPA
+    let out = "${num(x_pt(cx + r, scale))} ${num(y_pt(cy, page_h_mm, scale))} m\n"
+    let segs: [(f64, f64, f64, f64, f64, f64)] = [
+        (cx + r, cy + k, cx + k, cy + r, cx, cy + r),
+        (cx - k, cy + r, cx - r, cy + k, cx - r, cy),
+        (cx - r, cy - k, cx - k, cy - r, cx, cy - r),
+        (cx + k, cy - r, cx + r, cy - k, cx + r, cy),
+    ]
+    for s in segs {
+        out.push("${num(x_pt(s.0, scale))} ${num(y_pt(s.1, page_h_mm, scale))} ${num(x_pt(s.2, scale))} ${num(y_pt(s.3, page_h_mm, scale))} ${num(x_pt(s.4, scale))} ${num(y_pt(s.5, page_h_mm, scale))} c\n")
+    }
+    out.push("h\n")
+    out
+}
+
+fn arc_ops(line: str, page_h_mm: f64, scale: f64) -> str {
+    // `d="M x y A r r 0 large sweep ox oy"` — one circular arc, flattened to a
+    // polyline (max 7.5 degrees per segment), stroke only.
+    //
+    // Endpoint-to-centre conversion follows the SVG spec: the centre is chosen
+    // from the large-arc and sweep flags (sign = -1 when the flags agree, +1
+    // when they differ) and the signed sweep delta is normalised so its sign
+    // follows the sweep flag and |delta| > PI iff large-arc is set. The
+    // previous code took `delta = s1 - s0` from wrapped atan2 values against
+    // a centre chosen only by the sweep sign: an arc whose atan2 values
+    // straddle the +/-PI branch cut came out as 270 degrees instead of 90.
+    let d = attr(line, "d=\"")
+    let tokens = d.split(" ")
+    let out = ""
+    if tokens.len() < 11 { return out }
+    let cx = parse_number(tokens[1].clone())
+    let cy = parse_number(tokens[2].clone())
+    let r = parse_number(tokens[4].clone())
+    let large = parse_number(tokens[7].clone())
+    let sweep = parse_number(tokens[8].clone())
+    let ox = parse_number(tokens[9].clone())
+    let oy = parse_number(tokens[10].clone())
+    let x1p = (cx - ox) * 0.5
+    let y1p = (cy - oy) * 0.5
+    let denom = x1p * x1p + y1p * y1p
+    if denom <= 0.000_000_000_001 || r <= 0.0 { return out }
+    let lambda = denom / (r * r)
+    let rr = if lambda > 1.0 { r * std.f64.sqrt(lambda) } else { r }
+    let sign = if (large > 0.5) == (sweep > 0.5) { -1.0 } else { 1.0 }
+    let coef_sq = (rr * rr - denom) / denom
+    let coef = sign * (if coef_sq > 0.0 { std.f64.sqrt(coef_sq) } else { 0.0 })
+    let ccx = (cx + ox) * 0.5 + coef * y1p
+    let ccy = (cy + oy) * 0.5 - coef * x1p
+    let s0 = std.f64.atan2(cy - ccy, cx - ccx)
+    let s1 = std.f64.atan2(oy - ccy, ox - ccx)
+    let mut_delta = s1 - s0
+    if sweep <= 0.5 && mut_delta > 0.0 { mut_delta = mut_delta - 2.0 * std.f64.PI }
+    if sweep > 0.5 && mut_delta < 0.0 { mut_delta = mut_delta + 2.0 * std.f64.PI }
+    let delta = mut_delta
+    let steps_f = std.f64.ceil(std.f64.abs(delta) / (std.f64.PI / 24.0))
+    let steps = if steps_f < 2.0 { 2u64 } else { steps_f.to_u64() }
+    out.push("${num(x_pt(cx, scale))} ${num(y_pt(cy, page_h_mm, scale))} m\n")
+    for k in 1..=steps {
+        let a = s0 + delta * k.to_f64() / steps.to_f64()
+        let px = ccx + rr * std.f64.cos(a)
+        let py = ccy + rr * std.f64.sin(a)
+        out.push("${num(x_pt(px, scale))} ${num(y_pt(py, page_h_mm, scale))} l\n")
+    }
+    out
+}
+
+/// Convert one SVG document (a single page, coordinates from the page origin)
+/// into PDF content-stream operators.
+fn page_content(svg: str, page_h_mm: f64, scale: f64) -> Vec<str> fails { scarpa.model.ModelError } {
+    let out: Vec<str> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<rect ") {
+            let x = attr_f64(line, "x=\"", 0.0)
+            let y = attr_f64(line, "y=\"", 0.0)
+            let w = attr_f64(line, "width=\"", 0.0)
+            let h = attr_f64(line, "height=\"", 0.0)
+            let fill = attr(line, "fill=\"")
+            let stroke = attr(line, "stroke=\"")
+            let op = "q\n"
+            if stroke.is_empty() || stroke == "none" {
+                op.push("${rgb(fill, false)}\n")
+                op.push("${stroke_op(line, scale)}")
+                op.push("${num(x_pt(x, scale))} ${num(y_pt(y, page_h_mm, scale) - h / scale * PT_PER_MM)} ${num(w / scale * PT_PER_MM)} ${num(h / scale * PT_PER_MM)} re\nf\nQ\n")
+            } else if fill == "none" || fill.is_empty() {
+                op.push("${rgb(stroke, true)}\n")
+                op.push("${stroke_op(line, scale)}")
+                op.push("${num(x_pt(x, scale))} ${num(y_pt(y, page_h_mm, scale) - h / scale * PT_PER_MM)} ${num(w / scale * PT_PER_MM)} ${num(h / scale * PT_PER_MM)} re\nS\nQ\n")
+            } else {
+                op.push("${rgb(fill, false)}\n${rgb(stroke, true)}\n")
+                op.push("${stroke_op(line, scale)}")
+                op.push("${num(x_pt(x, scale))} ${num(y_pt(y, page_h_mm, scale) - h / scale * PT_PER_MM)} ${num(w / scale * PT_PER_MM)} ${num(h / scale * PT_PER_MM)} re\nB\nQ\n")
+            }
+            out.push(op)
+        } else if line.starts_with("<line ") {
+            let x1 = attr_f64(line, "x1=\"", 0.0)
+            let y1 = attr_f64(line, "y1=\"", 0.0)
+            let x2 = attr_f64(line, "x2=\"", 0.0)
+            let y2 = attr_f64(line, "y2=\"", 0.0)
+            let stroke = attr(line, "stroke=\"")
+            let cap = attr(line, "stroke-linecap=\"")
+            let cap_op = if cap == "round" { "1 J" } else if cap == "square" { "2 J" } else { "0 J" }
+            out.push("q\n${rgb(stroke, true)}\n${stroke_op(line, scale)}${cap_op}\n${num(x_pt(x1, scale))} ${num(y_pt(y1, page_h_mm, scale))} m\n${num(x_pt(x2, scale))} ${num(y_pt(y2, page_h_mm, scale))} l\nS\nQ\n")
+        } else if line.starts_with("<polygon ") {
+            let pts = attr(line, "points=\"")
+            let fill = attr(line, "fill=\"")
+            let stroke = attr(line, "stroke=\"")
+            let op = "q\n${rgb(fill, false)}\n${rgb(stroke, true)}\n${stroke_op(line, scale)}1 j\n"
+            let first = true
+            for pair in pts.split(" ") {
+                let xy = pair.split(",")
+                if xy.len() == 2 {
+                    let px = parse_number(xy[0].clone())
+                    let py = parse_number(xy[1].clone())
+                    op.push("${num(x_pt(px, scale))} ${num(y_pt(py, page_h_mm, scale))} ${if first { "m" } else { "l" }}\n")
+                    first = false
+                }
+            }
+            op.push("h\nB\nQ\n")
+            out.push(op)
+        } else if line.starts_with("<circle ") {
+            let cx = attr_f64(line, "cx=\"", 0.0)
+            let cy = attr_f64(line, "cy=\"", 0.0)
+            let r = attr_f64(line, "r=\"", 0.0)
+            let fill = attr(line, "fill=\"")
+            let stroke = attr(line, "stroke=\"")
+            let op = "q\n"
+            if stroke.is_empty() || stroke == "none" {
+                op.push("${rgb(fill, false)}\n")
+                op.push(circle_ops(cx, cy, r, page_h_mm, scale))
+                op.push("f\nQ\n")
+            } else if fill == "none" || fill.is_empty() {
+                op.push("${rgb(stroke, true)}\n")
+                op.push("${stroke_op(line, scale)}")
+                op.push(circle_ops(cx, cy, r, page_h_mm, scale))
+                op.push("S\nQ\n")
+            } else {
+                op.push("${rgb(fill, false)}\n${rgb(stroke, true)}\n")
+                op.push("${stroke_op(line, scale)}")
+                op.push(circle_ops(cx, cy, r, page_h_mm, scale))
+                op.push("B\nQ\n")
+            }
+            out.push(op)
+        } else if line.starts_with("<path ") {
+            let stroke = attr(line, "stroke=\"")
+            out.push("q\n${rgb(stroke, true)}\n${stroke_op(line, scale)}1 J\n${arc_ops(line, page_h_mm, scale)}S\nQ\n")
+        } else if line.starts_with("<text ") {
+            let open = line.find(">") catch { std.NotFound { .. } => 0 }
+            let close = line.find("</text>") catch { std.NotFound { .. } => 0 }
+            if open == 0 || close <= open { continue }
+            let body = unescape(line[open + 1..close].clone())
+            let x = attr_f64(line, "x=\"", 0.0)
+            let y = attr_f64(line, "y=\"", 0.0)
+            let font = attr_f64(line, "font-size=\"", 2.5)
+            let bold = attr(line, "font-weight=\"") == "700"
+            let fill = attr(line, "fill=\"")
+            let anchor = attr(line, "text-anchor=\"")
+            let (literal, width_em) = pdf_string(body, bold)?
+            let size_pt = font / scale * PT_PER_MM
+            let mut_x = x_pt(x, scale)
+            if anchor == "end" { mut_x = mut_x - width_em * size_pt }
+            let font_name = if bold { "F2" } else { "F1" }
+            out.push("BT\n/${font_name} ${num(size_pt)} Tf\n${rgb(fill, false)}\n1 0 0 1 ${num(mut_x)} ${num(y_pt(y, page_h_mm, scale))} Tm\n${literal} Tj\nET\n")
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------- document ----
+
+/// Build one deterministic vector PDF from per-page SVG documents (each page
+/// its own SVG starting at its page origin). Page box = page_w_mm x
+/// page_h_mm; `scale` is the SVG units per millimetre of the page documents.
+pub fn pages_pdf(pages: [str], page_w_mm: f64, page_h_mm: f64, scale: f64, title: str, subject: str) -> str fails { scarpa.model.ModelError } {
+    if pages.len() == 0 { fail unsupported("pdf page set", "a PDF needs at least one page") }
+    let n = pages.len()
+    let contents: Vec<str> = []
+    for i in 0..n {
+        let ops = page_content(pages[i], page_h_mm, scale)?
+        contents.push(std.text.join(ops, ""))
+    }
+    let font_regular = 3 + 2 * n
+    let font_bold = 3 + 2 * n + 1
+    let info_id = 3 + 2 * n + 2
+    let (title_lit, _t) = pdf_string(title, false)?
+    let (subject_lit, _s) = pdf_string(subject, false)?
+    let bodies: Vec<str> = []
+    bodies.push("<< /Type /Catalog /Pages 2 0 R >>")
+    let kids = ""
+    for i in 0..n {
+        if i > 0 { kids.push(" ") }
+        kids.push("${3 + 2 * i} 0 R")
+    }
+    bodies.push("<< /Type /Pages /Kids [${kids}] /Count ${n} >>")
+    let w_pt = num(page_w_mm * PT_PER_MM)
+    let h_pt = num(page_h_mm * PT_PER_MM)
+    for i in 0..n {
+        bodies.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w_pt} ${h_pt}] /Resources << /Font << /F1 ${font_regular} 0 R /F2 ${font_bold} 0 R >> >> /Contents ${3 + 2 * i + 1} 0 R >>")
+        bodies.push("<< /Length ${contents[i].len()} >>\nstream\n${contents[i]}\nendstream")
+    }
+    bodies.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    bodies.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+    bodies.push("<< /Title ${title_lit} /Subject ${subject_lit} /Producer (Scarpa deterministic PDF writer; vector only; standard-14 Helvetica fonts not embedded) >>")
+    let out = "%PDF-1.4\n"
+    let offsets: Vec<u64> = []
+    for i in 0..bodies.len() {
+        offsets.push(out.len())
+        out.push("${i + 1} 0 obj\n${bodies[i]}\nendobj\n")
+    }
+    let xref_at = out.len()
+    let size = bodies.len() + 1
+    out.push("xref\n0 ${size}\n")
+    out.push("0000000000 65535 f \n")
+    for i in 0..offsets.len() {
+        let entry = "${offsets[i]}"
+        let pad = ""
+        for _ in 0..(if entry.len() < 10 { 10 - entry.len() } else { 0 }) { pad.push("0") }
+        out.push("${pad}${entry} 00000 n \n")
+    }
+    out.push("trailer\n<< /Size ${size} /Root 1 0 R /Info ${info_id} 0 R >>\nstartxref\n${xref_at}\n%%EOF\n")
+    out
+}
+
+/// One-page PDF from a single-page SVG document (sheets, single-page
+/// schedules). `scale` = SVG units per millimetre.
+pub fn svg_to_pdf(svg: str, page_w_mm: f64, page_h_mm: f64, scale: f64, title: str, subject: str) -> str fails { scarpa.model.ModelError } {
+    let pages: [str] = [svg.clone()]
+    pages_pdf(pages, page_w_mm, page_h_mm, scale, title, subject)?
+}

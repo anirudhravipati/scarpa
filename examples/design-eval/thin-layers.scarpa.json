@@ -1,0 +1,4165 @@
+{
+  "schema_version": 6,
+  "id": "ordinary-house",
+  "name": "Two-storey house with garden room (authored synthetic example, not a surveyed building)",
+  "materials": [
+    {
+      "id": "brick",
+      "name": "Brick outer leaf",
+      "conductivity_w_mk": 0.77,
+      "cost_per_m2": 18.0,
+      "embodied_carbon_kg_co2e_per_m2": 4.8,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "insulation-wool",
+      "name": "Mineral-wool insulation",
+      "conductivity_w_mk": 0.035,
+      "cost_per_m2": 9.5,
+      "embodied_carbon_kg_co2e_per_m2": 1.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "gypsum",
+      "name": "Gypsum lining",
+      "conductivity_w_mk": 0.25,
+      "cost_per_m2": 6.0,
+      "embodied_carbon_kg_co2e_per_m2": 2.7,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "clear-glass",
+      "name": "Clear glazing",
+      "conductivity_w_mk": 0.96,
+      "cost_per_m2": 42.0,
+      "embodied_carbon_kg_co2e_per_m2": 8.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "concrete",
+      "name": "In-situ concrete",
+      "conductivity_w_mk": 1.6,
+      "cost_per_m2": 65.0,
+      "embodied_carbon_kg_co2e_per_m2": 22.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "screed",
+      "name": "Floor screed",
+      "conductivity_w_mk": 0.9,
+      "cost_per_m2": 14.0,
+      "embodied_carbon_kg_co2e_per_m2": 5.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "timber",
+      "name": "Structural timber",
+      "conductivity_w_mk": 0.13,
+      "cost_per_m2": 55.0,
+      "embodied_carbon_kg_co2e_per_m2": 9.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "plaster",
+      "name": "Gypsum plaster",
+      "conductivity_w_mk": 0.5,
+      "cost_per_m2": 12.0,
+      "embodied_carbon_kg_co2e_per_m2": 3.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "id": "waterproofing",
+      "name": "Membrane waterproofing",
+      "conductivity_w_mk": 0.2,
+      "cost_per_m2": 20.0,
+      "embodied_carbon_kg_co2e_per_m2": 6.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "example-cost/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ]
+    }
+  ],
+  "entities": {
+    "entities": [
+      {
+        "id": "south-wall",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "south-door",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      },
+      {
+        "id": "south-window-ground",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      },
+      {
+        "id": "south-window-upper",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      },
+      {
+        "id": "north-wall",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "north-window",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      },
+      {
+        "id": "east-wall",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "west-wall",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "partition-ground",
+        "kind": {
+          "Boundary": {
+            "kind": "Partition"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "partition-door-ground",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      },
+      {
+        "id": "partition-upper",
+        "kind": {
+          "Boundary": {
+            "kind": "Partition"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "slab-ground",
+        "kind": {
+          "Boundary": {
+            "kind": "Slab"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "slab-roof",
+        "kind": {
+          "Boundary": {
+            "kind": "Roof"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "slab-upper",
+        "kind": {
+          "Boundary": {
+            "kind": "Slab"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "curved-screen",
+        "kind": {
+          "Boundary": {
+            "kind": "Partition"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "column-b",
+        "kind": {
+          "Boundary": {
+            "kind": "Column"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "column-c",
+        "kind": {
+          "Boundary": {
+            "kind": "Column"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "porch-beam",
+        "kind": {
+          "Boundary": {
+            "kind": "Beam"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "garden-wall-south",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "garden-wall-north",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "garden-wall-west",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "garden-wall-east",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "garden-slab",
+        "kind": {
+          "Boundary": {
+            "kind": "Slab"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "ground-south-interior",
+        "kind": "Space",
+        "kernels": []
+      },
+      {
+        "id": "ground-north-interior",
+        "kind": "Space",
+        "kernels": []
+      },
+      {
+        "id": "upper-south-interior",
+        "kind": "Space",
+        "kernels": []
+      },
+      {
+        "id": "upper-north-interior",
+        "kind": "Space",
+        "kernels": []
+      },
+      {
+        "id": "garden-interior",
+        "kind": "Space",
+        "kernels": []
+      }
+    ],
+    "geometry": [
+      {
+        "entity_id": "south-door",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 1000000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 2000000,
+                          "y_um": 24000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2100000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "south-window-ground",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 3200000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 5000000,
+                          "y_um": 24000
+                        }
+                      },
+                      "base_z_um": 900000,
+                      "height_um": 1400000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "south-window-upper",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 4900000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 6700000,
+                          "y_um": 24000
+                        }
+                      },
+                      "base_z_um": 3900000,
+                      "height_um": 1400000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "south-wall",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 12000000,
+                          "y_um": 262500
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 5400000
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 1000000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 2000000,
+                          "y_um": 262500
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2100000
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "operation": {
+                    "Subtract": {
+                      "left": 0,
+                      "right": 1
+                    }
+                  }
+                },
+                {
+                  "id": 3,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 3200000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 5000000,
+                          "y_um": 262500
+                        }
+                      },
+                      "base_z_um": 900000,
+                      "height_um": 1400000
+                    }
+                  }
+                },
+                {
+                  "id": 4,
+                  "operation": {
+                    "Subtract": {
+                      "left": 2,
+                      "right": 3
+                    }
+                  }
+                },
+                {
+                  "id": 5,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 4900000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 6700000,
+                          "y_um": 262500
+                        }
+                      },
+                      "base_z_um": 3900000,
+                      "height_um": 1400000
+                    }
+                  }
+                },
+                {
+                  "id": 6,
+                  "operation": {
+                    "Subtract": {
+                      "left": 4,
+                      "right": 5
+                    }
+                  }
+                }
+              ],
+              "root": 6
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "north-window",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 7400000,
+                          "y_um": 6750000
+                        },
+                        "max": {
+                          "x_um": 9200000,
+                          "y_um": 6774000
+                        }
+                      },
+                      "base_z_um": 900000,
+                      "height_um": 1400000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "north-wall",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 6750000
+                        },
+                        "max": {
+                          "x_um": 12000000,
+                          "y_um": 7000000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 5400000
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 7400000,
+                          "y_um": 6750000
+                        },
+                        "max": {
+                          "x_um": 9200000,
+                          "y_um": 7000000
+                        }
+                      },
+                      "base_z_um": 900000,
+                      "height_um": 1400000
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "operation": {
+                    "Subtract": {
+                      "left": 0,
+                      "right": 1
+                    }
+                  }
+                }
+              ],
+              "root": 2
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "east-wall",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 11750000,
+                          "y_um": 262500
+                        },
+                        "max": {
+                          "x_um": 12000000,
+                          "y_um": 6750000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 5400000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "west-wall",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 262500
+                        },
+                        "max": {
+                          "x_um": 250000,
+                          "y_um": 6750000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 5400000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "partition-door-ground",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 5400000,
+                          "y_um": 4200000
+                        },
+                        "max": {
+                          "x_um": 6300000,
+                          "y_um": 4224000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2100000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "partition-ground",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 250000,
+                          "y_um": 4200000
+                        },
+                        "max": {
+                          "x_um": 11750000,
+                          "y_um": 4350000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2700000
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 5400000,
+                          "y_um": 4200000
+                        },
+                        "max": {
+                          "x_um": 6300000,
+                          "y_um": 4350000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2100000
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "operation": {
+                    "Subtract": {
+                      "left": 0,
+                      "right": 1
+                    }
+                  }
+                }
+              ],
+              "root": 2
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "partition-upper",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 250000,
+                          "y_um": 4200000
+                        },
+                        "max": {
+                          "x_um": 11750000,
+                          "y_um": 4350000
+                        }
+                      },
+                      "base_z_um": 3000000,
+                      "height_um": 2400000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "slab-ground",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 12000000,
+                          "y_um": 7000000
+                        }
+                      },
+                      "base_z_um": -150000,
+                      "height_um": 150000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "surface": "Plan"
+        }
+      },
+      {
+        "entity_id": "slab-roof",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "ProfileExtrusion": {
+                      "profile": {
+                        "outer": {
+                          "start": {
+                            "x_um": -300000,
+                            "y_um": -300000
+                          },
+                          "segments": [
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 12300000,
+                                  "y_um": -300000
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 12300000,
+                                  "y_um": 7300000
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": -300000,
+                                  "y_um": 7300000
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": -300000,
+                                  "y_um": -300000
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "holes": []
+                      },
+                      "axis": "VerticalZ",
+                      "base_um": 5400000,
+                      "length_um": 300000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "surface": "Plan"
+        }
+      },
+      {
+        "entity_id": "slab-upper",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 250000,
+                          "y_um": 262500
+                        },
+                        "max": {
+                          "x_um": 11750000,
+                          "y_um": 6750000
+                        }
+                      },
+                      "base_z_um": 2700000,
+                      "height_um": 300000
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "ProfileExtrusion": {
+                      "profile": {
+                        "outer": {
+                          "start": {
+                            "x_um": 9300000,
+                            "y_um": 1600000
+                          },
+                          "segments": [
+                            {
+                              "Arc": {
+                                "to": {
+                                  "x_um": 7700000,
+                                  "y_um": 1600000
+                                },
+                                "sweep_millidegrees": 180000
+                              }
+                            },
+                            {
+                              "Arc": {
+                                "to": {
+                                  "x_um": 9300000,
+                                  "y_um": 1600000
+                                },
+                                "sweep_millidegrees": 180000
+                              }
+                            }
+                          ]
+                        },
+                        "holes": []
+                      },
+                      "axis": "VerticalZ",
+                      "base_um": 2700000,
+                      "length_um": 300000
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "operation": {
+                    "Subtract": {
+                      "left": 0,
+                      "right": 1
+                    }
+                  }
+                }
+              ],
+              "root": 2
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "surface": "Plan"
+        }
+      },
+      {
+        "entity_id": "curved-screen",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "ProfileExtrusion": {
+                      "profile": {
+                        "outer": {
+                          "start": {
+                            "x_um": 3600000,
+                            "y_um": 1600000
+                          },
+                          "segments": [
+                            {
+                              "Arc": {
+                                "to": {
+                                  "x_um": 2200000,
+                                  "y_um": 3000000
+                                },
+                                "sweep_millidegrees": 90000
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 2200000,
+                                  "y_um": 2850000
+                                }
+                              }
+                            },
+                            {
+                              "Arc": {
+                                "to": {
+                                  "x_um": 3450000,
+                                  "y_um": 1600000
+                                },
+                                "sweep_millidegrees": -90000
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 3600000,
+                                  "y_um": 1600000
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "holes": []
+                      },
+                      "axis": "VerticalZ",
+                      "base_um": 0,
+                      "length_um": 2700000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "column-b",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "ProfileExtrusion": {
+                      "profile": {
+                        "outer": {
+                          "start": {
+                            "x_um": 4120000,
+                            "y_um": -750000
+                          },
+                          "segments": [
+                            {
+                              "Arc": {
+                                "to": {
+                                  "x_um": 3880000,
+                                  "y_um": -750000
+                                },
+                                "sweep_millidegrees": 180000
+                              }
+                            },
+                            {
+                              "Arc": {
+                                "to": {
+                                  "x_um": 4120000,
+                                  "y_um": -750000
+                                },
+                                "sweep_millidegrees": 180000
+                              }
+                            }
+                          ]
+                        },
+                        "holes": []
+                      },
+                      "axis": "VerticalZ",
+                      "base_um": 0,
+                      "length_um": 2400000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "column-c",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "ProfileExtrusion": {
+                      "profile": {
+                        "outer": {
+                          "start": {
+                            "x_um": 8120000,
+                            "y_um": -750000
+                          },
+                          "segments": [
+                            {
+                              "Arc": {
+                                "to": {
+                                  "x_um": 7880000,
+                                  "y_um": -750000
+                                },
+                                "sweep_millidegrees": 180000
+                              }
+                            },
+                            {
+                              "Arc": {
+                                "to": {
+                                  "x_um": 8120000,
+                                  "y_um": -750000
+                                },
+                                "sweep_millidegrees": 180000
+                              }
+                            }
+                          ]
+                        },
+                        "holes": []
+                      },
+                      "axis": "VerticalZ",
+                      "base_um": 0,
+                      "length_um": 2400000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "porch-beam",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "ProfileExtrusion": {
+                      "profile": {
+                        "outer": {
+                          "start": {
+                            "x_um": -900000,
+                            "y_um": 2400000
+                          },
+                          "segments": [
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": -600000,
+                                  "y_um": 2400000
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": -600000,
+                                  "y_um": 2700000
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": -900000,
+                                  "y_um": 2700000
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": -900000,
+                                  "y_um": 2400000
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "holes": []
+                      },
+                      "axis": "HorizontalX",
+                      "base_um": 3400000,
+                      "length_um": 5200000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "garden-wall-south",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 4000000,
+                          "y_um": 200000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2700000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "garden-room-frame",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 30000,
+              "origin_um": {
+                "x_um": 14200000,
+                "y_um": 1500000,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "garden-wall-north",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 2800000
+                        },
+                        "max": {
+                          "x_um": 4000000,
+                          "y_um": 3000000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2700000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "garden-room-frame",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 30000,
+              "origin_um": {
+                "x_um": 14200000,
+                "y_um": 1500000,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "garden-wall-west",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 200000
+                        },
+                        "max": {
+                          "x_um": 200000,
+                          "y_um": 2800000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2700000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "garden-room-frame",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 30000,
+              "origin_um": {
+                "x_um": 14200000,
+                "y_um": 1500000,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "garden-wall-east",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 3800000,
+                          "y_um": 200000
+                        },
+                        "max": {
+                          "x_um": 4000000,
+                          "y_um": 2800000
+                        }
+                      },
+                      "base_z_um": 0,
+                      "height_um": 2700000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "garden-room-frame",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 30000,
+              "origin_um": {
+                "x_um": 14200000,
+                "y_um": 1500000,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": "Nominal"
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "garden-slab",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 4000000,
+                          "y_um": 3000000
+                        }
+                      },
+                      "base_z_um": 2700000,
+                      "height_um": 150000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "garden-room-frame",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 30000,
+              "origin_um": {
+                "x_um": 14200000,
+                "y_um": 1500000,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": "Nominal"
+          },
+          "surface": "Plan"
+        }
+      }
+    ],
+    "material_stacks": [
+      {
+        "entity_id": "south-door",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "south-window-ground",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "south-window-upper",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "south-wall",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-wool",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 12500
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "north-window",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "north-wall",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-wool",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 12500
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "east-wall",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 5000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 6000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-wool",
+                "thickness_um": 8000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "screed",
+                "thickness_um": 12000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "concrete",
+                "thickness_um": 231500
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "west-wall",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-wool",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 12500
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "partition-door-ground",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "partition-ground",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-wool",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 12500
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "partition-upper",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "brick",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-wool",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "gypsum",
+                "thickness_um": 12500
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "slab-ground",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "concrete",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "slab-roof",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "concrete",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-wool",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "waterproofing",
+                "thickness_um": 50000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "slab-upper",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "concrete",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "insulation-wool",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            },
+            {
+              "base": {
+                "material_id": "screed",
+                "thickness_um": 50000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "curved-screen",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "plaster",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "column-b",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "timber",
+                "thickness_um": 240000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "column-c",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "timber",
+                "thickness_um": 240000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "porch-beam",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "timber",
+                "thickness_um": 300000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "garden-wall-south",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "timber",
+                "thickness_um": 200000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "garden-wall-north",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "timber",
+                "thickness_um": 200000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "garden-wall-west",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "timber",
+                "thickness_um": 200000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "garden-wall-east",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "timber",
+                "thickness_um": 200000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "garden-slab",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "timber",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      }
+    ],
+    "optics": [],
+    "thermal": [],
+    "structure": [],
+    "openings": [
+      {
+        "entity_id": "south-door",
+        "value": {
+          "host_entity_id": "south-wall",
+          "kind": "Door",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 1,
+          "min_u_um": 1000000,
+          "min_v_um": 0,
+          "width_um": 1000000,
+          "height_um": 2100000
+        }
+      },
+      {
+        "entity_id": "south-window-ground",
+        "value": {
+          "host_entity_id": "south-wall",
+          "kind": "Window",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 3,
+          "min_u_um": 3200000,
+          "min_v_um": 900000,
+          "width_um": 1800000,
+          "height_um": 1400000
+        }
+      },
+      {
+        "entity_id": "south-window-upper",
+        "value": {
+          "host_entity_id": "south-wall",
+          "kind": "Window",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 5,
+          "min_u_um": 4900000,
+          "min_v_um": 3900000,
+          "width_um": 1800000,
+          "height_um": 1400000
+        }
+      },
+      {
+        "entity_id": "north-window",
+        "value": {
+          "host_entity_id": "north-wall",
+          "kind": "Window",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 1,
+          "min_u_um": 7400000,
+          "min_v_um": 900000,
+          "width_um": 1800000,
+          "height_um": 1400000
+        }
+      },
+      {
+        "entity_id": "partition-door-ground",
+        "value": {
+          "host_entity_id": "partition-ground",
+          "kind": "Door",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 1,
+          "min_u_um": 5400000,
+          "min_v_um": 0,
+          "width_um": 900000,
+          "height_um": 2100000
+        }
+      }
+    ],
+    "agents": [],
+    "spaces": [
+      {
+        "entity_id": "ground-south-interior",
+        "value": {
+          "id": "ground-south-interior",
+          "name": "Ground floor south room",
+          "boundary_ids": [
+            "south-wall",
+            "east-wall",
+            "west-wall",
+            "partition-ground",
+            "slab-ground",
+            "curved-screen"
+          ],
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 250000,
+                "y_um": 262500
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 262500
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 4200000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 4200000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 262500
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": [
+              {
+                "start": {
+                  "x_um": 3600000,
+                  "y_um": 1600000
+                },
+                "segments": [
+                  {
+                    "Line": {
+                      "to": {
+                        "x_um": 3450000,
+                        "y_um": 1600000
+                      }
+                    }
+                  },
+                  {
+                    "Arc": {
+                      "to": {
+                        "x_um": 2200000,
+                        "y_um": 2850000
+                      },
+                      "sweep_millidegrees": 90000
+                    }
+                  },
+                  {
+                    "Line": {
+                      "to": {
+                        "x_um": 2200000,
+                        "y_um": 3000000
+                      }
+                    }
+                  },
+                  {
+                    "Arc": {
+                      "to": {
+                        "x_um": 3600000,
+                        "y_um": 1600000
+                      },
+                      "sweep_millidegrees": -90000
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "level_id": "ground"
+        }
+      },
+      {
+        "entity_id": "ground-north-interior",
+        "value": {
+          "id": "ground-north-interior",
+          "name": "Ground floor north room",
+          "boundary_ids": [
+            "north-wall",
+            "east-wall",
+            "west-wall",
+            "partition-ground",
+            "slab-ground"
+          ],
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 250000,
+                "y_um": 4350000
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 4350000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 6750000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 6750000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 4350000
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": []
+          },
+          "level_id": "ground"
+        }
+      },
+      {
+        "entity_id": "upper-south-interior",
+        "value": {
+          "id": "upper-south-interior",
+          "name": "Upper floor south room",
+          "boundary_ids": [
+            "south-wall",
+            "east-wall",
+            "west-wall",
+            "partition-upper",
+            "slab-upper"
+          ],
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 250000,
+                "y_um": 262500
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 262500
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 4200000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 4200000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 262500
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": [
+              {
+                "start": {
+                  "x_um": 9300000,
+                  "y_um": 1600000
+                },
+                "segments": [
+                  {
+                    "Arc": {
+                      "to": {
+                        "x_um": 7700000,
+                        "y_um": 1600000
+                      },
+                      "sweep_millidegrees": -180000
+                    }
+                  },
+                  {
+                    "Arc": {
+                      "to": {
+                        "x_um": 9300000,
+                        "y_um": 1600000
+                      },
+                      "sweep_millidegrees": -180000
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "level_id": "upper"
+        }
+      },
+      {
+        "entity_id": "upper-north-interior",
+        "value": {
+          "id": "upper-north-interior",
+          "name": "Upper floor north room",
+          "boundary_ids": [
+            "north-wall",
+            "east-wall",
+            "west-wall",
+            "partition-upper",
+            "slab-upper"
+          ],
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 250000,
+                "y_um": 4350000
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 4350000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 6750000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 6750000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 4350000
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": []
+          },
+          "level_id": "upper"
+        }
+      },
+      {
+        "entity_id": "garden-interior",
+        "value": {
+          "id": "garden-interior",
+          "name": "Garden room",
+          "boundary_ids": [
+            "garden-wall-south",
+            "garden-wall-north",
+            "garden-wall-west",
+            "garden-wall-east",
+            "garden-slab"
+          ],
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 14273205,
+                "y_um": 1773205
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 17390897,
+                      "y_um": 3573205
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 16090897,
+                      "y_um": 5824871
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 12973205,
+                      "y_um": 4024871
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 14273205,
+                      "y_um": 1773205
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": []
+          },
+          "level_id": "ground"
+        }
+      }
+    ],
+    "assemblies": [
+      {
+        "entity_id": "south-door",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "south-door",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "clear-glass",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "south-window-ground",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "south-window-ground",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "clear-glass",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "south-window-upper",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "south-window-upper",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "clear-glass",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "south-wall",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "south-wall",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "insulation-wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "north-window",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "north-window",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "clear-glass",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "north-wall",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "north-wall",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "insulation-wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "east-wall",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "east-wall",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "insulation-wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 3,
+              "material_id": "screed",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 4,
+              "material_id": "concrete",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "west-wall",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "west-wall",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "insulation-wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "partition-door-ground",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "partition-door-ground",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "clear-glass",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "partition-ground",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "partition-ground",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "insulation-wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Interior"
+        }
+      },
+      {
+        "entity_id": "partition-upper",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "partition-upper",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "brick",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "insulation-wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "gypsum",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Interior"
+        }
+      },
+      {
+        "entity_id": "slab-ground",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "slab-ground",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "concrete",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "PositiveZ",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "slab-roof",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "slab-roof",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "concrete",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "insulation-wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "waterproofing",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "PositiveZ",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "slab-upper",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "slab-upper",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "concrete",
+              "attachment": "Substrate"
+            },
+            {
+              "layer_index": 1,
+              "material_id": "insulation-wool",
+              "attachment": "Bonded"
+            },
+            {
+              "layer_index": 2,
+              "material_id": "screed",
+              "attachment": "Bonded"
+            }
+          ],
+          "policy": {
+            "datum": "PositiveZ",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Interior"
+        }
+      },
+      {
+        "entity_id": "curved-screen",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "curved-screen",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "plaster",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Interior"
+        }
+      },
+      {
+        "entity_id": "column-b",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "column-b",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "timber",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "column-c",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "column-c",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "timber",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "porch-beam",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "porch-beam",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "timber",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "garden-wall-south",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "garden-wall-south",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "timber",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "garden-wall-north",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "garden-wall-north",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "timber",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "garden-wall-west",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "garden-wall-west",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "timber",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "garden-wall-east",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "garden-wall-east",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "timber",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      },
+      {
+        "entity_id": "garden-slab",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "garden-slab",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "timber",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "PositiveZ",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          },
+          "environment": "Exterior"
+        }
+      }
+    ],
+    "ports": [],
+    "relations": [],
+    "instances": [],
+    "custom": [],
+    "index": {
+      "entities": {
+        "south-wall": 0,
+        "south-door": 1,
+        "south-window-ground": 2,
+        "south-window-upper": 3,
+        "north-wall": 4,
+        "north-window": 5,
+        "east-wall": 6,
+        "west-wall": 7,
+        "partition-ground": 8,
+        "partition-door-ground": 9,
+        "partition-upper": 10,
+        "slab-ground": 11,
+        "slab-roof": 12,
+        "slab-upper": 13,
+        "curved-screen": 14,
+        "column-b": 15,
+        "column-c": 16,
+        "porch-beam": 17,
+        "garden-wall-south": 18,
+        "garden-wall-north": 19,
+        "garden-wall-west": 20,
+        "garden-wall-east": 21,
+        "garden-slab": 22,
+        "ground-south-interior": 23,
+        "ground-north-interior": 24,
+        "upper-south-interior": 25,
+        "upper-north-interior": 26,
+        "garden-interior": 27
+      },
+      "geometry": {
+        "south-door": 0,
+        "south-window-ground": 1,
+        "south-window-upper": 2,
+        "south-wall": 3,
+        "north-window": 4,
+        "north-wall": 5,
+        "east-wall": 6,
+        "west-wall": 7,
+        "partition-door-ground": 8,
+        "partition-ground": 9,
+        "partition-upper": 10,
+        "slab-ground": 11,
+        "slab-roof": 12,
+        "slab-upper": 13,
+        "curved-screen": 14,
+        "column-b": 15,
+        "column-c": 16,
+        "porch-beam": 17,
+        "garden-wall-south": 18,
+        "garden-wall-north": 19,
+        "garden-wall-west": 20,
+        "garden-wall-east": 21,
+        "garden-slab": 22
+      },
+      "stacks": {
+        "south-door": 0,
+        "south-window-ground": 1,
+        "south-window-upper": 2,
+        "south-wall": 3,
+        "north-window": 4,
+        "north-wall": 5,
+        "east-wall": 6,
+        "west-wall": 7,
+        "partition-door-ground": 8,
+        "partition-ground": 9,
+        "partition-upper": 10,
+        "slab-ground": 11,
+        "slab-roof": 12,
+        "slab-upper": 13,
+        "curved-screen": 14,
+        "column-b": 15,
+        "column-c": 16,
+        "porch-beam": 17,
+        "garden-wall-south": 18,
+        "garden-wall-north": 19,
+        "garden-wall-west": 20,
+        "garden-wall-east": 21,
+        "garden-slab": 22
+      },
+      "optics": {},
+      "thermal": {},
+      "structure": {},
+      "openings": {
+        "south-door": 0,
+        "south-window-ground": 1,
+        "south-window-upper": 2,
+        "north-window": 3,
+        "partition-door-ground": 4
+      },
+      "agents": {},
+      "assemblies": {
+        "south-door": 0,
+        "south-window-ground": 1,
+        "south-window-upper": 2,
+        "south-wall": 3,
+        "north-window": 4,
+        "north-wall": 5,
+        "east-wall": 6,
+        "west-wall": 7,
+        "partition-door-ground": 8,
+        "partition-ground": 9,
+        "partition-upper": 10,
+        "slab-ground": 11,
+        "slab-roof": 12,
+        "slab-upper": 13,
+        "curved-screen": 14,
+        "column-b": 15,
+        "column-c": 16,
+        "porch-beam": 17,
+        "garden-wall-south": 18,
+        "garden-wall-north": 19,
+        "garden-wall-west": 20,
+        "garden-wall-east": 21,
+        "garden-slab": 22
+      },
+      "spaces": {
+        "ground-south-interior": 0,
+        "ground-north-interior": 1,
+        "upper-south-interior": 2,
+        "upper-north-interior": 3,
+        "garden-interior": 4
+      },
+      "custom": {},
+      "ports": {},
+      "relations": {},
+      "instances": {},
+      "opening_hosts": {
+        "south-wall": [
+          0,
+          1,
+          2
+        ],
+        "north-wall": [
+          3
+        ],
+        "partition-ground": [
+          4
+        ]
+      },
+      "port_relations": {}
+    },
+    "level_refs": [
+      {
+        "entity_id": "south-wall",
+        "value": "ground"
+      },
+      {
+        "entity_id": "north-wall",
+        "value": "ground"
+      },
+      {
+        "entity_id": "east-wall",
+        "value": "ground"
+      },
+      {
+        "entity_id": "west-wall",
+        "value": "ground"
+      },
+      {
+        "entity_id": "partition-ground",
+        "value": "ground"
+      },
+      {
+        "entity_id": "partition-upper",
+        "value": "upper"
+      },
+      {
+        "entity_id": "slab-ground",
+        "value": "ground"
+      },
+      {
+        "entity_id": "slab-upper",
+        "value": "upper"
+      },
+      {
+        "entity_id": "slab-roof",
+        "value": "roof"
+      },
+      {
+        "entity_id": "curved-screen",
+        "value": "ground"
+      },
+      {
+        "entity_id": "column-b",
+        "value": "ground"
+      },
+      {
+        "entity_id": "column-c",
+        "value": "ground"
+      },
+      {
+        "entity_id": "porch-beam",
+        "value": "ground"
+      },
+      {
+        "entity_id": "garden-wall-south",
+        "value": "ground"
+      },
+      {
+        "entity_id": "garden-wall-north",
+        "value": "ground"
+      },
+      {
+        "entity_id": "garden-wall-west",
+        "value": "ground"
+      },
+      {
+        "entity_id": "garden-wall-east",
+        "value": "ground"
+      },
+      {
+        "entity_id": "garden-slab",
+        "value": "ground"
+      }
+    ],
+    "grid_refs": [
+      {
+        "entity_id": "south-wall",
+        "value": {
+          "grid_id": "y",
+          "axis_label": "1"
+        }
+      },
+      {
+        "entity_id": "north-wall",
+        "value": {
+          "grid_id": "y",
+          "axis_label": "3"
+        }
+      },
+      {
+        "entity_id": "east-wall",
+        "value": {
+          "grid_id": "x",
+          "axis_label": "D"
+        }
+      },
+      {
+        "entity_id": "west-wall",
+        "value": {
+          "grid_id": "x",
+          "axis_label": "A"
+        }
+      },
+      {
+        "entity_id": "column-b",
+        "value": {
+          "grid_id": "x",
+          "axis_label": "B"
+        }
+      },
+      {
+        "entity_id": "column-c",
+        "value": {
+          "grid_id": "x",
+          "axis_label": "C"
+        }
+      }
+    ]
+  },
+  "site": {
+    "location": "Authored synthetic example site, not a survey",
+    "latitude_microdegrees": 51500000,
+    "longitude_microdegrees": -100000,
+    "north_azimuth_millidegrees": 180000,
+    "azimuth_convention": "ClockwiseFromNorth"
+  },
+  "scenarios": [
+    {
+      "schema_version": 1,
+      "id": "house-steady-demo",
+      "units": "SI_v1",
+      "kind": "Steady",
+      "time": {
+        "Instant": {
+          "utc_epoch_seconds": 0
+        }
+      },
+      "conditions": [
+        {
+          "id": "legacy-steady-air",
+          "sample": {
+            "indoor_air_temperature_millic": 21000,
+            "outdoor_air_temperature_millic": -5000,
+            "ground_temperature_millic": 10000,
+            "outdoor_relative_humidity_ppm": null,
+            "direct_normal_irradiance_w_m2": null,
+            "diffuse_horizontal_irradiance_w_m2": null,
+            "longwave_sky_irradiance_w_m2": null,
+            "wind_pressure_pa": null,
+            "wind_direction_millidegrees": null,
+            "rain_rate_mm_h": null,
+            "snow_load_pa": null,
+            "surface_wetness_fraction": null,
+            "dust_extinction_fraction": null,
+            "occupancy_gain_w_m2": null
+          },
+          "provenance": {
+            "source": "Scarpa synthetic example, not a surveyed building",
+            "revision": "1",
+            "applicability": "schema and bounded-kernel demonstration; illustrative inputs, not validation",
+            "uncertainty_fraction": 0.0
+          }
+        }
+      ],
+      "time_series": null,
+      "graph": {
+        "nodes": [
+          {
+            "id": "boundary-inputs",
+            "kernel": "scarpa.boundary.constant/1",
+            "depends_on": [],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 0.0,
+              "relative": 0.0,
+              "units": "millicelsius"
+            }
+          },
+          {
+            "id": "static-1d",
+            "kernel": "scarpa.quantities.static-1d/1",
+            "depends_on": [
+              "boundary-inputs"
+            ],
+            "solver_version": "1",
+            "time_step_seconds": null,
+            "tolerance": {
+              "absolute": 1e-9,
+              "relative": 1e-9,
+              "units": "SI report units"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "solver_runs": [],
+  "budget": {
+    "max_entities": 16384,
+    "max_component_records": 131072,
+    "max_recipe_nodes": 512,
+    "max_evaluated_solids": 16384,
+    "max_material_patch_evaluations": 1048576
+  },
+  "levels": [
+    {
+      "id": "ground",
+      "name": "Ground floor",
+      "elevation_um": 0,
+      "storey_height_um": 3000000
+    },
+    {
+      "id": "upper",
+      "name": "Upper floor",
+      "elevation_um": 3000000,
+      "storey_height_um": 2700000
+    },
+    {
+      "id": "roof",
+      "name": "Roof",
+      "elevation_um": 5700000,
+      "storey_height_um": null,
+      "kind": "RoofTopOfStructure"
+    }
+  ],
+  "grids": [
+    {
+      "id": "x",
+      "name": "Grid A-D (lines parallel to Y, x = 0..12 m)",
+      "direction_millidegrees": 270000,
+      "origin_um": {
+        "x_um": 0,
+        "y_um": 0
+      },
+      "spacing_um": 4000000,
+      "axes": [
+        {
+          "label": "A",
+          "offset_um": 0
+        },
+        {
+          "label": "B",
+          "offset_um": 4000000
+        },
+        {
+          "label": "C",
+          "offset_um": 8000000
+        },
+        {
+          "label": "D",
+          "offset_um": 12000000
+        }
+      ]
+    },
+    {
+      "id": "y",
+      "name": "Grid 1-3 (lines parallel to X, y = 0..7 m)",
+      "direction_millidegrees": 0,
+      "origin_um": {
+        "x_um": 0,
+        "y_um": 0
+      },
+      "spacing_um": 3500000,
+      "axes": [
+        {
+          "label": "1",
+          "offset_um": 0
+        },
+        {
+          "label": "2",
+          "offset_um": 3500000
+        },
+        {
+          "label": "3",
+          "offset_um": 7000000
+        }
+      ]
+    }
+  ],
+  "dimensions": [
+    {
+      "id": "dim-house-length-x",
+      "from": {
+        "EntityFace": {
+          "entity_id": "west-wall",
+          "face": "NegativeX"
+        }
+      },
+      "to": {
+        "EntityFace": {
+          "entity_id": "east-wall",
+          "face": "PositiveX"
+        }
+      },
+      "direction": 0,
+      "offset_um": -4706250
+    },
+    {
+      "id": "dim-house-depth-y",
+      "from": {
+        "EntityFace": {
+          "entity_id": "south-wall",
+          "face": "NegativeY"
+        }
+      },
+      "to": {
+        "EntityFace": {
+          "entity_id": "north-wall",
+          "face": "PositiveY"
+        }
+      },
+      "direction": 1,
+      "offset_um": 6300000
+    },
+    {
+      "id": "dim-house-height-z",
+      "from": {
+        "EntityFace": {
+          "entity_id": "slab-ground",
+          "face": "PositiveZ"
+        }
+      },
+      "to": {
+        "EntityFace": {
+          "entity_id": "slab-roof",
+          "face": "PositiveZ"
+        }
+      },
+      "direction": 2,
+      "offset_um": 1000000
+    }
+  ],
+  "view_markers": [
+    {
+      "id": "mk-section-x6",
+      "view": {
+        "Section": {
+          "axis": 0,
+          "position_um": 6000000,
+          "look": "TowardNegativeAxis"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-minus-y",
+      "view": {
+        "Elevation": {
+          "side": "NegativeY"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-plus-y",
+      "view": {
+        "Elevation": {
+          "side": "PositiveY"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-plus-x",
+      "view": {
+        "Elevation": {
+          "side": "PositiveX"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-minus-x",
+      "view": {
+        "Elevation": {
+          "side": "NegativeX"
+        }
+      }
+    }
+  ],
+  "door_swings": [
+    {
+      "opening_id": "south-door",
+      "hinge_at_max_u": false,
+      "toward_positive_y": true
+    },
+    {
+      "opening_id": "partition-door-ground",
+      "hinge_at_max_u": false,
+      "toward_positive_y": true
+    }
+  ]
+}

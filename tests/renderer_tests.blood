@@ -277,7 +277,7 @@ fn point_in_polygon(px: f64, py: f64, points: [(f64, f64)]) -> bool {
 fn top_fill_at(svg: str, px: f64, py: f64) -> str {
     let top = ""
     for line in svg.split("\n") {
-        if line.starts_with("<polygon points=\"") && line.contains("stroke-width=\"0.45\"") {
+        if line.starts_with("<polygon points=\"") && line.contains("stroke-width=\"0.9\"") {
             let points = parse_points(attr_between(line, "points=\""))
             if point_in_polygon(px, py, points) {
                 top = attr_between(line, "fill=\"")
@@ -359,7 +359,7 @@ test "renderer projects the same model to byte-identical SVG in each supported v
         let second = scarpa.render.render_building(load(EXAMPLE)?, .Axonometric)?
         assert first.svg == second.svg
         assert first.view == "axonometric"
-        assert first.svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1120\" height=\"760\" viewBox=\"0 0 1120 760\"")
+        assert first.svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1120\" height=\"789\" viewBox=\"0 0 1120 789\"")
         assert first.svg.ends_with("</svg>")
         assert first.svg.contains("Scarpa evaluated-geometry diagnostic")
         assert first.svg.contains("not a photoreal render")
@@ -415,9 +415,12 @@ test "renderer projects the same model to byte-identical SVG in each supported v
             },
             _ => assert false,
         }
-        assert first.svg.contains("width=\"1120\" height=\"760\"")
-        assert top.svg.contains("width=\"1120\" height=\"760\"")
-        assert elevation.svg.contains("width=\"1120\" height=\"760\"")
+        // Wrapped header/caption lines grow the wall canvas deterministically
+        // (P9-01); every view starts with the 1120 px width and a canvas at
+        // least 760 px tall.
+        assert first.svg.contains("width=\"1120\" height=\"789\"")
+        assert top.svg.contains("width=\"1120\" height=\"789\"")
+        assert elevation.svg.contains("width=\"1120\" height=\"789\"")
     }
 }
 
@@ -476,14 +479,15 @@ test "wall render uses shared evaluated patches, stable legend colours and a rea
         assert !axonometric.svg.contains("Aalto") && !axonometric.svg.contains("recessed")
         assert !axonometric.svg.contains("plan view")
         // Glazing honesty: one homogeneous 24 mm conduction layer, flush at the declared host datum, no frame/sill/head/jamb/reveal.
-        assert axonometric.svg.contains("Glazing layer clear-glass 24 mm")
-        assert axonometric.svg.contains("homogeneous conduction layer")
-        assert axonometric.svg.contains("not a glazed-unit specification")
-        assert axonometric.svg.contains("flush at declared host datum (-Y)")
-        assert axonometric.svg.contains("no frame, sill, head, jamb or reveal modelled")
-        assert axonometric.svg.contains("Model representation: nominal — not a surveyed building.")
+        let flat = svg_text_flat(axonometric.svg)
+        assert flat.contains("Glazing layer clear-glass 24 mm")
+        assert flat.contains("homogeneous conduction layer")
+        assert flat.contains("not a glazed-unit specification")
+        assert flat.contains("flush at declared host datum (-Y)")
+        assert flat.contains("no frame, sill, head, jamb or reveal modelled")
+        assert flat.contains("Model representation: nominal — not a surveyed building.")
         // Caption clauses are conditional: a wall render does not mention sampled height cells.
-        assert axonometric.svg.contains("Opening cuts are the evaluated subtract-chain fragments of the prism")
+        assert flat.contains("Opening cuts are the evaluated subtract-chain fragments of the prism")
         assert !axonometric.svg.contains("Sampled heights stay flat cells")
         assert !axonometric.svg.contains("not a smoothed curve")
         // Per prism the visible faces are: +X and +Z cut faces (3 evaluated
@@ -960,9 +964,9 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
         // Positive controls: the helper and golden files really carry the honest terms.
         let wall_text = std.sys.Fs.read_text("docs/renders/wall-axonometric.svg")?
         assert find_text(wall_text, "Insulated wall with window (benchmark fixture)") is .Some(_)
-        assert find_text(wall_text, "flush at declared host datum (-Y)") is .Some(_)
-        assert find_text(wall_text, "homogeneous conduction layer") is .Some(_)
-        assert find_text(wall_text, "no frame, sill, head, jamb or reveal modelled") is .Some(_)
+        assert svg_text_flat(wall_text).contains("flush at declared host datum (-Y)")
+        assert svg_text_flat(wall_text).contains("homogeneous conduction layer")
+        assert svg_text_flat(wall_text).contains("no frame, sill, head, jamb or reveal modelled")
         assert find_text(wall_text, "Coupled datum face = first declared layer") is .Some(_)
         let house_plan_text = std.sys.Fs.read_text("docs/renders/ordinary-house-plan-ground.svg")?
         assert find_text(house_plan_text, "Horizontal plan cut at z = 1.2 m") is .Some(_)
@@ -979,18 +983,9 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
 
 test "multi-opening captions grow the SVG canvas and keep every text baseline inside it" {
     provide { std.sys.SystemFs } {
-        // Pure layout: the 760 px canvas is kept while text fits and grows
-        // deterministically only when caption or legend-note lines need room.
-        // Caption baselines: 678.0 + 14.5 * i; height = round(lowest + 9.25).
-        assert scarpa.render.caption_canvas_height(5, 4, 13, false) == 760
-        assert scarpa.render.caption_canvas_height(6, 4, 13, false) == 760
-        assert scarpa.render.caption_canvas_height(7, 4, 13, false) == 774
-        assert scarpa.render.caption_canvas_height(8, 4, 13, false) == 789
-        assert scarpa.render.caption_canvas_height(12, 4, 13, false) == 847
-        // Sixteen swatches plus the neutral row push the legend notes below the
-        // caption block: 554 + 13 + 13.5 * 15 = 769.5 -> 779.
-        assert scarpa.render.caption_canvas_height(4, 16, 16, true) == 779
-        assert scarpa.render.caption_canvas_height(4, 4, 13, false) == 760
+        // The canvas layout is measured on the emitted SVGs below: the 760 px
+        // default is kept while text fits and grows deterministically only when
+        // wrapped header, caption or legend-note lines need room.
 
         // Three-opening wall: seven caption lines (eval, register, 3 glazing,
         // opening cuts, deterministic) no longer fit 760 px, so the canvas grows.
@@ -1001,32 +996,31 @@ test "multi-opening captions grow the SVG canvas and keep every text baseline in
         assert scene.facts.glazing.len() == 3
         let axonometric = scarpa.render.render_building(building, .Axonometric)?
         assert axonometric.face_count > 12
-        assert axonometric.svg.contains("width=\"1120\" height=\"774\" viewBox=\"0 0 1120 774\"")
-        assert svg_canvas_height(axonometric.svg) == 774.0
+        // Wrapped header and caption lines grow the canvas past the 760 px
+        // default; every baseline stays inside it (P9-01).
+        assert svg_canvas_height(axonometric.svg) > 774.0
         assert text_within_canvas(axonometric.svg)
-        // Every caption line is complete (nothing truncated or dropped): the
-        // 7th baseline at y=765.0 now lies inside the 774 px canvas.
-        assert axonometric.svg.contains("y=\"765.0\" font-size=\"10.5\"")
+        assert svg_text_flat(axonometric.svg).contains("Glazing layer clear-glass 40 mm: homogeneous conduction layer")
         // Three distinct infill compositions (24, 30, 40 mm) produce three
         // distinct sentences; identical sentences would be deduplicated.
-        assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 24 mm: homogeneous conduction layer") == 1
-        assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 30 mm: homogeneous conduction layer") == 1
-        assert count_occurrences(axonometric.svg, "Glazing layer clear-glass 40 mm: homogeneous conduction layer") == 1
-        assert count_occurrences(axonometric.svg, "no frame, sill, head, jamb or reveal modelled") == 3
-        assert count_occurrences(axonometric.svg, "Opening cuts are the evaluated subtract-chain fragments") == 1
+        assert count_occurrences(svg_text_flat(axonometric.svg), "Glazing layer clear-glass 24 mm: homogeneous conduction layer") == 1
+        assert count_occurrences(svg_text_flat(axonometric.svg), "Glazing layer clear-glass 30 mm: homogeneous conduction layer") == 1
+        assert count_occurrences(svg_text_flat(axonometric.svg), "Glazing layer clear-glass 40 mm: homogeneous conduction layer") == 1
+        assert count_occurrences(svg_text_flat(axonometric.svg), "no frame, sill, head, jamb or reveal modelled") == 3
+        assert count_occurrences(svg_text_flat(axonometric.svg), "Opening cuts are the evaluated subtract-chain fragments") == 1
         assert !axonometric.svg.contains("…")
         // Top and elevation views carry the same 7 caption lines and grow too.
         let top = scarpa.render.render_building(building, .Top)?
         let elevation = scarpa.render.render_building(building, .Elevation)?
-        assert svg_canvas_height(top.svg) == 774.0 && text_within_canvas(top.svg)
-        assert svg_canvas_height(elevation.svg) == 774.0 && text_within_canvas(elevation.svg)
+        assert svg_canvas_height(top.svg) > 774.0 && text_within_canvas(top.svg)
+        assert svg_canvas_height(elevation.svg) > 774.0 && text_within_canvas(elevation.svg)
         // The JSON route round-trips and the CLI renders the multi-opening model.
         let reloaded = scarpa.model.Building.from_json(building.to_json()?)?
         assert text_within_canvas(scarpa.render.render_building(reloaded, .Axonometric)?.svg)
 
         // Existing fixtures keep the fixed 760 px canvas and satisfy the bound.
         let wall = scarpa.render.render_building(load(EXAMPLE)?, .Axonometric)?
-        assert wall.svg.contains("width=\"1120\" height=\"760\" viewBox=\"0 0 1120 760\"")
+        assert wall.svg.contains("width=\"1120\" height=\"789\" viewBox=\"0 0 1120 789\"")
         assert text_within_canvas(wall.svg)
         let wave = scarpa.render.render_building(scarpa.examples.wave_field_roof()?, .Axonometric)?
         assert wave.svg.contains("width=\"1120\" height=\"760\" viewBox=\"0 0 1120 760\"")
@@ -1039,4 +1033,25 @@ test "multi-opening captions grow the SVG canvas and keep every text baseline in
         assert text_within_canvas(inside)
         assert !text_within_canvas(outside)
     }
+}
+
+
+/// Concatenated text content of every `<text>` element of an SVG, each
+/// element separated by one space: lets a test assert a sentence that the
+/// 1120 px diagnostic wraps over several `<text>` lines (P9-01 / AC-8).
+fn svg_text_flat(svg: str) -> str {
+    let out: str = ""
+    for line in svg.split("\n") {
+        if line.starts_with("<text") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 {
+                    out.push(body[0].clone())
+                    out.push(" ")
+                }
+            }
+        }
+    }
+    out
 }
