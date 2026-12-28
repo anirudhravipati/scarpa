@@ -408,9 +408,16 @@ types|instances`, `schedule:types`/`schedule:instances` sheet panels), not
 rendered views. Phase 7 adds the `materials` schedule kind (`scarpa schedule …
 materials`, `schedule:materials` sheet panel) — a declared-material takeoff,
 not a rendered view — and the materials fixture's own committed renders under
-`docs/renders/office-archetype-families-materials-*.svg` (the edited state's
-plan/section/sheet show the moved poche bands; byte-checked by
-`tests/phase7_tests.blood`). See [docs/phase7-assemblies.md](phase7-assemblies.md).
+`docs/renders/office-archetype-families-materials-*.svg` (byte-checked by
+`tests/phase7_tests.blood`). Family walls are `FixedEnvelope` (projected), so
+their cut faces draw neutral poche (`#B9C0C7`) and no committed Phase 7
+render shows layer-band colour; the edited state's committed ground plan
+draws the 325 mm wall band (0.3 px wider at the fitted scale; 1.2 → 1.3 mm
+at 1:250 on the A101 sheet) with the Y dimension reading 38.025 m, while its
+committed section and elevation panels are unchanged (wall-n lies on the
+viewer side of the y = 19 m section and is removed). See
+[docs/phase7-assemblies.md](phase7-assemblies.md) and
+[docs/fixtures/office-archetype-families-materials.md](fixtures/office-archetype-families-materials.md).
 
 ## Examples
 
@@ -604,6 +611,11 @@ Temporary renders from tests/builds stay under the ignored `build/` directory
   A legend may list a colour whose far faces are fully occluded.
 - No agent/effect overlays, no solver fields, no annual-energy or physical
   claims; static field evaluation only.
+- The diagnostic title line (21 px bold, unwrapped) is not width-checked
+  against the canvas, so a long building name runs past the right edge (for
+  example the materials fixture's title is about 1.9–2.0 k px wide on the
+  1120 px canvas) — a known cosmetic limit, pre-existing and unchanged by
+  Phase 7.
 - `render` is a command on the existing CLI, not a new application.
 - Phase 2 sheets and schedules are separate documentation outputs
   (`scarpa.sheet`, `scarpa.schedules`); this diagnostic renderer is unchanged

@@ -164,9 +164,14 @@ A **coupled build-up** is one source of truth:
 `scarpa.assemblies.set_layer_thickness(building, target_id, layer_index,
 thickness_um)` and `set_layer_material(building, target_id, layer_index,
 material_id)` are pure: they return a new, validated `Building` and never
-mutate the input. One call moves geometry, stack, assembly references,
-U-value, poche bands, takeoff, type schedule, materials schedule, renders and
-sheets together.
+mutate the input. One call moves geometry, stack and assembly references, and
+with them the takeoff, type schedule, materials schedule, renders and
+sheets; on an authored `EnvelopeCoupled` element it also moves the evaluated
+U-value, cost/carbon and the drawn layer bands (coupled cut faces show layer
+bands). Family types resolve to `FixedEnvelope` assemblies whose cut faces
+draw neutral poche (`#B9C0C7`), so an edited family type changes its
+committed renders only in the drawn geometry, dimensions and caption/digest
+numbers — no layer-band colour appears in them.
 
 ### 4.1 Target resolution
 
@@ -189,9 +194,14 @@ that names neither fails `UnknownId { kind: "target", id }`.
   type rows move together. Slabs hang from their `LevelTop` datum; columns
   stay centred on their placement origin.
 - `set_layer_material` swaps `layers[i].material_id` (thickness unchanged):
-  the resolved material stack and assembly reference change, so U-value,
-  density/mass, cost/carbon and the poche colour move with the new declared
-  material. Geometry and volumes do not change.
+  the resolved material stack and assembly reference change, so mass,
+  cost/carbon and the materials schedule follow the new declared material.
+  Geometry and volumes do not change. A family type resolves to a
+  `FixedEnvelope` assembly, so its cut faces stay neutral poche (`#B9C0C7`)
+  and a type material swap changes a committed family render only in its
+  digest/caption line; an authored `EnvelopeCoupled` element's cut faces show
+  layer bands, and swapping its layer material changes the evaluated U-value
+  through the same kernel.
 - Opening types and room types have no coupled envelope stack (an opening's
   infill stack has no envelope thickness; a room type has no layers): both
   refuse typed `Unsupported { feature: "layer edit" }`.
@@ -236,8 +246,10 @@ On `set_layer_thickness`:
 On `set_layer_material`: `stack.layers[i].base.material_id` and the assembly
 layer reference `i` both take the new material (thickness unchanged), so the
 stack and the assembly stay the same source of truth. U-value/cost/carbon
-move through the existing projected 1D kernel (`quantity_report`), mass
-through the declared density, poche through the material palette.
+move through the existing projected 1D kernel (`quantity_report`) and mass
+through the declared density; the drawn result follows the material palette
+— an authored `EnvelopeCoupled` element's cut faces show its layer bands,
+while a `FixedEnvelope` family element keeps neutral cut faces.
 
 ### 4.4 Typed refusals
 
@@ -282,7 +294,7 @@ representation differs (the inspector stores a constant thickness expression,
 | removed volume (m³) | 0.55125 | **0.65625** |
 | net volume (m³) | 3.38625 | **4.03125** |
 | plan area (m²) | 1.3125 | **1.5625** |
-| exposed boundary surface (m²) | 31.7375 | **31.7375** |
+| exposed boundary surface (m²) | 30.7875 | **31.7375** |
 | opaque R (m²K/W) | 4.635584415584415 | **6.064155844155844** |
 | opaque U (W/(m²K)) | 0.2157225303972657 | **0.16490341371482417** |
 | area-weighted U (W/(m²K)) | 0.9034700940903666 | **0.8597656537434668** |
@@ -299,6 +311,16 @@ refused typed `InvalidModel` both by `Building.validate` ("coupled substrate
 depth and ordered material thickness disagree") and by the edit ("coupled
 build-up invariant violated on wall-south: its material stack sums to 262501
 um but its outer prism depth is 262500 um…").
+
+**Legacy specimen position (thinning limit).** The insulated-wall fixture
+carries one scripted inspector agent at `agents[0].position.y = 200000 µm`,
+and the edit re-validates the whole candidate, where
+`Store.validate_agent_position` requires the agent to lie inside evaluated
+geometry. Thinning `wall-south` below that position — for example wool
+150 → 60 mm (depth 172.5 mm) — is therefore refused typed `InvalidModel`
+"agent position is outside the evaluated M2 building envelope", while wool
+150 → 90 mm (depth 202.5 mm) succeeds. The limit is the fixture's authored
+agent position, not the edit surface.
 
 ### 4.6 Families type target (acceptance B)
 
@@ -458,7 +480,15 @@ every unsupported assembly is reported typed (table in §4.4). D5 moves to
   and omitted from JSON when absent, so every pre-Phase-7 model loads with an
   unchanged digest and byte-identical artifacts. A model that *declares* a
   density or classification is a Phase 7 (schema v6) model; there is no
-  back-compat promise for older binaries reading it.
+  back-compat promise for older binaries reading it. Reading is asymmetric and
+  fail-closed only through the metadata row: a Phase 6 binary refuses the
+  committed materials fixture because its materials carry the `.Density`
+  `PropertyMetadata` row (a `MaterialProperty` variant the older decoder does
+  not know), whereas a schema-v6 file that declared `density_kg_m3` *without*
+  that row would be accepted by the older binary and its density silently
+  dropped — so declare the `.Density` metadata row whenever a density is
+  declared (the generator does; `validate_material` enforces the row's units
+  when present but does not yet require the row).
 - **`classification` is free text.** It is never validated and never a
   compliance claim; no output presents it as a code-compliance result.
 
@@ -486,7 +516,7 @@ tampered-stack and tampered-assembly refusals); the element material swap
 (stack + assembly + U + mass); the families type edit (all acceptance B rows,
 level totals, type rows, declared-floor invariance, byte-identical repeat,
 CLI); slab and column type edits and a type material swap (stack, assembly,
-mass, schedule, poche render); declared-density mass per element (1e-9
+mass, schedule, changed plan render); declared-density mass per element (1e-9
 relative over all 360 geometry elements), wall-s-ground 26886.900 kg, panes included,
 materials schedule totals reconciling to Σ element volumes and Σ rows, and the
 `not claimed` negative controls (families fixture, one material missing, the

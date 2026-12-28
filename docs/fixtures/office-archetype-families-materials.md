@@ -56,8 +56,10 @@ All byte-checked against regeneration by `tests/phase7_tests.blood`:
     (`DERIVED 119`, identical rows to the families type schedule).
 - **After the edit** (`office-archetype-families-materials-edited-*`):
   - renders: `-plan-ground.svg`, `-section-y19m.svg`, `-sheet-a101.svg` (the
-    same panels; the wool band, the wall footprint and the sheet's materials
-    panel all show the edit);
+    same panels; the plan redraws the 25 mm thicker wall band with the Y
+    dimension at 38.025 m, the section is unchanged apart from its model line,
+    and the sheet's materials panel carries the new numbers — no layer-band
+    colour appears, see §4);
   - schedules: `-materials.{txt,svg}`, `-takeoff.txt`.
 
 The families fixture's A301 types schedule sheet
@@ -113,7 +115,9 @@ for acceptance B: one layer of the `external-wall` type changes (wool 75 →
 14 instances re-resolve in one operation. Every coupled quantity moves
 together with no second record: derived geometry depth, hosted ribbon-window
 and door cuts, takeoff rows, level totals, type rows, materials volumes and
-masses, and the poche bands in the renders and sheets.
+masses, and the drawn geometry and dimension numbers in the renders and
+sheets (§"What the committed edited outputs show" below lists exactly what
+changes in each committed file).
 
 **Mass and volume deltas (materials fixture).**
 
@@ -182,13 +186,34 @@ D3 unchanged).
 - No other solid is affected: slabs, columns, partitions, core, openings,
   panes and rooms are identical, and wall/slab faces remain coincident at the
   storey datums. The renderer's axis-path BSP is exact for axis-aligned
-  overlapping projections, so intersecting or protruding wall bands still
+  overlapping projections, so intersecting or protruding wall solids still
   draw in the correct visibility order.
 
-The edited ground plan, section and A101 sheet show the moved poche bands:
-the 200 / 75 / 25 mm precast / wool / gypsum band becomes 200 / 100 / 25 mm
-and the wall footprint widens by 25 mm; the section's `wall-n` band grows
-outward by 25 mm.
+**What the committed edited outputs show (and do not show).** The family
+walls come from a `FixedEnvelope` (projected) type, so every wall cut face
+draws in the neutral cut-poche colour `#B9C0C7` (74 of the 75 plan polygons;
+the ground slab is the 75th) and the plan legend lists one material only
+(`concrete`, the slab): **no layer-band colour exists in any committed
+Phase 7 render**, so nothing in them displays the 200 / 75 / 25 →
+200 / 100 / 25 mm build-up. What changes in the committed files is geometry
+and the numbers that follow it:
+
+- `-plan-ground.svg`: the fitted plan re-centres and rescales around the new
+  bbox (38 × 38.025 m), so 517 of its 575 lines differ: each wall band is
+  0.325 m instead of 0.300 m (0.3 px wider at the fitted scale), the Y
+  dimension label reads `38.025 m` instead of `38.000 m` (the X dimension
+  stays `38.000 m`), and the model line carries the new digest and bbox.
+- `-section-y19m.svg`: exactly one line differs — the model line (digest
+  `76b900dadaa8` and bbox); the drawn section is unchanged, because
+  `wall-n-*` lies on the viewer side of the y = 19 m plane (looking toward
+  −Y) and is removed, so its outward 25 mm growth cannot appear.
+- `-sheet-a101.svg` (A2, 1:250): the ground-plan panel changes (all 75
+  polygons shift 0.05 mm as the panel re-centres on the 25 mm taller bbox;
+  the wall band grows from 1.2 to 1.3 mm on paper; the Y dimension cell reads
+  `38.025 m`), the section and elevation panels are byte-identical, and the
+  materials panel and sheet title carry the new numbers (wool 942.814 →
+  955.069 m³ and 28284.420 → 28652.070 kg; totals 5049.196 → 5061.451 m³ and
+  9533385.595 → 9533753.245 kg; cost and carbon unchanged).
 
 ## 5. Honest limits
 
