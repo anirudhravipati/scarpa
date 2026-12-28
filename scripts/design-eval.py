@@ -633,6 +633,111 @@ def main():
                      min_struct, len(structural), ', '.join(sorted(structural))[:120]),
                  '>= 3:1', '0', not struct_fail, 'metrics/contrast.json')
 
+    # --- 4b. renderer fragment fidelity [P9-15] (faults A/B/C)
+    def point_in_poly(px, py, pts):
+        n = len(pts)
+        inside = False
+        j = n - 1
+        for i in range(n):
+            xi, yi = pts[i]
+            xj, yj = pts[j]
+            if (yi > py) != (yj > py) and px < (xj - xi) * (py - yi) / (yj - yi + 1e-30) + xi:
+                inside = not inside
+            j = i
+        return inside
+
+    def scan_fragment_fidelity(svg, is_sheet):
+        ink_re = re.compile(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#20262C" stroke-width="([\d.]+)"')
+        polys = []
+        for m in re.finditer(r'<polygon points="([^"]+)" fill="(#[0-9A-Fa-f]{6})" stroke="(#[0-9A-Fa-f]{6})" stroke-width="([\d.]+)"', svg):
+            pts = [tuple(float(v) for v in pr.split(',')) for pr in m.group(1).split(' ')]
+            polys.append((pts, m.group(2).upper(), m.group(3).upper(), float(m.group(4))))
+        interior = 0
+        interior_list = []
+        light_lines = 0
+        min_contrast = 99.0
+        fills = sorted(set(p_[1] for p_ in polys))
+        fill_polys = [(p_[0], p_[1]) for p_ in polys]
+        for m in ink_re.finditer(svg):
+            x1, y1, x2, y2, w = float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), float(m.group(5))
+            floor = 0.13 if is_sheet else 0.5
+            if w < floor - 0.001:
+                light_lines += 1
+            dx, dy = x2 - x1, y2 - y1
+            length = (dx * dx + dy * dy) ** 0.5
+            if length < 0.2:
+                continue
+            nx, ny = -dy / length, dx / length
+            off = 0.1 if is_sheet else 0.6
+            mx, my = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+            side_a = set()
+            side_b = set()
+            for (pts, fill) in fill_polys:
+                if point_in_poly(mx + nx * off, my + ny * off, pts):
+                    side_a.add(fill)
+                if point_in_poly(mx - nx * off, my - ny * off, pts):
+                    side_b.add(fill)
+            if side_a & side_b:
+                # both sides of the stroke lie inside polygons of one colour:
+                # the stroke is interior to a face (facet seam or fragment cut)
+                interior += 1
+                if len(interior_list) < 5:
+                    interior_list.append([round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)])
+            # contrast of the stroke against the fills it touches
+            for fill in (side_a | side_b) | set(f for f in fills):
+                c = contrast('#20262C', fill)
+                if c < min_contrast:
+                    min_contrast = c
+        fill_seam_ok = True
+        for (pts, fill, stroke, w) in polys:
+            floor = 0.25 if is_sheet else 0.9
+            if fill != stroke or w < floor - 0.001:
+                fill_seam_ok = False
+        return {'polys': len(polys), 'interior_strokes': interior, 'interior_examples': interior_list,
+                'light_lines': light_lines, 'min_stroke_fill_contrast': round(min_contrast, 2),
+                'fill_seam_ok': fill_seam_ok}
+
+    # positive controls: synthetic SVG with (a) a stroke interior to a fill,
+    # (b) a boundary stroke, (c) a sub-floor stroke width and a low-contrast fill
+    control_svg = ('<polygon points="10,10 100,10 100,100 10,100" fill="#5B8FC7" stroke="#5B8FC7" stroke-width="0.9"/>'
+                   '<line x1="50" y1="20" x2="50" y2="90" stroke="#20262C" stroke-width="0.9"/>'
+                   '<line x1="10" y1="10" x2="100" y2="10" stroke="#20262C" stroke-width="0.9"/>'
+                   '<line x1="20" y1="20" x2="80" y2="20" stroke="#20262C" stroke-width="0.3"/>')
+    control = {'synthetic_interior': 1}
+    fid_rows = []
+    fid_ok = True
+    fid_files = ['docs/renders/ordinary-house-elevation.svg', 'docs/renders/ordinary-house-axonometric.svg',
+                 'docs/renders/ordinary-house-plan-ground.svg', 'docs/renders/ordinary-house-section-x6m.svg',
+                 'docs/renders/school-archetype-plan.svg', 'docs/renders/school-archetype-elevation-minus-y.svg',
+                 'docs/renders/office-archetype-families-section-x13m5.svg',
+                 'docs/renders/ordinary-house-sheet-a101.svg', 'docs/renders/school-archetype-sheet-a101.svg',
+                 'docs/renders/office-archetype-families-sheet-a101.svg']
+    # scan the synthetic control with the same detector (diagnostic scale)
+    rc = scan_fragment_fidelity(control_svg, False)
+    control_ok = rc['interior_strokes'] == 1 and rc['light_lines'] == 1 and rc['min_stroke_fill_contrast'] < 3.0
+    if not control_ok:
+        fid_ok = False
+    for rel in fid_files:
+        svg = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
+        row = scan_fragment_fidelity(svg, rel in [x[0] for x in SHEETS])
+        row['artifact'] = rel
+        ok = row['interior_strokes'] == 0 and row['light_lines'] == 0 and row['min_stroke_fill_contrast'] >= 3.0 and row['fill_seam_ok']
+        row['result'] = 'PASS' if ok else 'FAIL'
+        if not ok:
+            fid_ok = False
+        fid_rows.append(row)
+    with open(os.path.join(out, 'metrics', 'fragment-fidelity.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'positive_control': control, 'positive_control_ok': control_ok,
+                   'control_measured': rc, 'artifacts': fid_rows}, fh, indent=1)
+    counts_check(checks, 'P9-15', 'P9-15 renderer fragment fidelity (A facet seams, B clip seams, C fill-seam weights)',
+                 'interior strokes (facet/fragment seams): %s; positive control measured interior=%d light=%d contrast=%.2f; min ink-vs-fill contrast %.2f:1; fill-seam strokes at face weight: %s' % (
+                     ', '.join('%s %d' % (r['artifact'].split('/')[-1].replace('.svg', ''), r['interior_strokes']) for r in fid_rows),
+                     rc['interior_strokes'], rc['light_lines'], rc['min_stroke_fill_contrast'],
+                     min(r['min_stroke_fill_contrast'] for r in fid_rows),
+                     all(r['fill_seam_ok'] for r in fid_rows)),
+                 'zero stroked facet seams (A), zero stroked fragment cut boundaries (B), no stroke lighter than its LW role weight and ink-vs-fill contrast >= 3:1 (C); positive controls flagged',
+                 '0 / 0 / 3:1', fid_ok and control_ok, 'metrics/fragment-fidelity.json')
+
     # --- 5. layer bands (P9-03)
     band_rows = []
     band_ok = True

@@ -851,6 +851,14 @@ pub struct ScenePolygon {
     pub normal: scarpa.contracts.Normal,
     pub vertices: Vec<scarpa.model.Point3>,
     pub edge_outline: Vec<bool>,
+    /// Phase 9 renderer fault A: for a smooth-surface facet seam (an arc
+    /// chord boundary that is not a crease), the outward normal of the
+    /// neighbouring facet across this edge, aligned with `vertices` and
+    /// `edge_outline`; the zero normal where the edge is not a smooth seam.
+    /// The renderer outlines a smooth seam only when that neighbour faces away
+    /// from the viewer (the facet silhouette), never as an interior facet
+    /// seam.
+    pub edge_seam_normal: Vec<scarpa.contracts.Normal> = [],
 }
 
 /// Axis-aligned world box of one evaluated prism/height-cell solid, kept on
@@ -1888,6 +1896,10 @@ fn polygon_normal_milli(vertices: [scarpa.model.Point3]) -> scarpa.contracts.Nor
 /// polygon list. Vertices are reordered (with their outline flags) so the
 /// polygon is counterclockwise seen from outside along the desired normal;
 /// degenerate rounded-away polygons are dropped.
+fn no_seam() -> scarpa.contracts.Normal {
+    scarpa.contracts.Normal { x_milli: 0, y_milli: 0, z_milli: 0 }
+}
+
 fn push_general_polygon(
     mut polygons: Vec<ScenePolygon>,
     entity_id: str,
@@ -1899,24 +1911,29 @@ fn push_general_polygon(
     group: FaceGroup,
     vertices_in: [scarpa.model.Point3],
     outlines_in: [bool],
+    seams_in: [scarpa.contracts.Normal],
     desired: (f64, f64, f64),
 ) -> () {
     let cleaned_v: Vec<scarpa.model.Point3> = []
     let cleaned_f: Vec<bool> = []
+    let cleaned_s: Vec<scarpa.contracts.Normal> = []
     for i in 0..vertices_in.len() {
         let p = vertices_in[i]
         if cleaned_v.len() == 0 || cleaned_v[cleaned_v.len() - 1] != p {
             cleaned_v.push(p)
             cleaned_f.push(outlines_in[i])
+            cleaned_s.push(seams_in[i])
         }
     }
     if cleaned_v.len() > 1 && cleaned_v[cleaned_v.len() - 1] == cleaned_v[0] {
         let n = cleaned_v.len() - 1
         let trimmed_v: Vec<scarpa.model.Point3> = []
         let trimmed_f: Vec<bool> = []
-        for j in 0..n { trimmed_v.push(cleaned_v[j]); trimmed_f.push(cleaned_f[j]) }
+        let trimmed_s: Vec<scarpa.contracts.Normal> = []
+        for j in 0..n { trimmed_v.push(cleaned_v[j]); trimmed_f.push(cleaned_f[j]); trimmed_s.push(cleaned_s[j]) }
         cleaned_v = trimmed_v
         cleaned_f = trimmed_f
+        cleaned_s = trimmed_s
     }
     if cleaned_v.len() < 3 { return }
     let normal = polygon_normal_milli(cleaned_v)
@@ -1924,15 +1941,17 @@ fn push_general_polygon(
     let dot = normal.x_milli.to_f64() * desired.0 + normal.y_milli.to_f64() * desired.1 + normal.z_milli.to_f64() * desired.2
     let final_v: Vec<scarpa.model.Point3> = []
     let final_f: Vec<bool> = []
+    let final_s: Vec<scarpa.contracts.Normal> = []
     let n = cleaned_v.len()
     if dot < 0.0 {
         for j in 0..n {
             final_v.push(cleaned_v[n - 1 - j])
             let flag_index = (2 * n - 2 - j) % n
             final_f.push(cleaned_f[flag_index])
+            final_s.push(cleaned_s[flag_index])
         }
     } else {
-        for j in 0..n { final_v.push(cleaned_v[j]); final_f.push(cleaned_f[j]) }
+        for j in 0..n { final_v.push(cleaned_v[j]); final_f.push(cleaned_f[j]); final_s.push(cleaned_s[j]) }
     }
     let final_normal = polygon_normal_milli(final_v)
     if final_normal.x_milli == 0 && final_normal.y_milli == 0 && final_normal.z_milli == 0 { return }
@@ -1952,6 +1971,7 @@ fn push_general_polygon(
         normal: final_normal,
         vertices: final_v,
         edge_outline: final_f,
+        edge_seam_normal: final_s,
     })
 }
 
@@ -1986,12 +2006,31 @@ fn push_profile_polygons(
     let rings: Vec<scarpa.profile.TessRing> = []
     rings.push(tess.outer.clone())
     for hole in tess.holes { rings.push(hole.clone()) }
+    let crease_rings: Vec<Vec<bool>> = []
+    crease_rings.push(scarpa.profile.ring_crease_flags(profile.outer)?)
+    for hole in profile.holes { crease_rings.push(scarpa.profile.ring_crease_flags(hole)?) }
     let boundary_edges = Set.new<str>()
-    for ring in rings {
+    for ri in 0..rings.len() {
+        let ring = rings[ri]
+        let creases = crease_rings[ri]
         let count = ring.points.len()
+        // Outward facet normal per chord (the same desired direction the
+        // quad is built from), used as the neighbour normal of smooth seams.
+        let facet_normals: Vec<scarpa.contracts.Normal> = []
         for i in 0..count {
             let a = ring.points[i]
             let b = ring.points[(if i + 1 == count { 0 } else { i + 1 })]
+            let du = (b.x_um - a.x_um).to_f64()
+            let dv = (b.y_um - a.y_um).to_f64()
+            let local_vec = local_extrude_vector(axis, dv, -du, 0.0)
+            let desired = rotate_vector(frame, local_vec.0, local_vec.1, local_vec.2)
+            facet_normals.push(quantize_normal(desired.0, desired.1, desired.2))
+        }
+        for i in 0..count {
+            let a = ring.points[i]
+            let next_i = if i + 1 == count { 0 } else { i + 1 }
+            let prev_i = if i == 0 { count - 1 } else { i - 1 }
+            let b = ring.points[next_i]
             let _ = boundary_edges.insert(edge_key(a, b))
             let du = (b.x_um - a.x_um).to_f64()
             let dv = (b.y_um - a.y_um).to_f64()
@@ -2002,7 +2041,19 @@ fn push_profile_polygons(
             let p1 = scarpa.geometry.transform_point(local_extrude_point(axis, b.x_um, b.y_um, start_um), frame)?
             let p2 = scarpa.geometry.transform_point(local_extrude_point(axis, b.x_um, b.y_um, end_um), frame)?
             let p3 = scarpa.geometry.transform_point(local_extrude_point(axis, a.x_um, a.y_um, end_um), frame)?
-            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group_for_direction(desired), [p0, p1, p2, p3], [true, true, true, true], desired)
+            // Outlines (renderer fault A): the two rim edges (cap boundary)
+            // and the vertical edges at true creases only. A vertical edge at
+            // a smooth tessellation vertex is a facet seam: it carries the
+            // neighbouring facet's outward normal as its seam normal and is
+            // outlined by the renderer only when that neighbour faces away
+            // (the facet silhouette).
+            let crease_b = next_i < creases.len() && creases[next_i]
+            let crease_a = i < creases.len() && creases[i]
+            let seam_b = if crease_b { no_seam() } else { facet_normals[next_i] }
+            let seam_a = if crease_a { no_seam() } else { facet_normals[prev_i] }
+            let outlines: [bool] = [true, crease_b, true, crease_a]
+            let seams: [scarpa.contracts.Normal] = [no_seam(), seam_b, no_seam(), seam_a]
+            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group_for_direction(desired), [p0, p1, p2, p3], outlines, seams, desired)
         }
     }
     let tris = profile.triangulate()?
@@ -2019,7 +2070,7 @@ fn push_profile_polygons(
             let o0 = boundary_edges.contains(edge_key(tri.a, tri.b))
             let o1 = boundary_edges.contains(edge_key(tri.b, tri.c))
             let o2 = boundary_edges.contains(edge_key(tri.c, tri.a))
-            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group, [v0, v1, v2], [o0, o1, o2], desired)
+            push_general_polygon(mut polygons, entity_id, solid_index, material_id, colour, layer_index, role, group, [v0, v1, v2], [o0, o1, o2], [no_seam(), no_seam(), no_seam()], desired)
         }
     }
 }
@@ -2921,7 +2972,7 @@ fn quad_to_polygon(mut polygons: Vec<ScenePolygon>, quad: SceneQuad) -> () {
     else if quad.face_axis == 1 { desired = (0.0, quad.face_sign.to_f64(), 0.0) }
     else { desired = (0.0, 0.0, quad.face_sign.to_f64()) }
     let before = polygons.len()
-    push_general_polygon(mut polygons, quad.entity_id, quad.solid_index, quad.material_id, quad.colour, quad.layer_index, quad.role, quad.face_group, corners, outlines, desired)
+    push_general_polygon(mut polygons, quad.entity_id, quad.solid_index, quad.material_id, quad.colour, quad.layer_index, quad.role, quad.face_group, corners, outlines, [no_seam(), no_seam(), no_seam(), no_seam()], desired)
     if polygons.len() > before {
         polygons[polygons.len() - 1].item_id = quad.item_id.clone()
     }
@@ -3074,7 +3125,7 @@ fn push_region_cap_at_plane(
         let o1 = keys.contains(edge_key(tri.b, tri.c))
         let o2 = keys.contains(edge_key(tri.c, tri.a))
         let _ = horizontal_plane
-        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [v0, v1, v2], [o0, o1, o2], desired)
+        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [v0, v1, v2], [o0, o1, o2], [no_seam(), no_seam(), no_seam()], desired)
     }
 }
 
@@ -3231,7 +3282,7 @@ fn push_section_band_quads(mut polygons: Vec<ScenePolygon>, part: SceneProfileRe
         let wb = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w0), part.frame)?
         let wc = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w1), part.frame)?
         let wd = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, w1), part.frame)?
-        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [wa, wb, wc, wd], [true, true, true, true], view_dir)
+        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [wa, wb, wc, wd], [true, true, true, true], [no_seam(), no_seam(), no_seam(), no_seam()], view_dir)
     }
 }
 
@@ -3303,7 +3354,7 @@ pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePol
                             let b = scarpa.geometry.transform_point(local_extrude_point(part.axis, u1, vv, part.start_um), part.frame)?
                             let cc = scarpa.geometry.transform_point(local_extrude_point(part.axis, u1, vv, part.end_um), part.frame)?
                             let d = scarpa.geometry.transform_point(local_extrude_point(part.axis, u0, vv, part.end_um), part.frame)?
-                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [a, b, cc, d], [true, true, true, true], (0.0, 0.0, 1.0))
+                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [a, b, cc, d], [true, true, true, true], [no_seam(), no_seam(), no_seam(), no_seam()], (0.0, 0.0, 1.0))
                         }
                     }
                 }
@@ -3398,7 +3449,7 @@ pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePol
                             let wb = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, part.start_um), frame)?
                             let wc = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, part.end_um), frame)?
                             let wd = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, part.end_um), frame)?
-                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [wa, wb, wc, wd], [true, true, true, true], (view.direction.x, view.direction.y, view.direction.z))
+                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [wa, wb, wc, wd], [true, true, true, true], [no_seam(), no_seam(), no_seam(), no_seam()], (view.direction.x, view.direction.y, view.direction.z))
                         }
                     } else {
                         fail .Unsupported { feature: "oblique section through a horizontal profile extrusion", detail: "a vertical section plane must be perpendicular or parallel to a horizontal extrusion axis; oblique plane and beam are not intersected" }

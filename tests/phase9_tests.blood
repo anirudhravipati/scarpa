@@ -494,3 +494,101 @@ test "Phase 9 hatch convention: 16 unique signatures, clipped to cut faces, lege
         assert !plan.contains("<image")
     }
 }
+
+// ---------------------------------- renderer fault A/B/C (addendum) ---------
+
+@derive(Copy)
+struct InkLine {
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    w: f64,
+}
+
+fn ink_lines(svg: str) -> Vec<InkLine> {
+    let out: Vec<InkLine> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<line ") && line.contains("stroke=\"#20262C\"") {
+            out.push(InkLine {
+                x1: attr_f64(line, "x1=\""),
+                y1: attr_f64(line, "y1=\""),
+                x2: attr_f64(line, "x2=\""),
+                y2: attr_f64(line, "y2=\""),
+                w: attr_f64(line, "stroke-width=\""),
+            })
+        }
+    }
+    out
+}
+
+test "Phase 9 renderer faults A/B/C: curved-profile facet seams and clip seams are not stroked; fill seams carry the face weight" {
+    provide { std.sys.SystemFs } {
+        // Fault A: the round timber porch column (elevation, screen x
+        // 487.46..494.88, y 399.6..473.8): only its two silhouette lines are
+        // stroked; no interior facet seam (an ink line strictly inside the
+        // column span) exists, and both silhouettes are present (outlines are
+        // not simply dropped).
+        let elevation = std.sys.Fs.read_text("docs/renders/ordinary-house-elevation.svg")?
+        let ink = ink_lines(elevation)
+        assert ink.len() < 220
+        let left_sil: u64 = 0
+        let right_sil: u64 = 0
+        let interior: u64 = 0
+        for l in ink {
+            if std.f64.abs(l.x1 - l.x2) < 0.05 && std.f64.abs(l.y2 - l.y1) > 20.0 {
+                let x = l.x1
+                let lo = if l.y1 < l.y2 { l.y1 } else { l.y2 }
+                let hi = if l.y1 > l.y2 { l.y1 } else { l.y2 }
+                if std.f64.abs(x - 487.46) < 0.05 && lo < 400.0 && hi > 473.0 { left_sil += 1 }
+                if std.f64.abs(x - 494.88) < 0.05 && lo < 400.0 && hi > 473.0 { right_sil += 1 }
+                if x > 487.6 && x < 494.7 && lo < 473.0 && hi > 400.0 { interior += 1 }
+            }
+        }
+        assert left_sil == 1
+        assert right_sil == 1
+        assert interior == 0
+        // Fault B: the former clip-seam stub at x = 226.37 (y 375.13..406.60,
+        // drawn twice in the old SVG) is gone in the axonometric; only the
+        // genuine 8.47 px source edge (406.60..415.07) remains.
+        let axo = std.sys.Fs.read_text("docs/renders/ordinary-house-axonometric.svg")?
+        let axo_ink = ink_lines(axo)
+        assert axo_ink.len() < 270
+        let stub_axes: u64 = 0
+        for l in axo_ink {
+            if std.f64.abs(l.x1 - 226.37) < 0.05 && std.f64.abs(l.x2 - 226.37) < 0.05 {
+                let lo = if l.y1 < l.y2 { l.y1 } else { l.y2 }
+                let hi = if l.y1 > l.y2 { l.y1 } else { l.y2 }
+                stub_axes += 1
+                assert lo >= 406.55 && hi <= 415.12
+            }
+        }
+        assert stub_axes == 1
+        // Fault C: every diagnostic polygon is filled with its own colour
+        // stroked at the 0.9 px face weight (no lighter fill seam), and every
+        // sheet polygon at 0.25 mm.
+        let polys: u64 = 0
+        for line in elevation.split("\n") {
+            if line.starts_with("<polygon points=\"") {
+                polys += 1
+                assert line.contains("stroke-width=\"0.9\" stroke-linejoin=\"round\"")
+                let f_at = line.find(" fill=\"") catch { std.NotFound { .. } => 0 }
+                let fill = line[f_at + 7..f_at + 14].clone()
+                assert line.contains("stroke=\"${fill}\"")
+            }
+        }
+        assert polys > 50
+        let sheet = std.sys.Fs.read_text("docs/renders/ordinary-house-sheet-a101.svg")?
+        let sheet_polys: u64 = 0
+        for line in sheet.split("\n") {
+            if line.starts_with("<polygon points=\"") {
+                sheet_polys += 1
+                assert line.contains("stroke-width=\"0.25\" stroke-linejoin=\"round\"")
+            }
+        }
+        assert sheet_polys > 50
+        // Hatch lines and edge strokes are never lighter than 0.5 px (0.13 mm
+        // on sheets): the LW-2 hairline floor.
+        for l in axo_ink { assert l.w >= 0.499 }
+    }
+}

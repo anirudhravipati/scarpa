@@ -250,6 +250,96 @@ pub fn ring_perimeter_um(ring: ProfileRing) -> f64 fails { scarpa.model.ModelErr
 /// Tessellate one ring into a closed polygon of integer-micrometre vertices
 /// (no repeated closing vertex). Each arc becomes `chord_count` chords; the
 /// last arc endpoint is exactly the declared ring point.
+/// Tangent-continuity tolerance for a ring vertex: a join whose tangents
+/// differ by more than one degree is a true crease (outlined); a create
+/// joining two arcs that continue smoothly (a full circle authored as two
+/// arcs) or an arc continuing into a collinear line is a smooth join.
+pub const CREASE_TANGENT_COS_TOL: f64 = 0.999_847_695_2
+
+/// Per-vertex crease flags of a ring, aligned with `tessellate_ring`'s
+/// `points` (same traversal and duplicate-removal rule). A vertex is a crease
+/// when the ring tangent turns there by more than the tolerance (a Line/Arc or
+/// Arc/Arc join that is not tangent-continuous, the ring start included).
+/// Interior arc chord vertices are never creases: they are facet seams of the
+/// tessellated curve, never real creases.
+pub fn ring_crease_flags(ring: ProfileRing) -> Vec<bool> fails { scarpa.model.ModelError } {
+    validate_ring_syntax(ring, "profile")?
+    let pts: Vec<scarpa.model.Point2> = [ring.start]
+    let flags: Vec<bool> = [false]
+    let start_tan: Vec<(f64, f64)> = []
+    let end_tan: Vec<(f64, f64)> = []
+    let endpoint_idx: Vec<u64> = []
+    let count = ring.segments.len()
+    let current = ring.start
+    for k in 0..count {
+        let segment = ring.segments[k]
+        let to = ring_segment_end(segment)
+        match segment {
+            .Line { .. } => {
+                let dx = (to.x_um - current.x_um).to_f64()
+                let dy = (to.y_um - current.y_um).to_f64()
+                let len = std.f64.hypot(dx, dy)
+                let tx = if len > 0.0 { dx / len } else { 0.0 }
+                let ty = if len > 0.0 { dy / len } else { 0.0 }
+                start_tan.push((tx, ty))
+                end_tan.push((tx, ty))
+                if to == pts[0] && k + 1 == count {
+                    endpoint_idx.push(0)
+                } else {
+                    endpoint_idx.push(pts.len())
+                    flags.push(false)
+                }
+            },
+            .Arc { sweep_millidegrees, .. } => {
+                let spec = arc_spec(current, to, sweep_millidegrees)?
+                let sign = if sweep_millidegrees > 0 { 1.0 } else { -1.0 }
+                let a0 = spec.start_angle_rad
+                let a1 = a0 + spec.theta_rad
+                start_tan.push((-std.f64.sin(a0) * sign, std.f64.cos(a0) * sign))
+                end_tan.push((-std.f64.sin(a1) * sign, std.f64.cos(a1) * sign))
+                let n = spec.chord_count
+                for step in 1..=n {
+                    if step == n {
+                        if to == pts[0] && k + 1 == count {
+                            endpoint_idx.push(0)
+                        } else {
+                            endpoint_idx.push(pts.len())
+                            flags.push(false)
+                        }
+                    } else {
+                        let angle = spec.start_angle_rad + spec.theta_rad * step.to_f64() / n.to_f64()
+                        let x = std.f64.round(spec.center_x_um + spec.radius_um * std.f64.cos(angle))
+                        let y = std.f64.round(spec.center_y_um + spec.radius_um * std.f64.sin(angle))
+                        if x.is_finite() && y.is_finite() && x >= -1.0e15 && x <= 1.0e15 && y >= -1.0e15 && y <= 1.0e15 {
+                            let candidate = point(x.to_i64(), y.to_i64())
+                            let last = pts[pts.len() - 1]
+                            if candidate.x_um != last.x_um || candidate.y_um != last.y_um {
+                                pts.push(candidate)
+                                flags.push(false)
+                            }
+                        }
+                    }
+                }
+            },
+        }
+        current = to
+    }
+    // Join at the end of each segment: the end tangent of segment k against
+    // the start tangent of segment k + 1 (wrapping to segment 0 at the start
+    // vertex). A turn larger than the tolerance makes that vertex a crease.
+    for k in 0..count {
+        let next = if k + 1 == count { 0 } else { k + 1 }
+        let et = end_tan[k]
+        let st = start_tan[next]
+        let dot = et.0 * st.0 + et.1 * st.1
+        if dot < CREASE_TANGENT_COS_TOL {
+            let idx = endpoint_idx[k]
+            if idx < flags.len() { flags[idx] = true }
+        }
+    }
+    flags
+}
+
 pub fn tessellate_ring(ring: ProfileRing) -> TessRing fails { scarpa.model.ModelError } {
     validate_ring_syntax(ring, "profile")?
     let points: Vec<scarpa.model.Point2> = [ring.start]

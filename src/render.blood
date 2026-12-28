@@ -826,6 +826,10 @@ struct ScreenPoly {
     cut_face: bool,
     pts: Vec<ScreenPoint>,
     edge_outline: Vec<bool>,
+    /// Outward normal of the neighbouring facet across each edge where the
+    /// edge is a smooth facet seam (zero normal elsewhere); used once, at
+    /// projection time, to decide the silhouette (see screen_poly_from_scene).
+    edge_seam_normal: Vec<scarpa.contracts.Normal>,
     /// Depth along the view direction at screen (u, v): t = depth_const + depth_u * u + depth_v * v.
     depth_u: f64,
     depth_v: f64,
@@ -854,6 +858,7 @@ fn screen_poly_from_scene(poly: scarpa.scene.ScenePolygon, view: scarpa.scene.Vi
     if n < 3 { return .None }
     let pts: Vec<ScreenPoint> = []
     let flags: Vec<bool> = []
+    let seam_normals: Vec<scarpa.contracts.Normal> = []
     for i in 0..n {
         let v = poly.vertices[i]
         let px = v.x_um.to_f64() / 1_000_000.0
@@ -864,19 +869,31 @@ fn screen_poly_from_scene(poly: scarpa.scene.ScenePolygon, view: scarpa.scene.Vi
             y: projector.oy + (projector.max_v - (px * projector.ux + py * projector.uy + pz * projector.uz)) * projector.scale,
         }
         pts.push(p)
-        flags.push(poly.edge_outline[i])
+        let seam = if i < poly.edge_seam_normal.len() { poly.edge_seam_normal[i] } else { scarpa.contracts.Normal { x_milli: 0, y_milli: 0, z_milli: 0 } }
+        seam_normals.push(seam)
+        // Phase 9 renderer fault A: a smooth facet seam is outlined only
+        // when the neighbouring facet faces away from the viewer (its
+        // polygon is culled by the same `normal . direction > 0` test that
+        // culls back faces), i.e. exactly at the facet silhouette. Interior
+        // seams between two visible facets are never stroked.
+        let seam_is_silhouette = (seam.x_milli != 0 || seam.y_milli != 0 || seam.z_milli != 0)
+            && (seam.x_milli.to_f64() * view.direction.x + seam.y_milli.to_f64() * view.direction.y + seam.z_milli.to_f64() * view.direction.z) <= 0.0
+        flags.push(poly.edge_outline[i] || seam_is_silhouette)
     }
     let area = screen_signed_area(pts)
     if std.f64.abs(area) <= 0.000_000_000_1 { return .None }
     if area < 0.0 {
         let reversed: Vec<ScreenPoint> = []
         let reversed_flags: Vec<bool> = []
+        let reversed_seams: Vec<scarpa.contracts.Normal> = []
         for i in 0..n {
             reversed.push(pts[n - 1 - i])
             reversed_flags.push(flags[(2 * n - 2 - i) % n])
+            reversed_seams.push(seam_normals[(2 * n - 2 - i) % n])
         }
         pts = reversed
         flags = reversed_flags
+        seam_normals = reversed_seams
     }
     // Plane from the world polygon: unit normal and offset.
     let nx = poly.normal.x_milli.to_f64() / 1000.0
@@ -920,6 +937,7 @@ fn screen_poly_from_scene(poly: scarpa.scene.ScenePolygon, view: scarpa.scene.Vi
         cut_face: poly.face_group == .Cut,
         pts: pts,
         edge_outline: flags,
+        edge_seam_normal: seam_normals,
         depth_u: depth_u,
         depth_v: depth_v,
         depth_const: const_exact,
@@ -984,16 +1002,19 @@ fn screen_convex_intersection(a: ScreenPoly, b: ScreenPoly) -> Vec<ScreenPoint> 
     pieces
 }
 
-/// Outline flag of the screen edge a->b against the source polygon edges:
-/// a sub-segment of a flagged source edge keeps its flag; any other edge
-/// (from clipping) is a seam and is not outlined.
+/// Outline flag of the screen edge a->b against the ORIGINAL source polygon:
+/// true only when the segment is a sub-segment of a flagged source edge
+/// (parallel within a tight tolerance, BOTH endpoints on the source edge's
+/// line, and both projections inside the source edge). Clip seams are created
+/// by half-plane clipping and are collinear with the clipping polygon's edge,
+/// never with a flagged source edge, so they are never outlined; measuring
+/// against the original source (not the current fragment) keeps earlier flags
+/// from propagating (Phase 9 renderer fault B).
 fn outline_flag_for(ax: f64, ay: f64, bx: f64, by: f64, source: ScreenPoly) -> bool {
     let ex = bx - ax
     let ey = by - ay
     let length = std.f64.hypot(ex, ey)
     if length <= 0.000_000_001 { return false }
-    let mx = (ax + bx) * 0.5
-    let my = (ay + by) * 0.5
     let n = source.pts.len()
     for i in 0..n {
         if source.edge_outline[i] {
@@ -1003,13 +1024,26 @@ fn outline_flag_for(ax: f64, ay: f64, bx: f64, by: f64, source: ScreenPoly) -> b
             let oy = q.y - p.y
             let olen = std.f64.hypot(ox, oy)
             if olen > 0.000_000_001 {
-                let cross = std.f64.abs(ox * ey - oy * ex) / olen
-                if cross <= 0.000_1 {
-                    // Collinear: the midpoint must lie within the source edge.
-                    let mx_off = mx - p.x
-                    let my_off = my - p.y
-                    if mx_off * mx_off + my_off * my_off <= olen * olen + 0.000_001 {
-                        return true
+                let ux = ox / olen
+                let uy = oy / olen
+                // Perpendicular distance of both endpoints to the source line,
+                // and their coordinates along it (0..1 across the edge).
+                let perp_a = (ax - p.x) * uy - (ay - p.y) * ux
+                let perp_b = (bx - p.x) * uy - (by - p.y) * ux
+                let tol_perp = 0.000_001 + 0.000_000_001 * olen
+                if std.f64.abs(perp_a) <= tol_perp && std.f64.abs(perp_b) <= tol_perp {
+                    let ta = ((ax - p.x) * ux + (ay - p.y) * uy) / olen
+                    let tb = ((bx - p.x) * ux + (by - p.y) * uy) / olen
+                    let lo = if ta < tb { ta } else { tb }
+                    let hi = if ta > tb { ta } else { tb }
+                    let tol_t = 0.000_001
+                    if lo >= -tol_t && hi <= 1.0 + tol_t {
+                        // Also require the candidate to run along the source
+                        // edge direction (parallel), not just touch it at a point.
+                        let par = (ex * ox + ey * oy) / (length * olen)
+                        if std.f64.abs(par) >= 0.999_999 {
+                            return true
+                        }
                     }
                 }
             }
@@ -1031,6 +1065,7 @@ fn visible_screen_fragments(polys: [ScreenPoly]) -> Vec<ScreenPoly> fails { scar
         let fragments: Vec<ScreenPoly> = [ScreenPoly {
             item_id: p.item_id.clone(), entity_id: p.entity_id.clone(), colour: p.colour.clone(), material_id: p.material_id.clone(),
             role: p.role, cut_face: p.cut_face, pts: p.pts.clone(), edge_outline: p.edge_outline.clone(),
+            edge_seam_normal: p.edge_seam_normal.clone(),
             depth_u: p.depth_u, depth_v: p.depth_v, depth_const: p.depth_const,
             min_x: p.min_x, max_x: p.max_x, min_y: p.min_y, max_y: p.max_y,
         }]
@@ -1085,7 +1120,7 @@ fn visible_screen_fragments(polys: [ScreenPoly]) -> Vec<ScreenPoly> fails { scar
                                         for k in 0..pn {
                                             let a2 = piece[k]
                                             let b2 = piece[(if k + 1 == pn { 0 } else { k + 1 })]
-                                            flags.push(outline_flag_for(a2.x, a2.y, b2.x, b2.y, fragment))
+                                            flags.push(outline_flag_for(a2.x, a2.y, b2.x, b2.y, p))
                                         }
                                         let px0 = piece[0].x
                                         let px1 = px0
@@ -1100,6 +1135,7 @@ fn visible_screen_fragments(polys: [ScreenPoly]) -> Vec<ScreenPoly> fails { scar
                                         kept.push(ScreenPoly {
                                             item_id: fragment.item_id.clone(), entity_id: fragment.entity_id.clone(), colour: fragment.colour.clone(),
                                             material_id: fragment.material_id.clone(), role: fragment.role, cut_face: fragment.cut_face, pts: piece.clone(), edge_outline: flags,
+                                            edge_seam_normal: fragment.edge_seam_normal.clone(),
                                             depth_u: fragment.depth_u, depth_v: fragment.depth_v, depth_const: fragment.depth_const,
                                             min_x: px0, max_x: px1, min_y: py0, max_y: py1,
                                         })
@@ -1130,7 +1166,7 @@ priv fn screen_polygon_lines(poly: ScreenPoly, cut_active: bool, sheet: bool) ->
         if i > 0 { text.push(" ") }
         text.push("${fmt_fixed(poly.pts[i].x, 2)},${fmt_fixed(poly.pts[i].y, 2)}")
     }
-    out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.5\" stroke-linejoin=\"round\"/>")
+    out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/>")
     let weight = fmt_trimmed(edge_stroke_for(poly.role, poly.cut_face, false, cut_active), 3)
     for i in 0..n {
         if poly.edge_outline[i] {
@@ -1466,7 +1502,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         for k in 0..ordered.len() {
             let poly = ordered[k].clone()
             let points = polygon_points(poly.lo, poly.hi, poly.axis, projector)
-            shape_lines.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.5\" stroke-linejoin=\"round\"/>")
+            shape_lines.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/>")
             let edges = boundary_svg(poly, projector, draw.cut_active)
             for e in 0..edges.len() { shape_lines.push(edges[e].clone()) }
             if poly.face_group == .Cut {
@@ -1689,7 +1725,7 @@ fn panel_axis_lines(ordered: [scarpa.scene.SceneQuad], projector: Projector, cut
     for k in 0..ordered.len() {
         let poly = ordered[k]
         let points = polygon_points(poly.lo, poly.hi, poly.axis, projector)
-        out.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.18\" stroke-linejoin=\"round\"/>")
+        out.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.25\" stroke-linejoin=\"round\"/>")
         if poly.face_group == .Cut {
             for h in hatch_quad_lines(poly, projector, true) { out.push(h.clone()) }
         }
@@ -1715,7 +1751,7 @@ fn panel_screen_lines(poly: ScreenPoly, cut_active: bool) -> Vec<str> {
         if i > 0 { text.push(" ") }
         text.push("${fmt_fixed(poly.pts[i].x, 2)},${fmt_fixed(poly.pts[i].y, 2)}")
     }
-    out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.18\" stroke-linejoin=\"round\"/>")
+    out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.25\" stroke-linejoin=\"round\"/>")
     if poly.cut_face {
         for h in hatch_convex_lines(poly.pts, poly.colour, true) { out.push(h.clone()) }
     }
