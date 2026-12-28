@@ -120,8 +120,8 @@ table is 1165 px wide). Header, register, basis and footer text wrap to the
 canvas width; content that would need more than the deterministic 2600 px
 table budget fails typed (`Unsupported`, feature `schedule table width`)
 rather than overlapping. Both start with the schedule title, building id and
-name, `Model: schema v4 | design <12-hex digest> | units: m, m2, m3 | values
-printed to 0.001`, the register line and the basis/notes, then the table and
+name, `Model: schema v<n> | design <12-hex digest> | units: m, m2, m3 | values
+printed to 0.001` (v4 in the Phase 2 files; current models print v5), the register line and the basis/notes, then the table and
 totals. `host_level` in the opening schedule is the host element's declared
 level (the store does not model a separate opening storey, so an upper-storey
 window hosted in a ground-storey wall prints the host's level, e.g.
@@ -172,8 +172,8 @@ in a deterministic grid, and a 128 mm titleblock column.
 
 **Titleblock** (top to bottom): `SCARPA` mark; sheet id (font 9.0 mm, must
 fit one line) and wrapped title; project/building (`id — name`); model
-(`schema v4 | design <digest> | units: m, m2, m3 | nominal source, not a
-surveyed building` for a nominal model, or `… | includes as-built survey
+(`schema v<n> | design <digest> | units: m, m2, m3 | nominal source, not a
+surveyed building` for a nominal model (v4 in the Phase 2 file, v5 now), or `… | includes as-built survey
 representation; surveyed facts not counted` when any geometry source
 declares an as-built representation — the same branch the register line
 uses); exact scales (`1:N means 1 m on the model = 1000/N mm on the sheet`);
@@ -267,7 +267,11 @@ for the name and digest lines; the section and elevation renders were
 then regenerated once more for the left datum-label gutter (see
 [render.md](render.md)) — labels in the gutter clear of geometry and no
 knockout rectangles. The sheet, plan, top and axonometric renders, and the
-wall and wave-field SVGs, are byte-identical between the two steps.
+wall and wave-field SVGs, are byte-identical between the two steps. Phase 3
+adds three more ordinary-house renders (the other three principal
+elevations, `ordinary-house-elevation-{plus-y,plus-x,minus-x}.svg`) and
+leaves every file listed here byte-unchanged except the schema-v5 model line
+noted below.
 
 | Declared space | Footprint | Closed-form area | Perimeter |
 | --- | --- | --- | --- |

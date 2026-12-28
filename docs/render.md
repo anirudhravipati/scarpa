@@ -427,6 +427,23 @@ rectangles removed; their geometry is drawn at the gutter-reduced scale
 rather than masked. The A101 sheet stays
 byte-identical (its section labels were already in the left margin).
 
+Phase 3 GP-01b fixture renders under [`docs/renders/`](renders/):
+[`hapco-house-26-4-plan-living.svg`](renders/hapco-house-26-4-plan-living.svg)
+(`plan:living:1200`),
+[`hapco-house-26-4-section-cross-x4m45.svg`](renders/hapco-house-26-4-section-cross-x4m45.svg)
+(`section:x:4450:-x`),
+[`hapco-house-26-4-section-long-y1m.svg`](renders/hapco-house-26-4-section-long-y1m.svg)
+(`section:y:1000:-y`) and the four principal elevations
+[`hapco-house-26-4-elevation-minus-y.svg`](renders/hapco-house-26-4-elevation-minus-y.svg),
+[`-plus-y.svg`](renders/hapco-house-26-4-elevation-plus-y.svg),
+[`-plus-x.svg`](renders/hapco-house-26-4-elevation-plus-x.svg),
+[`-minus-x.svg`](renders/hapco-house-26-4-elevation-minus-x.svg) — the HAPCo
+House No. 26-4 documented reconstruction (HABS HI-547; not a survey, not the
+real building; captions state the representation and the 15 published facts +
+7 estimates ledger). Sheets: `hapco-house-26-4-sheet-a101.svg` and
+`hapco-house-26-4-sheet-a201.svg` (four principal elevations). See
+[docs/fixtures/hapco-house-26-4.md](fixtures/hapco-house-26-4.md).
+
 Phase 2 documentation sheet under [`docs/renders/`](renders/):
 [`ordinary-house-sheet-a101.svg`](renders/ordinary-house-sheet-a101.svg) —
 A2 landscape sheet `A101` "General arrangement: plan, section and door/window
