@@ -169,9 +169,14 @@ with them the takeoff, type schedule, materials schedule, renders and
 sheets; on an authored `EnvelopeCoupled` element it also moves the evaluated
 U-value, cost/carbon and the drawn layer bands (coupled cut faces show layer
 bands). Family types resolve to `FixedEnvelope` assemblies whose cut faces
-draw neutral poche (`#B9C0C7`), so an edited family type changes its
-committed renders only in the drawn geometry, dimensions and caption/digest
-numbers — no layer-band colour appears in them.
+draw neutral poche (`#B9C0C7`), so no layer-band colour appears in any of
+their cut views (plans and sections) and a family type thickness edit changes
+its committed renders only in drawn geometry, dimensions and caption/digest
+numbers; a material swap leaves the cut views neutral too, and additionally
+recolours the datum-face surface patches that the `elevation:-y` view draws
+(each family wall's −Y datum face is coloured by its layer-0 material; the
+opposite `elevation:+y` draws neutral faces and does not recolour — see
+§4.2).
 
 ### 4.1 Target resolution
 
@@ -197,11 +202,19 @@ that names neither fails `UnknownId { kind: "target", id }`.
   the resolved material stack and assembly reference change, so mass,
   cost/carbon and the materials schedule follow the new declared material.
   Geometry and volumes do not change. A family type resolves to a
-  `FixedEnvelope` assembly, so its cut faces stay neutral poche (`#B9C0C7`)
-  and a type material swap changes a committed family render only in its
-  digest/caption line; an authored `EnvelopeCoupled` element's cut faces show
-  layer bands, and swapping its layer material changes the evaluated U-value
-  through the same kernel.
+  `FixedEnvelope` assembly, so all its cut faces stay neutral poche
+  (`#B9C0C7`): a committed plan or section render changes only in its
+  digest/caption line. The `elevation:-y` view draws the wall's −Y datum face
+  as a surface patch coloured by the layer-0 material, so the face colour
+  follows the new layer-0 material — measured on the materials fixture,
+  swapping `external-wall` layer 0 from `precast-concrete` to `concrete`
+  recolours 61 of the 75 `precast-concrete` elevation polygons (`#76B7B2`
+  75 → 14, `#5B8FC7` 343 → 404; 61 of 617 polygons, the same 61 in an A101
+  elevation panel) with no geometry or volume change; the opposite
+  `elevation:+y` draws neutral faces and changes only in its model line. An
+  authored `EnvelopeCoupled` element's cut faces show layer bands, and
+  swapping its layer material changes the evaluated U-value through the same
+  kernel.
 - Opening types and room types have no coupled envelope stack (an opening's
   infill stack has no envelope thickness; a room type has no layers): both
   refuse typed `Unsupported { feature: "layer edit" }`.
@@ -248,8 +261,10 @@ layer reference `i` both take the new material (thickness unchanged), so the
 stack and the assembly stay the same source of truth. U-value/cost/carbon
 move through the existing projected 1D kernel (`quantity_report`) and mass
 through the declared density; the drawn result follows the material palette
-— an authored `EnvelopeCoupled` element's cut faces show its layer bands,
-while a `FixedEnvelope` family element keeps neutral cut faces.
+— an authored `EnvelopeCoupled` element's cut faces show its layer bands and
+change colour with the layer material, while a `FixedEnvelope` family element
+keeps neutral cut faces and recolours only the datum-face surface patches
+drawn in the `elevation:-y` view.
 
 ### 4.4 Typed refusals
 

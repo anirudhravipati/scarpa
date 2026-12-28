@@ -195,8 +195,12 @@ draws in the neutral cut-poche colour `#B9C0C7` (74 of the 75 plan polygons;
 the ground slab is the 75th) and the plan legend lists one material only
 (`concrete`, the slab): **no layer-band colour exists in any committed
 Phase 7 render**, so nothing in them displays the 200 / 75 / 25 →
-200 / 100 / 25 mm build-up. What changes in the committed files is geometry
-and the numbers that follow it:
+200 / 100 / 25 mm build-up. (The committed edited state is a thickness edit;
+note that a type *material* swap leaves cut faces neutral too but recolours
+the −Y datum face in the `elevation:-y` view, which is drawn as a surface
+patch coloured by layer 0 — see [docs/phase7-assemblies.md](../phase7-assemblies.md)
+§4.2 for the measured numbers.) What changes in the committed files is
+geometry and the numbers that follow it:
 
 - `-plan-ground.svg`: the fitted plan re-centres and rescales around the new
   bbox (38 × 38.025 m), so 517 of its 575 lines differ: each wall band is
@@ -211,9 +215,11 @@ and the numbers that follow it:
   polygons shift 0.05 mm as the panel re-centres on the 25 mm taller bbox;
   the wall band grows from 1.2 to 1.3 mm on paper; the Y dimension cell reads
   `38.025 m`), the section and elevation panels are byte-identical, and the
-  materials panel and sheet title carry the new numbers (wool 942.814 →
+  materials panel and the titleblock carry the new numbers (wool 942.814 →
   955.069 m³ and 28284.420 → 28652.070 kg; totals 5049.196 → 5061.451 m³ and
-  9533385.595 → 9533753.245 kg; cost and carbon unchanged).
+  9533385.595 → 9533753.245 kg; cost and carbon unchanged): the panel rows and
+  totals, and the titleblock's `Model` line with digest `76b900dadaa8` (the
+  edited sheet's authored title names the edit).
 
 ## 5. Honest limits
 
