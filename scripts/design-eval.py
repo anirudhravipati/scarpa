@@ -407,7 +407,9 @@ def edge_capture(svg_path, png_path, width, height, profile_dir, dpr=1):
     url = 'file:///' + os.path.abspath(svg_path).replace('\\', '/')
     cmd = [EDGE, '--headless=new', '--disable-gpu', '--no-first-run', '--hide-scrollbars',
            '--user-data-dir=' + profile_dir, '--window-size=%d,%d' % (width, height)]
-    if dpr != 1:
+    if isinstance(dpr, str):
+        cmd.append('--force-device-scale-factor=' + dpr)
+    elif dpr != 1:
         cmd.append('--force-device-scale-factor=%d' % dpr)
     cmd += ['--screenshot=' + os.path.abspath(png_path), url]
     t0 = time.time()
@@ -991,8 +993,12 @@ def main():
         name = os.path.basename(rel)[:-4]
         pdf_path = os.path.join(out, 'regen', rel[:-4] + '.pdf')
         raster_dir = os.path.join(out, 'pdf-raster', name)
+        # 150 dpi raster: this machine's display scale makes WinRT multiply
+        # DestinationWidth; ask for the 96-dpi CSS size (594 mm = 2245 px) and
+        # capture the SVG at the same physical size with a matching device
+        # scale factor, so both rasters cover 594 x 420 mm at the same pixels.
         proc, _ = run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-                       os.path.join('scripts', 'pdf-raster.ps1'), pdf_path, raster_dir, '150'])
+                       os.path.join('scripts', 'pdf-raster.ps1'), pdf_path, raster_dir, '96'])
         rpng = os.path.join(raster_dir, 'page1.png')
         if proc.returncode != 0 or not os.path.exists(rpng):
             parity_rows.append({'sheet': name, 'error': (proc.stderr or b'').decode('utf-8', 'replace')[:200]})
@@ -1003,7 +1009,9 @@ def main():
         b_full = Image.open(rpng).convert('RGB')
         rw, rh = b_full.size
         spng = os.path.join(out, 'captures', name + '-150dpi.png')
-        edge_capture(os.path.join(out, 'regen', rel), spng, rw, rh, profile)
+        css_w = 2245.04
+        dpr_text = '%.5f' % (rw / css_w)
+        edge_capture(os.path.join(out, 'regen', rel), spng, 2245, 1587, profile, dpr=dpr_text)
         a = Image.open(spng).convert('RGB')
         b = b_full
         if a.size != b.size:
