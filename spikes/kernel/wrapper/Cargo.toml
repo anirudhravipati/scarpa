@@ -1,0 +1,20 @@
+[package]
+name = "scarpa-kernel-spike"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "Scarpa kernel spike: OCCT 8.0.2 B-rep + Manifold 4.0.0 mesh CSG behind one tiny C ABI for Blood"
+
+[lib]
+name = "scarpa_kernel_spike"
+crate-type = ["cdylib"]
+
+[dependencies]
+# Manifold 4.0.0 C++ (Apache-2.0) built from the crate's vendored source via cmake.
+# default-features = false turns off the `parallel` (TBB) feature: the TBB
+# FetchContent download fails on this host, and single-threaded Manifold is
+# enough for the spike.
+manifold3d = { version = "=0.5.1", default-features = false }
+
+[build-dependencies]
+cc = "1"

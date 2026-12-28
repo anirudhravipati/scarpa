@@ -1,0 +1,193 @@
+/// Scarpa kernel spike probe — Blood 0.0.23 calling the spike's C ABI
+/// (OCCT 8.0.2 B-rep + Manifold 4.0.0 mesh CSG) through an `extern service`
+/// boundary and checking each result against a closed-form oracle.
+///
+/// The source lives in the repository as `kernel_probe.blood.txt` because
+/// every `.blood` file in the working tree is loaded by the repository's own
+/// `blood check`; `spikes/kernel/build.ps1` copies it into a scratch package
+/// next to the import library and builds it there.
+///
+/// Build (scratch dir): blood build kernel_probe.main -o kernel_probe.exe
+namespace kernel_probe
+
+@repr(C) @derive(Copy)
+pub struct KernelBox {
+    min_x: f64
+    min_y: f64
+    min_z: f64
+    max_x: f64
+    max_y: f64
+    max_z: f64
+}
+
+@repr(C) @derive(Copy)
+pub struct KernelCylinder {
+    cx: f64
+    cy: f64
+    z0: f64
+    z1: f64
+    radius: f64
+}
+
+@repr(C) @derive(Copy)
+pub struct KernelLoft {
+    radius_bottom: f64
+    radius_top: f64
+    z_bottom: f64
+    z_top: f64
+}
+
+/// `#[repr(C)]` in Rust: { status: i32, faces: i32, volume: f64, area: f64 }.
+@repr(C) @derive(Copy)
+pub struct KernelMeasure {
+    status: i32
+    faces: i32
+    volume: f64
+    area: f64
+}
+
+extern service Kernel {
+    fn occt_boolean(solid: KernelBox, cutter: KernelCylinder) -> KernelMeasure = "scarpa_kernel_spike_occt_boolean"
+    fn occt_loft(loft: KernelLoft) -> KernelMeasure = "scarpa_kernel_spike_occt_loft"
+    fn manifold(request: [u8], mut out: [u8]) -> i32 = "scarpa_kernel_spike_manifold_run"
+    fn versions(mut out: [u8]) -> i32 = "scarpa_kernel_spike_versions"
+}
+
+/// Relative tolerance for a f64 measurement to count as matching its oracle.
+const TOL: f64 = 1e-9
+
+fn rel_err(actual: f64, expected: f64) -> f64 {
+    std.f64.abs(actual - expected) / std.f64.abs(expected)
+}
+
+fn close(actual: f64, expected: f64) -> bool {
+    rel_err(actual, expected) <= TOL
+}
+
+fn report(name: str, ok: bool, detail: str) -> u64 needs { std.sys.Stdio } {
+    if ok {
+        std.sys.Stdio.eprintln("PASS ${name} ${detail}")
+        0u64
+    } else {
+        std.sys.Stdio.eprintln("FAIL ${name} ${detail}")
+        1u64
+    }
+}
+
+fn sci(x: f64) -> str {
+    std.text.fmt_f64_sci(x, 12u64)
+}
+
+/// 48-byte little-endian Manifold request: op, sides, five f64 bit patterns.
+fn manifold_request(sides: u32, size_x: f64, size_y: f64, size_z: f64, radius: f64, height: f64) -> Vec<u8> {
+    let w = std.bytes.Writer.new()
+    w.push_u32_le(1u32)
+    w.push_u32_le(sides)
+    w.push_u64_le(std.f64.to_bits(size_x))
+    w.push_u64_le(std.f64.to_bits(size_y))
+    w.push_u64_le(std.f64.to_bits(size_z))
+    w.push_u64_le(std.f64.to_bits(radius))
+    w.push_u64_le(std.f64.to_bits(height))
+    w.into_vec()
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let pi = std.f64.PI
+    let failures: u64 = 0
+    let checks: u64 = 0
+
+    std.sys.Stdio.eprintln("scarpa kernel spike probe (Blood 0.0.23)")
+
+    // ---- boundary version handshake ------------------------------------
+    let vbuf = std.bytes.Bytes.zeroed(128u64)
+    let vn = provide { Kernel } { Kernel.versions(mut vbuf.slice_mut(0u64, 128u64)) }
+    let vend = std.bytes.find_byte(vbuf, 0u64, 128u64, 0u8)
+    let versions = std.text.from_utf8_lossy(vbuf.view_range(0u64, vend))
+    std.sys.Stdio.eprintln("versions n=${vn} ${versions}")
+    failures += report("versions.occt", std.bytes.find(vbuf, 0u64, vend, "occt=8.0.2") < vend, "${versions}")
+    checks += 1
+    failures += report("versions.manifold", std.bytes.find(vbuf, 0u64, vend, "manifold=4.0.0") < vend, "${versions}")
+    checks += 1
+
+    // ---- OCCT 8.0.2 boolean: box 2x2x2 at the origin minus a through-cylinder
+    // r = 0.5 on the Z axis (z in [-2, 2]).
+    // Oracle: V = 8 - pi r^2 h = 8 - pi/2; A = 24 - 2 pi r^2 + 2 pi r h = 24 + 3 pi/2.
+    let solid = KernelBox { min_x: -1.0, min_y: -1.0, min_z: -1.0, max_x: 1.0, max_y: 1.0, max_z: 1.0 }
+    let cutter = KernelCylinder { cx: 0.0, cy: 0.0, z0: -2.0, z1: 2.0, radius: 0.5 }
+    let m_boolean = provide { Kernel } { Kernel.occt_boolean(solid, cutter) }
+    let boolean_volume = 8.0 - pi * 0.25 * 2.0
+    let boolean_area = 24.0 - 2.0 * pi * 0.25 + 2.0 * pi * 0.5 * 2.0
+    std.sys.Stdio.eprintln("occt.boolean status=${m_boolean.status} faces=${m_boolean.faces} volume=${sci(m_boolean.volume)} area=${sci(m_boolean.area)}")
+    failures += report("occt.boolean.valid", m_boolean.status == 0, "status=${m_boolean.status}")
+    checks += 1
+    failures += report("occt.boolean.faces", m_boolean.faces == 7, "faces=${m_boolean.faces} expected=7")
+    checks += 1
+    failures += report("occt.boolean.volume", close(m_boolean.volume, boolean_volume), "actual=${sci(m_boolean.volume)} expected=${sci(boolean_volume)} rel_err=${std.text.fmt_f64_sci(rel_err(m_boolean.volume, boolean_volume), 3u64)}")
+    checks += 1
+    failures += report("occt.boolean.area", close(m_boolean.area, boolean_area), "actual=${sci(m_boolean.area)} expected=${sci(boolean_area)} rel_err=${std.text.fmt_f64_sci(rel_err(m_boolean.area, boolean_area), 3u64)}")
+    checks += 1
+
+    // ---- OCCT 8.0.2 loft: ruled solid between circle r = 0.5 at z = 0 and
+    // circle r = 1.0 at z = 2, i.e. an exact cone frustum.
+    // Oracle: V = pi h/3 (R^2 + R r + r^2); A = pi (R + r) slant + pi R^2 + pi r^2.
+    let loft = KernelLoft { radius_bottom: 0.5, radius_top: 1.0, z_bottom: 0.0, z_top: 2.0 }
+    let m_loft = provide { Kernel } { Kernel.occt_loft(loft) }
+    let loft_h = 2.0
+    let loft_slant = std.f64.sqrt(loft_h * loft_h + 0.25)
+    let loft_volume = pi * loft_h / 3.0 * (1.0 + 0.5 + 0.25)
+    let loft_area = pi * (1.0 + 0.5) * loft_slant + pi * 1.0 + pi * 0.25
+    std.sys.Stdio.eprintln("occt.loft status=${m_loft.status} faces=${m_loft.faces} volume=${sci(m_loft.volume)} area=${sci(m_loft.area)}")
+    failures += report("occt.loft.valid", m_loft.status == 0, "status=${m_loft.status}")
+    checks += 1
+    failures += report("occt.loft.faces", m_loft.faces == 3, "faces=${m_loft.faces} expected=3")
+    checks += 1
+    failures += report("occt.loft.volume", close(m_loft.volume, loft_volume), "actual=${sci(m_loft.volume)} expected=${sci(loft_volume)} rel_err=${std.text.fmt_f64_sci(rel_err(m_loft.volume, loft_volume), 3u64)}")
+    checks += 1
+    failures += report("occt.loft.area", close(m_loft.area, loft_area), "actual=${sci(m_loft.area)} expected=${sci(loft_area)} rel_err=${std.text.fmt_f64_sci(rel_err(m_loft.area, loft_area), 3u64)}")
+    checks += 1
+
+    // ---- Manifold 4.0.0 mesh CSG on the [u8] buffer channel:
+    // box 2x2x2 minus a 6-sided prism (circumradius 0.5, height 4) through it.
+    // Oracle: hexagon area A6 = (n/2) r^2 sin(2 pi / n); V = 8 - A6 * 2;
+    // A = 24 - 2 A6 + perimeter * 2, perimeter = n * 2 r sin(pi / n).
+    let hex_area = 3.0 * 0.25 * std.f64.sin(2.0 * pi / 6.0)
+    let hex_perimeter = 6.0 * 2.0 * 0.5 * std.f64.sin(pi / 6.0)
+    let manifold_volume = 8.0 - hex_area * 2.0
+    let manifold_area = 24.0 - 2.0 * hex_area + hex_perimeter * 2.0
+    let req = manifold_request(6u32, 2.0, 2.0, 2.0, 0.5, 4.0)
+    let rep: Vec<u8> = Vec.filled<u8>(32u64, 0u8)
+    let n = provide { Kernel } { Kernel.manifold(req, mut rep.view_of_mut()) }
+    let rd = std.bytes.Reader.new(rep)
+    let mf_status = rd.i32_le() ?? -999
+    let mf_genus = rd.i32_le() ?? -999
+    let mf_volume = std.f64.from_bits(rd.u64_le() ?? 0u64)
+    let mf_area = std.f64.from_bits(rd.u64_le() ?? 0u64)
+    let mf_triangles = rd.u64_le() ?? 0u64
+    std.sys.Stdio.eprintln("manifold.boolean n=${n} status=${mf_status} genus=${mf_genus} volume=${sci(mf_volume)} area=${sci(mf_area)} triangles=${mf_triangles}")
+    failures += report("manifold.bytes", n == 32, "n=${n} expected=32")
+    checks += 1
+    failures += report("manifold.valid", mf_status == 0, "status=${mf_status}")
+    checks += 1
+    failures += report("manifold.genus", mf_genus == 1, "genus=${mf_genus} expected=1")
+    checks += 1
+    failures += report("manifold.volume", close(mf_volume, manifold_volume), "actual=${sci(mf_volume)} expected=${sci(manifold_volume)} rel_err=${std.text.fmt_f64_sci(rel_err(mf_volume, manifold_volume), 3u64)}")
+    checks += 1
+    failures += report("manifold.area", close(mf_area, manifold_area), "actual=${sci(mf_area)} expected=${sci(manifold_area)} rel_err=${std.text.fmt_f64_sci(rel_err(mf_area, manifold_area), 3u64)}")
+    checks += 1
+    failures += report("manifold.triangles", mf_triangles > 0u64, "triangles=${mf_triangles}")
+    checks += 1
+
+    // ---- a refusal must be typed, not a crash: negative radius -------------
+    let bad_cyl = KernelCylinder { cx: 0.0, cy: 0.0, z0: -2.0, z1: 2.0, radius: -0.5 }
+    let m_refused = provide { Kernel } { Kernel.occt_boolean(solid, bad_cyl) }
+    failures += report("occt.boolean.refuses_negative_radius", m_refused.status == -5, "status=${m_refused.status} expected=-5")
+    checks += 1
+
+    if failures == 0u64 {
+        std.sys.Stdio.eprintln("RESULT GO: ${checks} checks, 0 failed")
+        return 0
+    } else {
+        std.sys.Stdio.eprintln("RESULT NO-GO: ${checks} checks, ${failures} failed")
+        return 1
+    }
+}
