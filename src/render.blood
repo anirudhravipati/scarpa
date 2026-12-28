@@ -1231,6 +1231,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     let view_label = words.view_label.clone()
     let canvas_height = caption_canvas_height(words.scope_lines.len(), legend_swatches.len(), words.legend_notes.len(), legend_neutral_used)
     let ann_out = annotation_emit(draw.annotations, projector, PLOT_X + 2.0, PLOT_Y + 2.0, PLOT_X + PLOT_WIDTH - 2.0, PLOT_Y + PLOT_HEIGHT - 2.0, ox, oy, ox + span_u * scale, oy + span_v * scale, diag_style(), false, [ann_axes_box()])?
+    annotation_label_fit(ann_out.unresolved)?
 
     // --- SVG document ---
     let escaped_title = xml_escape(words.title)?
@@ -1674,6 +1675,9 @@ fn ann_axes_box() -> AnnBox {
 struct AnnPending {
     text: AnnText,
     cands: Vec<AnnCand>,
+    /// Stable identity of this label for the typed refusal when no candidate
+    /// is clear: the label text plus its declaration id.
+    ident: str,
 }
 
 /// Conservative label text box: x..x+w (w = text_width_em * font), y-font..y
@@ -1698,6 +1702,38 @@ struct AnnOut {
     min_y: f64,
     max_y: f64,
     has: bool,
+    /// Identifiers of the movable labels that had no clear position, in
+    /// emission order. The rendering callers refuse them typed
+    /// (`annotation_label_fit`), never drawing them silently over geometry or
+    /// over another label.
+    unresolved: Vec<str>,
+}
+
+/// Identity of one movable label for a refusal message: its text and its
+/// declaration id (`"4.000 m" (dimension dim-interior-x)`); the id is omitted
+/// when the Scene carries none.
+fn ann_label_ident(label: str, kind: str, detail: str) -> str {
+    if detail.is_empty() { return "\"${label}\" (${kind})" }
+    "\"${label}\" (${kind} ${detail})"
+}
+
+/// Deterministic refusal detail listing the labels that had no clear position.
+fn ann_unresolved_detail(unresolved: [str]) -> str {
+    let shown = if unresolved.len() > 4 { 4 } else { unresolved.len() }
+    let listed: str = ""
+    for i in 0..shown {
+        if !listed.is_empty() { listed.push("; ") }
+        listed.push(unresolved[i].clone())
+    }
+    if unresolved.len() > shown { listed.push("; and ${unresolved.len() - shown} more") }
+    "no clear position for ${unresolved.len()} annotation label(s) inside the drawing: ${listed} - every candidate lies over drawn geometry or over another annotation label; move the declaration's offset outside the projected geometry, or reduce the annotation density"
+}
+
+/// Typed refusal when any movable annotation label had no clear position: the
+/// renderer never draws a label over drawn geometry or over another label.
+fn annotation_label_fit(unresolved: [str]) -> () fails { scarpa.model.ModelError } {
+    if unresolved.is_empty() { return }
+    fail .Unsupported { feature: "annotation label fit", detail: ann_unresolved_detail(unresolved) }
 }
 
 fn ann_text(class: str, font: f64, fill: str, lines: Vec<str>, line_h: f64) -> AnnText {
@@ -1797,13 +1833,16 @@ fn ann_label_json(text: AnnText, chosen: AnnCand) -> Vec<str> fails { scarpa.mod
 
 /// Emit every Scene annotation kind inside the clip rectangle. Deterministic.
 /// Fixed-position labels (level datums, grid bubbles, space tags) are placed
-/// first and recorded; movable labels (dimension values, view-marker labels)
-/// pick the first candidate in their list that lies inside the clip rectangle
-/// and intersects no label already placed. A label is never dropped: when no
-/// candidate is clear, the first candidate inside the clip (else the first
-/// candidate) is used.
+/// first and recorded; each movable label (a dimension value, a view-marker
+/// label) then takes the first candidate in its list whose box lies inside the
+/// clip rectangle, covers no part of the projected geometry rectangle and
+/// intersects no label already placed. A label with no clear candidate is
+/// recorded in `AnnOut.unresolved` (its first candidate is emitted only so the
+/// drawing margins can be measured) and the rendering callers refuse it typed
+/// (`annotation_label_fit`): nothing is ever drawn over geometry or over
+/// another label. `annotation_overhang` ignores `unresolved`.
 fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, clip_x0: f64, clip_y0: f64, clip_x1: f64, clip_y1: f64, geo_x0: f64, geo_y0: f64, geo_x1: f64, geo_y1: f64, style: AnnStyle, clip_left_fallback: bool, reserved: [AnnBox]) -> AnnOut fails { scarpa.model.ModelError } {
-    let out = AnnOut { lines: [], min_x: 0.0, max_x: 0.0, min_y: 0.0, max_y: 0.0, has: false }
+    let out = AnnOut { lines: [], min_x: 0.0, max_x: 0.0, min_y: 0.0, max_y: 0.0, has: false, unresolved: [] }
     let placed: Vec<AnnBox> = []
     let pending: Vec<AnnPending> = []
     let ink = "#1B222A"
@@ -1962,7 +2001,7 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                     ann_push_cand(mut cands, t, ann_cand(1, line_x - style.gap * 0.25, low_y - style.gap * 0.5), clip_x0, clip_y0, clip_x1, clip_y1)
                     ann_push_cand(mut cands, t, ann_cand(1, line_x - style.gap, top_y - style.gap), clip_x0, clip_y0, clip_x1, clip_y1)
                 }
-                pending.push(AnnPending { text: t, cands: cands })
+                pending.push(AnnPending { text: t, cands: cands, ident: ann_label_ident(ann.label, "dimension", ann.detail) })
             },
             .ViewMarker => {
                 // Section marker: dashed cut line at the plane, look arrows at
@@ -2076,15 +2115,21 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                         }
                     }
                 }
-                pending.push(AnnPending { text: t, cands: cands })
+                pending.push(AnnPending { text: t, cands: cands, ident: ann_label_ident(ann.label, "marker", ann.detail) })
             },
         }
     }
-    // Resolve the movable labels in emission order: the first candidate whose
-    // label box lies inside the clip rectangle, covers no part of the
-    // projected geometry rectangle and hits no label already placed. If none
-    // is clear, the first candidate that stays inside the clip and off the
-    // geometry (else the first candidate) is used so a label is never dropped.
+    // Resolve the movable labels in emission order. The candidates are tried
+    // in their fixed emission order and the first one is taken that
+    //   pass 1: lies inside the clip rectangle (with the label-edge pad 0.2),
+    //           covers no part of the projected geometry rectangle and hits no
+    //           label already placed;
+    //   pass 2: the same, inside the clip rectangle at its exact edge (pad 0.0).
+    // If neither pass finds a clear candidate the label has no clear position:
+    // its identity is recorded in `unresolved` and its first candidate is
+    // emitted only so the drawing margins can be measured; the rendering
+    // callers then fail typed (`annotation_label_fit`) and write no drawing.
+    // No label is ever drawn silently over geometry or over another label.
     for item in pending {
         let text = item.text
         let chosen = ann_cand(0, 0.0, 0.0)
@@ -2102,14 +2147,17 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
             for cand in item.cands {
                 if !picked {
                     let box = ann_box(text, cand)
-                    if ann_inside(box, clip_x0, clip_y0, clip_x1, clip_y1, 0.0) && !ann_hits(box, [geo]) {
+                    if ann_inside(box, clip_x0, clip_y0, clip_x1, clip_y1, 0.0) && !ann_hits(box, placed) && !ann_hits(box, [geo]) {
                         chosen = cand
                         picked = true
                     }
                 }
             }
         }
-        if !picked { chosen = item.cands[0] }
+        if !picked {
+            chosen = item.cands[0]
+            out.unresolved.push(item.ident.clone())
+        }
         let box = ann_box(text, chosen)
         placed.push(box)
         // Drawing margins come from the natural (unclamped) anchor of the
@@ -2348,6 +2396,7 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
         for line in panel_axis_lines(ordered, projector, draw.cut_active) { lines.push(line.clone()) }
     }
     let annotation_out = annotation_emit(draw.annotations, projector, clip_x0, clip_y0, clip_x1, clip_y1, geo_x0, geo_y0, geo_x1, geo_y1, panel_style(), gutter.clip_left, [])?
+    annotation_label_fit(annotation_out.unresolved)?
     for line in annotation_out.lines { lines.push(line.clone()) }
     ViewPanel {
         lines: lines,

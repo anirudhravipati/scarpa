@@ -280,21 +280,32 @@ declared level are not tagged; a dangling level binding is refused typed (§2).
 
 The Phase 4 datum-label gutter is generalised to every annotation kind:
 
-- **no label overprints another label.** Labels come in two groups. Fixed
-  labels — level datums, grid bubbles and space-tag texts — are placed once, at
-  their own rule, and are recorded as placed boxes. Every movable label — a
-  dimension value and every view-marker label — then walks a deterministic
-  candidate list (beside the dimension line's left end above it for a
+- **no label overprints another label, and when a label has no clear position
+  the view fails typed.** Labels come in two groups. Fixed labels — level
+  datums, grid bubbles and space-tag texts — are placed once, at their own
+  rule, and are recorded as placed boxes. Every movable label — a dimension
+  value and every view-marker label — then walks a deterministic candidate list
+  in fixed order (beside the dimension line's left end above it for a
   horizontal span, below the lower tick for a vertical span; below, above and
-  beside the marker line or arrow for a marker) and takes the **first**
-  candidate whose text box lies inside the clip rectangle, covers no part of
-  the projected geometry rectangle and intersects no label already placed; a
-  candidate is also tried clamped inside the clip. A label is never dropped: if
-  no candidate is clear, the first candidate inside the clip off the geometry
-  is used, else the first candidate. The diagnostic `axes` triad label is
-  reserved as a placed box, so no annotation label sits on it. A space-tag
-  plate stays inside its own declared footprint (§7) — that is a room tag, not
-  a mask — but tag **texts** are checked against every other label;
+  beside the marker line or arrow for a marker; each also tried clamped inside
+  the clip) and takes the **first** candidate whose text box lies inside the
+  clip rectangle (pass 1 with the label-edge pad 0.2, pass 2 at the exact edge
+  0.0), covers no part of the projected geometry rectangle and intersects no
+  label already placed. When no candidate passes either pass the label has
+  **no clear position** and the render refuses it typed `Unsupported`
+  `annotation label fit`, naming up to four labels and their declaration ids
+  (`"4.000 m" (dimension dim-interior-x)`, `"section:x=7.25m" (marker mk-x-29)`),
+  with the count when more are involved — no drawing is written. So the
+  guarantee is: a movable label is placed clear of drawn geometry and of every
+  other label whenever such a position exists, and otherwise the view fails
+  typed; a label is never drawn over geometry or over another label. This
+  refuses, for example, an interior dimension anchored to grids B→C at offset 0
+  (its value text has no candidate outside the projected geometry — move the
+  offset outside the plan) and marker sets dense enough that the marker labels
+  collide with each other. The diagnostic `axes` triad label is reserved as a
+  placed box, so no annotation label sits on it. A space-tag plate stays inside
+  its own declared footprint (§7) — that is a room tag, not a mask — but tag
+  **texts** are checked against every other label;
 - labels of dimensions, grid bubbles, view markers, space tags and level
   datums are **never allowed to cover drawn geometry either**: the tests scan
   the 37 annotation-bearing committed diagnostics and sheets (every Phase 3–5
@@ -373,6 +384,11 @@ Not modelled in this milestone, and stated as such:
   value is claimed.
 - **Hatch patterns** are not implemented (lineweight hierarchy and BeyondCut
   are); a cut plane still shows flat colour or layer bands.
+- **A movable annotation label needs a clear position outside the projected
+  geometry rectangle and clear of every other label**: a dimension whose value
+  text has none (an interior dimension at offset 0, for example) fails typed
+  `annotation label fit` rather than printing over the drawing (§10). There are
+  no interior dimension strings or interior label leaders in this milestone.
 - **PDF export** is not implemented — the SVG backend is the only output;
   PDF is deferred as a typed not-implemented feature rather than faked.
 - **Multi-layer poche** applies to constant stacks that tile the extrusion
@@ -389,14 +405,14 @@ Native gates (see `BUILD.md` for the exact commands): `blood pkg fetch` →
 2 verified dependencies; `blood check --all-errors` → ok; `blood lint src tests`
 → 0 findings; `blood build -o build\scarpa-phase5.exe` → ok;
 `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching --engine native --timeout
-120` → **196 of 196 passed** (186 pre-existing + 10 Phase 5 tests; no existing
+120` → **197 of 197 passed** (186 pre-existing + 11 Phase 5 tests; no existing
 test weakened — the Phase 2/4 position assertions were re-pinned to the new
 annotation geometry with their properties intact: datum labels still sit left of
 the geometry, the sheet panel labels still clear the polygons, the section and
 elevation scale cues now read 126.7 px and 155.7 px because the annotation
 margin shrank the fit by half a pixel).
 
-The ten Phase 5 tests cover: dimension oracles and one-edit propagation; typed
+The eleven Phase 5 tests cover: dimension oracles and one-edit propagation; typed
 refusals (oblique, mismatched, dangling anchors; swing and marker
 declarations); markers referencing resolved committed view ids; swings only for
 Door openings and reveals only for Window openings; space tags (closed-form
@@ -408,7 +424,12 @@ dimension value clear of the datum labels, the plan dimension value clear of
 the section marker, the reserved `axes` box, the school and HAPCo pile-ups);
 BeyondCut, the lineweight hierarchy and multi-layer profile poche; roof level
 kind, environments, sheet pages and unchanged digests; byte-determinism of the
-annotation layer.
+annotation layer; and the no-clear refusal — an interior dimension (grids B→C at
+offset 0) and a dense marker set (44 + 11 section markers) both fail typed
+`annotation label fit` naming the labels, through the diagnostic and the sheet
+panel path and the CLI (exit failure, no file written), while the same interior
+anchors at an outside offset and a modest extra marker set render with zero
+label overlaps.
 
 ## 14. Rides folded in
 

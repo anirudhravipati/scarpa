@@ -113,6 +113,21 @@ fn invalid_model(building: scarpa.model.Building) -> bool {
     attempt is .Err(scarpa.model.ModelError.InvalidModel { .. })
 }
 
+/// Outcome of a diagnostic render attempt for the typed-refusal tests: `"ok"`
+/// when the view renders, else `"<kind> :: <feature or detail>"`.
+fn render_outcome(building: scarpa.model.Building, view: scarpa.render.View) -> str {
+    let attempt = try { scarpa.render.render_building(building, view)? }
+    if attempt is .Err(error) {
+        match error {
+            scarpa.model.ModelError.Unsupported { feature, detail } => return "Unsupported :: ${feature} :: ${detail}",
+            scarpa.model.ModelError.InvalidModel { detail } => return "InvalidModel :: ${detail}",
+            scarpa.model.ModelError.UnknownId { kind, id } => return "UnknownId :: ${kind} :: ${id}",
+            _ => return "other",
+        }
+    }
+    "ok"
+}
+
 // ------------------------------------------------------ SVG scan helpers ----
 
 fn parse_num(text: str) -> f64 {
@@ -924,6 +939,132 @@ test "label placement: movable labels dodge every placed label and are never dro
     assert hscan.non_tag_overlaps == 0
     assert hscan.bubble_labels == 8
     assert hscan.marker_labels == 11
+}
+
+// ============================== no clear position fails typed ================
+
+test "a movable label with no clear position fails typed, never overprints" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        // Reviewer M2 repro A: one valid interior dimension (grids B -> C on
+        // the X family, offset 0) on the ordinary house. Its value label has no
+        // candidate clear of the projected geometry rectangle; the old
+        // fallback printed `4.000 m` over 25 plan polygons at exit 0. Now the
+        // plan render fails typed `annotation label fit` naming the label.
+        let house = scarpa.examples.ordinary_house()?
+        let interior = house.clone()
+        interior.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-interior-x",
+            from: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "B" },
+            to: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "C" },
+            direction: 0,
+            offset_um: 0,
+        })
+        interior.validate()?
+        let outcome = render_outcome(interior, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })
+        assert outcome.starts_with("Unsupported :: annotation label fit :: no clear position for 1 annotation label(s) inside the drawing: \"4.000 m\" (dimension dim-interior-x)")
+        assert outcome.contains("every candidate lies over drawn geometry or over another annotation label")
+        assert outcome.contains("move the declaration's offset outside the projected geometry")
+        // The sheet panel path refuses the same label typed too (both callers
+        // of the emitter, not only the diagnostic).
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        ]
+        let sheet_attempt = try { scarpa.sheet.render_sheet(interior, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "label fit refusal probe", panels: panels })? }
+        match sheet_attempt {
+            .Err(error) => match error {
+                .Unsupported { feature, detail } => {
+                    assert feature == "annotation label fit"
+                    assert detail.contains("\"4.000 m\" (dimension dim-interior-x)")
+                },
+                _ => assert false,
+            },
+            .Ok(_) => assert false,
+        }
+        // CLI: exit failure, stderr names the feature, the path and the label,
+        // and no output file is written (never an exit-0 silent overprint).
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let interior_path = "build/phase5-interior-dimension.json"
+        std.sys.write_text(interior_path.clone(), interior.to_json()?)?
+        let out_path = "build/phase5-interior-dimension.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let failed: Option<u8> = try { scarpa.cli.dispatch(["render", interior_path.clone(), out_path.clone(), "plan:ground:1200"])? }
+        assert failed.is_none()
+        let diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert diagnostic.contains("scarpa render for ${interior_path}: unsupported annotation label fit:")
+        assert diagnostic.contains("\"4.000 m\" (dimension dim-interior-x)")
+        assert !std.sys.Fs.exists(out_path)?
+
+        // Control 1 (non-vacuous): the same interior anchors with an offset
+        // that puts the value label outside the projected geometry render
+        // fine, with zero label overlaps — the refusal is about the label's
+        // position, not about interior anchors.
+        let outside = house.clone()
+        outside.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-outside-x",
+            from: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "B" },
+            to: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "C" },
+            direction: 0,
+            offset_um: -4_394_000,
+        })
+        outside.validate()?
+        let outside_render = scarpa.render.render_building(outside, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+        let outside_scan = scan_clearance(outside_render.svg)
+        assert outside_scan.label_overlaps == 0
+        assert outside_scan.non_tag_overlaps == 0
+        assert outside_scan.dim_labels == 3
+        // ... and the declared value is still the computed 4.000 m.
+        assert outside_render.svg.contains(">4.000 m</text>")
+
+        // Control 2: the unmodified house plan still renders with every label
+        // placed clear (the committed plan, byte-identical at this head).
+        let plain = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+        let plain_scan = scan_clearance(plain.svg)
+        assert plain_scan.label_overlaps == 0
+        assert plain_scan.non_tag_overlaps == 0
+        assert plain_scan.dim_labels == 2
+
+        // Reviewer M2 repro B: 44 x-section markers (every 0.25 m) and 11
+        // y-section markers (every 0.5 m). The model validates; the marker
+        // labels then collide with each other, so the plan fails typed naming
+        // the markers that have no clear position (the old fallback drew 12
+        // label-vs-label overlaps at exit 0).
+        let crowded = house.clone()
+        for i in 0..44 {
+            crowded.view_markers.push(scarpa.annotations.ViewMarkerSpec { id: "mk-x-${i}", view: scarpa.annotations.MarkerView.Section { axis: 0, position_um: i.to_i64() * 250_000, look: .TowardNegativeAxis } })
+        }
+        for i in 0..11 {
+            crowded.view_markers.push(scarpa.annotations.ViewMarkerSpec { id: "mk-y-${i}", view: scarpa.annotations.MarkerView.Section { axis: 1, position_um: i.to_i64() * 500_000, look: .TowardNegativeAxis } })
+        }
+        crowded.validate()?
+        let crowd_outcome = render_outcome(crowded, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })
+        assert crowd_outcome.starts_with("Unsupported :: annotation label fit :: no clear position for ")
+        assert crowd_outcome.contains("annotation label(s) inside the drawing: \"section:")
+        assert crowd_outcome.contains("(marker mk-x-")
+        // CLI: the crowded plan also writes no file.
+        let crowded_path = "build/phase5-crowded-markers.json"
+        std.sys.write_text(crowded_path.clone(), crowded.to_json()?)?
+        let crowded_out_path = "build/phase5-crowded-markers.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let crowded_failed: Option<u8> = try { scarpa.cli.dispatch(["render", crowded_path.clone(), crowded_out_path.clone(), "plan:ground:1200"])? }
+        assert crowded_failed.is_none()
+        let crowded_diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert crowded_diagnostic.contains("scarpa render for ${crowded_path}: unsupported annotation label fit:")
+        assert !std.sys.Fs.exists(crowded_out_path)?
+
+        // Control 3: a modest extra marker set (6 section markers every 2 m)
+        // fits around the declared markers and renders with zero label
+        // overlaps — the refusal is a density limit, not a blanket ban.
+        let modest = house.clone()
+        for i in 0..6 {
+            modest.view_markers.push(scarpa.annotations.ViewMarkerSpec { id: "mk-mod-x-${i}", view: scarpa.annotations.MarkerView.Section { axis: 0, position_um: i.to_i64() * 2_000_000, look: .TowardNegativeAxis } })
+        }
+        modest.validate()?
+        let modest_render = scarpa.render.render_building(modest, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+        let modest_scan = scan_clearance(modest_render.svg)
+        assert modest_scan.label_overlaps == 0
+        assert modest_scan.non_tag_overlaps == 0
+        assert modest_scan.marker_labels > plain_scan.marker_labels
+    }
 }
 
 // ============================== BeyondCut, lineweights, multi-layer poche ====

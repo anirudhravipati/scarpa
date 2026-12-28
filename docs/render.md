@@ -342,24 +342,37 @@ model and honesty limits):
   text, inside its own declared footprint (a room tag, never a mask over
   linework).
 
-**Clearance.** Annotation labels never cover drawn geometry **and never
-overprint another label**. Fixed labels — level datums, grid bubbles, space-tag
-texts (plus the static `axes` triad label of the diagnostic) — are placed once
-and recorded as boxed obstacles; every movable label (a dimension value, every
-view-marker label) then takes the **first** candidate in a deterministic
-candidate list whose text box stays inside the clip rectangle, covers no part
-of the projected geometry rectangle and intersects no label already placed
-(candidates are also tried clamped inside the clip); a label is never dropped —
-if no candidate is clear the first in-clip candidate is used. The diagnostic
+**Clearance.** A movable annotation label is placed clear of the drawn
+geometry **and** clear of every other label whenever such a position exists,
+and when none exists the view fails typed instead of overprinting. Fixed labels
+— level datums, grid bubbles, space-tag texts (plus the static `axes` triad
+label of the diagnostic) — are placed once and recorded as boxed obstacles;
+every movable label (a dimension value, every view-marker label) then walks a
+deterministic candidate list in fixed order (beside the dimension line's left
+end above it for a horizontal span, below the lower tick for a vertical span;
+below, above and beside the marker line or arrow for a marker; each also tried
+clamped inside the clip) and takes the **first** candidate that lies inside the
+clip rectangle (with the label-edge pad 0.2, then at its exact edge 0.0),
+covers no part of the projected geometry rectangle and intersects no label
+already placed. If no candidate passes, the label has **no clear position**:
+the render fails typed `Unsupported` `annotation label fit`, whose detail names
+the label(s) — `"4.000 m" (dimension dim-interior-x)` — and no drawing is
+written. No label is ever drawn over drawn geometry or over another label. (An
+interior dimension such as grids B→C at offset 0 therefore needs its offset
+moved outside the projected geometry; space-tag dots and plates inside their
+own declared footprint are a room tag, not a label placement.) The diagnostic
 reserves an annotation margin (`annotation_overhang`, measured from the layout
 the emitter actually produces at the fit projector, with its own `text_width_em`
 table) for marker arrows and labels and for dimension lines, ticks and text,
 shrinking the fit from that side only when the annotations exceed the free plot
 margin; a sheet panel shifts its geometry (datum gutter) but never rescales and
 fails typed `sheet view annotations` (or `sheet view scale`) when a panel or an
-annotation cannot fit. The scanner in `tests/phase5_tests.blood` asserts zero
+annotation cannot fit, and fails typed `annotation label fit` for a label with
+no clear position. The scanner in `tests/phase5_tests.blood` asserts zero
 label/polygon overlaps, zero **label/label** overlaps and zero out-of-panel
-labels across the committed SVGs, with positive controls for both kinds.
+labels across the committed SVGs, with positive controls for both kinds, and
+pins the typed refusal on both no-clear sites (an interior dimension, a dense
+marker set).
 
 **Lineweights.** Cut views use a role-based hierarchy: cut faces (cut caps with
 face group `Cut`, `CutPoche`, `SectionLayer`) heaviest (1.2 px diagnostic,

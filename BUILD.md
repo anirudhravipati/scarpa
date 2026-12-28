@@ -729,7 +729,10 @@ D7 pack timings: [docs/performance.md](docs/performance.md).
   recorded as boxed obstacles, then every movable label (dimension value,
   view-marker label) takes the first candidate of a deterministic list that is
   inside the clip, off the projected geometry rectangle and clear of every
-  placed label; a label is never dropped. `annotation_overhang` measures the
+  placed label; when no candidate is clear the label has no clear position and
+  the render fails typed `Unsupported` `annotation label fit`, naming the
+  label(s) and their declaration ids (no drawing is written, nothing is ever
+  drawn over geometry or over another label). `annotation_overhang` measures the
   margin from the layout the emitter actually produces (chosen label positions
   included) and reserves it in the diagnostic fit; panels fail typed when
   annotations or panels do not fit; `edge_stroke_for` applies the lineweight
@@ -760,7 +763,7 @@ D7 pack timings: [docs/performance.md](docs/performance.md).
   dependencies`; `blood check --all-errors` → `ok: check`; `blood lint src tests`
   → `ok: 0 lint findings`; `blood build -o build\scarpa-phase5.exe` → `ok:
   built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching
-  --engine native --timeout 120` → **196 of 196 passed** (186 pre-existing + 10
+  --engine native --timeout 120` → **197 of 197 passed** (186 pre-existing + 11
   Phase 5 tests in `tests/phase5_tests.blood`; the Phase 2/4 label-position
   assertions were re-pinned to the new annotation geometry and the sheet
   `<title>` assertion to the `, A2` page tag, properties intact). The scanner
