@@ -587,5 +587,81 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   sheet 92.6 → 93.2 ms; sampled peak working set ≤ 6.6–8.5 MB on both. Full
   table: [docs/phase3-p1-exit.md](docs/phase3-p1-exit.md).
 
+## Phase 4: GP-02 school and GP-03 office P1 archetypes (authored nominal fixtures)
+
+- **GP-02 authored UK primary school archetype** — `scarpa example school-archetype`,
+  committed at `examples/school-archetype.scarpa.json` (391 KB, schema v5,
+  design `4f44c95cbe1a`): 210 pupil places (Reception + Years 1–6, 30 each),
+  single storey, 89.6 x 15.0 m outer, 31 declared spaces (30 rooms + a 2.2 m
+  clear corridor), 1 232.370 m2 declared floor area, GIA 1 281.600 m2 (closes
+  exactly with the declared spaces plus the 49.23 m2 of internal partitions),
+  31 doors and 26 windows (221.190 m2), 4 external walls, 30 partitions, floor
+  and roof slabs, levels ground/roof, setting-out grid x A–L, y 1–4. Every
+  geometry source is Nominal (no provenance ledger), so every output prints
+  `FACTS 0 / DERIVED n / ESTIMATES 0; derived from the declared nominal model
+  — not a survey and not the real building`. Page-verified BB103 checks are
+  asserted in `tests/phase4_tests.blood`: net area 923.080 m2 inside Annex A
+  All-primary min 849 / max 926 m2, GIA inside min gross 1211 / max gross
+  1345 m2, kitchen 46.800 = 30 + 0.08 x 210, EYFS 2.3 m2/place (69.000 for
+  30), infant 62 / junior 55 m2, hall 164 >= 140, LRC 29.640 >= 19.5, small
+  groups 9.165 >= 9, accessible WC 11.427 >= 9, stores 51.519 >= 51.5,
+  circulation 21.21 % >= 20 % (single-storey primary), plant 1.55 % in
+  1.5–3.5 %. Committed outputs: 7 renders, 6 schedules (text + SVG) and 3 A2
+  sheets (A101 plan/section/elevation/space schedule; A201 four elevations;
+  A301 openings + takeoff). Programme brief, norms table and A1–A7:
+  [docs/fixtures/school-archetype.md](docs/fixtures/school-archetype.md).
+- **GP-03 authored UK mid-rise office archetype** — `scarpa example office-archetype`,
+  committed at `examples/office-archetype.scarpa.json` (1.08 MB, schema v5,
+  design `d9cc30dad950`): 7 storeys (ground + L1–L6) on a 38 x 38 m plate,
+  floor-to-floor 3.6 m, levels to roof +25.200 m, regular 9.5 m column grid
+  (A–E x 1–5, 4 bays each way, 8 interior columns per storey = 56), a
+  20 x 12 m core (2 stairwells, 3 lift wells, plant/riser, IT/comms, three
+  WCs, cleaner store, T-shaped core circulation), three meeting rooms per
+  storey, 17 declared spaces per storey (119 total, 9 510.323 m2). RICS
+  GIA 9 791.320 m2 (1 398.760 per storey = declared 1 358.6175 + internal
+  walls 40.1425), declared NIA 8 671.7225 m2, NIA : GIA 88.57 % (above the
+  BCO 2019 low-rise band 80–85 %, reported as information), core 17.16 % of
+  GIA, core circulation 5.45 % GIA, column footprint 0.143 %, FAR 5.0575 on
+  the declared 44 x 44 m site. 106 doors and 15 windows (1500.600 m2; the
+  ribbon bands sit on the X-parallel facades because an opening on a
+  transformed host frame is typed Unsupported). Committed outputs: 9 renders
+  (ground/L1/L6 plans, two sections, four elevations), 6 schedules with
+  per-level totals, 2 A2 sheets (A101 general arrangement at 1:250; A201 four
+  elevations). Programme brief, area table, BCO/RICS norms and A1–A7:
+  [docs/fixtures/office-archetype.md](docs/fixtures/office-archetype.md).
+- **Provenance guard** — `validate_source_facts` in `src/model.blood` refuses a
+  `PublishedFact` whose `source` begins with `ESTIMATE:` (typed `InvalidModel`
+  naming the entry: "is declared PublishedFact but its source begins with
+  ESTIMATE:; a published fact needs a citation, not an estimate rule"). The
+  guard is exact: an `Estimate` entry with an `ESTIMATE:` source still
+  validates, and a citation that only mentions "estimate" later in the string
+  is accepted. Tested with positive and negative controls; no committed digest
+  changes.
+- **GP-01b source-fact corrections** — separate commit; digest
+  `89db5298cc1c` -> `5edc9313d1a6`; all 17 HAPCo artifacts regenerated; see
+  [docs/phase3-p1-exit.md](docs/phase3-p1-exit.md) §7.
+- **No schema change** (still v5). Legacy digests unchanged (wall
+  `6b222819a37c`, wave-field `7577213a4a30`, layered `12c091dbb8d0`, highrise
+  `eb6bdb1c8aa1`, ordinary-house `13be9e55ca69`); ordinary-house, wave-field,
+  wall and insulated-wall committed outputs byte-identical.
+- **Gate (Phase 4 head).** `blood pkg fetch` -> `pkg: 2 verified dependencies`;
+  `blood check --all-errors` -> `ok: check`; `blood lint src tests` -> `ok: 0
+  lint findings`; `blood build -o build\scarpa-phase4.exe` -> `ok: built
+  scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching
+  --engine native --timeout 120` -> **185 of 185 passed** (178 at main
+  `d30c9e4`; 7 added in `tests/phase4_tests.blood`). Timings on the same host
+  (Windows 11, Ryzen 7 8845HS, 15.31 GiB RAM; 1 warm-up + 7 runs, wall clock
+  via `Stopwatch`, peak working set sampled at ~1 ms): ordinary-house
+  workloads branch vs main `d30c9e4` — render elevation p50 24.7–28.3 vs
+  25.8 ms, render plan:ground:1200 63.9–64.0 vs 62.1 ms, takeoff schedule
+  25.5/24.2 vs 24.6 ms, A101 sheet 66.6/63.5 vs 62.4 ms, sampled peak WS
+  <= 6.6–8.4 MB both (all differences within run-to-run noise of tens of ms).
+  GP-03 office (no main counterpart): render elevation p50 62.0 ms, plan:l1
+  63.1 ms, section:y:19000:-y 70.7 ms, takeoff schedule 61.6 ms, A101 sheet
+  89.5 ms, `example office-archetype` 272.1 ms; peak WS <= 8.2–14.7 MB. GP-02
+  school: render plan:ground:1200 61.2 ms, A101 sheet 77.0 ms,
+  `example school-archetype` 133.4 ms; peak WS <= 6.8–9.4 MB. Full table:
+  [docs/phase4-p1-fixtures.md](docs/phase4-p1-fixtures.md).
+
 
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.

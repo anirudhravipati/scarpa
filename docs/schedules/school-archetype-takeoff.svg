@@ -1,0 +1,464 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="1065" viewBox="0 0 1180 1065" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<title>Scarpa schedule — element takeoff (elevation area and volumes) — school-archetype</title>
+<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
+<rect x="0" y="0" width="1180" height="1065" fill="#F1EEE7"/>
+<rect x="16" y="16" width="1148" height="1033" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
+<text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: school-archetype — Primary school archetype (authored UK programme, not a real named building)</text>
+<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v5 | design 4f44c95cbe1a | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="90.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 298 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
+<text x="28" y="105.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
+<text x="28" y="119.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
+<text x="28" y="133.0" font-size="11" fill="#4B5560">Note: per-level totals sum the rows of each declared level; the unassigned bucket holds elements with no declared level.</text>
+<text x="28" y="147.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
+<line x1="28.0" y1="158.0" x2="1151.2" y2="158.0" stroke="#9A9484" stroke-width="0.8"/>
+<text x="28.0" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">entity_id</text>
+<text x="149.0" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">element_kind</text>
+<text x="255.3" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">level</text>
+<text x="301.7" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">gross_elev_m2</text>
+<text x="405.6" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">openings_m2</text>
+<text x="497.6" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">net_elev_m2</text>
+<text x="587.4" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">cut_m2</text>
+<text x="644.0" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">gross_vol_m3</text>
+<text x="740.8" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">net_vol_m3</text>
+<text x="823.5" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">removed_m3</text>
+<text x="912.6" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">plan_m2</text>
+<text x="976.3" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">basis</text>
+<text x="28.0" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-south</text>
+<text x="149.0" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
+<text x="255.3" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">349.440</text>
+<text x="405.6" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">108.030</text>
+<text x="497.6" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">241.410</text>
+<text x="587.4" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">104.832</text>
+<text x="740.8" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">72.423</text>
+<text x="823.5" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">32.409</text>
+<text x="912.6" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">26.880</text>
+<text x="976.3" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-north</text>
+<text x="149.0" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
+<text x="255.3" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">349.440</text>
+<text x="405.6" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">47.850</text>
+<text x="497.6" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">301.590</text>
+<text x="587.4" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">104.832</text>
+<text x="740.8" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">90.477</text>
+<text x="823.5" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">14.355</text>
+<text x="912.6" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">26.880</text>
+<text x="976.3" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-west</text>
+<text x="149.0" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
+<text x="255.3" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">56.160</text>
+<text x="405.6" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">56.160</text>
+<text x="587.4" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">16.848</text>
+<text x="740.8" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">16.848</text>
+<text x="823.5" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">4.320</text>
+<text x="976.3" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-east</text>
+<text x="149.0" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
+<text x="255.3" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">56.160</text>
+<text x="405.6" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">56.160</text>
+<text x="587.4" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">16.848</text>
+<text x="740.8" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">16.848</text>
+<text x="823.5" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">4.320</text>
+<text x="976.3" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">part-corridor-south</text>
+<text x="149.0" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">267.000</text>
+<text x="405.6" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">26.880</text>
+<text x="497.6" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">240.120</text>
+<text x="587.4" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">40.050</text>
+<text x="740.8" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">36.018</text>
+<text x="823.5" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">4.032</text>
+<text x="912.6" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">13.350</text>
+<text x="976.3" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">part-corridor-north</text>
+<text x="149.0" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">267.000</text>
+<text x="405.6" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">38.430</text>
+<text x="497.6" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">228.570</text>
+<text x="587.4" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">40.050</text>
+<text x="740.8" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">34.285</text>
+<text x="823.5" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">5.765</text>
+<text x="912.6" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">13.350</text>
+<text x="976.3" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">part-hall</text>
+<text x="149.0" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">part-class-y5</text>
+<text x="149.0" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">part-class-y3</text>
+<text x="149.0" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">part-class-y1</text>
+<text x="149.0" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">part-class-r</text>
+<text x="149.0" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">part-class-y2</text>
+<text x="149.0" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">part-class-y4</text>
+<text x="149.0" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">part-class-y6</text>
+<text x="149.0" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">part-practical-shared</text>
+<text x="149.0" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">part-kitchen</text>
+<text x="149.0" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="405.6" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">24.000</text>
+<text x="587.4" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="740.8" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">3.600</text>
+<text x="823.5" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="976.3" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">part-staff-room</text>
+<text x="149.0" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">part-admin-office</text>
+<text x="149.0" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">part-head-office</text>
+<text x="149.0" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">part-small-group-1</text>
+<text x="149.0" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">part-small-group-2</text>
+<text x="149.0" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">part-sen-quiet</text>
+<text x="149.0" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">part-medical-room</text>
+<text x="149.0" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">part-family-room</text>
+<text x="149.0" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">part-shared-study</text>
+<text x="149.0" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">part-wc-girls</text>
+<text x="149.0" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">part-wc-boys</text>
+<text x="149.0" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">part-wc-accessible</text>
+<text x="149.0" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">part-wc-staff</text>
+<text x="149.0" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">part-plant-room</text>
+<text x="149.0" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">part-store-1</text>
+<text x="149.0" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">part-store-2</text>
+<text x="149.0" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">part-store-3</text>
+<text x="149.0" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">part-store-4</text>
+<text x="149.0" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:partition</text>
+<text x="255.3" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="405.6" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">11.700</text>
+<text x="587.4" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="740.8" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">1.755</text>
+<text x="823.5" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">0.585</text>
+<text x="976.3" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">rectangular elevation outer leaf</text>
+<text x="28.0" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">slab-ground</text>
+<text x="149.0" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:slab</text>
+<text x="255.3" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="301.7" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">n/a</text>
+<text x="405.6" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">n/a</text>
+<text x="587.4" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">403.200</text>
+<text x="740.8" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">403.200</text>
+<text x="823.5" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">1344.000</text>
+<text x="976.3" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">non-wall element</text>
+<text x="28.0" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">slab-roof</text>
+<text x="149.0" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:roof</text>
+<text x="255.3" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">roof</text>
+<text x="301.7" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">n/a</text>
+<text x="405.6" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="497.6" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">n/a</text>
+<text x="587.4" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="644.0" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">422.136</text>
+<text x="740.8" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">422.136</text>
+<text x="823.5" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="912.6" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">1407.120</text>
+<text x="976.3" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">non-wall element</text>
+<text x="28.0" y="964.0" font-size="11.5" font-weight="700" fill="#1B222A">Level totals</text>
+<text x="28.0" y="983.0" font-size="10.5" font-weight="400" fill="#1B222A">Level ground: 35 elements (34 with elevation takeoff); gross elevation area 1795.800 m2; openings 221.190 m2; net elevation area 1574.610 m2; net volume 737.690 m3; plan area 1455.630 m2</text>
+<text x="28.0" y="1001.0" font-size="10.5" font-weight="400" fill="#1B222A">Level roof: 1 element (0 with elevation takeoff); gross elevation area 0.000 m2; openings 0.000 m2; net elevation area 0.000 m2; net volume 422.136 m3; plan area 1407.120 m2</text>
+<text x="28.0" y="1023.0" font-size="10.5" font-weight="400" fill="#4B5560">Row basis: rectangular elevation outer leaf = gross elevation area is the outer face the declared openings are cut in when the element hosts openings, otherwise the largest vertical outer face; non-rectangular profile</text>
+<text x="28.0" y="1037.0" font-size="10.5" font-weight="400" fill="#4B5560">= no flat elevation face; non-wall element = no elevation takeoff.</text>
+</svg>

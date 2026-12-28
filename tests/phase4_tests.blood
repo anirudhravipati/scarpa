@@ -1,0 +1,628 @@
+/// Phase 4: the two authored P1 archetypes — GP-02 primary school and GP-03
+/// mid-rise office — plus the provenance guard against a PublishedFact whose
+/// source begins with `ESTIMATE:`. Tests here are additive; Phase 1/2/3
+/// contract tests stay.
+namespace scarpa.phase4_tests
+
+const SCHOOL_JSON: str = "examples/school-archetype.scarpa.json"
+const OFFICE_JSON: str = "examples/office-archetype.scarpa.json"
+const NOMINAL_SUFFIX: str = "derived from the declared nominal model — not a survey and not the real building"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn opt_area(value: Option<f64>) -> f64 {
+    match value {
+        .Some(inner) => inner,
+        .None => -1.0,
+    }
+}
+
+fn space_row(building: scarpa.model.Building, space_id: str) -> scarpa.schedules.SpaceRow fails { scarpa.model.ModelError } {
+    let schedule = scarpa.schedules.space_schedule(building)?
+    for row in schedule.rows {
+        if row.space_id == space_id { return row.clone() }
+    }
+    schedule.rows[0].clone()
+}
+
+fn takeoff_row(schedule: scarpa.schedules.TakeoffSchedule, entity_id: str) -> scarpa.schedules.TakeoffRow {
+    for row in schedule.rows {
+        if row.entity_id == entity_id { return row.clone() }
+    }
+    schedule.rows[0].clone()
+}
+
+fn level_total(schedule: scarpa.schedules.TakeoffSchedule, level_id: str) -> scarpa.schedules.LevelTotal {
+    for total in schedule.level_totals {
+        if total.level_id == level_id { return total.clone() }
+    }
+    schedule.level_totals[0].clone()
+}
+
+// ------------------------------------------------------- GP-02 school ----
+
+fn school_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 500 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 44_500_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 500 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Spaces },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A101",
+        title: "Primary school archetype: general arrangement - plan (cut 1.2 m), cross section, elevation -Y and space schedule",
+        panels: panels,
+    }
+}
+
+fn school_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveY }, scale_denominator: 500 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveX }, scale_denominator: 500 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeX }, scale_denominator: 500 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 500 },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A201",
+        title: "Primary school archetype: four principal elevations",
+        panels: panels,
+    }
+}
+
+fn school_sheet_a301_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Takeoff },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A301",
+        title: "Primary school archetype: door/window openings and element takeoff schedules",
+        panels: panels,
+    }
+}
+
+test "GP-02 school archetype: authored nominal programme closes with the BB103 arithmetic" {
+    provide { std.sys.SystemFs } {
+        let school = load(SCHOOL_JSON)?
+        assert school.schema_version == 5
+        assert school.id == "school-archetype"
+        assert school.name == "Primary school archetype (authored UK programme, not a real named building)"
+        assert school.name.contains("not a real named building")
+        // Declared nominal model: no ledger, nominal representation everywhere.
+        assert scarpa.model.model_source(school) == .Nominal
+        let counts = scarpa.model.source_fact_counts(school)
+        assert counts.0 == 0 && counts.1 == 0
+        assert school.source_facts.len() == 0
+        assert scarpa.schedules.model_is_nominal(school)
+        // Two declared levels: ground at 0.000 and roof at +4.200 m.
+        assert school.levels.len() == 2
+        assert school.levels[0].id == "ground" && school.levels[0].elevation_um == 0
+        assert school.levels[1].id == "roof" && school.levels[1].elevation_um == 4_200_000
+        // Grids: 12 setting-out x lines (A..L) and 4 y wall lines (1..4).
+        assert school.grids.len() == 2
+        assert school.grids[0].axes.len() == 12 && school.grids[0].axes[0].label == "A" && school.grids[0].axes[11].label == "L"
+        assert school.grids[1].axes.len() == 4 && school.grids[1].axes[3].offset_um == 14_850_000
+
+        // ---- declared space areas: closed-form oracles -------------------
+        let spaces = scarpa.schedules.space_schedule(school)?
+        assert spaces.rows.len() == 31 && spaces.with_area == 31 && spaces.without_area == 0
+        // South band: 11 rooms, each (width x 8.0 m); closures are exact.
+        assert close(opt_area(space_row(school, "foyer")?.floor_area_m2), 4.5 * 8.0, 0.000_001)
+        assert close(opt_area(space_row(school, "hall")?.floor_area_m2), 20.5 * 8.0, 0.000_001)
+        // BB103 p.14 standard rooms: infant extensive 62 m2 for 30 (Y1, Y2),
+        // junior 55 m2 for 30 (Y3..Y6); reception 30 places at the EYFS
+        // statutory 2.3 m2 per pupil place (p.16) = 69.0 m2.
+        assert close(opt_area(space_row(school, "class-y1")?.floor_area_m2), 62.0, 0.000_001)
+        assert close(opt_area(space_row(school, "class-y2")?.floor_area_m2), 62.0, 0.000_001)
+        assert close(opt_area(space_row(school, "class-y3")?.floor_area_m2), 55.0, 0.000_001)
+        assert close(opt_area(space_row(school, "class-y4")?.floor_area_m2), 55.0, 0.000_001)
+        assert close(opt_area(space_row(school, "class-y5")?.floor_area_m2), 55.0, 0.000_001)
+        assert close(opt_area(space_row(school, "class-y6")?.floor_area_m2), 55.0, 0.000_001)
+        assert close(opt_area(space_row(school, "class-r")?.floor_area_m2), 30.0 * 2.3, 0.000_001)
+        assert close(opt_area(space_row(school, "practical-shared")?.floor_area_m2), 5.025 * 8.0, 0.000_001)
+        // BB103 p.33 kitchen: 30 m2 + 0.08 m2 per pupil dining on site (210) = 46.8 m2.
+        assert close(opt_area(space_row(school, "kitchen")?.floor_area_m2), 30.0 + 0.08 * 210.0, 0.000_001)
+        // North band: 19 rooms, 3.9 m deep.
+        assert close(opt_area(space_row(school, "library-lrc")?.floor_area_m2), 7.6 * 3.9, 0.000_001)
+        assert close(opt_area(space_row(school, "wc-accessible")?.floor_area_m2), 2.93 * 3.9, 0.000_001)
+        // Corridor: 89.0 m clear length x 2.2 m clear width = 195.8 m2.
+        assert close(opt_area(space_row(school, "corridor")?.floor_area_m2), 89.0 * 2.2, 0.000_001)
+        assert close(spaces.total_floor_area_m2, 1232.37, 0.000_001)
+
+        // ---- declared-spaces + internal-wall accounting closes with GIA ---
+        // GIA (RICS internal-face basis) = 89.0 x 14.4 = 1281.6 m2. Internal
+        // partitions: 10 south partitions (8.0 x 0.15), 18 north partitions
+        // (3.9 x 0.15) and two 89.0 x 0.15 corridor walls = 49.23 m2.
+        let declared = spaces.total_floor_area_m2
+        let partitions = 10.0 * 8.0 * 0.15 + 18.0 * 3.9 * 0.15 + 2.0 * 89.0 * 0.15
+        assert close(declared + partitions, 89.0 * 14.4, 0.000_001)
+        let gia = 89.0 * 14.4
+
+        // ---- BB103 norms computed from the model --------------------------
+        // BB103 p.7 net area excludes corridors, toilets/showers, plant,
+        // school kitchens and internal walls.
+        let corridor = opt_area(space_row(school, "corridor")?.floor_area_m2)
+        let toilets = opt_area(space_row(school, "wc-girls")?.floor_area_m2) + opt_area(space_row(school, "wc-boys")?.floor_area_m2)
+            + opt_area(space_row(school, "wc-accessible")?.floor_area_m2) + opt_area(space_row(school, "wc-staff")?.floor_area_m2)
+        let plant = opt_area(space_row(school, "plant-room")?.floor_area_m2)
+        let kitchen = opt_area(space_row(school, "kitchen")?.floor_area_m2)
+        let net = declared - corridor - toilets - plant - kitchen
+        assert close(net, 923.08, 0.000_001)
+        // Annex A p.43, All primary, 210 pupil places: minimum net 240 + 2.9*210
+        // = 849 m2, maximum net 275 + 3.1*210 = 926 m2 -> PASS inside the band.
+        let annex_min_net: f64 = 240.0 + 2.9 * 210.0
+        let annex_max_net: f64 = 275.0 + 3.1 * 210.0
+        assert net >= annex_min_net && net <= annex_max_net
+        // Annex A minimum gross 350 + 4.1*210 = 1211 m2, maximum gross
+        // 400 +4.5*210 = 1345 m2 -> GIA 1281.6 inside the band (PASS).
+        let annex_min_gross: f64 = 350.0 + 4.1 * 210.0
+        let annex_max_gross: f64 = 400.0 + 4.5 * 210.0
+        assert gia >= annex_min_gross && gia <= annex_max_gross
+        // BB103 p.33 circulation: >= 20 % of total net area for single-storey
+        // primary (22.5 % for two-storey primary). 195.8 / 923.08 = 21.21 %.
+        let circulation_share = corridor / net
+        assert circulation_share >= 0.20 && circulation_share < 0.225
+        // BB103 p.33 plant 1.5..3.5 % of total net area: 14.274 / 923.08 = 1.55 %.
+        let plant_share = plant / net
+        assert plant_share >= 0.015 && plant_share <= 0.035
+        // BB103 p.21 main hall >= 140 m2 (juniors) or >= 120 m2 (infants): 164.
+        assert opt_area(space_row(school, "hall")?.floor_area_m2) >= 140.0
+        // BB103 p.25 library/LRC >= 9 + 0.05 per primary pupil place = 19.5 m2.
+        assert opt_area(space_row(school, "library-lrc")?.floor_area_m2) >= 9.0 + 0.05 * 210.0
+        // BB103 p.25 small group room >= 9 m2: two rooms at 9.165 m2 each.
+        assert opt_area(space_row(school, "small-group-1")?.floor_area_m2) >= 9.0
+        assert opt_area(space_row(school, "small-group-2")?.floor_area_m2) >= 9.0
+        // BB103 p.32 accessible WC >= 9 m2: 11.427.
+        assert opt_area(space_row(school, "wc-accessible")?.floor_area_m2) >= 9.0
+        // BB103 p.29-30 teaching stores: >= 1 m2 lockable per classroom (7
+        // classrooms -> 7 m2) and >= one 5 m2 walk-in store.
+        let stores = opt_area(space_row(school, "store-1")?.floor_area_m2) + opt_area(space_row(school, "store-2")?.floor_area_m2)
+            + opt_area(space_row(school, "store-3")?.floor_area_m2) + opt_area(space_row(school, "store-4")?.floor_area_m2)
+        assert stores >= 7.0 && opt_area(space_row(school, "store-1")?.floor_area_m2) >= 5.0
+        // Annex A category rows (All primary): halls 100 + 0.3*210 = 163 (164
+        // declared); staff & admin 30 + 0.2*210 = 72 (93.717 declared);
+        // storage 20 + 0.15*210 = 51.5 (51.519 declared).
+        assert opt_area(space_row(school, "hall")?.floor_area_m2) >= 100.0 + 0.3 * 210.0
+        let staff_admin = opt_area(space_row(school, "staff-room")?.floor_area_m2) + opt_area(space_row(school, "admin-office")?.floor_area_m2)
+            + opt_area(space_row(school, "head-office")?.floor_area_m2) + opt_area(space_row(school, "medical-room")?.floor_area_m2)
+            + opt_area(space_row(school, "family-room")?.floor_area_m2)
+        assert close(staff_admin, 93.717, 0.000_001) && staff_admin >= 30.0 + 0.2 * 210.0
+        assert close(stores, 51.519, 0.000_001) && stores >= 20.0 + 0.15 * 210.0
+
+        // ---- openings: 31 doors, 26 windows, every one cut and attributed --
+        let openings = scarpa.schedules.opening_schedule(school)?
+        assert openings.rows.len() == 57 && openings.door_count == 31 && openings.window_count == 26
+        assert close(openings.total_area_m2, 221.19, 0.000_001)
+        for row in openings.rows {
+            assert row.cut_attributed && row.infill_layer_count == 1 && row.infill_materials[0] == "clear-glass"
+        }
+        // Entrance door 1.8 x 2.4 m = 4.32 m2; hall window 6.0 x 2.4 m = 14.4 m2;
+        // classroom window 5.4 x 1.65 m = 8.91 m2.
+        assert close(open_area_of(school, "door-entrance")?, 1.8 * 2.4, 0.000_001)
+        assert close(open_area_of(school, "win-hall-1")?, 6.0 * 2.4, 0.000_001)
+        assert close(open_area_of(school, "win-class-y3")?, 5.4 * 1.65, 0.000_001)
+
+        // ---- takeoff: walls and levels ------------------------------------
+        let takeoff = scarpa.schedules.takeoff_schedule(school)?
+        let south = takeoff_row(takeoff, "wall-south")
+        assert close(opt_area(south.gross_elevation_area_m2), 89.6 * 3.9, 0.000_001)
+        // South facade openings: entrance 1.8x2.4 + 2 hall windows 6.0x2.4 +
+        // 4 junior classroom windows 5.4x1.65 + 2 infant windows 5.5x1.65 +
+        // reception 6.0x1.65 + practical 4.4x1.65 + kitchen 2.4x1.65 = 108.03.
+        let south_openings = 1.8 * 2.4 + 2.0 * 6.0 * 2.4 + 4.0 * 5.4 * 1.65 + 2.0 * 5.5 * 1.65 + 6.0 * 1.65 + 4.4 * 1.65 + 2.4 * 1.65
+        assert close(south_openings, 108.03, 0.000_001)
+        assert close(south.opening_area_m2, south_openings, 0.000_001)
+        let ground_total = level_total(takeoff, "ground")
+        assert ground_total.element_count == 35 && ground_total.elevation_element_count == 34
+        assert close(ground_total.gross_elevation_area_m2, 1795.8, 0.001)
+        assert close(ground_total.opening_area_m2, 221.19, 0.001)
+        assert close(ground_total.net_elevation_area_m2, 1574.61, 0.001)
+        let roof_total = level_total(takeoff, "roof")
+        assert roof_total.element_count == 1
+        // Flat roof slab: 90.2 x 15.6 outer with a 0.3 m overhang all round.
+        assert close(roof_total.plan_area_m2, 90.2 * 15.6, 0.001)
+        // The corridor clear width 2.2 m >= BB103 p.33 1.8 m is the declared
+        // gap between the two corridor walls (checked through the space row).
+        assert close(opt_area(space_row(school, "corridor")?.floor_area_m2) / 89.0, 2.2, 0.000_001)
+    }
+}
+
+// ------------------------------------------------------- GP-03 office ----
+
+fn office_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "l1", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 250 },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A101",
+        title: "Mid-rise office archetype: general arrangement - ground plan, typical floor L1 plan, section y = 19 m and elevation -Y",
+        panels: panels,
+    }
+}
+
+fn office_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveY }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveX }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeX }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 250 },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A201",
+        title: "Mid-rise office archetype: four principal elevations",
+        panels: panels,
+    }
+}
+
+test "GP-03 office archetype: seven storeys, regular grid, core and NIA/GIA accounting" {
+    provide { std.sys.SystemFs } {
+        let office = load(OFFICE_JSON)?
+        assert office.schema_version == 5
+        assert office.id == "office-archetype"
+        assert office.name == "Mid-rise office archetype (authored UK programme, not a real named building)"
+        assert scarpa.model.model_source(office) == .Nominal
+        assert office.source_facts.len() == 0
+        let counts = scarpa.model.source_fact_counts(office)
+        assert counts.0 == 0 && counts.1 == 0
+
+        // ---- level stack: ground + L1..L6 at 3.6 m floor-to-floor, roof 25.2 m
+        assert office.levels.len() == 8
+        assert office.levels[0].id == "ground" && office.levels[0].elevation_um == 0
+        assert office.levels[1].id == "l1" && office.levels[1].elevation_um == 3_600_000
+        assert office.levels[6].id == "l6" && office.levels[6].elevation_um == 21_600_000
+        assert office.levels[7].id == "roof" && office.levels[7].elevation_um == 25_200_000
+        for i in 0..7 {
+            assert office.levels[i].storey_height_um is .Some(3_600_000)
+        }
+        // ---- regular 9.5 m column grid: 5 x 5 lines, 4 bays each way ------
+        assert office.grids.len() == 2
+        assert office.grids[0].axes.len() == 5 && office.grids[1].axes.len() == 5
+        assert office.grids[0].spacing_um is .Some(9_500_000)
+        assert office.grids[1].axes[4].offset_um == 38_000_000
+        // ---- counting: 8 columns per storey, 56 column elements -----------
+        let column_entities: u64 = 0
+        for entity in office.entities.entities {
+            match entity.kind {
+                .Boundary { kind: .Column } => column_entities += 1,
+                _ => {},
+            }
+        }
+        assert column_entities == 56
+        // 7 floor slabs plus a roof slab.
+        let slab_entities: u64 = 0
+        let roof_slabs: u64 = 0
+        for entity in office.entities.entities {
+            match entity.kind {
+                .Boundary { kind: .Slab } => slab_entities += 1,
+                .Boundary { kind: .Roof } => roof_slabs += 1,
+                _ => {},
+            }
+        }
+        assert slab_entities == 7 && roof_slabs == 1
+
+        // ---- declared spaces per storey: 17 each, 119 in total -----------
+        let spaces = scarpa.schedules.space_schedule(office)?
+        assert spaces.rows.len() == 119 && spaces.with_area == 119
+        assert close(spaces.total_floor_area_m2, 9510.3225, 0.000_001)
+
+        // ---- closed-form per-floor space areas ----------------------------
+        // Open office zones: the south zone is an L-shaped polygon (the 37.4 x
+        // 12.7 m south band minus the 18.45 x 4.85 m meeting-room block);
+        // west and east are 8.7 x 12.0; north is 37.4 x 12.7.
+        assert close(opt_area(space_row(office, "l1-open-south")?.floor_area_m2), 37.4 * 12.7 - 18.45 * 4.85, 0.000_001)
+        assert close(opt_area(space_row(office, "l1-open-west")?.floor_area_m2), 8.7 * 12.0, 0.000_001)
+        assert close(opt_area(space_row(office, "l1-open-east")?.floor_area_m2), 8.7 * 12.0, 0.000_001)
+        assert close(opt_area(space_row(office, "l1-open-north")?.floor_area_m2), 37.4 * 12.7, 0.000_001)
+        assert close(opt_area(space_row(office, "l1-meet-1")?.floor_area_m2), 6.0 * 4.7, 0.000_001)
+        // Core: T-shaped circulation = lobby 19.4 x 2.4 + passage 2.0 x 4.2 +
+        // rear WC corridor 14.2 x 1.5 = 76.26 m2.
+        assert close(opt_area(space_row(office, "l1-core-circulation")?.floor_area_m2), 19.4 * 2.4 + 2.0 * 4.2 + 14.2 * 1.5, 0.000_001)
+        let open_floor = opt_area(space_row(office, "l1-open-south")?.floor_area_m2) + opt_area(space_row(office, "l1-open-west")?.floor_area_m2)
+            + opt_area(space_row(office, "l1-open-east")?.floor_area_m2) + opt_area(space_row(office, "l1-open-north")?.floor_area_m2)
+        assert close(open_floor, 1069.2775, 0.000_001)
+        // Floor accounting closure: GIA (RICS internal face) = 37.4 x 37.4 =
+        // 1398.76 m2 = declared spaces (1358.6175) + internal wall footprint
+        // (core walls 18.84 + core partitions 16.42 + meeting partitions 4.8825
+        // = 40.1425 m2).
+        let gia_per_floor = 37.4 * 37.4
+        let declared_per_floor = spaces.total_floor_area_m2 / 7.0
+        assert close(declared_per_floor, 1358.6175, 0.000_001)
+        assert close(gia_per_floor - declared_per_floor, 40.1425, 0.000_001)
+        assert close(18.84 + 16.42 + 4.8825, 40.1425, 0.000_001)
+
+        // ---- NIA / GIA on the declared RICS-based basis -------------------
+        // NIA includes open offices, meeting rooms, the core circulation
+        // (notional lift lobbies and corridors) and the cleaner's store;
+        // excludes toilets, stairwells, lift wells, plant/riser and IT/comms.
+        let nia_per_floor = open_floor + 3.0 * 28.2 + opt_area(space_row(office, "l1-core-circulation")?.floor_area_m2)
+            + opt_area(space_row(office, "l1-cleaner-store")?.floor_area_m2)
+        assert close(nia_per_floor, 1238.8175, 0.000_001)
+        let nia_total = 7.0 * nia_per_floor
+        let gia_total = 7.0 * gia_per_floor
+        assert close(gia_total, 9791.32, 0.000_001)
+        let efficiency = nia_total / gia_total
+        assert close(efficiency, 1238.8175 / 1398.76, 0.000_001)
+        assert efficiency > 0.885 && efficiency < 0.886
+        // Above the BCO 2019 low-rise band 80-85 % (information only: a 17.2 %
+        // core on an efficient 38 x 38 m square plate).
+        assert efficiency > 0.85
+        // Core footprint 20 x 12 = 240 m2 = 17.16 % of GIA; service spaces
+        // excluding circulation = 155.06 m2 = 11.09 % of GIA.
+        let core_ratio = 240.0 / gia_per_floor
+        assert close(core_ratio, 0.171580, 0.000_001)
+        let service = opt_area(space_row(office, "l1-stair-1")?.floor_area_m2) + opt_area(space_row(office, "l1-stair-2")?.floor_area_m2)
+            + opt_area(space_row(office, "l1-lifts")?.floor_area_m2) + opt_area(space_row(office, "l1-plant-riser")?.floor_area_m2)
+            + opt_area(space_row(office, "l1-it-comms")?.floor_area_m2) + opt_area(space_row(office, "l1-wc-male")?.floor_area_m2)
+            + opt_area(space_row(office, "l1-wc-female")?.floor_area_m2) + opt_area(space_row(office, "l1-wc-accessible")?.floor_area_m2)
+        assert close(service, 119.8, 0.000_001)
+        // Service spaces including the cleaner store: 128.48 = 9.18 % of GIA.
+        assert close(service + 8.68, 128.48, 0.000_001)
+        assert close((service + 8.68) / gia_per_floor, 0.091853, 0.000_001)
+        // Core circulation share: 76.26 / 1398.76 = 5.45 % of GIA.
+        assert close(76.26 / gia_per_floor, 0.054519, 0.000_001)
+        // Column footprint: 8 columns of 0.5 x 0.5 = 2.0 m2 = 0.143 % of GIA.
+        assert close(2.0 / gia_per_floor, 0.001429, 0.000_001) && 2.0 / gia_per_floor <= 0.02
+        // FAR on the declared 44 x 44 m site (1936 m2): GIA 9791.32 / 1936.
+        assert close(gia_total / (44.0 * 44.0), 5.0575, 0.000_001)
+
+        // ---- openings: 15 windows, 106 doors, all cut and attributed ------
+        let openings = scarpa.schedules.opening_schedule(office)?
+        assert openings.rows.len() == 121 && openings.window_count == 15 && openings.door_count == 106
+        assert close(openings.total_area_m2, 1500.6, 0.000_001)
+        for row in openings.rows {
+            assert row.cut_attributed
+        }
+        // Typical-floor ribbon window: 34.0 x 2.7 m = 91.8 m2; second band at
+        // ground only 12.0 x 2.7 = 32.4 m2; entrance door 3.0 x 2.4 = 7.2 m2.
+        let band = open_area_of(office, "win-band-s-L1")?
+        assert close(band, 34.0 * 2.7, 0.000_001)
+
+        // ---- takeoff: level totals ---------------------------------------
+        let takeoff = scarpa.schedules.takeoff_schedule(office)?
+        let l1 = level_total(takeoff, "l1")
+        assert l1.element_count == 34 && l1.elevation_element_count == 25
+        assert close(l1.gross_elevation_area_m2, 1048.83, 0.001)
+        assert close(l1.opening_area_m2, 217.2, 0.001)
+        assert close(l1.net_elevation_area_m2, 831.63, 0.001)
+        let south_l1 = takeoff_row(takeoff, "wall-s-l1")
+        assert close(opt_area(south_l1.gross_elevation_area_m2), 38.0 * 3.3, 0.000_001)
+        assert close(south_l1.opening_area_m2, 34.0 * 2.7, 0.000_001)
+        let roof_total = level_total(takeoff, "roof")
+        assert close(roof_total.plan_area_m2, 1444.0, 0.001)
+        assert close(roof_total.net_volume_m3, 1444.0 * 0.3, 0.001)
+    }
+}
+
+/// Declared opening area of one opening id on the office building.
+fn open_area_of(office: scarpa.model.Building, opening_id: str) -> f64 fails { scarpa.model.ModelError } {
+    let schedule = scarpa.schedules.opening_schedule(office)?
+    for row in schedule.rows {
+        if row.opening_id == opening_id { return row.area_m2 }
+    }
+    -1.0
+}
+
+// --------------------------------------------- register and honesty ------
+
+test "GP-02/GP-03 outputs print the nominal register and never claim a survey or published facts" {
+    provide { std.sys.SystemFs } {
+        let school = load(SCHOOL_JSON)?
+        let office = load(OFFICE_JSON)?
+        for building in [school.clone(), office.clone()] {
+            let spaces_text = scarpa.schedules.render_schedule_text(building, .Spaces)?
+            assert spaces_text.contains("FACTS 0 / DERIVED ")
+            assert spaces_text.contains("/ ESTIMATES 0; ${NOMINAL_SUFFIX}")
+            let openings_text = scarpa.schedules.render_schedule_text(building, .Openings)?
+            assert openings_text.contains("FACTS 0 / DERIVED ") && openings_text.contains("/ ESTIMATES 0; ${NOMINAL_SUFFIX}")
+            let takeoff_text = scarpa.schedules.render_schedule_text(building, .Takeoff)?
+            assert takeoff_text.contains("FACTS 0 / DERIVED ") && takeoff_text.contains("/ ESTIMATES 0; ${NOMINAL_SUFFIX}")
+            for text in [spaces_text.clone(), openings_text.clone(), takeoff_text.clone()] {
+                assert !text.contains("reconstruction from published dimensions")
+                assert !text.contains("FACTS 15") && !text.contains("ESTIMATES 7")
+            }
+            let svg = scarpa.render.render_building(building, .Elevation)?.svg
+            assert svg.contains("Model representation: nominal — not a surveyed building.")
+            assert !svg.contains("documented reconstruction")
+            assert svg.contains("authored") && svg.contains("not a real named building")
+        }
+        // Nominal register lines carry the count of printed derived values.
+        let school_spaces = scarpa.schedules.render_schedule_text(school, .Spaces)?
+        assert school_spaces.contains("FACTS 0 / DERIVED 97 / ESTIMATES 0; ${NOMINAL_SUFFIX}")
+        let office_spaces = scarpa.schedules.render_schedule_text(office, .Spaces)?
+        assert office_spaces.contains("FACTS 0 / DERIVED 361 / ESTIMATES 0; ${NOMINAL_SUFFIX}")
+        // Sheets: register line and titleblock wording.
+        let a101 = scarpa.sheet.render_sheet(school, school_sheet_a101_spec())?
+        assert a101.register_line.starts_with("FACTS 0 / DERIVED ")
+        assert a101.register_line.ends_with("; model-derived drawing from the declared nominal model — not a surveyed drawing")
+        assert a101.svg.contains("nominal source, not a surveyed building")
+        let oa101 = scarpa.sheet.render_sheet(office, office_sheet_a101_spec())?
+        assert oa101.register_line.starts_with("FACTS 0 / DERIVED ")
+        assert oa101.register_line.ends_with("; model-derived drawing from the declared nominal model — not a surveyed drawing")
+        assert oa101.view_count == 4 && oa101.schedule_count == 0
+    }
+}
+
+// ------------------------------------------------- determinism and bytes --
+
+fn create_build_dir() -> () needs { std.sys.Fs } {
+    std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+}
+
+test "Phase 4 archetype examples are deterministic and byte-identical to committed artifacts" {
+    provide { std.sys.SystemFs } {
+        // The example generators reproduce the committed models byte-identically,
+        // and a second call is identical (deterministic; no caches).
+        let school_a = scarpa.examples.school_archetype()?
+        let school_b = scarpa.examples.school_archetype()?
+        assert school_a.to_json()? == school_b.to_json()?
+        assert school_a.to_json()? == std.sys.Fs.read_text(SCHOOL_JSON)?
+        assert school_a.design_hash() == load(SCHOOL_JSON)?.design_hash()
+        assert school_a.design_hash() == school_b.design_hash()
+        let office_a = scarpa.examples.office_archetype()?
+        let office_b = scarpa.examples.office_archetype()?
+        assert office_a.to_json()? == office_b.to_json()?
+        assert office_a.to_json()? == std.sys.Fs.read_text(OFFICE_JSON)?
+        assert office_a.design_hash() == load(OFFICE_JSON)?.design_hash()
+
+        let school = school_a
+        // GP-02 committed renders.
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-plan.svg")? == scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-section-cross.svg")? == scarpa.render.render_building(school, .SectionCut { axis: 0, position_um: 44_500_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-section-long.svg")? == scarpa.render.render_building(school, .SectionCut { axis: 1, position_um: 5_000_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-elevation-minus-y.svg")? == scarpa.render.render_building(school, .ElevationFrom { side: .NegativeY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-elevation-plus-y.svg")? == scarpa.render.render_building(school, .ElevationFrom { side: .PositiveY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-elevation-plus-x.svg")? == scarpa.render.render_building(school, .ElevationFrom { side: .PositiveX })?.svg
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-elevation-minus-x.svg")? == scarpa.render.render_building(school, .ElevationFrom { side: .NegativeX })?.svg
+        // GP-02 committed schedules (text and SVG).
+        assert std.sys.Fs.read_text("docs/schedules/school-archetype-spaces.txt")? == scarpa.schedules.render_schedule_text(school, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/school-archetype-openings.txt")? == scarpa.schedules.render_schedule_text(school, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/school-archetype-takeoff.txt")? == scarpa.schedules.render_schedule_text(school, .Takeoff)?
+        assert std.sys.Fs.read_text("docs/schedules/school-archetype-spaces.svg")? == scarpa.schedules.render_schedule_svg(school, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/school-archetype-openings.svg")? == scarpa.schedules.render_schedule_svg(school, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/school-archetype-takeoff.svg")? == scarpa.schedules.render_schedule_svg(school, .Takeoff)?
+        // GP-02 committed sheets.
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-sheet-a101.svg")? == scarpa.sheet.render_sheet(school, school_sheet_a101_spec())?.svg
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-sheet-a201.svg")? == scarpa.sheet.render_sheet(school, school_sheet_a201_spec())?.svg
+        assert std.sys.Fs.read_text("docs/renders/school-archetype-sheet-a301.svg")? == scarpa.sheet.render_sheet(school, school_sheet_a301_spec())?.svg
+
+        let office = office_a
+        // GP-03 committed renders: ground / typical / top floor plans, two
+        // sections and the four principal elevations.
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-plan-ground.svg")? == scarpa.render.render_building(office, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-plan-l1.svg")? == scarpa.render.render_building(office, .PlanCut { level_id: "l1", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-plan-l6.svg")? == scarpa.render.render_building(office, .PlanCut { level_id: "l6", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-section-y19m.svg")? == scarpa.render.render_building(office, .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-section-x13m5.svg")? == scarpa.render.render_building(office, .SectionCut { axis: 0, position_um: 13_500_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-elevation-minus-y.svg")? == scarpa.render.render_building(office, .ElevationFrom { side: .NegativeY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-elevation-plus-y.svg")? == scarpa.render.render_building(office, .ElevationFrom { side: .PositiveY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-elevation-plus-x.svg")? == scarpa.render.render_building(office, .ElevationFrom { side: .PositiveX })?.svg
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-elevation-minus-x.svg")? == scarpa.render.render_building(office, .ElevationFrom { side: .NegativeX })?.svg
+        // GP-03 committed schedules.
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-spaces.txt")? == scarpa.schedules.render_schedule_text(office, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-openings.txt")? == scarpa.schedules.render_schedule_text(office, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-takeoff.txt")? == scarpa.schedules.render_schedule_text(office, .Takeoff)?
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-spaces.svg")? == scarpa.schedules.render_schedule_svg(office, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-openings.svg")? == scarpa.schedules.render_schedule_svg(office, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-takeoff.svg")? == scarpa.schedules.render_schedule_svg(office, .Takeoff)?
+        // GP-03 committed sheets.
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-sheet-a101.svg")? == scarpa.sheet.render_sheet(office, office_sheet_a101_spec())?.svg
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-sheet-a201.svg")? == scarpa.sheet.render_sheet(office, office_sheet_a201_spec())?.svg
+    }
+}
+
+test "CLI generates both archetype examples and rejects unknown names" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        create_build_dir()
+        let school_path = "build/phase4-school.json"
+        assert scarpa.cli.dispatch(["example", "school-archetype", school_path.clone()])? == 0
+        assert std.sys.Fs.read_text(school_path)? == std.sys.Fs.read_text(SCHOOL_JSON)?
+        let office_path = "build/phase4-office.json"
+        assert scarpa.cli.dispatch(["example", "office-archetype", office_path.clone()])? == 0
+        assert std.sys.Fs.read_text(office_path)? == std.sys.Fs.read_text(OFFICE_JSON)?
+        // A render and a schedule from the CLI reproduce the committed bytes.
+        let rendered = "build/phase4-office-plan.svg"
+        assert scarpa.cli.dispatch(["render", OFFICE_JSON, rendered.clone(), "plan:l1:1200"])? == 0
+        assert std.sys.Fs.read_text(rendered)? == std.sys.Fs.read_text("docs/renders/office-archetype-plan-l1.svg")?
+        // Unknown example name: usage error 2 with the extended list message.
+        assert scarpa.cli.dispatch(["example", "school", "build/phase4-bad.json"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("school-archetype|office-archetype")
+        assert !std.sys.Fs.exists("build/phase4-bad.json")?
+    }
+}
+
+// ---------------------------------------------- provenance guard (v5) -----
+
+fn school_with_ledger(ledger: Vec<scarpa.model.SourceFact>) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let building = scarpa.examples.school_archetype()?
+    building.entities.geometry[0].value.source.representation = .DocumentedReconstruction { source: "Authored probe sheet P-1" }
+    building.source_facts = ledger.clone()
+    building
+}
+
+test "provenance guard: a PublishedFact whose source begins with ESTIMATE: fails typed validation" {
+    provide { std.sys.SystemFs } {
+        // Positive control: a PublishedFact with a real citation validates.
+        let good = school_with_ledger([scarpa.model.SourceFact {
+            id: "overall-length",
+            description: "Overall length",
+            value: "89.6 m",
+            basis: .PublishedFact,
+            source: "Probe sheet P-1, overall dimension string",
+        }])?
+        good.validate()?
+        // An Estimate entry whose source begins with ESTIMATE: is fine — that
+        // is the declared rule for estimates.
+        let estimate_source = school_with_ledger([
+            scarpa.model.SourceFact {
+                id: "overall-length",
+                description: "Overall length",
+                value: "89.6 m",
+                basis: .PublishedFact,
+                source: "Probe sheet P-1, overall dimension string",
+            },
+            scarpa.model.SourceFact {
+                id: "wall-thickness",
+                description: "Wall thickness",
+                value: "0.2 m",
+                basis: .Estimate,
+                source: "ESTIMATE: thickness not printed on P-1",
+            },
+        ])?
+        estimate_source.validate()?
+        // Negative: the same basis published fact whose source begins with
+        // ESTIMATE: is refused typed InvalidModel naming the entry.
+        let bad = school_with_ledger([scarpa.model.SourceFact {
+            id: "overall-length",
+            description: "Overall length",
+            value: "89.6 m",
+            basis: .PublishedFact,
+            source: "ESTIMATE: assumed from a similar school",
+        }])?
+        match (try { bad.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => {
+                assert detail.contains("source fact overall-length is declared PublishedFact but its source begins with ESTIMATE:")
+                assert detail.contains("a published fact needs a citation, not an estimate rule")
+            },
+            _ => assert false,
+        }
+        // The guard is exact: only the leading token triggers it, and only for
+        // PublishedFact. A citation that merely mentions estimate later is fine.
+        let mentions_later = school_with_ledger([scarpa.model.SourceFact {
+            id: "overall-length",
+            description: "Overall length",
+            value: "89.6 m",
+            basis: .PublishedFact,
+            source: "Probe sheet P-1, overall dimension string (dimension is not an estimate)",
+        }])?
+        mentions_later.validate()?
+        // The guard does not disturb any committed design: the HAPCo
+        // reconstruction still validates and keeps its corrected digest.
+        let hapco = load("examples/hapco-house-26-4.scarpa.json")?
+        hapco.validate()?
+        assert hapco.design_hash()[0..12].clone() == "5edc9313d1a6"
+        assert load("examples/hapco-house-26-4.scarpa.json")?.source_facts.len() == 22
+    }
+}
+
+test "Phase 4 legacy digests and artifacts are unchanged by the provenance guard" {
+    provide { std.sys.SystemFs } {
+        assert load("examples/insulated-wall.scarpa.json")?.design_hash()[0..12].clone() == "6b222819a37c"
+        assert scarpa.examples.wave_field_roof()?.design_hash()[0..12].clone() == "7577213a4a30"
+        assert scarpa.examples.ordinary_house()?.design_hash()[0..12].clone() == "13be9e55ca69"
+        assert load("examples/core-v2-fixtures/layered-wall.v2.json")?.design_hash()[0..12].clone() == "12c091dbb8d0"
+        assert load("examples/core-v2-fixtures/highrise-topology.v2.json")?.design_hash()[0..12].clone() == "eb6bdb1c8aa1"
+        // Committed ordinary-house schedule and sheet bytes are unchanged.
+        let house = scarpa.examples.ordinary_house()?
+        assert std.sys.Fs.read_text("docs/schedules/ordinary-house-spaces.txt")? == scarpa.schedules.render_schedule_text(house, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/ordinary-house-takeoff.txt")? == scarpa.schedules.render_schedule_text(house, .Takeoff)?
+    }
+}
