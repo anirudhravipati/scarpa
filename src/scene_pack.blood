@@ -320,9 +320,15 @@ pub fn pack_view(draw: scarpa.scene.ViewDraw, origin_x_um: i64, origin_y_um: i64
         tris.push(item_index)
         // Only the quad sides on the original face outline are stroked edges
         // (interior split seams are not feature edges, matching the SVG).
+        // The buffer order is (c0, c1, c2, c3) unreversed and (c0, c3, c2, c1)
+        // reversed, so buffer edge `e` (buffer vertex e -> e+1) is geometric
+        // side `e` unreversed and geometric side `3 - e` reversed; the side
+        // test always uses the GEOMETRIC side index, the emitted endpoints the
+        // buffer indices.
         let edge_start = edges.len().to_u32()
         for e in 0..4u32 {
-            if quad_side_on_face_bound(a, e.to_u64(), q.lo, q.hi, q.face_lo, q.face_hi) {
+            let side_index = if reversed { 3u64 - e.to_u64() } else { e.to_u64() }
+            if quad_side_on_face_bound(a, side_index, q.lo, q.hi, q.face_lo, q.face_hi) {
                 edges.push(PackEdge { a: base + e, b: base + (e + 1u32) % 4u32, item: item_index, kind: 0u8, seam_x_milli: 0, seam_y_milli: 0, seam_z_milli: 0 })
             }
         }

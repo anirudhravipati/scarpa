@@ -111,6 +111,94 @@ fn side_bound(axis: u8, side: u64, lo: scarpa.model.Point3, hi: scarpa.model.Poi
     }
 }
 
+// ---- reversed-quad edge round-trip (the geometric-side rule) ----
+//
+// A quad is packed UNREVERSED as (c0, c1, c2, c3) or REVERSED as (c0, c3, c2,
+// c1) when its (u, v) winding would face inward. The face-outline side test
+// must use the GEOMETRIC side index (side s joins corners c_s and c_{s+1}); in
+// the reversed buffer, buffer edge e is geometric side 3 - e. These helpers
+// decode the emitted edges back to geometric sides so a wrong mapping shows.
+fn quad_uv_sign(q: scarpa.scene.SceneQuad) -> i64 {
+    if q.axis == 1u8 { -1i64 } else { 1i64 }
+}
+
+fn quad_is_reversed(q: scarpa.scene.SceneQuad) -> bool {
+    quad_uv_sign(q) * q.face_sign < 0i64
+}
+
+/// Buffer vertex index (0..3) -> geometric corner index (c0..c3).
+fn quad_geo_corner(q: scarpa.scene.SceneQuad, buffer_index: u64) -> u64 {
+    if !quad_is_reversed(q) { return buffer_index }
+    if buffer_index == 0u64 { 0u64 } else if buffer_index == 1u64 { 3u64 } else if buffer_index == 2u64 { 2u64 } else { 1u64 }
+}
+
+/// Geometric side index (0..3) of one emitted quad edge, or -1 when the edge is
+/// not a side of this quad (endpoints are not two adjacent geometric corners).
+fn quad_edge_side(q: scarpa.scene.SceneQuad, base: u32, a: u32, b: u32) -> i64 {
+    if a < base || b < base || a >= base + 4u32 || b >= base + 4u32 { return -1 }
+    let ga = quad_geo_corner(q, (a - base).to_u64())
+    let gb = quad_geo_corner(q, (b - base).to_u64())
+    if (ga + 1u64) % 4u64 == gb { return ga.to_i64() }
+    if (gb + 1u64) % 4u64 == ga { return gb.to_i64() }
+    -1
+}
+
+@derive(std.Eq, Copy)
+struct QuadEdgeRoundTrip {
+    quads: u64,
+    split: u64,
+    reversed_split: u64,
+    reversed_partial: u64,
+}
+
+/// Round-trip every quad's emitted edges back to geometric sides and compare
+/// with the face-outline side set of its own box. Asserts: every emitted edge
+/// is a side of its quad (adjacent geometric corners), no side is emitted
+/// twice, and the emitted side set EQUALS the face-outline set — a reversed
+/// quad that used the buffer index instead of the geometric side index fails
+/// this (one side missing, one spurious interior stroke). Counts split quads
+/// (fewer than 4 sides on the outline) and reversed split quads (the path the
+/// bug lived on).
+fn check_quad_edges(bytes: [u8], draw: scarpa.scene.ViewDraw) -> QuadEdgeRoundTrip {
+    let mut_quads: u64 = 0
+    let mut_split: u64 = 0
+    let mut_reversed_split: u64 = 0
+    let mut_reversed_partial: u64 = 0
+    for i in 0..draw.quads.len() {
+        let q = draw.quads[i]
+        let base = (i * 4u64).to_u32()
+        let edge_start = item_field(bytes, i, 24).to_u64()
+        let edge_count = item_field(bytes, i, 28).to_u64()
+        let mut_emitted: u64 = 0
+        for k in 0..edge_count {
+            let e = edge_start + k
+            let a = edge_u32(bytes, e, 0)
+            let b = edge_u32(bytes, e, 1)
+            assert edge_u32(bytes, e, 2) == i.to_u32()
+            assert edge_kind(bytes, e) == 0u8
+            let side = quad_edge_side(q, base, a, b)
+            assert side >= 0
+            let s = side.to_u64()
+            assert ((mut_emitted >> s.to_u32()) & 1u64) == 0u64
+            mut_emitted = mut_emitted | (1u64 << s.to_u32())
+        }
+        let mut_expected: u64 = 0
+        for s in 0..4u64 {
+            if side_bound(q.axis, s, q.lo, q.hi, q.face_lo, q.face_hi) { mut_expected = mut_expected | (1u64 << s.to_u32()) }
+        }
+        assert mut_emitted == mut_expected
+        mut_quads += 1u64
+        if mut_expected != 15u64 {
+            mut_split += 1u64
+            if quad_is_reversed(q) {
+                mut_reversed_split += 1u64
+                if mut_expected != 0u64 { mut_reversed_partial += 1u64 }
+            }
+        }
+    }
+    QuadEdgeRoundTrip { quads: mut_quads, split: mut_split, reversed_split: mut_reversed_split, reversed_partial: mut_reversed_partial }
+}
+
 fn synthetic_polygon_draw() -> scarpa.scene.ViewDraw {
     let vertices: Vec<scarpa.model.Point3> = [
         scarpa.model.Point3 { x_um: 1_000_000, y_um: 0, z_um: 2_000_000 },
@@ -406,9 +494,115 @@ test "scn1: a real fixture with polygons (ordinary house section clip) packs pol
     assert u64_le(bytes, 136) == scarpa.scene_pack.fnv1a64(bytes, 160u64, u64_le(bytes, 128))
 }
 
+// Three synthetic split quads, one per face axis, all REVERSED (axis 0 -X,
+// axis 1 +Y, axis 2 -Z): the quad's box is inset inside its original face box,
+// so only some outline sides are on the face bound. Exercises the reversed
+// path for every axis including -Z (the real fixtures' elevations cover -X/+Y
+// and the unreversed +X/-Y/+Z; a -Z face needs a bottom view).
+fn synthetic_reversed_split_draw() -> scarpa.scene.ViewDraw {
+    let qx = scarpa.scene.SceneQuad {
+        item_id: "wall-x/s0/opposite/a0-1/surface-face/brick/-/0",
+        entity_id: "wall-x",
+        solid_index: 0,
+        face_group: .Opposite,
+        face_axis: 0,
+        face_sign: -1,
+        role: .SurfaceFace,
+        material_id: "brick",
+        layer_index: .None,
+        colour: "#4E79A7",
+        lo: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 1_000_000 },
+        hi: scarpa.model.Point3 { x_um: 0, y_um: 4_000_000, z_um: 2_000_000 },
+        axis: 0,
+        face_lo: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+        face_hi: scarpa.model.Point3 { x_um: 0, y_um: 4_000_000, z_um: 3_000_000 },
+    }
+    let qy = scarpa.scene.SceneQuad {
+        item_id: "wall-y/s0/datum/a1+1/surface-face/brick/-/0",
+        entity_id: "wall-y",
+        solid_index: 0,
+        face_group: .Datum,
+        face_axis: 1,
+        face_sign: 1,
+        role: .SurfaceFace,
+        material_id: "brick",
+        layer_index: .None,
+        colour: "#4E79A7",
+        lo: scarpa.model.Point3 { x_um: 0, y_um: 1_000_000, z_um: 1_000_000 },
+        hi: scarpa.model.Point3 { x_um: 4_000_000, y_um: 1_000_000, z_um: 2_000_000 },
+        axis: 1,
+        face_lo: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+        face_hi: scarpa.model.Point3 { x_um: 4_000_000, y_um: 2_000_000, z_um: 3_000_000 },
+    }
+    let qz = scarpa.scene.SceneQuad {
+        item_id: "slab/s0/bottom/a2-1/surface-face/concrete/-/0",
+        entity_id: "slab",
+        solid_index: 0,
+        face_group: .Bottom,
+        face_axis: 2,
+        face_sign: -1,
+        role: .SurfaceFace,
+        material_id: "concrete",
+        layer_index: .None,
+        colour: "#4E79A7",
+        lo: scarpa.model.Point3 { x_um: 1_000_000, y_um: 0, z_um: 0 },
+        hi: scarpa.model.Point3 { x_um: 3_000_000, y_um: 3_000_000, z_um: 0 },
+        axis: 2,
+        face_lo: scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+        face_hi: scarpa.model.Point3 { x_um: 4_000_000, y_um: 3_000_000, z_um: 0 },
+    }
+    let quads: Vec<scarpa.scene.SceneQuad> = [qx, qy, qz]
+    let polygons: Vec<scarpa.scene.ScenePolygon> = []
+    scarpa.scene.ViewDraw { quads: quads, polygons: polygons, annotations: [], general_path: false, cut_active: false, visible_face_count: 3 }
+}
 
+test "scn1: synthetic reversed split quads (-X, +Y, -Z) stroke the geometric face-outline sides" {
+    let draw = synthetic_reversed_split_draw()
+    assert quad_is_reversed(draw.quads[0]) && quad_is_reversed(draw.quads[1]) && quad_is_reversed(draw.quads[2])
+    let bytes = scarpa.scene_pack.pack_view(draw, 0, 0, 0)
+    let r = check_quad_edges(bytes, draw)
+    assert r.quads == 3u64
+    // Each split is partial (inset inside its face box on two sides): the
+    // expected masks are {1,3} for x and y and {0,2} for z, i.e. 2 edges each.
+    assert r.split == 3u64
+    assert r.reversed_split == 3u64
+    assert r.reversed_partial == 3u64
+    assert item_field(bytes, 0, 28) == 2u32
+    assert item_field(bytes, 1, 28) == 2u32
+    assert item_field(bytes, 2, 28) == 2u32
+}
 
-
-
-
-
+test "scn1: reversed quad edges round-trip to geometric sides on office-archetype elevations (-x, +y) and the other cardinal views" {
+    let text = provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } { std.sys.Fs.read_text("examples/office-archetype.scarpa.json")? }
+    let building = scarpa.model.Building.from_json(text)?
+    let scene = scarpa.scene.build_scene(building)?
+    let origin = scene.bounds
+    let views = [
+        scarpa.scene.view_directional_elevation(.NegativeX),
+        scarpa.scene.view_directional_elevation(.PositiveX),
+        scarpa.scene.view_directional_elevation(.NegativeY),
+        scarpa.scene.view_directional_elevation(.PositiveY),
+        scarpa.scene.view_top_projection(),
+        scarpa.scene.view_axonometric(),
+    ]
+    let mut_total_quads: u64 = 0
+    let mut_neg_x_reversed_partial: u64 = 0
+    let mut_pos_y_reversed_partial: u64 = 0
+    let mut_reversed_any: u64 = 0
+    for v in 0..views.len() {
+        let draw = scarpa.scene.view_draw(scene, views[v])?
+        let bytes = scarpa.scene_pack.pack_view(draw, origin.min_x_um, origin.min_y_um, origin.min_z_um)
+        let r = check_quad_edges(bytes, draw)
+        mut_total_quads += r.quads
+        mut_reversed_any += r.reversed_split
+        if views[v].view_id == "elevation:-x" { mut_neg_x_reversed_partial = r.reversed_partial }
+        if views[v].view_id == "elevation:+y" { mut_pos_y_reversed_partial = r.reversed_partial }
+    }
+    assert mut_total_quads > 0u64
+    // Non-vacuity: the -X and +Y elevations draw reversed split quads whose
+    // outline is partial — the exact case the buffer-side bug corrupted. With
+    // the bug these assertions fail (emitted set != face-outline set).
+    assert mut_neg_x_reversed_partial > 0u64
+    assert mut_pos_y_reversed_partial > 0u64
+    assert mut_reversed_any > 0u64
+}

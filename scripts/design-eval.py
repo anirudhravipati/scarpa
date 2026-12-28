@@ -769,6 +769,13 @@ VIEWER_FACE_GROUPS = ('Datum', 'Opposite', 'Cut', 'Top', 'Bottom', 'End')
 VIEWER_GOLDENS = 'docs/design-eval/goldens/viewer'
 
 
+def vp_of_layout(layout):
+    for reg in layout['regions']:
+        if reg['id'] == 'viewport':
+            return reg['rect_px']
+    return [0, 0, 0, 0]
+
+
 def viewer_region_of_text(tid):
     for prefix, region in (('top.', 'top-strip'), ('status.', 'status-bar'), ('clip.', 'clip-control'),
                            ('legend.', 'legend'), ('tooltip.', 'tooltip'), ('viewport.', 'viewport')):
@@ -1622,7 +1629,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     edge_blend_samples = 0
     occluded_samples = 0
     per_material = {}
-    for sid in ('S1-idle-ortho-office', 'S2-idle-persp-house', 'S4-section-clip-house'):
+    for sid in ('S1-idle-ortho-office', 'S2-idle-persp-house', 'S4-section-clip-house', 'E1-elevation-minus-x-office'):
         r = state_by_id(sid)
         if not r or not r['picks'] or not r['png']:
             depth_problems.append('%s: artefacts missing' % sid)
@@ -1734,7 +1741,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                     break
     # Cross-adapter parity: WARP goldens vs GPU, pixels with channel diff > 8
     # must stay <= 0.5 % of the viewport (AA/glyph edges only).
-    parity_ids = ['S1-idle-ortho-office', 'S2-idle-persp-house', 'S4-section-clip-house', 'S6-selected-single-office']
+    parity_ids = ['S1-idle-ortho-office', 'S2-idle-persp-house', 'S4-section-clip-house', 'S6-selected-single-office', 'E1-elevation-minus-x-office']
     parity_problems = []
     parity_rows = {}
     for st in states:
@@ -1834,7 +1841,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                     pick_problems.append('%s: face_group %s' % (r['id'], cpu['face_group']))
                 if cpu['material_id'] != 'not claimed' and cpu['material_id'] not in mats:
                     pick_problems.append('%s: material_id %s not declared' % (r['id'], cpu['material_id']))
-        if r['id'] != 'S10-empty-building' and gpu_non_null == 0 and r['size'][0] >= 800:
+        draws_model = (r['state_json'].get('phase', 'ready') != 'error') and (r['layout']['state']['phase'] != 'error') and ((r['manifest'] or {}).get('counts', {}).get('visible_items', 0) > 0)
+        if draws_model and gpu_non_null == 0 and r['size'][0] >= 800:
             pick_problems.append('%s: no GPU id-buffer hits read back' % r['id'])
         if r['layout']['state']['selected_count'] != len(r['state_json'].get('selected', [])):
             pick_problems.append('%s: selected_count %d != selected length %d' % (r['id'], r['layout']['state']['selected_count'], len(r['state_json'].get('selected', []))))
@@ -1863,6 +1871,33 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         hover_pick_problem = 'S5 artefacts missing'
     if hover_pick_problem:
         pick_problems.append(hover_pick_problem)
+    # The label's first-line prefix must name its source: `hover:` only when a
+    # hover exists, `selected:` when it is the selection pin (no hover). A
+    # `hover:` line under `hover: null` is a contradiction and is flagged.
+    label_prefix_problems = []
+    for r in viewer['states']:
+        if not r['layout']:
+            continue
+        st = r['state_json']
+        ent = find_text(r['layout'], 'tooltip.entity')
+        if ent is None:
+            if st.get('hover') is not None and r['manifest'] and r['manifest'].get('pick') is not None:
+                label_prefix_problems.append('%s: hover state without a label' % r['id'])
+            continue
+        if st.get('hover') is not None:
+            if not ent['text'].startswith('hover: '):
+                label_prefix_problems.append('%s: hover state label starts %r, want hover:' % (r['id'], ent['text'][:12]))
+            if r['layout']['state']['hover_id'] != (r['manifest'] or {}).get('pick', {}).get('item_id'):
+                label_prefix_problems.append('%s: hover label id != manifest pick' % r['id'])
+        else:
+            if ent['text'].startswith('hover: '):
+                label_prefix_problems.append('%s: pinned label says hover: with hover null' % r['id'])
+            if not ent['text'].startswith('selected: '):
+                label_prefix_problems.append('%s: pinned label starts %r, want selected:' % (r['id'], ent['text'][:12]))
+            if r['layout']['state']['hover_id'] is not None:
+                label_prefix_problems.append('%s: pinned state sets hover_id' % r['id'])
+    if label_prefix_problems:
+        pick_problems.extend(label_prefix_problems[:6])
     # Highlight pixels: S5 (hover) vs S1 (same camera, no hover, no selection).
     # Compared over the viewport content region only, excluding the chrome
     # overlays that sit over it (the legend panel and the S5 tooltip): every
@@ -2047,8 +2082,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             if r[key] is None:
                 matrix_problems.append('%s: %s artefact missing' % (r['id'], key))
     goldens_dir = VIEWER_GOLDENS
-    for sid in s_fixture_ids:
-        if not os.path.exists(os.path.join(goldens_dir, sid + '.png')):
+    for sid in s_fixture_ids + ['E1-elevation-minus-x-office', 'E2-empty-long-names']:
+        if not os.path.exists(os.path.join(goldens_dir, sid + '.png')) and not update_goldens:
             matrix_problems.append('golden PNG missing for %s' % sid)
     s10 = state_by_id('S10-empty-building')
     if s10 and s10['layout'] and s10['png']:
@@ -2084,6 +2119,34 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         ink = text_ink_problems(s11['png'], s11['layout'], s11['dpr'])
         if any(p.startswith('text viewport.error') for p in ink):
             matrix_problems.append('S11 error text is not rendered pixels inside the viewport')
+        # Every error text run must lie inside a backing region (error-band),
+        # and the error capture must contain no model pixels (a model drawn
+        # behind a message that calls it invalid is a contradiction).
+        band = find_region(s11['layout'], 'error-band')
+        if not band:
+            matrix_problems.append('S11 has no error-band backing region')
+        else:
+            for t in s11['layout']['texts']:
+                if t['id'].startswith('viewport.error') and not viewer_rect_inside(t['rect_px'], band['rect_px']):
+                    matrix_problems.append('S11 error text %s is not inside the error-band region' % t['id'])
+        s11_palette = set()
+        for m, (hx, _slot) in zip([mm['id'] for mm in s11['building_json'].get('materials', [])], viewer_palette_for([mm['id'] for mm in s11['building_json'].get('materials', [])])):
+            s11_palette.add(viewer_rgb(hx))
+        s11_palette.add(viewer_rgb('#B9C0C7'))
+        Image = pillow()
+        im11 = Image.open(s11['png']).convert('RGB')
+        vp11 = layout_viewport_rect(s11['layout'])
+        crop11 = im11.crop((int(vp11[0]), int(vp11[1]), int(vp11[0] + vp11[2]), int(vp11[1] + vp11[3])))
+        from collections import Counter
+        model_px = 0
+        for (n, c) in crop11.getcolors(1 << 24):
+            for want in s11_palette:
+                if abs(c[0] - want[0]) <= 2 and abs(c[1] - want[1]) <= 2 and abs(c[2] - want[2]) <= 2:
+                    model_px += n
+                    break
+        s11['error_model_px'] = model_px
+        if model_px > 0:
+            matrix_problems.append('S11 error state draws %d model-coloured pixels under the error message' % model_px)
     else:
         matrix_problems.append('S11 layout missing')
     l1 = state_by_id('L1-loading-office')
@@ -2095,16 +2158,62 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             matrix_problems.append('L1 loading text is not rendered pixels')
     else:
         matrix_problems.append('L1 layout missing')
+    # Non-blocking [P10-V0-4]: the empty state with the long-names fixture —
+    # the 227-char CJK/emoji building name must wrap to <= 2 lines inside the
+    # field, never truncated (E2).
+    e2 = state_by_id('E2-empty-long-names')
+    e2_lines = 0
+    if e2 and e2['layout'] and e2['png']:
+        title_lines = [t for t in e2['layout']['texts'] if t['id'].startswith('viewport.empty-title')]
+        e2_lines = len(title_lines)
+        if not title_lines:
+            matrix_problems.append('E2 empty long-names state shows no empty-title')
+        elif e2_lines > 2:
+            matrix_problems.append('E2 long building name wraps to %d lines (> 2)' % e2_lines)
+        else:
+            joined = ''.join(t['text'] for t in title_lines).replace(' ', '')
+            want = ('design-eval-long-names-empty — ' + e2['building_json']['name']).replace(' ', '')
+            if joined != want:
+                matrix_problems.append('E2 long building name is truncated or altered (%d chars vs %d)' % (len(joined), len(want)))
+            for t in title_lines:
+                if not viewer_rect_inside(t['rect_px'], vp_of_layout(e2['layout'])):
+                    matrix_problems.append('E2 empty-title line %s leaves the viewport' % t['id'])
+            if any(p.startswith('text viewport.empty-title') for p in text_ink_problems(e2['png'], e2['layout'], e2['dpr'])):
+                matrix_problems.append('E2 empty-title is not rendered pixels')
+        if not os.path.exists(os.path.join(goldens_dir, 'E2-empty-long-names.png')) and not update_goldens:
+            matrix_problems.append('golden PNG missing for E2-empty-long-names')
+    else:
+        matrix_problems.append('E2 empty long-names state missing')
     matrix_control = False
     if s10 and s10['layout']:
         tampered = json.loads(json.dumps(s10['layout']))
         tampered['texts'] = [t for t in tampered['texts'] if not t['id'].startswith('viewport.')]
         matrix_control = not any(t['id'].startswith('viewport.') and contrast(t['colour'], VIEWER_FIELD) >= 4.5 for t in tampered['texts'])
+    # second control: a model-present error state (S11's layout paired with
+    # S2's PNG, which draws a model) must be flagged by the no-model-pixels
+    # predicate.
+    err_model_control = False
+    s2 = state_by_id('S2-idle-persp-house')
+    if s11 and s2 and s11['building_json'] and s2['png']:
+        s2_palette = set(s11_palette)
+        for m, (hx, _slot) in zip([mm['id'] for mm in s2['building_json'].get('materials', [])], viewer_palette_for([mm['id'] for mm in s2['building_json'].get('materials', [])])):
+            s2_palette.add(viewer_rgb(hx))
+        Image = pillow()
+        im2 = Image.open(s2['png']).convert('RGB')
+        crop2 = im2.crop((int(vp11[0]), int(vp11[1]), int(vp11[0] + vp11[2]), int(vp11[1] + vp11[3])))
+        for (n, c) in crop2.getcolors(1 << 24):
+            for want in s2_palette:
+                if abs(c[0] - want[0]) <= 2 and abs(c[1] - want[1]) <= 2 and abs(c[2] - want[2]) <= 2:
+                    err_model_control = True
+                    break
+            if err_model_control:
+                break
+    matrix_control = matrix_control and err_model_control
     matrix_ok = not cap_problems and not matrix_problems and matrix_control
     viewer['artefacts']['P10-07'] = {'problems': matrix_problems, 's_states': s_fixture_ids, 'control_flagged': matrix_control}
-    counts_check(checks, 'P10-07', 'P10-07 state matrix: S1-S13 captured and committed as PNG goldens; S10 empty shows identity + why-empty with non-background pixels; S11 names model/reason/remedy in rendered pixels; loading shows progress; all text passes P10-01',
-                 'S states: %d; %d problems; S10 empty viewport non-background pixels present; S11 error text rendered inside the viewport; positive control (empty state with viewport texts stripped) flagged=%s' % (
-                     len(s_fixture_ids), len(matrix_problems), matrix_control),
+    counts_check(checks, 'P10-07', 'P10-07 state matrix: S1-S13 (+E1 elevation:-x, E2 empty long-names) captured and committed as PNG goldens; S10 empty shows identity + why-empty with non-background pixels; S11 error names model/reason/remedy in rendered pixels on a backing band with NO model pixels; E2 long name wraps <= 2 lines not truncated; loading shows progress; all text passes P10-01',
+                 'S states: %d; %d problems; S10 empty viewport non-background pixels present; S11 error text rendered on the error-band with %d model-coloured pixels in the viewport; E2 long name wrapped to %d lines; positive controls: empty state with viewport texts stripped flagged=%s, model drawn under an error message flagged=%s' % (
+                     len(s_fixture_ids), len(matrix_problems), s11.get('error_model_px', -1) if s11 else -1, e2_lines, matrix_control, err_model_control),
                  'every S state has a real PNG capture and the three state messages complete; control flagged',
                  'exact text/role/contrast; PNG pixels', matrix_ok, 'metrics/viewer.json:P10-07')
 
@@ -2216,7 +2325,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     for st in states:
         sid = st['id']
         r = state_by_id(sid)
-        if not st.get('role', '').startswith('S') and not sid.startswith('S13'):
+        if not st.get('role', '').startswith('S') and not sid.startswith('S13') and not sid.startswith('E1') and not sid.startswith('E2'):
             continue
         gp = os.path.join(goldens_dir, sid + '.png')
         gm = os.path.join(goldens_dir, sid + '.manifest.json')
@@ -2339,6 +2448,11 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         ind_problems.append('clip is not labelled in text (clip.plane)')
     if not (s6 and s6['layout'] and any(t['id'].startswith('status.selection') and t['text'].startswith('selection: 1 — ') for t in s6['layout']['texts'])):
         ind_problems.append('selection is not labelled in text (status.selection)')
+    s6_ent = find_text(s6['layout'], 'tooltip.entity') if s6 and s6['layout'] else None
+    if not s6_ent or not s6_ent['text'].startswith('selected: '):
+        ind_problems.append('S6 selection pin label does not start selected:')
+    if not (hover_rec and hover_rec['layout'] and find_text(hover_rec['layout'], 'tooltip.entity') and find_text(hover_rec['layout'], 'tooltip.entity')['text'].startswith('hover: ')):
+        ind_problems.append('S5 hover label does not start hover:')
     if not (s1 and s1['layout'] and find_text(s1['layout'], 'status.selection') and find_text(s1['layout'], 'status.selection')['text'] == 'selection: none'):
         ind_problems.append('selection label missing')
     ind_control = contrast(VIEWER_FIELD, VIEWER_FIELD) < 3.0
@@ -2494,21 +2608,33 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         non_edge = b1['picks']['non_edge']
         dropped = int(non_edge * 0.10)
         drop_control = (b1['picks']['agree'] - dropped) < 0.99 * non_edge
-    p50_b1 = b1['manifest']['measured']['frame_time_p50_ms'] if b1 and b1['manifest'] else None
-    p95_b1 = b1['manifest']['measured']['frame_time_p95_ms'] if b1 and b1['manifest'] else None
+    # Two different B1 timings, both real and never interchangeable:
+    # - the golden run's manifest is a single-frame capture (--frames 1): its
+    #   one frame includes the first-frame pipeline work (cold, ~1 s);
+    # - the P10-03 perf run (--frames 120, 10 warm-up frames excluded) reports
+    #   the steady-state frame time (sub-millisecond on the RTX 4050).
+    p50_b1_cold = b1['manifest']['measured']['frame_time_p50_ms'] if b1 and b1['manifest'] else None
+    p95_b1_cold = b1['manifest']['measured']['frame_time_p95_ms'] if b1 and b1['manifest'] else None
+    b1_steady = perf_summary.get('B1-fit-families') if isinstance(perf_summary, dict) else None
+    p50_b1_steady = b1_steady.get('frame_time_p50_ms') if b1_steady else None
+    p95_b1_steady = b1_steady.get('frame_time_p95_ms') if b1_steady else None
+    perf_adapter = (b1_steady.get('adapter') or {}) if b1_steady else {}
     big_ok = not cap_problems and not big_problems and big_control and drop_control and b1_agree[0] == b1_agree[1] and b2_agree[0] == b2_agree[1]
     viewer['artefacts']['P10-12'] = {'problems': big_problems, 'control_flagged': big_control, 'drop_10pct_control_flagged': drop_control,
                                      'cull_threshold_px2': 1.0, 'culled_items': 0,
                                      'b1_counts': b1['manifest']['counts'] if b1 and b1['manifest'] else None,
                                      'b1_agreement': {'agree': b1_agree[0], 'non_edge': b1_agree[1]},
                                      'b2_agreement': {'agree': b2_agree[0], 'non_edge': b2_agree[1]},
-                                     'b1_frame_p50_ms': p50_b1, 'b1_frame_p95_ms': p95_b1,
+                                     'b1_cold_first_frame_p50_ms': p50_b1_cold, 'b1_cold_first_frame_p95_ms': p95_b1_cold,
+                                     'b1_steady_state_p50_ms': p50_b1_steady, 'b1_steady_state_p95_ms': p95_b1_steady,
+                                     'b1_steady_state_adapter': perf_adapter,
                                      'b2_ortho_height_m': b2['manifest']['effective_camera'].get('ortho_height_m') if b2 and b2['manifest'] else None}
-    counts_check(checks, 'P10-12', 'P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %); declared culling threshold only < 1 px2 (nothing culled in this build); p50/p95 recorded on the big fixture; controls: 0.9x fit and 10 % dropped samples flagged',
-                 'B1 agreement %d/%d, B2 agreement %d/%d; B1 counts %s; B1 frame p50 %s / p95 %s ms (GPU); B2 ortho height %s m (= B1/10); cull threshold declared 1 px2, items culled 0; positive controls: 0.9x fit flagged=%s, 10 %% dropped agreement flagged=%s' % (
-                     b1_agree[0], b1_agree[1], b2_agree[0], b2_agree[1], b1['manifest']['counts'] if b1 and b1['manifest'] else None, p50_b1, p95_b1,
+    counts_check(checks, 'P10-12', 'P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %); declared culling threshold only < 1 px2 (nothing culled in this build); p50/p95 recorded on the big fixture (steady state --frames 120, 10 warm-up excluded, and the single-frame golden run reported separately as a cold first frame); controls: 0.9x fit and 10 % dropped samples flagged',
+                 'B1 agreement %d/%d, B2 agreement %d/%d; B1 counts %s; B1 steady state (--frames 120, 10 warm-up excluded, GPU %s) p50 %s / p95 %s ms; B1 cold first frame (single-frame golden run, pipeline warm-up included) p50 %s ms; B2 ortho height %s m (= B1/10); cull threshold declared 1 px2, items culled 0; positive controls: 0.9x fit flagged=%s, 10 %% dropped agreement flagged=%s' % (
+                     b1_agree[0], b1_agree[1], b2_agree[0], b2_agree[1], b1['manifest']['counts'] if b1 and b1['manifest'] else None,
+                     perf_adapter.get('name'), p50_b1_steady, p95_b1_steady, p50_b1_cold,
                      b2['manifest']['effective_camera'].get('ortho_height_m') if b2 and b2['manifest'] else None, big_control, drop_control),
-                 'fit margins, zoom ratio, counts and >= 99 % GPU sample agreement pass; p50/p95 recorded; controls flagged',
+                 'fit margins, zoom ratio, counts and >= 99 % GPU sample agreement pass; steady-state and cold-first-frame p50/p95 both recorded and labelled; controls flagged',
                  '1.0 px margin; exact ratio; 99 % agreement', big_ok, 'metrics/viewer.json:P10-12')
 
     for r in viewer['states']:

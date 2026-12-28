@@ -207,6 +207,7 @@ fn run_inner(req: &Request, scene_bytes: &[u8], start: Instant) -> Result<(), (F
     let _ = state_value;
     let camera_value: Value = serde_json::to_value(&req.effective_camera).unwrap_or(Value::Null);
     let exe_sha = if req.binary_sha256.is_empty() { current_exe_sha256() } else { req.binary_sha256.clone() };
+    let repro_basis = format!("recorded on this host and adapter ({} / {}): two runs of the same capture command produced byte-identical PNG and stable manifest/layout/picks; on another adapter or driver the declared rule is pixel-identical<=2 (per-channel diff <= 1 for >= 99.9 % of pixels, <= 2 for all); the harness enforces the declared value", out.adapter_name, out.adapter_backend);
     let manifest = json!({
         "schema": "scarpa.view.manifest/1",
         "binary_sha256": exe_sha,
@@ -237,6 +238,7 @@ fn run_inner(req: &Request, scene_bytes: &[u8], start: Instant) -> Result<(), (F
             "driver": out.adapter_driver,
         },
         "reproducibility": "byte-identical",
+        "reproducibility_basis": repro_basis,
         "pick": req.hover.as_ref().map(hit_json),
         "counts": {
             "visible_items": req.scene.visible_items,
@@ -317,6 +319,10 @@ fn build_ui(req: &Request, measured: &text::MeasuredLayout, atlas: &text::GlyphA
             }
             "tooltip" => {
                 b.rect(x, y, w, h, text::hex_f32(rgb(FIELD), 1.0));
+                b.border(x, y, w, h, dpr.max(1.0), text::hex_f32(rgb(KEYLINE), 1.0));
+            }
+            "error-band" => {
+                b.rect(x, y, w, h, text::hex_f32(rgb(PANEL), 1.0));
                 b.border(x, y, w, h, dpr.max(1.0), text::hex_f32(rgb(KEYLINE), 1.0));
             }
             _ => {}

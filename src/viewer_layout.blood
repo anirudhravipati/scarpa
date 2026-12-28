@@ -346,7 +346,18 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     let vp_text_avail = std.f64.max(w - p16 - p16, 80.0)
     let mut_vp_text_y = top_h + p16
     if input.state.phase == .Error {
+        // The error state draws no model: the field + the message on a solid
+        // panel band (panel #FFFFFF, keyline #857F72 — like the tooltip),
+        // so the message never sits on geometry it says is invalid.
         let lines = wrap_px(input.state.error_message, f_title, vp_text_avail)
+        let mut_band_w: f64 = 0.0
+        for k in 0..lines.len() {
+            let lw = text_width(lines[k], f_title)
+            if lw > mut_band_w { mut_band_w = lw }
+        }
+        let band_w = std.f64.min(ceil8(mut_band_w + 32.0 * s), w)
+        let band_h = snap8(16.0 * s + (if lines.len() == 0 { 1 } else { lines.len() }).to_f64() * lh_title + 16.0 * s)
+        regions.push(Region { id: "error-band", rect: Rect { x: 0.0, y: top_h, w: band_w, h: band_h }, role: "chrome" })
         for k in 0..lines.len() {
             let line_id = if lines.len() == 1 { "viewport.error" } else { "viewport.error[${k}]" }
             push_text(mut texts, line_id, lines[k].clone(), p16, mut_vp_text_y + k.to_f64() * lh_title, f_title, 600, ink, "error")
@@ -386,6 +397,9 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     let mut_label_x: f64 = 0.0
     let mut_label_y: f64 = 0.0
     let mut_label_level: str = ""
+    // The first line names its source: `hover:` only when a hover exists,
+    // `selected:` when the label is the selection pin (nothing is hovered).
+    let mut_label_prefix = "hover"
     match input.state.hover {
         .Some(hover) => match input.hover_pick {
             .Some(hit) => {
@@ -402,6 +416,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
                 mut_label_x = input.pinned_x_px
                 mut_label_y = input.pinned_y_px
                 mut_label_level = input.pinned_entity_level.clone()
+                mut_label_prefix = "selected"
             },
             .None => {},
         },
@@ -415,7 +430,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
             let tip_text_avail = std.f64.min(360.0 * s, std.f64.max(w - p16 - p16 - p16, 80.0))
             let material_text = if hit.material_id.is_empty() { "material: not claimed" } else { "material: ${hit.material_id}" }
             let level_text = if input.hover_entity_level.is_empty() && mut_label_level.is_empty() { "level: not claimed" } else if mut_label_level.is_empty() { "level: not claimed" } else { "level: ${mut_label_level}" }
-            let entity_lines = wrap_px("hover: ${hit.entity_id}", f_primary, tip_text_avail)
+            let entity_lines = wrap_px("${mut_label_prefix}: ${hit.entity_id}", f_primary, tip_text_avail)
             for k in 0..entity_lines.len() {
                 tip_ids.push(if entity_lines.len() == 1 { "tooltip.entity" } else { "tooltip.entity[${k}]" })
                 tip_lines.push(entity_lines[k].clone())

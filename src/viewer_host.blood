@@ -21,8 +21,13 @@ extern service ViewerHost {
     fn probe() -> i32 = "scarpa_viewer_probe"
 }
 
-/// Blood toolchain the binary was built with (declared in BUILD.md; the
-/// harness records the exact `blood --version` build string in its report).
+/// The Blood language/store version the binary was built against — a constant
+/// (Blood exposes no compile-time build-hash intrinsic to the program). The
+/// manifest's `blood_version` carries this declared "blood 0.0.23"; the exact
+/// build string (`blood 0.0.23 (#5451f8f8, store vintage …)`) is recorded by
+/// the harness (`blood --version`) in report.json's header, and the exact
+/// rustc/cargo versions travel in the manifest's `toolchain` field (baked in by
+/// viewer/build.rs).
 pub fn blood_toolchain_version() -> str {
     "blood 0.0.23"
 }

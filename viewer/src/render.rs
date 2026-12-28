@@ -121,7 +121,13 @@ struct EdgeOut {
     // it, which reads as a dotted line on diagonals. The fragment shader
     // computes the true distance to the centre segment for the coverage.
     let quad_half = width_px * 0.5 + 1.0;
-    let p = mix(pa, pb, along) + perp * side * quad_half;
+    // Extend the quad by quad_half past BOTH endpoints along the segment so
+    // the rounded caps of the analytic coverage (distance to the clamped
+    // segment, radius half_px + 0.5) have geometry to land on — otherwise up
+    // to half_px + 0.5 of each end cap is clipped by the quad boundary.
+    let ext = select(quad_half / max(len, 0.0001), 0.0, len < 0.0001);
+    let al = mix(0.0 - ext, 1.0 + ext, along);
+    let p = mix(pa, pb, al) + perp * side * quad_half;
     let out_ndc = vec2<f32>(p.x / W * 2.0 - 1.0, 1.0 - p.y / H * 2.0);
     let wa_world = a + G.origin.xyz;
     let wb_world = b + G.origin.xyz;
@@ -130,12 +136,18 @@ struct EdgeOut {
     let bias = select(G.screen.z, G.screen.z * 3.0, (flags & 4u) != 0u);
     let za = depth_of_t(ta - bias);
     let zb = depth_of_t(tb - bias);
-    let w = mix(wa, wb, along);
-    let z = mix(za, zb, along);
+    let w = mix(wa, wb, al);
+    // Depth (and world) are clamped to the segment endpoints: the extended
+    // caps past each end must carry the endpoint's depth so two edges meeting
+    // at a vertex overlap at EXACTLY the same depth (equal-depth Less -> the
+    // first drawn wins, identical on WARP and the GPU); extrapolated depths
+    // would differ between the two caps and flip the blend per adapter.
+    let alc = clamp(al, 0.0, 1.0);
+    let z = mix(za, zb, alc);
     var o: EdgeOut;
     o.pos = vec4<f32>(out_ndc.x * w, out_ndc.y * w, z * w, w);
     o.normal = normal;
-    o.world = mix(wa_world, wb_world, along);
+    o.world = mix(wa_world, wb_world, alc);
     o.colour = colour;
     o.seam = seam;
     o.kind = flags & 1u;

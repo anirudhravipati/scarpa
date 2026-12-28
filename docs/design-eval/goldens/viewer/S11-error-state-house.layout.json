@@ -38,6 +38,16 @@
         912
       ],
       "role": "content"
+    },
+    {
+      "id": "error-band",
+      "rect_px": [
+        0,
+        56,
+        1088,
+        48
+      ],
+      "role": "chrome"
     }
   ],
   "texts": [

@@ -123,11 +123,11 @@
     },
     {
       "id": "tooltip.entity",
-      "text": "hover: wall-s-l6",
+      "text": "selected: wall-s-l6",
       "rect_px": [
         800.5,
         612.0,
-        83.0,
+        96.5,
         9.5
       ],
       "font_px": 12,

@@ -236,6 +236,10 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
     let mut_origin_y_um: i64 = 0
     let mut_origin_z_um: i64 = 0
     let has_geometry = building.entities.geometry.len() > 0
+    // A `phase: "error"` state draws no model: the Scene is not shown while
+    // the state reports an error for it (the capture is field + message on a
+    // panel band). The design hash, bounds and provenance still come from
+    // the model, so the manifest keeps the Scene's identity.
     if has_geometry {
         let scene_attempt = try { scarpa.scene.build_scene(building)? }
         let scene = match scene_attempt {
@@ -246,6 +250,9 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
         mut_draw = match draw_attempt {
             .Ok(value) => value,
             .Err(error) => fail .Model { error: error },
+        }
+        if state.phase == .Error {
+            mut_draw = scarpa.scene.ViewDraw { quads: [], polygons: [], annotations: [], general_path: false, cut_active: false, visible_face_count: 0 }
         }
         let facts = scene.facts.clone()
         mut_palette = scene.palette.clone()
