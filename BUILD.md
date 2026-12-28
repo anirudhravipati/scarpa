@@ -1,6 +1,6 @@
 # Building and verifying Scarpa Core v2
 
-This is the build guide for `feature/scarpa-phase5-annotations` (the Phase 1–4 checkpoint sections below are historical records of those milestones). It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md) and for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md).
+This is the build guide for `feature/scarpa-phase6-types-instances` (the Phase 1–5 checkpoint sections below are historical records of those milestones). It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md), for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md) and for types, instances and parametric families (schema v6) [docs/phase6-families.md](docs/phase6-families.md).
 
 ## Toolchain
 
@@ -53,14 +53,14 @@ blood lint src tests
 
 # Native CLI.
 New-Item -ItemType Directory -Force build
-blood build -o build/scarpa-phase5.exe
+blood build -o build/scarpa-phase6.exe
 ```
 
 Do not substitute the VM test engine for the native suite: this branch uses host-backed shared world state and deterministic native effects. WebAssembly and other compiler/toolchain versions are not part of the validation claim.
 
 ## CLI
 
-The commands operate on building JSON. Version-1 rectangular inputs and version-2/3/4 buildings are migrated explicitly (v1 → v2 → v3 → v4 → v5, with the explicit `migrate_v2_to_v3`, `migrate_v3_to_v4` and `migrate_v4_to_v5` steps); saved buildings are schema version 5, which adds the optional declared `source_facts` provenance ledger and the `DocumentedReconstruction` geometry representation (omitted from JSON when absent, so pre-v5 designs persist without them and keep their design hashes).
+The commands operate on building JSON. Version-1 rectangular inputs and version-2/3/4/5 buildings are migrated explicitly (v1 → v2 → v3 → v4 → v5 → v6, with the explicit `migrate_v2_to_v3`, `migrate_v3_to_v4`, `migrate_v4_to_v5` and `migrate_v5_to_v6` steps); saved buildings are schema version 6, which adds the optional declared element `types` and family `instances` (omitted from JSON when absent, so pre-v6 designs persist without them and keep their design hashes). A `Building` value in memory is resolved: instance-derived entries are rebuilt from the declarations on load and stripped again when saved; the schema-v5 `source_facts` provenance ledger and `DocumentedReconstruction` representation persist unchanged.
 
 ```powershell
 # Report the bundled v1 wall after explicit migration.
@@ -91,6 +91,14 @@ blood run -- examples/insulated-wall.scarpa.json
 .\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json build\house-takeoff.txt takeoff
 .\build\scarpa-phase2.exe sheet examples\ordinary-house.scarpa.json build\house-sheet-a101.svg A101 "General arrangement: plan, section, door/window schedule" plan:ground:1200@100 section:x:6000:-x@100 schedule:openings
 
+# Phase 6 families: generate the re-expressed office fixture, query its type
+# schedule and instance list, and edit one type parameter (re-resolving every
+# instance through the SDK edit-type v1 command).
+.\build\scarpa-phase6.exe example office-archetype-families examples\office-archetype-families.scarpa.json
+.\build\scarpa-phase6.exe schedule examples\office-archetype-families.scarpa.json build\families-types.txt types
+.\build\scarpa-phase6.exe schedule examples\office-archetype-families.scarpa.json build\families-instances.txt instances
+.\build\scarpa-phase6.exe edit-type examples\office-archetype-families.scarpa.json meeting-room width 6500000 build\families-edited.json
+
 # Deterministic orthographic SVG diagnostic of the evaluated model on the core Scene.
 .\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
 .\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
@@ -99,7 +107,7 @@ blood run -- examples/insulated-wall.scarpa.json
 .\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
-`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `elevation:<+x|-x|+y|-y>`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `elevation:+y`, `elevation:+x` and `elevation:-x` are the other three principal elevations, named by the side seen (its outward normal is the direction; `elevation:-y` resolves to the same core view as bare `elevation`), with no interpreted site north so no compass names; unknown or malformed elevation directions (`elevation:+z`, `elevation:up`, `elevation:`) return usage error 2. `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules, and [Phase 3 P1-exit gaps](docs/phase3-p1-exit.md) for the four principal elevations, the schema-v5 documented-reconstruction provenance channel and the GP-01b HAPCo House, 644 Lanai Avenue fixture (with its register at [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md)). Also the GP-01b source-fact corrections of 2026-12-28 re-pinned that fixture's digest to `5edc9313d1a6` (see the fixture doc's HABS-internal source conflict register).
+`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `elevation:<+x|-x|+y|-y>`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `elevation:+y`, `elevation:+x` and `elevation:-x` are the other three principal elevations, named by the side seen (its outward normal is the direction; `elevation:-y` resolves to the same core view as bare `elevation`), with no interpreted site north so no compass names; unknown or malformed elevation directions (`elevation:+z`, `elevation:up`, `elevation:`) return usage error 2. `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals; types: every declared element type in declaration order with its instance count and closed-form total area/volume on a stated per-kind basis — no cross-kind sum; instances: the declared family instances grouped by declared type order with origin, yaw, host, populated override fields and the per-instance area/volume that sum into the type rows). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff|types|instances`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. `edit-type BUILDING.json TYPE_ID PARAMETER VALUE_UM SAVED.json` edits one numeric family type parameter (`length|width|depth|height|sill`, integer micrometres) through the SDK `edit-type` v1 command: it validates the type, re-resolves every instance of that type, validates the candidate, writes the declared projection to `SAVED.json` and prints one line naming the type, the parameter change, the affected instance count and the before/after design digest; a typed failure prints `scarpa edit-type for <path>: …` and writes no file, and an unknown parameter or non-integer value is usage error 2. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules, and [Phase 3 P1-exit gaps](docs/phase3-p1-exit.md) for the four principal elevations, the schema-v5 documented-reconstruction provenance channel and the GP-01b HAPCo House, 644 Lanai Avenue fixture (with its register at [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md)). Also the GP-01b source-fact corrections of 2026-12-28 re-pinned that fixture's digest to `5edc9313d1a6` (see the fixture doc's HABS-internal source conflict register).
 
 A valid journal is a completed deterministic inspection round, not an accepted prefix. It must contain the full event sequence generated by that round. A partial or empty journal is not a replayable checkpoint. Subsequent no-op ticks do not add events or change the exact replay result. The scripted inspector is one bounded edit round per nominal building; a second run on an already-edited stack is explicitly rejected as `Unsupported` (fresh nominal building required), and buildings without exactly one scripted inspector are unsupported. Native run/replay errors preserve the detailed model reason in stderr. Malformed journal JSON diagnostics name the actual journal path with byte/field/expected/found details; replay/model diagnostics name both building and journal paths.
 
@@ -114,6 +122,7 @@ For a multi-scenario building, use `quantity_report_for_scenario` at the API lay
 - The committed `examples/wave-field-roof.scarpa.json` is persisted at schema version 5 (regenerated from the Phase 1 schema-3 file through schema 4; the only changed line per phase was the `schema_version` leaf; geometry, design digest `7577213a4a30`, renders and run/replay outputs are unchanged). The committed `examples/ordinary-house.scarpa.json` and `examples/hapco-house-26-4.scarpa.json` are schema version 5; the HAPCo fixture carries a 22-entry `source_facts` ledger (15 published facts, 7 labelled estimates).
 - Levels (`scarpa.datums.Level`) are ordered with strictly increasing elevations and storey heights equal to the next elevation difference; grids are labelled axis families with normalized direction and optional exact spacing. Plan cuts resolve a declared level plus cut height (default 1200 mm); section cuts are axis-aligned vertical planes looking toward a named direction (`section:<x|y>:<offset_mm>:<look>`). Derived `ElementReport`s give exact volumes (gross outer leaf minus holes/cuts), exact exposed boundary surface (shared faces of touching prism/height-cell fragments dissolved; a single profile extrusion as 2*area + perimeter*length) and exact projected footprint (union of overlapping footprints; profile area for vertical extrusions; length * horizontal profile extent for horizontal extrusions), plus openings and holes, independently of the projected 1D thermal kernel (which rejects profile hosts typed). An opening that reaches an element edge removes the adjacent edge strip and has no reveal there.
 - Declared spaces (`Space`, schema v4) stay declared boundary lists: no automatic room detection, flood fill or inferred areas. A space may carry an authored closed 2D footprint profile (`footprint`, world XY integer micrometres: counterclockwise outer ring, clockwise holes) and a declared `level_id`. `scarpa.spaces.space_report` claims a floor area and perimeter only from that authored footprint (closed-form, arc-exact) and checks the footprint lies inside the evaluated XY bounds of the declared boundaries; a boundary list alone reports no area. Open/self-intersecting rings, stray/nested holes, unknown boundary or level references and footprints outside their boundary bounds fail typed, never silently. Schedules (`scarpa.schedules`) print `FACTS 0 / DERIVED n / ESTIMATES 0` for nominal and as-built models and `FACTS k / DERIVED n / ESTIMATES e; reconstruction from published dimensions — not a survey; not the real building` for a documented reconstruction (k/e from the declared `source_facts` ledger; DERIVED from the printed numeric model-derived values); sheets (`scarpa.sheet`) compose exact-scale view panels, schedules and a titleblock into deterministic A2 SVG — model-derived documentation, not a survey. See [docs/phase2-documentation.md](docs/phase2-documentation.md) and [docs/phase3-p1-exit.md](docs/phase3-p1-exit.md).
+- **Parametric families (schema v6, `scarpa.families`).** A `type` is a named bounded parameter record (`ElementType`: wall, column, slab, opening, room) of finite integer micrometres — **no formulas, no expressions, no constraints, no nested families**. Each kind resolves to exactly one element whose entity id is the instance id: a wall/column/slab becomes a rectangular `Boundary` extrusion with a constant material stack (the declared stack must sum to the type thickness, checked `InvalidModel`), an opening appends cut nodes to its earlier-declared wall-family host instance plus a 24 mm-style infill pane from its declared infill stack, and a room becomes a declared `Space` (authored rectangular width × depth footprint or an authored local polygon matching its bounds, declared level, declared boundary list — never an inferred room). An instance places one type on a declared level at an origin + yaw frame (`z` relative to the level datum) with a fixed per-kind nullable override set (`length|width|depth|height|sill|name|boundary_ids`); an unsupported override, nonzero opening yaw, opening on an authored host or rotated host frame and rotated room footprints fail typed `Unsupported`; unknown type/level/host references fail `UnknownId`; invalid values fail `InvalidModel`. Resolution (`scarpa.families.resolve`) materialises every instance into ordinary store entries marked `Entity.family_instance_id`, so all existing evaluation paths (element reports, quantities, spaces, schedules, sheets, Scene, render) read instance-derived elements exactly like authored ones; `Building.validate` fails typed when the derived tables are stale. `scarpa.families.set_type_parameter` (SDK `edit-type` v1, CLI `scarpa edit-type`) edits one parameter and re-resolves every instance deterministically; an instance-derived element is never directly editable through `edit-assembly`.
 - Right-handed local frames and explicitly named reference faces. Current coupled-wall support uses negative-Y exterior and positive-Y inward growth. Other reference frames and full 3D orientations are not silently approximated.
 - Versioned formulas with normalized surface coordinates `u,v ∈ [0,1]`. Wave and parametric evaluations are midpoint-height cells, not exact NURBS or curved solids. A wave's local midpoint error bound is `amplitude_um * 2π * cell_width_um / (2 * period_um) + 0.5 µm`; the wave-field roof fixture reports about `235619.949 µm`, not an incorrectly unit-scaled value.
 - Thermal resistance is `Rsi + Σ(thickness_m / conductivity) + Rse`. Areas/integrals and heat flow use an explicit steady/static 1D model. The material-property schema and report provenance carry units and revision information.
@@ -778,3 +787,145 @@ D7 pack timings: [docs/performance.md](docs/performance.md).
   school/office plan, elevation and sheet rise by ~12–20 ms p50 (annotation
   drawing); peak WS 2.5–4.4 MB on both sides. Single-host recording, not a
   benchmark claim.
+
+## Phase 6 — types, instances and parametric families (schema v6)
+
+Full detail: [docs/phase6-families.md](docs/phase6-families.md) (contract,
+override policy, honest limits, typed refusals), the re-expression fixture
+record [docs/fixtures/office-archetype-families.md](docs/fixtures/office-archetype-families.md),
+and the D7 timing section in [docs/performance.md](docs/performance.md)
+§ "Phase 6 — families edit → recompute → render timing and scale sweep".
+Schema is **v6**; every pre-v6 design digest is unchanged.
+
+- **Types** (`src/families.blood`): `ElementType` is one of five typed named
+  parameter records — `Wall { value: WallType }`, `Column { value: ColumnType }`,
+  `Slab { value: SlabType }`, `Opening { value: OpeningType }`,
+  `Room { value: RoomType }`. Wall: boundary kind (`Wall`/`Partition`), run
+  length, thickness, height, ordered constant material stack (must sum to the
+  thickness), datum (`LevelBase`/`LevelTop`), optional environment. Column:
+  square section, height, stack, datum, environment. Slab: `Slab`/`Roof` kind,
+  thickness, plan width × depth, stack, datum, environment. Opening: `Door`/
+  `Window` kind, width, height, sill, infill stack. Room: footprint width ×
+  depth, declared room envelope height (type-schedule volume only),
+  default name, optional authored local polygon. **No formulas, no
+  expressions, no constraints, no nested families.** Values are finite integer
+  micrometres range-checked (`InvalidModel` non-positive/invalid;
+  `Unsupported` "type dimensions outside bounded micrometres" past 1e15;
+  `UnknownId { kind: "material" }` for an unknown material; `InvalidModel`
+  when a stack does not sum to the thickness or a room polygon's bounds do not
+  match its width × depth).
+- **Instances**: `FamilyInstance { id, type_id, level_id, frame { origin_um,
+  yaw_millidegrees }, host_id, overrides }`. The instance id is the resolved
+  element's entity id. The override set is fixed per kind (`InstanceOverrides`,
+  every field nullable, absent = inherit the type value): wall
+  `length_um|height_um`; column `height_um`; slab `width_um|depth_um`;
+  opening `width_um|height_um|sill_um`; room `width_um|depth_um|height_um|
+  name|boundary_ids` (room requires `boundary_ids`; boundaries are never
+  inferred). A populated override the kind does not accept fails typed
+  `Unsupported { feature: "instance override" }`; an unsupported combination
+  is never ignored.
+- **Resolution** (`scarpa.families.resolve`): strips every entity carrying
+  `Entity.family_instance_id` and rebuilds all derived entries from the
+  declarations in instance order — geometry `Component`, constant
+  `MaterialStack`, `FixedEnvelope` `Assembly` (with the type's environment),
+  `Opening` records with cut nodes appended to the earlier-declared host wall
+  instance and infill pane geometry, `level_refs`, and a declared `Space` for
+  rooms. Quarter-turn yaws are baked into exact integer world rectangles with
+  the identity local frame; other yaws keep the local template under a
+  placement frame. `Building.validate` runs `scarpa.families.validate_families`,
+  which recomputes the derived tables and fails typed `InvalidModel` when they
+  are stale (a type or instance edited without re-resolving). `Building.from_json`
+  resolves after decoding and refuses declared JSON carrying a
+  `family_instance_id` marker; `Building.to_json` writes the declared
+  projection (authored entities + `types` + `instances`, no derived entries).
+  Instance-derived elements are evaluated by every existing path exactly like
+  authored ones (element reports, quantities, spaces, openings/takeoff/spaces
+  schedules, Scene annotations, renderer, sheets).
+- **Edits, queries and CLI**: `scarpa.families.set_type_parameter(building,
+  type_id, parameter, value_um)` edits one numeric type parameter
+  (`length|width|depth|height|sill`, fixed per kind; thickness is not editable
+  because the stack sums to it) and re-resolves every instance — the SDK
+  command `edit-type` v1 (`preview`/`commit`, `ChangeDetail.EditType {
+  type_id, parameter, before_value_um, after_value_um, affected_instances }`)
+  and the CLI `scarpa edit-type BUILDING.json TYPE_ID PARAMETER VALUE_UM
+  SAVED.json`. `edit-assembly` refuses an instance-derived target typed
+  `Unsupported { feature: "edit on an instance-derived element" }`. New read
+  queries: SDK `TypeSchedule` / `InstancesByType { type_id }` (unknown type id
+  → `UnknownId { kind: "type" }`); core `scarpa.families.type_schedule`
+  (type → instances → closed-form total area/volume with a stated per-kind
+  basis) and `instances_by_type` / `instance_list`; CLI schedule kinds `types`
+  and `instances` (text and SVG) and sheet panels `schedule:types` /
+  `schedule:instances`.
+- **Schema v6 migration**: `CURRENT_SCHEMA_VERSION = 6`; `Building` gains
+  optional `types` and `instances` (omitted from JSON when empty).
+  `migrate_v5_to_v6` is explicit and adds nothing; `migrate_v4_to_v5` returns
+  schema 5; the chain is v1 → current and v2/v3/v4/v5 → … → v6. Every pre-v6
+  digest is unchanged: `insulated-wall 6b222819a37c`,
+  `wave-field 7577213a4a30`, `layered-wall 12c091dbb8d0`,
+  `highrise eb6bdb1c8aa1`, `ordinary-house 13be9e55ca69`,
+  `HAPCo 5edc9313d1a6`, `school 4f44c95cbe1a`, `office d9cc30dad950`.
+- **GP-03 families re-expression**: `scarpa example office-archetype-families`
+  emits `examples/office-archetype-families.scarpa.json` — 39 types, 479
+  instances (56 `interior-column` = 8 × 7, 21 `meeting-room` = 3 × 7, 15
+  `ribbon-window` with 2 ground `width_um` overrides to 12 m, 106 doors across
+  5 door types, 14 wall/partition types, 3 slab types, 14 room types), digest
+  `af1bf84b6a8b`, as a new **parallel fixture**: the authored office fixture,
+  its digest `d9cc30dad950` and its committed artifacts are untouched. Its
+  spaces/openings/takeoff schedules are **struct-equal** to the authored
+  office schedules (row for row, field for field): 119 declared spaces,
+  121 openings, 9 510.3225 m² declared floor area, GIA 9 791.320 m²,
+  NIA 8 671.7225 m², NIA:GIA 88.57 %; every one of the 360 element reports is
+  equal to the authored element's report. Its committed artifacts:
+  `docs/renders/office-archetype-families-{plan-ground,plan-l1,plan-l6,
+  section-y19m,section-x13m5,elevation-minus-y,elevation-plus-y,
+  elevation-plus-x,elevation-minus-x,sheet-a101,sheet-a201}.svg` and
+  `docs/schedules/office-archetype-families-{spaces,openings,takeoff,types,instances}.{txt,svg}`
+  (the text schedules from the `Columns:` line onward are byte-identical to
+  the committed authored office rows; only the building header and design
+  digest differ).
+- **What changed in existing committed artifacts**: exactly the schema leaf —
+  the five regenerated examples (`"schema_version": 5` → `6`), the 24
+  committed schedules and 8 sheets (`Model: schema v5` → `v6` in their model
+  line; digests unchanged), and the CLI example usage string in
+  `tests/core-v2-fixtures/cli_fixture_tests.blood`. Every committed diagnostic
+  render (wall, wave-field, ordinary house plans/sections/elevations, school,
+  office, HAPCo) is **byte-identical**.
+- **Gates (this branch, final head):** `blood pkg fetch` → `pkg: 2 verified
+  dependencies`; `blood check --all-errors` → `ok: check`; `blood lint src
+  tests` → `ok: 0 lint findings`; `blood build -o build\scarpa-phase6.exe` →
+  `ok: built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test
+  --all-reaching --engine native --timeout 300` → **208 of 208 passed** (197
+  pre-existing + 11 Phase 6 tests in `tests/phase6_tests.blood`; existing tests
+  were not weakened — only schema-version assertions moved 5 → 6, the
+  migration-chain tests gained the v5→v6 step, the schedule model-line
+  assertion reads schema v6 and the CLI example usage message gained the new
+  example name). Wall run → replay byte-identical. `scripts/performance.ps1`
+  and `scripts/performance-families.ps1` record the D7 evidence in
+  `docs/performance.md` (one host, not a benchmark claim).
+- **Review-fix successor (two defects fixed):**
+  - *F1 — opening instances on rotated hosts:* an opening instance's cut is
+    derived across the host thickness with `u` along the host length in world
+    X, exact only for identity (yaw 0) or half-turn (yaw 180°) wall
+    placements. Quarter-turn (90°/270°) and oblique host placements are now
+    refused typed `Unsupported { feature: "opening on rotated host" }`
+    naming the opening, the host and the normalized yaw (previously a
+    quarter-turn host was baked to identity and the cut silently sliced
+    across the wall's length with a wrong takeoff gross). A rotated wall
+    without an opening is unchanged and reports its own gross face; half-turn
+    hosts stay exact (gross = length × height, removed volume = width ×
+    thickness × height).
+  - *F2 — sheet `schedule:instances` panel register count:* the panel prints
+    two numeric cells per row (area, volume) plus one total, so its DERIVED
+    count is 2N+1; it previously added 3N+1. Fixed; the `schedule:types`
+    panel control stays 3N+2 and the standalone instances schedule keeps
+    6N+1.
+  - New tests: opening-instance frame honesty (identity/half-turn exact,
+    quarter-turn/oblique refused, quarter-turn wall without opening correct,
+    same refusal via the JSON load path), and the sheet family-panel register
+    counts. No digest or committed artifact changed.
+- **Honest limits added in Phase 6:** no formulas/expressions, no constraints,
+  no nested families, no expression-driven parameters; thickness not editable
+  (stack sums to it); opening instances host only on earlier wall-family
+  instances placed at yaw 0 or 180° (quarter-turn and oblique hosts refused
+  typed); room footprints are identity/quarter-turn only;
+  instance-derived elements are edited through their type, never directly.

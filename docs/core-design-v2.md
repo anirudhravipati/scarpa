@@ -349,3 +349,45 @@ Nothing is inferred and no pre-Phase-2 design hash changes (wall
   takeoff, other elevation directions, dimension/annotation authoring beyond
   declared datum lines, paper-size selection, PDF export, and every solver
   or exchange capability listed in section 8.
+
+## 11. Phase 6 families: declared types and instances (schema v6)
+
+Phase 6 adds authored parametric families over the same design-first
+contract — no new kernel and no new evaluation path. The full contract is in
+[docs/phase6-families.md](phase6-families.md); in short:
+
+- **Schema version 6.** `Building` gains optional `types: Vec<ElementType>`
+  (wall, column, slab, opening, room records of named bounded micrometre
+  parameters) and `instances: Vec<FamilyInstance>` (`type_id`, `level_id`,
+  origin + yaw `frame`, opening `host_id`, nullable `overrides`), both omitted
+  from JSON when empty. `migrate_v5_to_v6` is explicit and adds nothing; the
+  chain is v1 → current and v2/v3/v4/v5 → … → v6. Every pre-v6 design digest
+  and render is unchanged.
+- **Resolution reuses the existing store.** `scarpa.families.resolve`
+  materialises each instance into ordinary typed entries (geometry
+  `Component`, `MaterialStack`, `Assembly`, `Opening` + host cut + infill
+  pane, declared `Space`) marked `Entity.family_instance_id`; the entity id is
+  the instance id. `Building.validate` recomputes the derived tables and fails
+  typed when they are stale. A `Building` value in memory is always resolved;
+  `Building.to_json` writes the declared projection (authored entities plus
+  types and instances) and `from_json` resolves after decoding.
+- **No formulas.** A type parameter is a declared value: there are no
+  expressions, no constraints, no nested families and no expression-driven
+  parameters in v6. A wall/column/slab stack sums to its thickness; openings
+  host only on earlier wall-family instances with identity (0) or half-turn
+  (180°) placement (quarter-turn and oblique hosts fail typed `Unsupported`
+  "opening on rotated host"); room footprints are identity/quarter-turn
+  placements. Unsupported combinations fail typed
+  `Unsupported`; unknown references fail `UnknownId`; invalid values fail
+  `InvalidModel`.
+- **Queries and edits.** `type_schedule` (type → instances → closed-form
+  total area/volume with a stated per-kind basis) and `instances_by_type` /
+  `instance_list` are core functions, SDK queries (`TypeSchedule`,
+  `InstancesByType`) and CLI schedule kinds (`types`, `instances`).
+  `scarpa.families.set_type_parameter` (SDK `edit-type` v1, CLI
+  `scarpa edit-type`) edits one type parameter and re-resolves every instance
+  deterministically; a direct assembly edit of an instance-derived element
+  fails typed `Unsupported`.
+- **Still out of contract:** formulas/expressions, constraints, nested
+  families, type inheritance, direct editing of instance-derived elements,
+  and every capability listed in section 8.

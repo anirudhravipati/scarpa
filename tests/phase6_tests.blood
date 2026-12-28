@@ -1,0 +1,1437 @@
+/// Phase 6: types, instances and parametric families (schema v6).
+///
+/// A typed element template (type: wall, column, slab, opening, room) is
+/// declared as bounded named parameters; an instance places one type on a
+/// level at an origin + yaw frame with a small documented nullable override
+/// set. Resolution materialises every instance as an ordinary store element,
+/// so one type edit propagates deterministically to every instance, report,
+/// schedule, sheet and render. No formulas, no expressions, no constraints and
+/// no nested families exist in v6; unsupported combinations fail typed.
+/// Additive to the Phase 1–5 tests; nothing in them is weakened (only the
+/// schema-version assertions moved from 5 to 6 and the migration chain gained
+/// its explicit v5→v6 step).
+namespace scarpa.phase6_tests
+
+const OFFICE_JSON: str = "examples/office-archetype.scarpa.json"
+const FAMILIES_JSON: str = "examples/office-archetype-families.scarpa.json"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn opt_area(value: Option<f64>) -> f64 {
+    match value {
+        .Some(found) => found,
+        .None => -1.0,
+    }
+}
+
+fn space_area(building: scarpa.model.Building, space_id: str) -> f64 fails { scarpa.model.ModelError } {
+    for row in scarpa.schedules.space_schedule(building)?.rows {
+        if row.space_id == space_id { return opt_area(row.floor_area_m2) }
+    }
+    -1.0
+}
+
+fn opening_area(building: scarpa.model.Building, opening_id: str) -> f64 fails { scarpa.model.ModelError } {
+    for row in scarpa.schedules.opening_schedule(building)?.rows {
+        if row.opening_id == opening_id { return row.area_m2 }
+    }
+    -1.0
+}
+
+fn takeoff_row(schedule: scarpa.schedules.TakeoffSchedule, entity_id: str) -> scarpa.schedules.TakeoffRow fails { scarpa.model.ModelError } {
+    for row in schedule.rows {
+        if row.entity_id == entity_id { return row.clone() }
+    }
+    fail .InvalidModel { detail: "takeoff row ${entity_id} is missing" }
+}
+
+fn type_row(schedule: scarpa.families.TypeSchedule, type_id: str) -> scarpa.families.TypeScheduleRow fails { scarpa.model.ModelError } {
+    for row in schedule.rows {
+        if row.type_id == type_id { return row.clone() }
+    }
+    fail .InvalidModel { detail: "type schedule row ${type_id} is missing" }
+}
+
+fn describe_model_error(error: scarpa.model.ModelError) -> str {
+    match error {
+        scarpa.model.ModelError.Unsupported { feature, detail } => "Unsupported :: ${feature} :: ${detail}",
+        scarpa.model.ModelError.InvalidModel { detail } => "InvalidModel :: ${detail}",
+        scarpa.model.ModelError.UnknownId { kind, id } => "UnknownId :: ${kind} :: ${id}",
+        _ => "other",
+    }
+}
+
+fn validate_outcome(building: scarpa.model.Building) -> str {
+    let attempt = try { building.validate()? }
+    if attempt is .Err(error) { return describe_model_error(error) }
+    "ok"
+}
+
+fn resolve_outcome(building: scarpa.model.Building) -> str {
+    let attempt = try { scarpa.families.resolve(building.clone())? }
+    if attempt is .Err(error) { return describe_model_error(error) }
+    "ok"
+}
+
+fn find_space_tag(scene: scarpa.scene.Scene, space_id: str) -> scarpa.scene.SceneSpaceTag {
+    for tag in scene.space_tags {
+        if tag.space_id == space_id { return tag.clone() }
+    }
+    scene.space_tags[0].clone()
+}
+
+fn type_index(building: scarpa.model.Building, type_id: str) -> u64 {
+    for i in 0..building.types.len() {
+        if scarpa.families.ElementType.id(building.types[i]) == type_id { return i }
+    }
+    0
+}
+
+fn create_build_dir() -> () needs { std.sys.Fs } {
+    std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+}
+
+fn dispatch_label(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let code = scarpa.cli.dispatch(arguments)?
+    "ok:${code}"
+}
+
+/// CLI outcome label: `ok:<exit>` or the typed error kind/detail (never a
+/// silent success for a rejected command).
+fn dispatch_outcome(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    dispatch_label(arguments) catch {
+        std.sys.IoError { .. } => "io",
+        std.Malformed { .. } => "malformed",
+        std.json.Bad { .. } => "json",
+        scarpa.model.ModelError.Unsupported { feature, .. } => "Unsupported :: ${feature}",
+        scarpa.model.ModelError.InvalidModel { detail } => "InvalidModel :: ${detail}",
+        scarpa.model.ModelError.UnknownId { kind, id } => "UnknownId :: ${kind} :: ${id}",
+        scarpa.model.ModelError.InvalidSequence { expected, found } => "sequence :: ${expected} :: ${found}",
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => "tick :: ${previous} :: ${found}",
+    }
+}
+
+fn from_json_label(text: str) -> str fails { std.json.Bad, scarpa.model.ModelError } {
+    let _ = scarpa.model.Building.from_json(text)?
+    "ok"
+}
+
+fn from_json_outcome(text: str) -> str {
+    from_json_label(text) catch {
+        std.json.Bad { .. } => "json",
+        scarpa.model.ModelError.InvalidModel { detail } => "InvalidModel :: ${detail}",
+        scarpa.model.ModelError.UnknownId { kind, id } => "UnknownId :: ${kind} :: ${id}",
+        scarpa.model.ModelError.Unsupported { feature, detail } => "Unsupported :: ${feature} :: ${detail}",
+        scarpa.model.ModelError.InvalidSequence { expected, found } => "sequence :: ${expected} :: ${found}",
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => "tick :: ${previous} :: ${found}",
+    }
+}
+
+fn rows_from_columns(text: str) -> str {
+    let out: str = ""
+    let capture = false
+    for line in text.split("\n") {
+        if line.starts_with("Columns:") { capture = true }
+        if capture {
+            out.push(line)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------- schema v6 baseline ----
+
+test "schema v6: every pre-v6 digest is unchanged and the v5 to v6 migration is explicit and identity" {
+    provide { std.sys.SystemFs } {
+        // Every committed digest named in the Phase 6 brief is unchanged.
+        assert load("examples/insulated-wall.scarpa.json")?.design_hash()[0..12].clone() == "6b222819a37c"
+        assert scarpa.examples.wave_field_roof()?.design_hash()[0..12].clone() == "7577213a4a30"
+        assert load("examples/core-v2-fixtures/layered-wall.v2.json")?.design_hash()[0..12].clone() == "12c091dbb8d0"
+        assert load("examples/core-v2-fixtures/highrise-topology.v2.json")?.design_hash()[0..12].clone() == "eb6bdb1c8aa1"
+        assert load("examples/ordinary-house.scarpa.json")?.design_hash()[0..12].clone() == "13be9e55ca69"
+        assert load("examples/hapco-house-26-4.scarpa.json")?.design_hash()[0..12].clone() == "5edc9313d1a6"
+        assert load("examples/school-archetype.scarpa.json")?.design_hash()[0..12].clone() == "4f44c95cbe1a"
+        assert load(OFFICE_JSON)?.design_hash()[0..12].clone() == "d9cc30dad950"
+        // Every pre-v6 model loads at schema 6 with no type and no instance,
+        // and resolution is the identity for it.
+        let office = load(OFFICE_JSON)?
+        assert office.schema_version == 6 && office.types.len() == 0 && office.instances.len() == 0
+        assert scarpa.families.resolve(office.clone())? == office
+        // Idempotent: resolving an already resolved building is the identity too.
+        assert scarpa.families.resolve(scarpa.families.resolve(office.clone())?)? == office
+        let office_text = office.to_json()?
+        assert office_text.contains("\"schema_version\": 6")
+        assert !office_text.contains("\"types\"") && !office_text.contains("family_instance_id")
+        // Explicit v5 -> v6: relabel the committed office JSON as schema 5;
+        // loading migrates it to schema 6 with the same digest and geometry.
+        let v5_text = office_text.replace("\"schema_version\": 6", "\"schema_version\": 5")
+        assert v5_text != office_text
+        let migrated = scarpa.model.Building.from_json(v5_text)?
+        assert migrated.schema_version == 6 && migrated.design_hash() == office.design_hash()
+        assert migrated.entities.entities.len() == office.entities.entities.len()
+        let raw_v5 = std.json.decode<scarpa.model.Building>(v5_text)?
+        assert raw_v5.schema_version == 5
+        raw_v5.entities.reindex()?
+        let stepped = scarpa.model.migrate_v5_to_v6(raw_v5)?
+        assert stepped.schema_version == 6 && stepped.design_hash() == office.design_hash()
+        assert stepped.types.len() == 0 && stepped.instances.len() == 0
+        // Each migration entry requires its own schema input.
+        let wrong_entry = try { scarpa.model.migrate_v5_to_v6(office)? }
+        match wrong_entry {
+            .Err(error) => match error {
+                .InvalidModel { detail } => assert detail.contains("v5 to v6 migration requires schema_version 5 input"),
+                _ => assert false,
+            },
+            .Ok(_) => assert false,
+        }
+        assert (try { scarpa.model.migrate_v4_to_v5(office)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        // The version dispatch has no future arm: a schema-7 (or any unknown)
+        // text fails typed, so a pre-v6 binary refuses a schema-6 model with
+        // exactly "unsupported building schema_version 6".
+        let future_text = office_text.replace("\"schema_version\": 6", "\"schema_version\": 7")
+        assert from_json_outcome(future_text) == "InvalidModel :: unsupported building schema_version 7"
+    }
+}
+
+// ------------------------------------------- GP-03 families re-expression ----
+
+test "GP-03 families re-expression reproduces the authored office schedules row-for-row and value-for-value" {
+    provide { std.sys.SystemFs } {
+        let office = load(OFFICE_JSON)?
+        let families = load(FAMILIES_JSON)?
+        assert families.schema_version == 6
+        assert families.id == "office-archetype-families"
+        assert families.name == "Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)"
+        assert scarpa.model.model_source(families) == .Nominal
+        assert families.source_facts.len() == 0
+        // A nominal register: FACTS 0 / ESTIMATES 0 on every register line.
+        let counts = scarpa.model.source_fact_counts(families)
+        assert counts.0 == 0 && counts.1 == 0
+        // Declared parameters: 39 types, 479 instances (every element is
+        // instance-derived; the declared projection carries no authored
+        // element).
+        assert families.types.len() == 39 && families.instances.len() == 479
+        assert families.entities.entities.len() == office.entities.entities.len()
+        assert families.entities.geometry.len() == office.entities.geometry.len()
+        assert families.entities.entities.len() == 479
+
+        // Row-for-row schedule equality: the structs (every row, field and
+        // order) are equal to the committed authored office fixture.
+        assert scarpa.schedules.space_schedule(families)? == scarpa.schedules.space_schedule(office)?
+        assert scarpa.schedules.opening_schedule(families)? == scarpa.schedules.opening_schedule(office)?
+        assert scarpa.schedules.takeoff_schedule(families)? == scarpa.schedules.takeoff_schedule(office)?
+        assert scarpa.spaces.space_reports(families)? == scarpa.spaces.space_reports(office)?
+        // Element-for-element equality: every geometry component id reports
+        // the same closed-form numbers (volume, plan area, openings, hashes).
+        for entry in office.entities.geometry {
+            assert scarpa.quantities.element_report(families, entry.entity_id)? == scarpa.quantities.element_report(office, entry.entity_id)?
+        }
+
+        // Exact authored values reproduced.
+        let spaces = scarpa.schedules.space_schedule(families)?
+        assert spaces.rows.len() == 119 && spaces.with_area == 119
+        assert close(spaces.total_floor_area_m2, 9510.3225, 0.000_001)
+        let openings = scarpa.schedules.opening_schedule(families)?
+        assert openings.rows.len() == 121 && openings.window_count == 15 && openings.door_count == 106
+        assert close(openings.total_area_m2, 1500.6, 0.000_001)
+        for row in openings.rows { assert row.cut_attributed }
+        let takeoff = scarpa.schedules.takeoff_schedule(families)?
+        let l1_total = takeoff.level_totals[1]
+        assert l1_total.level_id == "l1" && l1_total.element_count == 34 && l1_total.elevation_element_count == 25
+        assert close(l1_total.gross_elevation_area_m2, 1048.83, 0.001)
+        assert close(l1_total.opening_area_m2, 217.2, 0.001)
+        assert close(l1_total.net_elevation_area_m2, 831.63, 0.001)
+        // GIA 9791.320 (7 x 37.4 x 37.4), NIA 8671.7225 (7 x 1238.8175), and
+        // NIA : GIA 88.57 % on the declared RICS-based basis.
+        let gia_per_floor = 37.4 * 37.4
+        let gia_total = 7.0 * gia_per_floor
+        assert close(gia_total, 9791.32, 0.000_001)
+        let open_floor = space_area(families, "l1-open-south")? + space_area(families, "l1-open-west")?
+            + space_area(families, "l1-open-east")? + space_area(families, "l1-open-north")?
+        assert close(open_floor, 1069.2775, 0.000_001)
+        let nia_per_floor = open_floor + 3.0 * 28.2 + space_area(families, "l1-core-circulation")? + space_area(families, "l1-cleaner-store")?
+        assert close(nia_per_floor, 1238.8175, 0.000_001)
+        let nia_total = 7.0 * nia_per_floor
+        assert close(nia_total, 8671.7225, 0.000_001)
+        let efficiency = nia_total / gia_total
+        assert close(efficiency, 8671.7225 / 9791.32, 0.000_001)
+        assert efficiency > 0.885 && efficiency < 0.886
+
+        // The drawing/annotation layer reads the resolved elements: the same
+        // 106 door swings, 15 window reveals, 119 space tags and three
+        // computed dimensions as the authored office.
+        let scene = scarpa.scene.build_scene(families)?
+        assert scene.swings.len() == 106 && scene.reveals.len() == 15
+        assert scene.space_tags.len() == 119 && scene.dimensions.len() == 3
+        let length_dim = scene.dimensions[0]
+        let depth_dim = scene.dimensions[1]
+        let height_dim = scene.dimensions[2]
+        assert length_dim.value_um == 38_000_000 && depth_dim.value_um == 38_000_000 && height_dim.value_um == 25_200_000
+
+        // Register honesty: FACTS 0 / DERIVED n / ESTIMATES 0 on every schedule.
+        for kind in [scarpa.schedules.ScheduleKind.Spaces, .Openings, .Takeoff] {
+            let text = scarpa.schedules.render_schedule_text(families, kind)?
+            assert text.contains("FACTS 0 / DERIVED ")
+            assert text.contains("/ ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building")
+        }
+        assert scarpa.schedules.schedule_register_line(families, .Spaces)? == scarpa.schedules.schedule_register_line(office, .Spaces)?
+        assert scarpa.schedules.schedule_register_line(families, .Openings)? == scarpa.schedules.schedule_register_line(office, .Openings)?
+        assert scarpa.schedules.schedule_register_line(families, .Takeoff)? == scarpa.schedules.schedule_register_line(office, .Takeoff)?
+        let elevation = scarpa.render.render_building(families, .Elevation)?.svg
+        assert elevation.contains("Model representation: nominal — not a surveyed building.")
+        assert elevation.contains("authored") && elevation.contains("not a real named building")
+        // The committed office digest and authored model are untouched: the
+        // families fixture is a parallel model with its own digest.
+        assert office.design_hash()[0..12].clone() == "d9cc30dad950"
+        assert families.design_hash() != office.design_hash()
+    }
+}
+
+test "families counts and the type schedule: 56 columns, 21 meeting rooms, 15 windows, 106 doors" {
+    provide { std.sys.SystemFs } {
+        let families = load(FAMILIES_JSON)?
+        // Exact counts from the brief.
+        assert scarpa.families.instance_count_of(families, "interior-column") == 56
+        assert scarpa.families.instance_count_of(families, "meeting-room") == 21
+        assert scarpa.families.instance_count_of(families, "ribbon-window") == 15
+        let doors = scarpa.families.instance_count_of(families, "door-900")
+            + scarpa.families.instance_count_of(families, "door-1000")
+            + scarpa.families.instance_count_of(families, "door-1200")
+            + scarpa.families.instance_count_of(families, "door-1500")
+            + scarpa.families.instance_count_of(families, "door-entrance")
+        assert doors == 106
+        // 8 columns x 7 storeys and 3 meeting rooms x 7 storeys in the
+        // resolved store itself.
+        let column_entities: u64 = 0
+        for entity in families.entities.entities {
+            match entity.kind {
+                .Boundary { kind: .Column } => column_entities += 1,
+                _ => {},
+            }
+        }
+        assert column_entities == 56
+        let room_entities: u64 = 0
+        for entry in families.entities.spaces {
+            if entry.value.name.starts_with("Meeting room") { room_entities += 1 }
+        }
+        assert room_entities == 21
+        let window_openings: u64 = 0
+        let door_openings: u64 = 0
+        for entry in families.entities.openings {
+            if entry.value.kind == .Window { window_openings += 1 } else { door_openings += 1 }
+        }
+        assert window_openings == 15 && door_openings == 106
+        // Type decomposition.
+        assert scarpa.families.instance_count_of(families, "external-wall") == 14
+        assert scarpa.families.instance_count_of(families, "external-return-wall") == 14
+        assert scarpa.families.instance_count_of(families, "core-wall") == 14
+        assert scarpa.families.instance_count_of(families, "core-wall-return") == 14
+        assert scarpa.families.instance_count_of(families, "meet-partition") == 21
+        assert scarpa.families.instance_count_of(families, "meet-front-partition") == 7
+        assert scarpa.families.instance_count_of(families, "ground-slab") == 1
+        assert scarpa.families.instance_count_of(families, "floor-slab") == 6
+        assert scarpa.families.instance_count_of(families, "roof-slab") == 1
+        assert scarpa.families.instance_count_of(families, "stair-well") == 14
+        assert scarpa.families.instance_count_of(families, "door-900") == 49
+        assert scarpa.families.instance_count_of(families, "door-1000") == 28
+        assert scarpa.families.instance_count_of(families, "door-1500") == 21
+        assert scarpa.families.instance_count_of(families, "door-1200") == 7
+        assert scarpa.families.instance_count_of(families, "door-entrance") == 1
+
+        // Type schedule: type -> instances count -> total area / volume.
+        let schedule = scarpa.families.type_schedule(families)?
+        assert schedule.type_count == 39 && schedule.instance_count == 479 && schedule.rows.len() == 39
+        let column_row = type_row(schedule, "interior-column")?
+        assert column_row.kind == "column" && column_row.instance_count == 56
+        assert close(column_row.total_area_m2, 14.0, 0.000_001)
+        assert close(column_row.total_volume_m3, 46.2, 0.000_001)
+        let room_row = type_row(schedule, "meeting-room")?
+        assert room_row.kind == "room" && room_row.instance_count == 21
+        assert close(room_row.total_area_m2, 592.2, 0.000_001)
+        assert close(room_row.total_volume_m3, 1776.6, 0.000_001)
+        let window_row = type_row(schedule, "ribbon-window")?
+        assert window_row.kind == "opening" && window_row.instance_count == 15
+        assert close(window_row.total_area_m2, 1258.2, 0.000_001)
+        assert close(window_row.total_volume_m3, 377.46, 0.000_001)
+        let wall_row = type_row(schedule, "external-wall")?
+        assert wall_row.kind == "wall" && wall_row.instance_count == 14
+        assert close(wall_row.total_area_m2, 1755.6, 0.000_001)
+        assert close(wall_row.total_volume_m3, 147.06, 0.000_001)
+        // Row totals sum from the per-kind rows: the declared room areas sum
+        // to the space schedule total and the opening areas to the opening
+        // schedule total.
+        let room_area_total: f64 = 0.0
+        let opening_area_total: f64 = 0.0
+        for row in schedule.rows {
+            if row.kind == "room" { room_area_total += row.total_area_m2 }
+            if row.kind == "opening" { opening_area_total += row.total_area_m2 }
+        }
+        assert close(room_area_total, 9510.3225, 0.000_001)
+        assert close(opening_area_total, 1500.6, 0.000_001)
+
+        // Instance list by type (SDK query): the 21 meeting rooms.
+        let rooms = scarpa.families.instances_by_type(families, "meeting-room")?
+        assert rooms.len() == 21
+        assert rooms[0].instance_id == "ground-meet-1" && rooms[0].type_kind == "room"
+        assert rooms[0].override_fields == ["name", "boundary_ids"]
+        assert close(rooms[0].area_m2, 28.2, 0.000_001) && close(rooms[0].volume_m3, 84.6, 0.000_001)
+        assert rooms[0].resolved_entity_ids == ["ground-meet-1"]
+        for view in rooms {
+            assert close(view.area_m2, 28.2, 0.000_001)
+            assert view.level_id != ""
+        }
+        let columns = scarpa.families.instances_by_type(families, "interior-column")?
+        assert columns.len() == 56
+        assert columns[0].instance_id == "col-a-ground" && columns[0].origin_um.x_um == 9_500_000 && columns[0].origin_um.y_um == 9_500_000
+        assert columns[0].yaw_millidegrees == 0 && columns[0].override_fields.len() == 0 && columns[0].host_id is .None
+        let windows = scarpa.families.instances_by_type(families, "ribbon-window")?
+        assert windows.len() == 15
+        // The two ground windows override the 34 m ribbon width to 12 m; the
+        // other 13 inherit the type width.
+        let overridden: u64 = 0
+        for view in windows {
+            if view.override_fields.len() > 0 {
+                assert view.override_fields == ["width_um"]
+                overridden += 1
+            }
+        }
+        assert overridden == 2
+    }
+}
+
+// -------------------------------------------------------- edit propagation ----
+
+test "one type edit propagates to all 21 meeting-room instances, schedules, sheets and renders deterministically" {
+    provide { std.sys.SystemFs } {
+        let families = load(FAMILIES_JSON)?
+        let original_digest = families.design_hash()
+        // Edit the meeting-room type width 6.0 m -> 6.5 m.
+        let edited = scarpa.families.set_type_parameter(families, "meeting-room", .Width, 6_500_000)?
+        edited.validate()?
+        assert edited.design_hash() != original_digest
+        // The original value is untouched (value semantics).
+        assert families.design_hash() == original_digest
+        assert close(space_area(families, "ground-meet-1")?, 28.2, 0.000_001)
+        // Every one of the 21 meeting-room instances changed: 6.5 x 4.7 m.
+        for level_id in ["ground", "l1", "l2", "l3", "l4", "l5", "l6"] {
+            for index in 1..4 {
+                let area = space_area(edited, "${level_id}-meet-${index}")?
+                assert close(area, 6.5 * 4.7, 0.000_001)
+            }
+        }
+        // Schedules: declared floor area grows by 21 x (6.5 - 6.0) x 4.7 m2.
+        let spaced = scarpa.schedules.space_schedule(edited)?
+        assert spaced.rows.len() == 119
+        let expected_total = 9510.3225 + 21.0 * 0.5 * 4.7
+        assert close(expected_total, 9559.6725, 0.000_001)
+        assert close(spaced.total_floor_area_m2, expected_total, 0.000_001)
+        let types = scarpa.families.type_schedule(edited)?
+        let room_row = type_row(types, "meeting-room")?
+        assert room_row.instance_count == 21
+        assert close(room_row.total_area_m2, 21.0 * 6.5 * 4.7, 0.000_001)
+        assert close(room_row.total_volume_m3, 21.0 * 6.5 * 4.7 * 3.0, 0.000_001)
+        // Other types and the element takeoff / openings are unchanged.
+        assert close(type_row(types, "interior-column")?.total_area_m2, 14.0, 0.000_001)
+        assert close(type_row(types, "external-wall")?.total_volume_m3, 147.06, 0.000_001)
+        assert scarpa.schedules.takeoff_schedule(edited)? == scarpa.schedules.takeoff_schedule(families)?
+        assert scarpa.schedules.opening_schedule(edited)? == scarpa.schedules.opening_schedule(families)?
+        // The type schedule text carries the changed numbers.
+        let types_text = scarpa.schedules.render_schedule_text(edited, .Types)?
+        assert types_text.contains("meeting-room | room | 21 | 641.550 | 1924.650")
+        assert !types_text.contains("592.200")
+        let spaces_text = scarpa.schedules.render_schedule_text(edited, .Spaces)?
+        assert spaces_text.contains("total declared floor area 9559.673 m2")
+        // Renders, tags and sheets change with the edit: the 21 meeting-room
+        // space tags carry the new closed-form area and moved footprint
+        // anchor, so both the plan render and the sheet differ.
+        let original_scene = scarpa.scene.build_scene(families)?
+        let edited_scene = scarpa.scene.build_scene(edited)?
+        let original_tag = find_space_tag(original_scene, "ground-meet-1")
+        let edited_tag = find_space_tag(edited_scene, "ground-meet-1")
+        assert close(original_tag.area_m2, 28.2, 0.000_001) && original_tag.full_text == "Meeting room 1 (G) (28.200 m²)"
+        assert close(edited_tag.area_m2, 30.55, 0.000_001) && edited_tag.full_text == "Meeting room 1 (G) (30.550 m²)"
+        assert edited_tag.anchor.x_um != original_tag.anchor.x_um
+        let view = scarpa.render.View.PlanCut { level_id: "ground", cut_height_um: 1_200_000 }
+        let original_plan = scarpa.render.render_building(families, view)?.svg
+        let edited_plan = scarpa.render.render_building(edited, view)?.svg
+        assert original_plan != edited_plan
+        let sheet_spec = families_sheet_a101_spec()
+        let original_sheet = scarpa.sheet.render_sheet(families, sheet_spec)?.svg
+        let edited_sheet = scarpa.sheet.render_sheet(edited, sheet_spec)?.svg
+        assert original_sheet != edited_sheet
+        assert original_sheet.contains("design ${original_digest[0..12].clone()}")
+        assert edited_sheet.contains("design ${edited.design_hash()[0..12].clone()}")
+
+        // Determinism: editing the same input twice gives byte-identical
+        // JSON, schedule, render and sheet output.
+        let edited_b = scarpa.families.set_type_parameter(families, "meeting-room", .Width, 6_500_000)?
+        assert edited.to_json()? == edited_b.to_json()?
+        assert edited.design_hash() == edited_b.design_hash()
+        assert scarpa.render.render_building(edited_b, view)?.svg == edited_plan
+        assert scarpa.schedules.render_schedule_text(edited_b, .Types)? == types_text
+        assert scarpa.schedules.render_schedule_svg(edited_b, .Types)? == scarpa.schedules.render_schedule_svg(edited, .Types)?
+        assert scarpa.sheet.render_sheet(edited_b, sheet_spec)?.svg == edited_sheet
+        // A JSON round trip of the edited model is equal and re-resolves to
+        // the same bytes.
+        let round = scarpa.model.Building.from_json(edited.to_json()?)?
+        assert round == edited && round.design_hash() == edited.design_hash()
+        assert scarpa.render.render_building(round, view)?.svg == edited_plan
+
+        // A second, independent type edit: ribbon window width 34 m -> 30 m.
+        // The 13 inheriting instances change; the 2 width_um overrides stay
+        // 12 m (an override is never overwritten by a type edit).
+        let narrow = scarpa.families.set_type_parameter(families, "ribbon-window", .Width, 30_000_000)?
+        narrow.validate()?
+        assert close(opening_area(narrow, "win-band-s-L1")?, 30.0 * 2.7, 0.000_001)
+        assert close(opening_area(narrow, "win-band-n-G")?, 30.0 * 2.7, 0.000_001)
+        assert close(opening_area(narrow, "win-band-sw")?, 12.0 * 2.7, 0.000_001)
+        assert close(opening_area(narrow, "win-band-se")?, 12.0 * 2.7, 0.000_001)
+        let narrow_openings = scarpa.schedules.opening_schedule(narrow)?
+        let expected_opening_total = 1500.6 - 13.0 * (34.0 * 2.7 - 30.0 * 2.7)
+        assert close(expected_opening_total, 1360.2, 0.000_001)
+        assert close(narrow_openings.total_area_m2, expected_opening_total, 0.000_001)
+        assert narrow_openings.window_count == 15 && narrow_openings.door_count == 106
+        assert close(takeoff_row(scarpa.schedules.takeoff_schedule(narrow)?, "wall-s-l1")?.opening_area_m2, 30.0 * 2.7, 0.000_001)
+        let narrow_window_row = type_row(scarpa.families.type_schedule(narrow)?, "ribbon-window")?
+        assert close(narrow_window_row.total_area_m2, 13.0 * 30.0 * 2.7 + 2.0 * 12.0 * 2.7, 0.000_001)
+        assert close(narrow_window_row.total_volume_m3, (13.0 * 30.0 * 2.7 + 2.0 * 12.0 * 2.7) * 0.3, 0.000_001)
+        // The window edit changed the host cut geometry -> the elevation
+        // render changes.
+        let narrow_elevation = scarpa.render.render_building(narrow, .Elevation)?.svg
+        assert narrow_elevation != scarpa.render.render_building(families, .Elevation)?.svg
+
+        // The SDK `edit-type` command yields the same candidate and a typed
+        // change record; preview leaves the input building unchanged.
+        let caps = scarpa.sdk.Capabilities.read_only()
+        let command = scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: "meeting-room", parameter: .Width, value_um: 6_500_000 } }
+        let previewed = scarpa.sdk.preview(caps, families, command)?
+        assert previewed.candidate.design_hash() == edited.design_hash()
+        assert previewed.summary.command == "edit-type" && previewed.summary.command_version == 1
+        assert previewed.summary.target_id == "meeting-room"
+        assert previewed.summary.before_design_hash == original_digest
+        assert previewed.summary.after_design_hash == edited.design_hash()
+        assert previewed.summary.design_hash_changed
+        match previewed.summary.detail {
+            .EditType { type_id, parameter, before_value_um, after_value_um, affected_instances } => {
+                assert type_id == "meeting-room" && parameter == .Width
+                assert before_value_um == 6_000_000 && after_value_um == 6_500_000
+                assert affected_instances == 21
+            },
+            _ => assert false,
+        }
+        let committing = scarpa.sdk.Capabilities.committing(families.budget)
+        let committed = scarpa.sdk.commit(committing, families, command)?
+        assert committed.building.design_hash() == edited.design_hash()
+        assert committed.record.before_design_hash == previewed.summary.before_design_hash
+        assert committed.record.after_design_hash == previewed.summary.after_design_hash
+        assert families.design_hash() == original_digest
+
+        // A stale derived table fails typed instead of reporting old values:
+        // mutate a resolved type without re-resolving.
+        let stale = edited.clone()
+        let room_type_index = type_index(stale, "meeting-room")
+        match stale.types[room_type_index] {
+            .Room { value } => {
+                let copy = value.clone()
+                copy.width_um = 6_600_000
+                stale.types[room_type_index] = scarpa.families.ElementType.Room { value: copy }
+            },
+            _ => assert false,
+        }
+        let stale_outcome = validate_outcome(stale)
+        assert stale_outcome.starts_with("InvalidModel ::") && stale_outcome.contains("stale")
+        // Re-resolving the edited declarations propagates the new width.
+        let refreshed = scarpa.families.resolve(stale.clone())?
+        refreshed.validate()?
+        assert close(space_area(refreshed, "ground-meet-1")?, 6.6 * 4.7, 0.000_001)
+        assert close(space_area(refreshed, "l6-meet-3")?, 6.6 * 4.7, 0.000_001)
+    }
+}
+
+// -------------------------------------------------- typed refusals (D9) ----
+
+fn probe_frame(x_um: i64, y_um: i64, yaw_millidegrees: i64) -> scarpa.families.PlacementFrame {
+    scarpa.families.PlacementFrame {
+        origin_um: scarpa.model.Point3 { x_um: x_um, y_um: y_um, z_um: 0 },
+        yaw_millidegrees: yaw_millidegrees,
+    }
+}
+
+fn probe_base() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let office = scarpa.examples.office_archetype()?
+    let probe = office.clone()
+    probe.id = "families-probe"
+    probe.name = "Families probe (nominal test model)"
+    probe.entities = scarpa.ecs.Store.empty()
+    let levels: Vec<scarpa.datums.Level> = [
+        scarpa.datums.Level { id: "ground", name: "Ground floor", elevation_um: 0, storey_height_um: .Some(3_600_000) },
+        scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: 3_600_000, storey_height_um: .None },
+    ]
+    probe.levels = levels
+    probe.grids = []
+    probe.scenarios = []
+    probe.solver_runs = []
+    probe.source_facts = []
+    probe.dimensions = []
+    probe.view_markers = []
+    probe.door_swings = []
+    probe.types = []
+    probe.instances = []
+    probe
+}
+
+fn probe_wall_type() -> scarpa.families.WallType {
+    scarpa.families.WallType {
+        id: "probe-wall",
+        kind: .Wall,
+        length_um: 4_000_000,
+        thickness_um: 200_000,
+        height_um: 3_000_000,
+        layers: [scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 200_000 }],
+        datum: .LevelBase,
+        environment: .Some(.Interior),
+    }
+}
+
+fn probe_window_type() -> scarpa.families.OpeningType {
+    scarpa.families.OpeningType {
+        id: "probe-window",
+        kind: .Window,
+        width_um: 1_000_000,
+        height_um: 1_200_000,
+        sill_um: 900_000,
+        infill: [scarpa.families.TypeLayer { material_id: "clear-glass", thickness_um: 24_000 }],
+    }
+}
+
+fn probe_room_type() -> scarpa.families.RoomType {
+    scarpa.families.RoomType { id: "probe-room", width_um: 3_000_000, depth_um: 2_000_000, height_um: 2_700_000, name: "Probe room" }
+}
+
+fn probe_model() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let probe = probe_base()?
+    let types: Vec<scarpa.families.ElementType> = [
+        scarpa.families.ElementType.Wall { value: probe_wall_type() },
+        scarpa.families.ElementType.Opening { value: probe_window_type() },
+        scarpa.families.ElementType.Room { value: probe_room_type() },
+    ]
+    probe.types = types
+    let instances: Vec<scarpa.families.FamilyInstance> = [
+        scarpa.families.FamilyInstance { id: "probe-wall-1", type_id: "probe-wall", level_id: "ground", frame: probe_frame(0, 0, 0) },
+        scarpa.families.FamilyInstance { id: "probe-window-1", type_id: "probe-window", level_id: "ground", frame: probe_frame(1_000_000, 0, 0), host_id: .Some("probe-wall-1") },
+        scarpa.families.FamilyInstance { id: "probe-wall-2", type_id: "probe-wall", level_id: "ground", frame: probe_frame(6_000_000, 5_000_000, 270_000) },
+        scarpa.families.FamilyInstance {
+            id: "probe-room-1", type_id: "probe-room", level_id: "ground", frame: probe_frame(0, 1_000_000, 0),
+            overrides: .Some(scarpa.families.InstanceOverrides { boundary_ids: .Some(["probe-wall-1", "probe-wall-2"]) }),
+        },
+    ]
+    probe.instances = instances
+    probe
+}
+
+test "typed refusals: bounded parameters, UnknownId references and unsupported combinations" {
+    provide { std.sys.SystemFs } {
+        // Positive control: the minimal probe resolves and validates with
+        // closed-form values.
+        let probe = probe_model()?
+        // A declared (unresolved) probe has an empty store: validating it
+        // directly fails typed as stale, not silently with missing elements.
+        let declared_outcome = validate_outcome(probe)
+        assert declared_outcome.starts_with("InvalidModel ::") && declared_outcome.contains("stale")
+        let ok = scarpa.families.resolve(probe)?
+        ok.validate()?
+        let ok_schedule = scarpa.families.type_schedule(ok)?
+        let wall_row = type_row(ok_schedule, "probe-wall")?
+        assert wall_row.instance_count == 2 && close(wall_row.total_area_m2, 24.0, 0.000_001)
+        assert close(wall_row.total_volume_m3, 4.56, 0.000_001)
+        let window_row = type_row(ok_schedule, "probe-window")?
+        assert window_row.instance_count == 1 && close(window_row.total_area_m2, 1.2, 0.000_001)
+        assert close(window_row.total_volume_m3, 0.24, 0.000_001)
+        let room_row = type_row(ok_schedule, "probe-room")?
+        assert room_row.instance_count == 1 && close(room_row.total_area_m2, 6.0, 0.000_001)
+        assert close(room_row.total_volume_m3, 16.2, 0.000_001)
+        assert close(space_area(ok, "probe-room-1")?, 6.0, 0.000_001)
+        // The resolved wall carries the cut and the pane carries the infill.
+        let wall_report = scarpa.quantities.element_report(ok, "probe-wall-1")?
+        assert close(wall_report.net_volume_m3, 4.0 * 0.2 * 3.0 - 1.0 * 1.2 * 0.2, 0.000_001)
+        assert close(wall_report.plan_area_m2, 0.8, 0.000_001)
+        assert wall_report.openings.len() == 1 && wall_report.openings[0].opening_id == "probe-window-1"
+        assert close(scarpa.quantities.element_report(ok, "probe-window-1")?.net_volume_m3, 1.0 * 1.2 * 0.024, 0.000_001)
+        // The rotated (quarter-turn yaw) wall was baked to an axis-aligned
+        // world rectangle: x 6.0..6.2 m, y 1.0..5.0 m.
+        let wall2 = scarpa.quantities.element_report(ok, "probe-wall-2")?
+        assert close(wall2.plan_area_m2, 4.0 * 0.2, 0.000_001) && close(wall2.net_volume_m3, 2.4, 0.000_001)
+
+        // ---- type record validation ----
+        // Duplicate type ids.
+        let duplicate = probe_model()?
+        duplicate.types.push(duplicate.types[0].clone())
+        let duplicate_outcome = resolve_outcome(duplicate)
+        assert duplicate_outcome.starts_with("InvalidModel ::") && duplicate_outcome.contains("element type ids must be nonempty and unique")
+        // A material stack that does not sum to the type thickness.
+        let mismatched = probe_model()?
+        match mismatched.types[0] {
+            .Wall { value } => {
+                let copy = value.clone()
+                copy.thickness_um = 250_000
+                mismatched.types[0] = scarpa.families.ElementType.Wall { value: copy }
+            },
+            _ => assert false,
+        }
+        let mismatched_outcome = resolve_outcome(mismatched)
+        assert mismatched_outcome.starts_with("InvalidModel ::") && mismatched_outcome.contains("material stack thickness 200000 um disagrees with its declared thickness 250000 um")
+        // Positive and bounded dimensions.
+        let zero_width = probe_model()?
+        match zero_width.types[2] {
+            .Room { value } => {
+                let copy = value.clone()
+                copy.width_um = 0
+                zero_width.types[2] = scarpa.families.ElementType.Room { value: copy }
+            },
+            _ => assert false,
+        }
+        let zero_outcome = resolve_outcome(zero_width)
+        assert zero_outcome.starts_with("InvalidModel ::") && zero_outcome.contains("room type probe-room width must be positive")
+        let huge_width = probe_model()?
+        match huge_width.types[2] {
+            .Room { value } => {
+                let copy = value.clone()
+                copy.width_um = 1_000_000_000_000_001
+                huge_width.types[2] = scarpa.families.ElementType.Room { value: copy }
+            },
+            _ => assert false,
+        }
+        let huge_outcome = resolve_outcome(huge_width)
+        assert huge_outcome.starts_with("Unsupported :: type dimensions outside bounded micrometres ::")
+        // Unknown material in a type's stack.
+        let unknown_material = probe_model()?
+        match unknown_material.types[0] {
+            .Wall { value } => {
+                let copy = value.clone()
+                copy.layers = [scarpa.families.TypeLayer { material_id: "unobtainium", thickness_um: 200_000 }]
+                unknown_material.types[0] = scarpa.families.ElementType.Wall { value: copy }
+            },
+            _ => assert false,
+        }
+        assert resolve_outcome(unknown_material) == "UnknownId :: material :: unobtainium"
+        // A room polygon whose bounds disagree with its declared width/depth.
+        let bad_profile = probe_model()?
+        match bad_profile.types[2] {
+            .Room { value } => {
+                let copy = value.clone()
+                copy.profile = .Some(scarpa.profile.rect_profile(0, 0, 1_000_000, 1_000_000)?)
+                bad_profile.types[2] = scarpa.families.ElementType.Room { value: copy }
+            },
+            _ => assert false,
+        }
+        let profile_outcome = resolve_outcome(bad_profile)
+        assert profile_outcome.starts_with("InvalidModel ::") && profile_outcome.contains("profile bounds must be (0,0)..(3000000,2000000) um")
+        // Wall/slab boundary kinds are fixed.
+        let bad_kind = probe_model()?
+        match bad_kind.types[0] {
+            .Wall { value } => {
+                let copy = value.clone()
+                copy.kind = .Column
+                bad_kind.types[0] = scarpa.families.ElementType.Wall { value: copy }
+            },
+            _ => assert false,
+        }
+        let kind_outcome = resolve_outcome(bad_kind)
+        assert kind_outcome.starts_with("InvalidModel ::") && kind_outcome.contains("wall type probe-wall boundary kind must be Wall or Partition")
+
+        // ---- instance reference and override validation ----
+        let unknown_type = probe_model()?
+        let unknown_type_inst = unknown_type.instances[0].clone()
+        unknown_type_inst.type_id = "missing-type"
+        unknown_type.instances[0] = unknown_type_inst
+        assert resolve_outcome(unknown_type) == "UnknownId :: type :: missing-type"
+        let unknown_level = probe_model()?
+        let unknown_level_inst = unknown_level.instances[0].clone()
+        unknown_level_inst.level_id = "attic"
+        unknown_level.instances[0] = unknown_level_inst
+        assert resolve_outcome(unknown_level) == "UnknownId :: level :: attic"
+        let far_origin = probe_model()?
+        let far_inst = far_origin.instances[0].clone()
+        far_inst.frame.origin_um.x_um = 1_000_000_000_000_001
+        far_origin.instances[0] = far_inst
+        assert resolve_outcome(far_origin).starts_with("Unsupported :: instance frame outside bounded micrometres ::")
+        // An instance id colliding with an authored entity id.
+        let colliding = probe_model()?
+        colliding.entities.entities.push(scarpa.ecs.Entity { id: "probe-wall-1", kind: .Custom, kernels: [] })
+        let collide_outcome = resolve_outcome(colliding)
+        assert collide_outcome.starts_with("InvalidModel ::") && collide_outcome.contains("collides with an authored entity of the same id")
+        // An override field the kind does not support is typed Unsupported.
+        let unsupported_override = probe_model()?
+        let wall_inst = unsupported_override.instances[0].clone()
+        wall_inst.overrides = .Some(scarpa.families.InstanceOverrides { width_um: .Some(1_000_000) })
+        unsupported_override.instances[0] = wall_inst
+        let override_outcome = resolve_outcome(unsupported_override)
+        assert override_outcome.starts_with("Unsupported :: instance override ::") && override_outcome.contains("override width_um is not supported for wall type probe-wall (instance probe-wall-1)")
+        let unsupported_room_override = probe_model()?
+        let room_inst = unsupported_room_override.instances[3].clone()
+        room_inst.overrides = .Some(scarpa.families.InstanceOverrides { thickness_um: .Some(100_000), boundary_ids: .Some(["probe-wall-1"]) })
+        unsupported_room_override.instances[3] = room_inst
+        let room_override_outcome = resolve_outcome(unsupported_room_override)
+        assert room_override_outcome.starts_with("Unsupported :: instance override ::") && room_override_outcome.contains("override thickness_um is not supported for room type probe-room")
+        // A non-positive override value fails typed InvalidModel.
+        let zero_override = probe_model()?
+        let window_inst = zero_override.instances[1].clone()
+        window_inst.overrides = .Some(scarpa.families.InstanceOverrides { width_um: .Some(0) })
+        zero_override.instances[1] = window_inst
+        let zero_override_outcome = resolve_outcome(zero_override)
+        assert zero_override_outcome.starts_with("InvalidModel ::") && zero_override_outcome.contains("instance probe-window-1 width_um override must be positive")
+        // A room instance without its boundary override: boundaries are never
+        // inferred.
+        let no_boundaries = probe_model()?
+        let room_no_bounds = no_boundaries.instances[3].clone()
+        room_no_bounds.overrides = .None
+        no_boundaries.instances[3] = room_no_bounds
+        let no_bounds_outcome = resolve_outcome(no_boundaries)
+        assert no_bounds_outcome.starts_with("InvalidModel ::") && no_bounds_outcome.contains("room instance probe-room-1 requires a boundary_ids override")
+        // Hosted opening rules.
+        let wall_host_decl = probe_model()?
+        let hosted_wall = wall_host_decl.instances[0].clone()
+        hosted_wall.host_id = .Some("probe-wall-2")
+        wall_host_decl.instances[0] = hosted_wall
+        let hosted_wall_outcome = resolve_outcome(wall_host_decl)
+        assert hosted_wall_outcome.starts_with("Unsupported :: instance host ::") && hosted_wall_outcome.contains("only opening instances support")
+        let yaw_opening = probe_model()?
+        let yaw_inst = yaw_opening.instances[1].clone()
+        yaw_inst.frame.yaw_millidegrees = 45_000
+        yaw_opening.instances[1] = yaw_inst
+        let yaw_outcome = resolve_outcome(yaw_opening)
+        assert yaw_outcome.starts_with("Unsupported :: opening instance placement yaw ::")
+        let offset_y = probe_model()?
+        let offset_inst = offset_y.instances[1].clone()
+        offset_inst.frame.origin_um.y_um = 1_000_000
+        offset_y.instances[1] = offset_inst
+        let offset_outcome = resolve_outcome(offset_y)
+        assert offset_outcome.starts_with("InvalidModel ::") && offset_outcome.contains("frame y_um must be 0")
+        let missing_host = probe_model()?
+        let missing_host_inst = missing_host.instances[1].clone()
+        missing_host_inst.host_id = .Some("no-such-host")
+        missing_host.instances[1] = missing_host_inst
+        assert resolve_outcome(missing_host) == "UnknownId :: opening host :: no-such-host"
+        let late_host = probe_model()?
+        let first = late_host.instances[0].clone()
+        let second = late_host.instances[1].clone()
+        late_host.instances[0] = second
+        late_host.instances[1] = first
+        let late_outcome = resolve_outcome(late_host)
+        assert late_outcome.starts_with("InvalidModel ::") && late_outcome.contains("opening instance probe-window-1 must be declared after its host wall instance probe-wall-1")
+        let authored_host = probe_model()?
+        authored_host.entities.entities.push(scarpa.ecs.Entity { id: "auth-wall", kind: .Custom, kernels: [] })
+        let authored_host_inst = authored_host.instances[1].clone()
+        authored_host_inst.host_id = .Some("auth-wall")
+        authored_host.instances[1] = authored_host_inst
+        let authored_outcome = resolve_outcome(authored_host)
+        assert authored_outcome.starts_with("Unsupported :: opening instance host ::") && authored_outcome.contains("authored element auth-wall")
+        let non_wall_host = probe_model()?
+        non_wall_host.instances.push(scarpa.families.FamilyInstance {
+            id: "probe-window-2", type_id: "probe-window", level_id: "ground", frame: probe_frame(0, 0, 0), host_id: .Some("probe-room-1"),
+        })
+        let non_wall_outcome = resolve_outcome(non_wall_host)
+        assert non_wall_outcome.starts_with("InvalidModel ::") && non_wall_outcome.contains("host probe-room-1 is not a wall-family instance")
+        let oversize = probe_model()?
+        let oversize_inst = oversize.instances[1].clone()
+        oversize_inst.frame.origin_um.x_um = 3_500_000
+        oversize.instances[1] = oversize_inst
+        let oversize_outcome = resolve_outcome(oversize)
+        assert oversize_outcome.starts_with("InvalidModel ::") && oversize_outcome.contains("exceeds its declared outer host prism probe-wall-1")
+        // An opening hosted on a rotated wall fails typed: a quarter-turn or
+        // oblique host rotates the wall's length off world X, where an opening
+        // instance cut (u along the length, across the thickness in world Y)
+        // would slice across the wall's length instead.
+        let rotated_host = probe_model()?
+        let rotated_wall = rotated_host.instances[0].clone()
+        rotated_wall.frame.yaw_millidegrees = 45_000
+        rotated_host.instances[0] = rotated_wall
+        let rotated_host_outcome = resolve_outcome(rotated_host)
+        assert rotated_host_outcome.starts_with("Unsupported :: opening on rotated host ::")
+        assert rotated_host_outcome.contains("opening instance probe-window-1 hosts on probe-wall-1")
+        let quarter_host = probe_model()?
+        let quarter_wall = quarter_host.instances[0].clone()
+        quarter_wall.frame.yaw_millidegrees = 90_000
+        quarter_host.instances[0] = quarter_wall
+        let quarter_outcome = resolve_outcome(quarter_host)
+        assert quarter_outcome.starts_with("Unsupported :: opening on rotated host ::")
+        assert quarter_outcome.contains("placement yaw 90000 millidegrees, normalized 90000")
+        let quarter_host_270 = probe_model()?
+        let wall_270 = quarter_host_270.instances[0].clone()
+        wall_270.frame.yaw_millidegrees = 270_000
+        quarter_host_270.instances[0] = wall_270
+        assert resolve_outcome(quarter_host_270).starts_with("Unsupported :: opening on rotated host ::")
+        let quarter_host_neg = probe_model()?
+        let wall_neg = quarter_host_neg.instances[0].clone()
+        wall_neg.frame.yaw_millidegrees = -90_000
+        quarter_host_neg.instances[0] = wall_neg
+        let neg_outcome = resolve_outcome(quarter_host_neg)
+        assert neg_outcome.starts_with("Unsupported :: opening on rotated host ::")
+        assert neg_outcome.contains("placement yaw -90000 millidegrees, normalized 270000")
+        // A rotated room footprint fails typed (quarter turns only).
+        let rotated_room = probe_model()?
+        let rotated_room_inst = rotated_room.instances[3].clone()
+        rotated_room_inst.frame.yaw_millidegrees = 45_000
+        rotated_room.instances[3] = rotated_room_inst
+        let rotated_room_outcome = resolve_outcome(rotated_room)
+        assert rotated_room_outcome.starts_with("Unsupported :: rotated room footprint ::")
+
+        // ---- stale and tampered derived tables fail typed ----
+        let tampered = ok.clone()
+        let entity = tampered.entities.entities[0].clone()
+        entity.kind = .Custom
+        tampered.entities.entities[0] = entity
+        let tampered_outcome = validate_outcome(tampered)
+        assert tampered_outcome.starts_with("InvalidModel ::") && tampered_outcome.contains("stale")
+        // Hand-written JSON carrying a resolution marker is refused typed (a
+        // declared model never holds instance-derived entries).
+        let marked_outcome = from_json_outcome(std.json.encode_pretty(ok))
+        assert marked_outcome.starts_with("InvalidModel ::") && marked_outcome.contains("instance-derived marker")
+
+        // The typed edit surface refuses non-editable parameters typed.
+        let unsupported_parameter = try { scarpa.families.set_type_parameter(ok, "probe-wall", .Sill, 100_000)? }
+        match unsupported_parameter {
+            .Err(error) => match error {
+                .Unsupported { feature, detail } => {
+                    assert feature == "type parameter"
+                    assert detail.contains("is not a parameter of wall type probe-wall")
+                },
+                _ => assert false,
+            },
+            .Ok(_) => assert false,
+        }
+        let unknown_type_edit = try { scarpa.families.set_type_parameter(ok, "missing-type", .Width, 1_000_000)? }
+        assert unknown_type_edit is .Err(scarpa.model.ModelError.UnknownId { kind: "type", id: "missing-type" })
+        // Thickness is not an editable parameter in v6 (the stack sums to it;
+        // no formula restacks materials).
+        assert scarpa.families.parse_type_parameter("thickness") is .None
+        assert scarpa.families.parse_type_parameter("width") is .Some(.Width)
+        // The SDK refuses a direct edit of an instance-derived element typed.
+        let fence = scarpa.geometry.checked_rectangle(0, 0, 4_000_000, 200_000)?
+        let sdk_caps = scarpa.sdk.Capabilities.read_only()
+        let edit_command = scarpa.sdk.Command.EditAssembly { edit: scarpa.sdk.EditAssembly {
+            entity_id: "probe-wall-1",
+            nodes: [scarpa.sdk.NodeFormula { node_id: 0, formula: scarpa.geometry.Formula.Extrusion { rectangle: fence, base_z_um: 0, height_um: 3_000_000 } }],
+            layer_index: 0,
+            target: .Thickness,
+            formula: scarpa.fields.constant(150_000.0)?,
+        } }
+        let edit_attempt = try { scarpa.sdk.preview(sdk_caps, ok, edit_command)? }
+        match edit_attempt {
+            .Err(error) => match error {
+                .Model { error: cause } => match cause {
+                    .Unsupported { feature, detail } => {
+                        assert feature == "edit on an instance-derived element"
+                        assert detail.contains("probe-wall-1")
+                    },
+                    _ => assert false,
+                },
+                _ => assert false,
+            },
+            .Ok(_) => assert false,
+        }
+    }
+}
+
+// ------------------------------------------ opening hosts: frame honesty ----
+
+/// The declared JSON text with one wall instance's placement yaw replaced
+/// (the first `"yaw_millidegrees": 0` after that instance id).
+fn with_wall_yaw(text: str, wall_id: str, new_yaw: str) -> str fails { std.NotFound } {
+    let id_marker = "\"id\": \"${wall_id}\""
+    let id_at = text.find(id_marker)?
+    let tail = text[id_at..text.len()].clone()
+    let yaw_marker = "\"yaw_millidegrees\": 0"
+    let yaw_at = tail.find(yaw_marker)?
+    let cut = id_at + yaw_at
+    let head = text[0..cut].clone()
+    let rest = text[cut + yaw_marker.len()..text.len()].clone()
+    "${head}\"yaw_millidegrees\": ${new_yaw}${rest}"
+}
+
+test "opening instances are exact on identity and half-turn hosts; quarter-turn and oblique hosts are refused" {
+    provide { std.sys.SystemFs } {
+    // ---- yaw 0 control: the unmodified probe ----
+    let upright = scarpa.families.resolve(probe_model()?)?
+    upright.validate()?
+    let upright_report = scarpa.quantities.element_report(upright, "probe-wall-1")?
+    assert close(upright_report.gross_volume_m3, 2.4, 0.000_001)
+    assert close(upright_report.removed_volume_m3, 1.0 * 0.2 * 1.2, 0.000_001)
+    assert close(upright_report.net_volume_m3, 2.16, 0.000_001)
+    let upright_takeoff = scarpa.schedules.takeoff_schedule(upright)?
+    let upright_row = takeoff_row(upright_takeoff, "probe-wall-1")?
+    assert close(opt_area(upright_row.gross_elevation_area_m2), 12.0, 0.000_001)
+    assert close(upright_row.opening_area_m2, 1.2, 0.000_001)
+    assert close(opt_area(upright_row.net_elevation_area_m2), 10.8, 0.000_001)
+
+    // ---- yaw 180000 (half turn): the wall length still runs along world X.
+    // The wall sits at origin (10, 10) so the half turn puts it at
+    // x 6.0..10.0, y 9.8..10.0 m; the opening u (world X) is 7.5..8.5 m.
+    let half = probe_model()?
+    let half_wall = half.instances[0].clone()
+    half_wall.frame.origin_um.x_um = 10_000_000
+    half_wall.frame.origin_um.y_um = 10_000_000
+    half_wall.frame.yaw_millidegrees = 180_000
+    half.instances[0] = half_wall
+    let half_window = half.instances[1].clone()
+    half_window.frame.origin_um.x_um = 7_500_000
+    half.instances[1] = half_window
+    // The probe room is not needed for this test; without it the Scene and
+    // type schedule exercise the moved walls and the hosted opening only.
+    let _ = half.instances.remove(3)?
+    let turned = scarpa.families.resolve(half)?
+    turned.validate()?
+    // The host is a 4.0 x 0.2 x 3.0 m solid baked to the exact world
+    // rectangle; the cut is width x thickness x height (0.24 m3), never
+    // across the wall length.
+    let turned_report = scarpa.quantities.element_report(turned, "probe-wall-1")?
+    assert close(turned_report.gross_volume_m3, 2.4, 0.000_001)
+    assert close(turned_report.removed_volume_m3, 0.24, 0.000_001)
+    assert close(turned_report.net_volume_m3, 2.16, 0.000_001)
+    assert close(turned_report.plan_area_m2, 0.8, 0.000_001)
+    assert turned_report.openings.len() == 1 && turned_report.openings[0].opening_id == "probe-window-1"
+    assert close(turned_report.openings[0].area_m2, 1.2, 0.000_001)
+    assert close(turned_report.openings[0].removed_volume_m3, 0.24, 0.000_001)
+    // The host takeoff gross face is length x height (4.0 x 3.0 = 12.0 m2),
+    // not the thickness direction: 12.0 gross, 1.2 openings, 10.8 net.
+    let turned_takeoff = scarpa.schedules.takeoff_schedule(turned)?
+    let turned_row = takeoff_row(turned_takeoff, "probe-wall-1")?
+    assert close(opt_area(turned_row.gross_elevation_area_m2), 12.0, 0.000_001)
+    assert close(turned_row.opening_area_m2, 1.2, 0.000_001)
+    assert close(opt_area(turned_row.net_elevation_area_m2), 10.8, 0.000_001)
+    // The opening schedule reports the declared size and the sill/head above
+    // the host's evaluated base (0.9 / 2.1 m), with the cut attributed.
+    let turned_openings = scarpa.schedules.opening_schedule(turned)?
+    let seen_window = false
+    for opening in turned_openings.rows {
+        if opening.opening_id == "probe-window-1" {
+            seen_window = true
+            assert close(opening.width_m, 1.0, 0.000_001) && close(opening.height_m, 1.2, 0.000_001)
+            assert close(opening.area_m2, 1.2, 0.000_001)
+            assert close(opt_area(opening.sill_above_host_base_m), 0.9, 0.000_001)
+            assert close(opt_area(opening.head_above_host_base_m), 2.1, 0.000_001)
+            assert opening.cut_attributed
+        }
+    }
+    assert seen_window
+    // The type schedule agrees with the per-element values: both walls are
+    // 4.0 x 3.0 = 12.0 m2 gross; volumes 2.16 + 2.40 = 4.56 m3.
+    let wall_row = type_row(scarpa.families.type_schedule(turned)?, "probe-wall")?
+    assert wall_row.instance_count == 2
+    assert close(wall_row.total_area_m2, 24.0, 0.000_001)
+    assert close(wall_row.total_volume_m3, 4.56, 0.000_001)
+    // Infill pane: 1.0 x 1.2 x 0.024 m.
+    assert close(scarpa.quantities.element_report(turned, "probe-window-1")?.net_volume_m3, 0.028_8, 0.000_001)
+    // The rotated wall WITHOUT an opening (probe-wall-2, yaw 270000) still
+    // reports its own gross face correctly: 4.0 x 3.0 = 12.0 m2.
+    let turned_far = takeoff_row(turned_takeoff, "probe-wall-2")?
+    assert close(opt_area(turned_far.gross_elevation_area_m2), 12.0, 0.000_001)
+    assert turned_far.opening_area_m2 == 0.0
+    assert close(turned_far.net_volume_m3, 2.4, 0.000_001)
+    // Scene graphics: one window reveal for the probe window on the
+    // half-turn host, no door swings, nothing spurious for the quarter-turn
+    // wall.
+    let turned_scene = scarpa.scene.build_scene(turned)?
+    assert turned_scene.reveals.len() == 1 && turned_scene.swings.len() == 0
+
+    // ---- quarter-turn hosts (90000 / 270000) with an opening: typed
+    // refusal, never a cut across the wall length. This is the reviewer's
+    // repro shape: a 2.0 m x 0.2625 m x 3.0 m wall at yaw 90000 would have
+    // been cut across its whole 2.0 m length (removed 0.48 m3, gross 0.788).
+    let quarter_probe = probe_model()?
+    match quarter_probe.types[0] {
+        .Wall { value } => {
+            let copy = value.clone()
+            copy.length_um = 2_000_000
+            copy.thickness_um = 262_500
+            copy.layers = [scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 262_500 }]
+            quarter_probe.types[0] = scarpa.families.ElementType.Wall { value: copy }
+        },
+        _ => assert false,
+    }
+    let quarter_wall_inst = quarter_probe.instances[0].clone()
+    quarter_wall_inst.frame.origin_um.x_um = 20_000_000
+    quarter_wall_inst.frame.yaw_millidegrees = 90_000
+    quarter_probe.instances[0] = quarter_wall_inst
+    let quarter_win_inst = quarter_probe.instances[1].clone()
+    quarter_win_inst.frame.origin_um.x_um = 19_750_000
+    quarter_probe.instances[1] = quarter_win_inst
+    let quarter_outcome = resolve_outcome(quarter_probe)
+    assert quarter_outcome.starts_with("Unsupported :: opening on rotated host ::")
+    assert quarter_outcome.contains("opening instance probe-window-1 hosts on probe-wall-1")
+    assert quarter_outcome.contains("placement yaw 90000 millidegrees, normalized 90000")
+    // The same wall without an opening resolves and reports correctly.
+    let no_opening = probe_model()?
+    match no_opening.types[0] {
+        .Wall { value } => {
+            let copy = value.clone()
+            copy.length_um = 2_000_000
+            copy.thickness_um = 262_500
+            copy.layers = [scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 262_500 }]
+            no_opening.types[0] = scarpa.families.ElementType.Wall { value: copy }
+        },
+        _ => assert false,
+    }
+    let lone_wall = no_opening.instances[0].clone()
+    lone_wall.frame.origin_um.x_um = 20_000_000
+    lone_wall.frame.yaw_millidegrees = 90_000
+    no_opening.instances[0] = lone_wall
+    let _ = no_opening.instances.remove(3)?
+    let _ = no_opening.instances.remove(1)?
+    let lone = scarpa.families.resolve(no_opening)?
+    lone.validate()?
+    let lone_takeoff = scarpa.schedules.takeoff_schedule(lone)?
+    let lone_row = takeoff_row(lone_takeoff, "probe-wall-1")?
+    assert close(opt_area(lone_row.gross_elevation_area_m2), 2.0 * 3.0, 0.000_001)
+    assert lone_row.opening_area_m2 == 0.0
+    assert close(lone_row.net_volume_m3, 2.0 * 0.2625 * 3.0, 0.000_001)
+    let lone_scene = scarpa.scene.build_scene(lone)?
+    assert lone_scene.swings.len() == 0 && lone_scene.reveals.len() == 0
+
+    // ---- end-to-end through the JSON load path: the committed families
+    // fixture with one opening host wall turned to yaw 90000 is refused typed
+    // at load, never silently cut across the wall length.
+    let families_text = std.sys.Fs.read_text(FAMILIES_JSON)?
+    let turned_text = with_wall_yaw(families_text, "wall-s-ground", "90000")?
+    assert turned_text != families_text
+    let load_outcome = from_json_outcome(turned_text)
+    assert load_outcome.starts_with("Unsupported :: opening on rotated host ::")
+    assert load_outcome.contains("opening instance win-band-sw hosts on wall-s-ground")
+    assert load_outcome.contains("placement yaw 90000 millidegrees, normalized 90000")
+    // Positive control: the unmodified committed fixture loads.
+    assert from_json_outcome(families_text) == "ok"
+    }
+}
+
+// --------------------------------- sheet register counts with family panels ----
+
+test "sheet schedule:instances panel prints the register count it actually prints (2N+1); types panel control (3N+2)" {
+    let probe = scarpa.families.resolve(probe_model()?)?
+    probe.validate()?
+    // 4 instances: each row prints area m2 and volume m3 (2 numeric cells)
+    // and the totals line prints the declared-instance count: 2 x 4 + 1 = 9.
+    let instances_panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Instances }]
+    let instances_sheet = scarpa.sheet.render_sheet(probe, scarpa.sheet.SheetSpec { sheet_id: "A501", title: "Instances panel probe", panels: instances_panels })?
+    assert instances_sheet.panel_count == 1 && instances_sheet.view_count == 0 && instances_sheet.schedule_count == 1
+    assert instances_sheet.derived_values == 9
+    assert instances_sheet.register_line == "FACTS 0 / DERIVED 9 / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing"
+    // The printed values are the per-instance closed-form area/volume values.
+    let svg = instances_sheet.svg
+    assert svg.contains(">probe-wall-1</text>") && svg.contains(">probe-room-1</text>")
+    assert svg.contains(">12.000</text>") && svg.contains(">2.400</text>")
+    assert svg.contains(">1.200</text>") && svg.contains(">0.240</text>")
+    assert svg.contains(">6.000</text>") && svg.contains(">16.200</text>")
+    assert svg.contains("Totals: 4 declared instances")
+    // Types panel control: 3 types x 3 numeric cells (instances, total area,
+    // total volume) + 2 totals (declared types, instances) = 11.
+    let types_panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Types }]
+    let types_sheet = scarpa.sheet.render_sheet(probe, scarpa.sheet.SheetSpec { sheet_id: "A502", title: "Types panel probe", panels: types_panels })?
+    assert types_sheet.derived_values == 11
+    assert types_sheet.register_line.contains("FACTS 0 / DERIVED 11 / ESTIMATES 0")
+    assert types_sheet.svg.contains("Totals: 3 declared types; 4 instances")
+    // The standalone instances schedule keeps its own six-numeric-column
+    // count (origin x/y/z, yaw, area, volume): 1 + 6N = 25 for 4 instances.
+    assert scarpa.schedules.schedule_derived_count(probe, .Instances)? == 25
+    assert scarpa.schedules.schedule_derived_count(probe, .Types)? == 11
+    let standalone = scarpa.schedules.render_schedule_text(probe, .Instances)?
+    assert standalone.contains("FACTS 0 / DERIVED 25 / ESTIMATES 0")
+}
+
+// --------------------------------------------------- declared JSON round trip ----
+
+test "family declarations serialize as a declared projection and round-trip deterministically" {
+    provide { std.sys.SystemFs } {
+        let families = scarpa.examples.office_archetype_families()?
+        let families_b = scarpa.examples.office_archetype_families()?
+        assert families.to_json()? == families_b.to_json()?
+        let committed = std.sys.Fs.read_text(FAMILIES_JSON)?
+        assert families.to_json()? == committed
+        // The serialized model is the declared projection: types and
+        // instances only, with no instance-derived entity tables and no
+        // resolution marker.
+        let text = committed
+        assert text.contains("\"schema_version\": 6")
+        assert text.contains("\"types\": [") && text.contains("\"instances\": [")
+        assert text.contains("\"type_id\": \"meeting-room\"") && text.contains("\"overrides\"") && text.contains("\"host_id\": \"wall-s-ground\"")
+        assert !text.contains("family_instance_id")
+        let raw = std.json.decode<scarpa.model.Building>(text)?
+        assert raw.types.len() == 39 && raw.instances.len() == 479
+        assert raw.entities.entities.len() == 0 && raw.entities.geometry.len() == 0
+        assert raw.entities.spaces.len() == 0 && raw.entities.openings.len() == 0
+        // The type record carries named typed parameters, not free-form
+        // formulas: no expression / formula record appears in a type.
+        assert text.contains("\"length_um\": 38000000") && text.contains("\"thickness_um\": 300000")
+        assert text.contains("\"material_id\": \"precast-concrete\"")
+        assert text.contains("\"datum\": \"LevelBase\"") && text.contains("\"datum\": \"LevelTop\"")
+        assert text.contains("\"environment\": \"Exterior\"") && text.contains("\"environment\": \"Interior\"")
+        assert !text.contains("Expression") && !text.contains("\"formula\"") && !text.contains("\"expression\"")
+        // Loading resolves the declarations back to the same building and
+        // digest; a second save is byte-identical.
+        let reloaded = load(FAMILIES_JSON)?
+        assert reloaded == families && reloaded.design_hash() == families.design_hash()
+        assert reloaded.to_json()? == committed
+        // The committed authored office fixture is unchanged by the new
+        // fixture (its own JSON is the authored element model, schema v6).
+        let office_text = std.sys.Fs.read_text(OFFICE_JSON)?
+        assert !office_text.contains("\"types\"") && !office_text.contains("\"type_id\"")
+    }
+}
+
+fn families_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "l1", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 250 },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A101",
+        title: "Mid-rise office archetype: general arrangement - ground plan, typical floor L1 plan, section y = 19 m and elevation -Y",
+        panels: panels,
+    }
+}
+
+fn families_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveY }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveX }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeX }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 250 },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A201",
+        title: "Mid-rise office archetype: four principal elevations",
+        panels: panels,
+    }
+}
+
+test "committed families artifacts are byte-identical to regeneration; rows equal the authored office schedules" {
+    provide { std.sys.SystemFs } {
+        let families = load(FAMILIES_JSON)?
+        let prefix = "office-archetype-families"
+        // Renders: byte-identical to the committed SVG files.
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-plan-ground.svg")? == scarpa.render.render_building(families, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-plan-l1.svg")? == scarpa.render.render_building(families, .PlanCut { level_id: "l1", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-plan-l6.svg")? == scarpa.render.render_building(families, .PlanCut { level_id: "l6", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-section-y19m.svg")? == scarpa.render.render_building(families, .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-section-x13m5.svg")? == scarpa.render.render_building(families, .SectionCut { axis: 0, position_um: 13_500_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-elevation-minus-y.svg")? == scarpa.render.render_building(families, .ElevationFrom { side: .NegativeY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-elevation-plus-y.svg")? == scarpa.render.render_building(families, .ElevationFrom { side: .PositiveY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-elevation-plus-x.svg")? == scarpa.render.render_building(families, .ElevationFrom { side: .PositiveX })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-elevation-minus-x.svg")? == scarpa.render.render_building(families, .ElevationFrom { side: .NegativeX })?.svg
+        // Sheets.
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-sheet-a101.svg")? == scarpa.sheet.render_sheet(families, families_sheet_a101_spec())?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-sheet-a201.svg")? == scarpa.sheet.render_sheet(families, families_sheet_a201_spec())?.svg
+        let sheet = scarpa.sheet.render_sheet(families, families_sheet_a101_spec())?
+        assert sheet.register_line.starts_with("FACTS 0 / DERIVED ")
+        assert sheet.register_line.ends_with("; model-derived drawing from the declared nominal model — not a surveyed drawing")
+        assert sheet.svg.contains("nominal source, not a surveyed building")
+        // Schedules, text and SVG, for every kind including the new family
+        // kinds.
+        for kind in [scarpa.schedules.ScheduleKind.Spaces, .Openings, .Takeoff, .Types, .Instances] {
+            let key = kind.key()
+            let text = scarpa.schedules.render_schedule_text(families, kind)?
+            assert std.sys.Fs.read_text("docs/schedules/${prefix}-${key}.txt")? == text
+            assert std.sys.Fs.read_text("docs/schedules/${prefix}-${key}.svg")? == scarpa.schedules.render_schedule_svg(families, kind)?
+            assert text.contains("Model: schema v6 | design ")
+            assert text.contains("FACTS 0 / DERIVED ")
+            assert text.contains("/ ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building")
+            // Determinism: the second call is byte-identical.
+            assert scarpa.schedules.render_schedule_text(families, kind)? == text
+            assert scarpa.schedules.render_schedule_svg(families, kind)? == scarpa.schedules.render_schedule_svg(families, kind)?
+        }
+        let types_text = std.sys.Fs.read_text("docs/schedules/${prefix}-types.txt")?
+        assert types_text.contains("FACTS 0 / DERIVED 119 / ESTIMATES 0")
+        assert types_text.contains("Totals: 39 declared types; 479 instances")
+        assert types_text.contains("meeting-room | room | 21 | 592.200 | 1776.600")
+        let instances_text = std.sys.Fs.read_text("docs/schedules/${prefix}-instances.txt")?
+        assert instances_text.contains("FACTS 0 / DERIVED 2875 / ESTIMATES 0")
+        assert instances_text.contains("Totals: 479 declared instances")
+        // Committed schedules match the committed authored office schedules
+        // row-for-row (the columns header, every row and the totals/footers
+        // are identical; only the building header and design digest differ).
+        for key in ["spaces", "openings", "takeoff"] {
+            let family_rows = rows_from_columns(std.sys.Fs.read_text("docs/schedules/office-archetype-families-${key}.txt")?)
+            let office_rows = rows_from_columns(std.sys.Fs.read_text("docs/schedules/office-archetype-${key}.txt")?)
+            assert family_rows == office_rows && family_rows.len() > 100
+        }
+        // The authored office artifacts are still the committed ones.
+        let office = load(OFFICE_JSON)?
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-spaces.txt")? == scarpa.schedules.render_schedule_text(office, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-openings.txt")? == scarpa.schedules.render_schedule_text(office, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-takeoff.txt")? == scarpa.schedules.render_schedule_text(office, .Takeoff)?
+    }
+}
+
+// ------------------------------------- SDK queries and CLI facing paths ----
+
+test "type schedule and instance list are SDK queries and CLI schedule kinds; edit-type runs through the SDK" {
+    provide { std.sys.SystemFs } {
+        let families = load(FAMILIES_JSON)?
+        let caps = scarpa.sdk.Capabilities.read_only()
+        // SDK: the type schedule query equals the core query.
+        match scarpa.sdk.query(families, caps, .TypeSchedule)? {
+            .TypeSchedule { schedule } => {
+                assert schedule == scarpa.families.type_schedule(families)?
+                assert schedule.rows.len() == 39 && schedule.instance_count == 479
+            },
+            _ => assert false,
+        }
+        match scarpa.sdk.query(families, caps, .InstancesByType { type_id: "meeting-room" })? {
+            .InstancesByType { type_id, instances } => {
+                assert type_id == "meeting-room" && instances.len() == 21
+                assert instances == scarpa.families.instances_by_type(families, "meeting-room")?
+            },
+            _ => assert false,
+        }
+        // An unknown type id fails with the typed UnknownId inside SdkError.
+        let unknown_attempt = try { scarpa.sdk.query(families, caps, .InstancesByType { type_id: "no-such-type" })? }
+        assert unknown_attempt is .Err(scarpa.sdk.SdkError.Model { error: scarpa.model.ModelError.UnknownId { kind: "type", id: "no-such-type" } })
+        // Capability rule: no read capability -> typed Forbidden.
+        let no_caps = scarpa.sdk.Capabilities { can_read: false, can_commit: false, budget: families.budget }
+        let forbidden = try { scarpa.sdk.query(families, no_caps, .TypeSchedule)? }
+        assert forbidden is .Err(scarpa.sdk.SdkError.Forbidden { operation: "query", capability: "read" })
+        // A model with no declared types has an empty type schedule and an
+        // unknown type id is typed UnknownId, never an empty silent success.
+        let house = load("examples/ordinary-house.scarpa.json")?
+        match scarpa.sdk.query(house, caps, .TypeSchedule)? {
+            .TypeSchedule { schedule } => assert schedule.rows.len() == 0 && schedule.type_count == 0 && schedule.instance_count == 0,
+            _ => assert false,
+        }
+        let house_attempt = try { scarpa.sdk.query(house, caps, .InstancesByType { type_id: "anything" })? }
+        assert house_attempt is .Err(scarpa.sdk.SdkError.Model { error: scarpa.model.ModelError.UnknownId { kind: "type", id: "anything" } })
+    }
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        create_build_dir()
+        let families = load(FAMILIES_JSON)?
+        // CLI: generate the families fixture; it matches the committed JSON.
+        let generated = "build/phase6-families.json"
+        assert scarpa.cli.dispatch(["example", "office-archetype-families", generated.clone()])? == 0
+        assert std.sys.Fs.read_text(generated)? == std.sys.Fs.read_text(FAMILIES_JSON)?
+        // CLI: the new schedule kinds write the committed bytes.
+        for kind in ["types", "instances"] {
+            let out_path = "build/phase6-${kind}.txt"
+            assert scarpa.cli.dispatch(["schedule", FAMILIES_JSON, out_path.clone(), kind.clone()])? == 0
+            assert std.sys.Fs.read_text(out_path)? == std.sys.Fs.read_text("docs/schedules/office-archetype-families-${kind}.txt")?
+            let svg_path = "build/phase6-${kind}.svg"
+            assert scarpa.cli.dispatch(["schedule", FAMILIES_JSON, svg_path.clone(), kind.clone()])? == 0
+            assert std.sys.Fs.read_text(svg_path)? == std.sys.Fs.read_text("docs/schedules/office-archetype-families-${kind}.svg")?
+        }
+        // CLI: an unknown schedule kind is a usage error naming all five kinds.
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["schedule", FAMILIES_JSON, "build/phase6-bad.txt", "bogus"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("spaces, openings, takeoff, types or instances")
+        // CLI: edit-type edits a type, re-resolves every instance and saves
+        // the validated candidate; two runs are byte-identical.
+        std.sys.Stdio.Capture.clear_stdout()
+        let families_before = load(FAMILIES_JSON)?
+        assert scarpa.cli.dispatch(["edit-type", FAMILIES_JSON, "meeting-room", "width", "6500000", "build/phase6-edited-a.json"])? == 0
+        let edit_line = std.sys.Stdio.Capture.stdout_text()?
+        assert edit_line.contains("Edited office-archetype-families: type meeting-room width 6000000 -> 6500000 um; 21 affected instances")
+        assert edit_line.contains("design ${families_before.design_hash()[0..12].clone()} ->")
+        assert scarpa.cli.dispatch(["edit-type", FAMILIES_JSON, "meeting-room", "width", "6500000", "build/phase6-edited-b.json"])? == 0
+        assert std.sys.Fs.read_text("build/phase6-edited-a.json")? == std.sys.Fs.read_text("build/phase6-edited-b.json")?
+        let edited = load("build/phase6-edited-a.json")?
+        assert close(space_area(edited, "ground-meet-1")?, 6.5 * 4.7, 0.000_001)
+        assert close(scarpa.schedules.space_schedule(edited)?.total_floor_area_m2, 9559.6725, 0.000_001)
+        // The original committed fixture is untouched by the edit.
+        assert std.sys.Fs.read_text(FAMILIES_JSON)? == scarpa.examples.office_archetype_families()?.to_json()?
+        // CLI usage errors for edit-type.
+        assert scarpa.cli.dispatch(["edit-type", FAMILIES_JSON, "meeting-room", "thickness", "100000", "build/phase6-bad.json"])? == 2
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["edit-type", FAMILIES_JSON, "meeting-room", "width", "abc", "build/phase6-bad.json"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("edit-type VALUE_UM must be an integer")
+        assert !std.sys.Fs.exists("build/phase6-bad.json")?
+        // A typed refusal writes no output file and keeps the typed error.
+        std.sys.Stdio.Capture.clear_stderr()
+        let bad_parameter = dispatch_outcome(["edit-type", FAMILIES_JSON, "meeting-room", "sill", "100000", "build/phase6-bad.json"])
+        assert bad_parameter == "Unsupported :: type parameter"
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("unsupported type parameter")
+        assert !std.sys.Fs.exists("build/phase6-bad.json")?
+        // A sheet panel carrying the type schedule composes and fails typed
+        // when a table (the 479-row instance list) does not fit its panel.
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.Schedule { kind: .Types },
+            scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 500 },
+        ]
+        let types_sheet = try { scarpa.sheet.render_sheet(families, scarpa.sheet.SheetSpec { sheet_id: "A401", title: "Office types and elevation", panels: panels })? }
+        assert types_sheet is .Ok(_)
+        let too_many: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Instances }]
+        let overflow_sheet = try { scarpa.sheet.render_sheet(families, scarpa.sheet.SheetSpec { sheet_id: "A402", title: "Instance list", panels: too_many })? }
+        match overflow_sheet {
+            .Err(error) => match error {
+                .Unsupported { feature, detail } => {
+                    assert feature == "sheet schedule fit"
+                    assert detail.contains("schedule instances has 479 rows")
+                },
+                _ => assert false,
+            },
+            .Ok(_) => assert false,
+        }
+    }
+}
+
+// ------------------------------------------------------- scale sanity (D7) ----
+
+test "a 300-instance wall family resolves, edits and reports deterministically" {
+    let base = probe_base()?
+    let types: Vec<scarpa.families.ElementType> = [
+        scarpa.families.ElementType.Wall { value: scarpa.families.WallType {
+            id: "scale-wall", kind: .Wall, length_um: 4_000_000, thickness_um: 200_000, height_um: 3_000_000,
+            layers: [scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 200_000 }], datum: .LevelBase, environment: .Some(.Interior),
+        } },
+    ]
+    base.types = types
+    let instances: Vec<scarpa.families.FamilyInstance> = []
+    for i in 0..300 {
+        let x_um = (i % 20).to_i64() * 5_000_000
+        let y_um = (i / 20).to_i64() * 5_000_000
+        instances.push(scarpa.families.FamilyInstance {
+            id: "scale-wall-${i}", type_id: "scale-wall", level_id: "ground", frame: probe_frame(x_um, y_um, 0),
+        })
+    }
+    base.instances = instances
+    let resolved = scarpa.families.resolve(base)?
+    resolved.validate()?
+    assert resolved.entities.entities.len() == 300
+    assert resolved.entities.geometry.len() == 300 && resolved.entities.spaces.len() == 0
+    assert scarpa.families.instance_count_of(resolved, "scale-wall") == 300
+    let schedule = scarpa.families.type_schedule(resolved)?
+    let before_row = type_row(schedule, "scale-wall")?
+    assert before_row.instance_count == 300
+    assert close(before_row.total_area_m2, 300.0 * 4.0 * 3.0, 0.000_001)
+    assert close(before_row.total_volume_m3, 300.0 * 4.0 * 0.2 * 3.0, 0.000_001)
+    // Edit the single wall type: all 300 instances change together.
+    let edited = scarpa.families.set_type_parameter(resolved, "scale-wall", .Length, 3_500_000)?
+    edited.validate()?
+    let after_schedule = scarpa.families.type_schedule(edited)?
+    let after_row = type_row(after_schedule, "scale-wall")?
+    assert after_row.instance_count == 300
+    assert close(after_row.total_area_m2, 300.0 * 3.5 * 3.0, 0.000_001)
+    assert close(after_row.total_volume_m3, 300.0 * 3.5 * 0.2 * 3.0, 0.000_001)
+    assert edited.design_hash() != resolved.design_hash()
+    // Determinism: the same edit yields identical JSON bytes; every instance
+    // element report moved with the type.
+    let edited_b = scarpa.families.set_type_parameter(resolved, "scale-wall", .Length, 3_500_000)?
+    assert edited.to_json()? == edited_b.to_json()?
+    let first = scarpa.quantities.element_report(edited, "scale-wall-0")?
+    let last = scarpa.quantities.element_report(edited, "scale-wall-299")?
+    assert close(first.plan_area_m2, 3.5 * 0.2, 0.000_001) && close(first.net_volume_m3, 2.1, 0.000_001)
+    assert close(last.plan_area_m2, 3.5 * 0.2, 0.000_001) && close(last.net_volume_m3, 2.1, 0.000_001)
+    // Removing one instance is stale until re-resolved, then it propagates.
+    let fewer = edited.clone()
+    let _ = fewer.instances.pop()?
+    let stale_outcome = validate_outcome(fewer)
+    assert stale_outcome.starts_with("InvalidModel ::") && stale_outcome.contains("has no declared instance scale-wall-299")
+    let refreshed = scarpa.families.resolve(fewer.clone())?
+    refreshed.validate()?
+    assert refreshed.entities.entities.len() == 299
+    assert type_row(scarpa.families.type_schedule(refreshed)?, "scale-wall")?.instance_count == 299
+}

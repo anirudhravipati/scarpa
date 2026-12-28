@@ -1,0 +1,856 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="2731" viewBox="0 0 1120 2731" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<title>Scarpa schedule — declared spaces (floor areas) — office-archetype-families</title>
+<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
+<rect x="0" y="0" width="1120" height="2731" fill="#F1EEE7"/>
+<rect x="16" y="16" width="1088" height="2699" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — declared spaces (floor areas) [spaces]</text>
+<text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)</text>
+<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design af1bf84b6a8b | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="90.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 361 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
+<text x="28" y="105.0" font-size="11" fill="#4B5560">Basis: floor area and floor perimeter are closed-form measurements of each space&apos;s authored 2D footprint profile; a declared space is not an inferred room. Spaces without a declared footprint</text>
+<text x="28" y="119.0" font-size="11" fill="#4B5560">report no area.</text>
+<text x="28" y="133.0" font-size="11" fill="#4B5560">Note: declared space, not an inferred room; areas are derived from the declared boundary profile geometry, never inferred from surrounding walls and not measured on site.</text>
+<text x="28" y="147.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
+<line x1="28.0" y1="158.0" x2="1092.0" y2="158.0" stroke="#9A9484" stroke-width="0.8"/>
+<text x="28.0" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">space_id</text>
+<text x="161.2" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">name</text>
+<text x="469.9" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">level</text>
+<text x="516.3" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">boundary_count</text>
+<text x="622.7" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">floor_area_m2</text>
+<text x="721.7" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">floor_perimeter_m</text>
+<text x="845.6" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">basis</text>
+<text x="28.0" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-open-south</text>
+<text x="161.2" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office south (G)</text>
+<text x="469.9" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
+<text x="622.7" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">385.498</text>
+<text x="721.7" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="198.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-open-west</text>
+<text x="161.2" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office west (G)</text>
+<text x="469.9" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="219.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-open-east</text>
+<text x="161.2" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office east (G)</text>
+<text x="469.9" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="240.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-open-north</text>
+<text x="161.2" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office north (G)</text>
+<text x="469.9" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">474.980</text>
+<text x="721.7" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="261.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-meet-1</text>
+<text x="161.2" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 1 (G)</text>
+<text x="469.9" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="282.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-meet-2</text>
+<text x="161.2" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 2 (G)</text>
+<text x="469.9" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="303.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-meet-3</text>
+<text x="161.2" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 3 (G)</text>
+<text x="469.9" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="324.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-core-circulation</text>
+<text x="161.2" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">Core circulation: lift lobby, passage and WC corridor (G)</text>
+<text x="469.9" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="622.7" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">76.260</text>
+<text x="721.7" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">79.400</text>
+<text x="845.6" y="345.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-stair-1</text>
+<text x="161.2" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 1 (G)</text>
+<text x="469.9" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="366.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-stair-2</text>
+<text x="161.2" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 2 (G)</text>
+<text x="469.9" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="387.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-lifts</text>
+<text x="161.2" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">Lift wells (G)</text>
+<text x="469.9" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">24.700</text>
+<text x="721.7" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">20.600</text>
+<text x="845.6" y="408.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-plant-riser</text>
+<text x="161.2" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">Plant and riser (G)</text>
+<text x="469.9" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">9.880</text>
+<text x="721.7" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">12.800</text>
+<text x="845.6" y="429.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-it-comms</text>
+<text x="161.2" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">IT / comms room (G)</text>
+<text x="469.9" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">9.500</text>
+<text x="721.7" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">12.600</text>
+<text x="845.6" y="450.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-wc-male</text>
+<text x="161.2" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">Male WC (G)</text>
+<text x="469.9" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="471.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-wc-female</text>
+<text x="161.2" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">Female WC (G)</text>
+<text x="469.9" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="492.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-wc-accessible</text>
+<text x="161.2" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">Accessible WC (G)</text>
+<text x="469.9" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">9.300</text>
+<text x="721.7" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">12.200</text>
+<text x="845.6" y="513.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">ground-cleaner-store</text>
+<text x="161.2" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">Cleaner store (G)</text>
+<text x="469.9" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">ground</text>
+<text x="516.3" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">8.680</text>
+<text x="721.7" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">11.800</text>
+<text x="845.6" y="534.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-open-south</text>
+<text x="161.2" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office south (L1)</text>
+<text x="469.9" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
+<text x="622.7" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">385.498</text>
+<text x="721.7" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="555.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-open-west</text>
+<text x="161.2" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office west (L1)</text>
+<text x="469.9" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="576.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-open-east</text>
+<text x="161.2" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office east (L1)</text>
+<text x="469.9" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="597.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-open-north</text>
+<text x="161.2" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office north (L1)</text>
+<text x="469.9" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">474.980</text>
+<text x="721.7" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="618.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-meet-1</text>
+<text x="161.2" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 1 (L1)</text>
+<text x="469.9" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="639.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-meet-2</text>
+<text x="161.2" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 2 (L1)</text>
+<text x="469.9" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="660.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-meet-3</text>
+<text x="161.2" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 3 (L1)</text>
+<text x="469.9" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="681.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-core-circulation</text>
+<text x="161.2" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">Core circulation: lift lobby, passage and WC corridor (L1)</text>
+<text x="469.9" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="622.7" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">76.260</text>
+<text x="721.7" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">79.400</text>
+<text x="845.6" y="702.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-stair-1</text>
+<text x="161.2" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 1 (L1)</text>
+<text x="469.9" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="723.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-stair-2</text>
+<text x="161.2" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 2 (L1)</text>
+<text x="469.9" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="744.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-lifts</text>
+<text x="161.2" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">Lift wells (L1)</text>
+<text x="469.9" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">24.700</text>
+<text x="721.7" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">20.600</text>
+<text x="845.6" y="765.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-plant-riser</text>
+<text x="161.2" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">Plant and riser (L1)</text>
+<text x="469.9" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">9.880</text>
+<text x="721.7" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">12.800</text>
+<text x="845.6" y="786.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-it-comms</text>
+<text x="161.2" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">IT / comms room (L1)</text>
+<text x="469.9" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">9.500</text>
+<text x="721.7" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">12.600</text>
+<text x="845.6" y="807.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-wc-male</text>
+<text x="161.2" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">Male WC (L1)</text>
+<text x="469.9" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="828.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-wc-female</text>
+<text x="161.2" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">Female WC (L1)</text>
+<text x="469.9" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="849.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-wc-accessible</text>
+<text x="161.2" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">Accessible WC (L1)</text>
+<text x="469.9" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">9.300</text>
+<text x="721.7" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">12.200</text>
+<text x="845.6" y="870.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">l1-cleaner-store</text>
+<text x="161.2" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">Cleaner store (L1)</text>
+<text x="469.9" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">l1</text>
+<text x="516.3" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">8.680</text>
+<text x="721.7" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">11.800</text>
+<text x="845.6" y="891.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-open-south</text>
+<text x="161.2" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office south (L2)</text>
+<text x="469.9" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
+<text x="622.7" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">385.498</text>
+<text x="721.7" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="912.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-open-west</text>
+<text x="161.2" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office west (L2)</text>
+<text x="469.9" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="933.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="954.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-open-east</text>
+<text x="161.2" y="954.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office east (L2)</text>
+<text x="469.9" y="954.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="954.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="954.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="954.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="954.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="975.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-open-north</text>
+<text x="161.2" y="975.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office north (L2)</text>
+<text x="469.9" y="975.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="975.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="975.0" font-size="10.5" font-weight="400" fill="#1B222A">474.980</text>
+<text x="721.7" y="975.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="975.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="996.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-meet-1</text>
+<text x="161.2" y="996.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 1 (L2)</text>
+<text x="469.9" y="996.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="996.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="996.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="996.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="996.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1017.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-meet-2</text>
+<text x="161.2" y="1017.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 2 (L2)</text>
+<text x="469.9" y="1017.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1017.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1017.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="1017.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="1017.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1038.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-meet-3</text>
+<text x="161.2" y="1038.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 3 (L2)</text>
+<text x="469.9" y="1038.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1038.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1038.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="1038.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="1038.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1059.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-core-circulation</text>
+<text x="161.2" y="1059.0" font-size="10.5" font-weight="400" fill="#1B222A">Core circulation: lift lobby, passage and WC corridor (L2)</text>
+<text x="469.9" y="1059.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1059.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="622.7" y="1059.0" font-size="10.5" font-weight="400" fill="#1B222A">76.260</text>
+<text x="721.7" y="1059.0" font-size="10.5" font-weight="400" fill="#1B222A">79.400</text>
+<text x="845.6" y="1059.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1080.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-stair-1</text>
+<text x="161.2" y="1080.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 1 (L2)</text>
+<text x="469.9" y="1080.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1080.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1080.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="1080.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="1080.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1101.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-stair-2</text>
+<text x="161.2" y="1101.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 2 (L2)</text>
+<text x="469.9" y="1101.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1101.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1101.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="1101.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="1101.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1122.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-lifts</text>
+<text x="161.2" y="1122.0" font-size="10.5" font-weight="400" fill="#1B222A">Lift wells (L2)</text>
+<text x="469.9" y="1122.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1122.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1122.0" font-size="10.5" font-weight="400" fill="#1B222A">24.700</text>
+<text x="721.7" y="1122.0" font-size="10.5" font-weight="400" fill="#1B222A">20.600</text>
+<text x="845.6" y="1122.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1143.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-plant-riser</text>
+<text x="161.2" y="1143.0" font-size="10.5" font-weight="400" fill="#1B222A">Plant and riser (L2)</text>
+<text x="469.9" y="1143.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1143.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1143.0" font-size="10.5" font-weight="400" fill="#1B222A">9.880</text>
+<text x="721.7" y="1143.0" font-size="10.5" font-weight="400" fill="#1B222A">12.800</text>
+<text x="845.6" y="1143.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1164.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-it-comms</text>
+<text x="161.2" y="1164.0" font-size="10.5" font-weight="400" fill="#1B222A">IT / comms room (L2)</text>
+<text x="469.9" y="1164.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1164.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1164.0" font-size="10.5" font-weight="400" fill="#1B222A">9.500</text>
+<text x="721.7" y="1164.0" font-size="10.5" font-weight="400" fill="#1B222A">12.600</text>
+<text x="845.6" y="1164.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1185.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-wc-male</text>
+<text x="161.2" y="1185.0" font-size="10.5" font-weight="400" fill="#1B222A">Male WC (L2)</text>
+<text x="469.9" y="1185.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1185.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1185.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="1185.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="1185.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1206.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-wc-female</text>
+<text x="161.2" y="1206.0" font-size="10.5" font-weight="400" fill="#1B222A">Female WC (L2)</text>
+<text x="469.9" y="1206.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1206.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1206.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="1206.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="1206.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1227.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-wc-accessible</text>
+<text x="161.2" y="1227.0" font-size="10.5" font-weight="400" fill="#1B222A">Accessible WC (L2)</text>
+<text x="469.9" y="1227.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1227.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1227.0" font-size="10.5" font-weight="400" fill="#1B222A">9.300</text>
+<text x="721.7" y="1227.0" font-size="10.5" font-weight="400" fill="#1B222A">12.200</text>
+<text x="845.6" y="1227.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1248.0" font-size="10.5" font-weight="400" fill="#1B222A">l2-cleaner-store</text>
+<text x="161.2" y="1248.0" font-size="10.5" font-weight="400" fill="#1B222A">Cleaner store (L2)</text>
+<text x="469.9" y="1248.0" font-size="10.5" font-weight="400" fill="#1B222A">l2</text>
+<text x="516.3" y="1248.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1248.0" font-size="10.5" font-weight="400" fill="#1B222A">8.680</text>
+<text x="721.7" y="1248.0" font-size="10.5" font-weight="400" fill="#1B222A">11.800</text>
+<text x="845.6" y="1248.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1269.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-open-south</text>
+<text x="161.2" y="1269.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office south (L3)</text>
+<text x="469.9" y="1269.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1269.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
+<text x="622.7" y="1269.0" font-size="10.5" font-weight="400" fill="#1B222A">385.498</text>
+<text x="721.7" y="1269.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="1269.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1290.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-open-west</text>
+<text x="161.2" y="1290.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office west (L3)</text>
+<text x="469.9" y="1290.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1290.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1290.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="1290.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="1290.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1311.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-open-east</text>
+<text x="161.2" y="1311.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office east (L3)</text>
+<text x="469.9" y="1311.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1311.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1311.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="1311.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="1311.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1332.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-open-north</text>
+<text x="161.2" y="1332.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office north (L3)</text>
+<text x="469.9" y="1332.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1332.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1332.0" font-size="10.5" font-weight="400" fill="#1B222A">474.980</text>
+<text x="721.7" y="1332.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="1332.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1353.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-meet-1</text>
+<text x="161.2" y="1353.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 1 (L3)</text>
+<text x="469.9" y="1353.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1353.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1353.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="1353.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="1353.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1374.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-meet-2</text>
+<text x="161.2" y="1374.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 2 (L3)</text>
+<text x="469.9" y="1374.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1374.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1374.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="1374.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="1374.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1395.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-meet-3</text>
+<text x="161.2" y="1395.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 3 (L3)</text>
+<text x="469.9" y="1395.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1395.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1395.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="1395.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="1395.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1416.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-core-circulation</text>
+<text x="161.2" y="1416.0" font-size="10.5" font-weight="400" fill="#1B222A">Core circulation: lift lobby, passage and WC corridor (L3)</text>
+<text x="469.9" y="1416.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1416.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="622.7" y="1416.0" font-size="10.5" font-weight="400" fill="#1B222A">76.260</text>
+<text x="721.7" y="1416.0" font-size="10.5" font-weight="400" fill="#1B222A">79.400</text>
+<text x="845.6" y="1416.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1437.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-stair-1</text>
+<text x="161.2" y="1437.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 1 (L3)</text>
+<text x="469.9" y="1437.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1437.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1437.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="1437.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="1437.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1458.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-stair-2</text>
+<text x="161.2" y="1458.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 2 (L3)</text>
+<text x="469.9" y="1458.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1458.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1458.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="1458.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="1458.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1479.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-lifts</text>
+<text x="161.2" y="1479.0" font-size="10.5" font-weight="400" fill="#1B222A">Lift wells (L3)</text>
+<text x="469.9" y="1479.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1479.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1479.0" font-size="10.5" font-weight="400" fill="#1B222A">24.700</text>
+<text x="721.7" y="1479.0" font-size="10.5" font-weight="400" fill="#1B222A">20.600</text>
+<text x="845.6" y="1479.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1500.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-plant-riser</text>
+<text x="161.2" y="1500.0" font-size="10.5" font-weight="400" fill="#1B222A">Plant and riser (L3)</text>
+<text x="469.9" y="1500.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1500.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1500.0" font-size="10.5" font-weight="400" fill="#1B222A">9.880</text>
+<text x="721.7" y="1500.0" font-size="10.5" font-weight="400" fill="#1B222A">12.800</text>
+<text x="845.6" y="1500.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1521.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-it-comms</text>
+<text x="161.2" y="1521.0" font-size="10.5" font-weight="400" fill="#1B222A">IT / comms room (L3)</text>
+<text x="469.9" y="1521.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1521.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1521.0" font-size="10.5" font-weight="400" fill="#1B222A">9.500</text>
+<text x="721.7" y="1521.0" font-size="10.5" font-weight="400" fill="#1B222A">12.600</text>
+<text x="845.6" y="1521.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1542.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-wc-male</text>
+<text x="161.2" y="1542.0" font-size="10.5" font-weight="400" fill="#1B222A">Male WC (L3)</text>
+<text x="469.9" y="1542.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1542.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1542.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="1542.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="1542.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1563.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-wc-female</text>
+<text x="161.2" y="1563.0" font-size="10.5" font-weight="400" fill="#1B222A">Female WC (L3)</text>
+<text x="469.9" y="1563.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1563.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1563.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="1563.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="1563.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1584.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-wc-accessible</text>
+<text x="161.2" y="1584.0" font-size="10.5" font-weight="400" fill="#1B222A">Accessible WC (L3)</text>
+<text x="469.9" y="1584.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1584.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1584.0" font-size="10.5" font-weight="400" fill="#1B222A">9.300</text>
+<text x="721.7" y="1584.0" font-size="10.5" font-weight="400" fill="#1B222A">12.200</text>
+<text x="845.6" y="1584.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1605.0" font-size="10.5" font-weight="400" fill="#1B222A">l3-cleaner-store</text>
+<text x="161.2" y="1605.0" font-size="10.5" font-weight="400" fill="#1B222A">Cleaner store (L3)</text>
+<text x="469.9" y="1605.0" font-size="10.5" font-weight="400" fill="#1B222A">l3</text>
+<text x="516.3" y="1605.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1605.0" font-size="10.5" font-weight="400" fill="#1B222A">8.680</text>
+<text x="721.7" y="1605.0" font-size="10.5" font-weight="400" fill="#1B222A">11.800</text>
+<text x="845.6" y="1605.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1626.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-open-south</text>
+<text x="161.2" y="1626.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office south (L4)</text>
+<text x="469.9" y="1626.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1626.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
+<text x="622.7" y="1626.0" font-size="10.5" font-weight="400" fill="#1B222A">385.498</text>
+<text x="721.7" y="1626.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="1626.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1647.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-open-west</text>
+<text x="161.2" y="1647.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office west (L4)</text>
+<text x="469.9" y="1647.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1647.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1647.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="1647.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="1647.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1668.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-open-east</text>
+<text x="161.2" y="1668.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office east (L4)</text>
+<text x="469.9" y="1668.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1668.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1668.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="1668.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="1668.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1689.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-open-north</text>
+<text x="161.2" y="1689.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office north (L4)</text>
+<text x="469.9" y="1689.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1689.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1689.0" font-size="10.5" font-weight="400" fill="#1B222A">474.980</text>
+<text x="721.7" y="1689.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="1689.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1710.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-meet-1</text>
+<text x="161.2" y="1710.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 1 (L4)</text>
+<text x="469.9" y="1710.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1710.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1710.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="1710.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="1710.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1731.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-meet-2</text>
+<text x="161.2" y="1731.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 2 (L4)</text>
+<text x="469.9" y="1731.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1731.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1731.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="1731.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="1731.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1752.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-meet-3</text>
+<text x="161.2" y="1752.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 3 (L4)</text>
+<text x="469.9" y="1752.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1752.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="1752.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="1752.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="1752.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1773.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-core-circulation</text>
+<text x="161.2" y="1773.0" font-size="10.5" font-weight="400" fill="#1B222A">Core circulation: lift lobby, passage and WC corridor (L4)</text>
+<text x="469.9" y="1773.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1773.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="622.7" y="1773.0" font-size="10.5" font-weight="400" fill="#1B222A">76.260</text>
+<text x="721.7" y="1773.0" font-size="10.5" font-weight="400" fill="#1B222A">79.400</text>
+<text x="845.6" y="1773.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1794.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-stair-1</text>
+<text x="161.2" y="1794.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 1 (L4)</text>
+<text x="469.9" y="1794.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1794.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1794.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="1794.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="1794.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1815.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-stair-2</text>
+<text x="161.2" y="1815.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 2 (L4)</text>
+<text x="469.9" y="1815.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1815.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1815.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="1815.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="1815.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1836.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-lifts</text>
+<text x="161.2" y="1836.0" font-size="10.5" font-weight="400" fill="#1B222A">Lift wells (L4)</text>
+<text x="469.9" y="1836.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1836.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1836.0" font-size="10.5" font-weight="400" fill="#1B222A">24.700</text>
+<text x="721.7" y="1836.0" font-size="10.5" font-weight="400" fill="#1B222A">20.600</text>
+<text x="845.6" y="1836.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1857.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-plant-riser</text>
+<text x="161.2" y="1857.0" font-size="10.5" font-weight="400" fill="#1B222A">Plant and riser (L4)</text>
+<text x="469.9" y="1857.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1857.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1857.0" font-size="10.5" font-weight="400" fill="#1B222A">9.880</text>
+<text x="721.7" y="1857.0" font-size="10.5" font-weight="400" fill="#1B222A">12.800</text>
+<text x="845.6" y="1857.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1878.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-it-comms</text>
+<text x="161.2" y="1878.0" font-size="10.5" font-weight="400" fill="#1B222A">IT / comms room (L4)</text>
+<text x="469.9" y="1878.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1878.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1878.0" font-size="10.5" font-weight="400" fill="#1B222A">9.500</text>
+<text x="721.7" y="1878.0" font-size="10.5" font-weight="400" fill="#1B222A">12.600</text>
+<text x="845.6" y="1878.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1899.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-wc-male</text>
+<text x="161.2" y="1899.0" font-size="10.5" font-weight="400" fill="#1B222A">Male WC (L4)</text>
+<text x="469.9" y="1899.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1899.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1899.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="1899.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="1899.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1920.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-wc-female</text>
+<text x="161.2" y="1920.0" font-size="10.5" font-weight="400" fill="#1B222A">Female WC (L4)</text>
+<text x="469.9" y="1920.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1920.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1920.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="1920.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="1920.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1941.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-wc-accessible</text>
+<text x="161.2" y="1941.0" font-size="10.5" font-weight="400" fill="#1B222A">Accessible WC (L4)</text>
+<text x="469.9" y="1941.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1941.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1941.0" font-size="10.5" font-weight="400" fill="#1B222A">9.300</text>
+<text x="721.7" y="1941.0" font-size="10.5" font-weight="400" fill="#1B222A">12.200</text>
+<text x="845.6" y="1941.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1962.0" font-size="10.5" font-weight="400" fill="#1B222A">l4-cleaner-store</text>
+<text x="161.2" y="1962.0" font-size="10.5" font-weight="400" fill="#1B222A">Cleaner store (L4)</text>
+<text x="469.9" y="1962.0" font-size="10.5" font-weight="400" fill="#1B222A">l4</text>
+<text x="516.3" y="1962.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="1962.0" font-size="10.5" font-weight="400" fill="#1B222A">8.680</text>
+<text x="721.7" y="1962.0" font-size="10.5" font-weight="400" fill="#1B222A">11.800</text>
+<text x="845.6" y="1962.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="1983.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-open-south</text>
+<text x="161.2" y="1983.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office south (L5)</text>
+<text x="469.9" y="1983.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="1983.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
+<text x="622.7" y="1983.0" font-size="10.5" font-weight="400" fill="#1B222A">385.498</text>
+<text x="721.7" y="1983.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="1983.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2004.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-open-west</text>
+<text x="161.2" y="2004.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office west (L5)</text>
+<text x="469.9" y="2004.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2004.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2004.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="2004.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="2004.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2025.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-open-east</text>
+<text x="161.2" y="2025.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office east (L5)</text>
+<text x="469.9" y="2025.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2025.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2025.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="2025.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="2025.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2046.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-open-north</text>
+<text x="161.2" y="2046.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office north (L5)</text>
+<text x="469.9" y="2046.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2046.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2046.0" font-size="10.5" font-weight="400" fill="#1B222A">474.980</text>
+<text x="721.7" y="2046.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="2046.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2067.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-meet-1</text>
+<text x="161.2" y="2067.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 1 (L5)</text>
+<text x="469.9" y="2067.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2067.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2067.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="2067.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="2067.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2088.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-meet-2</text>
+<text x="161.2" y="2088.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 2 (L5)</text>
+<text x="469.9" y="2088.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2088.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2088.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="2088.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="2088.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2109.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-meet-3</text>
+<text x="161.2" y="2109.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 3 (L5)</text>
+<text x="469.9" y="2109.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2109.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2109.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="2109.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="2109.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2130.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-core-circulation</text>
+<text x="161.2" y="2130.0" font-size="10.5" font-weight="400" fill="#1B222A">Core circulation: lift lobby, passage and WC corridor (L5)</text>
+<text x="469.9" y="2130.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2130.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="622.7" y="2130.0" font-size="10.5" font-weight="400" fill="#1B222A">76.260</text>
+<text x="721.7" y="2130.0" font-size="10.5" font-weight="400" fill="#1B222A">79.400</text>
+<text x="845.6" y="2130.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2151.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-stair-1</text>
+<text x="161.2" y="2151.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 1 (L5)</text>
+<text x="469.9" y="2151.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2151.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2151.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="2151.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="2151.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2172.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-stair-2</text>
+<text x="161.2" y="2172.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 2 (L5)</text>
+<text x="469.9" y="2172.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2172.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2172.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="2172.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="2172.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2193.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-lifts</text>
+<text x="161.2" y="2193.0" font-size="10.5" font-weight="400" fill="#1B222A">Lift wells (L5)</text>
+<text x="469.9" y="2193.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2193.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2193.0" font-size="10.5" font-weight="400" fill="#1B222A">24.700</text>
+<text x="721.7" y="2193.0" font-size="10.5" font-weight="400" fill="#1B222A">20.600</text>
+<text x="845.6" y="2193.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2214.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-plant-riser</text>
+<text x="161.2" y="2214.0" font-size="10.5" font-weight="400" fill="#1B222A">Plant and riser (L5)</text>
+<text x="469.9" y="2214.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2214.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2214.0" font-size="10.5" font-weight="400" fill="#1B222A">9.880</text>
+<text x="721.7" y="2214.0" font-size="10.5" font-weight="400" fill="#1B222A">12.800</text>
+<text x="845.6" y="2214.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2235.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-it-comms</text>
+<text x="161.2" y="2235.0" font-size="10.5" font-weight="400" fill="#1B222A">IT / comms room (L5)</text>
+<text x="469.9" y="2235.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2235.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2235.0" font-size="10.5" font-weight="400" fill="#1B222A">9.500</text>
+<text x="721.7" y="2235.0" font-size="10.5" font-weight="400" fill="#1B222A">12.600</text>
+<text x="845.6" y="2235.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2256.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-wc-male</text>
+<text x="161.2" y="2256.0" font-size="10.5" font-weight="400" fill="#1B222A">Male WC (L5)</text>
+<text x="469.9" y="2256.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2256.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2256.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="2256.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="2256.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2277.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-wc-female</text>
+<text x="161.2" y="2277.0" font-size="10.5" font-weight="400" fill="#1B222A">Female WC (L5)</text>
+<text x="469.9" y="2277.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2277.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2277.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="2277.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="2277.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2298.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-wc-accessible</text>
+<text x="161.2" y="2298.0" font-size="10.5" font-weight="400" fill="#1B222A">Accessible WC (L5)</text>
+<text x="469.9" y="2298.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2298.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2298.0" font-size="10.5" font-weight="400" fill="#1B222A">9.300</text>
+<text x="721.7" y="2298.0" font-size="10.5" font-weight="400" fill="#1B222A">12.200</text>
+<text x="845.6" y="2298.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2319.0" font-size="10.5" font-weight="400" fill="#1B222A">l5-cleaner-store</text>
+<text x="161.2" y="2319.0" font-size="10.5" font-weight="400" fill="#1B222A">Cleaner store (L5)</text>
+<text x="469.9" y="2319.0" font-size="10.5" font-weight="400" fill="#1B222A">l5</text>
+<text x="516.3" y="2319.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2319.0" font-size="10.5" font-weight="400" fill="#1B222A">8.680</text>
+<text x="721.7" y="2319.0" font-size="10.5" font-weight="400" fill="#1B222A">11.800</text>
+<text x="845.6" y="2319.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2340.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-open-south</text>
+<text x="161.2" y="2340.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office south (L6)</text>
+<text x="469.9" y="2340.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2340.0" font-size="10.5" font-weight="400" fill="#1B222A">6</text>
+<text x="622.7" y="2340.0" font-size="10.5" font-weight="400" fill="#1B222A">385.498</text>
+<text x="721.7" y="2340.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="2340.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2361.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-open-west</text>
+<text x="161.2" y="2361.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office west (L6)</text>
+<text x="469.9" y="2361.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2361.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2361.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="2361.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="2361.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2382.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-open-east</text>
+<text x="161.2" y="2382.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office east (L6)</text>
+<text x="469.9" y="2382.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2382.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2382.0" font-size="10.5" font-weight="400" fill="#1B222A">104.400</text>
+<text x="721.7" y="2382.0" font-size="10.5" font-weight="400" fill="#1B222A">41.400</text>
+<text x="845.6" y="2382.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2403.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-open-north</text>
+<text x="161.2" y="2403.0" font-size="10.5" font-weight="400" fill="#1B222A">Open office north (L6)</text>
+<text x="469.9" y="2403.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2403.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2403.0" font-size="10.5" font-weight="400" fill="#1B222A">474.980</text>
+<text x="721.7" y="2403.0" font-size="10.5" font-weight="400" fill="#1B222A">100.200</text>
+<text x="845.6" y="2403.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2424.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-meet-1</text>
+<text x="161.2" y="2424.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 1 (L6)</text>
+<text x="469.9" y="2424.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2424.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2424.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="2424.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="2424.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2445.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-meet-2</text>
+<text x="161.2" y="2445.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 2 (L6)</text>
+<text x="469.9" y="2445.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2445.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2445.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="2445.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="2445.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2466.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-meet-3</text>
+<text x="161.2" y="2466.0" font-size="10.5" font-weight="400" fill="#1B222A">Meeting room 3 (L6)</text>
+<text x="469.9" y="2466.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2466.0" font-size="10.5" font-weight="400" fill="#1B222A">5</text>
+<text x="622.7" y="2466.0" font-size="10.5" font-weight="400" fill="#1B222A">28.200</text>
+<text x="721.7" y="2466.0" font-size="10.5" font-weight="400" fill="#1B222A">21.400</text>
+<text x="845.6" y="2466.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2487.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-core-circulation</text>
+<text x="161.2" y="2487.0" font-size="10.5" font-weight="400" fill="#1B222A">Core circulation: lift lobby, passage and WC corridor (L6)</text>
+<text x="469.9" y="2487.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2487.0" font-size="10.5" font-weight="400" fill="#1B222A">7</text>
+<text x="622.7" y="2487.0" font-size="10.5" font-weight="400" fill="#1B222A">76.260</text>
+<text x="721.7" y="2487.0" font-size="10.5" font-weight="400" fill="#1B222A">79.400</text>
+<text x="845.6" y="2487.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2508.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-stair-1</text>
+<text x="161.2" y="2508.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 1 (L6)</text>
+<text x="469.9" y="2508.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2508.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2508.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="2508.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="2508.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2529.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-stair-2</text>
+<text x="161.2" y="2529.0" font-size="10.5" font-weight="400" fill="#1B222A">Stair 2 (L6)</text>
+<text x="469.9" y="2529.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2529.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2529.0" font-size="10.5" font-weight="400" fill="#1B222A">21.120</text>
+<text x="721.7" y="2529.0" font-size="10.5" font-weight="400" fill="#1B222A">22.400</text>
+<text x="845.6" y="2529.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2550.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-lifts</text>
+<text x="161.2" y="2550.0" font-size="10.5" font-weight="400" fill="#1B222A">Lift wells (L6)</text>
+<text x="469.9" y="2550.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2550.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2550.0" font-size="10.5" font-weight="400" fill="#1B222A">24.700</text>
+<text x="721.7" y="2550.0" font-size="10.5" font-weight="400" fill="#1B222A">20.600</text>
+<text x="845.6" y="2550.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2571.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-plant-riser</text>
+<text x="161.2" y="2571.0" font-size="10.5" font-weight="400" fill="#1B222A">Plant and riser (L6)</text>
+<text x="469.9" y="2571.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2571.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2571.0" font-size="10.5" font-weight="400" fill="#1B222A">9.880</text>
+<text x="721.7" y="2571.0" font-size="10.5" font-weight="400" fill="#1B222A">12.800</text>
+<text x="845.6" y="2571.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2592.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-it-comms</text>
+<text x="161.2" y="2592.0" font-size="10.5" font-weight="400" fill="#1B222A">IT / comms room (L6)</text>
+<text x="469.9" y="2592.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2592.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2592.0" font-size="10.5" font-weight="400" fill="#1B222A">9.500</text>
+<text x="721.7" y="2592.0" font-size="10.5" font-weight="400" fill="#1B222A">12.600</text>
+<text x="845.6" y="2592.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2613.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-wc-male</text>
+<text x="161.2" y="2613.0" font-size="10.5" font-weight="400" fill="#1B222A">Male WC (L6)</text>
+<text x="469.9" y="2613.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2613.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2613.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="2613.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="2613.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2634.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-wc-female</text>
+<text x="161.2" y="2634.0" font-size="10.5" font-weight="400" fill="#1B222A">Female WC (L6)</text>
+<text x="469.9" y="2634.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2634.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2634.0" font-size="10.5" font-weight="400" fill="#1B222A">12.090</text>
+<text x="721.7" y="2634.0" font-size="10.5" font-weight="400" fill="#1B222A">14.000</text>
+<text x="845.6" y="2634.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2655.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-wc-accessible</text>
+<text x="161.2" y="2655.0" font-size="10.5" font-weight="400" fill="#1B222A">Accessible WC (L6)</text>
+<text x="469.9" y="2655.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2655.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2655.0" font-size="10.5" font-weight="400" fill="#1B222A">9.300</text>
+<text x="721.7" y="2655.0" font-size="10.5" font-weight="400" fill="#1B222A">12.200</text>
+<text x="845.6" y="2655.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2676.0" font-size="10.5" font-weight="400" fill="#1B222A">l6-cleaner-store</text>
+<text x="161.2" y="2676.0" font-size="10.5" font-weight="400" fill="#1B222A">Cleaner store (L6)</text>
+<text x="469.9" y="2676.0" font-size="10.5" font-weight="400" fill="#1B222A">l6</text>
+<text x="516.3" y="2676.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="622.7" y="2676.0" font-size="10.5" font-weight="400" fill="#1B222A">8.680</text>
+<text x="721.7" y="2676.0" font-size="10.5" font-weight="400" fill="#1B222A">11.800</text>
+<text x="845.6" y="2676.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="2703.0" font-size="11.5" font-weight="700" fill="#1B222A">Totals: 119 declared spaces; 119 with a declared footprint area; 0 without; total declared floor area 9510.323 m2</text>
+</svg>

@@ -133,6 +133,12 @@ pub enum Query {
     TakeoffSchedule,
     /// Composed documentation sheet (views, schedules, titleblock, register).
     Sheet { spec: scarpa.sheet.SheetSpec },
+    /// Declared element types with instance counts and closed-form area/volume
+    /// totals over their resolved instances (schema v6).
+    TypeSchedule,
+    /// Instances of one declared type in declaration order (schema v6); an
+    /// unknown type id fails with `UnknownId { kind: "type", id }`.
+    InstancesByType { type_id: str },
 }
 
 /// Typed query result; every variant carries the model's own typed value or
@@ -162,6 +168,8 @@ pub enum QueryResult {
     OpeningSchedule { schedule: scarpa.schedules.OpeningSchedule },
     TakeoffSchedule { schedule: scarpa.schedules.TakeoffSchedule },
     Sheet { summary: scarpa.sheet.SheetSummary },
+    TypeSchedule { schedule: scarpa.families.TypeSchedule },
+    InstancesByType { type_id: str, instances: Vec<scarpa.families.InstanceView> },
 }
 
 fn opening_view(building: scarpa.model.Building, entry: scarpa.ecs.Entry<scarpa.ecs.Opening>) -> OpeningView {
@@ -277,6 +285,8 @@ fn run_query(building: scarpa.model.Building, request: Query) -> QueryResult fai
         .OpeningSchedule => .OpeningSchedule { schedule: scarpa.schedules.opening_schedule(building)? },
         .TakeoffSchedule => .TakeoffSchedule { schedule: scarpa.schedules.takeoff_schedule(building)? },
         .Sheet { spec } => .Sheet { summary: scarpa.sheet.render_sheet(building, spec)? },
+        .TypeSchedule => .TypeSchedule { schedule: scarpa.families.type_schedule(building)? },
+        .InstancesByType { type_id } => .InstancesByType { type_id: type_id.clone(), instances: scarpa.families.instances_by_type(building, type_id)? },
     }
 }
 
@@ -300,6 +310,8 @@ pub const COMMAND_EDIT_ASSEMBLY: str = "edit-assembly"
 pub const COMMAND_EDIT_ASSEMBLY_VERSION: u64 = 1
 pub const COMMAND_RENAME_BUILDING: str = "rename-building"
 pub const COMMAND_RENAME_BUILDING_VERSION: u64 = 1
+pub const COMMAND_EDIT_TYPE: str = "edit-type"
+pub const COMMAND_EDIT_TYPE_VERSION: u64 = 1
 
 /// One geometry formula edit addressed by stable geometry node id.
 @derive(std.Eq)
@@ -328,17 +340,28 @@ pub struct RenameBuilding {
     pub new_name: str,
 }
 
+/// Command (c) `edit-type` v1: edits one numeric type parameter and re-resolves
+/// every instance of that type through a validated candidate building.
+@derive(std.Eq)
+pub struct EditType {
+    pub type_id: str,
+    pub parameter: scarpa.families.TypeParameter,
+    pub value_um: i64,
+}
+
 /// Typed command. Names and versions are part of the replayable contract.
 @derive(std.Eq)
 pub enum Command {
     EditAssembly { edit: EditAssembly },
     RenameBuilding { edit: RenameBuilding },
+    EditType { edit: EditType },
 }
 
 pub fn Command.name(command: Command) -> str {
     match command {
         .EditAssembly { .. } => COMMAND_EDIT_ASSEMBLY,
         .RenameBuilding { .. } => COMMAND_RENAME_BUILDING,
+        .EditType { .. } => COMMAND_EDIT_TYPE,
     }
 }
 
@@ -346,6 +369,7 @@ pub fn Command.version(command: Command) -> u64 {
     match command {
         .EditAssembly { .. } => COMMAND_EDIT_ASSEMBLY_VERSION,
         .RenameBuilding { .. } => COMMAND_RENAME_BUILDING_VERSION,
+        .EditType { .. } => COMMAND_EDIT_TYPE_VERSION,
     }
 }
 
@@ -363,6 +387,13 @@ pub enum ChangeDetail {
         formula: scarpa.fields.Expression,
     },
     RenameBuilding { before_name: str, after_name: str },
+    EditType {
+        type_id: str,
+        parameter: scarpa.families.TypeParameter,
+        before_value_um: i64,
+        after_value_um: i64,
+        affected_instances: u64,
+    },
 }
 
 @derive(std.Eq)
@@ -431,6 +462,7 @@ fn preflight_command(command: Command) -> () fails { SdkError } {
                 fail .InvalidCommand { command: COMMAND_RENAME_BUILDING, detail: "new building name must be nonempty and not whitespace-only" }
             }
         },
+        .EditType { .. } => {},
     }
 }
 
@@ -444,6 +476,9 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
             // ProgramEdit.assembly exactly so replay events stay identical.
             if edit.nodes.len() == 0 { fail .InvalidModel { detail: "assembly edit requires at least one geometry node" } }
             let current = building.entities.geometry(edit.entity_id)?
+            if building.entities.entity(edit.entity_id)?.family_instance_id is .Some(_) {
+                fail .Unsupported { feature: "edit on an instance-derived element", detail: "element ${edit.entity_id} is resolved from a family instance; edit the family type and re-resolve instead" }
+            }
             if current.source.tree.program_version != 1 { fail .InvalidModel { detail: "assembly edit requires geometry program version 1" } }
             let edited = Set.new<u64>()
             for node in edit.nodes {
@@ -495,6 +530,32 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                 after_design_hash: after,
                 design_hash_changed: changed,
                 detail: .RenameBuilding { before_name: building.name.clone(), after_name: edit.new_name.clone() },
+            }
+            (candidate, summary)
+        },
+        .EditType { edit } => {
+            let .Some(existing) = scarpa.families.find_type(building.types, edit.type_id) else {
+                fail .UnknownId { kind: "type", id: edit.type_id.clone() }
+            }
+            let before_value = scarpa.families.type_parameter_value(existing, edit.parameter)?
+            let candidate = scarpa.families.set_type_parameter(building, edit.type_id, edit.parameter, edit.value_um)?
+            candidate.validate()?
+            let after = candidate.design_hash()
+            let changed = after != before
+            let summary = ChangeSummary {
+                command: command_name,
+                command_version: command_version,
+                target_id: edit.type_id.clone(),
+                before_design_hash: before,
+                after_design_hash: after,
+                design_hash_changed: changed,
+                detail: .EditType {
+                    type_id: edit.type_id.clone(),
+                    parameter: edit.parameter,
+                    before_value_um: before_value,
+                    after_value_um: edit.value_um,
+                    affected_instances: scarpa.families.instance_count_of(candidate, edit.type_id),
+                },
             }
             (candidate, summary)
         },

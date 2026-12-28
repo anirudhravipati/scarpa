@@ -174,8 +174,14 @@ not recorded.
   lineweight hierarchy, the `Roof (TOS)` level kind, exterior/interior
   assembly designation and sheet page selection (A3/A2/A1/A0) are
   **implemented**; see [docs/phase5-annotations.md](../phase5-annotations.md).
-  Still not modelled: hatch patterns, PDF export, paginated schedule sheets,
-  families/types/instances.
+  Still not modelled: hatch patterns, PDF export, paginated schedule sheets.
+  **Phase 6 update (families, schema v6):** element types and family instances
+  are implemented; the same office archetype is re-expressed as 39 types and
+  479 instances in the parallel fixture
+  [`office-archetype-families.scarpa.json`](../../examples/office-archetype-families.scarpa.json)
+  (see [docs/fixtures/office-archetype-families.md](office-archetype-families.md)
+  and [docs/phase6-families.md](../phase6-families.md)). This authored fixture,
+  its digest `d9cc30dad950` and its element data are unchanged by Phase 6.
 
 ## 6. Measured timings (this host; pack D7 table in [docs/performance.md](../performance.md))
 

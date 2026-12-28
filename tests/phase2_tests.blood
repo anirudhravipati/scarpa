@@ -423,7 +423,7 @@ test "space, opening and takeoff schedules are computed from the evaluated model
 test "schedules follow model edits: the insulated wall takeoff changes after the inspection edit" {
     provide { std.sys.SystemFs } {
     let wall = load(WALL)?
-    assert wall.schema_version == 5
+    assert wall.schema_version == 6
     // The migrated v1 wall keeps its declared boundary-list space with NO
     // floor area (no footprint was invented by migration).
     let space = scarpa.spaces.space_report(wall, "room-01")?
@@ -473,7 +473,7 @@ test "schedules are deterministic text and SVG with register line, digest and es
     assert text == scarpa.schedules.render_schedule_text(building, .Spaces)?
     assert text.contains("Scarpa schedule — declared spaces (floor areas) [spaces]")
     assert text.contains("Building: rooms-probe — Phase 2 probe")
-    assert text.contains("Model: schema v5 | design ")
+    assert text.contains("Model: schema v6 | design ")
     assert text.contains("units: m, m2, m3 | values printed to 0.001")
     assert text.contains("Register: FACTS 0 / DERIVED 14 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building")
     assert text.contains("rect-room | Rectangular room | (unassigned) | 1 | 6.000 | 10.000 | declared footprint profile (closed form, arc-exact)")
@@ -738,16 +738,16 @@ test "sheet requests fail typed: unknown level, bad scale, panel count, schedule
 
 // ------------------------------------------- schema v4/v5 + migration ----
 
-test "schema v3 migrates explicitly through v4 to v5 preserving geometry, hashes and declared spaces" {
+test "schema v3 migrates explicitly through v4 and v5 to v6 preserving geometry, hashes and declared spaces" {
     provide { std.sys.SystemFs } {
         let house = scarpa.examples.ordinary_house()?
         // Serialize, relabel as schema 3, and reload: migration adds nothing
         // and preserves declared spaces, footprints, digest and evaluated data.
         let current_text = house.to_json()?
-        let v3_text = current_text.replace("\"schema_version\": 5", "\"schema_version\": 3")
+        let v3_text = current_text.replace("\"schema_version\": 6", "\"schema_version\": 3")
         assert v3_text != current_text
         let migrated = scarpa.model.Building.from_json(v3_text)?
-        assert migrated.schema_version == 5
+        assert migrated.schema_version == 6
         assert migrated.design_hash() == house.design_hash()
         assert migrated.entities.spaces.len() == 5
         assert migrated.source_facts.len() == 0
@@ -763,8 +763,10 @@ test "schema v3 migrates explicitly through v4 to v5 preserving geometry, hashes
         assert decoded.schema_version == 3
         let stepped_v4 = scarpa.model.migrate_v3_to_v4(decoded)?
         assert stepped_v4.schema_version == 4 && stepped_v4.design_hash() == house.design_hash()
-        let stepped = scarpa.model.migrate_v4_to_v5(stepped_v4)?
-        assert stepped.schema_version == 5 && stepped.design_hash() == house.design_hash()
+        let stepped_v5 = scarpa.model.migrate_v4_to_v5(stepped_v4)?
+        assert stepped_v5.schema_version == 5 && stepped_v5.design_hash() == house.design_hash()
+        let stepped = scarpa.model.migrate_v5_to_v6(stepped_v5)?
+        assert stepped.schema_version == 6 && stepped.design_hash() == house.design_hash()
         // Each migration entry requires its own schema input.
         let wrong_entry = try { scarpa.model.migrate_v3_to_v4(house)? }
         match wrong_entry {
@@ -782,19 +784,28 @@ test "schema v3 migrates explicitly through v4 to v5 preserving geometry, hashes
             },
             .Ok(_) => assert false,
         }
+        let wrong_v6 = try { scarpa.model.migrate_v5_to_v6(house)? }
+        match wrong_v6 {
+            .Err(error) => match error {
+                .InvalidModel { detail } => assert detail.contains("v5 to v6 migration requires schema_version 5 input"),
+                _ => assert false,
+            },
+            .Ok(_) => assert false,
+        }
         // A boundary-list-only space serializes without footprint / level_id,
         // and a pre-v5 model serializes without the optional source_facts field.
         let wall_text = load(WALL)?.to_json()?
         assert !wall_text.contains("\"footprint\"") && !wall_text.contains("\"level_id\"")
         assert !wall_text.contains("\"source_facts\"") && !wall_text.contains("DocumentedReconstruction")
-        assert wall_text.contains("\"schema_version\": 5")
+        assert wall_text.contains("\"schema_version\": 6")
+        assert !wall_text.contains("\"types\"") && !wall_text.contains("family_instance_id")
         // Legacy insulated wall digest is unchanged by schema v5.
         let wall = load(WALL)?
         assert wall.design_hash()[0..12].clone() == "6b222819a37c"
         // Wave-field digest is unchanged too.
         let wave = scarpa.examples.wave_field_roof()?
         assert wave.design_hash()[0..12].clone() == "7577213a4a30"
-        assert wave.schema_version == 5
+        assert wave.schema_version == 6
     }
 }
 
@@ -1142,7 +1153,7 @@ test "sheet titleblock wraps long tokens inside its column and fails typed when 
 test "standalone schedule SVG columns are measured so headers never overlap" {
     let house = scarpa.examples.ordinary_house()?
     for kind in [scarpa.schedules.ScheduleKind.Spaces, .Openings, .Takeoff] {
-        let expected_gaps: u64 = match kind { .Spaces => 6, .Openings => 12, .Takeoff => 11 }
+        let expected_gaps: u64 = match kind { .Spaces => 6, .Openings => 12, .Takeoff => 11, _ => 0 }
         let svg = scarpa.schedules.render_schedule_svg(house, kind)?
         let ys: Vec<f64> = []
         let xs: Vec<f64> = []

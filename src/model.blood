@@ -134,13 +134,23 @@ pub struct Building {
     /// and swing side in the host frame, never inferred). Omitted from JSON
     /// when empty; excluded from the design hash.
     @std.Json(omit_empty) pub door_swings: Vec<scarpa.annotations.DoorSwingSpec> = [],
+    /// Phase 6 (schema v6) element types: named, bounded parameter records
+    /// (wall, column, slab, opening, room). Omitted from JSON when empty so
+    /// every pre-v6 design encoding and hash is unchanged.
+    @std.Json(omit_empty) pub types: Vec<scarpa.families.ElementType> = [],
+    /// Phase 6 (schema v6) family instances: placed references to a declared
+    /// type on a level at an origin + yaw frame with documented nullable
+    /// overrides. Resolution materialises each instance as an ordinary store
+    /// element (marked `Entity.family_instance_id`). Omitted from JSON when
+    /// empty so every pre-v6 design encoding and hash is unchanged.
+    @std.Json(omit_empty) pub instances: Vec<scarpa.families.FamilyInstance> = [],
 }
 
-/// Current building schema version. v5 adds the optional source-provenance
-/// ledger and the documented-reconstruction representation variant (an absent
-/// ledger serializes without the field, so every pre-v5 design hash is
-/// unchanged).
-pub const CURRENT_SCHEMA_VERSION: u64 = 5
+/// Current building schema version. v6 adds declared element types and family
+/// instances; both are omitted from JSON when empty and resolved into the
+/// ordinary store tables on load, so every pre-v6 design hash and every
+/// pre-v6 artifact is unchanged.
+pub const CURRENT_SCHEMA_VERSION: u64 = 6
 
 @derive(std.Eq, std.Show)
 pub enum ModelError {
@@ -162,6 +172,8 @@ struct DesignFingerprint {
     @std.Json(omit_empty) levels: Vec<scarpa.datums.Level> = [],
     @std.Json(omit_empty) grids: Vec<scarpa.datums.Grid> = [],
     @std.Json(omit_empty) source_facts: Vec<SourceFact> = [],
+    @std.Json(omit_empty) types: Vec<scarpa.families.ElementType> = [],
+    @std.Json(omit_empty) instances: Vec<scarpa.families.FamilyInstance> = [],
 }
 
 /// Design-fingerprint projection of the level stack: only geometry-bearing
@@ -221,6 +233,8 @@ pub fn Building.design_hash(building: Building) -> str {
         levels: fingerprint_levels(building.levels),
         grids: building.grids.clone(),
         source_facts: building.source_facts.clone(),
+        types: building.types.clone(),
+        instances: building.instances.clone(),
     })
 }
 
@@ -316,6 +330,7 @@ fn validate_content(building: Building) -> () fails { ModelError } {
         fail .InvalidModel { detail: "site coordinates/azimuth convention are invalid or unsupported" }
     }
     building.entities.validate_tables(building.budget)?
+    scarpa.families.validate_families(building)?
     validate_source_facts(building)?
     scarpa.annotations.validate_annotations(building)?
     for space in building.entities.spaces {
@@ -582,9 +597,24 @@ pub fn migrate_v3_to_v4(building: Building) -> Building fails { ModelError } {
 /// ledger (`source_facts`) and the documented-reconstruction representation.
 /// Nothing is inferred: a migrated building gains no ledger entry and no
 /// documented-reconstruction source, so its design hash, geometry and
-/// evaluated outputs are unchanged.
+/// evaluated outputs are unchanged. It returns a schema-5 building;
+/// `Building.from_json` then applies `migrate_v5_to_v6`.
 pub fn migrate_v4_to_v5(building: Building) -> Building fails { ModelError } {
     if building.schema_version != 4 { fail .InvalidModel { detail: "v4 to v5 migration requires schema_version 4 input" } }
+    let upgraded = building.clone()
+    upgraded.schema_version = 5
+    upgraded.entities.reindex()?
+    validate_content(upgraded)?
+    upgraded
+}
+
+/// Explicit v5 -> v6 migration. Schema 6 adds optional declared element types
+/// (`types`) and family instances (`instances`). Nothing is inferred: a
+/// migrated building declares no type and no instance, and resolution of an
+/// empty declaration list is the identity, so its design hash, geometry and
+/// evaluated outputs are unchanged.
+pub fn migrate_v5_to_v6(building: Building) -> Building fails { ModelError } {
+    if building.schema_version != 5 { fail .InvalidModel { detail: "v5 to v6 migration requires schema_version 5 input" } }
     let upgraded = building.clone()
     upgraded.schema_version = CURRENT_SCHEMA_VERSION
     upgraded.entities.reindex()?
@@ -601,28 +631,53 @@ pub fn Building.from_json(text: str) -> Building fails { std.json.Bad, ModelErro
             decoded.schema_version = 2
             let v3 = migrate_v2_to_v3(decoded)?
             let v4 = migrate_v3_to_v4(v3)?
-            migrate_v4_to_v5(v4)?
+            let v5 = migrate_v4_to_v5(v4)?
+            migrate_v5_to_v6(v5)?
         },
         3 => {
             let decoded = std.json.decode<Building>(text)?
             decoded.schema_version = 3
             let v4 = migrate_v3_to_v4(decoded)?
-            migrate_v4_to_v5(v4)?
+            let v5 = migrate_v4_to_v5(v4)?
+            migrate_v5_to_v6(v5)?
         },
         4 => {
             let decoded = std.json.decode<Building>(text)?
             decoded.schema_version = 4
-            migrate_v4_to_v5(decoded)?
+            let v5 = migrate_v4_to_v5(decoded)?
+            migrate_v5_to_v6(v5)?
         },
-        5 => std.json.decode<Building>(text)?,
+        5 => migrate_v5_to_v6(std.json.decode<Building>(text)?)?,
+        6 => {
+            let decoded = std.json.decode<Building>(text)?
+            // A declared v6 model never carries resolved instance-derived
+            // entries: they are rebuilt from the declarations on load. A hand-
+            // written marker is refused typed rather than stripped silently.
+            for entity in decoded.entities.entities {
+                if entity.family_instance_id is .Some(_) {
+                    fail .InvalidModel { detail: "declared model JSON carries the instance-derived marker on entity ${entity.id}; instance-derived elements are generated by resolution and are never part of a declared model" }
+                }
+            }
+            decoded
+        },
         _ => fail .InvalidModel { detail: "unsupported building schema_version $version" },
     }
-    building.entities.reindex()?
-    building.validate()?
-    building
+    let resolved = scarpa.families.resolve(move building)?
+    resolved.entities.reindex()?
+    resolved.validate()?
+    resolved
 }
 
+/// Serialise the validated resolved building as its declared projection: the
+/// authored store (instance-derived entries are generated by resolution and
+/// are never written) beside the `types` and `instances` declarations. Both
+/// declaration lists are omitted when empty, so every pre-v6 encoding is
+/// unchanged.
 pub fn Building.to_json(b: Building) -> str fails { ModelError } {
     b.validate()?
-    std.json.encode_pretty(b)
+    let out = b.clone()
+    let declared = scarpa.families.declared_store(b)
+    declared.reindex()?
+    out.entities = declared
+    std.json.encode_pretty(out)
 }

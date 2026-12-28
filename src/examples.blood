@@ -2297,3 +2297,383 @@ pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
     building.validate()?
     building
 }
+
+// ===========================================================================
+// GP-03 families re-expression — the same authored UK mid-rise office
+// archetype declared as 39 typed element templates (types) and 479 family
+// instances (schema v6): 7 storeys of 8 columns (56 instances), 3 meeting
+// rooms per storey (21 room instances), ribbon windows (15 instances),
+// doors (106 instances) and every slab, wall and partition.
+//
+// The resolved store reproduces the authored office fixture element for
+// element: the same entity ids, evaluated geometry, closed-form areas and
+// volumes, declared spaces, openings and takeoff rows. The authored fixture
+// itself is untouched (its digest d9cc30dad950 is unchanged).
+// ===========================================================================
+
+const FAM_ROOM_HEIGHT_UM: i64 = 3_000_000   // declared room envelope: FFL to partition top (no ceiling modelled)
+
+fn fam_layer(material_id: str, thickness_um: i64) -> scarpa.families.TypeLayer {
+    scarpa.families.TypeLayer { material_id: material_id.clone(), thickness_um: thickness_um }
+}
+
+fn fam_frame(x_um: i64, y_um: i64, yaw_millidegrees: i64) -> scarpa.families.PlacementFrame {
+    scarpa.families.PlacementFrame {
+        origin_um: scarpa.model.Point3 { x_um: x_um, y_um: y_um, z_um: 0 },
+        yaw_millidegrees: yaw_millidegrees,
+    }
+}
+
+fn fam_placed(id: str, type_id: str, level_id: str, x_um: i64, y_um: i64, yaw_millidegrees: i64) -> scarpa.families.FamilyInstance {
+    scarpa.families.FamilyInstance {
+        id: id.clone(),
+        type_id: type_id.clone(),
+        level_id: level_id.clone(),
+        frame: fam_frame(x_um, y_um, yaw_millidegrees),
+    }
+}
+
+fn fam_opening_instance(id: str, type_id: str, level_id: str, u_um: i64, host_id: str) -> scarpa.families.FamilyInstance {
+    scarpa.families.FamilyInstance {
+        id: id.clone(),
+        type_id: type_id.clone(),
+        level_id: level_id.clone(),
+        frame: fam_frame(u_um, 0, 0),
+        host_id: .Some(host_id.clone()),
+    }
+}
+
+fn fam_narrow_opening(id: str, type_id: str, level_id: str, u_um: i64, width_um: i64, host_id: str) -> scarpa.families.FamilyInstance {
+    let instance = fam_opening_instance(id, type_id, level_id, u_um, host_id)
+    instance.overrides = .Some(scarpa.families.InstanceOverrides { width_um: .Some(width_um) })
+    instance
+}
+
+fn fam_room_instance(id: str, type_id: str, level_id: str, x_um: i64, y_um: i64, name: str, boundary_ids: [str]) -> scarpa.families.FamilyInstance {
+    let boundaries: Vec<str> = []
+    for boundary_id in boundary_ids { boundaries.push(boundary_id.clone()) }
+    scarpa.families.FamilyInstance {
+        id: id.clone(),
+        type_id: type_id.clone(),
+        level_id: level_id.clone(),
+        frame: fam_frame(x_um, y_um, 0),
+        overrides: .Some(scarpa.families.InstanceOverrides {
+            name: .Some(name.clone()),
+            boundary_ids: .Some(boundaries),
+        }),
+    }
+}
+
+fn fam_stack(layers: [scarpa.families.TypeLayer]) -> Vec<scarpa.families.TypeLayer> {
+    let out: Vec<scarpa.families.TypeLayer> = []
+    for layer in layers { out.push(layer.clone()) }
+    out
+}
+
+fn fam_wall_type(id: str, kind: scarpa.model.BoundaryKind, length_um: i64, thickness_um: i64, height_um: i64, layers: [scarpa.families.TypeLayer], environment: scarpa.contracts.Environment) -> scarpa.families.ElementType {
+    scarpa.families.ElementType.Wall { value: scarpa.families.WallType {
+        id: id.clone(), kind: kind, length_um: length_um, thickness_um: thickness_um, height_um: height_um,
+        layers: fam_stack(layers), datum: .LevelBase, environment: .Some(environment),
+    } }
+}
+
+fn fam_slab_type(id: str, kind: scarpa.model.BoundaryKind, layers: [scarpa.families.TypeLayer], environment: scarpa.contracts.Environment) -> scarpa.families.ElementType {
+    scarpa.families.ElementType.Slab { value: scarpa.families.SlabType {
+        id: id.clone(), kind: kind, thickness_um: OFFICE_SLAB_T_UM, width_um: OFFICE_SIZE_UM, depth_um: OFFICE_SIZE_UM,
+        layers: fam_stack(layers), datum: .LevelTop, environment: .Some(environment),
+    } }
+}
+
+fn fam_opening_type(id: str, kind: scarpa.model.OpeningKind, width_um: i64, height_um: i64, sill_um: i64, infill: [scarpa.families.TypeLayer]) -> scarpa.families.ElementType {
+    scarpa.families.ElementType.Opening { value: scarpa.families.OpeningType {
+        id: id.clone(), kind: kind, width_um: width_um, height_um: height_um, sill_um: sill_um, infill: fam_stack(infill),
+    } }
+}
+
+fn fam_room_type(id: str, width_um: i64, depth_um: i64, name: str, profile: Option<scarpa.profile.Profile2D>) -> scarpa.families.ElementType {
+    scarpa.families.ElementType.Room { value: scarpa.families.RoomType {
+        id: id.clone(), width_um: width_um, depth_um: depth_um, height_um: FAM_ROOM_HEIGHT_UM,
+        name: name.clone(), profile: profile.clone(),
+    } }
+}
+
+fn fam_polygon(points: [scarpa.model.Point2]) -> Option<scarpa.profile.Profile2D> {
+    .Some(scarpa.profile.Profile2D { outer: world_ring_ccw(points), holes: [] })
+}
+
+pub fn office_archetype_families() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let materials: Vec<scarpa.fields.Material> = [
+        material("precast-concrete", "Precast concrete cladding", 1.4, 70.0, 22.0),
+        material("insulation-wool", "Mineral-wool insulation", 0.035, 9.5, 1.5),
+        material("gypsum", "Gypsum lining", 0.25, 6.0, 2.7),
+        material("clear-glass", "Clear glazing (24 mm infill placeholder)", 0.96, 42.0, 8.5),
+        material("concrete", "In-situ concrete", 1.6, 65.0, 22.0),
+        material("screed", "Floor screed", 0.9, 14.0, 5.0),
+        material("waterproofing", "Membrane waterproofing", 0.2, 20.0, 6.0),
+    ]
+    let ext_stack: Vec<scarpa.families.TypeLayer> = [fam_layer("precast-concrete", 200_000), fam_layer("insulation-wool", 75_000), fam_layer("gypsum", 25_000)]
+    let part_stack: Vec<scarpa.families.TypeLayer> = [fam_layer("gypsum", 110_000), fam_layer("insulation-wool", 40_000)]
+    let core_stack: Vec<scarpa.families.TypeLayer> = [fam_layer("concrete", 300_000)]
+    let core_part_stack: Vec<scarpa.families.TypeLayer> = [fam_layer("concrete", 200_000)]
+    let col_stack: Vec<scarpa.families.TypeLayer> = [fam_layer("concrete", 500_000)]
+    let slab_stack: Vec<scarpa.families.TypeLayer> = [fam_layer("concrete", 200_000), fam_layer("insulation-wool", 60_000), fam_layer("screed", 40_000)]
+    let roof_stack: Vec<scarpa.families.TypeLayer> = [fam_layer("concrete", 180_000), fam_layer("insulation-wool", 100_000), fam_layer("waterproofing", 20_000)]
+    let infill_stack: Vec<scarpa.families.TypeLayer> = [fam_layer("clear-glass", 24_000)]
+
+    // ---- types: walls and partitions (15) ----
+    let types: Vec<scarpa.families.ElementType> = []
+    types.push(fam_wall_type("external-wall", .Wall, OFFICE_SIZE_UM, OFFICE_WALL_T_UM, OFFICE_CLEAR_UM, ext_stack, .Exterior))
+    types.push(fam_wall_type("external-return-wall", .Wall, OFFICE_SIZE_UM - 2 * OFFICE_WALL_T_UM, OFFICE_WALL_T_UM, OFFICE_CLEAR_UM, ext_stack, .Exterior))
+    types.push(fam_wall_type("core-wall", .Wall, 20_000_000, OFFICE_WALL_T_UM, OFFICE_CLEAR_UM, core_stack, .Interior))
+    types.push(fam_wall_type("core-wall-return", .Wall, 24_700_000 - 13_300_000, OFFICE_WALL_T_UM, OFFICE_CLEAR_UM, core_stack, .Interior))
+    types.push(fam_wall_type("meet-partition", .Partition, 4_700_000, 150_000, OFFICE_PART_H_UM, part_stack, .Interior))
+    types.push(fam_wall_type("meet-front-partition", .Partition, 18_450_000, 150_000, OFFICE_PART_H_UM, part_stack, .Interior))
+    types.push(fam_wall_type("core-partition-9300", .Partition, 9_300_000, 200_000, OFFICE_PART_H_UM, core_part_stack, .Interior))
+    types.push(fam_wall_type("core-partition-8100", .Partition, 8_100_000, 200_000, OFFICE_PART_H_UM, core_part_stack, .Interior))
+    types.push(fam_wall_type("core-partition-8800", .Partition, 8_800_000, 200_000, OFFICE_PART_H_UM, core_part_stack, .Interior))
+    types.push(fam_wall_type("core-partition-4000", .Partition, 4_000_000, 200_000, OFFICE_PART_H_UM, core_part_stack, .Interior))
+    types.push(fam_wall_type("core-partition-6500", .Partition, 6_500_000, 200_000, OFFICE_PART_H_UM, core_part_stack, .Interior))
+    types.push(fam_wall_type("core-partition-5300", .Partition, 5_300_000, 200_000, OFFICE_PART_H_UM, core_part_stack, .Interior))
+    types.push(fam_wall_type("core-partition-3800", .Partition, 3_800_000, 200_000, OFFICE_PART_H_UM, core_part_stack, .Interior))
+    types.push(fam_wall_type("core-partition-14200", .Partition, 14_200_000, 200_000, OFFICE_PART_H_UM, core_part_stack, .Interior))
+    types.push(fam_wall_type("core-partition-3100", .Partition, 3_100_000, 200_000, OFFICE_PART_H_UM, core_part_stack, .Interior))
+    // ---- types: column (1) and slabs (3) ----
+    types.push(scarpa.families.ElementType.Column { value: scarpa.families.ColumnType {
+        id: "interior-column", thickness_um: 2 * OFFICE_COL_UM, height_um: OFFICE_CLEAR_UM,
+        layers: fam_stack(col_stack), datum: .LevelBase, environment: .Some(.Interior),
+    } })
+    types.push(fam_slab_type("ground-slab", .Slab, slab_stack, .Exterior))
+    types.push(fam_slab_type("floor-slab", .Slab, slab_stack, .Interior))
+    types.push(fam_slab_type("roof-slab", .Roof, roof_stack, .Exterior))
+    // ---- types: openings (5 doors + ribbon window) ----
+    types.push(fam_opening_type("ribbon-window", .Window, 34_000_000, OFFICE_BAND_H_UM, OFFICE_SILL_UM, infill_stack))
+    types.push(fam_opening_type("door-900", .Door, 900_000, OFFICE_DOOR_H_UM, 0, infill_stack))
+    types.push(fam_opening_type("door-1000", .Door, 1_000_000, OFFICE_DOOR_H_UM, 0, infill_stack))
+    types.push(fam_opening_type("door-1200", .Door, 1_200_000, OFFICE_DOOR_H_UM, 0, infill_stack))
+    types.push(fam_opening_type("door-1500", .Door, 1_500_000, OFFICE_DOOR_H_UM, 0, infill_stack))
+    types.push(fam_opening_type("door-entrance", .Door, 3_000_000, OFFICE_ENTRY_H_UM, 0, infill_stack))
+    // ---- types: declared-space rooms (14), two with authored local polygons ----
+    let l_points: Vec<scarpa.model.Point2> = [
+        level_point(0, 4_850_000),
+        level_point(18_450_000, 4_850_000),
+        level_point(18_450_000, 0),
+        level_point(37_400_000, 0),
+        level_point(37_400_000, 12_700_000),
+        level_point(0, 12_700_000),
+    ]
+    let t_points: Vec<scarpa.model.Point2> = [
+        level_point(0, 0),
+        level_point(19_400_000, 0),
+        level_point(19_400_000, 2_400_000),
+        level_point(11_300_000,2_400_000),
+        level_point(11_300_000, 6_600_000),
+        level_point(16_800_000, 6_600_000),
+        level_point(16_800_000, 8_100_000),
+        level_point(2_600_000, 8_100_000),
+        level_point(2_600_000, 6_600_000),
+        level_point(9_300_000, 6_600_000),
+        level_point(9_300_000, 2_400_000),
+        level_point(0, 2_400_000),
+    ]
+    types.push(fam_room_type("open-office-south", 37_400_000, 12_700_000, "Open office south", fam_polygon(l_points)))
+    types.push(fam_room_type("open-office-west", 8_700_000, 12_000_000, "Open office west", .None))
+    types.push(fam_room_type("open-office-east", 8_700_000, 12_000_000, "Open office east", .None))
+    types.push(fam_room_type("open-office-north", 37_400_000, 12_700_000, "Open office north", .None))
+    types.push(fam_room_type("meeting-room", 6_000_000, 4_700_000, "Meeting room", .None))
+    types.push(fam_room_type("core-circulation", 19_400_000, 8_100_000, "Core circulation", fam_polygon(t_points)))
+    types.push(fam_room_type("stair-well", 2_400_000, 8_800_000, "Stair", .None))
+    types.push(fam_room_type("lift-well", 6_500_000, 3_800_000, "Lift wells", .None))
+    types.push(fam_room_type("plant-room", 2_600_000, 3_800_000, "Plant and riser", .None))
+    types.push(fam_room_type("it-room", 2_500_000, 3_800_000, "IT / comms room", .None))
+    types.push(fam_room_type("wc-male", 3_900_000, 3_100_000, "Male WC", .None))
+    types.push(fam_room_type("wc-female", 3_900_000, 3_100_000, "Female WC", .None))
+    types.push(fam_room_type("wc-accessible", 3_000_000, 3_100_000, "Accessible WC", .None))
+    types.push(fam_room_type("cleaner-store", 2_800_000, 3_100_000, "Cleaner store", .None))
+
+    // ---- instances, declared in authored element order ----
+    let level_ids = office_level_ids()
+    let level_names = office_level_names()
+    let level_labels = office_level_labels()
+    let col_keys = office_column_keys()
+    let col_xs = office_column_xs()
+    let col_ys = office_column_ys()
+    let instances: Vec<scarpa.families.FamilyInstance> = []
+    for k in 0..OFFICE_STOREYS {
+        let level_id = level_ids[k].clone()
+        let label = level_labels[k].clone()
+        // floor slab (top at the level elevation, hanging 300 mm below)
+        if k == 0 {
+            instances.push(fam_placed("slab-ground", "ground-slab", level_id, 0, 0, 0))
+        } else {
+            instances.push(fam_placed("slab-${level_id}", "floor-slab", level_id, 0, 0, 0))
+        }
+        // south facade wall and its ribbon window(s) / entrance door
+        instances.push(fam_placed("wall-s-${level_id}", "external-wall", level_id, 0, 0, 0))
+        if k == 0 {
+            instances.push(fam_narrow_opening("win-band-sw", "ribbon-window", level_id, 2_000_000, 12_000_000, "wall-s-${level_id}"))
+            instances.push(fam_opening_instance("door-entrance", "door-entrance", level_id, 16_500_000, "wall-s-${level_id}"))
+            instances.push(fam_narrow_opening("win-band-se", "ribbon-window", level_id, 24_000_000, 12_000_000, "wall-s-${level_id}"))
+        } else {
+            instances.push(fam_opening_instance("win-band-s-${label}", "ribbon-window", level_id, 2_000_000, "wall-s-${level_id}"))
+        }
+        // north facade wall and its ribbon window
+        instances.push(fam_placed("wall-n-${level_id}", "external-wall", level_id, 0, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, 0))
+        instances.push(fam_opening_instance("win-band-n-${label}", "ribbon-window", level_id, 2_000_000, "wall-n-${level_id}"))
+        // east and west return walls (quarter-turn placements)
+        instances.push(fam_placed("wall-w-${level_id}", "external-return-wall", level_id, 0, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, 270_000))
+        instances.push(fam_placed("wall-e-${level_id}", "external-return-wall", level_id, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, 270_000))
+        // core walls
+        instances.push(fam_placed("core-wall-s-${level_id}", "core-wall", level_id, 9_000_000, 13_000_000, 0))
+        instances.push(fam_opening_instance("door-core-${label}", "door-1200", level_id, 18_700_000, "core-wall-s-${level_id}"))
+        instances.push(fam_placed("core-wall-n-${level_id}", "core-wall", level_id, 9_000_000, 24_700_000, 0))
+        instances.push(fam_placed("core-wall-w-${level_id}", "core-wall-return", level_id, 9_000_000, 24_700_000, 270_000))
+        instances.push(fam_placed("core-wall-e-${level_id}", "core-wall-return", level_id, 28_700_000, 24_700_000, 270_000))
+        // core partitions and their doors
+        instances.push(fam_placed("core-part-lobby-w-${level_id}", "core-partition-9300", level_id, 9_300_000, 15_700_000, 0))
+        instances.push(fam_opening_instance("door-stair1-${label}", "door-900", level_id, 10_200_000, "core-part-lobby-w-${level_id}"))
+        instances.push(fam_opening_instance("door-lift1-${label}", "door-1500", level_id, 12_500_000, "core-part-lobby-w-${level_id}"))
+        instances.push(fam_opening_instance("door-lift2-${label}", "door-1500", level_id, 14_600_000, "core-part-lobby-w-${level_id}"))
+        instances.push(fam_opening_instance("door-lift3-${label}", "door-1500", level_id, 16_700_000, "core-part-lobby-w-${level_id}"))
+        instances.push(fam_placed("core-part-lobby-e-${level_id}", "core-partition-8100", level_id, 20_600_000, 15_700_000, 0))
+        instances.push(fam_opening_instance("door-plant-${label}", "door-900", level_id, 21_600_000, "core-part-lobby-e-${level_id}"))
+        instances.push(fam_opening_instance("door-it-${label}", "door-900", level_id, 24_300_000, "core-part-lobby-e-${level_id}"))
+        instances.push(fam_opening_instance("door-stair2-${label}", "door-900", level_id, 26_900_000, "core-part-lobby-e-${level_id}"))
+        instances.push(fam_placed("core-part-stair1-${level_id}", "core-partition-8800", level_id, 11_700_000, 24_700_000, 270_000))
+        instances.push(fam_placed("core-part-stair2-${level_id}", "core-partition-8800", level_id, 26_100_000, 24_700_000, 270_000))
+        instances.push(fam_placed("core-part-passage-w-${level_id}", "core-partition-4000", level_id, 18_400_000, 19_900_000, 270_000))
+        instances.push(fam_placed("core-part-passage-e-${level_id}", "core-partition-4000", level_id, 20_600_000, 19_900_000, 270_000))
+        instances.push(fam_placed("core-part-corr-s-w-${level_id}", "core-partition-6500", level_id, 11_900_000, 19_700_000, 0))
+        instances.push(fam_placed("core-part-corr-s-e-${level_id}", "core-partition-5300", level_id, 20_800_000, 19_700_000, 0))
+        instances.push(fam_placed("core-part-plant-it-${level_id}", "core-partition-3800", level_id, 23_400_000, 19_700_000, 270_000))
+        instances.push(fam_placed("core-part-corr-n-${level_id}", "core-partition-14200", level_id, 11_900_000, 21_400_000, 0))
+        instances.push(fam_opening_instance("door-wc-male-${label}", "door-900", level_id, 13_300_000, "core-part-corr-n-${level_id}"))
+        instances.push(fam_opening_instance("door-wc-female-${label}", "door-900", level_id, 17_400_000, "core-part-corr-n-${level_id}"))
+        instances.push(fam_opening_instance("door-wc-access-${label}", "door-1000", level_id, 21_000_000, "core-part-corr-n-${level_id}"))
+        instances.push(fam_opening_instance("door-cleaner-${label}", "door-900", level_id, 24_200_000, "core-part-corr-n-${level_id}"))
+        instances.push(fam_placed("core-part-wc-mid-${level_id}", "core-partition-3100", level_id, 15_800_000, 24_700_000, 270_000))
+        instances.push(fam_placed("core-part-wc-access-${level_id}", "core-partition-3100", level_id, 19_900_000, 24_700_000, 270_000))
+        instances.push(fam_placed("core-part-cleaner-${level_id}", "core-partition-3100", level_id, 23_100_000, 24_700_000, 270_000))
+        // meeting-room partitions and their doors
+        instances.push(fam_placed("meet-part-1-${level_id}", "meet-partition", level_id, 6_300_000, 5_000_000, 270_000))
+        instances.push(fam_placed("meet-part-2-${level_id}", "meet-partition", level_id, 12_450_000, 5_000_000, 270_000))
+        instances.push(fam_placed("meet-part-3-${level_id}", "meet-partition", level_id, 18_600_000, 5_000_000, 270_000))
+        instances.push(fam_placed("meet-part-n-${level_id}", "meet-front-partition", level_id, 300_000, 5_000_000, 0))
+        instances.push(fam_opening_instance("door-meet1-${label}", "door-1000", level_id, 2_800_000, "meet-part-n-${level_id}"))
+        instances.push(fam_opening_instance("door-meet2-${label}", "door-1000", level_id, 8_950_000, "meet-part-n-${level_id}"))
+        instances.push(fam_opening_instance("door-meet3-${label}", "door-1000", level_id, 15_100_000, "meet-part-n-${level_id}"))
+        // eight interior columns on the 9.5 m grid
+        for c in 0..col_keys.len() {
+            instances.push(fam_placed("col-${col_keys[c]}-${level_id}", "interior-column", level_id, col_xs[c], col_ys[c], 0))
+        }
+        // declared spaces: room instances, in authored space order
+        instances.push(fam_room_instance("${level_id}-open-south", "open-office-south", level_id, 300_000, 300_000, "Open office south (${label})",
+            ["slab-${level_id}", "wall-s-${level_id}", "wall-w-${level_id}", "wall-e-${level_id}", "core-wall-s-${level_id}", "meet-part-n-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-open-west", "open-office-west", level_id, 300_000, 13_000_000, "Open office west (${label})",
+            ["slab-${level_id}", "wall-w-${level_id}", "wall-s-${level_id}", "wall-n-${level_id}", "core-wall-w-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-open-east", "open-office-east", level_id, 29_000_000, 13_000_000, "Open office east (${label})",
+            ["slab-${level_id}", "wall-e-${level_id}", "wall-s-${level_id}", "wall-n-${level_id}", "core-wall-e-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-open-north", "open-office-north", level_id, 300_000, 25_000_000, "Open office north (${label})",
+            ["slab-${level_id}", "wall-n-${level_id}", "wall-w-${level_id}", "wall-e-${level_id}", "core-wall-n-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-meet-1", "meeting-room", level_id, 300_000, 300_000, "Meeting room 1 (${label})",
+            ["slab-${level_id}", "wall-s-${level_id}", "meet-part-n-${level_id}", "meet-part-1-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-meet-2", "meeting-room", level_id, 6_450_000, 300_000, "Meeting room 2 (${label})",
+            ["slab-${level_id}", "wall-s-${level_id}", "meet-part-n-${level_id}", "meet-part-1-${level_id}", "meet-part-2-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-meet-3", "meeting-room", level_id, 12_600_000, 300_000, "Meeting room 3 (${label})",
+            ["slab-${level_id}", "wall-s-${level_id}", "meet-part-n-${level_id}", "meet-part-2-${level_id}", "meet-part-3-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-core-circulation", "core-circulation", level_id, 9_300_000, 13_300_000, "Core circulation: lift lobby, passage and WC corridor (${label})",
+            ["slab-${level_id}", "core-wall-s-${level_id}", "core-wall-w-${level_id}", "core-wall-e-${level_id}", "core-part-lobby-w-${level_id}", "core-part-corr-s-w-${level_id}", "core-part-corr-n-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-stair-1", "stair-well", level_id, 9_300_000, 15_900_000, "Stair 1 (${label})",
+            ["slab-${level_id}", "core-wall-w-${level_id}", "core-part-stair1-${level_id}", "core-part-lobby-w-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-stair-2", "stair-well", level_id, 26_300_000, 15_900_000, "Stair 2 (${label})",
+            ["slab-${level_id}", "core-wall-e-${level_id}", "core-part-stair2-${level_id}", "core-part-lobby-e-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-lifts", "lift-well", level_id, 11_900_000, 15_900_000, "Lift wells (${label})",
+            ["slab-${level_id}", "core-part-lobby-w-${level_id}", "core-part-passage-w-${level_id}", "core-part-stair1-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-plant-riser", "plant-room", level_id, 20_800_000, 15_900_000, "Plant and riser (${label})",
+            ["slab-${level_id}", "core-part-lobby-e-${level_id}", "core-part-passage-e-${level_id}", "core-part-plant-it-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-it-comms", "it-room", level_id, 23_600_000, 15_900_000, "IT / comms room (${label})",
+            ["slab-${level_id}", "core-part-lobby-e-${level_id}", "core-part-plant-it-${level_id}", "core-part-stair2-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-wc-male", "wc-male", level_id, 11_900_000, 21_600_000, "Male WC (${label})",
+            ["slab-${level_id}", "core-part-corr-n-${level_id}", "core-part-wc-mid-${level_id}", "core-part-stair1-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-wc-female", "wc-female", level_id, 16_000_000, 21_600_000, "Female WC (${label})",
+            ["slab-${level_id}", "core-part-corr-n-${level_id}", "core-part-wc-mid-${level_id}", "core-part-wc-access-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-wc-accessible", "wc-accessible", level_id, 20_100_000, 21_600_000, "Accessible WC (${label})",
+            ["slab-${level_id}", "core-part-corr-n-${level_id}", "core-part-wc-access-${level_id}", "core-part-cleaner-${level_id}"]))
+        instances.push(fam_room_instance("${level_id}-cleaner-store", "cleaner-store", level_id, 23_300_000, 21_600_000, "Cleaner store (${label})",
+            ["slab-${level_id}", "core-part-corr-n-${level_id}", "core-part-cleaner-${level_id}", "core-part-stair2-${level_id}"]))
+    }
+    let roof_z = OFFICE_STOREYS.to_i64() * OFFICE_FF_UM
+    instances.push(fam_placed("slab-roof", "roof-slab", "roof", 0, 0, 0))
+
+    // ---- levels: ground + L1..L6 at 3.6 m floor-to-floor, roof at 25.2 m ----
+    let levels: Vec<scarpa.datums.Level> = []
+    for k in 0..OFFICE_STOREYS {
+        levels.push(scarpa.datums.Level {
+            id: level_ids[k].clone(),
+            name: level_names[k].clone(),
+            elevation_um: k.to_i64() * OFFICE_FF_UM,
+            storey_height_um: .Some(OFFICE_FF_UM),
+        })
+    }
+    levels.push(scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: roof_z, storey_height_um: .None, kind: .Some(.RoofTopOfStructure) })
+    // ---- column grid: A-E and 1-5 at 9.5 m, 4 bays each way ----
+    let x_axes: Vec<scarpa.datums.GridAxis> = [
+        apex_grid_axis("A", 0),
+        apex_grid_axis("B", OFFICE_GRID_UM),
+        apex_grid_axis("C", 2 * OFFICE_GRID_UM),
+        apex_grid_axis("D", 3 * OFFICE_GRID_UM),
+        apex_grid_axis("E", 4 * OFFICE_GRID_UM),
+    ]
+    let y_axes: Vec<scarpa.datums.GridAxis> = [
+        apex_grid_axis("1", 0),
+        apex_grid_axis("2", OFFICE_GRID_UM),
+        apex_grid_axis("3", 2 * OFFICE_GRID_UM),
+        apex_grid_axis("4", 3 * OFFICE_GRID_UM),
+        apex_grid_axis("5", 4 * OFFICE_GRID_UM),
+    ]
+    let grids: Vec<scarpa.datums.Grid> = [
+        scarpa.datums.Grid {
+            id: "x",
+            name: "Column grid A-E parallel to Y: 4 regular bays of 9.5 m on the 38 m plate",
+            direction_millidegrees: 270_000,
+            origin_um: level_point(0, 0),
+            spacing_um: .Some(OFFICE_GRID_UM),
+            axes: x_axes,
+        },
+        scarpa.datums.Grid {
+            id: "y",
+            name: "Column grid 1-5 parallel to X: 4 regular bays of 9.5 m on the 38 m plate",
+            direction_millidegrees: 0,
+            origin_um: level_point(0, 0),
+            spacing_um: .Some(OFFICE_GRID_UM),
+            axes: y_axes,
+        },
+    ]
+    let declared = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: "office-archetype-families",
+        name: "Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)",
+        materials: materials,
+        entities: scarpa.ecs.Store.empty(),
+        site: scarpa.analysis.Site {
+            location: "Authored archetype site (UK jurisdiction): declared site boundary 44 x 44 m (1936 m2) centred on the 38 x 38 m outer plate; site coverage 74.6 %, FAR 5.0575 (GIA 9791.32 m2 / declared site 1936 m2); no coordinates and no site north are declared — not a survey",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+        levels: levels,
+        grids: grids,
+        types: types,
+        instances: instances,
+    }
+    let resolved = scarpa.families.resolve(declared)?
+    let door_swings = door_swings_toward_centre(resolved.entities, OFFICE_SIZE_UM / 2)
+    let building = resolved.clone()
+    building.dimensions = office_dimensions()
+    building.view_markers = office_markers()
+    building.door_swings = door_swings
+    building.validate()?
+    building
+}

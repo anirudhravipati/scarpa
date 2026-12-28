@@ -33,6 +33,12 @@ pub struct Entity {
     pub id: str,
     pub kind: EntityKind,
     pub kernels: Vec<Kernel>,
+    /// Set only on instance-derived entities (schema v6): the family instance
+    /// whose resolution produced this element. Omitted from JSON when absent,
+    /// so every authored entity encoding (and every pre-v6 design hash) is
+    /// unchanged. A declared model never carries this marker; it is stripped
+    /// from the serialised projection and re-derived on load.
+    @std.Json(omit_empty) pub family_instance_id: Option<str> = .None,
 }
 
 @derive(std.Json, std.Eq, Copy)

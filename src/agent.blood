@@ -265,6 +265,7 @@ pub layer ProgramEdit.Journal(
                     world.building = candidate
                 },
                 .RenameBuilding { .. } => fail .InvalidModel { detail: "assembly edit returned a non-assembly commit record" },
+                .EditType { .. } => fail .InvalidModel { detail: "assembly edit returned a non-assembly commit record" },
             }
         }
     }

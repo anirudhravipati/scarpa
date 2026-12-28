@@ -379,3 +379,14 @@ in-memory Scene; pixels and layout are never part of `design_hash`.
   Schedules and space reports are typed queries over the evaluated model, not
   Scene content.
 - No JSON serialization of the Scene; JSON stays Building persistence.
+- **Phase 6 families (schema v6, [docs/phase6-families.md](phase6-families.md)).**
+  The Scene adds no family role, vocabulary or resolver: `build_scene` reads a
+  resolved `Building`, and instance-derived entities (marked
+  `Entity.family_instance_id`) enter the Scene exactly like authored entities
+  — same entity bounds, material/layer roles, face groups and identity, same
+  dimension anchors, grid projection, door swings, window reveals and space
+  tags. On the re-expressed office fixture the Scene reports the same
+  annotation/content counts as the authored office fixture (106 door swings,
+  15 window reveals, 119 space tags, three computed dimensions
+  38.000 / 38.000 / 25.200 m). Type schedules and instance lists are typed
+  queries over the resolved model, not Scene content.

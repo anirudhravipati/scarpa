@@ -1,0 +1,491 @@
+Scarpa schedule — family instances by type (placement, overrides, area and volume) [instances]
+Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)
+Model: schema v6 | design af1bf84b6a8b | units: m, m2, m3 | values printed to 0.001
+Register: FACTS 0 / DERIVED 2875 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
+Basis: declared family instances grouped by declared type order and listed in declaration order within each type; origin is the placement origin in
+metres (z is an offset from the level elevation), yaw is in millidegrees, and area/volume are the same closed-form per-instance values that sum into
+the type schedule row.
+Note: an absent override inherits the type value; the overrides column lists the populated override fields in fixed order (length_um, width_um,
+depth_um, height_um, thickness_um, sill_um, name, boundary_ids).
+DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).
+Columns: instance_id | type_id | kind | level | origin_x_m | origin_y_m | origin_z_m | yaw_mdeg | host | overrides | area_m2 | volume_m3
+wall-s-ground | external-wall | wall | ground | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 16.020
+wall-n-ground | external-wall | wall | ground | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-s-l1 | external-wall | wall | l1 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l1 | external-wall | wall | l1 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-s-l2 | external-wall | wall | l2 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l2 | external-wall | wall | l2 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-s-l3 | external-wall | wall | l3 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l3 | external-wall | wall | l3 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-s-l4 | external-wall | wall | l4 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l4 | external-wall | wall | l4 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-s-l5 | external-wall | wall | l5 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l5 | external-wall | wall | l5 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-s-l6 | external-wall | wall | l6 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-n-l6 | external-wall | wall | l6 | 0.000 | 37.700 | 0.000 | 0 | (none) | (none) | 125.400 | 10.080
+wall-w-ground | external-return-wall | wall | ground | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-ground | external-return-wall | wall | ground | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-w-l1 | external-return-wall | wall | l1 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l1 | external-return-wall | wall | l1 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-w-l2 | external-return-wall | wall | l2 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l2 | external-return-wall | wall | l2 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-w-l3 | external-return-wall | wall | l3 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l3 | external-return-wall | wall | l3 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-w-l4 | external-return-wall | wall | l4 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l4 | external-return-wall | wall | l4 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-w-l5 | external-return-wall | wall | l5 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l5 | external-return-wall | wall | l5 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-w-l6 | external-return-wall | wall | l6 | 0.000 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+wall-e-l6 | external-return-wall | wall | l6 | 37.700 | 37.700 | 0.000 | 270000 | (none) | (none) | 123.420 | 37.026
+core-wall-s-ground | core-wall | wall | ground | 9.000 | 13.000 | 0.000 | 0 | (none) | (none) | 66.000 | 19.044
+core-wall-n-ground | core-wall | wall | ground | 9.000 | 24.700 | 0.000 | 0 | (none) | (none) | 66.000 | 19.800
+core-wall-s-l1 | core-wall | wall | l1 | 9.000 | 13.000 | 0.000 | 0 | (none) | (none) | 66.000 | 19.044
+core-wall-n-l1 | core-wall | wall | l1 | 9.000 | 24.700 | 0.000 | 0 | (none) | (none) | 66.000 | 19.800
+core-wall-s-l2 | core-wall | wall | l2 | 9.000 | 13.000 | 0.000 | 0 | (none) | (none) | 66.000 | 19.044
+core-wall-n-l2 | core-wall | wall | l2 | 9.000 | 24.700 | 0.000 | 0 | (none) | (none) | 66.000 | 19.800
+core-wall-s-l3 | core-wall | wall | l3 | 9.000 | 13.000 | 0.000 | 0 | (none) | (none) | 66.000 | 19.044
+core-wall-n-l3 | core-wall | wall | l3 | 9.000 | 24.700 | 0.000 | 0 | (none) | (none) | 66.000 | 19.800
+core-wall-s-l4 | core-wall | wall | l4 | 9.000 | 13.000 | 0.000 | 0 | (none) | (none) | 66.000 | 19.044
+core-wall-n-l4 | core-wall | wall | l4 | 9.000 | 24.700 | 0.000 | 0 | (none) | (none) | 66.000 | 19.800
+core-wall-s-l5 | core-wall | wall | l5 | 9.000 | 13.000 | 0.000 | 0 | (none) | (none) | 66.000 | 19.044
+core-wall-n-l5 | core-wall | wall | l5 | 9.000 | 24.700 | 0.000 | 0 | (none) | (none) | 66.000 | 19.800
+core-wall-s-l6 | core-wall | wall | l6 | 9.000 | 13.000 | 0.000 | 0 | (none) | (none) | 66.000 | 19.044
+core-wall-n-l6 | core-wall | wall | l6 | 9.000 | 24.700 | 0.000 | 0 | (none) | (none) | 66.000 | 19.800
+core-wall-w-ground | core-wall-return | wall | ground | 9.000 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-e-ground | core-wall-return | wall | ground | 28.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-w-l1 | core-wall-return | wall | l1 | 9.000 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-e-l1 | core-wall-return | wall | l1 | 28.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-w-l2 | core-wall-return | wall | l2 | 9.000 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-e-l2 | core-wall-return | wall | l2 | 28.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-w-l3 | core-wall-return | wall | l3 | 9.000 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-e-l3 | core-wall-return | wall | l3 | 28.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-w-l4 | core-wall-return | wall | l4 | 9.000 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-e-l4 | core-wall-return | wall | l4 | 28.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-w-l5 | core-wall-return | wall | l5 | 9.000 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-e-l5 | core-wall-return | wall | l5 | 28.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-w-l6 | core-wall-return | wall | l6 | 9.000 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+core-wall-e-l6 | core-wall-return | wall | l6 | 28.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 37.620 | 11.286
+meet-part-1-ground | meet-partition | wall | ground | 6.300 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-2-ground | meet-partition | wall | ground | 12.450 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-3-ground | meet-partition | wall | ground | 18.600 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-1-l1 | meet-partition | wall | l1 | 6.300 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-2-l1 | meet-partition | wall | l1 | 12.450 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-3-l1 | meet-partition | wall | l1 | 18.600 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-1-l2 | meet-partition | wall | l2 | 6.300 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-2-l2 | meet-partition | wall | l2 | 12.450 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-3-l2 | meet-partition | wall | l2 | 18.600 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-1-l3 | meet-partition | wall | l3 | 6.300 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-2-l3 | meet-partition | wall | l3 | 12.450 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-3-l3 | meet-partition | wall | l3 | 18.600 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-1-l4 | meet-partition | wall | l4 | 6.300 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-2-l4 | meet-partition | wall | l4 | 12.450 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-3-l4 | meet-partition | wall | l4 | 18.600 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-1-l5 | meet-partition | wall | l5 | 6.300 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-2-l5 | meet-partition | wall | l5 | 12.450 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-3-l5 | meet-partition | wall | l5 | 18.600 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-1-l6 | meet-partition | wall | l6 | 6.300 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-2-l6 | meet-partition | wall | l6 | 12.450 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-3-l6 | meet-partition | wall | l6 | 18.600 | 5.000 | 0.000 | 270000 | (none) | (none) | 14.100 | 2.115
+meet-part-n-ground | meet-front-partition | wall | ground | 0.300 | 5.000 | 0.000 | 0 | (none) | (none) | 55.350 | 7.357
+meet-part-n-l1 | meet-front-partition | wall | l1 | 0.300 | 5.000 | 0.000 | 0 | (none) | (none) | 55.350 | 7.357
+meet-part-n-l2 | meet-front-partition | wall | l2 | 0.300 | 5.000 | 0.000 | 0 | (none) | (none) | 55.350 | 7.357
+meet-part-n-l3 | meet-front-partition | wall | l3 | 0.300 | 5.000 | 0.000 | 0 | (none) | (none) | 55.350 | 7.357
+meet-part-n-l4 | meet-front-partition | wall | l4 | 0.300 | 5.000 | 0.000 | 0 | (none) | (none) | 55.350 | 7.357
+meet-part-n-l5 | meet-front-partition | wall | l5 | 0.300 | 5.000 | 0.000 | 0 | (none) | (none) | 55.350 | 7.357
+meet-part-n-l6 | meet-front-partition | wall | l6 | 0.300 | 5.000 | 0.000 | 0 | (none) | (none) | 55.350 | 7.357
+core-part-lobby-w-ground | core-partition-9300 | wall | ground | 9.300 | 15.700 | 0.000 | 0 | (none) | (none) | 27.900 | 3.312
+core-part-lobby-w-l1 | core-partition-9300 | wall | l1 | 9.300 | 15.700 | 0.000 | 0 | (none) | (none) | 27.900 | 3.312
+core-part-lobby-w-l2 | core-partition-9300 | wall | l2 | 9.300 | 15.700 | 0.000 | 0 | (none) | (none) | 27.900 | 3.312
+core-part-lobby-w-l3 | core-partition-9300 | wall | l3 | 9.300 | 15.700 | 0.000 | 0 | (none) | (none) | 27.900 | 3.312
+core-part-lobby-w-l4 | core-partition-9300 | wall | l4 | 9.300 | 15.700 | 0.000 | 0 | (none) | (none) | 27.900 | 3.312
+core-part-lobby-w-l5 | core-partition-9300 | wall | l5 | 9.300 | 15.700 | 0.000 | 0 | (none) | (none) | 27.900 | 3.312
+core-part-lobby-w-l6 | core-partition-9300 | wall | l6 | 9.300 | 15.700 | 0.000 | 0 | (none) | (none) | 27.900 | 3.312
+core-part-lobby-e-ground | core-partition-8100 | wall | ground | 20.600 | 15.700 | 0.000 | 0 | (none) | (none) | 24.300 | 3.726
+core-part-lobby-e-l1 | core-partition-8100 | wall | l1 | 20.600 | 15.700 | 0.000 | 0 | (none) | (none) | 24.300 | 3.726
+core-part-lobby-e-l2 | core-partition-8100 | wall | l2 | 20.600 | 15.700 | 0.000 | 0 | (none) | (none) | 24.300 | 3.726
+core-part-lobby-e-l3 | core-partition-8100 | wall | l3 | 20.600 | 15.700 | 0.000 | 0 | (none) | (none) | 24.300 | 3.726
+core-part-lobby-e-l4 | core-partition-8100 | wall | l4 | 20.600 | 15.700 | 0.000 | 0 | (none) | (none) | 24.300 | 3.726
+core-part-lobby-e-l5 | core-partition-8100 | wall | l5 | 20.600 | 15.700 | 0.000 | 0 | (none) | (none) | 24.300 | 3.726
+core-part-lobby-e-l6 | core-partition-8100 | wall | l6 | 20.600 | 15.700 | 0.000 | 0 | (none) | (none) | 24.300 | 3.726
+core-part-stair1-ground | core-partition-8800 | wall | ground | 11.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair2-ground | core-partition-8800 | wall | ground | 26.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair1-l1 | core-partition-8800 | wall | l1 | 11.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair2-l1 | core-partition-8800 | wall | l1 | 26.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair1-l2 | core-partition-8800 | wall | l2 | 11.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair2-l2 | core-partition-8800 | wall | l2 | 26.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair1-l3 | core-partition-8800 | wall | l3 | 11.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair2-l3 | core-partition-8800 | wall | l3 | 26.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair1-l4 | core-partition-8800 | wall | l4 | 11.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair2-l4 | core-partition-8800 | wall | l4 | 26.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair1-l5 | core-partition-8800 | wall | l5 | 11.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair2-l5 | core-partition-8800 | wall | l5 | 26.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair1-l6 | core-partition-8800 | wall | l6 | 11.700 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-stair2-l6 | core-partition-8800 | wall | l6 | 26.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 26.400 | 5.280
+core-part-passage-w-ground | core-partition-4000 | wall | ground | 18.400 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-e-ground | core-partition-4000 | wall | ground | 20.600 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-w-l1 | core-partition-4000 | wall | l1 | 18.400 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-e-l1 | core-partition-4000 | wall | l1 | 20.600 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-w-l2 | core-partition-4000 | wall | l2 | 18.400 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-e-l2 | core-partition-4000 | wall | l2 | 20.600 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-w-l3 | core-partition-4000 | wall | l3 | 18.400 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-e-l3 | core-partition-4000 | wall | l3 | 20.600 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-w-l4 | core-partition-4000 | wall | l4 | 18.400 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-e-l4 | core-partition-4000 | wall | l4 | 20.600 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-w-l5 | core-partition-4000 | wall | l5 | 18.400 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-e-l5 | core-partition-4000 | wall | l5 | 20.600 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-w-l6 | core-partition-4000 | wall | l6 | 18.400 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-passage-e-l6 | core-partition-4000 | wall | l6 | 20.600 | 19.900 | 0.000 | 270000 | (none) | (none) | 12.000 | 2.400
+core-part-corr-s-w-ground | core-partition-6500 | wall | ground | 11.900 | 19.700 | 0.000 | 0 | (none) | (none) | 19.500 | 3.900
+core-part-corr-s-w-l1 | core-partition-6500 | wall | l1 | 11.900 | 19.700 | 0.000 | 0 | (none) | (none) | 19.500 | 3.900
+core-part-corr-s-w-l2 | core-partition-6500 | wall | l2 | 11.900 | 19.700 | 0.000 | 0 | (none) | (none) | 19.500 | 3.900
+core-part-corr-s-w-l3 | core-partition-6500 | wall | l3 | 11.900 | 19.700 | 0.000 | 0 | (none) | (none) | 19.500 | 3.900
+core-part-corr-s-w-l4 | core-partition-6500 | wall | l4 | 11.900 | 19.700 | 0.000 | 0 | (none) | (none) | 19.500 | 3.900
+core-part-corr-s-w-l5 | core-partition-6500 | wall | l5 | 11.900 | 19.700 | 0.000 | 0 | (none) | (none) | 19.500 | 3.900
+core-part-corr-s-w-l6 | core-partition-6500 | wall | l6 | 11.900 | 19.700 | 0.000 | 0 | (none) | (none) | 19.500 | 3.900
+core-part-corr-s-e-ground | core-partition-5300 | wall | ground | 20.800 | 19.700 | 0.000 | 0 | (none) | (none) | 15.900 | 3.180
+core-part-corr-s-e-l1 | core-partition-5300 | wall | l1 | 20.800 | 19.700 | 0.000 | 0 | (none) | (none) | 15.900 | 3.180
+core-part-corr-s-e-l2 | core-partition-5300 | wall | l2 | 20.800 | 19.700 | 0.000 | 0 | (none) | (none) | 15.900 | 3.180
+core-part-corr-s-e-l3 | core-partition-5300 | wall | l3 | 20.800 | 19.700 | 0.000 | 0 | (none) | (none) | 15.900 | 3.180
+core-part-corr-s-e-l4 | core-partition-5300 | wall | l4 | 20.800 | 19.700 | 0.000 | 0 | (none) | (none) | 15.900 | 3.180
+core-part-corr-s-e-l5 | core-partition-5300 | wall | l5 | 20.800 | 19.700 | 0.000 | 0 | (none) | (none) | 15.900 | 3.180
+core-part-corr-s-e-l6 | core-partition-5300 | wall | l6 | 20.800 | 19.700 | 0.000 | 0 | (none) | (none) | 15.900 | 3.180
+core-part-plant-it-ground | core-partition-3800 | wall | ground | 23.400 | 19.700 | 0.000 | 270000 | (none) | (none) | 11.400 | 2.280
+core-part-plant-it-l1 | core-partition-3800 | wall | l1 | 23.400 | 19.700 | 0.000 | 270000 | (none) | (none) | 11.400 | 2.280
+core-part-plant-it-l2 | core-partition-3800 | wall | l2 | 23.400 | 19.700 | 0.000 | 270000 | (none) | (none) | 11.400 | 2.280
+core-part-plant-it-l3 | core-partition-3800 | wall | l3 | 23.400 | 19.700 | 0.000 | 270000 | (none) | (none) | 11.400 | 2.280
+core-part-plant-it-l4 | core-partition-3800 | wall | l4 | 23.400 | 19.700 | 0.000 | 270000 | (none) | (none) | 11.400 | 2.280
+core-part-plant-it-l5 | core-partition-3800 | wall | l5 | 23.400 | 19.700 | 0.000 | 270000 | (none) | (none) | 11.400 | 2.280
+core-part-plant-it-l6 | core-partition-3800 | wall | l6 | 23.400 | 19.700 | 0.000 | 270000 | (none) | (none) | 11.400 | 2.280
+core-part-corr-n-ground | core-partition-14200 | wall | ground | 11.900 | 21.400 | 0.000 | 0 | (none) | (none) | 42.600 | 6.966
+core-part-corr-n-l1 | core-partition-14200 | wall | l1 | 11.900 | 21.400 | 0.000 | 0 | (none) | (none) | 42.600 | 6.966
+core-part-corr-n-l2 | core-partition-14200 | wall | l2 | 11.900 | 21.400 | 0.000 | 0 | (none) | (none) | 42.600 | 6.966
+core-part-corr-n-l3 | core-partition-14200 | wall | l3 | 11.900 | 21.400 | 0.000 | 0 | (none) | (none) | 42.600 | 6.966
+core-part-corr-n-l4 | core-partition-14200 | wall | l4 | 11.900 | 21.400 | 0.000 | 0 | (none) | (none) | 42.600 | 6.966
+core-part-corr-n-l5 | core-partition-14200 | wall | l5 | 11.900 | 21.400 | 0.000 | 0 | (none) | (none) | 42.600 | 6.966
+core-part-corr-n-l6 | core-partition-14200 | wall | l6 | 11.900 | 21.400 | 0.000 | 0 | (none) | (none) | 42.600 | 6.966
+core-part-wc-mid-ground | core-partition-3100 | wall | ground | 15.800 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-access-ground | core-partition-3100 | wall | ground | 19.900 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-cleaner-ground | core-partition-3100 | wall | ground | 23.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-mid-l1 | core-partition-3100 | wall | l1 | 15.800 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-access-l1 | core-partition-3100 | wall | l1 | 19.900 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-cleaner-l1 | core-partition-3100 | wall | l1 | 23.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-mid-l2 | core-partition-3100 | wall | l2 | 15.800 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-access-l2 | core-partition-3100 | wall | l2 | 19.900 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-cleaner-l2 | core-partition-3100 | wall | l2 | 23.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-mid-l3 | core-partition-3100 | wall | l3 | 15.800 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-access-l3 | core-partition-3100 | wall | l3 | 19.900 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-cleaner-l3 | core-partition-3100 | wall | l3 | 23.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-mid-l4 | core-partition-3100 | wall | l4 | 15.800 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-access-l4 | core-partition-3100 | wall | l4 | 19.900 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-cleaner-l4 | core-partition-3100 | wall | l4 | 23.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-mid-l5 | core-partition-3100 | wall | l5 | 15.800 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-access-l5 | core-partition-3100 | wall | l5 | 19.900 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-cleaner-l5 | core-partition-3100 | wall | l5 | 23.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-mid-l6 | core-partition-3100 | wall | l6 | 15.800 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-wc-access-l6 | core-partition-3100 | wall | l6 | 19.900 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+core-part-cleaner-l6 | core-partition-3100 | wall | l6 | 23.100 | 24.700 | 0.000 | 270000 | (none) | (none) | 9.300 | 1.860
+col-a-ground | interior-column | column | ground | 9.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-b-ground | interior-column | column | ground | 19.000 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-c-ground | interior-column | column | ground | 28.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-d-ground | interior-column | column | ground | 9.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-e-ground | interior-column | column | ground | 28.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-f-ground | interior-column | column | ground | 9.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-g-ground | interior-column | column | ground | 19.000 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-h-ground | interior-column | column | ground | 28.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-a-l1 | interior-column | column | l1 | 9.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-b-l1 | interior-column | column | l1 | 19.000 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-c-l1 | interior-column | column | l1 | 28.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-d-l1 | interior-column | column | l1 | 9.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-e-l1 | interior-column | column | l1 | 28.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-f-l1 | interior-column | column | l1 | 9.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-g-l1 | interior-column | column | l1 | 19.000 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-h-l1 | interior-column | column | l1 | 28.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-a-l2 | interior-column | column | l2 | 9.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-b-l2 | interior-column | column | l2 | 19.000 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-c-l2 | interior-column | column | l2 | 28.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-d-l2 | interior-column | column | l2 | 9.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-e-l2 | interior-column | column | l2 | 28.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-f-l2 | interior-column | column | l2 | 9.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-g-l2 | interior-column | column | l2 | 19.000 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-h-l2 | interior-column | column | l2 | 28.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-a-l3 | interior-column | column | l3 | 9.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-b-l3 | interior-column | column | l3 | 19.000 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-c-l3 | interior-column | column | l3 | 28.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-d-l3 | interior-column | column | l3 | 9.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-e-l3 | interior-column | column | l3 | 28.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-f-l3 | interior-column | column | l3 | 9.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-g-l3 | interior-column | column | l3 | 19.000 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-h-l3 | interior-column | column | l3 | 28.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-a-l4 | interior-column | column | l4 | 9.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-b-l4 | interior-column | column | l4 | 19.000 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-c-l4 | interior-column | column | l4 | 28.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-d-l4 | interior-column | column | l4 | 9.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-e-l4 | interior-column | column | l4 | 28.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-f-l4 | interior-column | column | l4 | 9.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-g-l4 | interior-column | column | l4 | 19.000 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-h-l4 | interior-column | column | l4 | 28.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-a-l5 | interior-column | column | l5 | 9.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-b-l5 | interior-column | column | l5 | 19.000 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-c-l5 | interior-column | column | l5 | 28.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-d-l5 | interior-column | column | l5 | 9.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-e-l5 | interior-column | column | l5 | 28.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-f-l5 | interior-column | column | l5 | 9.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-g-l5 | interior-column | column | l5 | 19.000 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-h-l5 | interior-column | column | l5 | 28.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-a-l6 | interior-column | column | l6 | 9.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-b-l6 | interior-column | column | l6 | 19.000 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-c-l6 | interior-column | column | l6 | 28.500 | 9.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-d-l6 | interior-column | column | l6 | 9.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-e-l6 | interior-column | column | l6 | 28.500 | 19.000 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-f-l6 | interior-column | column | l6 | 9.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-g-l6 | interior-column | column | l6 | 19.000 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+col-h-l6 | interior-column | column | l6 | 28.500 | 28.500 | 0.000 | 0 | (none) | (none) | 0.250 | 0.825
+slab-ground | ground-slab | slab | ground | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 1444.000 | 433.200
+slab-l1 | floor-slab | slab | l1 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 1444.000 | 433.200
+slab-l2 | floor-slab | slab | l2 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 1444.000 | 433.200
+slab-l3 | floor-slab | slab | l3 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 1444.000 | 433.200
+slab-l4 | floor-slab | slab | l4 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 1444.000 | 433.200
+slab-l5 | floor-slab | slab | l5 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 1444.000 | 433.200
+slab-l6 | floor-slab | slab | l6 | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 1444.000 | 433.200
+slab-roof | roof-slab | slab | roof | 0.000 | 0.000 | 0.000 | 0 | (none) | (none) | 1444.000 | 433.200
+win-band-sw | ribbon-window | opening | ground | 2.000 | 0.000 | 0.000 | 0 | wall-s-ground | width_um | 32.400 | 9.720
+win-band-se | ribbon-window | opening | ground | 24.000 | 0.000 | 0.000 | 0 | wall-s-ground | width_um | 32.400 | 9.720
+win-band-n-G | ribbon-window | opening | ground | 2.000 | 0.000 | 0.000 | 0 | wall-n-ground | (none) | 91.800 | 27.540
+win-band-s-L1 | ribbon-window | opening | l1 | 2.000 | 0.000 | 0.000 | 0 | wall-s-l1 | (none) | 91.800 | 27.540
+win-band-n-L1 | ribbon-window | opening | l1 | 2.000 | 0.000 | 0.000 | 0 | wall-n-l1 | (none) | 91.800 | 27.540
+win-band-s-L2 | ribbon-window | opening | l2 | 2.000 | 0.000 | 0.000 | 0 | wall-s-l2 | (none) | 91.800 | 27.540
+win-band-n-L2 | ribbon-window | opening | l2 | 2.000 | 0.000 | 0.000 | 0 | wall-n-l2 | (none) | 91.800 | 27.540
+win-band-s-L3 | ribbon-window | opening | l3 | 2.000 | 0.000 | 0.000 | 0 | wall-s-l3 | (none) | 91.800 | 27.540
+win-band-n-L3 | ribbon-window | opening | l3 | 2.000 | 0.000 | 0.000 | 0 | wall-n-l3 | (none) | 91.800 | 27.540
+win-band-s-L4 | ribbon-window | opening | l4 | 2.000 | 0.000 | 0.000 | 0 | wall-s-l4 | (none) | 91.800 | 27.540
+win-band-n-L4 | ribbon-window | opening | l4 | 2.000 | 0.000 | 0.000 | 0 | wall-n-l4 | (none) | 91.800 | 27.540
+win-band-s-L5 | ribbon-window | opening | l5 | 2.000 | 0.000 | 0.000 | 0 | wall-s-l5 | (none) | 91.800 | 27.540
+win-band-n-L5 | ribbon-window | opening | l5 | 2.000 | 0.000 | 0.000 | 0 | wall-n-l5 | (none) | 91.800 | 27.540
+win-band-s-L6 | ribbon-window | opening | l6 | 2.000 | 0.000 | 0.000 | 0 | wall-s-l6 | (none) | 91.800 | 27.540
+win-band-n-L6 | ribbon-window | opening | l6 | 2.000 | 0.000 | 0.000 | 0 | wall-n-l6 | (none) | 91.800 | 27.540
+door-stair1-G | door-900 | opening | ground | 10.200 | 0.000 | 0.000 | 0 | core-part-lobby-w-ground | (none) | 1.890 | 0.378
+door-plant-G | door-900 | opening | ground | 21.600 | 0.000 | 0.000 | 0 | core-part-lobby-e-ground | (none) | 1.890 | 0.378
+door-it-G | door-900 | opening | ground | 24.300 | 0.000 | 0.000 | 0 | core-part-lobby-e-ground | (none) | 1.890 | 0.378
+door-stair2-G | door-900 | opening | ground | 26.900 | 0.000 | 0.000 | 0 | core-part-lobby-e-ground | (none) | 1.890 | 0.378
+door-wc-male-G | door-900 | opening | ground | 13.300 | 0.000 | 0.000 | 0 | core-part-corr-n-ground | (none) | 1.890 | 0.378
+door-wc-female-G | door-900 | opening | ground | 17.400 | 0.000 | 0.000 | 0 | core-part-corr-n-ground | (none) | 1.890 | 0.378
+door-cleaner-G | door-900 | opening | ground | 24.200 | 0.000 | 0.000 | 0 | core-part-corr-n-ground | (none) | 1.890 | 0.378
+door-stair1-L1 | door-900 | opening | l1 | 10.200 | 0.000 | 0.000 | 0 | core-part-lobby-w-l1 | (none) | 1.890 | 0.378
+door-plant-L1 | door-900 | opening | l1 | 21.600 | 0.000 | 0.000 | 0 | core-part-lobby-e-l1 | (none) | 1.890 | 0.378
+door-it-L1 | door-900 | opening | l1 | 24.300 | 0.000 | 0.000 | 0 | core-part-lobby-e-l1 | (none) | 1.890 | 0.378
+door-stair2-L1 | door-900 | opening | l1 | 26.900 | 0.000 | 0.000 | 0 | core-part-lobby-e-l1 | (none) | 1.890 | 0.378
+door-wc-male-L1 | door-900 | opening | l1 | 13.300 | 0.000 | 0.000 | 0 | core-part-corr-n-l1 | (none) | 1.890 | 0.378
+door-wc-female-L1 | door-900 | opening | l1 | 17.400 | 0.000 | 0.000 | 0 | core-part-corr-n-l1 | (none) | 1.890 | 0.378
+door-cleaner-L1 | door-900 | opening | l1 | 24.200 | 0.000 | 0.000 | 0 | core-part-corr-n-l1 | (none) | 1.890 | 0.378
+door-stair1-L2 | door-900 | opening | l2 | 10.200 | 0.000 | 0.000 | 0 | core-part-lobby-w-l2 | (none) | 1.890 | 0.378
+door-plant-L2 | door-900 | opening | l2 | 21.600 | 0.000 | 0.000 | 0 | core-part-lobby-e-l2 | (none) | 1.890 | 0.378
+door-it-L2 | door-900 | opening | l2 | 24.300 | 0.000 | 0.000 | 0 | core-part-lobby-e-l2 | (none) | 1.890 | 0.378
+door-stair2-L2 | door-900 | opening | l2 | 26.900 | 0.000 | 0.000 | 0 | core-part-lobby-e-l2 | (none) | 1.890 | 0.378
+door-wc-male-L2 | door-900 | opening | l2 | 13.300 | 0.000 | 0.000 | 0 | core-part-corr-n-l2 | (none) | 1.890 | 0.378
+door-wc-female-L2 | door-900 | opening | l2 | 17.400 | 0.000 | 0.000 | 0 | core-part-corr-n-l2 | (none) | 1.890 | 0.378
+door-cleaner-L2 | door-900 | opening | l2 | 24.200 | 0.000 | 0.000 | 0 | core-part-corr-n-l2 | (none) | 1.890 | 0.378
+door-stair1-L3 | door-900 | opening | l3 | 10.200 | 0.000 | 0.000 | 0 | core-part-lobby-w-l3 | (none) | 1.890 | 0.378
+door-plant-L3 | door-900 | opening | l3 | 21.600 | 0.000 | 0.000 | 0 | core-part-lobby-e-l3 | (none) | 1.890 | 0.378
+door-it-L3 | door-900 | opening | l3 | 24.300 | 0.000 | 0.000 | 0 | core-part-lobby-e-l3 | (none) | 1.890 | 0.378
+door-stair2-L3 | door-900 | opening | l3 | 26.900 | 0.000 | 0.000 | 0 | core-part-lobby-e-l3 | (none) | 1.890 | 0.378
+door-wc-male-L3 | door-900 | opening | l3 | 13.300 | 0.000 | 0.000 | 0 | core-part-corr-n-l3 | (none) | 1.890 | 0.378
+door-wc-female-L3 | door-900 | opening | l3 | 17.400 | 0.000 | 0.000 | 0 | core-part-corr-n-l3 | (none) | 1.890 | 0.378
+door-cleaner-L3 | door-900 | opening | l3 | 24.200 | 0.000 | 0.000 | 0 | core-part-corr-n-l3 | (none) | 1.890 | 0.378
+door-stair1-L4 | door-900 | opening | l4 | 10.200 | 0.000 | 0.000 | 0 | core-part-lobby-w-l4 | (none) | 1.890 | 0.378
+door-plant-L4 | door-900 | opening | l4 | 21.600 | 0.000 | 0.000 | 0 | core-part-lobby-e-l4 | (none) | 1.890 | 0.378
+door-it-L4 | door-900 | opening | l4 | 24.300 | 0.000 | 0.000 | 0 | core-part-lobby-e-l4 | (none) | 1.890 | 0.378
+door-stair2-L4 | door-900 | opening | l4 | 26.900 | 0.000 | 0.000 | 0 | core-part-lobby-e-l4 | (none) | 1.890 | 0.378
+door-wc-male-L4 | door-900 | opening | l4 | 13.300 | 0.000 | 0.000 | 0 | core-part-corr-n-l4 | (none) | 1.890 | 0.378
+door-wc-female-L4 | door-900 | opening | l4 | 17.400 | 0.000 | 0.000 | 0 | core-part-corr-n-l4 | (none) | 1.890 | 0.378
+door-cleaner-L4 | door-900 | opening | l4 | 24.200 | 0.000 | 0.000 | 0 | core-part-corr-n-l4 | (none) | 1.890 | 0.378
+door-stair1-L5 | door-900 | opening | l5 | 10.200 | 0.000 | 0.000 | 0 | core-part-lobby-w-l5 | (none) | 1.890 | 0.378
+door-plant-L5 | door-900 | opening | l5 | 21.600 | 0.000 | 0.000 | 0 | core-part-lobby-e-l5 | (none) | 1.890 | 0.378
+door-it-L5 | door-900 | opening | l5 | 24.300 | 0.000 | 0.000 | 0 | core-part-lobby-e-l5 | (none) | 1.890 | 0.378
+door-stair2-L5 | door-900 | opening | l5 | 26.900 | 0.000 | 0.000 | 0 | core-part-lobby-e-l5 | (none) | 1.890 | 0.378
+door-wc-male-L5 | door-900 | opening | l5 | 13.300 | 0.000 | 0.000 | 0 | core-part-corr-n-l5 | (none) | 1.890 | 0.378
+door-wc-female-L5 | door-900 | opening | l5 | 17.400 | 0.000 | 0.000 | 0 | core-part-corr-n-l5 | (none) | 1.890 | 0.378
+door-cleaner-L5 | door-900 | opening | l5 | 24.200 | 0.000 | 0.000 | 0 | core-part-corr-n-l5 | (none) | 1.890 | 0.378
+door-stair1-L6 | door-900 | opening | l6 | 10.200 | 0.000 | 0.000 | 0 | core-part-lobby-w-l6 | (none) | 1.890 | 0.378
+door-plant-L6 | door-900 | opening | l6 | 21.600 | 0.000 | 0.000 | 0 | core-part-lobby-e-l6 | (none) | 1.890 | 0.378
+door-it-L6 | door-900 | opening | l6 | 24.300 | 0.000 | 0.000 | 0 | core-part-lobby-e-l6 | (none) | 1.890 | 0.378
+door-stair2-L6 | door-900 | opening | l6 | 26.900 | 0.000 | 0.000 | 0 | core-part-lobby-e-l6 | (none) | 1.890 | 0.378
+door-wc-male-L6 | door-900 | opening | l6 | 13.300 | 0.000 | 0.000 | 0 | core-part-corr-n-l6 | (none) | 1.890 | 0.378
+door-wc-female-L6 | door-900 | opening | l6 | 17.400 | 0.000 | 0.000 | 0 | core-part-corr-n-l6 | (none) | 1.890 | 0.378
+door-cleaner-L6 | door-900 | opening | l6 | 24.200 | 0.000 | 0.000 | 0 | core-part-corr-n-l6 | (none) | 1.890 | 0.378
+door-wc-access-G | door-1000 | opening | ground | 21.000 | 0.000 | 0.000 | 0 | core-part-corr-n-ground | (none) | 2.100 | 0.420
+door-meet1-G | door-1000 | opening | ground | 2.800 | 0.000 | 0.000 | 0 | meet-part-n-ground | (none) | 2.100 | 0.315
+door-meet2-G | door-1000 | opening | ground | 8.950 | 0.000 | 0.000 | 0 | meet-part-n-ground | (none) | 2.100 | 0.315
+door-meet3-G | door-1000 | opening | ground | 15.100 | 0.000 | 0.000 | 0 | meet-part-n-ground | (none) | 2.100 | 0.315
+door-wc-access-L1 | door-1000 | opening | l1 | 21.000 | 0.000 | 0.000 | 0 | core-part-corr-n-l1 | (none) | 2.100 | 0.420
+door-meet1-L1 | door-1000 | opening | l1 | 2.800 | 0.000 | 0.000 | 0 | meet-part-n-l1 | (none) | 2.100 | 0.315
+door-meet2-L1 | door-1000 | opening | l1 | 8.950 | 0.000 | 0.000 | 0 | meet-part-n-l1 | (none) | 2.100 | 0.315
+door-meet3-L1 | door-1000 | opening | l1 | 15.100 | 0.000 | 0.000 | 0 | meet-part-n-l1 | (none) | 2.100 | 0.315
+door-wc-access-L2 | door-1000 | opening | l2 | 21.000 | 0.000 | 0.000 | 0 | core-part-corr-n-l2 | (none) | 2.100 | 0.420
+door-meet1-L2 | door-1000 | opening | l2 | 2.800 | 0.000 | 0.000 | 0 | meet-part-n-l2 | (none) | 2.100 | 0.315
+door-meet2-L2 | door-1000 | opening | l2 | 8.950 | 0.000 | 0.000 | 0 | meet-part-n-l2 | (none) | 2.100 | 0.315
+door-meet3-L2 | door-1000 | opening | l2 | 15.100 | 0.000 | 0.000 | 0 | meet-part-n-l2 | (none) | 2.100 | 0.315
+door-wc-access-L3 | door-1000 | opening | l3 | 21.000 | 0.000 | 0.000 | 0 | core-part-corr-n-l3 | (none) | 2.100 | 0.420
+door-meet1-L3 | door-1000 | opening | l3 | 2.800 | 0.000 | 0.000 | 0 | meet-part-n-l3 | (none) | 2.100 | 0.315
+door-meet2-L3 | door-1000 | opening | l3 | 8.950 | 0.000 | 0.000 | 0 | meet-part-n-l3 | (none) | 2.100 | 0.315
+door-meet3-L3 | door-1000 | opening | l3 | 15.100 | 0.000 | 0.000 | 0 | meet-part-n-l3 | (none) | 2.100 | 0.315
+door-wc-access-L4 | door-1000 | opening | l4 | 21.000 | 0.000 | 0.000 | 0 | core-part-corr-n-l4 | (none) | 2.100 | 0.420
+door-meet1-L4 | door-1000 | opening | l4 | 2.800 | 0.000 | 0.000 | 0 | meet-part-n-l4 | (none) | 2.100 | 0.315
+door-meet2-L4 | door-1000 | opening | l4 | 8.950 | 0.000 | 0.000 | 0 | meet-part-n-l4 | (none) | 2.100 | 0.315
+door-meet3-L4 | door-1000 | opening | l4 | 15.100 | 0.000 | 0.000 | 0 | meet-part-n-l4 | (none) | 2.100 | 0.315
+door-wc-access-L5 | door-1000 | opening | l5 | 21.000 | 0.000 | 0.000 | 0 | core-part-corr-n-l5 | (none) | 2.100 | 0.420
+door-meet1-L5 | door-1000 | opening | l5 | 2.800 | 0.000 | 0.000 | 0 | meet-part-n-l5 | (none) | 2.100 | 0.315
+door-meet2-L5 | door-1000 | opening | l5 | 8.950 | 0.000 | 0.000 | 0 | meet-part-n-l5 | (none) | 2.100 | 0.315
+door-meet3-L5 | door-1000 | opening | l5 | 15.100 | 0.000 | 0.000 | 0 | meet-part-n-l5 | (none) | 2.100 | 0.315
+door-wc-access-L6 | door-1000 | opening | l6 | 21.000 | 0.000 | 0.000 | 0 | core-part-corr-n-l6 | (none) | 2.100 | 0.420
+door-meet1-L6 | door-1000 | opening | l6 | 2.800 | 0.000 | 0.000 | 0 | meet-part-n-l6 | (none) | 2.100 | 0.315
+door-meet2-L6 | door-1000 | opening | l6 | 8.950 | 0.000 | 0.000 | 0 | meet-part-n-l6 | (none) | 2.100 | 0.315
+door-meet3-L6 | door-1000 | opening | l6 | 15.100 | 0.000 | 0.000 | 0 | meet-part-n-l6 | (none) | 2.100 | 0.315
+door-core-G | door-1200 | opening | ground | 18.700 | 0.000 | 0.000 | 0 | core-wall-s-ground | (none) | 2.520 | 0.756
+door-core-L1 | door-1200 | opening | l1 | 18.700 | 0.000 | 0.000 | 0 | core-wall-s-l1 | (none) | 2.520 | 0.756
+door-core-L2 | door-1200 | opening | l2 | 18.700 | 0.000 | 0.000 | 0 | core-wall-s-l2 | (none) | 2.520 | 0.756
+door-core-L3 | door-1200 | opening | l3 | 18.700 | 0.000 | 0.000 | 0 | core-wall-s-l3 | (none) | 2.520 | 0.756
+door-core-L4 | door-1200 | opening | l4 | 18.700 | 0.000 | 0.000 | 0 | core-wall-s-l4 | (none) | 2.520 | 0.756
+door-core-L5 | door-1200 | opening | l5 | 18.700 | 0.000 | 0.000 | 0 | core-wall-s-l5 | (none) | 2.520 | 0.756
+door-core-L6 | door-1200 | opening | l6 | 18.700 | 0.000 | 0.000 | 0 | core-wall-s-l6 | (none) | 2.520 | 0.756
+door-lift1-G | door-1500 | opening | ground | 12.500 | 0.000 | 0.000 | 0 | core-part-lobby-w-ground | (none) | 3.150 | 0.630
+door-lift2-G | door-1500 | opening | ground | 14.600 | 0.000 | 0.000 | 0 | core-part-lobby-w-ground | (none) | 3.150 | 0.630
+door-lift3-G | door-1500 | opening | ground | 16.700 | 0.000 | 0.000 | 0 | core-part-lobby-w-ground | (none) | 3.150 | 0.630
+door-lift1-L1 | door-1500 | opening | l1 | 12.500 | 0.000 | 0.000 | 0 | core-part-lobby-w-l1 | (none) | 3.150 | 0.630
+door-lift2-L1 | door-1500 | opening | l1 | 14.600 | 0.000 | 0.000 | 0 | core-part-lobby-w-l1 | (none) | 3.150 | 0.630
+door-lift3-L1 | door-1500 | opening | l1 | 16.700 | 0.000 | 0.000 | 0 | core-part-lobby-w-l1 | (none) | 3.150 | 0.630
+door-lift1-L2 | door-1500 | opening | l2 | 12.500 | 0.000 | 0.000 | 0 | core-part-lobby-w-l2 | (none) | 3.150 | 0.630
+door-lift2-L2 | door-1500 | opening | l2 | 14.600 | 0.000 | 0.000 | 0 | core-part-lobby-w-l2 | (none) | 3.150 | 0.630
+door-lift3-L2 | door-1500 | opening | l2 | 16.700 | 0.000 | 0.000 | 0 | core-part-lobby-w-l2 | (none) | 3.150 | 0.630
+door-lift1-L3 | door-1500 | opening | l3 | 12.500 | 0.000 | 0.000 | 0 | core-part-lobby-w-l3 | (none) | 3.150 | 0.630
+door-lift2-L3 | door-1500 | opening | l3 | 14.600 | 0.000 | 0.000 | 0 | core-part-lobby-w-l3 | (none) | 3.150 | 0.630
+door-lift3-L3 | door-1500 | opening | l3 | 16.700 | 0.000 | 0.000 | 0 | core-part-lobby-w-l3 | (none) | 3.150 | 0.630
+door-lift1-L4 | door-1500 | opening | l4 | 12.500 | 0.000 | 0.000 | 0 | core-part-lobby-w-l4 | (none) | 3.150 | 0.630
+door-lift2-L4 | door-1500 | opening | l4 | 14.600 | 0.000 | 0.000 | 0 | core-part-lobby-w-l4 | (none) | 3.150 | 0.630
+door-lift3-L4 | door-1500 | opening | l4 | 16.700 | 0.000 | 0.000 | 0 | core-part-lobby-w-l4 | (none) | 3.150 | 0.630
+door-lift1-L5 | door-1500 | opening | l5 | 12.500 | 0.000 | 0.000 | 0 | core-part-lobby-w-l5 | (none) | 3.150 | 0.630
+door-lift2-L5 | door-1500 | opening | l5 | 14.600 | 0.000 | 0.000 | 0 | core-part-lobby-w-l5 | (none) | 3.150 | 0.630
+door-lift3-L5 | door-1500 | opening | l5 | 16.700 | 0.000 | 0.000 | 0 | core-part-lobby-w-l5 | (none) | 3.150 | 0.630
+door-lift1-L6 | door-1500 | opening | l6 | 12.500 | 0.000 | 0.000 | 0 | core-part-lobby-w-l6 | (none) | 3.150 | 0.630
+door-lift2-L6 | door-1500 | opening | l6 | 14.600 | 0.000 | 0.000 | 0 | core-part-lobby-w-l6 | (none) | 3.150 | 0.630
+door-lift3-L6 | door-1500 | opening | l6 | 16.700 | 0.000 | 0.000 | 0 | core-part-lobby-w-l6 | (none) | 3.150 | 0.630
+door-entrance | door-entrance | opening | ground | 16.500 | 0.000 | 0.000 | 0 | wall-s-ground | (none) | 7.200 | 2.160
+ground-open-south | open-office-south | room | ground | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 385.498 | 1156.493
+l1-open-south | open-office-south | room | l1 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 385.498 | 1156.493
+l2-open-south | open-office-south | room | l2 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 385.498 | 1156.493
+l3-open-south | open-office-south | room | l3 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 385.498 | 1156.493
+l4-open-south | open-office-south | room | l4 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 385.498 | 1156.493
+l5-open-south | open-office-south | room | l5 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 385.498 | 1156.493
+l6-open-south | open-office-south | room | l6 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 385.498 | 1156.493
+ground-open-west | open-office-west | room | ground | 0.300 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l1-open-west | open-office-west | room | l1 | 0.300 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l2-open-west | open-office-west | room | l2 | 0.300 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l3-open-west | open-office-west | room | l3 | 0.300 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l4-open-west | open-office-west | room | l4 | 0.300 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l5-open-west | open-office-west | room | l5 | 0.300 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l6-open-west | open-office-west | room | l6 | 0.300 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+ground-open-east | open-office-east | room | ground | 29.000 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l1-open-east | open-office-east | room | l1 | 29.000 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l2-open-east | open-office-east | room | l2 | 29.000 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l3-open-east | open-office-east | room | l3 | 29.000 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l4-open-east | open-office-east | room | l4 | 29.000 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l5-open-east | open-office-east | room | l5 | 29.000 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+l6-open-east | open-office-east | room | l6 | 29.000 | 13.000 | 0.000 | 0 | (none) | name, boundary_ids | 104.400 | 313.200
+ground-open-north | open-office-north | room | ground | 0.300 | 25.000 | 0.000 | 0 | (none) | name, boundary_ids | 474.980 | 1424.940
+l1-open-north | open-office-north | room | l1 | 0.300 | 25.000 | 0.000 | 0 | (none) | name, boundary_ids | 474.980 | 1424.940
+l2-open-north | open-office-north | room | l2 | 0.300 | 25.000 | 0.000 | 0 | (none) | name, boundary_ids | 474.980 | 1424.940
+l3-open-north | open-office-north | room | l3 | 0.300 | 25.000 | 0.000 | 0 | (none) | name, boundary_ids | 474.980 | 1424.940
+l4-open-north | open-office-north | room | l4 | 0.300 | 25.000 | 0.000 | 0 | (none) | name, boundary_ids | 474.980 | 1424.940
+l5-open-north | open-office-north | room | l5 | 0.300 | 25.000 | 0.000 | 0 | (none) | name, boundary_ids | 474.980 | 1424.940
+l6-open-north | open-office-north | room | l6 | 0.300 | 25.000 | 0.000 | 0 | (none) | name, boundary_ids | 474.980 | 1424.940
+ground-meet-1 | meeting-room | room | ground | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+ground-meet-2 | meeting-room | room | ground | 6.450 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+ground-meet-3 | meeting-room | room | ground | 12.600 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l1-meet-1 | meeting-room | room | l1 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l1-meet-2 | meeting-room | room | l1 | 6.450 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l1-meet-3 | meeting-room | room | l1 | 12.600 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l2-meet-1 | meeting-room | room | l2 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l2-meet-2 | meeting-room | room | l2 | 6.450 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l2-meet-3 | meeting-room | room | l2 | 12.600 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l3-meet-1 | meeting-room | room | l3 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l3-meet-2 | meeting-room | room | l3 | 6.450 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l3-meet-3 | meeting-room | room | l3 | 12.600 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l4-meet-1 | meeting-room | room | l4 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l4-meet-2 | meeting-room | room | l4 | 6.450 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l4-meet-3 | meeting-room | room | l4 | 12.600 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l5-meet-1 | meeting-room | room | l5 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l5-meet-2 | meeting-room | room | l5 | 6.450 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l5-meet-3 | meeting-room | room | l5 | 12.600 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l6-meet-1 | meeting-room | room | l6 | 0.300 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l6-meet-2 | meeting-room | room | l6 | 6.450 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+l6-meet-3 | meeting-room | room | l6 | 12.600 | 0.300 | 0.000 | 0 | (none) | name, boundary_ids | 28.200 | 84.600
+ground-core-circulation | core-circulation | room | ground | 9.300 | 13.300 | 0.000 | 0 | (none) | name, boundary_ids | 76.260 | 228.780
+l1-core-circulation | core-circulation | room | l1 | 9.300 | 13.300 | 0.000 | 0 | (none) | name, boundary_ids | 76.260 | 228.780
+l2-core-circulation | core-circulation | room | l2 | 9.300 | 13.300 | 0.000 | 0 | (none) | name, boundary_ids | 76.260 | 228.780
+l3-core-circulation | core-circulation | room | l3 | 9.300 | 13.300 | 0.000 | 0 | (none) | name, boundary_ids | 76.260 | 228.780
+l4-core-circulation | core-circulation | room | l4 | 9.300 | 13.300 | 0.000 | 0 | (none) | name, boundary_ids | 76.260 | 228.780
+l5-core-circulation | core-circulation | room | l5 | 9.300 | 13.300 | 0.000 | 0 | (none) | name, boundary_ids | 76.260 | 228.780
+l6-core-circulation | core-circulation | room | l6 | 9.300 | 13.300 | 0.000 | 0 | (none) | name, boundary_ids | 76.260 | 228.780
+ground-stair-1 | stair-well | room | ground | 9.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+ground-stair-2 | stair-well | room | ground | 26.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l1-stair-1 | stair-well | room | l1 | 9.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l1-stair-2 | stair-well | room | l1 | 26.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l2-stair-1 | stair-well | room | l2 | 9.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l2-stair-2 | stair-well | room | l2 | 26.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l3-stair-1 | stair-well | room | l3 | 9.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l3-stair-2 | stair-well | room | l3 | 26.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l4-stair-1 | stair-well | room | l4 | 9.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l4-stair-2 | stair-well | room | l4 | 26.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l5-stair-1 | stair-well | room | l5 | 9.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l5-stair-2 | stair-well | room | l5 | 26.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l6-stair-1 | stair-well | room | l6 | 9.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+l6-stair-2 | stair-well | room | l6 | 26.300 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 21.120 | 63.360
+ground-lifts | lift-well | room | ground | 11.900 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 24.700 | 74.100
+l1-lifts | lift-well | room | l1 | 11.900 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 24.700 | 74.100
+l2-lifts | lift-well | room | l2 | 11.900 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 24.700 | 74.100
+l3-lifts | lift-well | room | l3 | 11.900 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 24.700 | 74.100
+l4-lifts | lift-well | room | l4 | 11.900 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 24.700 | 74.100
+l5-lifts | lift-well | room | l5 | 11.900 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 24.700 | 74.100
+l6-lifts | lift-well | room | l6 | 11.900 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 24.700 | 74.100
+ground-plant-riser | plant-room | room | ground | 20.800 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.880 | 29.640
+l1-plant-riser | plant-room | room | l1 | 20.800 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.880 | 29.640
+l2-plant-riser | plant-room | room | l2 | 20.800 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.880 | 29.640
+l3-plant-riser | plant-room | room | l3 | 20.800 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.880 | 29.640
+l4-plant-riser | plant-room | room | l4 | 20.800 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.880 | 29.640
+l5-plant-riser | plant-room | room | l5 | 20.800 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.880 | 29.640
+l6-plant-riser | plant-room | room | l6 | 20.800 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.880 | 29.640
+ground-it-comms | it-room | room | ground | 23.600 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.500 | 28.500
+l1-it-comms | it-room | room | l1 | 23.600 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.500 | 28.500
+l2-it-comms | it-room | room | l2 | 23.600 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.500 | 28.500
+l3-it-comms | it-room | room | l3 | 23.600 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.500 | 28.500
+l4-it-comms | it-room | room | l4 | 23.600 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.500 | 28.500
+l5-it-comms | it-room | room | l5 | 23.600 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.500 | 28.500
+l6-it-comms | it-room | room | l6 | 23.600 | 15.900 | 0.000 | 0 | (none) | name, boundary_ids | 9.500 | 28.500
+ground-wc-male | wc-male | room | ground | 11.900 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l1-wc-male | wc-male | room | l1 | 11.900 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l2-wc-male | wc-male | room | l2 | 11.900 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l3-wc-male | wc-male | room | l3 | 11.900 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l4-wc-male | wc-male | room | l4 | 11.900 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l5-wc-male | wc-male | room | l5 | 11.900 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l6-wc-male | wc-male | room | l6 | 11.900 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+ground-wc-female | wc-female | room | ground | 16.000 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l1-wc-female | wc-female | room | l1 | 16.000 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l2-wc-female | wc-female | room | l2 | 16.000 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l3-wc-female | wc-female | room | l3 | 16.000 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l4-wc-female | wc-female | room | l4 | 16.000 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l5-wc-female | wc-female | room | l5 | 16.000 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+l6-wc-female | wc-female | room | l6 | 16.000 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 12.090 | 36.270
+ground-wc-accessible | wc-accessible | room | ground | 20.100 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 9.300 | 27.900
+l1-wc-accessible | wc-accessible | room | l1 | 20.100 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 9.300 | 27.900
+l2-wc-accessible | wc-accessible | room | l2 | 20.100 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 9.300 | 27.900
+l3-wc-accessible | wc-accessible | room | l3 | 20.100 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 9.300 | 27.900
+l4-wc-accessible | wc-accessible | room | l4 | 20.100 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 9.300 | 27.900
+l5-wc-accessible | wc-accessible | room | l5 | 20.100 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 9.300 | 27.900
+l6-wc-accessible | wc-accessible | room | l6 | 20.100 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 9.300 | 27.900
+ground-cleaner-store | cleaner-store | room | ground | 23.300 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 8.680 | 26.040
+l1-cleaner-store | cleaner-store | room | l1 | 23.300 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 8.680 | 26.040
+l2-cleaner-store | cleaner-store | room | l2 | 23.300 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 8.680 | 26.040
+l3-cleaner-store | cleaner-store | room | l3 | 23.300 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 8.680 | 26.040
+l4-cleaner-store | cleaner-store | room | l4 | 23.300 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 8.680 | 26.040
+l5-cleaner-store | cleaner-store | room | l5 | 23.300 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 8.680 | 26.040
+l6-cleaner-store | cleaner-store | room | l6 | 23.300 | 21.600 | 0.000 | 0 | (none) | name, boundary_ids | 8.680 | 26.040
+Totals: 479 declared instances; area and volume are the per-instance closed-form values that sum into the type schedule rows
