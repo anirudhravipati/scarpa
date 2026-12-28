@@ -498,7 +498,8 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   writes no output file. `Level` names stay free text with no length bound;
   only the diagnostic fit is bounded. Inside the budget the gutter grows with
   the label and the drawing keeps the full remaining fit width (30 uppercase
-  `M` + ` +0.000 m` = 304.95 px label -> 320.95 px gutter -> 399.05 px fit;
+  `M` + ` +0.000 m` = 308.18 px label -> 324.18 px gutter -> 395.82 px fit
+  width; geometry starts at x = 394.18 px;
   a 34-character name still fits at a 360.86 px drawing width).
 - **Positive-scale guard.** After the fit scale is computed, `render_scene`
   fails typed `Unsupported` (feature `non-positive view fit scale`) if the

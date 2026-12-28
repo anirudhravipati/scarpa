@@ -1409,10 +1409,11 @@ test "datum label gutter is bounded: over-wide level labels fail typed and the f
         assert diagnostic.contains("minimum drawing width inside the 720 px fit width")
         assert !std.sys.Fs.exists(out_path)?
         // Inside the cap the gutter grows and the drawing keeps the full
-        // remaining fit width (never a sliver): 30 uppercase M's = 30 x 0.92 em
-        // x 9.5 px = 262.2 px label + 16 px = 278.2 px gutter; fit width
-        // 720 - 278.2 = 441.8 px; geometry starts at 70 + 278.2 = 348.2 px
-        // (the projected polygon extent spans the fit width, min x 394.18).
+        // remaining fit width (never a sliver): 30 uppercase M's plus the
+        // level's " +0.000 m" suffix = 308.18 px label + 16 px = 324.18 px
+        // gutter; fit width 720 - 324.18 = 395.82 px; geometry starts at
+        // 70 + 324.18 = 394.18 px (the projected polygon extent spans the fit
+        // width, min x 394.18).
         let wide = scarpa.render.render_building(house_with_level_name(repeated("M", 30))?, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
         let wide_min_x = svg_polygon_min_x(wide.svg)
         assert close(wide_min_x, 394.18, 0.01)

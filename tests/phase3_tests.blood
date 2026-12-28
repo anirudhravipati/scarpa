@@ -1,0 +1,394 @@
+/// Phase 3: four principal elevations, the documented-reconstruction
+/// provenance channel (schema v5) and the GP-01b HAPCo House No. 26-4
+/// fixture. Tests here are additive; Phase 1/2 contract tests stay.
+namespace scarpa.phase3_tests
+
+const HOUSE_JSON: str = "examples/ordinary-house.scarpa.json"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn find_after(text: str, marker: str) -> u64 {
+    text.find(marker) catch { std.NotFound { .. } => 0 }
+}
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn test_provenance() -> scarpa.analysis.InputProvenance {
+    scarpa.analysis.InputProvenance {
+        source: "Scarpa Phase 3 test fixture",
+        revision: "1",
+        applicability: "test inputs, not validation",
+        uncertainty_fraction: .Some(0.0),
+    }
+}
+
+fn probe_material(id: str) -> scarpa.fields.Material {
+    scarpa.fields.Material {
+        id: id.clone(),
+        name: id.clone(),
+        conductivity_w_mk: 0.5,
+        cost_per_m2: 10.0,
+        embodied_carbon_kg_co2e_per_m2: 2.0,
+        schema_version: 1,
+        properties: [
+            scarpa.fields.PropertyMetadata { property: .Conductivity, units: "W/(m.K)", provenance: test_provenance() },
+            scarpa.fields.PropertyMetadata { property: .Cost, units: "test-cost/m2", provenance: test_provenance() },
+            scarpa.fields.PropertyMetadata { property: .EmbodiedCarbon, units: "kg CO2e/m2", provenance: test_provenance() },
+        ],
+    }
+}
+
+fn probe_box(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    material_id: str,
+    min_x_um: i64,
+    min_y_um: i64,
+    max_x_um: i64,
+    max_y_um: i64,
+    base_z_um: i64,
+    height_um: i64,
+) -> () fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x_um, min_y_um, max_x_um, max_y_um)?
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind: .Wall }, kernels: [.Geometry, .Quantities] })
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: scarpa.geometry.extrusion(rect, base_z_um, height_um)?,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), scarpa.fields.MaterialStack.constant([
+        scarpa.fields.MaterialLayer { material_id: material_id.clone(), thickness_um: 200_000 },
+    ])))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), scarpa.contracts.Assembly {
+        substrate_id: id.clone(),
+        layers: [scarpa.contracts.LayerReference { layer_index: 0, material_id: material_id.clone(), attachment: .Substrate }],
+        policy: scarpa.contracts.LayerPolicy { datum: .NegativeY, growth: .Inward, build_up: .FixedEnvelope },
+    }))
+}
+
+/// A 4 x 3 m block with one distinct low block protruding from each of its
+/// four sides. Each protrusion is the nearest surface seen from its own
+/// elevation direction and carries its own material, so the last-painted
+/// polygon of each elevation identifies which side the view actually sees.
+fn four_sided_probe() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let materials: Vec<scarpa.fields.Material> = [
+        probe_material("probe-core"),
+        probe_material("probe-minus-y"),
+        probe_material("probe-plus-y"),
+        probe_material("probe-plus-x"),
+        probe_material("probe-minus-x"),
+    ]
+    let store = scarpa.ecs.Store.empty()
+    probe_box(mut store, "core", "probe-core", 0, 0, 4_000_000, 3_000_000, 0, 3_000_000)?
+    probe_box(mut store, "wing-minus-y", "probe-minus-y", 1_000_000, -500_000, 2_000_000, 0, 0, 1_000_000)?
+    probe_box(mut store, "wing-plus-y", "probe-plus-y", 2_500_000, 3_000_000, 3_500_000, 3_500_000, 0, 1_000_000)?
+    probe_box(mut store, "wing-plus-x", "probe-plus-x", 4_000_000, 1_500_000, 4_500_000, 2_500_000, 0, 1_000_000)?
+    probe_box(mut store, "wing-minus-x", "probe-minus-x", -500_000, 500_000, 0, 1_500_000, 0, 1_000_000)?
+    store.reindex()?
+    let building = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: "four-sided-probe",
+        name: "Four-sided elevation probe",
+        materials: materials,
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: "test site",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+    }
+    building.validate()?
+    building
+}
+
+/// Last `<polygon>` line of a diagnostic SVG (the nearest drawn polygon, as
+/// the axis path paints back-to-front).
+fn svg_last_polygon_line(svg: str) -> str {
+    let last = ""
+    for line in svg.split("\n") {
+        if line.starts_with("<polygon ") { last = line.clone() }
+    }
+    last
+}
+
+fn svg_fill_of(line: str) -> str {
+    let at = find_after(line, "fill=\"")
+    if at == 0 { return "" }
+    let rest = line[at + 6..line.len()].clone()
+    let quote = find_after(rest, "\"")
+    if quote == 0 { return "" }
+    rest[0..quote].clone()
+}
+
+/// Index of the last back-to-front ordered quad that belongs to `entity_id`
+/// (the nearest drawn quad of that entity), or -1 when none is drawn.
+fn last_ordered_quad_of(ordered: [scarpa.scene.SceneQuad], entity_id: str) -> i64 {
+    let found: i64 = -1
+    for i in 0..ordered.len() {
+        if ordered[i].entity_id == entity_id { found = i.to_i64() }
+    }
+    found
+}
+
+// ------------------------------------------------ four principal elevations ----
+
+test "four cardinal elevations carry honest direction, basis and caption text" {
+    // The four cardinal sides: direction is the side's outward normal; screen
+    // right = up x direction keeps a right-handed basis; -Y is the original
+    // 'elevation' view and keeps its exact Phase 1 wording.
+    let sides: Vec<scarpa.scene.ElevationSide> = [.NegativeY, .PositiveY, .PositiveX, .NegativeX]
+    let ids: Vec<str> = ["elevation", "elevation:+y", "elevation:+x", "elevation:-x"]
+    let tags: Vec<str> = ["-y", "+y", "+x", "-x"]
+    let expectations: Vec<str> = [
+        "looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)",
+        "looking toward -Y from +Y; -X right, +Z up; direction +Y (north side when +Y is north)",
+        "looking toward -X from +X; +Y right, +Z up; direction +X (east side when +Y is north)",
+        "looking toward +X from -X; -Y right, +Z up; direction -X (west side when +Y is north)",
+    ]
+    for i in 0..sides.len() {
+        let side = sides[i]
+        let view = scarpa.scene.view_directional_elevation(side)
+        assert view.kind == .DirectionalElevation
+        assert view.view_id == ids[i]
+        assert side.tag() == tags[i]
+        assert view.up.x == 0.0 && view.up.y == 0.0 && view.up.z == 1.0
+        assert view.cut is .None && view.level_id is .None && view.projection == .Orthographic
+        match scarpa.scene.elevation_side_of(view) {
+            .Some(found) => assert found == side,
+            .None => assert false,
+        }
+        scarpa.scene.ensure_view_supported(view)?
+        assert scarpa.scene.orientation_text(view) == expectations[i]
+    }
+    // Direction and right basis per side (outward normal = direction).
+    let minus_y = scarpa.scene.view_directional_elevation(.NegativeY)
+    assert minus_y == scarpa.scene.view_directional_elevation_negative_y()
+    assert minus_y.direction.x == 0.0 && minus_y.direction.y == -1.0 && minus_y.direction.z == 0.0
+    assert minus_y.right.x == 1.0 && minus_y.right.y == 0.0
+    let plus_y = scarpa.scene.view_directional_elevation(.PositiveY)
+    assert plus_y.direction.y == 1.0 && plus_y.right.x == -1.0 && plus_y.right.y == 0.0
+    let plus_x = scarpa.scene.view_directional_elevation(.PositiveX)
+    assert plus_x.direction.x == 1.0 && plus_x.right.x == 0.0 && plus_x.right.y == 1.0
+    let minus_x = scarpa.scene.view_directional_elevation(.NegativeX)
+    assert minus_x.direction.x == -1.0 && minus_x.right.x == 0.0 && minus_x.right.y == -1.0
+    // Compass words never appear alone: each is bracketed by "when +Y is north".
+    for i in 0..sides.len() {
+        let text = scarpa.scene.orientation_text(scarpa.scene.view_directional_elevation(sides[i]))
+        assert text.contains("when +Y is north)")
+        assert !text.contains("site north is")
+    }
+}
+
+test "four elevations see only their own side: exact visibility, right vector and paint order" {
+    let probe = four_sided_probe()?
+    let scene = scarpa.scene.build_scene(probe)?
+    let cases: Vec<(scarpa.render.View, scarpa.scene.ElevationSide, str, f64, f64)> = [
+        (scarpa.render.View.Elevation, .NegativeY, "wing-minus-y", 1.0, 0.0),
+        (.ElevationFrom { side: .PositiveY }, .PositiveY, "wing-plus-y", -1.0, 0.0),
+        (.ElevationFrom { side: .PositiveX }, .PositiveX, "wing-plus-x", 0.0, 1.0),
+        (.ElevationFrom { side: .NegativeX }, .NegativeX, "wing-minus-x", 0.0, -1.0),
+    ]
+    for case in cases {
+        let (request, side, wing_id, right_x, right_y) = case
+        let definition = request.definition()
+        match scarpa.scene.elevation_side_of(definition) {
+            .Some(found) => assert found == side,
+            .None => assert false,
+        }
+        assert definition.right.x == right_x && definition.right.y == right_y && definition.right.z == 0.0
+        // Axis faces selected are exactly the side's outward faces.
+        let indices = scene.visible_face_indices(definition)
+        assert indices.len() > 0
+        let axis: u8 = if side == .NegativeX || side == .PositiveX { 0 } else { 1 }
+        for index in indices {
+            let face = scene.faces[index]
+            assert face.axis == axis && face.sign == side.sign()
+        }
+        // Exact back-to-front order: the nearest drawn quad is this side's
+        // protruding wing, with the side's outward normal; the opposite wing
+        // is behind the core block and ordered earlier.
+        let ordered = scarpa.render.ordered_quads(scene, definition)?
+        let nearest = ordered[ordered.len() - 1]
+        assert nearest.entity_id == wing_id
+        assert nearest.face_axis == axis && nearest.face_sign == side.sign()
+        let opposite_wing = if side == .NegativeY { "wing-plus-y" } else if side == .PositiveY { "wing-minus-y" } else if side == .PositiveX { "wing-minus-x" } else { "wing-plus-x" }
+        let wing_position = last_ordered_quad_of(ordered, wing_id)
+        let opposite_position = last_ordered_quad_of(ordered, opposite_wing)
+        assert wing_position == ordered.len().to_i64() - 1
+        assert opposite_position >= 0 && opposite_position < wing_position
+        // The rendered document paints back-to-front, so its last polygon is
+        // that nearest quad in the quad's own colour.
+        let summary = scarpa.render.render_building(probe, request)?
+        assert !summary.general_path
+        let last_line = svg_last_polygon_line(summary.svg)
+        assert svg_fill_of(last_line) == nearest.colour
+        assert last_polygon_index(summary.svg) >= 0
+    }
+    // The four elevation documents differ pairwise (different sides, basis and captions).
+    let svgs: Vec<str> = [
+        scarpa.render.render_building(probe, .Elevation)?.svg,
+        scarpa.render.render_building(probe, .ElevationFrom { side: .PositiveY })?.svg,
+        scarpa.render.render_building(probe, .ElevationFrom { side: .PositiveX })?.svg,
+        scarpa.render.render_building(probe, .ElevationFrom { side: .NegativeX })?.svg,
+    ]
+    for i in 0..svgs.len() {
+        for j in 0..svgs.len() {
+            if i != j { assert svgs[i] != svgs[j] }
+        }
+    }
+}
+
+fn last_polygon_index(svg: str) -> i64 {
+    let lines = svg.split("\n")
+    let found: i64 = -1
+    for i in 0..lines.len() {
+        if lines[i].starts_with("<polygon ") { found = i.to_i64() }
+    }
+    found
+}
+
+test "elevation naming: parse, labels, explicit -y alias, CLI and typed malformed failures" {
+    assert scarpa.render.parse_view("elevation") is .Some(scarpa.render.View.Elevation)
+    assert scarpa.render.parse_view_spec("elevation") is .Some(scarpa.render.View.Elevation)
+    assert scarpa.render.parse_view_spec("elevation:-y") is .Some(.ElevationFrom { side: .NegativeY })
+    assert scarpa.render.parse_view_spec("elevation:+y") is .Some(.ElevationFrom { side: .PositiveY })
+    assert scarpa.render.parse_view_spec("elevation:+x") is .Some(.ElevationFrom { side: .PositiveX })
+    assert scarpa.render.parse_view_spec("elevation:-x") is .Some(.ElevationFrom { side: .NegativeX })
+    assert scarpa.render.parse_view_spec("elevation:+X") is .Some(.ElevationFrom { side: .PositiveX })
+    assert scarpa.render.parse_view_spec("elevation:-Y") is .Some(.ElevationFrom { side: .NegativeY })
+    assert scarpa.render.View.label(.Elevation) == "elevation"
+    assert scarpa.render.View.label(.ElevationFrom { side: .NegativeY }) == "elevation:-y"
+    assert scarpa.render.View.label(.ElevationFrom { side: .PositiveY }) == "elevation:+y"
+    assert scarpa.render.View.label(.ElevationFrom { side: .PositiveX }) == "elevation:+x"
+    assert scarpa.render.View.label(.ElevationFrom { side: .NegativeX }) == "elevation:-x"
+    // Unknown or malformed directions fail closed (None -> CLI usage error 2).
+    for bad in ["elevation:+z", "elevation:-z", "elevation:up", "elevation:north", "elevation:", "elevation:+y:+x", "elevation:xy", "elevation: +y", "elevation:+y ", "elevation:+2"] {
+        assert scarpa.render.parse_view_spec(bad) is .None
+    }
+    // Explicit elevation:-y resolves to the exact same core view as bare elevation.
+    assert scarpa.render.View.ElevationFrom { side: .NegativeY }.definition() == scarpa.render.View.Elevation.definition()
+    // The explicit -y request renders byte-identical to the bare -y view.
+    let probe = four_sided_probe()?
+    assert scarpa.render.render_building(probe, .ElevationFrom { side: .NegativeY })?.svg == scarpa.render.render_building(probe, .Elevation)?.svg
+}
+
+test "malformed elevation view definitions fail typed Unsupported (never drawn)" {
+    let probe = four_sided_probe()?
+    let scene = scarpa.scene.build_scene(probe)?
+    let base = scarpa.scene.view_directional_elevation(.PositiveY)
+    // Wrong right basis (not up x direction): mirrored drawing refused.
+    let mirrored = base.clone()
+    mirrored.right = scarpa.scene.Vec3 { x: 1.0, y: 0.0, z: 0.0 }
+    assert scarpa.scene.elevation_side_of(mirrored) is .None
+    match (try { scarpa.render.render_scene(scene, mirrored)? }) {
+        .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+            assert feature == "elevation view"
+            assert detail.contains("cardinal direction")
+        },
+        _ => assert false,
+    }
+    // Oblique direction: not a cardinal elevation.
+    let oblique = base.clone()
+    oblique.direction = scarpa.scene.Vec3 { x: 0.7071067811865476, y: 0.7071067811865476, z: 0.0 }
+    oblique.right = scarpa.scene.Vec3 { x: -0.7071067811865476, y: 0.7071067811865476, z: 0.0 }
+    assert scarpa.scene.elevation_side_of(oblique) is .None
+    match (try { scarpa.scene.ensure_view_supported(oblique)? }) {
+        .Err(scarpa.model.ModelError.Unsupported { feature, .. }) => assert feature == "elevation view",
+        _ => assert false,
+    }
+    // A cut plane on an elevation request is refused: elevations are uncut.
+    let cut_elevation = base.clone()
+    cut_elevation.cut = .Some(scarpa.scene.CutPlane { axis: 2, position_um: 1_000_000, look: .TowardPositiveAxis })
+    match (try { scarpa.scene.ensure_view_supported(cut_elevation)? }) {
+        .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+            assert feature == "elevation view"
+            assert detail.contains("uncut projection")
+        },
+        _ => assert false,
+    }
+    // Valid cardinal elevations still pass.
+    scarpa.scene.ensure_view_supported(base)?
+    scarpa.scene.ensure_view_supported(scarpa.scene.view_directional_elevation(.NegativeX))?
+}
+
+test "CLI renders elevation directions, rejects malformed directions with exit 2, and a sheet composes four elevations" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        create_build_dir()
+        let house = scarpa.examples.ordinary_house()?
+        let path = "build/phase3-elevation-plus-y.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["render", HOUSE_JSON, path.clone(), "elevation:+y"])? == 0
+        let expected = scarpa.render.render_building(house, .ElevationFrom { side: .PositiveY })?.svg
+        assert std.sys.Fs.read_text(path)? == expected
+        assert expected.contains("elevation:+y view")
+        assert expected.contains("looking toward -Y from +Y; -X right, +Z up; direction +Y (north side when +Y is north)")
+        assert expected.contains("Ground floor +0.000 m")
+        assert expected.contains("scale: ") && !expected.contains("no horizontal world axis projects")
+        // Explicit -y writes the same bytes as the bare elevation render.
+        let minus_y_path = "build/phase3-elevation-minus-y.svg"
+        assert scarpa.cli.dispatch(["render", HOUSE_JSON, minus_y_path.clone(), "elevation:-y"])? == 0
+        assert std.sys.Fs.read_text(minus_y_path)? == scarpa.render.render_building(house, .Elevation)?.svg
+        // Unknown direction: usage error 2, no output file.
+        let bad_path = "build/phase3-elevation-bad.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["render", HOUSE_JSON, bad_path.clone(), "elevation:+z"])? == 2
+        let diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert diagnostic.contains("render view must be axonometric, top, elevation[:<+x|-x|+y|-y>]")
+        assert !std.sys.Fs.exists(bad_path)?
+        // Sheet composing all four principal elevations at 1:200: 4 view
+        // panels, each caption naming its direction, derived count 4.
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+            scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveY }, scale_denominator: 200 },
+            scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveX }, scale_denominator: 200 },
+            scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeX }, scale_denominator: 200 },
+        ]
+        let sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E401", title: "Four principal elevations", panels: panels })?
+        assert sheet.view_count == 4 && sheet.schedule_count == 0 && sheet.derived_values == 4
+        assert sheet.panel_labels.len() == 4
+        assert sheet.panel_labels[0] == "Elevation — looking toward +Y from -Y (direction -Y) — 1:200"
+        assert sheet.panel_labels[1] == "Elevation — looking toward -Y from +Y (direction +Y) — 1:200"
+        assert sheet.panel_labels[2] == "Elevation — looking toward -X from +X (direction +X) — 1:200"
+        assert sheet.panel_labels[3] == "Elevation — looking toward +X from -X (direction -X) — 1:200"
+        let svg = sheet.svg
+        assert svg.contains("Elevation — looking toward +Y from -Y (direction -Y) · 1:200</text>")
+        assert svg.contains("Elevation — looking toward -Y from +Y (direction +Y) · 1:200</text>")
+        assert svg.contains("Elevation — looking toward -X from +X (direction +X) · 1:200</text>")
+        assert svg.contains("Elevation — looking toward +X from -X (direction -X) · 1:200</text>")
+        assert svg.contains("FACTS 0 / DERIVED 4 / ESTIMATES 0")
+        // The explicit -y panel caption is the same as the bare elevation caption.
+        let single: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeY }, scale_denominator: 200 }]
+        let single_sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E402", title: "Minus y elevation", panels: single })?
+        assert single_sheet.panel_labels[0] == "Elevation — looking toward +Y from -Y (direction -Y) — 1:200"
+        assert single_sheet.svg.contains("Elevation — looking toward +Y from -Y (direction -Y) · 1:200</text>")
+    }
+}
+
+fn create_build_dir() -> () needs { std.sys.Fs } {
+    std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+}
+
+test "committed ordinary-house elevation renders (four directions) are byte-identical to regenerated output" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        // -Y stays the original committed file (byte-frozen since Phase 2).
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation.svg")? == scarpa.render.render_building(house, .Elevation)?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation-plus-y.svg")? == scarpa.render.render_building(house, .ElevationFrom { side: .PositiveY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation-plus-x.svg")? == scarpa.render.render_building(house, .ElevationFrom { side: .PositiveX })?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation-minus-x.svg")? == scarpa.render.render_building(house, .ElevationFrom { side: .NegativeX })?.svg
+        // The explicit -y request resolves to the same view as the bare one.
+        assert scarpa.render.render_building(house, .ElevationFrom { side: .NegativeY })?.svg == scarpa.render.render_building(house, .Elevation)?.svg
+    }
+}

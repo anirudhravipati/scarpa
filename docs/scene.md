@@ -39,7 +39,7 @@ remains a compatibility wrapper that builds the Scene and renders one view.
 | --- | --- | --- |
 | `Axonometric` | Orthographic isometric view (viewer at +X, -Y, +Z) | implemented |
 | `TopProjection` | Uncut straight-down projection looking down -Z; `cut = None` | implemented |
-| `DirectionalElevation` | Elevation named by viewing direction; the implemented one views from -Y toward +Y (direction -Y, south side when +Y is north; no surveyed-north compass claim) | implemented |
+| `DirectionalElevation` | Elevation named by viewing direction; the four cardinal horizontal sides are implemented: `elevation` (direction -Y), `elevation:+y`, `elevation:+x`, `elevation:-x`. Named by world direction only; the model carries no interpreted site north (compass words appear only inside the conditional bracket "(… side when +Y is north)") | implemented |
 | `Plan` | Horizontal plan cut at a level datum + cut height; `cut` is the plane z = elevation + cut height looking down -Z | implemented with a resolved `CutPlane`; incomplete request fails typed |
 | `Section` | Vertical cut plane; `cut` is an axis-aligned plane x = const or y = const | implemented with a resolved `CutPlane`; incomplete or oblique request fails typed |
 
@@ -47,7 +47,9 @@ remains a compatibility wrapper that builds the Scene and renders one view.
 from the scene toward the viewer, `up`, `right`), `projection: Orthographic`,
 `cut: Option<CutPlane>`, `level_id`, `cut_height_um` and `scale_denominator`.
 Constructors: `view_axonometric`, `view_top_projection`,
-`view_directional_elevation_negative_y`, `view_plan_cut(level_id,
+`view_directional_elevation(side: ElevationSide)` (the four cardinal sides),
+`view_directional_elevation_negative_y` (the original -Y view),
+`view_plan_cut(level_id,
 cut_height_um, level_elevation_um)`, `view_section_cut_x(position_um, look)`,
 `view_section_cut_y(position_um, look)`; `view_plan_reserved` and
 `view_section_reserved` build the incomplete requests that fail typed.
@@ -55,6 +57,25 @@ cut_height_um, level_elevation_um)`, `view_section_cut_x(position_um, look)`,
 arithmetic and fails typed `Unsupported` when the sum overflows or leaves the
 bounded ±1e15 micrometre domain (never an integer-overflow trap); through
 `View.resolve`, an unknown level id fails typed `UnknownId { kind: "level" }`.
+
+**Cardinal elevations (Phase 3).** `ElevationSide` is `NegativeX`,
+`PositiveX`, `NegativeY` or `PositiveY`; `ElevationSide.tag()` gives the CLI
+token (`-x`, `+x`, `-y`, `+y`) and `parse_elevation_side` accepts those tokens
+(axis letter in either case) and nothing else. `direction` is the side's
+outward normal (the side the view sees), `up` is +Z and `right = up ×
+direction` keeps a right-handed basis: -Y sees +X right, +Y sees -X right, +X
+sees +Y right, -X sees -Y right. `NegativeY` stays the original `elevation`
+view (`view_id: "elevation"`); the other sides carry their CLI token as
+`view_id` (`elevation:+y`, `elevation:+x`, `elevation:-x`).
+`elevation_side_of(view)` reads the side back from the definition (exact
+cardinal direction, +Z up, right = up × direction); anything else returns
+`None` and `ensure_view_supported` fails typed `Unsupported` (feature
+`elevation view`) for a non-cardinal or mirrored definition or one carrying
+a cut plane — elevations are uncut projections, never a compass guess. No
+interpreted site north exists: `Site.north_azimuth_millidegrees` is retained
+legacy metadata no kernel reads, so `orientation_text` names the direction
+(+X/-X/+Y/-Y) and states the conditional compass bracket `(… side when +Y is
+north)`.
 
 `ensure_view_supported` rejects incomplete `Plan`/`Section` requests (no
 resolved cut plane), a plan cut that is not z = const looking down, and an
@@ -75,7 +96,8 @@ The CLI labels map into the ontology as:
 | --- | --- | --- |
 | `axonometric` | `Axonometric` | isometric (default) |
 | `top` | `TopProjection` | uncut straight-down top projection, never labelled as an architectural plan and never a cut |
-| `elevation` | `DirectionalElevation` | direction -Y (south side when +Y is north) |
+| `elevation` | `DirectionalElevation` | direction -Y (the original view id `elevation`; `elevation:-y` resolves to the same core view) |
+| `elevation:+y` / `elevation:+x` / `elevation:-x` | `DirectionalElevation` | the +Y, +X and -X sides, named by viewing direction (direction +Y / +X / -X); `elevation:+x` looks toward -X from +X |
 | `plan:<level_id>[:<cut_height_mm>]` | `Plan` | horizontal plan cut at the declared level plus cut height (default 1200 mm); unknown level id fails typed `UnknownId` |
 | `section:<x\|y>:<offset_mm>:<+x\|-x\|+y\|-y>` | `Section` | axis-aligned vertical section cut looking toward the named direction |
 | `plan`, `section` | `Plan`, `Section` | incomplete cut requests: fail typed, write no file |

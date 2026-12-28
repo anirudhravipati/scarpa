@@ -37,7 +37,13 @@ Exit codes keep the existing CLI contract: `0` on success; `2` for a usage
 error, wrong argument count, unknown view name or unknown command; `1` for a
 malformed/unsupported model, I/O failure or render failure. `VIEW` is one of:
 
-- `axonometric` (default), `top`, `elevation` — uncut projections;
+- `axonometric` (default), `top`, `elevation`, `elevation:<+x|-x|+y|-y>` —
+  uncut projections. Bare `elevation` is the direction −Y view (unchanged
+  since Phase 1); the explicit forms name the **side seen** (its outward
+  normal = the view direction): `elevation:+x` looks toward −X from the +X
+  side, `elevation:-x` looks toward +X from the −X side, `elevation:+y` looks
+  toward −Y from the +Y side and `elevation:-y` is the same core view as bare
+  `elevation` (same label `elevation`, byte-identical output);
 - `plan:<level_id>[:<cut_height_mm>]` — horizontal plan cut at the named
   declared level plus cut height (default `1200` mm);
 - `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>` — axis-aligned vertical section
@@ -48,7 +54,14 @@ malformed/unsupported model, I/O failure or render failure. `VIEW` is one of:
 Bare `plan` or `section` (no resolved cut plane) and an unknown `level_id`
 in `plan:<level>` fail typed (`unsupported plan cut view` /
 `unsupported section cut view` / `unknown level: <id>`) with exit `1`, a
-clear message and no output file. `front` is no longer a view name (exit `2`).
+clear message and no output file. Unknown or malformed elevation directions
+(`elevation:+z`, `elevation:up`, `elevation:`, `elevation:+y:+x`, …) parse to
+`None` and fail as a CLI usage error (exit `2`, no output file). `front` is no
+longer a view name (exit `2`). A hand-built `ViewDefinition` whose
+`DirectionalElevation` direction is not an exact horizontal cardinal axis, or
+whose right vector is not `up × direction`, or which carries a cut plane, fails
+typed `Unsupported` (feature `elevation view`) through `ensure_view_supported`
+and is never drawn.
 A failed render writes a `scarpa render for <path>: ...` diagnostic to stderr
 and does not write the output file; a missing or unreadable input names the
 path and the I/O reason, and a model/XML rejection names the path with the
@@ -67,7 +80,12 @@ its direction. The honest names are now:
   labelled as an architectural plan and never a cut;
 - `elevation` — direction-named elevation looking toward +Y from −Y
   (`ViewKind.DirectionalElevation`; direction −Y, south side when +Y is north,
-  no surveyed-north compass claim).
+  no surveyed-north compass claim). Phase 3 adds the other three cardinal
+  sides (`elevation:+y`, `elevation:+x`, `elevation:-x`); all four are named by
+  world direction only (+X/−X/+Y/−Y). The model carries no interpreted site
+  north (`Site.north_azimuth_millidegrees` is retained legacy metadata that
+  no kernel reads), so compass names are never derived: a compass word appears
+  only inside the conditional bracket `(… side when +Y is north)`.
 
 `plan` and `section` now name **cut** views (`ViewKind.Plan`, `ViewKind.Section`):
 Phase 0 reserved them and failed typed; Phase 1 implements horizontal plan cuts
@@ -126,7 +144,10 @@ Header/caption fields:
 | --- | --- | --- | --- |
 | `axonometric` (default) | `Axonometric` | Isometric, viewer at +X, -Y, +Z | +X right-down, +Y right-up, +Z up |
 | `top` | `TopProjection` | Looking down -Z, uncut; `cut = None` | +X right, +Y up, Z toward viewer |
-| `elevation` | `DirectionalElevation` | Looking toward +Y from -Y; direction -Y | +X right, +Z up, Y into page |
+| `elevation` (direction -Y) | `DirectionalElevation` | Looking toward +Y from -Y; direction -Y | +X right, +Z up, Y into page |
+| `elevation:+y` | `DirectionalElevation` | Looking toward -Y from +Y; direction +Y | -X right, +Z up, Y into page |
+| `elevation:+x` | `DirectionalElevation` | Looking toward -X from +X; direction +X | +Y right, +Z up, X into page |
+| `elevation:-x` | `DirectionalElevation` | Looking toward +X from -X; direction -X | -Y right, +Z up, X into page |
 | `plan:<level>[:<mm>]` | `Plan` | Horizontal cut at the declared level + height, looking down -Z | +X right, +Y up; cut poche at the plane |
 | `section:<x\|y>:<off_mm>:<look>` | `Section` | Axis-aligned vertical cut looking toward `<look>` | +Z up; cut poche at the plane, beyond-cut geometry kept |
 | `plan`, `section` | `Plan`, `Section` | Incomplete cut requests (no resolved plane) | typed `Unsupported`, no drawing |
@@ -302,7 +323,13 @@ Committed small SVGs live under [`docs/renders/`](renders/):
   face; neutral cut faces honest to `FixedEnvelope`.
 - [`ordinary-house-axonometric.svg`](renders/ordinary-house-axonometric.svg),
   [`ordinary-house-top.svg`](renders/ordinary-house-top.svg),
-  [`ordinary-house-elevation.svg`](renders/ordinary-house-elevation.svg),
+  [`ordinary-house-elevation.svg`](renders/ordinary-house-elevation.svg)
+  (direction −Y, unchanged since Phase 2),
+  [`ordinary-house-elevation-plus-y.svg`](renders/ordinary-house-elevation-plus-y.svg),
+  [`ordinary-house-elevation-plus-x.svg`](renders/ordinary-house-elevation-plus-x.svg),
+  [`ordinary-house-elevation-minus-x.svg`](renders/ordinary-house-elevation-minus-x.svg)
+  (the other three principal elevations, added in Phase 3 — the four
+  cardinal sides together are the four principal elevations),
   [`ordinary-house-plan-ground.svg`](renders/ordinary-house-plan-ground.svg),
   [`ordinary-house-section-x6m.svg`](renders/ordinary-house-section-x6m.svg) —
   the authored synthetic ordinary-house example
@@ -370,7 +397,8 @@ background rectangle is ever drawn over geometry.
   negative, geometry is never squeezed to a sliver, mirrored or masked, and
   the scale bar never goes negative. Inside the budget the gutter grows with
   the label and the drawing keeps the full remaining fit width (a 30-character
-  all-capital level name gives a 278.2 px gutter and a 441.8 px drawing).
+  all-capital level name gives a 308.18 px label, a 324.18 px gutter and a
+  395.82 px fit width; the drawing starts at x = 394.18 px).
   Independently, the view fit refuses a non-positive or non-finite scale
   (`Unsupported`, feature `non-positive view fit scale`) so a negative-scale
   fit can never emit mirrored geometry or a negative-pixel scale bar.
@@ -411,10 +439,13 @@ Temporary renders from tests/builds stay under the ignored `build/` directory
 
 - Orthographic projections only; no perspective, arbitrary camera, animation,
   interactive UI, raster/GPU engine, external assets or lighting.
-- Uncut `axonometric`, `top`, `elevation` plus horizontal `plan:<level>` cuts
-  and axis-aligned vertical `section:x|y:` cuts; oblique section planes and
-  an oblique plane through a horizontal profile extrusion return typed
-  `Unsupported`.
+- Uncut `axonometric`, `top` and the four cardinal directional elevations
+  (`elevation` = −Y, `elevation:<+x|-x|+y|-y>`) plus horizontal `plan:<level>`
+  cuts and axis-aligned vertical `section:x|y:` cuts; oblique section planes,
+  an oblique plane through a horizontal profile extrusion and non-cardinal or
+  malformed elevation definitions return typed `Unsupported`. Only the four
+  horizontal cardinal elevations exist: there are no tilt, perspective or
+  compass-named views and no interpreted site north.
 - Axis-only scenes draw world-axis rectangles with an exact integer BSP;
   scenes with profile extrusions or rotated frames draw general convex planar
   faces with exact screen-space occlusion clipping (bounded at 4096 faces and

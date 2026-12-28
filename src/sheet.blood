@@ -108,6 +108,18 @@ fn plan_level_name(building: scarpa.model.Building, level_id: str) -> str {
     }
 }
 
+/// Human panel caption for one elevation side. `NegativeY` keeps the
+/// original direction -Y caption; the other sides name the look direction
+/// and the side seen (the direction), never a compass claim.
+fn elevation_panel_caption(side: scarpa.scene.ElevationSide) -> str {
+    match side {
+        .NegativeY => "Elevation — looking toward +Y from -Y (direction -Y)",
+        .PositiveY => "Elevation — looking toward -Y from +Y (direction +Y)",
+        .PositiveX => "Elevation — looking toward -X from +X (direction +X)",
+        .NegativeX => "Elevation — looking toward +X from -X (direction -X)",
+    }
+}
+
 /// Human panel caption for one view request. Unknown plan levels fail typed
 /// through `View.resolve` before a caption is produced.
 fn view_panel_caption(building: scarpa.model.Building, view: scarpa.render.View, definition: scarpa.scene.ViewDefinition) -> str {
@@ -115,6 +127,7 @@ fn view_panel_caption(building: scarpa.model.Building, view: scarpa.render.View,
         .Axonometric => "Axonometric — isometric view",
         .Top => "Top projection — uncut straight down, not a plan cut",
         .Elevation => "Elevation — looking toward +Y from -Y (direction -Y)",
+        .ElevationFrom { side } => elevation_panel_caption(side),
         .Plan => "Plan — incomplete cut request",
         .Section => "Section — incomplete cut request",
         .PlanCut { level_id, cut_height_um } => {
