@@ -8,7 +8,7 @@ Architect A7 review: ACCEPT** (stands at `main` `3243126`, digest
 `d9cc30dad950`; **re-affirmed for the re-pinned digest `5fe6c2ea5e38`** at the
 PR #14 review, head `b09fdf11`, N1 closed — see
 [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md)); Consultant
-D-scoring is outstanding. Parallel fixtures built on this oracle: the Phase 6
+D-scoring is recorded: office 2.63 (pack 2.56). Parallel fixtures built on this oracle: the Phase 6
 families re-expression [office-archetype-families.md](office-archetype-families.md)
 (39 types / 479 instances, digest `a968fd79f198`) and its Phase 7
 materials-density sibling
@@ -143,8 +143,8 @@ Consultant's rule).
 **Staff Architect A7 review: ACCEPT** (stands at `main` `3243126`; re-affirmed
 for the re-pinned digest `5fe6c2ea5e38` at the PR #14 review, head
 `b09fdf11`). The
-Consultant and Archivist sign-offs are not recorded here; Consultant D-scoring
-for Phase 7 is outstanding.
+Consultant D-scoring is recorded: office 2.63 (pack 2.56); the Archivist sign-off is not
+recorded here.
 
 | Gate | Status | Evidence / notes |
 | --- | --- | --- |
@@ -154,7 +154,7 @@ for Phase 7 is outstanding.
 | **A4 — Documentation completeness** | **PASS for the P1 core + completion set** (Phase 5 completes the annotation layer: dimensions, grid bubbles, door swings, reveals, markers, space tags, BeyondCut and lineweights — see [docs/phase5-annotations.md](../phase5-annotations.md); the Phase 5 successor places every movable label at the first candidate that overprints no other label, so the committed plans and sheets carry zero annotation-vs-annotation text-box overlaps as well as zero label/polygon overlaps) | Three plan cuts (ground, typical L1, L6) at 1.2 m; two sections (y = 19 m through the core; x = 13.5 m transverse); four principal elevations; two A2 sheets (A101 general arrangement; A201 four elevations) with titleblock/register/exact 1:250 scales; space/opening/takeoff schedules (text + SVG) with per-level totals for all seven storeys and the roof. Rows/values computed from the model. **Sheet datum labels:** the Phase 4 successor (`panel_datum_gutter`, `src/render.blood`) reserves a left gutter for the horizontal level datum labels on the A101 section/elevation and all four A201 panels, so no label box overlaps any drawn polygon (pre-fix the labels sat at x 33.43/255.93 over 4–14 polygons; now the widest labels start at 13.11 / 235.61 with geometry at 50.57 / 273.07 and the other level labels right-align to the same right edge 40.25 / 262.75; a test asserts zero label/polygon overlaps on all seven committed sheets). A4 PASS is sustained only after this fix. Missing (Phase 3 carry-overs): dimension strings, grid bubbles, door swings, section/elevation markers, room tags, hatch/lineweights; **a paginated/multi-panel schedule sheet is a P2 continuation** — the openings schedule of 121 rows exceeds a single schedule panel (typed `Unsupported`) and is committed as a standalone schedule instead. |
 | **A5 — Fabric/assembly truth** | **PASS with notes** | Declared `FixedEnvelope` projected stacks (façade precast concrete/insulation/gypsum; partitions gypsum/insulation; core concrete; columns concrete; slabs concrete/insulation/screed; roof concrete/insulation/waterproofing). Projected fields, not coupled build-ups; the 24 mm clear-glass panes are declared infill placeholders. No fake structural members; columns are declared concrete columns (not a structural design). No stair flights, lift cars or sanitary fixtures modelled (declared rooms only). |
 | **A6 — Provenance, labelling and metrics honesty** | **PASS** | Every register-carrying output prints the nominal register line; the diagnostic caption states the nominal representation; the name states authored/non-real. RICS and BCO citations are page-verified; ADB/IBC/BS 6465/BS 8300 cited targets are never presented as gates. BCO bands are reported as information, not pass/fail. |
-| **A7 — Review decision and record** | **Staff Architect: ACCEPT** (stands at `main` `3243126`); Consultant and Archivist sign-offs not recorded here | Originally pinned to the design digest `d9cc30dad950`; **re-pinned to `5fe6c2ea5e38` by the Phase 8b N1 datum correction and re-affirmed by the Staff Architect** at the PR #14 review (head `b09fdf11`, N1 closed) — [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md). Not self-signed; Consultant D-scoring for Phase 7 is outstanding. |
+| **A7 — Review decision and record** | **Staff Architect: ACCEPT** (stands at `main` `3243126`); Consultant and Archivist sign-offs not recorded here | Originally pinned to the design digest `d9cc30dad950`; **re-pinned to `5fe6c2ea5e38` by the Phase 8b N1 datum correction and re-affirmed by the Staff Architect** at the PR #14 review (head `b09fdf11`, N1 closed) — [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md). Not self-signed; Consultant D-scoring is recorded: office 2.63 (pack 2.56). |
 
 ## 5. Honest limits (and typed Unsupported)
 

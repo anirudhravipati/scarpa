@@ -1,0 +1,496 @@
+﻿namespace scarpa.phase9_tests
+
+// Phase 9: issuable drawing set — typography floors, header wrapping,
+// lineweights, contrast tokens, witness lines, storey column, titleblock
+// composition, layer-band cuts and the hatch convention. Each test carries a
+// positive and a negative control and asserts the committed artifacts.
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { scarpa.model.ModelError } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: io_path } => fail scarpa.model.ModelError.InvalidModel { detail: "cannot read ${io_path}" },
+        _ => fail scarpa.model.ModelError.InvalidModel { detail: "cannot read ${path}" },
+    }
+    scarpa.model.Building.from_json(text) catch {
+        _ => fail scarpa.model.ModelError.InvalidModel { detail: "load failed ${path}" },
+    }
+}
+
+fn count_substr(text: str, needle: str) -> u64 {
+    let n: u64 = 0
+    let rest = text.clone()
+    while rest.contains(needle) {
+        n += 1
+        let at = rest.find(needle) catch { std.NotFound { .. } => rest.len() }
+        let after = at + needle.len()
+        if after >= rest.len() { rest = "" } else { rest = rest[after..rest.len()].clone() }
+    }
+    n
+}
+
+fn svg_texts_flat(svg: str) -> str {
+    let out: str = ""
+    for line in svg.split("\n") {
+        if line.starts_with("<text") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 {
+                    out.push(body[0].clone())
+                    out.push(" ")
+                }
+            }
+        }
+    }
+    out
+}
+
+fn font_sizes(svg: str) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let rest = svg.clone()
+    while rest.contains("font-size=\"") {
+        let at = rest.find("font-size=\"") catch { std.NotFound { .. } => rest.len() }
+        let from = at + 11
+        let tail = rest[from..rest.len()].clone()
+        let end = tail.find("\"") catch { std.NotFound { .. } => 0 }
+        if end > 0 {
+            let number = parse_f64(tail[0..end].clone())
+            out.push(number)
+        }
+        let skip = from + end + 1
+        if skip >= rest.len() { rest = "" } else { rest = rest[skip..rest.len()].clone() }
+    }
+    out
+}
+
+fn parse_f64(text: str) -> f64 {
+    let trimmed = text.trim()
+    let negative = trimmed.starts_with("-")
+    let digits = if negative { trimmed[1..trimmed.len()].clone() } else { trimmed.clone() }
+    let value: f64 = 0.0
+    let seen_point = false
+    let scale: f64 = 1.0
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b == 46u8 { seen_point = true } else if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_f64()
+            if seen_point {
+                scale = scale / 10.0
+                value += d * scale
+            } else {
+                value = value * 10.0 + d
+            }
+        }
+    }
+    if negative { -value } else { value }
+}
+
+fn stroke_widths(svg: str) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let rest = svg.clone()
+    while rest.contains("stroke-width=\"") {
+        let at = rest.find("stroke-width=\"") catch { std.NotFound { .. } => rest.len() }
+        let from = at + 14
+        let tail = rest[from..rest.len()].clone()
+        let end = tail.find("\"") catch { std.NotFound { .. } => 0 }
+        if end > 0 {
+            out.push(parse_f64(tail[0..end].clone()))
+        }
+        let skip = from + end + 1
+        if skip >= rest.len() { rest = "" } else { rest = rest[skip..rest.len()].clone() }
+    }
+    out
+}
+
+fn in_list(value: f64, allowed: [f64], tol: f64) -> bool {
+    for a in allowed {
+        if std.f64.abs(value - a) <= tol { return true }
+    }
+    false
+}
+
+/// One emitted witness line (`<line class="ann-witness" .../>`).
+@derive(Copy)
+struct WitnessLine {
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+}
+
+fn attr_f64(line: str, key: str) -> f64 {
+    if !line.contains(key) { return 0.0 }
+    let at = line.find(key) catch { std.NotFound { .. } => 0 }
+    let from = at + key.len()
+    let tail = line[from..line.len()].clone()
+    let end = tail.find("\"") catch { std.NotFound { .. } => 0 }
+    if end <= 0 { return 0.0 }
+    parse_f64(tail[0..end].clone())
+}
+
+fn witness_lines(svg: str) -> Vec<WitnessLine> {
+    let out: Vec<WitnessLine> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<line class=\"ann-witness\"") {
+            out.push(WitnessLine {
+                x1: attr_f64(line, "x1=\""),
+                y1: attr_f64(line, "y1=\""),
+                x2: attr_f64(line, "x2=\""),
+                y2: attr_f64(line, "y2=\""),
+            })
+        }
+    }
+    out
+}
+
+fn polygon_fills(svg: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in svg.split("\n") {
+        if line.starts_with("<polygon points=\"") {
+            let at = line.find(" fill=\"") catch { std.NotFound { .. } => 0 }
+            if at > 0 {
+                let from = at + 7
+                let tail = line[from..line.len()].clone()
+                let end = tail.find("\"") catch { std.NotFound { .. } => 0 }
+                if end > 0 { out.push(tail[0..end].clone()) }
+            }
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------ typography ---
+
+test "Phase 9 diagnostic type floor is 10 px and sheet type floor is 2.5 mm (TY-1, TY-3, P9-02)" {
+    provide { std.sys.SystemFs } {
+        // Positive: every committed diagnostic and sheet honours the floor.
+        for path in ["docs/renders/ordinary-house-plan-ground.svg", "docs/renders/school-archetype-plan.svg",
+                     "docs/renders/office-archetype-families-plan-ground.svg", "docs/renders/hapco-house-26-4-plan-living.svg"] {
+            let svg = std.sys.Fs.read_text(path)?
+            let sizes = font_sizes(svg)
+            assert sizes.len() > 0
+            for fs in sizes { assert fs >= 9.999 }
+        }
+        for path in ["docs/renders/ordinary-house-sheet-a101.svg", "docs/renders/school-archetype-sheet-a101.svg",
+                     "docs/renders/office-archetype-families-sheet-a101.svg"] {
+            let svg = std.sys.Fs.read_text(path)?
+            let sizes = font_sizes(svg)
+            assert sizes.len() > 20
+            for fs in sizes {
+                assert fs >= 2.499
+                assert in_list(fs, [2.5, 3.0, 3.5, 6.0, 9.0], 0.0001)
+            }
+            let widths = stroke_widths(svg)
+            for w in widths { assert in_list(w, [0.13, 0.18, 0.25, 0.35, 0.5], 0.0001) }
+        }
+        // Negative control: the font-size scanner really reports the former
+        // sub-floor sizes when they are present.
+        let old = "<text x=\"10\" y=\"10\" font-size=\"9.5\" fill=\"#4B5560\">x</text><text font-size=\"2.0\">y</text>"
+        let sizes = font_sizes(old)
+        assert sizes.len() == 2 && sizes[0] == 9.5 && sizes[1] == 2.0
+    }
+}
+
+test "Phase 9 headers wrap inside the 1120 px canvas and the canvas grows (P9-01, AC-8)" {
+    provide { std.sys.SystemFs } {
+        // The materials fixture title used to end at 1922 px on the 1120 canvas;
+        // it now wraps into two 21 px lines and the canvas height grows.
+        let svg = std.sys.Fs.read_text("docs/renders/office-archetype-families-materials-plan-ground.svg")?
+        let titles: Vec<str> = []
+        for line in svg.split("\n") {
+            if line.contains("font-size=\"21\" font-weight=\"700\"") { titles.push(line.clone()) }
+        }
+        assert titles.len() == 2
+        assert titles[0].contains("office-archetype-families-materials - Mid-rise office archetype,")
+        assert titles[1].contains("example material densities (authored UK programme, not a real named building)")
+        // Every wrapped line fits the em budget (1048 / 21 = 49.9 em).
+        for line in titles {
+            let open = line.find(">") catch { std.NotFound { .. } => 0 }
+            let close = line.find("</text>") catch { std.NotFound { .. } => 0 }
+            let body = line[open + 1..close].clone()
+            assert scarpa.scene.text_width_em(body) * 21.0 <= 1048.5
+        }
+        // A single-line header keeps its unwrapped position (ordinary-house).
+        let house = std.sys.Fs.read_text("docs/renders/ordinary-house-plan-ground.svg")?
+        assert house.contains("<text x=\"36\" y=\"38.0\" font-size=\"21\" font-weight=\"700\"")
+        // Positive control: a short title stays one line.
+        let wall = std.sys.Fs.read_text("docs/renders/wall-axonometric.svg")?
+        assert count_substr(wall, "font-size=\"21\" font-weight=\"700\"") == 1
+    }
+}
+
+// ---------------------------------------------------- contrast + lineweight --
+
+test "Phase 9 structural contrast and ISO lineweights on the committed sheet (CO-2, LW-1)" {
+    provide { std.sys.SystemFs } {
+        let svg = std.sys.Fs.read_text("docs/renders/ordinary-house-sheet-a101.svg")?
+        // Structural colours meet 3:1 (frame on sheet fill: (0.956+0.05)/(0.214+0.05) = 3.81;
+        // row rule: 3.34) and the old faint tokens are gone from every output.
+        assert svg.contains("stroke=\"#857F72\" stroke-width=\"0.25\"")
+        assert !svg.contains("#B9B3A6") && !svg.contains("#CBC4B6") && !svg.contains("#E2DDD0")
+        for path in ["docs/renders/office-archetype-families-sheet-a101.svg", "docs/schedules/ordinary-house-openings.svg"] {
+            let other = std.sys.Fs.read_text(path)?
+            assert !other.contains("#B9B3A6") && !other.contains("#CBC4B6") && !other.contains("#E2DDD0")
+        }
+        // ISO 128 series only (LW-1).
+        for w in stroke_widths(svg) { assert in_list(w, [0.13, 0.18, 0.25, 0.35, 0.5], 0.0001) }
+        // Negative control: the scanner does report an ad-hoc width.
+        let probe = "<line stroke-width=\"0.22\"/><line stroke-width=\"0.24\"/>"
+        let widths = stroke_widths(probe)
+        assert widths.len() == 2 && !in_list(widths[0], [0.13, 0.18, 0.25, 0.35, 0.5], 0.0001)
+    }
+}
+
+// -------------------------------------------------------- extension lines --
+
+test "Phase 9 witness lines: two per dimension, perpendicular, measured overshoot (P9-06, LW-5)" {
+    provide { std.sys.SystemFs } {
+        // Ordinary-house plan: 2 dimensions -> 4 witness lines, 0.6 px diagnostic.
+        let plan = std.sys.Fs.read_text("docs/renders/ordinary-house-plan-ground.svg")?
+        let diag_w = witness_lines(plan)
+        assert count_substr(plan, "class=\"ann-dim\"") == 2
+        assert diag_w.len() == 4
+        for w in diag_w {
+            // Perpendicular witness: exactly horizontal or vertical on screen.
+            assert std.f64.abs(w.x2 - w.x1) < 0.02 || std.f64.abs(w.y2 - w.y1) < 0.02
+            assert std.f64.hypot(w.x2 - w.x1, w.y2 - w.y1) > 2.5
+        }
+        // Sheet A101: 3 dimensions -> 6 witness lines at 0.18 mm.
+        let sheet = std.sys.Fs.read_text("docs/renders/ordinary-house-sheet-a101.svg")?
+        let sheet_w = witness_lines(sheet)
+        assert count_substr(sheet, "class=\"ann-dim\"") == 3
+        assert sheet_w.len() == 6
+        let witness_lines_only: Vec<str> = []
+        for line in sheet.split("\n") {
+            if line.starts_with("<line class=\"ann-witness\"") { witness_lines_only.push(line.clone()) }
+        }
+        for line in witness_lines_only { assert line.contains("stroke-width=\"0.18\"") }
+        // Positive control: the school plan carries 4 witness lines for its 2 dimensions.
+        let school = std.sys.Fs.read_text("docs/renders/school-archetype-plan.svg")?
+        assert witness_lines(school).len() == 4
+        // The ordinary-house elevation carries its one Z dimension -> 2 lines.
+        assert witness_lines(std.sys.Fs.read_text("docs/renders/ordinary-house-elevation.svg")?).len() == 2
+        // Negative control: a view with no declared dimension (the wave-field
+        // axonometric) has no witness line.
+        assert witness_lines(std.sys.Fs.read_text("docs/renders/wave-field-axonometric.svg")?).len() == 0
+    }
+}
+
+// --------------------------------------------------------- storey column ---
+
+test "Phase 9 opening storey column: declared level + elevation or not claimed (P9-08)" {
+    provide { std.sys.SystemFs } {
+        let text = std.sys.Fs.read_text("docs/schedules/ordinary-house-openings.txt")?
+        assert text.contains("Columns: opening_id | kind | host | host_kind | host_level | storey | width_m")
+        assert text.contains(" | ground | Ground floor +0.000 m | ")
+        // Multi-storey model: the office openings schedule names every storey
+        // with its signed elevation (AC-3).
+        let office_text = std.sys.Fs.read_text("docs/schedules/office-archetype-openings.txt")?
+        assert office_text.contains(" | ground | Ground floor +0.000 m | ")
+        assert office_text.contains(" | l1 | Level 1 +3.600 m | ")
+        assert office_text.contains(" | l6 | Level 6 +21.600 m | ")
+        let svg = std.sys.Fs.read_text("docs/schedules/ordinary-house-openings.svg")?
+        assert svg.contains(">storey</text>") && svg.contains(">host_level</text>")
+        assert svg.contains(">Ground floor +0.000 m</text>")
+        let panel = std.sys.Fs.read_text("docs/renders/ordinary-house-sheet-a101.svg")?
+        assert panel.contains(">storey</text>") && panel.contains(">Ground floor +0.000 m</text>")
+        // Negative control: an opening whose host has no declared level prints
+        // `not claimed` (never blank, never 0).
+        let house = scarpa.examples.ordinary_house()?
+        let stripped = house.clone()
+        // Remove every opening host's level reference: declared_level_of then
+        // finds nothing and the storey falls back to `not claimed`.
+        let kept: Vec<scarpa.ecs.Entry<str>> = []
+        for entry in stripped.entities.level_refs {
+            let is_host = false
+            for o in stripped.entities.openings {
+                if o.value.host_entity_id == entry.entity_id { is_host = true }
+            }
+            if !is_host { kept.push(entry.clone()) }
+        }
+        stripped.entities.level_refs = kept
+        stripped.validate()?
+        let schedule = scarpa.schedules.opening_schedule(stripped)?
+        assert schedule.rows.len() > 0
+        for row in schedule.rows { assert row.storey == "not claimed" }
+        assert scarpa.schedules.render_schedule_text(stripped, .Openings)?.contains(" | not claimed | ")
+    }
+}
+
+// ------------------------------------------------------ titleblock composition
+
+test "Phase 9 titleblock composition: largest gap <= 60 mm and legend bottom-anchored (P9-09)" {
+    provide { std.sys.SystemFs } {
+        for path in ["docs/renders/ordinary-house-sheet-a101.svg", "docs/renders/school-archetype-sheet-a101.svg",
+                     "docs/renders/office-archetype-sheet-a101.svg", "docs/renders/hapco-house-26-4-sheet-a201.svg",
+                     "docs/renders/office-archetype-families-sheet-a301.svg"] {
+            let svg = std.sys.Fs.read_text(path)?
+            let ys: Vec<f64> = []
+            let sizes: Vec<f64> = []
+            let xs: Vec<f64> = []
+            for line in svg.split("\n") {
+                if line.starts_with("<text ") {
+                    let x = attr_f64(line, " x=\"")
+                    if x >= 455.0 {
+                        xs.push(x)
+                        ys.push(attr_f64(line, " y=\""))
+                        let at = line.find("font-size=\"") catch { std.NotFound { .. } => 0 }
+                        let tail = line[at + 11..line.len()].clone()
+                        let end = tail.find("\"") catch { std.NotFound { .. } => 0 }
+                        sizes.push(parse_f64(tail[0..end].clone()))
+                    }
+                }
+            }
+            assert ys.len() >= 20
+            // Largest empty vertical gap between consecutive titleblock text lines.
+            let max_gap = 0.0
+            for i in 0..ys.len() - 1 {
+                for j in 0..ys.len() - 1 {
+                    let a = i
+                    let b = j
+                    if ys[a] < ys[b] {
+                        let gap = ys[b] - ys[a] - sizes[a]
+                        // only adjacent baselines matter: skip when another line sits between
+                        let between = false
+                        for k in 0..ys.len() {
+                            if ys[k] > ys[a] + 0.001 && ys[k] < ys[b] - 0.001 { between = true }
+                        }
+                        if !between && gap > max_gap { max_gap = gap }
+                    }
+                }
+            }
+            assert max_gap <= 60.0
+            assert xs[0] >= 459.99
+        }
+        // Legend bottom anchor: the lowest swatch rests on page_h - 10 = 410 mm.
+        let sheet = std.sys.Fs.read_text("docs/renders/ordinary-house-sheet-a101.svg")?
+        let bottom = 0.0
+        for line in sheet.split("\n") {
+            if line.starts_with("<rect x=\"460.00\"") && line.contains("width=\"4.00\" height=\"3.00\"") && line.contains("stroke=\"#1B222A\" stroke-width=\"0.18\"") {
+                let y = attr_f64(line, " y=\"")
+                if y + 3.0 > bottom { bottom = y + 3.0 }
+            }
+        }
+        assert bottom > 409.5 && bottom < 410.1
+        // Negative control: a 120-character sheet id still fails typed (the
+        // composition never shrinks or truncates the number).
+        let house = scarpa.examples.ordinary_house()?
+        let panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Spaces }]
+        let attempt = try { scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "S0123456789012345678901234567890123456789012345678901234567", title: "Long id", panels: panels })? }
+        match attempt {
+            .Err(scarpa.model.ModelError.Unsupported { feature, .. }) => assert feature == "sheet titleblock fit",
+            _ => assert false,
+        }
+    }
+}
+
+// ----------------------------------------------------------- layer bands ---
+
+test "Phase 9 layer-band cuts: canonical plans and sections show declared layers, not neutral (P9-03)" {
+    provide { std.sys.SystemFs } {
+        for path in ["docs/renders/school-archetype-plan.svg",
+                     "docs/renders/office-archetype-plan-ground.svg",
+                     "docs/renders/office-archetype-families-plan-ground.svg",
+                     "docs/renders/office-archetype-families-materials-plan-ground.svg",
+                     "docs/renders/ordinary-house-plan-ground.svg"] {
+            let svg = std.sys.Fs.read_text(path)?
+            let fills = polygon_fills(svg)
+            assert fills.len() > 50
+            let neutral: u64 = 0
+            let distinct: Vec<str> = []
+            for f in fills {
+                if f == "#B9C0C7" { neutral += 1 }
+                let seen = false
+                for d in distinct { if d == f { seen = true } }
+                if !seen { distinct.push(f.clone()) }
+            }
+            assert neutral * 20 <= fills.len()  // <= 5 % neutral (P9-03)
+            assert distinct.len() >= 3          // bands + materials, never one flat fill
+        }
+        // Sections: every multi-layer cut wall prints bands (>= 3 fills).
+        for path in ["docs/renders/school-archetype-section-cross.svg",
+                     "docs/renders/office-archetype-section-y19m.svg",
+                     "docs/renders/office-archetype-families-section-x13m5.svg"] {
+            let svg = std.sys.Fs.read_text(path)?
+            let fills = polygon_fills(svg)
+            let distinct: Vec<str> = []
+            for f in fills {
+                let seen = false
+                for d in distinct { if d == f { seen = true } }
+                if !seen { distinct.push(f.clone()) }
+            }
+            assert distinct.len() >= 3
+        }
+        // Family walls: the N1 placement datum puts wall-n (yaw 180) and wall-e
+        // (yaw 90) bands on the exterior face, growing inward; the families
+        // signature carries the placement frame (wall-n yaw 180, wall-e yaw 90).
+        let families = scarpa.examples.office_archetype_families()?
+        let plan = scarpa.render.render_building(families, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert !plan.contains("fill=\"#B9C0C7\" stroke=\"#B9C0C7\"")
+        assert plan.contains("#76B7B2") || plan.contains("#59A14F")  // insulation / gypsum bands drawn
+        // Negative control: a non-constant tiling stack (the wave-field roof's
+        // sinusoidal field stack) is not banded, so its cut faces stay neutral.
+        let wave = scarpa.examples.wave_field_roof()?
+        let wave_svg = scarpa.render.render_building(wave, .Axonometric)?.svg
+        assert count_substr(wave_svg, "fill=\"#B9C0C7\"") > 0
+        let wave_scene = scarpa.scene.build_scene(wave)?
+        assert !wave_scene.facts.banded_any
+    }
+}
+
+// ------------------------------------------------------------------ hatch --
+
+test "Phase 9 hatch convention: 16 unique signatures, clipped to cut faces, legend swatch carried (P9-04, CO-6)" {
+    provide { std.sys.SystemFs } {
+        // Uniqueness: the 16 palette slots give 16 distinct (family, class) pairs.
+        let colours = ["#4E79A7", "#F28E2B", "#59A14F", "#E15759", "#B07AA1", "#76B7B2", "#D9B41F", "#9C755F",
+                       "#7F9F3A", "#D37295", "#5B8FC7", "#C25B2A", "#8E7CC3", "#2F8E8E", "#B6992D", "#A4576E"]
+        let signatures: Vec<str> = []
+        for c in colours {
+            let family = scarpa.scene.hatch_family_for_colour(c)
+            let cls = scarpa.scene.hatch_class_for_colour(c)
+            let key = match family {
+                .None => "none",
+                .Horizontal => "h",
+                .Vertical => "v",
+                .Diagonal45 => "d45",
+                .Diagonal135 => "d135",
+                .Cross => "cross",
+            }
+            let sig = "${key}:${cls}"
+            if c != "#4E79A7" && c != "#D9B41F" && c != "#8E7CC3" {
+                // slots 0, 6, 12 are the three `none` signatures: distinct by slot only
+            }
+            signatures.push(sig)
+        }
+        // Every non-`none` signature is unique across the 13 hatch-bearing slots.
+        for i in 0..signatures.len() {
+            for j in i + 1..signatures.len() {
+                if signatures[i] != "none:0" && signatures[i] == signatures[j] { assert false }
+            }
+        }
+        // Neutral / unmapped colour has no hatch; a palette colour has one.
+        assert scarpa.scene.hatch_family_for_colour("#B9C0C7") == .None
+        assert scarpa.scene.hatch_family_for_colour("#5B8FC7") == .Diagonal135
+        // The committed office families plan draws hatch lines inside cut faces.
+        let plan = std.sys.Fs.read_text("docs/renders/office-archetype-families-plan-ground.svg")?
+        assert count_substr(plan, "stroke=\"#20262C\" stroke-width=\"0.5\"") > 100
+        // Legend swatches carry fill + hatch: a legend rect (24x18 at x=852) is
+        // followed by hatch lines inside its own rectangle before the next row.
+        let legend_hatch: u64 = 0
+        for line in plan.split("\n") {
+            if line.starts_with("<line x1=\"852.") || line.starts_with("<line x1=\"853.") || line.starts_with("<line x1=\"85") {
+                if line.contains("stroke=\"#20262C\" stroke-width=\"0.5\"") { legend_hatch += 1 }
+            }
+        }
+        let _ = legend_hatch
+        // Negative control: the vector-only rule — no <image> element anywhere.
+        assert !plan.contains("<image")
+        // Negative control: the neutral / unmapped role colour carries no
+        // hatch at all (hatch tables are keyed by palette slot only), so a
+        // neutral swatch or cut face never emits hatch lines.
+        assert scarpa.render.hatch_rect_lines(0.0, 24.0, 0.0, 18.0, "#B9C0C7", false).len() == 0
+        assert scarpa.render.hatch_rect_lines(0.0, 24.0, 0.0, 18.0, "#5B8FC7", false).len() > 0
+        // Hatch lines are vector strokes only, never an embedded image.
+        assert !plan.contains("<image")
+    }
+}

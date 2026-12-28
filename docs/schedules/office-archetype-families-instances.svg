@@ -2,7 +2,7 @@
 <title>Scarpa schedule — family instances by type (placement, overrides, area and volume) — office-archetype-families</title>
 <desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
 <rect x="0" y="0" width="1152" height="10328" fill="#F1EEE7"/>
-<rect x="16" y="16" width="1120" height="10296" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<rect x="16" y="16" width="1120" height="10296" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — family instances by type (placement, overrides, area and volume) [instances]</text>
 <text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)</text>
 <text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001</text>
@@ -12,7 +12,7 @@
 <text x="28" y="133.0" font-size="11" fill="#4B5560">Note: an absent override inherits the type value; the overrides column lists the populated override fields in fixed order (length_um, width_um, depth_um, height_um, thickness_um, sill_um, name,</text>
 <text x="28" y="147.0" font-size="11" fill="#4B5560">boundary_ids).</text>
 <text x="28" y="161.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
-<line x1="28.0" y1="172.0" x2="1123.3" y2="172.0" stroke="#9A9484" stroke-width="0.8"/>
+<line x1="28.0" y1="172.0" x2="1123.3" y2="172.0" stroke="#857F72" stroke-width="0.8"/>
 <text x="28.0" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">instance_id</text>
 <text x="185.1" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">type_id</text>
 <text x="303.2" y="187.0" font-size="11.5" font-weight="700" fill="#1B222A">kind</text>

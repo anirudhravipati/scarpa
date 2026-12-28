@@ -469,7 +469,7 @@ test "documented reconstruction branches caption, schedule register and sheet ti
     assert caption_text.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 2 published facts, 1 estimates).")
     assert !caption_text.contains("Model representation: nominal")
     let elevation = scarpa.render.render_building(recon, .Elevation)?
-    assert elevation.svg.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 2 published facts, 1 estimates).")
+    assert svg_text_flat(elevation.svg).contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 2 published facts, 1 estimates).")
     assert !elevation.svg.contains("nominal — not a surveyed")
     // Schedule text and SVG: canonical register line with FACTS/ESTIMATES from
     // the ledger and DERIVED from the printed model-derived values.
@@ -487,9 +487,9 @@ test "documented reconstruction branches caption, schedule register and sheet ti
     assert sheet.register_line == "FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey; not the real building"
     // The titleblock wraps the register value inside its 120 mm column: the
     // first wrapped line carries the counts and the honesty suffix start.
-    assert sheet.svg.contains("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey;")
+    assert svg_text_flat(sheet.svg).contains("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey; not the real building")
     assert sheet.svg.contains("not the real building")
-    assert sheet.svg.contains("documented reconstruction from published")
+    assert svg_text_flat(sheet.svg).contains("documented reconstruction from published dimensions — not a survey; not the real building")
     assert !sheet.svg.contains("nominal source") && !sheet.svg.contains("declared nominal model") && !sheet.svg.contains("as-built survey")
     // Deterministic: the same model always prints the same registers.
     assert scarpa.schedules.render_schedule_text(recon, .Spaces)? == schedule_text
@@ -507,7 +507,7 @@ test "all three representation branches differ; nominal and as-built wording is 
     let spaces_only: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Spaces }]
     let nominal_sheet = scarpa.sheet.render_sheet(nominal, scarpa.sheet.SheetSpec { sheet_id: "N1", title: "Nominal probe", panels: spaces_only.clone() })?
     assert nominal_sheet.register_line == "FACTS 0 / DERIVED 4 / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing"
-    assert nominal_sheet.svg.contains("nominal source, not a surveyed building")
+    assert svg_text_flat(nominal_sheet.svg).contains("nominal source, not a surveyed building")
     // As-built survey: unchanged wording, never nominal.
     let surveyed = as_built_probe()?
     assert scarpa.model.model_source(surveyed) == .AsBuilt
@@ -518,7 +518,7 @@ test "all three representation branches differ; nominal and as-built wording is 
     assert surveyed_text.contains("FACTS 0 / DERIVED 4 / ESTIMATES 0; model includes as-built survey representation")
     let surveyed_sheet = scarpa.sheet.render_sheet(surveyed, scarpa.sheet.SheetSpec { sheet_id: "B1", title: "As-built probe", panels: spaces_only })?
     assert surveyed_sheet.register_line == "FACTS 0 / DERIVED 4 / ESTIMATES 0; model includes as-built survey representation; model-derived drawing, surveyed facts not counted"
-    assert surveyed_sheet.svg.contains("includes as-built survey representation;") && !surveyed_sheet.svg.contains("nominal source")
+    assert svg_text_flat(surveyed_sheet.svg).contains("includes as-built survey representation; surveyed facts not counted") && !surveyed_sheet.svg.contains("nominal source")
     // Every branch is distinct.
     let recon = reconstruction_probe()?
     let recon_text = scarpa.schedules.render_schedule_text(recon, .Spaces)?
@@ -785,7 +785,7 @@ test "GP-01b outputs print the reconstruction register and never claim nominal o
         let _ = canonical
         // Diagnostic caption states the representation and the ledger counts.
         let elevation = scarpa.render.render_building(hapco, .ElevationFrom { side: .NegativeX })?
-        assert elevation.svg.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 15 published facts, 7 estimates).")
+        assert svg_text_flat(elevation.svg).contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 15 published facts, 7 estimates).")
         assert elevation.svg.contains("HAPCo House, 644 Lanai Avenue (HABS HI-547)")
         assert !elevation.svg.contains("House No. 26-4")
         assert !elevation.svg.contains("nominal — not a surveyed")
@@ -804,8 +804,8 @@ test "GP-01b outputs print the reconstruction register and never claim nominal o
         // Sheets: A101 register + titleblock Model line; never a nominal claim.
         let a101 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a101_spec())?
         assert a101.register_line == "FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building"
-        assert a101.svg.contains("documented reconstruction from published")
-        assert a101.svg.contains("not a survey; not the real building")
+        assert svg_text_flat(a101.svg).contains("documented reconstruction from published dimensions — not a survey; not the real building")
+        assert svg_text_flat(a101.svg).contains("not a survey; not the real building")
         assert !a101.svg.contains("nominal source") && !a101.svg.contains("declared nominal model") && !a101.svg.contains("as-built survey")
         let a201 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a201_spec())?
         assert a201.register_line == "FACTS 15 / DERIVED 4 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building"
@@ -916,7 +916,7 @@ fn panel_boxes(svg: str) -> Vec<PanelBox> {
     let out: Vec<PanelBox> = []
     let cur: i64 = -1
     for line in svg.split("\n") {
-        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"") {
+        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"") {
             out.push(PanelBox {
                 index: out.len(),
                 rect_x: svg_attr_f64(line, "x=\""),
@@ -1031,7 +1031,7 @@ test "sheet view panels are centred inside their panel rectangles and no geometr
     // Non-vacuous positive control: the old +Y spill polygon (x 175.44..286.82
     // in the 10.00..229.50 panel) is detected as unconfined and off-centre,
     // and the schedule panel after it counts zero polygons.
-    let spilled = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"175.44,100.91 175.44,83.32 286.82,83.32 286.82,100.91\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<rect x=\"232.50\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n</svg>"
+    let spilled = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"/>\n<polygon points=\"175.44,100.91 175.44,83.32 286.82,83.32 286.82,100.91\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<rect x=\"232.50\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"/>\n</svg>"
     let spilled_boxes = panel_boxes(spilled)
     assert spilled_boxes.len() == 2
     assert spilled_boxes[0].polygon_count == 1 && spilled_boxes[1].polygon_count == 0
@@ -1040,7 +1040,29 @@ test "sheet view panels are centred inside their panel rectangles and no geometr
     assert spilled_boxes[0].max_x > spilled_boxes[0].rect_x + spilled_boxes[0].rect_w
     assert panel_positive_size(spilled_boxes[0])
     // A degenerate zero-size polygon is refused by the positive-size check.
-    let degenerate = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"50.00,100.00 50.00,100.00 50.00,100.00\" fill=\"#8E7CC3\"/>\n</svg>"
+    let degenerate = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"/>\n<polygon points=\"50.00,100.00 50.00,100.00 50.00,100.00\" fill=\"#8E7CC3\"/>\n</svg>"
     let degenerate_boxes = panel_boxes(degenerate)
     assert degenerate_boxes.len() == 1 && !panel_positive_size(degenerate_boxes[0])
+}
+
+
+/// Concatenated text content of every `<text>` element of an SVG, each
+/// element separated by one space: lets a test assert a sentence that the
+/// titleblock wraps over two lines (P9-09 / TY-3: the composed titleblock
+/// wraps its values at 2.5 mm instead of shrinking the type).
+fn svg_text_flat(svg: str) -> str {
+    let out: str = ""
+    for line in svg.split("\n") {
+        if line.starts_with("<text") {
+            let parts = line.split(">")
+            if parts.len() >= 2 {
+                let body = parts[1].split("<")
+                if body.len() >= 1 {
+                    out.push(body[0].clone())
+                    out.push(" ")
+                }
+            }
+        }
+    }
+    out
 }

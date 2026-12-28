@@ -2,7 +2,7 @@
 <title>Scarpa schedule — element takeoff (elevation area and volumes) — school-archetype</title>
 <desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
 <rect x="0" y="0" width="1180" height="1065" fill="#F1EEE7"/>
-<rect x="16" y="16" width="1148" height="1033" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<rect x="16" y="16" width="1148" height="1033" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: school-archetype — Primary school archetype (authored UK programme, not a real named building)</text>
 <text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 4f44c95cbe1a | units: m, m2, m3 | values printed to 0.001</text>
@@ -11,7 +11,7 @@
 <text x="28" y="119.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
 <text x="28" y="133.0" font-size="11" fill="#4B5560">Note: per-level totals sum the rows of each declared level; the unassigned bucket holds elements with no declared level.</text>
 <text x="28" y="147.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
-<line x1="28.0" y1="158.0" x2="1151.2" y2="158.0" stroke="#9A9484" stroke-width="0.8"/>
+<line x1="28.0" y1="158.0" x2="1151.2" y2="158.0" stroke="#857F72" stroke-width="0.8"/>
 <text x="28.0" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">entity_id</text>
 <text x="149.0" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">element_kind</text>
 <text x="255.3" y="173.0" font-size="11.5" font-weight="700" fill="#1B222A">level</text>

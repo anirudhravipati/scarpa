@@ -8,7 +8,7 @@ data and not compliance claims. It is a **parallel fixture**: the families
 fixture (`a968fd79f198`), the authored office fixture (`5fe6c2ea5e38`) and
 every other committed model and digest are re-pinned together by the Phase 8b
 N1 datum correction (see [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md));
-quantities are unchanged.
+quantities are unchanged. Consultant D-scoring is recorded: materials 3.00 (pack 2.56).
 
 - Generator: `scarpa.examples.office_archetype_families_materials()`
   (`src/examples.blood`), emitted by

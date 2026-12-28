@@ -88,6 +88,25 @@ Read **[Core v2 contract and boundaries](docs/core-design-v2.md)** for what thos
 
 See also [`tests/core_tests.blood`](tests/core_tests.blood), [`tests/m2_tests.blood`](tests/m2_tests.blood), [`tests/v2_contract_tests.blood`](tests/v2_contract_tests.blood), [`tests/scene_tests.blood`](tests/scene_tests.blood), [`tests/sdk_tests.blood`](tests/sdk_tests.blood), [`tests/renderer_tests.blood`](tests/renderer_tests.blood), [`tests/phase1_tests.blood`](tests/phase1_tests.blood), [`tests/phase2_tests.blood`](tests/phase2_tests.blood), [`tests/phase3_tests.blood`](tests/phase3_tests.blood), [`tests/phase4_tests.blood`](tests/phase4_tests.blood), [`tests/phase5_tests.blood`](tests/phase5_tests.blood), [`tests/phase6_tests.blood`](tests/phase6_tests.blood), [`tests/phase7_tests.blood`](tests/phase7_tests.blood), and [`tests/property_tests.blood`](tests/property_tests.blood).
 
+## Phase 9 — the issuable drawing set (partial)
+
+Phase 9 makes the committed drawing set legible and issuable: a 10 px
+diagnostic type floor and wrapped headers (the 23 header overruns are gone),
+a 2.5 mm sheet type floor, ISO 128 lineweights, 3:1 structural contrast, ink
+keylines and a material hatch convention (16 unique fill+hatch signatures,
+outside the design fingerprint so **every design digest is unchanged**),
+dimension witness lines, an opening `storey` column, a composed titleblock
+(no empty band above 60 mm on A2, legend anchored to the bottom border),
+layer-band cuts on every layered constant-tiling wall (authored and
+family-resolved, anchored on the placement frame), and the deterministic
+design-eval harness (`scripts/design-eval.ps1` + `scripts/design-eval.py`,
+report under `docs/design-eval/phase9/`). See
+[docs/phase9-issuable-set.md](docs/phase9-issuable-set.md).
+
+**Not implemented in Phase 9 (reported NOT IMPLEMENTED by the harness):**
+vector PDF export, paginated schedule sheets, the stress state-matrix
+fixtures, and a cross-output consistency sweep.
+
 ## Explicit boundaries
 
 The fast geometry path supports rectangular prisms, clipped Z intervals, and sampled height fields. Triangle meshes and analytic curved sources remain source geometry; unsupported evaluation is an error. Arbitrary curved solids, NURBS, manifold inference, watertight rooms, unsampled freeform CSG, general coupled spatial layer generation, and mixed-physics solvers are outside this branch.

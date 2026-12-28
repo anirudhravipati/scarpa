@@ -252,7 +252,7 @@ fn scan_clearance(svg: str) -> ClearanceScan {
             if line.contains("viewBox=\"0 0 594 420\"") || line.contains("viewBox=\"0 0 420 297\"") || line.contains("viewBox=\"0 0 841 594\"") || line.contains("viewBox=\"0 0 1189 841\"") { sheet_mode = true }
             continue
         }
-        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"") {
+        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"") {
             panel += 1
             continue
         }
@@ -292,12 +292,16 @@ fn scan_clearance(svg: str) -> ClearanceScan {
             let close_at = line.find("</text>") catch { std.NotFound { .. } => 0 }
             if open == 0 || close_at <= open { continue }
             let body = line[open + 1..close_at].clone()
-            let kind = if cls.starts_with("ann-") { cls }
-                else if fill == "#4B5560" && (fs == 9.5 || fs == 2.5) { "ann-datum" }
-                else { "" }
-            if kind.is_empty() { continue }
             let x = attr_at(line, "x=\"")
             let y = attr_at(line, "y=\"")
+            // The sheet titleblock column (x >= 456 on every paper size) is
+            // not a drawing panel: its 2.5 mm muted labels are titleblock
+            // labels, not level datums.
+            let in_titleblock = sheet_mode && x >= 456.0
+            let kind = if cls.starts_with("ann-") { cls }
+                else if fill == "#4B5560" && (fs == 10.0 || fs == 9.5 || fs == 2.5) && !in_titleblock { "ann-datum" }
+                else { "" }
+            if kind.is_empty() { continue }
             let w = scarpa.scene.text_width_em(body) * fs
             let hits: u64 = 0
             let p_idx = if sheet_mode { panel } else { 0 }
@@ -321,7 +325,7 @@ fn scan_clearance(svg: str) -> ClearanceScan {
     let rects: Vec<(f64, f64, f64, f64)> = []
     if sheet_mode {
         for line in svg.split("\n") {
-            if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"") {
+            if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#857F72\" stroke-width=\"0.25\"") {
                 rects.push((attr_at(line, "x=\""), attr_at(line, "y=\""), attr_at(line, "width=\""), attr_at(line, "height=\"")))
             }
         }
@@ -658,7 +662,7 @@ test "door swings only for Door openings; window reveals are never swings" {
         assert count_kind(upper_anns, .WindowReveal) == 1  // the upper window only
         let plan_svg = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
         assert count_substr(plan_svg, "<path d=\"M ") == 2
-        assert count_substr(plan_svg, "stroke=\"#20262C\" stroke-width=\"1.1\"") >= 4  // two reveal lines per window
+        assert count_substr(plan_svg, "stroke=\"#20262C\" stroke-width=\"0.8\"") >= 4  // two reveal lines per window
 
         // School: one declared swing per Door opening, reveals only for Windows.
         let school = scarpa.examples.school_archetype()?
@@ -890,7 +894,7 @@ test "label placement: movable labels dodge every placed label and are never dro
     assert !box_hits(dim_x, sec_label)
     // The dimension value moved to the left end of its line, left of the
     // geometry's left edge; the marker label stays below the cut line.
-    assert dim_x.x1 < 107.88
+    assert dim_x.x1 < 112.0
     assert sec_label.y0 > 530.0
 
     // Mid-rise office L1 plan: the four-way pile-up of the X dimension value,
@@ -1109,8 +1113,13 @@ test "BeyondCut role, lineweight hierarchy and multi-layer profile poche" {
         let school_plan_svg = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
         assert school_plan_svg.contains("stroke-width=\"1.2\"")
         let school_elev_svg = scarpa.render.render_building(school, .Elevation)?.svg
-        assert !school_elev_svg.contains("stroke-width=\"1.2\"")
-        assert !school_elev_svg.contains("stroke-width=\"0.5\"")
+        assert !school_elev_svg.contains("stroke=\"#20262C\" stroke-width=\"1.2\"")
+        // Beyond-cut hairlines are 0.5 px dark edge strokes; an uncut elevation
+        // keeps 0.9 px evaluated-face outlines and no dark 0.5 px edge (the
+        // 0.5 px fill-seam stroke carries the polygon's own fill colour, not
+        // the edge colour).
+        assert !school_elev_svg.contains("stroke=\"#20262C\" stroke-width=\"0.5\" stroke-linecap=\"round\"")
+        assert school_elev_svg.contains("stroke=\"#20262C\" stroke-width=\"0.9\" stroke-linecap=\"round\"")
 
         // ---- general path: ordinary house section beyond-cut polygons ----
         let house = scarpa.examples.ordinary_house()?

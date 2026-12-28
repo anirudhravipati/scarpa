@@ -2,7 +2,7 @@
 <title>Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon) — office-archetype-families-materials</title>
 <desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
 <rect x="0" y="0" width="1120" height="488" fill="#F1EEE7"/>
-<rect x="16" y="16" width="1088" height="456" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<rect x="16" y="16" width="1088" height="456" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon) [materials]</text>
 <text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families-materials — Mid-rise office archetype, families re-expression with worked example material densities (authored UK programme, not a</text>
 <text x="28" y="73.0" font-size="12.5" fill="#4B5560">real named building)</text>
@@ -15,7 +15,7 @@
 <text x="28" y="177.0" font-size="11" fill="#4B5560">non-uniform (distributed thickness, striped material or property field) stack prints not claimed for its volume, mass, cost and carbon. Cost and carbon are declared example factors, printed not</text>
 <text x="28" y="191.0" font-size="11" fill="#4B5560">gated; density and classification are declared values, not compliance claims.</text>
 <text x="28" y="205.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
-<line x1="28.0" y1="216.0" x2="1092.0" y2="216.0" stroke="#9A9484" stroke-width="0.8"/>
+<line x1="28.0" y1="216.0" x2="1092.0" y2="216.0" stroke="#857F72" stroke-width="0.8"/>
 <text x="28.0" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">material_id</text>
 <text x="126.9" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">conductivity_w_mk</text>
 <text x="258.2" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">density_kg_m3</text>

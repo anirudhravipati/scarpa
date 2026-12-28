@@ -243,6 +243,11 @@ pub struct OpeningRow {
     pub host_kind: str,
     /// Host's declared level id; "" when unassigned.
     pub host_level_id: str,
+    /// Declared storey of the host: the host level's name with its elevation
+    /// in metres (`Ground floor +0.000 m`, AC-3), or `not claimed` when the
+    /// host level is not declared (AC-5). `host_level_id` stays the host's
+    /// declared level id unchanged; this column is the reading aid.
+    pub storey: str,
     pub width_m: f64,
     pub height_m: f64,
     pub area_m2: f64,
@@ -271,6 +276,20 @@ fn opening_kind_label(kind: scarpa.model.OpeningKind) -> str {
     match kind {
         .Door => "door",
         .Window => "window",
+    }
+}
+
+/// Storey text for an opening's declared host level: level name with signed
+/// elevation in metres, or `not claimed` when no level is declared.
+fn storey_text(building: scarpa.model.Building, level_id: str) -> str {
+    if level_id.is_empty() { return "not claimed" }
+    match scarpa.datums.find_level(building.levels, level_id) {
+        .Some(level) => {
+            let elevation_m = level.elevation_um.to_f64() / 1_000_000.0
+            let sign_prefix = if level.elevation_um >= 0 { "+" } else { "" }
+            "${level.display_name()} ${sign_prefix}${f3(elevation_m)} m"
+        },
+        .None => "not claimed",
     }
 }
 
@@ -313,6 +332,8 @@ pub fn opening_schedule(building: scarpa.model.Building) -> OpeningSchedule fail
             for layer in stack.layers { infill_materials.push(layer.base.material_id.clone()) }
         }
         let kind_label = opening_kind_label(opening.kind)
+        let host_level_id = declared_level_of(building, opening.host_entity_id)
+        let storey = storey_text(building, host_level_id)
         if opening.kind is .Door { door_count += 1 } else { window_count += 1 }
         total_area += area_m2
         rows.push(OpeningRow {
@@ -320,7 +341,8 @@ pub fn opening_schedule(building: scarpa.model.Building) -> OpeningSchedule fail
             kind: kind_label,
             host_id: opening.host_entity_id.clone(),
             host_kind: host_kind,
-            host_level_id: declared_level_of(building, opening.host_entity_id),
+            host_level_id: host_level_id,
+            storey: storey,
             width_m: width_m,
             height_m: height_m,
             area_m2: area_m2,
@@ -943,7 +965,7 @@ fn openings_row_line(row: OpeningRow) -> str {
     let head_text = match row.head_above_host_base_m { .Some(value) => f3(value), .None => "not evaluated" }
     let cut_text = if row.cut_attributed { "yes" } else { "no" }
     let materials = if row.infill_materials.len() == 0 { "(none)" } else { std.text.join(row.infill_materials, ", ") }
-    "${row.opening_id} | ${row.kind} | ${row.host_id} | ${row.host_kind} | ${level_text(row.host_level_id)} | ${f3(row.width_m)} | ${f3(row.height_m)} | ${f3(row.area_m2)} | ${sill_text} | ${head_text} | ${cut_text} | ${row.infill_layer_count} | ${materials}"
+    "${row.opening_id} | ${row.kind} | ${row.host_id} | ${row.host_kind} | ${level_text(row.host_level_id)} | ${row.storey} | ${f3(row.width_m)} | ${f3(row.height_m)} | ${f3(row.area_m2)} | ${sill_text} | ${head_text} | ${cut_text} | ${row.infill_layer_count} | ${materials}"
 }
 
 fn openings_totals_line(schedule: OpeningSchedule) -> str {
@@ -1054,7 +1076,7 @@ pub fn render_schedule_text(building: scarpa.model.Building, kind: ScheduleKind)
             let schedule = opening_schedule(building)?
             let derived = opening_schedule_derived_count(schedule)
             for line in header_lines(building, kind, derived) { lines.push(line.clone()) }
-            lines.push("Columns: opening_id | kind | host | host_kind | host_level | width_m | height_m | area_m2 | sill_above_host_base_m | head_above_host_base_m | cut | infill_layers | infill_materials")
+            lines.push("Columns: opening_id | kind | host | host_kind | host_level | storey | width_m | height_m | area_m2 | sill_above_host_base_m | head_above_host_base_m | cut | infill_layers | infill_materials")
             for row in schedule.rows { lines.push(openings_row_line(row)) }
             lines.push(openings_totals_line(schedule))
         },
@@ -1124,10 +1146,10 @@ const SVG_BOLD_FACTOR: f64 = 1.06
 const SVG_HEADER_TEXT_WIDTH: f64 = 1064.0
 const SVG_INK: str = "#1B222A"
 const SVG_MUTED: str = "#4B5560"
-const SVG_FRAME: str = "#CBC4B6"
+const SVG_FRAME: str = "#857F72"
 const SVG_PANEL: str = "#FBFAF7"
 const SVG_BACKGROUND: str = "#F1EEE7"
-const SVG_ACTIVE: str = "#9A9484"
+const SVG_ACTIVE: str = "#857F72"
 
 fn svg_text_width(text: str, font_px: f64, bold: bool) -> f64 {
     let factor = if bold { SVG_BOLD_FACTOR } else { 1.0 }
@@ -1302,13 +1324,13 @@ fn schedule_table_layout(building: scarpa.model.Building, kind: ScheduleKind) ->
         },
         .Openings => {
             let schedule = opening_schedule(building)?
-            for h in ["opening_id", "kind", "host", "host_kind", "host_level", "width_m", "height_m", "area_m2", "sill_m", "head_m", "cut", "layers", "infill_materials"] { headers.push(h.clone()) }
+            for h in ["opening_id", "kind", "host", "host_kind", "host_level", "storey", "width_m", "height_m", "area_m2", "sill_m", "head_m", "cut", "layers", "infill_materials"] { headers.push(h.clone()) }
             for row in schedule.rows {
                 let sill_text = match row.sill_above_host_base_m { .Some(value) => f3(value), .None => "n/e" }
                 let head_text = match row.head_above_host_base_m { .Some(value) => f3(value), .None => "n/e" }
                 let cut_text = if row.cut_attributed { "yes" } else { "no" }
                 let materials = if row.infill_materials.len() == 0 { "(none)" } else { std.text.join(row.infill_materials, ", ") }
-                rows.push(["${row.opening_id}", "${row.kind}", "${row.host_id}", "${row.host_kind}", "${level_text(row.host_level_id)}", "${f3(row.width_m)}", "${f3(row.height_m)}", "${f3(row.area_m2)}", "${sill_text}", "${head_text}", "${cut_text}", "${row.infill_layer_count}", "${materials}"])
+                rows.push(["${row.opening_id}", "${row.kind}", "${row.host_id}", "${row.host_kind}", "${level_text(row.host_level_id)}", "${row.storey}", "${f3(row.width_m)}", "${f3(row.height_m)}", "${f3(row.area_m2)}", "${sill_text}", "${head_text}", "${cut_text}", "${row.infill_layer_count}", "${materials}"])
             }
             footer.push(footer_line(openings_totals_line(schedule), SVG_HEADER_FONT_PX, true, false, 6.0, 15.0))
         },

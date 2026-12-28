@@ -1124,6 +1124,45 @@ no existing committed artifact modified; D7 rows and D8 evidence are in
 [docs/phase8-ifc-import.md](docs/phase8-ifc-import.md) and
 [docs/performance.md](docs/performance.md).
 
+## Phase 9 — the issuable drawing set (schema v6, digests unchanged; partial milestone)
+
+**Scope delivered:** typography floors and header wrapping (P9-01, P9-02,
+TY-1, TY-3), ISO 128 lineweights (LW-1 … LW-5), structural contrast and
+legend keylines (CO-2, CO-4), the material hatch convention (P9-04, CO-6),
+dimension witness lines (P9-06), the opening `storey` column (P9-08), the
+titleblock vertical composition (P9-09), layer-band cuts for every layered
+`FixedEnvelope` stack — authored and family-resolved — anchored on the
+placement frame datum (P9-03), the greyscale proof (P9-11), committed sheet
+goldens (P9-12) and the deterministic design-eval harness
+(`scripts/design-eval.ps1` + `scripts/design-eval.py`, report under
+`docs/design-eval/phase9/`). Full write-up:
+[docs/phase9-issuable-set.md](docs/phase9-issuable-set.md).
+
+**Not implemented (the harness reports `NOT IMPLEMENTED` and the milestone
+result is therefore not PASS):** vector PDF export (P9-05), paginated
+schedule sheets (P9-07), the stress state matrix (P9-10) and the cross-output
+consistency sweep (P9-13).
+
+**Digests:** unchanged. Hatch is a Scene-owned render convention keyed by
+palette slot, outside the design fingerprint; no model field changed and no
+committed example JSON changed. Every committed render, sheet, schedule and
+the `wall-after` render regenerates byte-identically from the unchanged
+models (`blood check --all-errors` ok; `blood lint src tests` 0 findings;
+`blood test --all-reaching --engine native --timeout 300`: full suite with the
+new `tests/phase9_tests.blood`; `blood build -o build\scarpa-phase9.exe` ok).
+The exact head SHA, gate table and design-eval summary are in the PR body.
+
+**Honest limits:** no PDF/A claim (no PDF at all yet); hatch is a declared
+rendering convention (16 fill+hatch signatures over the palette), not a
+material library and never derived from `classification`; the diagnostic and
+sheet type are set in the pinned system font stack with em-estimated widths
+(the harness measures real `getBBox()` widths and reports the worst
+overrun); the FixedEnvelope section cut cap is neutral where the declared
+stack does not reach the cut plane (for example authored office return walls
+whose stack runs along the wall length from the south end); wall junctions
+and corners have no mitre or join hatch; the titleblock composition refuses
+typed when the column cannot fit inside its gap cap.
+
 ## Phase 8b (N1) — envelope wall datum orientation correction (fixture-only, schema v6)
 
 Full detail: [docs/phase8b-n1-datum-fix.md](docs/phase8b-n1-datum-fix.md). The
@@ -1190,7 +1229,8 @@ Validation at the PR #14 head `b09fdf11`: `blood check --all-errors` ok,
 300` → **238 of 238 passed** (235 + 3 new `tests/phase8b_tests.blood`), `blood
 lint src tests` 0 findings, `blood build -o build\scarpa-n1.exe` ok. **Staff
 Architect A7 review: re-affirmed** for the re-pinned digests at the PR #14
-review (head `b09fdf11`; N1 closed); Consultant D-scoring is outstanding.
+review (head `b09fdf11`; N1 closed); Consultant D-scoring is recorded: materials 3.00,
+office 2.63, families 2.89, pack 2.56.
 
 **Docs-only successor (after the PR #14 review at head `b09fdf11`).** Four
 numeric corrections measured from the committed artifacts: regenerated

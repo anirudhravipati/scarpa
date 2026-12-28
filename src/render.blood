@@ -24,15 +24,25 @@ const CAPTION_LINE_STEP: f64 = 14.5
 const LEGEND_TOP_Y: f64 = 176.0
 const LEGEND_ROW_STEP: f64 = 22.0
 const LEGEND_NOTES_OFFSET: f64 = 13.0
-const LEGEND_NOTE_STEP: f64 = 13.5
+const LEGEND_NOTE_STEP: f64 = 14.5
 const NEUTRAL_ROW_STEP: f64 = 24.0
+/// Legend material names wrap at this em budget (852 + 24 swatch + 8 gap =
+/// 884 px, legend panel right edge 1068 px, minus a 4 px edge pad at 11.5 px).
+const LEGEND_NAME_MAX_EM: f64 = 16.0
+const LEGEND_NAME_STEP: f64 = 15.5
+/// Legend notes wrap at this em budget (852..1068 px at 10 px).
+const LEGEND_NOTE_MAX_EM: f64 = 21.2
 const BOTTOM_MARGIN: f64 = 9.25
+/// Caption sentences wrap inside the plot column: x 36..816 px (788 px plot
+/// panel less a 4 px inset, 10.5 px font), clear of the legend column at
+/// x >= 852 px, so caption text never crosses a legend note.
+const CAPTION_WRAP_EM: f64 = 74.0
 const INK: str = "#1B222A"
 const MUTED_INK: str = "#4B5560"
 const EDGE: str = "#20262C"
 const PANEL: str = "#FBFAF7"
 const BACKGROUND: str = "#F1EEE7"
-const FRAME: str = "#CBC4B6"
+const FRAME: str = "#857F72"
 /// Sheet panel cell fill (the documentation sheet draws each panel cell on
 /// this flat colour).
 pub const SHEET_CELL_FILL: str = "#FFFFFF"
@@ -460,12 +470,239 @@ priv fn edge_stroke_for(role: scarpa.scene.MaterialRole, cut_face: bool, panel: 
     if role == .BeyondCut {
         // Beyond-cut geometry is always the lightest hairline, whatever face
         // group it was cloned from.
-        if panel { 0.14 } else { 0.5 }
+        if panel { 0.13 } else { 0.5 }
     } else if cut_active && (scarpa.scene.is_cut_role(role) || cut_face) {
-        if panel { 0.34 } else { 1.2 }
+        if panel { 0.35 } else { 1.2 }
     } else {
-        if panel { 0.24 } else { 0.9 }
+        if panel { 0.25 } else { 0.9 }
     }
+}
+
+// ------------------------------------------------------------ hatch --------
+// Phase 9 hatch emission (P9-04 / CO-6): vector lines only, clipped to the
+// cut-face polygon, anchored on a global grid of multiples of the spacing so
+// fragments split by visibility or BSP keep one continuous pattern. Spacing
+// is in drawing units: paper millimetres on sheets (0.9 / 1.15 / 1.4 mm by
+// spacing class, reading at 1:100-1:500) and CSS px on diagnostics (3.5 /
+// 4.25 / 5.0 px). Hatch ink is the dark edge colour (#20262C), >= 3:1
+// against every palette fill. The convention is Scene-owned and outside the
+// design fingerprint.
+
+const HATCH_INK: str = "#20262C"
+
+fn hatch_spacing_for(colour: str, sheet: bool) -> f64 {
+    let cls = scarpa.scene.hatch_class_for_colour(colour)
+    if sheet { 0.9 + 0.25 * cls.to_f64() } else { 3.5 + 0.75 * cls.to_f64() }
+}
+
+fn hatch_stroke_for(sheet: bool) -> f64 {
+    if sheet { 0.13 } else { 0.5 }
+}
+
+fn hatch_grid_start(low: f64, high: f64, step: f64, phase: f64) -> f64 {
+    if step <= 0.000_001 { return high }
+    let k = std.f64.floor((low - phase) / step)
+    let first = (k + 1.0) * step + phase
+    if first <= low + 0.000_000_1 { first + step } else { first }
+}
+
+/// Hatch lines of one axis-aligned rectangle (legend swatches, diagnostic and
+/// sheet cut-cap rectangles): `family` lines spaced `spacing` from a grid
+/// anchored at 0; diagonals are skipped on faces narrower than one spacing so
+/// a thin band never degenerates into stipple.
+pub fn hatch_rect_lines(x0: f64, x1: f64, y0: f64, y1: f64, colour: str, sheet: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let family = scarpa.scene.hatch_family_for_colour(colour)
+    if family == .None { return out }
+    let spacing = hatch_spacing_for(colour, sheet)
+    let stroke = fmt_trimmed(hatch_stroke_for(sheet), 3)
+    let w = x1 - x0
+    let h = y1 - y0
+    if w <= 0.05 || h <= 0.05 || spacing <= 0.05 { return out }
+    let small = if w < h { w } else { h }
+    if family == .Horizontal || family == .Cross {
+        let mut_y = hatch_grid_start(y0 - 0.001, y1, spacing, 0.0)
+        while mut_y < y1 - 0.001 {
+            out.push("<line x1=\"${fmt_fixed(x0, 2)}\" y1=\"${fmt_fixed(mut_y, 2)}\" x2=\"${fmt_fixed(x1, 2)}\" y2=\"${fmt_fixed(mut_y, 2)}\" stroke=\"${HATCH_INK}\" stroke-width=\"${stroke}\"/>")
+            mut_y += spacing
+        }
+    }
+    if family == .Vertical || family == .Cross {
+        let mut_x = hatch_grid_start(x0 - 0.001, x1, spacing, 0.0)
+        while mut_x < x1 - 0.001 {
+            out.push("<line x1=\"${fmt_fixed(mut_x, 2)}\" y1=\"${fmt_fixed(y0, 2)}\" x2=\"${fmt_fixed(mut_x, 2)}\" y2=\"${fmt_fixed(y1, 2)}\" stroke=\"${HATCH_INK}\" stroke-width=\"${stroke}\"/>")
+            mut_x += spacing
+        }
+    }
+    if (family == .Diagonal45 || family == .Diagonal135) && small >= spacing {
+        let step = spacing * std.f64.hypot(1.0, 1.0)
+        if family == .Diagonal45 {
+            // screen line x - y = c
+            let mut_c = hatch_grid_start(x0 - y1, x1 - y0, step, 0.0)
+            while mut_c < x1 - y0 - 0.001 {
+                let xa = if x0 > mut_c + y0 { x0 } else { mut_c + y0 }
+                let xb = if x1 < mut_c + y1 { x1 } else { mut_c + y1 }
+                if xb > xa + 0.05 {
+                    out.push("<line x1=\"${fmt_fixed(xa, 2)}\" y1=\"${fmt_fixed(xa - mut_c, 2)}\" x2=\"${fmt_fixed(xb, 2)}\" y2=\"${fmt_fixed(xb - mut_c, 2)}\" stroke=\"${HATCH_INK}\" stroke-width=\"${stroke}\"/>")
+                }
+                mut_c += step
+            }
+        } else {
+            // screen line x + y = c
+            let mut_c = hatch_grid_start(x0 + y0, x1 + y1, step, 0.0)
+            while mut_c < x1 + y1 - 0.001 {
+                let xa = if x0 > mut_c - y1 { x0 } else { mut_c - y1 }
+                let xb = if x1 < mut_c - y0 { x1 } else { mut_c - y0 }
+                if xb > xa + 0.05 {
+                    out.push("<line x1=\"${fmt_fixed(xa, 2)}\" y1=\"${fmt_fixed(mut_c - xa, 2)}\" x2=\"${fmt_fixed(xb, 2)}\" y2=\"${fmt_fixed(mut_c - xb, 2)}\" stroke=\"${HATCH_INK}\" stroke-width=\"${stroke}\"/>")
+                }
+                mut_c += step
+            }
+        }
+    }
+    out
+}
+
+/// Clip one line segment to a convex screen polygon (Sutherland-Hodgman on
+/// the segment); `orient` is +1 when the polygon winding is counterclockwise
+/// in screen space and -1 otherwise.
+fn clip_hatch_segment(ax_in: f64, ay_in: f64, bx_in: f64, by_in: f64, pts: [ScreenPoint], orient: f64) -> Option<(f64, f64, f64, f64)> {
+    let ax = ax_in
+    let ay = ay_in
+    let bx = bx_in
+    let by = by_in
+    let n = pts.len()
+    let cur_ax = ax
+    let cur_ay = ay
+    let cur_bx = bx
+    let cur_by = by
+    for i in 0..n {
+        let p = pts[i]
+        let q = pts[if i + 1 == n { 0 } else { i + 1 }]
+        let ex = q.x - p.x
+        let ey = q.y - p.y
+        let sa = orient * (ex * (cur_ay - p.y) - ey * (cur_ax - p.x))
+        let sb = orient * (ex * (cur_by - p.y) - ey * (cur_bx - p.x))
+        if sa < 0.0 && sb < 0.0 { return .None }
+        let denom = sa - sb
+        if sa < 0.0 && denom != 0.0 {
+            let t = sa / denom
+            cur_ax = cur_ax + (cur_bx - cur_ax) * t
+            cur_ay = cur_ay + (cur_by - cur_ay) * t
+        } else if sb < 0.0 && denom != 0.0 {
+            let t = sa / denom
+            cur_bx = cur_ax + (cur_bx - cur_ax) * t
+            cur_by = cur_ay + (cur_by - cur_ay) * t
+        }
+    }
+    .Some((cur_ax, cur_ay, cur_bx, cur_by))
+}
+
+/// Hatch lines of one convex cut-face polygon (general path fragments and
+/// axis-path cut quads in plan/section project to convex screen polygons).
+fn hatch_convex_lines(pts: [ScreenPoint], colour: str, sheet: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let family = scarpa.scene.hatch_family_for_colour(colour)
+    if family == .None { return out }
+    let n = pts.len()
+    if n < 3 { return out }
+    let spacing = hatch_spacing_for(colour, sheet)
+    let stroke = fmt_trimmed(hatch_stroke_for(sheet), 3)
+    let xmin = 1.0e30
+    let xmax = -1.0e30
+    let ymin = 1.0e30
+    let ymax = -1.0e30
+    let area2 = 0.0
+    for i in 0..n {
+        let p = pts[i]
+        let q = pts[if i + 1 == n { 0 } else { i + 1 }]
+        if p.x < xmin { xmin = p.x }
+        if p.x > xmax { xmax = p.x }
+        if p.y < ymin { ymin = p.y }
+        if p.y > ymax { ymax = p.y }
+        area2 += p.x * q.y - q.x * p.y
+    }
+    let orient = if area2 >= 0.0 { 1.0 } else { -1.0 }
+    let w = xmax - xmin
+    let h = ymax - ymin
+    if w <= 0.05 || h <= 0.05 || spacing <= 0.05 { return out }
+    let small = if w < h { w } else { h }
+    let xa = xmin - 1.0
+    let xb = xmax + 1.0
+    let ya = ymin - 1.0
+    let yb = ymax + 1.0
+    if family == .Horizontal || family == .Cross {
+        let mut_y = hatch_grid_start(ymin - 0.001, ymax, spacing, 0.0)
+        while mut_y < ymax - 0.001 {
+            match clip_hatch_segment(xa, mut_y, xb, mut_y, pts, orient) {
+                .Some(seg) => {
+                    if seg.2 - seg.0 > 0.05 {
+                        out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(mut_y, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(mut_y, 2)}\" stroke=\"${HATCH_INK}\" stroke-width=\"${stroke}\"/>")
+                    }
+                },
+                .None => {},
+            }
+            mut_y += spacing
+        }
+    }
+    if family == .Vertical || family == .Cross {
+        let mut_x = hatch_grid_start(xmin - 0.001, xmax, spacing, 0.0)
+        while mut_x < xmax - 0.001 {
+            match clip_hatch_segment(mut_x, ya, mut_x, yb, pts, orient) {
+                .Some(seg) => {
+                    if seg.3 - seg.1 > 0.05 {
+                        out.push("<line x1=\"${fmt_fixed(mut_x, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(mut_x, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"${HATCH_INK}\" stroke-width=\"${stroke}\"/>")
+                    }
+                },
+                .None => {},
+            }
+            mut_x += spacing
+        }
+    }
+    if (family == .Diagonal45 || family == .Diagonal135) && small >= spacing {
+        let step = spacing * std.f64.hypot(1.0, 1.0)
+        if family == .Diagonal45 {
+            let mut_c = hatch_grid_start(xmin - ymax, xmax - ymin, step, 0.0)
+            while mut_c < xmax - ymin - 0.001 {
+                match clip_hatch_segment(xa, xa - mut_c, xb, xb - mut_c, pts, orient) {
+                    .Some(seg) => {
+                        let len = std.f64.hypot(seg.2 - seg.0, seg.3 - seg.1)
+                        if len > 0.05 {
+                            out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"${HATCH_INK}\" stroke-width=\"${stroke}\"/>")
+                        }
+                    },
+                    .None => {},
+                }
+                mut_c += step
+            }
+        } else {
+            let mut_c = hatch_grid_start(xmin + ymin, xmax + ymax, step, 0.0)
+            while mut_c < xmax + ymax - 0.001 {
+                match clip_hatch_segment(xa, mut_c - xa, xb, mut_c - xb, pts, orient) {
+                    .Some(seg) => {
+                        let len = std.f64.hypot(seg.2 - seg.0, seg.3 - seg.1)
+                        if len > 0.05 {
+                            out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"${HATCH_INK}\" stroke-width=\"${stroke}\"/>")
+                        }
+                    },
+                    .None => {},
+                }
+                mut_c += step
+            }
+        }
+    }
+    out
+}
+
+/// Hatch lines of one axis-path cut quad: its four world corners project to a
+/// convex screen polygon (an axis-aligned rectangle in plan and section).
+fn hatch_quad_lines(poly: scarpa.scene.SceneQuad, projector: Projector, sheet: bool) -> Vec<str> {
+    let corners = rquad_corners(poly.lo, poly.hi, poly.axis)
+    let pts: Vec<ScreenPoint> = []
+    for c in corners {
+        pts.push(ScreenPoint { x: project_x(c, projector), y: project_y(c, projector) })
+    }
+    hatch_convex_lines(pts, poly.colour, sheet)
 }
 
 fn boundary_svg(poly: scarpa.scene.SceneQuad, projector: Projector, cut_active: bool) -> Vec<str> {
@@ -556,22 +793,6 @@ pub fn ordered_quads(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinitio
     }
     if draw.quads.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
     bsp_order(move draw.quads, view)
-}
-
-/// Vertical layout of the text blocks beneath the drawing. Caption lines start
-/// at `CAPTION_TOP_Y` and step `CAPTION_LINE_STEP`; legend notes start after
-/// the swatch rows (plus the neutral-role row when drawn) and step
-/// `LEGEND_NOTE_STEP`. The canvas height is at least `CANVAS_HEIGHT` (760 px)
-/// and grows deterministically to fit the lowest emitted text baseline plus a
-/// `BOTTOM_MARGIN` descender margin, so no caption or legend line is emitted
-/// outside the SVG canvas and nothing is silently truncated or dropped.
-pub fn caption_canvas_height(scope_line_count: u64, legend_swatch_count: u64, legend_note_count: u64, neutral_used: bool) -> u64 {
-    let caption_bottom = if scope_line_count == 0 { CAPTION_TOP_Y } else { CAPTION_TOP_Y + CAPTION_LINE_STEP * (scope_line_count - 1).to_f64() }
-    let notes_y = LEGEND_TOP_Y + LEGEND_ROW_STEP * legend_swatch_count.to_f64() + 2.0 + (if neutral_used { NEUTRAL_ROW_STEP } else { 0.0 })
-    let notes_bottom = if legend_note_count == 0 { notes_y } else { notes_y + LEGEND_NOTES_OFFSET + LEGEND_NOTE_STEP * (legend_note_count - 1).to_f64() }
-    let bottom = if caption_bottom > notes_bottom { caption_bottom } else { notes_bottom }
-    let required: i64 = (bottom + BOTTOM_MARGIN).round().to_i64()
-    if required <= 760 { CANVAS_HEIGHT } else { required.to_u64() }
 }
 
 // ------------------------------------ general-path hidden surface removal ----
@@ -901,7 +1122,7 @@ fn visible_screen_fragments(polys: [ScreenPoly]) -> Vec<ScreenPoly> fails { scar
     out
 }
 
-fn screen_polygon_lines(poly: ScreenPoly, cut_active: bool) -> Vec<str> {
+priv fn screen_polygon_lines(poly: ScreenPoly, cut_active: bool, sheet: bool) -> Vec<str> {
     let out: Vec<str> = []
     let text: str = ""
     let n = poly.pts.len()
@@ -909,7 +1130,7 @@ fn screen_polygon_lines(poly: ScreenPoly, cut_active: bool) -> Vec<str> {
         if i > 0 { text.push(" ") }
         text.push("${fmt_fixed(poly.pts[i].x, 2)},${fmt_fixed(poly.pts[i].y, 2)}")
     }
-    out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.45\" stroke-linejoin=\"round\"/>")
+    out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.5\" stroke-linejoin=\"round\"/>")
     let weight = fmt_trimmed(edge_stroke_for(poly.role, poly.cut_face, false, cut_active), 3)
     for i in 0..n {
         if poly.edge_outline[i] {
@@ -1042,6 +1263,29 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     let general_path = draw.general_path
     let visible_face_count = draw.visible_face_count
 
+    // Header block layout (P9-01 / AC-8 / DB-7): the title, header, facts and
+    // faces lines wrap at the 1120 px canvas width using the deterministic em
+    // estimate, so no header text ever overruns the canvas; the drawing area,
+    // legend, strip and caption shift down by the extra header lines and the
+    // canvas grows with them. Nothing is clipped, scaled down or dropped. The
+    // probe uses a 10-digit drawn-polygon count so the real faces line (whose
+    // count is known only after drawing) never needs more lines than probed.
+    let header_width_px = CANVAS_WIDTH.to_f64() - 72.0
+    let words_probe = scarpa.scene.caption(scene, view, visible_face_count, 9_999_999_999)
+    let probe_title = scarpa.scene.wrap_em(words_probe.title, header_width_px / 21.0)
+    let probe_header = scarpa.scene.wrap_em(words_probe.header_line, header_width_px / 12.5)
+    let probe_facts = scarpa.scene.wrap_em(words_probe.facts_line, header_width_px / 11.5)
+    let probe_faces = scarpa.scene.wrap_em(words_probe.faces_line, header_width_px / 11.5)
+    let title_y0 = 38.0
+    let header_y0 = title_y0 + 28.0 * (probe_title.len() - 1).to_f64() + 22.0
+    let facts_y0 = header_y0 + 19.0 * (probe_header.len() - 1).to_f64() + 19.0
+    let faces_y0 = facts_y0 + 17.0 * (probe_facts.len() - 1).to_f64() + 17.0
+    let plot_top = faces_y0 + 17.0 * (probe_faces.len() - 1).to_f64() + 8.0
+    let dy = plot_top - PLOT_Y
+    let legend_top = LEGEND_TOP_Y + dy
+    let strip_y = STRIP_Y + dy
+    let caption_top = CAPTION_TOP_Y + dy
+
     // Projection bounds over the visible draw items.
     let min_u = 0.0
     let max_u = 0.0
@@ -1140,7 +1384,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         fail .Unsupported { feature: "non-positive view fit scale", detail: "the view fit produced a non-positive or non-finite scale (fit width ${fmt_fixed(fit_w0, 2)} px); the diagnostic refuses to emit mirrored or degenerate geometry" }
     }
     let ox0 = fit_x0 + (fit_w0 - span_u * scale0) * 0.5
-    let oy0 = FIT_Y + (FIT_HEIGHT - span_v * scale0) * 0.5
+    let oy0 = FIT_Y + dy + (FIT_HEIGHT - span_v * scale0) * 0.5
     // Annotation margins: a first-pass fit is measured for the drawing units
     // the annotations need beyond the projected geometry (marker arrows and
     // their two-line labels, dimension lines and their value text). Only when
@@ -1150,8 +1394,8 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     let style0 = diag_style()
     let free_left = FIT_X - (PLOT_X + 2.0)
     let free_right = (PLOT_X + PLOT_WIDTH - 2.0) - (FIT_X + FIT_WIDTH)
-    let free_top = FIT_Y - (PLOT_Y + 2.0)
-    let free_bottom = (PLOT_Y + PLOT_HEIGHT - 2.0) - (FIT_Y + FIT_HEIGHT)
+    let free_top = FIT_Y + dy - (PLOT_Y + dy + 2.0)
+    let free_bottom = (PLOT_Y + dy + PLOT_HEIGHT - 2.0) - (FIT_Y + dy + FIT_HEIGHT)
     let extra_l = 0.0
     let extra_r = 0.0
     let extra_t = 0.0
@@ -1161,13 +1405,13 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         ux: view.up.x, uy: view.up.y, uz: view.up.z,
         min_u: min_u, max_v: max_v, scale: scale0, ox: ox0, oy: oy0,
     }
-    let over = annotation_overhang(draw.annotations, probe, ox0, oy0, ox0 + span_u * scale0, oy0 + span_v * scale0, style0, PLOT_X + 2.0, PLOT_Y + 2.0, PLOT_X + PLOT_WIDTH - 2.0, PLOT_Y + PLOT_HEIGHT - 2.0, false, [ann_axes_box()])?
+    let over = annotation_overhang(draw.annotations, probe, ox0, oy0, ox0 + span_u * scale0, oy0 + span_v * scale0, style0, PLOT_X + 2.0, PLOT_Y + dy + 2.0, PLOT_X + PLOT_WIDTH - 2.0, PLOT_Y + dy + PLOT_HEIGHT - 2.0, false, [ann_axes_box(dy)])?
     if over.0 > free_left { extra_l = over.0 - free_left }
     if over.1 > free_right { extra_r = over.1 - free_right }
     if over.2 > free_top { extra_t = over.2 - free_top }
     if over.3 > free_bottom { extra_b = over.3 - free_bottom }
     let fit_x = fit_x0 + extra_l
-    let fit_y = FIT_Y + extra_t
+    let fit_y = FIT_Y + dy + extra_t
     let fit_w = fit_w0 - extra_l - extra_r
     let fit_h = FIT_HEIGHT - extra_t - extra_b
     if (extra_l > 0.0 || extra_r > 0.0 || extra_t > 0.0 || extra_b > 0.0) && (fit_w < 160.0 || fit_h < 160.0) {
@@ -1205,7 +1449,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         quad_count = fragments.len()
         let used = Set.new<str>()
         for poly in fragments {
-            let lines = screen_polygon_lines(poly, draw.cut_active)
+            let lines = screen_polygon_lines(poly, draw.cut_active, false)
             for line in lines { shape_lines.push(line.clone()) }
             if !poly.material_id.is_empty() { let _ = used.insert(poly.material_id.clone()) }
             if poly.material_id.is_empty() || poly.role == .NeutralUnmapped || poly.colour == scarpa.scene.POCHE_COLOUR.clone() { legend_neutral_used = true }
@@ -1222,62 +1466,104 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         for k in 0..ordered.len() {
             let poly = ordered[k].clone()
             let points = polygon_points(poly.lo, poly.hi, poly.axis, projector)
-            shape_lines.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.45\" stroke-linejoin=\"round\"/>")
+            shape_lines.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.5\" stroke-linejoin=\"round\"/>")
             let edges = boundary_svg(poly, projector, draw.cut_active)
             for e in 0..edges.len() { shape_lines.push(edges[e].clone()) }
+            if poly.face_group == .Cut {
+                for h in hatch_quad_lines(poly, projector, false) { shape_lines.push(h.clone()) }
+            }
         }
     }
     let words = scarpa.scene.caption(scene, view, visible_face_count, quad_count)
     let view_label = words.view_label.clone()
-    let canvas_height = caption_canvas_height(words.scope_lines.len(), legend_swatches.len(), words.legend_notes.len(), legend_neutral_used)
-    let ann_out = annotation_emit(draw.annotations, projector, PLOT_X + 2.0, PLOT_Y + 2.0, PLOT_X + PLOT_WIDTH - 2.0, PLOT_Y + PLOT_HEIGHT - 2.0, ox, oy, ox + span_u * scale, oy + span_v * scale, diag_style(), false, [ann_axes_box()])?
+    let title_lines = scarpa.scene.wrap_em(words.title, header_width_px / 21.0)
+    let header_lines = scarpa.scene.wrap_em(words.header_line, header_width_px / 12.5)
+    let facts_lines = scarpa.scene.wrap_em(words.facts_line, header_width_px / 11.5)
+    let faces_lines = scarpa.scene.wrap_em(words.faces_line, header_width_px / 11.5)
+    let caption_scope: Vec<str> = []
+    for line in words.scope_lines {
+        for piece in scarpa.scene.wrap_em(line, CAPTION_WRAP_EM) { caption_scope.push(piece.clone()) }
+    }
+    let legend_note_lines: Vec<str> = []
+    for i in 0..words.legend_notes.len() {
+        for piece in scarpa.scene.wrap_em(words.legend_notes[i], LEGEND_NOTE_MAX_EM) { legend_note_lines.push(piece.clone()) }
+    }
+    let ann_out = annotation_emit(draw.annotations, projector, PLOT_X + 2.0, PLOT_Y + dy + 2.0, PLOT_X + PLOT_WIDTH - 2.0, PLOT_Y + dy + PLOT_HEIGHT - 2.0, ox, oy, ox + span_u * scale, oy + span_v * scale, diag_style(), false, [ann_axes_box(dy)])?
     annotation_label_fit(ann_out.unresolved)?
 
+    // Legend rows: each swatch is 24 x 18 px with an ink keyline (CO-4) and a
+    // wrapped material id (long ids wrap rather than overrun the panel, AC-8).
+    let legend_lines: Vec<str> = []
+    let legend_y = legend_top
+    let legend_cursor = legend_y
+    let legend_rows_bottom = legend_y
+    for i in 0..legend_swatches.len() {
+        let colour = legend_swatches[i].colour.clone()
+        let name_lines = scarpa.scene.wrap_em(legend_swatches[i].id, LEGEND_NAME_MAX_EM)
+        legend_lines.push("<rect x=\"852\" y=\"${fmt_fixed(legend_cursor - 14.0, 1)}\" width=\"24\" height=\"18\" fill=\"${colour}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
+        for h in hatch_rect_lines(852.0, 876.0, legend_cursor - 14.0, legend_cursor + 4.0, colour, false) { legend_lines.push(h.clone()) }
+        let escaped_material = xml_escape(legend_swatches[i].id)?
+        let _ = escaped_material
+        for k in 0..name_lines.len() {
+            legend_lines.push("<text x=\"884\" y=\"${fmt_fixed(legend_cursor + LEGEND_NAME_STEP * k.to_f64(), 1)}\" font-size=\"11.5\" fill=\"${INK}\">${xml_escape(name_lines[k])?}</text>")
+        }
+        legend_cursor += LEGEND_ROW_STEP + LEGEND_NAME_STEP * (name_lines.len() - 1).to_f64()
+    }
+    let notes_y = legend_cursor + 2.0
+    let neutral = scarpa.scene.neutral_colour()
+    if legend_neutral_used {
+        legend_lines.push("<rect x=\"852\" y=\"${fmt_fixed(notes_y - 14.0, 1)}\" width=\"24\" height=\"18\" fill=\"${neutral}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
+        for k in 0..scarpa.scene.wrap_em(words.neutral_label, LEGEND_NAME_MAX_EM).len() {
+            let piece = scarpa.scene.wrap_em(words.neutral_label, LEGEND_NAME_MAX_EM)[k]
+            legend_lines.push("<text x=\"884\" y=\"${fmt_fixed(notes_y + LEGEND_NAME_STEP * k.to_f64(), 1)}\" font-size=\"11.5\" fill=\"${INK}\">${xml_escape(piece)?}</text>")
+        }
+        legend_cursor = notes_y + 2.0
+        notes_y = notes_y + NEUTRAL_ROW_STEP
+    }
+    legend_lines.push("<line x1=\"852\" y1=\"${fmt_fixed(notes_y - 6.0, 1)}\" x2=\"1068\" y2=\"${fmt_fixed(notes_y - 6.0, 1)}\" stroke=\"${FRAME}\" stroke-width=\"0.5\"/>")
+    for i in 0..legend_note_lines.len() {
+        legend_lines.push("<text x=\"852\" y=\"${fmt_fixed(notes_y + LEGEND_NOTES_OFFSET + LEGEND_NOTE_STEP * i.to_f64(), 1)}\" font-size=\"10\" fill=\"${MUTED_INK}\">${xml_escape(legend_note_lines[i])?}</text>")
+    }
+    legend_rows_bottom = if legend_note_lines.len() == 0 { notes_y } else { notes_y + LEGEND_NOTES_OFFSET + LEGEND_NOTE_STEP * (legend_note_lines.len() - 1).to_f64() }
+    // Canvas height: the lowest caption or legend baseline plus a descender
+    // margin, never below the 760 px default grown by the header shift.
+    let scope_bottom = if caption_scope.len() == 0 { caption_top } else { caption_top + CAPTION_LINE_STEP * (caption_scope.len() - 1).to_f64() }
+    let lowest = if scope_bottom > legend_rows_bottom { scope_bottom } else { legend_rows_bottom }
+    let canvas_required: i64 = (lowest + BOTTOM_MARGIN).round().to_i64()
+    let canvas_minimum: i64 = (CANVAS_HEIGHT.to_f64() + dy).round().to_i64()
+    let canvas_height = if canvas_required <= canvas_minimum { canvas_minimum.to_u64() } else { canvas_required.to_u64() }
+
     // --- SVG document ---
-    let escaped_title = xml_escape(words.title)?
     let escaped_document_title = xml_escape(words.document_title)?
-    let escaped_header = xml_escape(words.header_line)?
-    let escaped_facts = xml_escape(words.facts_line)?
-    let escaped_faces = xml_escape(words.faces_line)?
     let lines: Vec<str> = []
     lines.push("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${CANVAS_WIDTH}\" height=\"${canvas_height}\" viewBox=\"0 0 ${CANVAS_WIDTH} ${canvas_height}\" font-family=\"'Segoe UI', 'Helvetica Neue', Arial, sans-serif\">")
     lines.push("<title>${escaped_document_title}</title>")
     lines.push("<desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>")
     lines.push("<rect x=\"0\" y=\"0\" width=\"${CANVAS_WIDTH}\" height=\"${canvas_height}\" fill=\"${BACKGROUND}\"/>")
-    lines.push("<text x=\"36\" y=\"38\" font-size=\"21\" font-weight=\"700\" fill=\"${INK}\">${escaped_title}</text>")
-    lines.push("<text x=\"36\" y=\"60\" font-size=\"12.5\" fill=\"${MUTED_INK}\">${escaped_header}</text>")
-    lines.push("<text x=\"36\" y=\"79\" font-size=\"11.5\" fill=\"${MUTED_INK}\">${escaped_facts}</text>")
-    lines.push("<text x=\"36\" y=\"96\" font-size=\"11.5\" fill=\"${MUTED_INK}\">${escaped_faces}</text>")
-    lines.push("<rect x=\"36\" y=\"104\" width=\"788\" height=\"560\" fill=\"${PANEL}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
-    lines.push("<rect x=\"836\" y=\"104\" width=\"248\" height=\"560\" fill=\"${PANEL}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
-    lines.push("<rect x=\"36\" y=\"${fmt_fixed(STRIP_Y, 1)}\" width=\"788\" height=\"${fmt_fixed(STRIP_HEIGHT, 1)}\" fill=\"${PANEL}\"/>")
-    lines.push("<line x1=\"36\" y1=\"${fmt_fixed(STRIP_Y, 1)}\" x2=\"824\" y2=\"${fmt_fixed(STRIP_Y, 1)}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
+    for i in 0..title_lines.len() {
+        lines.push("<text x=\"36\" y=\"${fmt_fixed(title_y0 + 28.0 * i.to_f64(), 1)}\" font-size=\"21\" font-weight=\"700\" fill=\"${INK}\">${xml_escape(title_lines[i])?}</text>")
+    }
+    for i in 0..header_lines.len() {
+        lines.push("<text x=\"36\" y=\"${fmt_fixed(header_y0 + 19.0 * i.to_f64(), 1)}\" font-size=\"12.5\" fill=\"${MUTED_INK}\">${xml_escape(header_lines[i])?}</text>")
+    }
+    for i in 0..facts_lines.len() {
+        lines.push("<text x=\"36\" y=\"${fmt_fixed(facts_y0 + 17.0 * i.to_f64(), 1)}\" font-size=\"11.5\" fill=\"${MUTED_INK}\">${xml_escape(facts_lines[i])?}</text>")
+    }
+    for i in 0..faces_lines.len() {
+        lines.push("<text x=\"36\" y=\"${fmt_fixed(faces_y0 + 17.0 * i.to_f64(), 1)}\" font-size=\"11.5\" fill=\"${MUTED_INK}\">${xml_escape(faces_lines[i])?}</text>")
+    }
+    lines.push("<rect x=\"36\" y=\"${fmt_trimmed(plot_top, 3)}\" width=\"788\" height=\"560\" fill=\"${PANEL}\" stroke=\"${FRAME}\" stroke-width=\"0.8\"/>")
+    lines.push("<rect x=\"836\" y=\"${fmt_trimmed(plot_top, 3)}\" width=\"248\" height=\"560\" fill=\"${PANEL}\" stroke=\"${FRAME}\" stroke-width=\"0.8\"/>")
+    lines.push("<rect x=\"36\" y=\"${fmt_trimmed(strip_y, 3)}\" width=\"788\" height=\"${fmt_fixed(STRIP_HEIGHT, 1)}\" fill=\"${PANEL}\"/>")
+    lines.push("<line x1=\"36\" y1=\"${fmt_trimmed(strip_y, 3)}\" x2=\"824\" y2=\"${fmt_trimmed(strip_y, 3)}\" stroke=\"${FRAME}\" stroke-width=\"0.5\"/>")
 
     for line in shape_lines { lines.push(line.clone()) }
     for line in ann_out.lines { lines.push(line.clone()) }
 
     // Legend panel: entries come from the Scene palette and the materials drawn.
-    lines.push("<text x=\"852\" y=\"136\" font-size=\"13\" font-weight=\"700\" fill=\"${INK}\">${xml_escape(words.legend_title)?}</text>")
-    lines.push("<text x=\"852\" y=\"152\" font-size=\"10\" fill=\"${MUTED_INK}\">${xml_escape(words.legend_subtitle)?}</text>")
-    let legend_y = LEGEND_TOP_Y
-    for i in 0..legend_swatches.len() {
-        let colour = legend_swatches[i].colour.clone()
-        let text_y = legend_y + LEGEND_ROW_STEP * i.to_f64()
-        lines.push("<rect x=\"852\" y=\"${fmt_fixed(text_y - 9.0, 1)}\" width=\"16\" height=\"11\" fill=\"${colour}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
-        let escaped_material = xml_escape(legend_swatches[i].id)?
-        lines.push("<text x=\"876\" y=\"${fmt_fixed(text_y, 1)}\" font-size=\"11.5\" fill=\"${INK}\">${escaped_material}</text>")
-    }
-    let notes_y = legend_y + LEGEND_ROW_STEP * legend_swatches.len().to_f64() + 2.0
-    let neutral = scarpa.scene.neutral_colour()
-    if legend_neutral_used {
-        lines.push("<rect x=\"852\" y=\"${fmt_fixed(notes_y - 9.0, 1)}\" width=\"16\" height=\"11\" fill=\"${neutral}\" stroke=\"${EDGE}\" stroke-width=\"0.6\"/>")
-        lines.push("<text x=\"876\" y=\"${fmt_fixed(notes_y, 1)}\" font-size=\"11.5\" fill=\"${INK}\">${xml_escape(words.neutral_label)?}</text>")
-        notes_y += NEUTRAL_ROW_STEP
-    }
-    lines.push("<line x1=\"852\" y1=\"${fmt_fixed(notes_y - 6.0, 1)}\" x2=\"1068\" y2=\"${fmt_fixed(notes_y - 6.0, 1)}\" stroke=\"${FRAME}\" stroke-width=\"1\"/>")
-    for i in 0..words.legend_notes.len() {
-        lines.push("<text x=\"852\" y=\"${fmt_fixed(notes_y + LEGEND_NOTES_OFFSET + LEGEND_NOTE_STEP * i.to_f64(), 1)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${xml_escape(words.legend_notes[i])?}</text>")
-    }
+    lines.push("<text x=\"852\" y=\"${fmt_trimmed(legend_top - 40.0, 3)}\" font-size=\"13\" font-weight=\"700\" fill=\"${INK}\">${xml_escape(words.legend_title)?}</text>")
+    lines.push("<text x=\"852\" y=\"${fmt_trimmed(legend_top - 24.0, 3)}\" font-size=\"10\" fill=\"${MUTED_INK}\">${xml_escape(words.legend_subtitle)?}</text>")
+    for line in legend_lines { lines.push(line.clone()) }
 
     // Scale cue: a nice metre length drawn along the world horizontal axis
     // that projects most strongly onto screen +X. Views that already project
@@ -1301,22 +1587,22 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         let (bar_mantissa, bar_power) = nice_scale(scale, axis_factor, bar_max)
         let bar_px = scale_metres(bar_mantissa, bar_power) * axis_factor * scale
         let bar_x = 74.0
-        let bar_y = if dir_y > 0.05 { 606.0 } else { 628.0 }
+        let bar_y = (if dir_y > 0.05 { 606.0 } else { 628.0 }) + dy
         let bar_end_x = bar_x + dir_x * bar_px
         let bar_end_y = bar_y + dir_y * bar_px
         let tick_x = -dir_y * 4.0
         let tick_y = dir_x * 4.0
-        lines.push("<line x1=\"${fmt_fixed(bar_x, 2)}\" y1=\"${fmt_fixed(bar_y, 2)}\" x2=\"${fmt_fixed(bar_end_x, 2)}\" y2=\"${fmt_fixed(bar_end_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.8\"/>")
-        lines.push("<line x1=\"${fmt_fixed(bar_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.4\"/>")
-        lines.push("<line x1=\"${fmt_fixed(bar_end_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_end_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_end_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_end_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.4\"/>")
+        lines.push("<line x1=\"${fmt_fixed(bar_x, 2)}\" y1=\"${fmt_fixed(bar_y, 2)}\" x2=\"${fmt_fixed(bar_end_x, 2)}\" y2=\"${fmt_fixed(bar_end_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.2\"/>")
+        lines.push("<line x1=\"${fmt_fixed(bar_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"0.6\"/>")
+        lines.push("<line x1=\"${fmt_fixed(bar_end_x - tick_x, 2)}\" y1=\"${fmt_fixed(bar_end_y - tick_y, 2)}\" x2=\"${fmt_fixed(bar_end_x + tick_x, 2)}\" y2=\"${fmt_fixed(bar_end_y + tick_y, 2)}\" stroke=\"${INK}\" stroke-width=\"0.6\"/>")
         lines.push("<text x=\"${fmt_fixed(bar_end_x + 10.0, 2)}\" y=\"${fmt_fixed(bar_end_y + 4.0, 2)}\" font-size=\"10.5\" fill=\"${INK}\">scale: ${scale_label(bar_mantissa, bar_power)} m along ${scale_axis_label} (${fmt_fixed(bar_px, 1)} px)</text>")
     } else {
-        lines.push("<text x=\"74\" y=\"628\" font-size=\"10.5\" fill=\"${INK}\">scale: no horizontal world axis projects onto this view</text>")
+        lines.push("<text x=\"74\" y=\"${fmt_trimmed(628.0 + dy, 3)}\" font-size=\"10.5\" fill=\"${INK}\">scale: no horizontal world axis projects onto this view</text>")
     }
 
     // Orientation triad.
     let triad_x = 762.0
-    let triad_y = 646.0
+    let triad_y = 624.0 + dy
     let arm = 24.0
     let out_axis_label = ""
     for axis_index in 0..3 {
@@ -1329,7 +1615,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         } else {
             let tip_x = triad_x + ax * arm
             let tip_y = triad_y + ay * arm
-            lines.push("<line x1=\"${fmt_fixed(triad_x, 2)}\" y1=\"${fmt_fixed(triad_y, 2)}\" x2=\"${fmt_fixed(tip_x, 2)}\" y2=\"${fmt_fixed(tip_y, 2)}\" stroke=\"${INK}\" stroke-width=\"1.3\"/>")
+            lines.push("<line x1=\"${fmt_fixed(triad_x, 2)}\" y1=\"${fmt_fixed(triad_y, 2)}\" x2=\"${fmt_fixed(tip_x, 2)}\" y2=\"${fmt_fixed(tip_y, 2)}\" stroke=\"${INK}\" stroke-width=\"0.8\"/>")
             lines.push("<circle cx=\"${fmt_fixed(tip_x, 2)}\" cy=\"${fmt_fixed(tip_y, 2)}\" r=\"2\" fill=\"${INK}\"/>")
             let label_x = tip_x + (if ax > 0.05 { 5.0 } else if ax < -0.05 { -13.0 } else { -3.5 })
             let label_y = tip_y + (if ay > 0.05 { 12.0 } else if ay < -0.05 { -5.0 } else { 4.0 })
@@ -1337,16 +1623,16 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         }
     }
     if !out_axis_label.is_empty() {
-        lines.push("<circle cx=\"${fmt_fixed(triad_x, 2)}\" cy=\"${fmt_fixed(triad_y, 2)}\" r=\"6\" fill=\"${PANEL}\" stroke=\"${INK}\" stroke-width=\"1.1\"/>")
-        lines.push("<text x=\"${fmt_fixed(triad_x - 16.0, 2)}\" y=\"${fmt_fixed(triad_y + 18.0, 2)}\" font-size=\"9.5\" fill=\"${INK}\">${out_axis_label}</text>")
+        lines.push("<circle cx=\"${fmt_fixed(triad_x, 2)}\" cy=\"${fmt_fixed(triad_y, 2)}\" r=\"6\" fill=\"${PANEL}\" stroke=\"${INK}\" stroke-width=\"0.8\"/>")
+        lines.push("<text x=\"${fmt_fixed(triad_x - 16.0, 2)}\" y=\"${fmt_fixed(triad_y + 18.0, 2)}\" font-size=\"10\" fill=\"${INK}\">${out_axis_label}</text>")
     }
-    lines.push("<text x=\"704\" y=\"612\" font-size=\"9.5\" fill=\"${MUTED_INK}\">axes</text>")
+    lines.push("<text x=\"704\" y=\"${fmt_trimmed(AXES_LABEL_Y + dy, 3)}\" font-size=\"10\" fill=\"${MUTED_INK}\">axes</text>")
 
     // Caption: core-owned vocabulary, worded from Scene facts. The canvas
     // height was computed above so every line baseline lies inside the canvas.
-    for i in 0..words.scope_lines.len() {
-        let line_y = fmt_fixed(CAPTION_TOP_Y + CAPTION_LINE_STEP * i.to_f64(), 1)
-        lines.push("<text x=\"36\" y=\"${line_y}\" font-size=\"10.5\" fill=\"${MUTED_INK}\">${xml_escape(words.scope_lines[i])?}</text>")
+    for i in 0..caption_scope.len() {
+        let line_y = fmt_fixed(caption_top + CAPTION_LINE_STEP * i.to_f64(), 1)
+        lines.push("<text x=\"36\" y=\"${line_y}\" font-size=\"10.5\" fill=\"${MUTED_INK}\">${xml_escape(caption_scope[i])?}</text>")
     }
     lines.push("</svg>")
 
@@ -1404,6 +1690,9 @@ fn panel_axis_lines(ordered: [scarpa.scene.SceneQuad], projector: Projector, cut
         let poly = ordered[k]
         let points = polygon_points(poly.lo, poly.hi, poly.axis, projector)
         out.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.18\" stroke-linejoin=\"round\"/>")
+        if poly.face_group == .Cut {
+            for h in hatch_quad_lines(poly, projector, true) { out.push(h.clone()) }
+        }
         let corners = rquad_corners(poly.lo, poly.hi, poly.axis)
         let weight = fmt_trimmed(edge_stroke_for(poly.role, poly.face_group == .Cut, true, cut_active), 3)
         for side in 0..4u64 {
@@ -1427,6 +1716,9 @@ fn panel_screen_lines(poly: ScreenPoly, cut_active: bool) -> Vec<str> {
         text.push("${fmt_fixed(poly.pts[i].x, 2)},${fmt_fixed(poly.pts[i].y, 2)}")
     }
     out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.18\" stroke-linejoin=\"round\"/>")
+    if poly.cut_face {
+        for h in hatch_convex_lines(poly.pts, poly.colour, true) { out.push(h.clone()) }
+    }
     let weight = fmt_trimmed(edge_stroke_for(poly.role, poly.cut_face, true, cut_active), 3)
     for i in 0..n {
         if poly.edge_outline[i] {
@@ -1585,21 +1877,28 @@ struct AnnStyle {
     tick: f64,
     symbol_dash: str,
     knockout: str,
+    /// Dimension extension-line convention (LW-5): gap from the anchor, run
+    /// past the dimension line and stroke weight, all in drawing units.
+    ext_gap: f64,
+    ext_overshoot: f64,
+    ext_stroke: f64,
 }
 
 fn diag_style() -> AnnStyle {
     AnnStyle {
-        font: 9.5, gap: 4.0, left_margin: 30.0, below_threshold: 16.0, below_offset: 12.0, above_offset: 4.0,
-        line_stroke: 0.9, dash: "4 3", solid_stroke: 1.1, symbol_stroke: 0.8, bubble_r: 8.0, bubble_stroke: 0.9,
-        bubble_font: 8.8, dim_font: 9.0, marker_font: 8.5, tag_font: 8.5, tick: 3.5, symbol_dash: "7 3 2 3", knockout: PANEL,
+        font: 10.0, gap: 4.0, left_margin: 30.0, below_threshold: 16.0, below_offset: 12.0, above_offset: 4.0,
+        line_stroke: 0.6, dash: "4 3", solid_stroke: 0.8, symbol_stroke: 0.6, bubble_r: 9.5, bubble_stroke: 0.6,
+        bubble_font: 10.0, dim_font: 10.0, marker_font: 10.0, tag_font: 10.0, tick: 3.5, symbol_dash: "7 3 2 3", knockout: PANEL,
+        ext_gap: 2.5, ext_overshoot: 4.0, ext_stroke: 0.6,
     }
 }
 
 fn panel_style() -> AnnStyle {
     AnnStyle {
         font: 2.5, gap: 1.2, left_margin: 12.0, below_threshold: 6.0, below_offset: 3.2, above_offset: 1.0,
-        line_stroke: 0.22, dash: "1.4 1.1", solid_stroke: 0.28, symbol_stroke: 0.2, bubble_r: 2.0, bubble_stroke: 0.22,
-        bubble_font: 2.2, dim_font: 2.3, marker_font: 2.2, tag_font: 2.2, tick: 0.8, symbol_dash: "1.8 0.8 0.5 0.8", knockout: "#FFFFFF",
+        line_stroke: 0.18, dash: "1.4 1.1", solid_stroke: 0.18, symbol_stroke: 0.18, bubble_r: 2.8, bubble_stroke: 0.18,
+        bubble_font: 2.5, dim_font: 2.5, marker_font: 2.5, tag_font: 2.5, tick: 0.8, symbol_dash: "1.8 0.8 0.5 0.8", knockout: "#FFFFFF",
+        ext_gap: 1.25, ext_overshoot: 2.0, ext_stroke: 0.18,
     }
 }
 
@@ -1666,10 +1965,10 @@ fn ann_cand(align: u8, x: f64, y: f64) -> AnnCand {
 /// label is placed over it.
 const AXES_LABEL_X: f64 = 704.0
 const AXES_LABEL_Y: f64 = 612.0
-const AXES_LABEL_FONT: f64 = 9.5
+const AXES_LABEL_FONT: f64 = 10.0
 
-fn ann_axes_box() -> AnnBox {
-    AnnBox { x0: AXES_LABEL_X, x1: AXES_LABEL_X + scarpa.scene.text_width_em("axes") * AXES_LABEL_FONT, y0: AXES_LABEL_Y - AXES_LABEL_FONT, y1: AXES_LABEL_Y }
+fn ann_axes_box(dy: f64) -> AnnBox {
+    AnnBox { x0: AXES_LABEL_X, x1: AXES_LABEL_X + scarpa.scene.text_width_em("axes") * AXES_LABEL_FONT, y0: AXES_LABEL_Y + dy - AXES_LABEL_FONT, y1: AXES_LABEL_Y + dy }
 }
 
 struct AnnPending {
@@ -1932,7 +2231,7 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                 let font = style.tag_font
                 let pad = font * 0.3
                 let full_w = scarpa.scene.text_width_em(ann.label) * font
-                let short_font = style.tag_font * 0.9
+                let short_font = style.tag_font
                 let short_w = scarpa.scene.text_width_em(ann.detail) * short_font
                 let full_fits = full_w + 2.0 * pad <= span_u && font + 2.0 * pad <= span_v && ax - full_w * 0.5 - pad >= clip_x0 && ax + full_w * 0.5 + pad <= clip_x1 && ay - font * 0.8 >= clip_y0 && ay + font * 0.6 <= clip_y1
                 let short_fits = short_w + 2.0 * pad <= span_u && short_font + 2.0 * pad <= span_v && ax - short_w * 0.5 - pad >= clip_x0 && ax + short_w * 0.5 + pad <= clip_x1 && ay - short_font * 0.8 >= clip_y0 && ay + short_font * 0.6 <= clip_y1
@@ -1978,6 +2277,40 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                     ann_note(mut out, bx - nx, by - ny)
                     ann_note(mut out, bx + nx, by + ny)
                 }
+                // Extension (witness) lines (LW-5): one from each anchor base
+                // point `c`/`d` toward its dimension-line end `a`/`b`, starting
+                // `ext_gap` clear of the anchor and running `ext_overshoot` past
+                // the dimension line. Never drawn when the anchor sits closer
+                // than the gap (the line would be all overshoot at the anchor).
+                let (cax0, cay0) = proj_point(ann.c, projector)
+                let (cdx0, cdy0) = proj_point(ann.d, projector)
+                // The witness line runs perpendicular to the dimension line:
+                // it starts at the projected anchor base and meets the
+                // dimension line square, taking the anchor's coordinate along
+                // the dimension direction and the line's off-axis coordinate
+                // (for a plan dimension the anchor base already lies on the
+                // dimension direction, so both coincide with the anchor).
+                let vertical_dim = std.f64.abs(ax - bx) <= std.f64.abs(ay - by)
+                let end_ax = if vertical_dim { ax } else { cax0 }
+                let end_ay = if vertical_dim { cay0 } else { ay }
+                let end_bx = if vertical_dim { bx } else { cdx0 }
+                let end_by = if vertical_dim { cdy0 } else { by }
+                for pair in [(cax0, cay0, end_ax, end_ay), (cdx0, cdy0, end_bx, end_by)] {
+                    let ex = pair.2 - pair.0
+                    let ey = pair.3 - pair.1
+                    let elen = std.f64.hypot(ex, ey)
+                    if elen > style.ext_gap + 0.000_001 {
+                        let ux = ex / elen
+                        let uy = ey / elen
+                        let sx = pair.0 + ux * style.ext_gap
+                        let sy = pair.1 + uy * style.ext_gap
+                        let tx = pair.2 + ux * style.ext_overshoot
+                        let ty = pair.3 + uy * style.ext_overshoot
+                        out.lines.push("<line class=\"ann-witness\" x1=\"${f2(sx)}\" y1=\"${f2(sy)}\" x2=\"${f2(tx)}\" y2=\"${f2(ty)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.ext_stroke)}\"/>")
+                        ann_note(mut out, sx, sy)
+                        ann_note(mut out, tx, ty)
+                    }
+                }
                 let t = ann_single("ann-dim", style.dim_font, muted, ann.label)
                 let cands: Vec<AnnCand> = []
                 if std.f64.abs(dx) >= std.f64.abs(dy) {
@@ -2012,7 +2345,7 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                 let (ax, ay) = proj_point(ann.a, projector)
                 let (bx, by) = proj_point(ann.b, projector)
                 let label_lines = scarpa.scene.marker_label_lines(ann.label)
-                let line_h = style.marker_font * 1.2
+                let line_h = style.marker_font * 1.5
                 let t = ann_text("ann-marker", style.marker_font, muted, label_lines, line_h)
                 let last = (label_lines.len() - 1).to_f64()
                 let n = label_lines.len().to_f64()
@@ -2105,6 +2438,11 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                             ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay - style.gap - line_h * last - line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
                             ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay + style.gap + style.marker_font + line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
                             ann_push_cand(mut cands, t, ann_cand(1, ax, ay - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay - style.gap - line_h * last - line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay + style.gap + style.marker_font + 2.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay - style.gap - line_h * last - 2.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay + style.gap + style.marker_font + 3.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, ax + style.gap, ay - style.gap - line_h * last - 3.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
                         } else {
                             ann_push_cand(mut cands, t, ann_cand(1, ax, ay - style.gap - line_h * last), clip_x0, clip_y0, clip_x1, clip_y1)
                             ann_push_cand(mut cands, t, ann_cand(1, ax, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
@@ -2112,6 +2450,12 @@ fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Proje
                             ann_push_cand(mut cands, t, ann_cand(0, col_inner, ay + style.gap + style.marker_font), clip_x0, clip_y0, clip_x1, clip_y1)
                             ann_push_cand(mut cands, t, ann_cand(1, ax, ay + style.gap + style.marker_font + line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
                             ann_push_cand(mut cands, t, ann_cand(1, ax, ay - style.gap - line_h * last - line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, col_inner, ay - style.gap - line_h * last - line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(0, col_inner, ay + style.gap + style.marker_font + line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax, ay - style.gap - line_h * last - 2.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax, ay + style.gap + style.marker_font + 2.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax, ay - style.gap - line_h * last - 3.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
+                            ann_push_cand(mut cands, t, ann_cand(1, ax, ay + style.gap + style.marker_font + 3.0 * line_h * n), clip_x0, clip_y0, clip_x1, clip_y1)
                         }
                     }
                 }
