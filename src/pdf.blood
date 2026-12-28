@@ -327,7 +327,9 @@ fn page_content(svg: str, page_h_mm: f64, scale: f64) -> Vec<str> fails { scarpa
             let x2 = attr_f64(line, "x2=\"", 0.0)
             let y2 = attr_f64(line, "y2=\"", 0.0)
             let stroke = attr(line, "stroke=\"")
-            out.push("q\n${rgb(stroke, true)}\n${stroke_op(line, scale)}1 J\n${num(x_pt(x1, scale))} ${num(y_pt(y1, page_h_mm, scale))} m\n${num(x_pt(x2, scale))} ${num(y_pt(y2, page_h_mm, scale))} l\nS\nQ\n")
+            let cap = attr(line, "stroke-linecap=\"")
+            let cap_op = if cap == "round" { "1 J" } else if cap == "square" { "2 J" } else { "0 J" }
+            out.push("q\n${rgb(stroke, true)}\n${stroke_op(line, scale)}${cap_op}\n${num(x_pt(x1, scale))} ${num(y_pt(y1, page_h_mm, scale))} m\n${num(x_pt(x2, scale))} ${num(y_pt(y2, page_h_mm, scale))} l\nS\nQ\n")
         } else if line.starts_with("<polygon ") {
             let pts = attr(line, "points=\"")
             let fill = attr(line, "fill=\"")
@@ -351,9 +353,22 @@ fn page_content(svg: str, page_h_mm: f64, scale: f64) -> Vec<str> fails { scarpa
             let r = attr_f64(line, "r=\"", 0.0)
             let fill = attr(line, "fill=\"")
             let stroke = attr(line, "stroke=\"")
-            let op = "q\n${rgb(fill, false)}\n${rgb(stroke, true)}\n${stroke_op(line, scale)}"
-            op.push(circle_ops(cx, cy, r, page_h_mm, scale))
-            op.push("B\nQ\n")
+            let op = "q\n"
+            if stroke.is_empty() || stroke == "none" {
+                op.push("${rgb(fill, false)}\n")
+                op.push(circle_ops(cx, cy, r, page_h_mm, scale))
+                op.push("f\nQ\n")
+            } else if fill == "none" || fill.is_empty() {
+                op.push("${rgb(stroke, true)}\n")
+                op.push("${stroke_op(line, scale)}")
+                op.push(circle_ops(cx, cy, r, page_h_mm, scale))
+                op.push("S\nQ\n")
+            } else {
+                op.push("${rgb(fill, false)}\n${rgb(stroke, true)}\n")
+                op.push("${stroke_op(line, scale)}")
+                op.push(circle_ops(cx, cy, r, page_h_mm, scale))
+                op.push("B\nQ\n")
+            }
             out.push(op)
         } else if line.starts_with("<path ") {
             let stroke = attr(line, "stroke=\"")

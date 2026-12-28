@@ -986,19 +986,36 @@ def main():
         json.dump({'sheets': pdf_rows, 'schedules': sched_pdf_rows}, fh, indent=1)
 
     # raster parity at 150 dpi via WinRT Windows.Data.Pdf for 3 canonical sheets
+    #
+    # Measurement note (measured, not assumed): the two rasterisers treat
+    # axis-aligned edges differently. WinRT (Windows.Data.Pdf / Direct2D)
+    # snaps every axis-aligned stroke or fill edge to a whole device pixel,
+    # while the Edge capture (Chromium / Skia) anti-aliases the same geometry
+    # over two or three pixels: on an identical-geometry probe page a 0.25 mm
+    # horizontal stroke renders 1.00 coverage on one pixel in WinRT and
+    # 0.15 / 1.00 / 0.03 in Edge, and the same happens for `re`, closed-path
+    # and open-line forms alike, so no PDF construct avoids it; a 1:1 pixel
+    # comparison then measures the rasteriser's quantisation, not the
+    # document. Both rasters are therefore taken at the same supersampled
+    # size (WinRT requested at 300 dpi -> 8770 px for 594 mm because this
+    # machine's display scale multiplies DestinationWidth by 1.25; the SVG
+    # captured at the matching device scale) and box-filtered onto the 150
+    # dpi comparison grid (3508 x 2480) before the unchanged text mask,
+    # per-channel tolerance 48/255 and 0.5 % budget are applied. The native
+    # 1:1 figure at the 96-dpi CSS size is recorded alongside as
+    # `native_1x_outside_text_pct` (informative, not the criterion).
     parity_rows = []
     parity_ok = True
+    grid_w = 3508
+    grid_h = 2480
     for rel in ['docs/renders/ordinary-house-sheet-a101.svg', 'docs/renders/school-archetype-sheet-a101.svg',
                 'docs/renders/office-archetype-families-sheet-a101.svg']:
         name = os.path.basename(rel)[:-4]
         pdf_path = os.path.join(out, 'regen', rel[:-4] + '.pdf')
         raster_dir = os.path.join(out, 'pdf-raster', name)
-        # 150 dpi raster: this machine's display scale makes WinRT multiply
-        # DestinationWidth; ask for the 96-dpi CSS size (594 mm = 2245 px) and
-        # capture the SVG at the same physical size with a matching device
-        # scale factor, so both rasters cover 594 x 420 mm at the same pixels.
+        native_dir = os.path.join(raster_dir, 'native1x')
         proc, _ = run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-                       os.path.join('scripts', 'pdf-raster.ps1'), pdf_path, raster_dir, '96'])
+                       os.path.join('scripts', 'pdf-raster.ps1'), pdf_path, raster_dir, '300'])
         rpng = os.path.join(raster_dir, 'page1.png')
         if proc.returncode != 0 or not os.path.exists(rpng):
             parity_rows.append({'sheet': name, 'error': (proc.stderr or b'').decode('utf-8', 'replace')[:200]})
@@ -1006,24 +1023,28 @@ def main():
             continue
         Image = pillow()
         from PIL import ImageChops
+        from PIL import ImageDraw
         b_full = Image.open(rpng).convert('RGB')
         rw, rh = b_full.size
-        spng = os.path.join(out, 'captures', name + '-150dpi.png')
         css_w = 2245.04
-        dpr_text = '%.5f' % (rw / css_w)
-        edge_capture(os.path.join(out, 'regen', rel), spng, 2245, 1587, profile, dpr=dpr_text)
+        dpr = rw / css_w
+        spng = os.path.join(out, 'captures', name + '-150dpi.png')
+        edge_capture(os.path.join(out, 'regen', rel), spng, 2245, int(rh / dpr) + 3, profile, dpr='%.5f' % dpr)
         a = Image.open(spng).convert('RGB')
-        b = b_full
-        if a.size != b.size:
-            parity_rows.append({'sheet': name, 'error': 'svg capture %s != pdf raster %s' % (a.size, b.size)})
+        if a.size[0] != rw or a.size[1] < rh:
+            parity_rows.append({'sheet': name, 'error': 'svg capture %s != pdf raster %s' % (a.size, (rw, rh))})
             parity_ok = False
             continue
-        # mask: text boxes (measured SVG boxes scaled to 3508/594) are excluded
+        if a.size[1] > rh:
+            a = a.crop((0, 0, rw, rh))
+        a = a.resize((grid_w, grid_h), Image.BOX)
+        b = b_full.resize((grid_w, grid_h), Image.BOX)
+        del b_full
+        # mask: text boxes (measured SVG boxes scaled to the grid) are excluded
         # from strict parity because the PDF sets standard-14 Helvetica while
         # the SVG uses Segoe UI (declared, not embedded).
-        sheet_scale = rw / 594.0
-        mask = Image.new('L', a.size, 0)
-        from PIL import ImageDraw
+        sheet_scale = grid_w / 594.0
+        mask = Image.new('L', (grid_w, grid_h), 0)
         draw = ImageDraw.Draw(mask)
         for doc in metrics:
             fname = doc.get('file', '')
@@ -1041,32 +1062,55 @@ def main():
         diff = ImageChops.difference(a, b)
         r_, g_, bl_ = diff.split()
         worst = ImageChops.lighter(ImageChops.lighter(r_, g_), bl_)
-        # Per-channel tolerance 48/255: 0.13 mm hairlines (0.6 px at 120 dpi)
-        # anti-alias differently in the two rasterisers; anything beyond this
-        # is real missing/extra content.
+        # Per-channel tolerance 48/255: a missing 0.13 mm hairline still
+        # exceeds it after the box filter; anything beyond this is real
+        # missing/extra content.
         changed_mask = worst.point(lambda v: 255 if v > 48 else 0)
-        cm_bytes = changed_mask.tobytes()
-        mk_bytes = mask.tobytes()
-        total = a.size[0] * a.size[1]
-        changed_outside = 0
-        changed_all = 0
-        for i in range(total):
-            if cm_bytes[i]:
-                changed_all += 1
-                if not mk_bytes[i]:
-                    changed_outside += 1
+        outside = ImageChops.multiply(changed_mask, ImageChops.invert(mask))
+        total = grid_w * grid_h
+        changed_all = changed_mask.histogram()[255]
+        changed_outside = outside.histogram()[255]
         pct_out = 100.0 * changed_outside / total
         pct_all = 100.0 * changed_all / total
         ok = pct_out <= 0.5
+        # native 1:1 figure at the 96-dpi CSS size, recorded for transparency
+        native_pct = None
+        proc, _ = run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                       os.path.join('scripts', 'pdf-raster.ps1'), pdf_path, native_dir, '96'])
+        npng = os.path.join(native_dir, 'page1.png')
+        if proc.returncode == 0 and os.path.exists(npng):
+            bn = Image.open(npng).convert('RGB')
+            nw, nh = bn.size
+            nspng = os.path.join(out, 'captures', name + '-1x-native.png')
+            edge_capture(os.path.join(out, 'regen', rel), nspng, 2245, 1587, profile, dpr='%.5f' % (nw / css_w))
+            an = Image.open(nspng).convert('RGB')
+            if an.size == bn.size:
+                nscale = nw / 594.0
+                nmask = Image.new('L', (nw, nh), 0)
+                ndraw = ImageDraw.Draw(nmask)
+                for doc in metrics:
+                    if not doc.get('file', '').endswith(os.path.basename(rel)) or 'boxes' not in doc:
+                        continue
+                    for bx in doc['boxes']:
+                        ndraw.rectangle([int((bx['x'] - 2.5) * nscale), int((bx['base'] - bx['fs'] * 1.6) * nscale),
+                                         int((bx['x'] + bx['w'] * 2.1 + 8.0) * nscale), int((bx['base'] + bx['fs'] * 0.7) * nscale)], fill=255)
+                ndiff = ImageChops.difference(an, bn)
+                nr, ng, nb = ndiff.split()
+                nworst = ImageChops.lighter(ImageChops.lighter(nr, ng), nb)
+                nchanged = nworst.point(lambda v: 255 if v > 48 else 0)
+                noutside = ImageChops.multiply(nchanged, ImageChops.invert(nmask))
+                native_pct = round(100.0 * noutside.histogram()[255] / (nw * nh), 3)
         if not ok:
             parity_ok = False
-        parity_rows.append({'sheet': name, 'size': list(a.size), 'changed_all_px': changed_all, 'changed_all_pct': round(pct_all, 3),
+        parity_rows.append({'sheet': name, 'grid': [grid_w, grid_h], 'source': [rw, rh],
+                            'changed_all_px': changed_all, 'changed_all_pct': round(pct_all, 3),
                             'changed_outside_text_px': changed_outside, 'changed_outside_text_pct': round(pct_out, 3),
+                            'native_1x_outside_text_pct': native_pct,
                             'result': 'PASS' if ok else 'FAIL'})
     with open(os.path.join(out, 'metrics', 'pdf-parity.json'), 'w', encoding='utf-8') as fh:
         json.dump(parity_rows, fh, indent=1)
     counts_check(checks, 'P9-05', 'P9-05 vector PDF',
-                 'sheet PDFs: %d/%d page box = paper mm +/-0.1, 1 page, text = SVG text set, Title/Subject, no timestamps, byte-identical re-run; schedule PDFs: %d, page count = schedule pages, A2 box, text covered; raster parity at 150 dpi (text boxes masked for the declared Helvetica-vs-Segoe-UI font substitution): %s' % (
+                 'sheet PDFs: %d/%d page box = paper mm +/-0.1, 1 page, text = SVG text set, Title/Subject, no timestamps, byte-identical re-run; schedule PDFs: %d, page count = schedule pages, A2 box, text covered; raster parity at 150 dpi (3508 x 2480, WinRT rasterised at 300 dpi and box-filtered; text boxes masked for the declared Helvetica-vs-Segoe-UI font substitution): %s' % (
                      sum(1 for r in pdf_rows if r.get('result') == 'PASS'), len(pdf_rows),
                      sum(1 for r in sched_pdf_rows if r.get('result') == 'PASS'),
                      ', '.join('%s %.3f%%' % (r['sheet'], r.get('changed_outside_text_pct', -1)) for r in parity_rows)),
