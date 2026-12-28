@@ -521,3 +521,33 @@ PDF for the same sheet — The Consultant's independent single-host medians;
 these two figures are mine and are recorded as measured here); p95/p99 are a
 coarse upper bound on 21 samples; process start-up is included in every
 number; re-run the harness on your own host for comparable numbers.
+
+
+## Phase 10 D7 ride-along (viewer, pre-Rust)
+
+The Phase 10 viewer (`scarpa view`) has **no renderer on this branch**: Rust is
+not installed, so the wgpu backend, the PNG capture and the frame timings do
+not exist yet and **no performance number is claimed for them** (harness
+`P10-03` is reported NOT IMPLEMENTED; the manifest `measured` part is `null`).
+What is measured at code SHA `c19105a42b69526ad549760e204d0e4914b52ea2` is the
+wall time of the pure-Blood preflight emitter
+(`build\scarpa-phase10-emit.exe`, sha256
+`a187a93598e23b0c75c908c5452c7eed235545f0c792d34584fd3ee6268fa808`): per state
+it builds the evaluated Scene, validates the state, computes the camera and
+the chrome layout, ray-casts the 32 x 20 CPU pick grid (640 samples) and
+writes the layout, picks and preflight manifest JSON — 17 states per run.
+
+| Measure | Value | Where |
+| --- | ---: | --- |
+| preflight emitter, all 17 states, two runs (wall ms, process start-up included) | 1029 and 995 | `docs/design-eval/phase10/report.json` `viewer.emit_ms` |
+| office-archetype axonometric (S1) drawn items / triangles | 2323 / 4646 | report `states` |
+| S1 CPU pick grid (hits / edge samples of 640) | 410 / 33 | report `states` |
+| S4 section clip (x = 6 m) drawn items / CPU hits | 99 / 24 | report `states` |
+| office-archetype-families fit-all (B1) drawn items / triangles | 2274 / 4548 | report `states` |
+| `pack_scene` (`SCN1`), viewer load (adapter request + upload), capture wall ms per state, frame p50/p95/p99 over 120 frames, adapter name/backend/driver, peak working set, DLL sha256 | NOT IMPLEMENTED — needs the Rust/wgpu backend | `docs/phase10-viewer.md` section 12 |
+
+**Reading it.** One host (the same Windows 11 laptop), one recording with the
+machine otherwise busy; includes process start-up; it is one preflight run of
+17 states, not a benchmark. Frame timing, capture wall time and adapter
+figures are deliberately absent rather than estimated: the harness reports
+them NOT IMPLEMENTED until the renderer exists.
