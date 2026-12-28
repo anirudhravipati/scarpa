@@ -17,7 +17,7 @@ fn close(actual: f64, expected: f64) -> bool {
 }
 
 test "highrise topology validates typed connections without inferred load paths" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(HIGHRISE)?
         assert building.entities.entities.len() == 4
         assert building.entities.geometry.len() == 3
@@ -142,7 +142,7 @@ test "highrise topology validates typed connections without inferred load paths"
 }
 
 test "instance field samples bounded stable addresses and acceleration bounds only" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(HIGHRISE)?
         let field = building.entities.instances[0].value
         assert building.entities.instances[0].entity_id == "tower-typical"
@@ -233,7 +233,7 @@ test "instance field samples bounded stable addresses and acceleration bounds on
 }
 
 test "interface relations reject mismatched kinds positions normals owners and dangling endpoints" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         assert scarpa.core_v2_fixtures.rejects_invalid_model(PORT_NORMAL)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(PORT_FRAME)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(NOT_COINCIDENT)?
@@ -333,3 +333,4 @@ fn port_relation_count(building: scarpa.model.Building, port_id: str) -> u64 {
     }
     count
 }
+

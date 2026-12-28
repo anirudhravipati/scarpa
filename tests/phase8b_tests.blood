@@ -108,7 +108,7 @@ fn datum_on_exterior(frame: scarpa.families.PlacementFrame, thickness_um: i64, a
 }
 
 test "N1: authored office north and east envelope stacks put the precast cladding on the exterior face" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let office = load(OFFICE_JSON)?
         assert office.design_hash()[0..12].clone() == "5fe6c2ea5e38"
         let levels = office_levels()
@@ -162,7 +162,7 @@ test "N1: authored office north and east envelope stacks put the precast claddin
 }
 
 test "N1: families and materials envelope instances carry the wall-type datum at the exterior face and grow inward" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let families = load(FAMILIES_JSON)?
         let materials = load(MATERIALS_JSON)?
         assert families.design_hash()[0..12].clone() == "a968fd79f198"
@@ -245,7 +245,7 @@ test "N1: families and materials envelope instances carry the wall-type datum at
 }
 
 test "N1: the Phase 7 external-wall edit now grows inward on all four sides and the bbox stays 38 x 38 m" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let materials = load(MATERIALS_JSON)?
         let edited = load(MATERIALS_EDITED_JSON)?
         assert edited.design_hash()[0..12].clone() == "b2d33cbd2e55"
@@ -298,3 +298,4 @@ test "N1: the Phase 7 external-wall edit now grows inward on all four sides and 
         assert close(spaces.total_floor_area_m2, 9510.3225, 0.000_001)
     }
 }
+

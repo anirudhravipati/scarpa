@@ -23,7 +23,7 @@ pub enum ViewerFailure {
 }
 
 pub fn backend_unavailable_reason() -> str {
-    "viewer backend not available (Rust/wgpu backend not built)"
+    "interactive viewer window not implemented yet (the capture path is available: scarpa view BUILDING.json --capture-png OUT.png --state STATE.json)"
 }
 
 @derive(std.Eq, Copy)
@@ -191,6 +191,13 @@ pub struct PreparedCapture {
     pub bounds_min: scarpa.viewer_camera.Vec3,
     pub bounds_max: scarpa.viewer_camera.Vec3,
     pub cut_active: bool,
+    /// Model identity for the capture request (also carried in the layout).
+    pub building_id: str,
+    pub building_name: str,
+    /// SCN1 origin (Scene bounds minimum in micrometres; zero when empty).
+    pub origin_x_um: i64,
+    pub origin_y_um: i64,
+    pub origin_z_um: i64,
 }
 
 fn declared_level_or_empty(building: scarpa.model.Building, pick: Option<scarpa.viewer_pick.PickHit>) -> str {
@@ -225,7 +232,14 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
     let mut_has_bounds = false
     let mut_bounds_min = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
     let mut_bounds_max = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    let mut_origin_x_um: i64 = 0
+    let mut_origin_y_um: i64 = 0
+    let mut_origin_z_um: i64 = 0
     let has_geometry = building.entities.geometry.len() > 0
+    // A `phase: "error"` state draws no model: the Scene is not shown while
+    // the state reports an error for it (the capture is field + message on a
+    // panel band). The design hash, bounds and provenance still come from
+    // the model, so the manifest keeps the Scene's identity.
     if has_geometry {
         let scene_attempt = try { scarpa.scene.build_scene(building)? }
         let scene = match scene_attempt {
@@ -236,6 +250,9 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
         mut_draw = match draw_attempt {
             .Ok(value) => value,
             .Err(error) => fail .Model { error: error },
+        }
+        if state.phase == .Error {
+            mut_draw = scarpa.scene.ViewDraw { quads: [], polygons: [], annotations: [], general_path: false, cut_active: false, visible_face_count: 0 }
         }
         let facts = scene.facts.clone()
         mut_palette = scene.palette.clone()
@@ -249,6 +266,9 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
         mut_has_bounds = bounds.has_geometry
         mut_bounds_min = scarpa.viewer_camera.v3(bounds.min_x_um.to_f64() / 1_000_000.0, bounds.min_y_um.to_f64() / 1_000_000.0, bounds.min_z_um.to_f64() / 1_000_000.0)
         mut_bounds_max = scarpa.viewer_camera.v3(bounds.max_x_um.to_f64() / 1_000_000.0, bounds.max_y_um.to_f64() / 1_000_000.0, bounds.max_z_um.to_f64() / 1_000_000.0)
+        mut_origin_x_um = bounds.min_x_um
+        mut_origin_y_um = bounds.min_y_um
+        mut_origin_z_um = bounds.min_z_um
     } else {
         mut_palette = scarpa.scene.material_palette(building.materials)
     }
@@ -288,6 +308,23 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
         .None => {},
     }
     let hover_level = declared_level_or_empty(building, mut_hover_pick)
+    // V0 pinned label (the finger): with no hover and a selected item, the
+    // same 4-line label is anchored at the first selected item's face centre.
+    let mut_pinned_pick: Option<scarpa.viewer_pick.PickHit> = .None
+    let mut_pinned_x: f64 = 0.0
+    let mut_pinned_y: f64 = 0.0
+    let mut_pinned_level: str = ""
+    if state.hover is .None && state.selected.len() > 0 && scarpa.viewer_pick.item_is_visible(mut_draw, state.selected[0].clone()) {
+        match scarpa.viewer_pick.pinned_label(mut_draw, state.selected[0].clone(), mut_camera, vp.w, vp.h) {
+            .Some(pin) => {
+                mut_pinned_pick = .Some(pin.hit.clone())
+                mut_pinned_x = pin.x_px
+                mut_pinned_y = pin.y_px
+                mut_pinned_level = declared_level(building, pin.hit.entity_id)
+            },
+            .None => {},
+        }
+    }
     let layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
         window_w: options.window_w,
         window_h: options.window_h,
@@ -303,6 +340,10 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
         draw_item_count: scarpa.viewer_pick.visible_item_count(mut_draw),
         cut_active: definition.cut is .Some(_),
         focus_id: "",
+        pinned_pick: mut_pinned_pick.clone(),
+        pinned_x_px: mut_pinned_x,
+        pinned_y_px: mut_pinned_y,
+        pinned_entity_level: mut_pinned_level,
     })
     for i in 0..state.selected.len() {
         let wanted = state.selected[i].clone()
@@ -327,6 +368,11 @@ pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewS
         bounds_min: mut_bounds_min,
         bounds_max: mut_bounds_max,
         cut_active: definition.cut is .Some(_),
+        building_id: mut_building_id.clone(),
+        building_name: mut_building_name.clone(),
+        origin_x_um: mut_origin_x_um,
+        origin_y_um: mut_origin_y_um,
+        origin_z_um: mut_origin_z_um,
     }
 }
 
@@ -377,6 +423,9 @@ pub struct PickSample {
     pub x_px: f64,
     pub y_px: f64,
     pub hit: Option<scarpa.viewer_pick.PickHit>,
+    /// True when the sample is within 1 logical px of any drawn face boundary
+    /// (whether or not the ray hits): excluded from GPU-vs-CPU agreement.
+    pub edge: bool,
 }
 
 /// The fixed 32 x 20 interior sample grid over the viewport (sample centres),
@@ -386,12 +435,23 @@ pub fn sample_grid(prepared: PreparedCapture) -> Vec<PickSample> {
     let vp = prepared.layout.viewport
     let cols = grid_columns()
     let rows = grid_rows()
+    // Projected outline boxes of every drawn face, computed once per capture:
+    // the any-outline edge test is a cheap box reject per face per sample.
+    let boxes = scarpa.viewer_pick.outline_boxes(prepared.draw, prepared.effective_camera, vp.w, vp.h)
     for gy in 0..rows {
         for gx in 0..cols {
             let x_px = (gx.to_f64() + 0.5) * vp.w / cols.to_f64()
             let y_px = (gy.to_f64() + 0.5) * vp.h / rows.to_f64()
             let hit = scarpa.viewer_pick.ray_pick(prepared.draw, prepared.effective_camera, vp.w, vp.h, x_px, y_px)
-            out.push(PickSample { x_px: x_px, y_px: y_px, hit: hit })
+            let mut_edge = false
+            match hit {
+                .Some(h) => { mut_edge = h.edge },
+                .None => {},
+            }
+            if !mut_edge {
+                if scarpa.viewer_pick.nearest_outline_px(prepared.draw, boxes, prepared.effective_camera, vp.w, vp.h, x_px, y_px, 1.0) <= 1.0 { mut_edge = true }
+            }
+            out.push(PickSample { x_px: x_px, y_px: y_px, hit: hit, edge: mut_edge })
         }
     }
     out
@@ -406,10 +466,7 @@ pub fn hit_json(hit: scarpa.viewer_pick.PickHit) -> str {
 }
 
 fn edge_text(sample: PickSample) -> str {
-    match sample.hit {
-        .Some(hit) => if hit.edge { "true" } else { "false" },
-        .None => "false",
-    }
+    if sample.edge { "true" } else { "false" }
 }
 
 /// Picks JSON (`scarpa.view.picks/1`): the 32 x 20 CPU ray-cast truth. Pre-Rust
@@ -479,3 +536,6 @@ pub fn preflight_manifest_json(prepared: PreparedCapture, options: CaptureOption
     out.push("}")
     out
 }
+
+
+

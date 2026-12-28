@@ -347,7 +347,7 @@ test "camera: home camera derives yaw/pitch from the Scene view direction" {
 // ------------------------------------------------------------------- state --
 
 test "state: S1 fixture parses with every default and field" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let state = parse_state_ok(state_text("S1-idle-ortho-office")?)
         assert state.id == "S1-idle-ortho-office"
         assert state.view == "axonometric"
@@ -388,7 +388,7 @@ test "state: omitted optional fields take the declared defaults" {
 }
 
 test "state: unknown keys, wrong types and invalid values fail with field and problem" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let base = state_text("S1-idle-ortho-office")?
         let (f1, p1) = state_problem(base.replace("\"phase\": \"ready\"", "\"mystery\": 1, \"phase\": \"ready\""))
         assert f1 == "mystery"
@@ -435,7 +435,7 @@ test "state: unknown keys, wrong types and invalid values fail with field and pr
 }
 
 test "state: perspective requires fov in 10..90 and forbids ortho_height_m; pitch clamps" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let persp = state_text("S2-idle-persp-house")?
         let state = parse_state_ok(persp)
         assert state.camera.projection == .Perspective
@@ -464,7 +464,7 @@ test "state: perspective requires fov in 10..90 and forbids ortho_height_m; pitc
 }
 
 test "state: clip, hover, selected, motion and phase rules" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let base = state_text("S1-idle-ortho-office")?
         let clipped = parse_state_ok(base.replace("\"clip\": null", "\"clip\": { \"axis\": \"x\", \"position_m\": 6.0, \"keep\": \"negative\" }"))
         match clipped.clip {
@@ -533,7 +533,7 @@ test "state: clip, hover, selected, motion and phase rules" {
 }
 
 test "state: a leading UTF-8 BOM is stripped before parsing" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let plain = state_text("S1-idle-ortho-office")?
         let with_bom = bom_text(plain)
         assert with_bom.len() == plain.len() + 3
@@ -619,3 +619,4 @@ fn repeat_text(text: str, count: u64) -> str {
     for _ in 0..count { out.push(text) }
     out
 }
+

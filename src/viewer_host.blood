@@ -1,0 +1,94 @@
+/// The in-process boundary between the Blood CLI and the Rust `scarpa_viewer`
+/// cdylib (Phase 10).
+///
+/// `scarpa view --capture-*` validates the state and model, prepares the
+/// capture (`scarpa.viewer.prepare`), packs the drawn `ViewDraw` into SCN1
+/// (`scarpa.scene_pack.pack_view`) and hands the request JSON + SCN1 bytes to
+/// the Rust backend through the `ViewerHost` extern service. The backend
+/// renders offscreen with wgpu, reads back the PNG and the id buffer, and
+/// writes the PNG + manifest/layout/picks JSON itself; on any failure it
+/// prints the typed `scarpa view for <path>: <reason>` line and writes no
+/// file (partials removed). `probe_adapters` is `scarpa view --adapter-probe`.
+///
+/// The package declares the `ffi` + `windows: Link` block in `package.blood`
+/// (`viewer/lib/scarpa_viewer.lib`, package-internal); the import is per
+/// executable, so only binaries that call the extern need
+/// `scarpa_viewer.dll` beside them.
+namespace scarpa.viewer_host
+
+extern service ViewerHost {
+    fn run(request: [u8], scene: [u8]) -> i32 = "scarpa_viewer_run"
+    fn probe() -> i32 = "scarpa_viewer_probe"
+}
+
+/// The Blood language/store version the binary was built against — a constant
+/// (Blood exposes no compile-time build-hash intrinsic to the program). The
+/// manifest's `blood_version` carries this declared "blood 0.0.23"; the exact
+/// build string (`blood 0.0.23 (#5451f8f8, store vintage …)`) is recorded by
+/// the harness (`blood --version`) in report.json's header, and the exact
+/// rustc/cargo versions travel in the manifest's `toolchain` field (baked in by
+/// viewer/build.rs).
+pub fn blood_toolchain_version() -> str {
+    "blood 0.0.23"
+}
+
+
+fn edge_flag(sample: scarpa.viewer.PickSample) -> str {
+    if sample.edge { "true" } else { "false" }
+}
+
+/// The request document the Rust backend parses (`scarpa.view.request/1`):
+/// paths, size/dpr/frames/adapter, scene facts, the canonical state echo, the
+/// effective camera, the hover pick, the Blood chrome layout (text runs to be
+/// re-measured with real font metrics by the backend) and the CPU pick grid.
+pub fn request_json(prepared: scarpa.viewer.PreparedCapture, options: scarpa.viewer.CaptureOptions, building_path: str, binary_sha256: str, blood_version: str, samples: [scarpa.viewer.PickSample]) -> str {
+    let out = "{\n"
+    out.push("  \"schema\": \"scarpa.view.request/1\",\n")
+    out.push("  \"building_path\": ${scarpa.viewer_json.quote(building_path)},\n")
+    out.push("  \"paths\": { \"png\": ${scarpa.viewer_json.quote(options.paths.png)}, \"manifest\": ${scarpa.viewer_json.quote(options.paths.manifest)}, \"layout\": ${scarpa.viewer_json.quote(options.paths.layout)}, \"picks\": ${scarpa.viewer_json.quote(options.paths.picks)} },\n")
+    out.push("  \"size\": [${options.window_w}, ${options.window_h}],\n")
+    out.push("  \"dpr\": ${options.dpr},\n")
+    out.push("  \"frames\": ${options.frames},\n")
+    out.push("  \"adapter\": ${scarpa.viewer_json.quote(options.adapter.key())},\n")
+    out.push("  \"binary_sha256\": ${scarpa.viewer_json.quote(binary_sha256)},\n")
+    out.push("  \"blood_version\": ${scarpa.viewer_json.quote(blood_version)},\n")
+    out.push("  \"scene\": {\n")
+    out.push("    \"design_hash\": ${scarpa.viewer_json.quote(prepared.design_hash)},\n")
+    out.push("    \"design_prefix\": ${scarpa.viewer_json.quote(prepared.design_prefix)},\n")
+    out.push("    \"register\": ${scarpa.viewer_json.quote(prepared.register_key)},\n")
+    out.push("    \"register_clause\": ${scarpa.viewer_json.quote(prepared.register_clause)},\n")
+    out.push("    \"building_id\": ${scarpa.viewer_json.quote(prepared.building_id)},\n")
+    out.push("    \"building_name\": ${scarpa.viewer_json.quote(prepared.building_name)},\n")
+    out.push("    \"bounds_m\": { \"has_geometry\": ${if prepared.bounds_has_geometry { "true" } else { "false" }}, \"min\": [${scarpa.viewer_json.rounded6(prepared.bounds_min.x)}, ${scarpa.viewer_json.rounded6(prepared.bounds_min.y)}, ${scarpa.viewer_json.rounded6(prepared.bounds_min.z)}], \"max\": [${scarpa.viewer_json.rounded6(prepared.bounds_max.x)}, ${scarpa.viewer_json.rounded6(prepared.bounds_max.y)}, ${scarpa.viewer_json.rounded6(prepared.bounds_max.z)}] },\n")
+    out.push("    \"cut_active\": ${if prepared.cut_active { "true" } else { "false" }},\n")
+    out.push("    \"visible_items\": ${prepared.visible_items},\n")
+    out.push("    \"triangles\": ${prepared.triangles},\n")
+    out.push("    \"draw_empty\": ${if prepared.visible_items == 0 { "true" } else { "false" }},\n")
+    out.push("    \"origin_um\": [${prepared.origin_x_um}, ${prepared.origin_y_um}, ${prepared.origin_z_um}]\n")
+    out.push("  },\n")
+    out.push("  \"state\": ${scarpa.viewer_state.canonical_echo_json(prepared.state)},\n")
+    out.push("  \"effective_camera\": ${scarpa.viewer_state.camera_echo(prepared.effective_camera, "  ")},\n")
+    out.push("  \"hover\": ")
+    match prepared.hover_pick {
+        .Some(hit) => out.push(scarpa.viewer.hit_json(hit)),
+        .None => out.push("null"),
+    }
+    out.push(",\n")
+    out.push("  \"layout\": ${scarpa.viewer_layout.layout_json(prepared.layout)},\n")
+    let vp = prepared.layout.viewport
+    out.push("  \"picks\": { \"viewport\": [${scarpa.viewer_json.number(vp.w)}, ${scarpa.viewer_json.number(vp.h)}], \"samples\": [\n")
+    for i in 0..samples.len() {
+        let sample = samples[i]
+        out.push("    { \"x_px\": ${scarpa.viewer_json.fixed(sample.x_px, 3)}, \"y_px\": ${scarpa.viewer_json.fixed(sample.y_px, 3)}, \"edge\": ${edge_flag(sample)}, \"cpu\": ")
+        match sample.hit {
+            .Some(hit) => out.push(scarpa.viewer.hit_json(hit)),
+            .None => out.push("null"),
+        }
+        out.push(" }")
+        out.push(if i + 1 < samples.len() { ",\n" } else { "\n" })
+    }
+    out.push("  ] }\n")
+    out.push("}")
+    out
+}
+

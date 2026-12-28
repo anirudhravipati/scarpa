@@ -1,0 +1,67 @@
+/// Development measurement entry for the D7 Phase 10 timings (not part of the
+/// product CLI): per fixture, builds the evaluated Scene, selects the view's
+/// `ViewDraw`, and times `pack_scene` (`SCN1`) over 5 repeats (ms each) plus
+/// the packed byte count. Numbers are one host's recording, not a benchmark.
+///
+///   viewer_bench
+///
+/// Reads `examples/design-eval/viewer/manifest.json`; prints
+/// `id building bytes pack_ms_min pack_ms_median` per state and a summary.
+namespace scarpa.viewer_bench
+
+@derive(std.Json)
+struct FixtureState {
+    id: str,
+    building: str,
+    state: str,
+}
+
+@derive(std.Json)
+struct FixtureManifest {
+    schema: str,
+    states: Vec<FixtureState>,
+}
+
+fn ms_between(start_ns: u64, end_ns: u64) -> f64 {
+    (end_ns - start_ns).to_f64() / 1_000_000.0
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    provide { std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemStdio } {
+        let manifest_text = std.sys.Fs.read_text("examples/design-eval/viewer/manifest.json")?
+        let manifest = std.json.decode<FixtureManifest>(manifest_text)?
+        let seen = Set.new<str>()
+        for fixture in manifest.states {
+            if !seen.insert(fixture.building.clone()) { continue }
+            let building_text = std.sys.Fs.read_text(fixture.building)?
+            let building = scarpa.model.Building.from_json(building_text)?
+            let scene_attempt = try { scarpa.scene.build_scene(building)? }
+            let scene = match scene_attempt {
+                .Ok(value) => value,
+                .Err(error) => {
+                    std.sys.Stdio.write_out("${fixture.building} skipped: ${error}\n")?
+                    continue
+                },
+            }
+            let draw = scarpa.scene.view_draw(scene.clone(), scarpa.scene.view_axonometric())?
+            let origin = scene.bounds
+            let mut_bytes: u64 = 0
+            let mut_best_ms: f64 = 1.0e30
+            let mut_total_ms: f64 = 0.0
+            let repeats: u64 = 5
+            for _ in 0..repeats {
+                let t0 = std.sys.Clock.now()
+                let bytes = scarpa.scene_pack.pack_view(draw, origin.min_x_um, origin.min_y_um, origin.min_z_um)
+                let t1 = std.sys.Clock.now()
+                let ms = ms_between(t0, t1)
+                mut_bytes = bytes.len()
+                if ms < mut_best_ms { mut_best_ms = ms }
+                mut_total_ms += ms
+            }
+            let mean = mut_total_ms / repeats.to_f64()
+            std.sys.Stdio.write_out("${fixture.building} bytes=${mut_bytes} pack_ms_min=${scarpa.scene_pack.fmt_ms(mut_best_ms)} pack_ms_mean=${scarpa.scene_pack.fmt_ms(mean)} items=${draw.quads.len() + draw.polygons.len()}\n")?
+        }
+        0
+    }
+}
+

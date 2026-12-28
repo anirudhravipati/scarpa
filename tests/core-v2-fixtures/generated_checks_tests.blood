@@ -263,7 +263,7 @@ test "height cells conserve volume while CSG over height cells stays unsupported
 }
 
 test "normalized material field evaluations stay consistent across deterministic u samples" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(LAYERED)?
         let layer = building.entities.material_stack("wall-field")?.layers[1]
         let layer_count = building.entities.material_stack("wall-field")?.layers.len()
@@ -341,3 +341,4 @@ test "extrusion geometry scaling sweep matches closed-form area and volume" {
         assert std.json.decode<scarpa.geometry.EvaluatedGeometry>(encoded)? == evaluated
     }
 }
+

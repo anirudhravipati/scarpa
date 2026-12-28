@@ -324,7 +324,7 @@ test "malformed elevation view definitions fail typed Unsupported (never drawn)"
 }
 
 test "CLI renders elevation directions, rejects malformed directions with exit 2, and a sheet composes four elevations" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         let house = scarpa.examples.ordinary_house()?
         let path = "build/phase3-elevation-plus-y.svg"
@@ -381,7 +381,7 @@ fn create_build_dir() -> () needs { std.sys.Fs } {
 }
 
 test "committed ordinary-house elevation renders (four directions) are byte-identical to regenerated output" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         // -Y stays the original committed file (byte-frozen since Phase 2).
         assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation.svg")? == scarpa.render.render_building(house, .Elevation)?.svg
@@ -541,7 +541,7 @@ test "all three representation branches differ; nominal and as-built wording is 
 }
 
 test "documented reconstruction validation fails closed and schema v5 round-trips with unchanged pre-v5 hashes" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Reconstruction without a ledger fails closed.
         let bare = four_sided_probe()?
         for i in 0..bare.entities.geometry.len() {
@@ -636,7 +636,7 @@ fn outer_extrusion(building: scarpa.model.Building, entity_id: str) -> (i64, i64
 }
 
 test "GP-01b HAPCo fixture: envelope facts, derived levels and zones match the printed HABS HI-547 strings" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let hapco = hapco_house()?
         assert hapco.schema_version == 6
         assert hapco.id == "hapco-house-26-4"
@@ -779,7 +779,7 @@ fn ledger_entry(building: scarpa.model.Building, id: str) -> scarpa.model.Source
 }
 
 test "GP-01b outputs print the reconstruction register and never claim nominal or surveyed facts" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let hapco = hapco_house()?
         let canonical = "FACTS 15 / DERIVED {n} / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building"
         let _ = canonical
@@ -845,7 +845,7 @@ fn hapco_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
 }
 
 test "GP-01b committed HAPCo model, renders, schedules and sheets are byte-identical to regenerated output" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let hapco = scarpa.examples.hapco_house_26_4()?
         assert std.sys.Fs.read_text(HAPCO_JSON)? == hapco.to_json()?
         assert load(HAPCO_JSON)?.design_hash() == hapco.design_hash()
@@ -1066,3 +1066,4 @@ fn svg_text_flat(svg: str) -> str {
     }
     out
 }
+

@@ -88,7 +88,7 @@ fn thickness_of(layer: scarpa.fields.FieldLayer) -> i64 fails { scarpa.model.Mod
 }
 
 test "atomic assembly edit preserves aperture and updates derived quantities" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.core_v2_fixtures.load(INSPECTION)?
         let original_json = original.to_json()?
         let initial = scarpa.quantities.quantity_report_for_scenario(original, "wall-north", "legacy-steady")?
@@ -260,7 +260,7 @@ fn edited_building_roundtrip(building: scarpa.model.Building) -> bool fails { sc
 }
 
 test "repeated assembly edits keep coupled consistency and deterministic replay" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.core_v2_fixtures.load(INSPECTION)?
         let original_json = original.to_json()?
         let first = scarpa.sim.run(original.clone(), 6)?
@@ -362,7 +362,7 @@ test "repeated assembly edits keep coupled consistency and deterministic replay"
 }
 
 test "replay rejects divergent truncated subset and overflowing journals" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.core_v2_fixtures.load(INSPECTION)?
         let complete = scarpa.sim.run(original.clone(), 6)?.journal
         let complete_json = scarpa.sim.Journal.to_json(complete)?
@@ -526,7 +526,7 @@ test "replay rejects divergent truncated subset and overflowing journals" {
 }
 
 test "inconsistent geometry edit rolls back world state and journal" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.core_v2_fixtures.load(INSPECTION)?
         let before = original.to_json()?
         let world = world_state(original)
@@ -545,7 +545,7 @@ test "inconsistent geometry edit rolls back world state and journal" {
 }
 
 test "inconsistent material edit rolls back world state and journal" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.core_v2_fixtures.load(INSPECTION)?
         let before = original.to_json()?
         let world = world_state(original)
@@ -560,7 +560,7 @@ test "inconsistent material edit rolls back world state and journal" {
 }
 
 test "duplicate assembly node edit rolls back world state and journal" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.core_v2_fixtures.load(INSPECTION)?
         let before = original.to_json()?
         let outer = scarpa.geometry.checked_rectangle(0, 0, 4_000_000, 365_000)?
@@ -588,7 +588,7 @@ test "duplicate assembly node edit rolls back world state and journal" {
 }
 
 test "consistent atomic assembly edit commits a single ordered journal event" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.core_v2_fixtures.load(INSPECTION)?
         let before = original.to_json()?
         let outer = scarpa.geometry.checked_rectangle(0, 0, 4_000_000, 365_000)?
@@ -621,3 +621,4 @@ test "consistent atomic assembly edit commits a single ordered journal event" {
         }
     }
 }
+

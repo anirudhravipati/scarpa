@@ -134,7 +134,7 @@ fn two_wall_building() -> scarpa.model.Building needs { std.sys.Fs } fails { std
 }
 
 test "scene extracts a deterministic view-neutral world-space artifact from shared evaluated data" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load(WALL)?
         let before_hash = building.design_hash()
         let scene = scarpa.scene.build_scene(building)?
@@ -225,7 +225,7 @@ test "scene extracts a deterministic view-neutral world-space artifact from shar
 }
 
 test "scene classifies face groups, roles and evaluated material mapping for coupled and fixed envelopes" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let wall_building = load(WALL)?
         let wall = scarpa.scene.build_scene(wall_building)?
         let palette = wall.palette
@@ -325,7 +325,7 @@ test "scene classifies face groups, roles and evaluated material mapping for cou
 }
 
 test "scene item identity survives BSP splits without minting new items" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = two_wall_building()?
         let scene = scarpa.scene.build_scene(building)?
         let view = scarpa.scene.view_axonometric()
@@ -404,7 +404,7 @@ fn items_matching(quads: [scarpa.scene.SceneQuad], item_id: str) -> Vec<scarpa.s
 }
 
 test "scene caption facts drive an honest, view-specific vocabulary" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let wall_building = load(WALL)?
         let wall = scarpa.scene.build_scene(wall_building)?
         let facts = wall.facts.clone()
@@ -507,7 +507,7 @@ test "scene caption facts drive an honest, view-specific vocabulary" {
 }
 
 test "scene-backed renderer re-emits committed SVGs byte-identically" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let wall = load(WALL)?
         let wall_scene = scarpa.scene.build_scene(wall)?
         let axo = scarpa.scene.view_axonometric()
@@ -559,3 +559,4 @@ test "scene-backed renderer re-emits committed SVGs byte-identically" {
         }
     }
 }
+

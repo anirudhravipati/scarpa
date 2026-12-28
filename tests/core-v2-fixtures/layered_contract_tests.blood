@@ -17,7 +17,7 @@ const OPTICS_RANGE: str = "examples/core-v2-fixtures/invalid/optics-out-of-range
 const DUPLICATE_GLOBAL: str = "examples/core-v2-fixtures/invalid/duplicate-global-id.v2.json"
 
 test "layered v2 wall opening and variable material field match oracle" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(FIXED)?
         assert building.entities.entities.len() == 3
         assert building.entities.geometry.len() == 2
@@ -199,7 +199,7 @@ test "layered v2 wall opening and variable material field match oracle" {
 }
 
 test "layered v2 reference policy and field invariants reject invalid edits" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(FIXED)?
         let encoded = building.to_json()?
         let decoded = scarpa.model.Building.from_json(encoded)?
@@ -332,7 +332,7 @@ test "layered v2 reference policy and field invariants reject invalid edits" {
 }
 
 test "layered invalid fixtures reject with typed errors instead of crashing" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         assert scarpa.core_v2_fixtures.rejects_unknown_id(UNKNOWN_MATERIAL)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(EMPTY_STACK)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(NEGATIVE_RESISTANCE)?
@@ -382,3 +382,4 @@ test "layered invalid fixtures reject with typed errors instead of crashing" {
         assert (try { annotations.entities.reindex()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
     }
 }
+

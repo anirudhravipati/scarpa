@@ -7,7 +7,7 @@ const NONRECT: str = "examples/core-v2-fixtures/invalid/v1-nonrect-profile.json"
 const SCHEMA99: str = "examples/core-v2-fixtures/invalid/schema-v99.json"
 
 test "legacy v1 wall migrates with explicit cut and no fabricated topology" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(scarpa.core_v2_fixtures.LEGACY_WALL)?
         assert building.schema_version == 6
         assert building.id == "scarpa-fixture-legacy-wall"
@@ -137,7 +137,7 @@ test "legacy v1 wall migrates with explicit cut and no fabricated topology" {
 }
 
 test "legacy v1 wall quantities match independent closed-form oracle" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(scarpa.core_v2_fixtures.LEGACY_WALL)?
         let missing = try { scarpa.quantities.quantity_report_for_scenario(building, "unknown-wall", "legacy-steady")? }
         assert missing is .Err(scarpa.model.ModelError.UnknownId { .. })
@@ -219,7 +219,7 @@ test "legacy v1 wall quantities match independent closed-form oracle" {
 }
 
 test "legacy v1 migration unsupported and invalid controls reject explicitly" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // host_edge=1 is accepted by the v0 baseline (0.882 m2 on the legacy host-edge
         // rule) but current v2 conversion rejects it as Unsupported; it is not a malformed v1 file.
         assert scarpa.core_v2_fixtures.rejects_unsupported(UNSAFE_EDGE)?
@@ -234,7 +234,7 @@ test "legacy v1 migration unsupported and invalid controls reject explicitly" {
 }
 
 test "legacy v1 wall JSON round-trip is byte stable and deterministic" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let first = scarpa.core_v2_fixtures.load(scarpa.core_v2_fixtures.LEGACY_WALL)?
         let encoded = first.to_json()?
         let second = scarpa.model.Building.from_json(encoded)?
@@ -250,3 +250,4 @@ test "legacy v1 wall JSON round-trip is byte stable and deterministic" {
         assert reloaded.to_json()? == first_bytes
     }
 }
+

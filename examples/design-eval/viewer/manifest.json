@@ -204,6 +204,30 @@
       "dpr": 1,
       "frames": 1,
       "role": "preflight-extra"
+    },
+    {
+      "id": "E1-elevation-minus-x-office",
+      "building": "examples/office-archetype.scarpa.json",
+      "state": "examples/design-eval/viewer/E1-elevation-minus-x-office.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "preview-extra"
+    },
+    {
+      "id": "E2-empty-long-names",
+      "building": "examples/design-eval/long-names-empty.scarpa.json",
+      "state": "examples/design-eval/viewer/E2-empty-long-names.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "preview-extra"
     }
   ]
 }

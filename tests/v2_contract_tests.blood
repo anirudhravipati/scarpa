@@ -132,7 +132,7 @@ test "million cell instance field samples bounded stable addresses and bounds" {
 }
 
 test "declared connections validate touching and budgets without inferred rooms" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         let panel = building.entities.geometry("wall-south")?
         panel.source.frame.origin_um.y_um = 262_500
@@ -157,7 +157,7 @@ test "declared connections validate touching and budgets without inferred rooms"
 }
 
 test "scenarios own conditions and solver state never overwrites design" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         let warm = scarpa.analysis.steady_air("warm-design", 24_000, 40_000, 30_000, scarpa.analysis.InputProvenance.legacy())
         building.scenarios.push(warm)
@@ -227,3 +227,4 @@ test "scenarios own conditions and solver state never overwrites design" {
         assert (try { uncovered.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
     }
 }
+

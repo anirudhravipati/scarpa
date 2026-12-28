@@ -136,6 +136,13 @@ pub struct LayoutInput {
     pub cut_active: bool,
     /// "" for no focus; otherwise the hit-target id carrying the focus ring.
     pub focus_id: str,
+    /// V0 pinned label (the finger): with no hover and a selected item, the
+    /// same 4-line label is anchored at the selected item's projected face
+    /// centre (viewport-relative logical px).
+    pub pinned_pick: Option<scarpa.viewer_pick.PickHit> = .None,
+    pub pinned_x_px: f64 = 0.0,
+    pub pinned_y_px: f64 = 0.0,
+    pub pinned_entity_level: str = "",
 }
 
 // ------------------------------------------------------------- text metrics --
@@ -215,21 +222,6 @@ fn push_text(mut texts: Vec<TextRun>, id: str, body: str, x: f64, y: f64, font_p
     })
 }
 
-fn hatch_key(colour: str) -> str {
-    let family = scarpa.scene.hatch_family_for_colour(colour)
-    if family == .None { return "none" }
-    let family_name = match family {
-        .None => "none",
-        .Horizontal => "horizontal",
-        .Vertical => "vertical",
-        .Diagonal45 => "diagonal45",
-        .Diagonal135 => "diagonal135",
-        .Cross => "cross",
-    }
-    let class = scarpa.scene.hatch_class_for_colour(colour)
-    "${family_name}:${class}"
-}
-
 fn axis_text(axis: u8) -> str {
     if axis == 0 { "x" } else if axis == 1 { "y" } else { "z" }
 }
@@ -261,148 +253,37 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     let swatches: Vec<Swatch> = []
     let hit_targets: Vec<HitTarget> = []
 
-    // ---- top strip ---------------------------------------------------------
-    let row_y = p8;
-    let row_h = lh_title;
-    let mut_x = p16;
-    let view_text = input.state.view.clone()
-    let view_w = text_width(view_text, f_title)
-    push_text(mut texts, "top.view", view_text, mut_x, row_y, f_title, 700, ink, "title")
-    mut_x += view_w + p16
-    let projection_text = if input.state.camera.projection == .Ortho { "ortho" } else { "persp" }
-    let projection_w = text_width(projection_text, f_primary)
-    if mut_x + projection_w > w - p16 && mut_x > p16 { mut_x = p16; row_y += row_h }
-    push_text(mut texts, "top.projection", projection_text, mut_x, row_y, f_primary, 600, muted, "label")
-    mut_x += projection_w + p16
-    let id_text = input.building_id.clone()
-    let id_w = text_width(id_text, f_primary)
-    if mut_x + id_w > w - p16 && mut_x > p16 { mut_x = p16; row_y += row_h }
-    push_text(mut texts, "top.model-id", id_text, mut_x, row_y, f_primary, 600, ink, "title")
-    mut_x += id_w + p16
-    let prefix_text = "design ${input.design_prefix}"
-    let prefix_w = text_width(prefix_text, f_primary)
-    if mut_x + prefix_w > w - p16 && mut_x > p16 { mut_x = p16; row_y += row_h }
-    push_text(mut texts, "top.design-prefix", prefix_text, mut_x, row_y, f_primary, 600, ink, "label")
-    let row2_y = row_y + row_h + round_half(4.0 * s)
-
-    // Model name (left) and register clause (right), wrapped; the strip grows
-    // deterministically when either needs more than one line.
-    let avail = std.f64.max(w - p16 - p16, 80.0)
-    let reg_w1 = text_width(input.register_clause, f_secondary)
-    let reg_lines: Vec<str> = []
-    let mut_reg_w: f64 = 0.0
-    if reg_w1 <= avail * 0.5 {
-        reg_lines.push(input.register_clause.clone())
-        mut_reg_w = reg_w1
-    } else {
-        for line in wrap_px(input.register_clause, f_secondary, avail * 0.5) { reg_lines.push(line.clone()) }
-        mut_reg_w = max_line_width(reg_lines, f_secondary)
+    // ---- top strip (V0: one line of tokens + the register line) -------------
+    // Line 1: view token · projection · model id · design prefix (the CLI
+    // vocabulary). Line 2: the register line — the core-owned register clause
+    // verbatim plus the viewer's own half, wrapped, never truncated.
+    let row_y = p8
+    let row_avail = std.f64.max(w - p16 - p16, 80.0)
+    let proj_token = if input.state.camera.projection == .Ortho { "ortho" } else { "persp" }
+    let line1_text = "${input.state.view} · ${proj_token} · ${input.building_id} · design ${input.design_prefix}"
+    let mut_row_bottom = row_y
+    let line1_lines = wrap_px(line1_text, f_title, row_avail)
+    let line1_count = if line1_lines.len() == 0 { 1 } else { line1_lines.len() }
+    for k in 0..line1_count {
+        let body: str = if line1_lines.len() == 0 { line1_text } else { line1_lines[k] }
+        let line_id = if line1_count == 1 { "top.line1" } else { "top.line1[${k}]" }
+        let line_y = row_y + k.to_f64() * lh_title
+        push_text(mut texts, line_id, body, p16, line_y, f_title, 600, ink, "title")
+        if line_y + lh_title > mut_row_bottom { mut_row_bottom = line_y + lh_title }
     }
-    let mut_name_avail = avail - mut_reg_w - p16
-    let stacked = mut_name_avail < 80.0
-    if stacked { mut_name_avail = avail }
-    let name_lines = wrap_px(input.building_name, f_primary, mut_name_avail)
-    let mut_row2_bottom = row2_y
-    for k in 0..name_lines.len() {
-        let line_id = if name_lines.len() == 1 { "top.model-name" } else { "top.model-name[${k}]" }
-        let line_y = row2_y + k.to_f64() * lh_primary
-        push_text(mut texts, line_id, name_lines[k].clone(), p16, line_y, f_primary, 400, ink, "body")
-        if line_y + lh_primary > mut_row2_bottom { mut_row2_bottom = line_y + lh_primary }
+    let reg_y = mut_row_bottom + round_half(4.0 * s)
+    let register_text = "${input.register_clause} · a view, not the issued drawing"
+    let reg_lines = wrap_px(register_text, f_secondary, row_avail)
+    let reg_count = if reg_lines.len() == 0 { 1 } else { reg_lines.len() }
+    for k in 0..reg_count {
+        let body: str = if reg_lines.len() == 0 { register_text } else { reg_lines[k] }
+        let line_id = if reg_count == 1 { "top.register" } else { "top.register[${k}]" }
+        let line_y = reg_y + k.to_f64() * lh_secondary
+        push_text(mut texts, line_id, body, p16, line_y, f_secondary, 400, muted, "body")
+        if line_y + lh_secondary > mut_row_bottom { mut_row_bottom = line_y + lh_secondary }
     }
-    let mut_reg_start = row2_y
-    if stacked {
-        let name_bottom = row2_y + (if name_lines.len() == 0 { 1 } else { name_lines.len() }).to_f64() * lh_primary
-        mut_reg_start = name_bottom
-    }
-    for k in 0..reg_lines.len() {
-        let line_id = if reg_lines.len() == 1 { "top.register" } else { "top.register[${k}]" }
-        let line_w = text_width(reg_lines[k], f_secondary)
-        let line_x = if stacked { p16 } else { w - p16 - line_w }
-        let line_y = mut_reg_start + k.to_f64() * lh_secondary
-        push_text(mut texts, line_id, reg_lines[k].clone(), line_x, line_y, f_secondary, 400, muted, "body")
-        if line_y + lh_secondary > mut_row2_bottom { mut_row2_bottom = line_y + lh_secondary }
-    }
-    let mut_row2_bottom = std.f64.max(mut_row2_bottom, row2_y + lh_primary)
-    let top_h = snap8(mut_row2_bottom + p8)
+    let top_h = snap8(mut_row_bottom + p8)
     regions.push(Region { id: "top-strip", rect: Rect { x: 0.0, y: 0.0, w: w, h: top_h }, role: "chrome" })
-
-    // ---- legend panel (its height decides the viewport only through the
-    //      fixed strips, so it can be laid out before the status bar) --------
-    let legend_collapsed = input.state.legend_collapsed
-    let mut_legend_h: f64 = 0.0
-    if legend_collapsed {
-        let chip_text = "${scarpa.scene.legend_title()} (${input.palette.len()})"
-        let chip_tw = text_width(chip_text, f_primary)
-        let chip_w = std.f64.max(ceil8(chip_tw + 24.0 * s), 24.0)
-        let chip_h = std.f64.max(snap8(32.0 * s), 24.0)
-        let chip_x = snap8(w - p8 - chip_w)
-        let chip_y = top_h + p8
-        mut_legend_h = chip_h
-        regions.push(Region { id: "legend", rect: Rect { x: chip_x, y: chip_y, w: chip_w, h: chip_h }, role: "chrome" })
-        push_text(mut texts, "legend.chip", chip_text, chip_x + 12.0 * s, chip_y + (chip_h - lh_primary) * 0.5, f_primary, 600, ink, "label")
-        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: chip_x, y: chip_y, w: chip_w, h: chip_h } })
-    } else {
-        let legend_w = snap8(264.0 * s)
-        let legend_x = snap8(w - p8 - legend_w)
-        let legend_y = top_h + p8
-        let inner_left = legend_x + p16
-        let mut_cursor_y = legend_y + p8
-        push_text(mut texts, "legend.title", scarpa.scene.legend_title(), inner_left, mut_cursor_y, f_primary, 700, ink, "title")
-        let toggle_text = "Hide (L)"
-        let toggle_tw = text_width(toggle_text, f_primary)
-        let btn_w = std.f64.max(ceil8(toggle_tw + 16.0 * s), 24.0)
-        let btn_h = std.f64.max(snap8(24.0 * s), 24.0)
-        let btn_x = legend_x + legend_w - p16 - btn_w
-        let btn_y = legend_y + p8
-        push_text(mut texts, "legend.toggle", toggle_text, btn_x + (btn_w - toggle_tw) * 0.5, btn_y + (btn_h - lh_primary) * 0.5, f_primary, 600, ink, "label")
-        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: btn_x, y: btn_y, w: btn_w, h: btn_h } })
-        mut_cursor_y = legend_y + p8 + btn_h + p8
-        let swatch_px = round2(swatch_size_px() * s)
-        let name_x = inner_left + swatch_px + p8
-        let name_avail = std.f64.max(legend_w - p16 - swatch_px - p8 - p16, 40.0)
-        // Greedy fit: rows are emitted in canonical material order until the
-        // panel would cross the status bar; anything left over is counted in
-        // an explicit "N more" run (never silently dropped).
-        let max_bottom = h - p8
-        let mut_emitted = 0u64
-        let mut_stop = false
-        for i in 0..input.palette.len() {
-            let sw = input.palette[i]
-            let lines = wrap_px(sw.id, f_primary, name_avail)
-            let line_count = if lines.len() == 0 { 1 } else { lines.len() }
-            let row_h = if line_count == 1 { round2(24.0 * s) } else { round2(8.0 * s + line_count.to_f64() * lh_primary) }
-            if mut_stop || mut_cursor_y + row_h + p8 > max_bottom {
-                mut_stop = true
-                continue
-            }
-            let swatch_rect = Rect { x: inner_left, y: round2(mut_cursor_y + (row_h - swatch_px) * 0.5), w: swatch_px, h: swatch_px }
-            swatches.push(Swatch {
-                material_id: sw.id.clone(),
-                fill: sw.colour.clone(),
-                hatch: hatch_key(sw.colour),
-                rect: swatch_rect,
-                keyline_colour: ink.clone(),
-                keyline_width_px: keyline_width_px(),
-            })
-            let text_y0 = mut_cursor_y + (row_h - line_count.to_f64() * lh_primary) * 0.5
-            for k in 0..line_count {
-                let body: str = if lines.len() == 0 { sw.id } else { lines[k] }
-                let line_id = if line_count == 1 { "legend.name.${sw.id}".clone() } else { "legend.name.${sw.id}[${k}]" }
-                push_text(mut texts, line_id, body, name_x, text_y0 + k.to_f64() * lh_primary, f_primary, 400, ink, "body")
-            }
-            mut_cursor_y += row_h
-            mut_emitted += 1
-        }
-        if mut_emitted < input.palette.len() {
-            let omitted = input.palette.len() - mut_emitted
-            push_text(mut texts, "legend.more", "${omitted} more — enlarge the window or collapse the legend", inner_left, mut_cursor_y, f_secondary, 400, ink, "status")
-            mut_cursor_y += lh_secondary
-        }
-        let legend_h = snap8(mut_cursor_y - legend_y + p8)
-        mut_legend_h = legend_h
-        regions.push(Region { id: "legend", rect: Rect { x: legend_x, y: legend_y, w: legend_w, h: legend_h }, role: "chrome" })
-    }
-    let _ = mut_legend_h
 
     // ---- status bar --------------------------------------------------------
     let units_text = "units: m"
@@ -465,7 +346,18 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     let vp_text_avail = std.f64.max(w - p16 - p16, 80.0)
     let mut_vp_text_y = top_h + p16
     if input.state.phase == .Error {
+        // The error state draws no model: the field + the message on a solid
+        // panel band (panel #FFFFFF, keyline #857F72 — like the tooltip),
+        // so the message never sits on geometry it says is invalid.
         let lines = wrap_px(input.state.error_message, f_title, vp_text_avail)
+        let mut_band_w: f64 = 0.0
+        for k in 0..lines.len() {
+            let lw = text_width(lines[k], f_title)
+            if lw > mut_band_w { mut_band_w = lw }
+        }
+        let band_w = std.f64.min(ceil8(mut_band_w + 32.0 * s), w)
+        let band_h = snap8(16.0 * s + (if lines.len() == 0 { 1 } else { lines.len() }).to_f64() * lh_title + 16.0 * s)
+        regions.push(Region { id: "error-band", rect: Rect { x: 0.0, y: top_h, w: band_w, h: band_h }, role: "chrome" })
         for k in 0..lines.len() {
             let line_id = if lines.len() == 1 { "viewport.error" } else { "viewport.error[${k}]" }
             push_text(mut texts, line_id, lines[k].clone(), p16, mut_vp_text_y + k.to_f64() * lh_title, f_title, 600, ink, "error")
@@ -496,69 +388,97 @@ pub fn build_layout(input: LayoutInput) -> Layout {
         }
     }
 
-    // ---- hover tooltip -----------------------------------------------------
+    // ---- hover / pinned label ------------------------------------------------
+    // The 4-line label (entity, face, material, level). While hovering it
+    // follows the pointer; with no pointer and a selected item (the finger's
+    // pin) the same label is anchored at the selected item's face centre.
+    // Lines the pick cannot claim print `not claimed` — never dropped.
+    let mut_label_pick: Option<scarpa.viewer_pick.PickHit> = .None
+    let mut_label_x: f64 = 0.0
+    let mut_label_y: f64 = 0.0
+    let mut_label_level: str = ""
+    // The first line names its source: `hover:` only when a hover exists,
+    // `selected:` when the label is the selection pin (nothing is hovered).
+    let mut_label_prefix = "hover"
     match input.state.hover {
         .Some(hover) => match input.hover_pick {
             .Some(hit) => {
-                let tip_lines: Vec<str> = []
-                let tip_ids: Vec<str> = []
-                let tip_roles: Vec<str> = []
-                let tip_colours: Vec<str> = []
-                let tip_text_avail = std.f64.min(360.0 * s, std.f64.max(w - p16 - p16 - p16, 80.0))
-                let material_text = if hit.material_id.is_empty() { "material: not claimed" } else { "material: ${hit.material_id}" }
-                let level_text = if input.hover_entity_level.is_empty() { "level: not claimed" } else { "level: ${input.hover_entity_level}" }
-                let entity_lines = wrap_px("hover: ${hit.entity_id}", f_primary, tip_text_avail)
-                for k in 0..entity_lines.len() {
-                    tip_ids.push(if entity_lines.len() == 1 { "tooltip.entity" } else { "tooltip.entity[${k}]" })
-                    tip_lines.push(entity_lines[k].clone())
-                    tip_roles.push("tooltip")
-                    tip_colours.push(ink.clone())
-                }
-                let face_text = "face: ${scarpa.viewer_pick.face_group_name(hit.face_group)}"
-                tip_ids.push("tooltip.face")
-                tip_lines.push(face_text)
-                tip_roles.push("tooltip")
-                tip_colours.push(ink.clone())
-                tip_ids.push("tooltip.material")
-                tip_lines.push(material_text)
-                tip_roles.push("tooltip")
-                tip_colours.push(ink.clone())
-                tip_ids.push("tooltip.level")
-                tip_lines.push(level_text)
-                tip_roles.push("tooltip")
-                tip_colours.push(muted.clone())
-                let mut_tip_w: f64 = 0.0
-                for line in tip_lines {
-                    let lw = text_width(line, f_primary)
-                    if lw > mut_tip_w { mut_tip_w = lw }
-                }
-                let tip_w = ceil8(mut_tip_w + 16.0 * s)
-                let tip_h = snap8(8.0 * s + tip_lines.len().to_f64() * lh_primary + 8.0 * s)
-                let cursor_x = viewport.x + hover.x_px
-                let cursor_y = viewport.y + hover.y_px
-                let offset = p16
-                let mut_ax = cursor_x + offset
-                let mut_ay = cursor_y + offset
-                if mut_ax + tip_w > w - p8 { mut_ax = cursor_x - offset - tip_w }
-                if mut_ax < p8 { mut_ax = p8 }
-                mut_ax = floor8(mut_ax)
-                if mut_ax + tip_w > w { mut_ax = std.f64.max(0.0, floor8(w - tip_w)) }
-                if mut_ax < 0.0 { mut_ax = 0.0 }
-                if mut_ay + tip_h > h - p8 { mut_ay = cursor_y - offset - tip_h }
-                if mut_ay < p8 { mut_ay = p8 }
-                mut_ay = floor8(mut_ay)
-                if mut_ay + tip_h > h { mut_ay = std.f64.max(0.0, floor8(h - tip_h)) }
-                if mut_ay < 0.0 { mut_ay = 0.0 }
-                let tip_x = mut_ax
-                let tip_y = mut_ay
-                let tip_rect = Rect { x: tip_x, y: tip_y, w: tip_w, h: tip_h }
-                regions.push(Region { id: "tooltip", rect: tip_rect, role: "chrome" })
-                for k in 0..tip_lines.len() {
-                    let line_id = if tip_ids[k].ends_with("]") { tip_ids[k].clone() } else { tip_ids[k].clone() }
-                    push_text(mut texts, line_id, tip_lines[k].clone(), tip_x + p8, tip_y + p8 + k.to_f64() * lh_primary, f_primary, if k == 0 { 600 } else { 400 }, tip_colours[k].clone(), tip_roles[k].clone())
-                }
+                mut_label_pick = .Some(hit.clone())
+                mut_label_x = hover.x_px
+                mut_label_y = hover.y_px
+                mut_label_level = input.hover_entity_level.clone()
             },
             .None => {},
+        },
+        .None => match input.pinned_pick {
+            .Some(hit) => {
+                mut_label_pick = .Some(hit.clone())
+                mut_label_x = input.pinned_x_px
+                mut_label_y = input.pinned_y_px
+                mut_label_level = input.pinned_entity_level.clone()
+                mut_label_prefix = "selected"
+            },
+            .None => {},
+        },
+    }
+    match mut_label_pick {
+        .Some(hit) => {
+            let tip_lines: Vec<str> = []
+            let tip_ids: Vec<str> = []
+            let tip_roles: Vec<str> = []
+            let tip_colours: Vec<str> = []
+            let tip_text_avail = std.f64.min(360.0 * s, std.f64.max(w - p16 - p16 - p16, 80.0))
+            let material_text = if hit.material_id.is_empty() { "material: not claimed" } else { "material: ${hit.material_id}" }
+            let level_text = if input.hover_entity_level.is_empty() && mut_label_level.is_empty() { "level: not claimed" } else if mut_label_level.is_empty() { "level: not claimed" } else { "level: ${mut_label_level}" }
+            let entity_lines = wrap_px("${mut_label_prefix}: ${hit.entity_id}", f_primary, tip_text_avail)
+            for k in 0..entity_lines.len() {
+                tip_ids.push(if entity_lines.len() == 1 { "tooltip.entity" } else { "tooltip.entity[${k}]" })
+                tip_lines.push(entity_lines[k].clone())
+                tip_roles.push("tooltip")
+                tip_colours.push(ink.clone())
+            }
+            let face_text = "face: ${scarpa.viewer_pick.face_group_name(hit.face_group)}"
+            tip_ids.push("tooltip.face")
+            tip_lines.push(face_text)
+            tip_roles.push("tooltip")
+            tip_colours.push(ink.clone())
+            tip_ids.push("tooltip.material")
+            tip_lines.push(material_text)
+            tip_roles.push("tooltip")
+            tip_colours.push(ink.clone())
+            tip_ids.push("tooltip.level")
+            tip_lines.push(level_text)
+            tip_roles.push("tooltip")
+            tip_colours.push(muted.clone())
+            let mut_tip_w: f64 = 0.0
+            for line in tip_lines {
+                let lw = text_width(line, f_primary)
+                if lw > mut_tip_w { mut_tip_w = lw }
+            }
+            let tip_w = ceil8(mut_tip_w + 16.0 * s)
+            let tip_h = snap8(8.0 * s + tip_lines.len().to_f64() * lh_primary + 8.0 * s)
+            let cursor_x = viewport.x + mut_label_x
+            let cursor_y = viewport.y + mut_label_y
+            let offset = p16
+            let mut_ax = cursor_x + offset
+            let mut_ay = cursor_y + offset
+            if mut_ax + tip_w > w - p8 { mut_ax = cursor_x - offset - tip_w }
+            if mut_ax < p8 { mut_ax = p8 }
+            mut_ax = floor8(mut_ax)
+            if mut_ax + tip_w > w { mut_ax = std.f64.max(0.0, floor8(w - tip_w)) }
+            if mut_ax < 0.0 { mut_ax = 0.0 }
+            if mut_ay + tip_h > h - p8 { mut_ay = cursor_y - offset - tip_h }
+            if mut_ay < p8 { mut_ay = p8 }
+            mut_ay = floor8(mut_ay)
+            if mut_ay + tip_h > h { mut_ay = std.f64.max(0.0, floor8(h - tip_h)) }
+            if mut_ay < 0.0 { mut_ay = 0.0 }
+            let tip_x = mut_ax
+            let tip_y = mut_ay
+            let tip_rect = Rect { x: tip_x, y: tip_y, w: tip_w, h: tip_h }
+            regions.push(Region { id: "tooltip", rect: tip_rect, role: "chrome" })
+            for k in 0..tip_lines.len() {
+                push_text(mut texts, tip_ids[k].clone(), tip_lines[k].clone(), tip_x + p8, tip_y + p8 + k.to_f64() * lh_primary, f_primary, if k == 0 { 600 } else { 400 }, tip_colours[k].clone(), tip_roles[k].clone())
+            }
         },
         .None => {},
     }
@@ -589,7 +509,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
         hit_targets: hit_targets,
         hover_id: mut_hover_id,
         selected_count: input.state.selected.len(),
-        legend: if legend_collapsed { "collapsed" } else { "open" },
+        legend: if input.state.legend_collapsed { "collapsed" } else { "open" },
         clip_active: input.state.clip is .Some(_),
         phase: input.state.phase.key(),
         viewport: viewport,
@@ -649,3 +569,5 @@ pub fn layout_json(layout: Layout) -> str {
     out.push("}")
     out
 }
+
+

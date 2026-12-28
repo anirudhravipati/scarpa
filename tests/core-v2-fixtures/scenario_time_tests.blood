@@ -43,7 +43,7 @@ fn some_u64(value: Option<u64>, expected: u64) -> bool {
 }
 
 test "nordic envelope scenarios load with indexed time series and 1D targets" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(NORDIC)?
         assert building.entities.entities.len() == 2
         assert building.entities.geometry.len() == 1
@@ -317,7 +317,7 @@ test "nordic envelope scenarios load with indexed time series and 1D targets" {
 }
 
 test "scenario time axis sample and graph guards reject invalid nested fields" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_TIME)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_SAMPLE)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(STEADY_DISCRETE)?
@@ -463,7 +463,7 @@ test "scenario time axis sample and graph guards reject invalid nested fields" {
 }
 
 test "material property units optics and custom annotations validate independently" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(LAYERED)?
 
         // Material property metadata: versioned, uniquely named, unit-labeled.
@@ -628,3 +628,4 @@ fn reindex_rejects_invalid(building: scarpa.model.Building) -> bool {
     let outcome = try { duplicate.entities.reindex()? }
     outcome is .Err(scarpa.model.ModelError.InvalidModel { .. })
 }
+

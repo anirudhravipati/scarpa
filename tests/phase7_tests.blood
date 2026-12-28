@@ -65,12 +65,12 @@ fn set_material_outcome(building: scarpa.model.Building, target_id: str, layer_i
     }
 }
 
-fn dispatch_label(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+fn dispatch_label(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let code = scarpa.cli.dispatch(arguments)?
     "ok:${code}"
 }
 
-fn dispatch_outcome(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } {
+fn dispatch_outcome(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } {
     dispatch_label(arguments) catch {
         std.sys.IoError { .. } => "io",
         std.Malformed { .. } => "malformed",
@@ -207,7 +207,7 @@ fn materials_edited_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
 // ------------------------------------------------- schema, additive --------
 
 test "density and classification are additive schema-v6 fields: pre-Phase-7 digests and encodings unchanged" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Every committed digest is unchanged: no pre-Phase-7 model declares a
         // density or classification, so its design fingerprint bytes are
         // identical.
@@ -268,7 +268,7 @@ test "density and classification are additive schema-v6 fields: pre-Phase-7 dige
 }
 
 test "declared density validation: finite and 1..30000 kg/m3, never guessed and never clamped" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let wall = load(WALL_JSON)?
         // Lower and upper bounds are inclusive.
         let at_min = wall.clone()
@@ -317,7 +317,7 @@ test "declared density validation: finite and 1..30000 kg/m3, never guessed and 
 // ------------------------------- acceptance A: element-target edit --------
 
 test "element-target edit-layer reproduces the scripted inspector oracle on insulated-wall" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let wall = load(WALL_JSON)?
         assert wall.design_hash()[0..12].clone() == "6b222819a37c"
         let before_report = scarpa.quantities.element_report(wall, "wall-south")?
@@ -419,7 +419,7 @@ test "element-target edit-layer reproduces the scripted inspector oracle on insu
 }
 
 test "element-target edit-layer on a legacy building through the CLI: repeat edit and scripted replay stay byte-identical" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         std.sys.Stdio.Capture.clear_stdout()
         let out_a = "build/phase7-wall-edited-a.json"
@@ -472,7 +472,7 @@ test "element-target edit-layer on a legacy building through the CLI: repeat edi
 // ------------------------------- element material swap --------------------
 
 test "element-target set_layer_material swaps the layer material in the stack and its assembly reference atomically" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let wall = load(WALL_JSON)?
         let before_q = scarpa.quantities.quantity_report(wall, "wall-south")?
         let edited = scarpa.assemblies.set_layer_material(wall, "wall-south", 1, "brick")?
@@ -526,7 +526,7 @@ test "element-target set_layer_material swaps the layer material in the stack an
 // ------------------------------- acceptance B: families type edit ---------
 
 test "families type-target edit-layer: external-wall wool 75 -> 100 mm moves 14 instances, takeoff, levels and type rows" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let families = load(FAMILIES_JSON)?
         assert families.design_hash()[0..12].clone() == "a968fd79f198"
         let before_takeoff = scarpa.schedules.takeoff_schedule(families)?
@@ -671,7 +671,7 @@ test "families type-target edit-layer: external-wall wool 75 -> 100 mm moves 14 
 }
 
 test "families type-target edit-layer CLI: external-wall edit twice is byte-identical and prints the change record" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         std.sys.Stdio.Capture.clear_stdout()
         assert scarpa.cli.dispatch(["edit-layer", FAMILIES_JSON, "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-a.json"])? == 0
@@ -693,7 +693,7 @@ test "families type-target edit-layer CLI: external-wall edit twice is byte-iden
 // ------------------------- type edits: slab and column, material swap -----
 
 test "type-target edit-layer covers slab and column types and swaps a layer material through the type" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let families = load(FAMILIES_JSON)?
         // Roof slab: waterproofing 20 -> 25 mm; LevelTop datum keeps the top
         // fixed and hangs the base 5 mm lower. Plan area unchanged.
@@ -780,7 +780,7 @@ test "type-target edit-layer covers slab and column types and swaps a layer mate
 // ------------------------------- acceptance C: density and mass -----------
 
 test "declared density drives per-element mass and the materials schedule; total volume and mass reconcile exactly" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let materials = load(MATERIALS_JSON)?
         let families = load(FAMILIES_JSON)?
         // The materials fixture is the families fixture plus declared densities:
@@ -895,7 +895,7 @@ test "declared density drives per-element mass and the materials schedule; total
 }
 
 test "materials schedule: missing density prints not claimed and is never silently summed" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Negative control: the families fixture declares no density at all.
         let families = load(FAMILIES_JSON)?
         let schedule = scarpa.schedules.materials_schedule(families)?
@@ -971,7 +971,7 @@ test "materials schedule: missing density prints not claimed and is never silent
 }
 
 test "materials fixture edit: external-wall wool 75 -> 100 mm moves mass and material volumes atomically" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let materials = load(MATERIALS_JSON)?
         let edited = scarpa.assemblies.set_layer_thickness(materials, "external-wall", 1, 100_000)?
         edited.validate()?
@@ -1043,7 +1043,7 @@ test "materials fixture edit: external-wall wool 75 -> 100 mm moves mass and mat
 // --------------------- materials schedule output and CLI / sheets ---------
 
 test "materials schedule CLI, SVG and sheet panel: register counts, determinism and fit" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         let materials = load(MATERIALS_JSON)?
         let families = load(FAMILIES_JSON)?
@@ -1108,7 +1108,7 @@ test "materials schedule CLI, SVG and sheet panel: register counts, determinism 
 }
 
 test "committed Phase 7 artifacts are byte-identical to regeneration; existing families artifacts stay untouched" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let materials = load(MATERIALS_JSON)?
         let edited = load(MATERIALS_EDITED_JSON)?
         let families = load(FAMILIES_JSON)?
@@ -1165,7 +1165,7 @@ test "committed Phase 7 artifacts are byte-identical to regeneration; existing f
 // -------------------------- typed refusals and SDK -------------------------
 
 test "edit-layer typed refusals: fixed envelopes, profiles, rotated frames, non-tiling stacks, instance-derived and ambiguous targets" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let wall = load(WALL_JSON)?
         let families = load(FAMILIES_JSON)?
         let house = load(HOUSE_JSON)?
@@ -1296,7 +1296,7 @@ test "edit-layer typed refusals: fixed envelopes, profiles, rotated frames, non-
 }
 
 test "edit-layer SDK v1: preview and commit records, capabilities, budget and CLI usage errors" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         let wall = load(WALL_JSON)?
         let families = load(FAMILIES_JSON)?
@@ -1400,7 +1400,7 @@ test "edit-layer SDK v1: preview and commit records, capabilities, budget and CL
 }
 
 test "SDK EditLayer on the families materials fixture and layer read views" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let materials = load(MATERIALS_JSON)?
         let caps = scarpa.sdk.Capabilities.read_only()
         // Read views: layer count, thickness and material of both target kinds.
@@ -1435,3 +1435,4 @@ test "SDK EditLayer on the families materials fixture and layer read views" {
         assert classified.to_json()?.contains("\"classification\": \"example-class: not a compliance claim\"")
     }
 }
+

@@ -1,0 +1,516 @@
+/// SCN1 — the packed view-draw buffer the Rust/wgpu viewer backend consumes.
+///
+/// Packed in pure Blood from the per-view `ViewDraw` (the quads then the
+/// convex polygons `scarpa.scene.view_draw` selected for the resolved view and
+/// its cut/clip — never the whole Scene) plus the integer-micrometre origin
+/// the positions are relative to (the Scene bounds minimum; zero for an empty
+/// draw). Deterministic little-endian bytes: the same ViewDraw and origin
+/// always pack to byte-identical output with the same FNV-1a 64 checksum.
+/// Nothing in the Scene or the design hash changes: the pack is a read-only
+/// projection of already-evaluated data.
+///
+/// Header (fixed 160 bytes, little-endian u32/u64/i64):
+///   0 magic "SCN1"            4 version (1)        8 flags (0)
+///   12 header_bytes (160)    16 vertex_count      20 triangle_count
+///   24 edge_count            28 item_count        32 material_count
+///   36 colour_count          40 string_count      44 reserved (0)
+///   48 origin_x_um i64       56 origin_y_um i64   64 origin_z_um i64
+///   72 vertices_offset u64   80 triangles_offset  88 edges_offset u64
+///   96 items_offset u64     104 materials_offset 112 strings_offset u64
+///  120 colours_offset u64   128 total_bytes u64  136 checksum_fnv1a64 u64
+///  144..160 reserved zeros
+///
+/// Sections (in offset order):
+///   vertices   vertex_count x { i64 x, i64 y, i64 z } micrometres relative
+///              to origin_um (the backend converts to f32 metres at upload;
+///              exact integer subtraction precedes the conversion);
+///   triangles  triangle_count x { u32 v0, u32 v1, u32 v2, u32 item } — vertex
+///              indices are counter-clockwise seen from outside along the
+///              item's normal; a quad becomes two triangles, a convex n-gon a
+///              fan of n-2;
+///   edges      edge_count x { u32 a, u32 b, u32 item, u8 kind, u8[3] pad,
+///              i64 seam_x_milli, i64 seam_y_milli, i64 seam_z_milli } — kind 0
+///              = hard outline (`edge_outline` / quad edge), kind 1 = smooth
+///              seam carrying the neighbour normal (`edge_seam_normal`, stroked
+///              only when the neighbour faces away from the camera);
+///   items      item_count x 64 bytes: u32 item_str, u32 entity_str,
+///              u32 material_index (0xFFFFFFFF = not claimed), u32 colour_index,
+///              u32 triangle_start, u32 triangle_count, u32 edge_start,
+///              u32 edge_count, i32 layer_index (-1 none), u8 face_group,
+///              u8 role, u8 is_polygon, u8 reserved, i64 nx, i64 ny, i64 nz
+///              (owner face normal in milli-units). 64 bytes per item.
+///   materials  material_count x u32 string index (material ids, "" allowed)
+///   strings    string_count x { u32 byte_len, UTF-8 bytes }
+///   colours    colour_count x 4 bytes RGBA (Scene colour hex, alpha 255)
+namespace scarpa.scene_pack
+
+pub fn magic() -> str { "SCN1" }
+pub fn version() -> u32 { 1 }
+pub fn header_bytes() -> u32 { 160 }
+/// Marker for an item with no evaluated material mapping (`material_id`
+/// empty): the pick reports `not claimed`, never an invented material.
+pub const NO_MATERIAL: u32 = 4_294_967_295
+pub const VERTEX_BYTES: u64 = 24
+pub const TRIANGLE_BYTES: u64 = 16
+pub const EDGE_BYTES: u64 = 40
+pub const ITEM_BYTES: u64 = 64
+
+pub fn face_group_code(group: scarpa.scene.FaceGroup) -> u8 {
+    match group {
+        .Datum => 0u8,
+        .Opposite => 1u8,
+        .Cut => 2u8,
+        .Top => 3u8,
+        .Bottom => 4u8,
+        .End => 5u8,
+    }
+}
+
+pub fn role_code(role: scarpa.scene.MaterialRole) -> u8 {
+    match role {
+        .SurfaceFace => 0u8,
+        .SectionLayer => 1u8,
+        .ProjectedField => 2u8,
+        .NeutralUnmapped => 3u8,
+        .BeyondCut => 4u8,
+        .CutPoche => 5u8,
+    }
+}
+
+@overflow(wrap)
+pub fn fnv1a64(bytes: [u8], from: u64, to: u64) -> u64 {
+    let h: u64 = 14_695_981_039_346_656_037
+    let at = from
+    while at < to {
+        h = (h ^ bytes[at].to_u64()) * 1_099_511_628_211
+        at += 1
+    }
+    h
+}
+
+// ------------------------------------------------------------- reading ------
+
+// The byte readers and header sniff live in tests/scene_pack_tests.blood: the
+// Rust backend is the production reader and validates every field itself.
+
+// ------------------------------------------------------------- packing ------
+
+@derive(std.Eq, Copy)
+struct PackItem {
+    item_str: u32,
+    entity_str: u32,
+    material_index: u32,
+    colour_index: u32,
+    triangle_start: u32,
+    triangle_count: u32,
+    edge_start: u32,
+    edge_count: u32,
+    layer_index: i32,
+    face_group: u8,
+    role: u8,
+    is_polygon: u8,
+    nx_milli: i64,
+    ny_milli: i64,
+    nz_milli: i64,
+}
+
+@derive(std.Eq, Copy)
+struct PackEdge {
+    a: u32,
+    b: u32,
+    item: u32,
+    kind: u8,
+    seam_x_milli: i64,
+    seam_y_milli: i64,
+    seam_z_milli: i64,
+}
+
+fn intern(mut strings: Vec<str>, mut index: Map<str, u32>, text: str) -> u32 {
+    match index.lookup(text) {
+        .Some(found) => found,
+        .None => {
+            let next = strings.len().to_u32()
+            strings.push(text.clone())
+            index.insert(text.clone(), next)
+            next
+        },
+    }
+}
+
+fn hex_nibble(c: u8) -> u32 {
+    if c >= 48u8 && c <= 57u8 { (c - 48u8).to_u32() }
+    else if c >= 65u8 && c <= 70u8 { (c - 55u8).to_u32() }
+    else if c >= 97u8 && c <= 102u8 { (c - 87u8).to_u32() }
+    else { 255u32 }
+}
+
+/// "#RRGGBB" -> packed RGBA (alpha 255). A malformed colour packs as opaque
+/// black; Scene colours are always "#RRGGBB".
+fn colour_rgba(colour: str) -> u32 {
+    if colour.len() == 7 && colour.byte(0) == 35u8 {
+        let r = hex_nibble(colour.byte(1)) * 16u32 + hex_nibble(colour.byte(2))
+        let g = hex_nibble(colour.byte(3)) * 16u32 + hex_nibble(colour.byte(4))
+        let b = hex_nibble(colour.byte(5)) * 16u32 + hex_nibble(colour.byte(6))
+        if r < 256u32 && g < 256u32 && b < 256u32 {
+            return (r << 24) | (g << 16) | (b << 8) | 255u32
+        }
+    }
+    255u32
+}
+
+fn intern_colour(mut colours: Vec<u32>, mut index: Map<str, u32>, colour: str) -> u32 {
+    match index.lookup(colour) {
+        .Some(found) => found,
+        .None => {
+            let next = colours.len().to_u32()
+            colours.push(colour_rgba(colour))
+            index.insert(colour.clone(), next)
+            next
+        },
+    }
+}
+
+fn intern_material(mut materials: Vec<u32>, mut index: Map<str, u32>, mut strings: Vec<str>, mut string_index: Map<str, u32>, material_id: str) -> u32 {
+    if material_id.is_empty() { return NO_MATERIAL }
+    match index.lookup(material_id) {
+        .Some(found) => found,
+        .None => {
+            let next = materials.len().to_u32()
+            let s = intern(mut strings, mut string_index, material_id)
+            materials.push(s)
+            index.insert(material_id.clone(), next)
+            next
+        },
+    }
+}
+
+fn coord_um(p: scarpa.model.Point3, axis: u8) -> i64 {
+    if axis == 0 { p.x_um } else if axis == 1 { p.y_um } else { p.z_um }
+}
+
+fn with_axis(p: scarpa.model.Point3, axis: u8, value: i64) -> scarpa.model.Point3 {
+    let out = scarpa.model.Point3 { x_um: p.x_um, y_um: p.y_um, z_um: p.z_um }
+    if axis == 0 { out.x_um = value } else if axis == 1 { out.y_um = value } else { out.z_um = value }
+    out
+}
+
+fn uv_point(c: i64, c_axis: u8, u: u8, cu: i64, v: u8, cv: i64) -> scarpa.model.Point3 {
+    let p = scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 }
+    p = with_axis(p, c_axis, c)
+    p = with_axis(p, u, cu)
+    with_axis(p, v, cv)
+}
+
+fn layer_code(layer: Option<u64>) -> i32 {
+    match layer {
+        .Some(k) => if k <= 2_147_483_647u64 { k.to_i32() } else { -1 },
+        .None => -1,
+    }
+}
+
+/// True when side `side` (joining corner `side` to `side + 1` in the corner
+/// order below) of a split quad lies on its original face outline — the same
+/// rule the diagnostic renderer uses (`side_on_face_bound` in
+/// `src/render.blood`), so interior BSP/material split edges are never stroked.
+fn quad_side_on_face_bound(axis: u8, side: u64, lo: scarpa.model.Point3, hi: scarpa.model.Point3, f_lo: scarpa.model.Point3, f_hi: scarpa.model.Point3) -> bool {
+    if axis == 0 {
+        if side == 0 { lo.z_um == f_lo.z_um } else if side == 1 { hi.y_um == f_hi.y_um } else if side == 2 { hi.z_um == f_hi.z_um } else { lo.y_um == f_lo.y_um }
+    } else if axis == 1 {
+        if side == 0 { lo.z_um == f_lo.z_um } else if side == 1 { hi.x_um == f_hi.x_um } else if side == 2 { hi.z_um == f_hi.z_um } else { lo.x_um == f_lo.x_um }
+    } else {
+        if side == 0 { lo.y_um == f_lo.y_um } else if side == 1 { hi.x_um == f_hi.x_um } else if side == 2 { hi.y_um == f_hi.y_um } else { lo.x_um == f_lo.x_um }
+    }
+}
+
+fn clamped_i32(value: i64) -> i64 {
+    if value > 1000 { 1000 } else if value < -1000 { -1000 } else { value }
+}
+
+fn push_vertex(mut verts: Vec<i64>, p: scarpa.model.Point3, ox: i64, oy: i64, oz: i64) {
+    verts.push(p.x_um - ox)
+    verts.push(p.y_um - oy)
+    verts.push(p.z_um - oz)
+}
+
+fn polygon_normal_milli(poly: scarpa.scene.ScenePolygon) -> (i64, i64, i64) {
+    let n = poly.normal
+    if n.x_milli != 0 || n.y_milli != 0 || n.z_milli != 0 {
+        return (clamped_i32(n.x_milli), clamped_i32(n.y_milli), clamped_i32(n.z_milli))
+    }
+    if poly.vertices.len() >= 3 {
+        let a = poly.vertices[0]
+        let b = poly.vertices[1]
+        let c = poly.vertices[2]
+        let ux = (b.x_um - a.x_um).to_f64()
+        let uy = (b.y_um - a.y_um).to_f64()
+        let uz = (b.z_um - a.z_um).to_f64()
+        let vx = (c.x_um - a.x_um).to_f64()
+        let vy = (c.y_um - a.y_um).to_f64()
+        let vz = (c.z_um - a.z_um).to_f64()
+        let cx = uy * vz - uz * vy
+        let cy = uz * vx - ux * vz
+        let cz = ux * vy - uy * vx
+        let len = std.f64.sqrt(cx * cx + cy * cy + cz * cz)
+        if len > 0.0 {
+            return (std.f64.round(cx / len * 1000.0).to_i64(), std.f64.round(cy / len * 1000.0).to_i64(), std.f64.round(cz / len * 1000.0).to_i64())
+        }
+    }
+    (0, 0, 0)
+}
+
+/// Pack one view draw (quads then convex polygons) and its integer-micrometre
+/// origin into the SCN1 v1 buffer. Deterministic; never mutates the Scene.
+pub fn pack_view(draw: scarpa.scene.ViewDraw, origin_x_um: i64, origin_y_um: i64, origin_z_um: i64) -> Vec<u8> {
+    let verts: Vec<i64> = []
+    let tris: Vec<u32> = []
+    let edges: Vec<PackEdge> = []
+    let items: Vec<PackItem> = []
+    let materials: Vec<u32> = []
+    let colours: Vec<u32> = []
+    let strings: Vec<str> = []
+    let string_index = Map.new<str, u32>()
+    let material_index = Map.new<str, u32>()
+    let colour_index = Map.new<str, u32>()
+
+    // ---- quads (draw order) ------------------------------------------------
+    for qi in 0..draw.quads.len() {
+        let q = draw.quads[qi]
+        let a = q.axis
+        let u = if a == 0 { 1u8 } else { 0u8 }
+        let v = if a == 2 { 1u8 } else { 2u8 }
+        let c_axis = (3u8 - u) - v
+        let c = coord_um(q.lo, a)
+        let u_lo = coord_um(q.lo, u)
+        let u_hi = coord_um(q.hi, u)
+        let v_lo = coord_um(q.lo, v)
+        let v_hi = coord_um(q.hi, v)
+        let u0 = if u_lo <= u_hi { u_lo } else { u_hi }
+        let u1 = if u_lo <= u_hi { u_hi } else { u_lo }
+        let v0 = if v_lo <= v_hi { v_lo } else { v_hi }
+        let v1 = if v_lo <= v_hi { v_hi } else { v_lo }
+        let c0 = uv_point(c, c_axis, u, u0, v, v0)
+        let c1 = uv_point(c, c_axis, u, u1, v, v0)
+        let c2 = uv_point(c, c_axis, u, u1, v, v1)
+        let c3 = uv_point(c, c_axis, u, u0, v, v1)
+        // (u, v) order is counter-clockwise around u x v; reverse it when the
+        // face normal points the other way so the triangles are CCW from outside.
+        let uv_sign = if a == 1 { -1i64 } else { 1i64 }
+        let reversed = uv_sign * q.face_sign < 0
+        let base = (verts.len() / 3).to_u32()
+        if reversed {
+            push_vertex(mut verts, c0, origin_x_um, origin_y_um, origin_z_um)
+            push_vertex(mut verts, c3, origin_x_um, origin_y_um, origin_z_um)
+            push_vertex(mut verts, c2, origin_x_um, origin_y_um, origin_z_um)
+            push_vertex(mut verts, c1, origin_x_um, origin_y_um, origin_z_um)
+        } else {
+            push_vertex(mut verts, c0, origin_x_um, origin_y_um, origin_z_um)
+            push_vertex(mut verts, c1, origin_x_um, origin_y_um, origin_z_um)
+            push_vertex(mut verts, c2, origin_x_um, origin_y_um, origin_z_um)
+            push_vertex(mut verts, c3, origin_x_um, origin_y_um, origin_z_um)
+        }
+        let item_index = items.len().to_u32()
+        let tri_start = (tris.len() / 4).to_u32()
+        tris.push(base)
+        tris.push(base + 1u32)
+        tris.push(base + 2u32)
+        tris.push(item_index)
+        tris.push(base)
+        tris.push(base + 2u32)
+        tris.push(base + 3u32)
+        tris.push(item_index)
+        // Only the quad sides on the original face outline are stroked edges
+        // (interior split seams are not feature edges, matching the SVG).
+        // The buffer order is (c0, c1, c2, c3) unreversed and (c0, c3, c2, c1)
+        // reversed, so buffer edge `e` (buffer vertex e -> e+1) is geometric
+        // side `e` unreversed and geometric side `3 - e` reversed; the side
+        // test always uses the GEOMETRIC side index, the emitted endpoints the
+        // buffer indices.
+        let edge_start = edges.len().to_u32()
+        for e in 0..4u32 {
+            let side_index = if reversed { 3u64 - e.to_u64() } else { e.to_u64() }
+            if quad_side_on_face_bound(a, side_index, q.lo, q.hi, q.face_lo, q.face_hi) {
+                edges.push(PackEdge { a: base + e, b: base + (e + 1u32) % 4u32, item: item_index, kind: 0u8, seam_x_milli: 0, seam_y_milli: 0, seam_z_milli: 0 })
+            }
+        }
+        let edge_count = edges.len().to_u32() - edge_start
+        let nx = if a == 0 { q.face_sign * 1000 } else { 0 }
+        let ny = if a == 1 { q.face_sign * 1000 } else { 0 }
+        let nz = if a == 2 { q.face_sign * 1000 } else { 0 }
+        let item_s = intern(mut strings, mut string_index, q.item_id)
+        let entity_s = intern(mut strings, mut string_index, q.entity_id)
+        let mat = intern_material(mut materials, mut material_index, mut strings, mut string_index, q.material_id)
+        let col = intern_colour(mut colours, mut colour_index, q.colour)
+        items.push(PackItem {
+            item_str: item_s, entity_str: entity_s, material_index: mat, colour_index: col,
+            triangle_start: tri_start, triangle_count: 2u32, edge_start: edge_start, edge_count: edge_count,
+            layer_index: layer_code(q.layer_index),
+            face_group: face_group_code(q.face_group), role: role_code(q.role), is_polygon: 0u8,
+            nx_milli: nx, ny_milli: ny, nz_milli: nz,
+        })
+    }
+
+    // ---- convex polygons (draw order after quads) --------------------------
+    for pi in 0..draw.polygons.len() {
+        let p = draw.polygons[pi]
+        let n = p.vertices.len()
+        let base = (verts.len() / 3).to_u32()
+        for vi in 0..n {
+            push_vertex(mut verts, p.vertices[vi], origin_x_um, origin_y_um, origin_z_um)
+        }
+        let item_index = items.len().to_u32()
+        let tri_start = (tris.len() / 4).to_u32()
+        let tri_count = if n >= 3 { n - 2 } else { 0 }
+        for t in 0..tri_count {
+            let step = t.to_u32()
+            tris.push(base)
+            tris.push(base + step + 1u32)
+            tris.push(base + step + 2u32)
+            tris.push(item_index)
+        }
+        let (nx, ny, nz) = polygon_normal_milli(p)
+        let edge_start = edges.len().to_u32()
+        for ei in 0..n {
+            let outline = ei < p.edge_outline.len() && p.edge_outline[ei]
+            let seam = if ei < p.edge_seam_normal.len() { p.edge_seam_normal[ei] } else { scarpa.contracts.Normal { x_milli: 0, y_milli: 0, z_milli: 0 } }
+            let seam_nonzero = seam.x_milli != 0 || seam.y_milli != 0 || seam.z_milli != 0
+            if outline {
+                edges.push(PackEdge { a: base + ei.to_u32(), b: base + ((ei + 1) % n).to_u32(), item: item_index, kind: 0u8, seam_x_milli: 0, seam_y_milli: 0, seam_z_milli: 0 })
+            } else if seam_nonzero {
+                edges.push(PackEdge { a: base + ei.to_u32(), b: base + ((ei + 1) % n).to_u32(), item: item_index, kind: 1u8, seam_x_milli: seam.x_milli, seam_y_milli: seam.y_milli, seam_z_milli: seam.z_milli })
+            }
+        }
+        let edge_count = edges.len().to_u32() - edge_start
+        let item_s = intern(mut strings, mut string_index, p.item_id)
+        let entity_s = intern(mut strings, mut string_index, p.entity_id)
+        let mat = intern_material(mut materials, mut material_index, mut strings, mut string_index, p.material_id)
+        let col = intern_colour(mut colours, mut colour_index, p.colour)
+        items.push(PackItem {
+            item_str: item_s, entity_str: entity_s, material_index: mat, colour_index: col,
+            triangle_start: tri_start, triangle_count: tri_count.to_u32(), edge_start: edge_start, edge_count: edge_count,
+            layer_index: layer_code(p.layer_index),
+            face_group: face_group_code(p.face_group), role: role_code(p.role), is_polygon: 1u8,
+            nx_milli: nx, ny_milli: ny, nz_milli: nz,
+        })
+    }
+
+    // ---- section sizes and offsets -----------------------------------------
+    let vertex_count = verts.len() / 3
+    let triangle_count = tris.len() / 4
+    let edge_count = edges.len()
+    let item_count = items.len()
+    let material_count = materials.len()
+    let colour_count = colours.len()
+    let string_count = strings.len()
+    let mut_string_bytes: u64 = 0
+    for i in 0..strings.len() { mut_string_bytes += 4u64 + strings[i].len() }
+    let vertices_offset = header_bytes().to_u64()
+    let triangles_offset = vertices_offset + vertex_count * VERTEX_BYTES
+    let edges_offset = triangles_offset + triangle_count * TRIANGLE_BYTES
+    let items_offset = edges_offset + edge_count * EDGE_BYTES
+    let materials_offset = items_offset + item_count * ITEM_BYTES
+    let strings_offset = materials_offset + material_count * 4u64
+    let colours_offset = strings_offset + mut_string_bytes
+    let total_bytes = colours_offset + colour_count * 4u64
+
+    let buf = std.bytes.Bytes.new()
+    buf.resize(160u64, 0u8)
+    buf.put_u32_le(0, 0x314E4353u32) // "SCN1" little-endian (S=0x53 C=0x43 N=0x4E 1=0x31)
+    buf.put_u32_le(4, version())
+    buf.put_u32_le(8, 0u32)
+    buf.put_u32_le(12, header_bytes())
+    buf.put_u32_le(16, vertex_count.to_u32())
+    buf.put_u32_le(20, triangle_count.to_u32())
+    buf.put_u32_le(24, edge_count.to_u32())
+    buf.put_u32_le(28, item_count.to_u32())
+    buf.put_u32_le(32, material_count.to_u32())
+    buf.put_u32_le(36, colour_count.to_u32())
+    buf.put_u32_le(40, string_count.to_u32())
+    buf.put_u32_le(44, 0u32)
+    buf.put_u64_le(48, origin_x_um.to_u64())
+    buf.put_u64_le(56, origin_y_um.to_u64())
+    buf.put_u64_le(64, origin_z_um.to_u64())
+    buf.put_u64_le(72, vertices_offset)
+    buf.put_u64_le(80, triangles_offset)
+    buf.put_u64_le(88, edges_offset)
+    buf.put_u64_le(96, items_offset)
+    buf.put_u64_le(104, materials_offset)
+    buf.put_u64_le(112, strings_offset)
+    buf.put_u64_le(120, colours_offset)
+    buf.put_u64_le(128, total_bytes)
+    buf.put_u64_le(136, 0u64)
+
+    // ---- vertices -----------------------------------------------------------
+    for i in 0..verts.len() { buf.push_u64_le(verts[i].to_u64()) }
+    // ---- triangles ----------------------------------------------------------
+    for i in 0..tris.len() { buf.push_u32_le(tris[i]) }
+    // ---- edges --------------------------------------------------------------
+    for i in 0..edges.len() {
+        let e = edges[i]
+        buf.push_u32_le(e.a)
+        buf.push_u32_le(e.b)
+        buf.push_u32_le(e.item)
+        buf.push_byte(e.kind)
+        buf.push_byte(0u8)
+        buf.push_byte(0u8)
+        buf.push_byte(0u8)
+        buf.push_u64_le(e.seam_x_milli.to_u64())
+        buf.push_u64_le(e.seam_y_milli.to_u64())
+        buf.push_u64_le(e.seam_z_milli.to_u64())
+    }
+    // ---- items --------------------------------------------------------------
+    for i in 0..items.len() {
+        let it = items[i]
+        buf.push_u32_le(it.item_str)
+        buf.push_u32_le(it.entity_str)
+        buf.push_u32_le(it.material_index)
+        buf.push_u32_le(it.colour_index)
+        buf.push_u32_le(it.triangle_start)
+        buf.push_u32_le(it.triangle_count)
+        buf.push_u32_le(it.edge_start)
+        buf.push_u32_le(it.edge_count)
+        buf.push_u32_le(it.layer_index.to_u32())
+        buf.push_byte(it.face_group)
+        buf.push_byte(it.role)
+        buf.push_byte(it.is_polygon)
+        buf.push_byte(0u8)
+        buf.push_u64_le(it.nx_milli.to_u64())
+        buf.push_u64_le(it.ny_milli.to_u64())
+        buf.push_u64_le(it.nz_milli.to_u64())
+    }
+    // ---- materials ----------------------------------------------------------
+    for i in 0..materials.len() { buf.push_u32_le(materials[i]) }
+    // ---- strings ------------------------------------------------------------
+    for i in 0..strings.len() {
+        buf.push_u32_le(strings[i].len().to_u32())
+        buf.push_str(strings[i].clone())
+    }
+    // ---- colours ------------------------------------------------------------
+    for i in 0..colours.len() {
+        let c = colours[i]
+        buf.push_byte(((c >> 24) & 255u32).to_u8())
+        buf.push_byte(((c >> 16) & 255u32).to_u8())
+        buf.push_byte(((c >> 8) & 255u32).to_u8())
+        buf.push_byte((c & 255u32).to_u8())
+    }
+    let checksum = fnv1a64(buf.view_of(), 160u64, total_bytes)
+    buf.put_u64_le(136, checksum)
+    buf.into_vec()
+}
+
+/// Pack the empty draw (a Scene with no visible geometry): a valid SCN1
+/// header with zero counts and the FNV-1a 64 offset basis as its checksum.
+pub fn pack_empty(origin_x_um: i64, origin_y_um: i64, origin_z_um: i64) -> Vec<u8> {
+    let draw = scarpa.scene.ViewDraw { quads: [], polygons: [], annotations: [], general_path: false, cut_active: false, visible_face_count: 0 }
+    pack_view(draw, origin_x_um, origin_y_um, origin_z_um)
+}
+
+
+
+
+
+/// Format a millisecond measurement with 3 decimals (benchmark output only).
+pub fn fmt_ms(value: f64) -> str {
+    scarpa.scene.fmt_fixed(value, 3)
+}
+
+

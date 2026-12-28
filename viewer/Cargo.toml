@@ -1,0 +1,22 @@
+[package]
+name = "scarpa_viewer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "scarpa_viewer"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wgpu = { version = "31", default-features = false, features = ["dx12", "wgsl", "std"] }
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+fontdue = "0.9"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+sha2 = "0.10"
+
+
+

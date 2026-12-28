@@ -424,7 +424,7 @@ test "unsupported profile geometry fails typed instead of approximating" {
 // -------------------------------------------------------------- schema v3 ----
 
 test "v2 buildings migrate explicitly through schema v3, v4 and v5 to v6 with unchanged geometry and hashes" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let v2_text = std.sys.Fs.read_text("examples/core-v2-fixtures/layered-wall.v2.json")?
         let migrated = scarpa.model.Building.from_json(v2_text)?
         assert migrated.schema_version == 6
@@ -470,7 +470,7 @@ test "v2 buildings migrate explicitly through schema v3, v4 and v5 to v6 with un
 // ------------------------------------------------- \bevelled ordinary house ----
 
 test "ordinary house example carries levels, grids, profiles and is deterministic through Scene and JSON" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         house.validate()?
         assert house.schema_version == 6
@@ -597,7 +597,7 @@ test "ordinary house example carries levels, grids, profiles and is deterministi
 // ------------------------------------------------------- plan/section cuts ----
 
 test "plan and section cuts draw poche, openings and annotations from the Scene" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         let scene = scarpa.scene.build_scene(house)?
         // Plan cut at ground level + 1.2 m.
@@ -739,7 +739,7 @@ test "plan and section cuts draw poche, openings and annotations from the Scene"
 }
 
 test "axis-only scenes keep exact rectangle plan/section cuts without the general path" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let wall = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         let scene = scarpa.scene.build_scene(wall)?
         assert !scene.has_general_geometry && scene.polygons.len() == 0 && scene.regions.len() == 0
@@ -867,7 +867,7 @@ test "SDK exposes levels, grids and element reports with typed errors" {
 }
 
 test "CMake-free ordinary house CLI flow writes plan and section SVGs deterministically" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
         let example_path = "build/phase1-house.json"
         assert scarpa.cli.dispatch(["example", "ordinary-house", example_path.clone()])? == 0
@@ -898,7 +898,7 @@ test "CMake-free ordinary house CLI flow writes plan and section SVGs determinis
 }
 
 test "committed ordinary-house example and Phase 1 renders are byte-identical to regenerated output" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         let committed_json = std.sys.Fs.read_text("examples/ordinary-house.scarpa.json")?
         assert committed_json == house.to_json()?
@@ -911,7 +911,7 @@ test "committed ordinary-house example and Phase 1 renders are byte-identical to
 }
 
 test "wall fixture run and replay remain byte-identical with schema v3 datums absent" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         assert original.schema_version == 6 && original.levels.len() == 0 && original.grids.len() == 0
         let first = scarpa.sim.run(original.clone(), 6)?
@@ -955,7 +955,7 @@ fn profile_host_building(tree: scarpa.geometry.Tree) -> scarpa.model.Building fa
 }
 
 test "element reports give exact exposed boundary surface and projected footprint (H3)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Insulated wall with one 1.5 x 1.4 m through-opening. The legacy
         // opening starts at the wall end (x = 0), so the opening removes the
         // adjacent strip of the end face and has no reveal on that side:
@@ -1059,7 +1059,7 @@ test "profile gross volume excludes authored holes and matches removed volume an
 }
 
 test "CLI report keeps preserved unsupported geometry loadable with a typed note (H4)" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
         let building = scarpa.examples.wave_field_roof()?
         building.entities.entities.push(scarpa.ecs.Entity { id: "synthetic-mesh", kind: .Custom, kernels: [.Geometry] })
@@ -1135,7 +1135,7 @@ test "arc tessellation rejects chord vertices outside the bounded domain (L5)" {
 }
 
 test "committed wave-field example matches schema v3 generator output (L2)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let generated = scarpa.examples.wave_field_roof()?
         assert generated.schema_version == 6
         assert std.sys.Fs.read_text("examples/wave-field-roof.scarpa.json")? == generated.to_json()?
@@ -1162,3 +1162,4 @@ fn svg_text_flat(svg: str) -> str {
     }
     out
 }
+

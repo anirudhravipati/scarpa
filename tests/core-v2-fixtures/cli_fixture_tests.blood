@@ -22,13 +22,13 @@ fn no_inspector_paths() -> (str, str, str) {
 }
 
 test "CLI dispatch reports loaded fixture quantities for the named scenario" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         assert scarpa.cli.dispatch(["help"])? == 0
         let help = std.sys.Stdio.Capture.stdout_text()?
         assert help.contains("scarpa-core: one primitive store")
         assert help.contains("scarpa run BUILDING.json JOURNAL.json SAVED.json")
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         assert scarpa.cli.dispatch([LAYERED])? == 0
         let output = std.sys.Stdio.Capture.stdout_text()?
         assert output.contains("Layered wall, variable field and opening")
@@ -43,7 +43,7 @@ test "CLI dispatch reports loaded fixture quantities for the named scenario" {
         assert output.contains("Analysis scarpa.quantities.static-1d/1")
         assert output.contains("not an annual-energy, transient, enclosure, structural or operating-code result")
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         // The multi-scenario report prints supported steady/design cases, then surfaces the
         // declared-but-unsupported discrete scenario as a typed error instead of fabricating a result.
         let dispatched: Option<u8> = try { scarpa.cli.dispatch([NORDIC])? }
@@ -60,39 +60,39 @@ test "CLI dispatch reports loaded fixture quantities for the named scenario" {
 }
 
 test "CLI diagnostics expose typed fixture rejections and argument errors" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         assert scarpa.cli.dispatch(["unknown", "extra"])? == 2
         assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: unknown command unknown; run scarpa help\n"
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         assert scarpa.cli.dispatch(["load"])? == 2
         assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: load needs BUILDING.json and optional SAVED.json\n"
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         assert scarpa.cli.dispatch(["example", "wrong-name", "out.json"])? == 2
         assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: example needs wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials|archdetail-detail SAVED.json\n"
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         assert scarpa.core_v2_fixtures.rejects_invalid_model(INVALID_EMPTY)?
         assert scarpa.core_v2_fixtures.rejects_invalid_model(INVALID_SCHEMA)?
         assert scarpa.core_v2_fixtures.rejects_unsupported("examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json")?
         assert scarpa.core_v2_fixtures.rejects_invalid_model("examples/core-v2-fixtures/invalid/opening-host-overflow.v2.json")?
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         let attempted: Option<u8> = try { scarpa.cli.dispatch(["load", INVALID_EMPTY])? }
         assert attempted.is_none()
         let stderr = std.sys.Stdio.Capture.stderr_text()?
         assert stderr.contains("scarpa invalid model in examples/core-v2-fixtures/invalid/empty-stack.v2.json")
         assert stderr.contains("material stack must contain at least one layer")
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         let attempted: Option<u8> = try { scarpa.cli.dispatch(["load", "examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json"])? }
         assert attempted.is_none()
         let stderr = std.sys.Stdio.Capture.stderr_text()?
         assert stderr.contains("scarpa unsupported input in examples/core-v2-fixtures/unsupported/v1-host-edge.v1.json")
         assert stderr.contains("legacy nonzero host edges")
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         // Run without an inspection agent reports the detailed unsupported reason, not only a generic failure.
         let (journal_out, saved_out, _) = no_inspector_paths()
         let attempted: Option<u8> = try { scarpa.cli.dispatch([
@@ -104,7 +104,7 @@ test "CLI diagnostics expose typed fixture rejections and argument errors" {
         assert stderr.contains("requires exactly one agent")
         assert !stderr.contains("blood failure: scarpa.model.ModelError")
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         // Replay without an inspection agent also reports the detailed unsupported reason.
         ensure_build_dir()
         let (journal_out, saved_out, journal_input) = no_inspector_paths()
@@ -122,3 +122,4 @@ test "CLI diagnostics expose typed fixture rejections and argument errors" {
     }
 
 }
+

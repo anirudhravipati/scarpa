@@ -26,7 +26,7 @@ fn run_unknown(building: scarpa.model.Building) -> bool {
 }
 
 test "static solver runs bind design and scenario hashes plus typed state" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(LAYERED)?
         let design_hash = building.design_hash()
         let run = scarpa.core_v2_fixtures.steady_run(building, "layered-steady", "static-run")?
@@ -96,7 +96,7 @@ test "static solver runs bind design and scenario hashes plus typed state" {
 }
 
 test "run state typed domains indexing and dynamic checkpoint guards reject" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let base = scarpa.core_v2_fixtures.load(LAYERED)?
         let run = scarpa.core_v2_fixtures.steady_run(base, "layered-steady", "static-run")?
         base.solver_runs.push(run.clone())
@@ -215,7 +215,7 @@ test "run state typed domains indexing and dynamic checkpoint guards reject" {
 }
 
 test "resource budgets and provenance units guard evaluation limits explicitly" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.core_v2_fixtures.load(LAYERED)?
         let zero = building.budget
         zero.max_entities = 0
@@ -285,3 +285,4 @@ test "resource budgets and provenance units guard evaluation limits explicitly" 
         if conductive.provenance.uncertainty_fraction is .Some(value) { assert value == 0.0 }
     }
 }
+

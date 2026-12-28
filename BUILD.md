@@ -18,7 +18,7 @@ blood --version
 # blood 0.0.23 (0dc457755795b591095068f248a33000b53bf955 2026-06-30)
 ```
 
-A native build needs the LLVM and Windows SDK import-library toolchain. `blood check` alone is not proof that a native executable links or runs. No Rust toolchain, C package manager, viewer SDK, or engineering solver SDK is used.
+A native build needs the LLVM and Windows SDK import-library toolchain. `blood check` alone is not proof that a native executable links or runs. No C package manager or engineering solver SDK is used. **Rust (Phase 10 viewer backend):** `scarpa view` links the `scarpa_viewer` Rust cdylib (`viewer/`, wgpu + fontdue + png + serde) — `rustc`/`cargo` 1.101.0 stable-x86_64-pc-windows-msvc in `%USERPROFILE%\.cargo\bin`, crate versions pinned in `viewer/Cargo.lock`, toolchain in `viewer/rust-toolchain.toml`. Build it first with `scripts/build-viewer.ps1` (copies `build/scarpa_viewer.dll` and the package-internal import library `viewer/lib/scarpa_viewer.lib`). `scarpa.exe` imports `scarpa_viewer.dll` statically (packaging A): keep the DLL beside the exe for every command.
 
 The test dependency is pinned in `package.lock`:
 
@@ -46,7 +46,12 @@ blood check --all-errors
 blood test --list
 
 # Run the complete native unit, integration, and property suite.
-blood test --all-reaching
+# Phase 10: the package declares the viewer ffi link, so a cohort mixing a
+# DLL-importing test with a pure test fails the pure lane (exit 53) — run with
+# cohorting off and build/ (scarpa_viewer.dll) on PATH:
+$env:BLOOD_TEST_COHORT = '0'
+$env:Path = "$(Join-Path (Get-Location) 'build');$env:Path"
+blood test --all-reaching --engine native --timeout 600
 
 # Explicit lint of current implementation and test files.
 blood lint src tests
@@ -1308,90 +1313,77 @@ the honest limits are in
 Tests: `tests/phase9b_tests.blood`.
 
 
-## Phase 10 (pre-Rust) — the embedded viewer capture contract (`scarpa view`)
+## Phase 10 — the embedded viewer (`scarpa view`), Rust/wgpu backend, minimal V0
 
-Rust (`cargo`/`rustc`) is not installed on this workstation, so **only the
-pure-Blood half** of the Phase 10 viewer contract (Design Consultant brief
-`ac847b40` rev 1, rev 2) lands on this branch: the wgpu renderer, the PNG
-readback, the GPU id-buffer picks and the winit window are a follow-up, and
-no Rust crate and no `ffi` block are added to `package.blood`. Schema stays
-v6 and every design digest is unchanged (no model field changed; the state
-files and fixtures live in `examples/design-eval/viewer/`).
+The capture path renders real frames through the Rust `cdylib` `scarpa_viewer`
+(`viewer/` crate, wgpu 31.0.1 + fontdue + png + serde; `rustc`/`cargo` 1.101.0,
+`viewer/Cargo.lock` committed, `viewer/rust-toolchain.toml` pins 1.101.0),
+called in-process from the Blood CLI through the `ViewerHost` extern service
+(`src/viewer_host.blood`) with the SCN1 scene-pack (`src/scene_pack.blood`,
+packed from the per-view `ViewDraw`). `package.blood` declares
+`ffi: Ffi { symbols: ["scarpa_viewer_*"], windows: Link { lib_dirs: ["viewer/lib"], libs: ["scarpa_viewer"] } }`
+and the import library `viewer/lib/scarpa_viewer.lib` (2 122 B) is committed;
+`scripts/build-viewer.ps1` builds the DLL and copies it to
+`build/scarpa_viewer.dll` beside the CLI. **Packaging A**: `scarpa.exe` imports
+`scarpa_viewer.dll` statically, so the DLL must sit beside the exe for every
+command (a missing DLL is an OS loader error). Schema stays v6 and every
+design digest is unchanged.
 
-What works: `scarpa view BUILDING.json [VIEW]` and the headless capture
-`scarpa view BUILDING.json --capture-png OUT.png --state STATE.json
-[--capture-manifest PATH] [--capture-layout PATH] [--capture-picks PATH]
-[--size WxH] [--dpr N] [--adapter auto|cpu|gpu] [--frames N]`
-(`src/main.blood`, `src/viewer*.blood`) — fail-closed state validation
-(unknown key / wrong type / invalid value -> exit 2 `scarpa view: state
-<file>: <field> <problem>`; a leading UTF-8 BOM on the state file is
-stripped before parsing), camera math (`src/viewer_camera.blood`: orbit
-0.25 deg/px, 1:1 pan, cursor-anchored zoom, fit-all 10 % margin, reset,
-ortho<->perspective, pitch clamp +/-89 deg, smoothstep motion lerp, ray
-unprojection), the v1 input-map session (`src/viewer_session.blood`), CPU
-ray-cast picking (`src/viewer_pick.blood`), chrome layout as data
-(`src/viewer_layout.blood`) and the manifest / layout / picks writers
-(`src/viewer.blood`, `src/viewer_state.blood`, `src/viewer_json.blood`).
-Default sidecars beside the PNG: `<png>.manifest.json`, `<png>.layout.json`,
-`<png>.picks.json`. With no renderer, a valid capture exits 1 with
-`scarpa view for <path>: viewer backend not available (Rust/wgpu backend not
-built)` and writes nothing; usage and state errors exit 2 and write nothing.
+The interface is the **minimal V0 viewer** (principal direction 2026-12-29):
+the picture (flat material colours + analytic-coverage-AA feature edges,
+depth-tested), the eye (camera math + v1 input map, unit-tested), the finger
+(the 4-line label `hover:`/`selected:` · face · material · level, `not claimed`
+never dropped; pins at a selected item), the knife (one clip plane with cut
+cap and beyond-cut fade) and the register line
+`<core register clause verbatim> · a view, not the issued drawing` — one
+56 px top strip, one 32 px status bar. The legend panel, palette, property
+strip, tabs and presets are cut for V0. **The interactive winit window is not
+built** (`scarpa view BUILDING.json [VIEW]` exits 1 typed
+`interactive viewer window not implemented yet …`).
 
-Fixtures: `examples/design-eval/viewer/` S1–S13 (+ preflight extras
-`L1-loading-office`, `B1-fit-families`, `B2-zoom10-families`) and
-`manifest.json` (the state table read by the emitter and the harness). S1
-idle ortho (office-archetype, 1600x1000 DPR 1) · S2 idle perspective
-(ordinary-house, fov 45) · S3 zoomed top view (ordinary-house `top`) · S4
-section clip active (ordinary-house, clip x = 6.0 m) · S5 hover (office) ·
-S6 selected single · S7 multi-select 3 · S8 legend expanded (many-materials,
-18) · S9 legend collapsed · S10 empty scene (empty-building) · S11 error
-state (`phase: "error"`) · S12 motion mid-transition (`progress: 0.5`;
-long-names) · S13 DPR 2 of S1 and S6 (two state files).
+CLI and exit codes: `scarpa view BUILDING.json --capture-png OUT.png --state
+STATE.json [--capture-manifest PATH] [--capture-layout PATH] [--capture-picks
+PATH] [--size WxH] [--dpr N] [--adapter auto|cpu|gpu] [--frames N]` exits 0
+with the PNG + three sidecars (`<png>.manifest.json`, `.layout.json`,
+`.picks.json` defaults), 1 typed `scarpa view for <path>: <reason>` with no
+files left (partials removed), 2 on usage/state errors with nothing written;
+`scarpa view --adapter-probe` lists the DX12 adapters.
 
-Pre-Rust artefacts: the development entry `scarpa.viewer_emit`
-(`src/viewer_emit.blood`, built by the harness as
-`build\scarpa-phase10-emit.exe`) reads `examples/design-eval/viewer/manifest.json`
-and runs the same `scarpa.viewer.prepare` code the capture command runs,
-writing `<id>.layout.json`, `<id>.picks.json` (CPU truth only; every `gpu`
-null, `agree: 0`) and `<id>.manifest.json` (preflight: renderer-owned fields
-`adapter`, `reproducibility`, `draw_calls` and `measured` are null).
-
-Harness (`scripts\design-eval.ps1` + `scripts\design-eval.py`): the Phase 10
-viewer section adds `P10-CLI` (15 CLI cases through the built binary) and
-`P10-01`..`P10-12`, each with a positive control. The harness reports
-**64 checks: 54 PASS, 0 FAIL, 10 NOT IMPLEMENTED (pre-Rust), overall
-INCOMPLETE (NOT IMPLEMENTED checks)** — the 43 Phase 9 / 9b checks are
-unchanged and PASS; 11 viewer checks (the artefact-only subset, `P10-06`
-legend and `P10-08` provenance/status) PASS; the 10 frame/PNG checks
-(`P10-01` pixels, `P10-02` scripted window transitions, `P10-03`
-performance, `P10-04` depth/edges/palette/adapter parity, `P10-05` GPU
-id-buffer agreement, `P10-07` PNG captures, `P10-09` PNG goldens, `P10-10`
-greyscale PNGs, `P10-11` cut-cap pixels, `P10-12` GPU sample agreement and
-timings) are reported NOT IMPLEMENTED because the renderer does not exist —
-no renderer, pixel or performance claim is made. Golden layout
-`docs/design-eval/goldens/viewer/`; report
-`docs/design-eval/phase10/report.{md,json}`. Tests:
-`tests/phase10_tests.blood` and `tests/viewer_contract_tests.blood`; the
-full native suite is **296 tests** at the docs/tests successor (295 at the
-Phase 10 code commit `c19105a`; the BOM-strip test adds one). Commands:
+Fixtures: `examples/design-eval/viewer/` S1–S13 plus `E1-elevation-minus-x-office`
+(the reversed-quad SCN1 path), `E2-empty-long-names`, `L1-loading-office`,
+`B1-fit-families`, `B2-zoom10-families` and `manifest.json`. PNG + manifest +
+layout goldens are committed under `docs/design-eval/goldens/viewer/` (captured
+on WARP with `--adapter cpu`; performance and WARP↔GPU parity use
+`--adapter gpu`). Harness (`scripts\design-eval.ps1` + `scripts\design-eval.py`):
+`P10-CLI` (17 cases) and `P10-01`..`P10-12`, each with a positive control —
+**55 checks: 54 PASS, 0 FAIL, 1 NOT IMPLEMENTED (`P10-06` legend cut for V0),
+overall INCOMPLETE (NOT IMPLEMENTED checks)**; the 43 Phase 9 / 9b checks are
+unchanged and PASS. Report: `docs/design-eval/phase10/report.{md,json}`.
+Tests: **304 native Blood tests** (`tests/phase10_tests.blood`,
+`tests/viewer_contract_tests.blood`, `tests/scene_pack_tests.blood` and the
+rest) and 2 Rust camera unit tests (`cargo test --manifest-path
+viewer/Cargo.toml --lib`). With the package `ffi` link a `blood test` cohort
+that mixes a DLL-importing test with a pure test fails the pure lane (exit 53)
+— run the native gate with `BLOOD_TEST_COHORT=0` and `build/` on `PATH`.
+Commands:
 
 ```powershell
-# Build the CLI and the pre-Rust viewer artefact emitter.
+# Build the viewer DLL (+ import library) and the CLI.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-viewer.ps1
 blood build -o build\scarpa-phase10.exe
-blood build scarpa.viewer_emit.main -o build\scarpa-phase10-emit.exe
 
-# A capture request validates and then refuses typed (no PNG pre-Rust; exit 1).
-.\build\scarpa-phase10.exe view examples\office-archetype.scarpa.json --capture-png out.png --state examples\design-eval\viewer\S1-idle-ortho-office.json
-# A usage / state error exits 2 and writes nothing.
-.\build\scarpa-phase10.exe view examples\office-archetype.scarpa.json --capture-png out.png --state examples\design-eval\viewer\S1-idle-ortho-office.json --size 100x100
+# List the DX12 adapters the viewer can pick.
+.\build\scarpa-phase10.exe view --adapter-probe
 
-# Write the pre-Rust layout, CPU picks and preflight manifest artefacts for every state.
-.\build\scarpa-phase10-emit.exe build\viewer-out <binary-sha256> "blood 0.0.23"
+# Capture S1 (WARP golden) and S1 with the GPU adapter for timings.
+.\build\scarpa-phase10.exe view examples\office-archetype.scarpa.json --capture-png out.png --state examples\design-eval\viewer\S1-idle-ortho-office.json --adapter cpu
+.\build\scarpa-phase10.exe view examples\office-archetype.scarpa.json --capture-png out-gpu.png --state examples\design-eval\viewer\S1-idle-ortho-office.json --adapter gpu --frames 120
 
 # Full design-eval harness (Phase 9 + 9b + the Phase 10 viewer section).
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe
 ```
 
-See [docs/phase10-viewer.md](docs/phase10-viewer.md) for the CLI, the state
-table, the manifest/layout/picks schemas, the honest limits and the pre-Rust
-boundary; the D7 ride-along is in [docs/performance.md](docs/performance.md).
+See [docs/phase10-viewer.md](docs/phase10-viewer.md) for the as-built
+architecture, spike 0 results, the render-quality pass, the harness checks,
+the honest limits and what remains NOT IMPLEMENTED; the D7 numbers are in
+[docs/performance.md](docs/performance.md).
