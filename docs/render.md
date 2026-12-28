@@ -17,20 +17,20 @@ transport between the core and the renderer.
 
 ```powershell
 # Axonometric is the default view.
-.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
 
 # Top projection (uncut straight-down) and direction-named elevation (direction -Y).
-.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
-.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
 
 # Render the post-inspection wall: run first, then render the saved building.
-.\build\scarpa-phase1.exe run examples\insulated-wall.scarpa.json build\journal.json build\after.scarpa.json
-.\build\scarpa-phase1.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
-.\build\scarpa-phase1.exe render build\after.scarpa.json build\wall-after-top.svg top
+.\build\scarpa-phase2.exe run examples\insulated-wall.scarpa.json build\journal.json build\after.scarpa.json
+.\build\scarpa-phase2.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
+.\build\scarpa-phase2.exe render build\after.scarpa.json build\wall-after-top.svg top
 
 # Generate and render the synthetic wave-field roof fixture.
-.\build\scarpa-phase1.exe example wave-field-roof examples\wave-field-roof.scarpa.json
-.\build\scarpa-phase1.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
+.\build\scarpa-phase2.exe example wave-field-roof examples\wave-field-roof.scarpa.json
+.\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
 Exit codes keep the existing CLI contract: `0` on success; `2` for a usage
@@ -59,8 +59,8 @@ typed reason. `help` lists the `render` command and its arguments;
 
 The previous release labelled an uncut straight-down projection `plan` and the
 direction −Y view `front`. Those names were pre-architectural: a plan is a
-horizontal section cut (not implemented here) and an elevation is named by its
-direction. The honest names are now:
+horizontal section cut (implemented in Phase 1) and an elevation is named by
+its direction. The honest names are now:
 
 - `axonometric` — isometric axonometric (`ViewKind.Axonometric`);
 - `top` — uncut straight-down top projection (`ViewKind.TopProjection`), never
@@ -74,9 +74,11 @@ Phase 0 reserved them and failed typed; Phase 1 implements horizontal plan cuts
 (`plan:<level>[:<height_mm>]`) and axis-aligned vertical section cuts
 (`section:<x|y>:<offset_mm>:<look>`), while incomplete bare requests still
 fail typed and are never drawn as uncut projections. The committed SVGs under
-`docs/renders/` were regenerated and renamed accordingly (`wall-plan.svg` →
+`docs/renders/` were renamed with the vocabulary change (`wall-plan.svg` →
 `wall-top.svg`, `wall-front.svg` → `wall-elevation.svg`, and the wave-field
-equivalents); their bytes are unchanged by Phase 1.
+equivalents). The three wave-field renders are byte-identical to their Phase 0
+bytes; the four wall renders differ from their Phase 0 bytes in exactly one
+glazing caption line each (see the Example notes below).
 
 ## Output and layout
 
@@ -303,8 +305,8 @@ Committed small SVGs live under [`docs/renders/`](renders/):
   [`ordinary-house-elevation.svg`](renders/ordinary-house-elevation.svg),
   [`ordinary-house-plan-ground.svg`](renders/ordinary-house-plan-ground.svg),
   [`ordinary-house-section-x6m.svg`](renders/ordinary-house-section-x6m.svg) —
-  the authored synthetic Phase 1 ordinary-house example
-  (`examples/ordinary-house.scarpa.json`; "authored synthetic Phase 1 example,
+  the authored synthetic ordinary-house example
+  (`examples/ordinary-house.scarpa.json`; "authored synthetic example,
   not a surveyed building"): two storeys with declared levels/grids, coupled
   and projected wall stacks with openings and 24 mm glazing panes, a
   circular-hole upper slab, a curved screen wall, circular columns, a
@@ -327,6 +329,80 @@ changed line: `schema_version` 2 → 3; geometry, digests and renders unchanged)
 The five `ordinary-house-*.svg` renders are regenerated after the Phase 1
 review fixes (correct section keep side, scale cue axis, glazing/door wording,
 general-path captions, moved garden room, renamed grids).
+
+Phase 2 note: the five ordinary-house renders were regenerated for schema v4
+declared space footprints and the phase-neutral building name — the title,
+name and facts-line design digest lines (`5a7fb77380a2` → `d0e3ad6c57bc` →
+`13be9e55ca69`). Geometry, annotations, captions and every other line are
+unchanged; the wall and wave-field SVGs are untouched. Phase 2 documentation
+outputs — committed text/SVG schedules under
+[`docs/schedules/`](schedules/) and the A101 sheet with exact-scale panels
+(`scarpa.render.render_view_panel` over the same Scene) — are listed in
+[docs/phase2-documentation.md](phase2-documentation.md); the diagnostic
+document layout described above is unchanged and byte-frozen for the same
+building input.
+
+Datum label placement (Phase 2 review successors): dashed level-datum
+labels in sections and elevations are long strings and must never cover the
+evaluated geometry the diagnostic exists to show — no mask, knockout or
+background rectangle is ever drawn over geometry.
+
+- **Standalone diagnostic document.** When a view carries level datum
+  annotations (`LevelDatum`, i.e. sections and elevations of a building with
+  declared levels), the fit rectangle is shifted right by a left gutter equal
+  to the widest datum label (measured with `scarpa.scene.text_width_em` at
+  the 9.5 px annotation font) plus a 4 px label gap and a 12 px plot-edge
+  margin; for the ordinary house that is 103.17 + 16 = 119.17 px, so the drawn
+  geometry starts at `FIT_X + gutter` = 189.17 px and every datum label is
+  right-aligned in the gutter, ending 4 px left of its dashed line start
+  (which itself begins slightly left of the drawn geometry). Nothing is masked
+  or severed: the porch column and the wall base are drawn in full. Views
+  without level annotations (plans with grid labels, uncut axonometric/top
+  views) keep gutter 0 and their exact previous fit, so the plan and uncut
+  renders are byte-identical.
+- **The gutter is bounded, and the fit scale is guarded.** The gutter may
+  take at most 360 px of the 720 px fit width (`MIN_DATUM_FIT_WIDTH = 360`),
+  so the drawing always keeps at least 360 px. A level label so wide that the
+  gutter would exceed that budget (roughly 36 em, e.g. a 35-character
+  all-capital level name) fails typed `Unsupported` (feature `datum label
+  gutter width`) with the measured label width and the 360 px minimum in the
+  detail, exits non-zero and writes no output file — the fit never goes
+  negative, geometry is never squeezed to a sliver, mirrored or masked, and
+  the scale bar never goes negative. Inside the budget the gutter grows with
+  the label and the drawing keeps the full remaining fit width (a 30-character
+  all-capital level name gives a 278.2 px gutter and a 441.8 px drawing).
+  Independently, the view fit refuses a non-positive or non-finite scale
+  (`Unsupported`, feature `non-positive view fit scale`) so a negative-scale
+  fit can never emit mirrored geometry or a negative-pixel scale bar.
+- **Sheet panels.** The same `annotation_label_position` places a horizontal
+  datum label right-aligned 1.2 mm before its datum line start; the sheet's
+  panel margin is wide enough for the section labels, which therefore sit in
+  the left margin, clear of the section geometry, with no mask rectangle.
+  (If a panel margin were ever too narrow for a label, the label falls back to
+  the datum line start; text may then sit over the drawing, but geometry is
+  never erased or masked. A panel caption or table cell wider than its cell
+  fails typed `Unsupported` — `sheet panel caption fit`, `sheet table cell
+  fit` — and an over-wide level label reaches that path in the sheet before
+  any drawing is produced.)
+- **Plan grid labels** are single characters at the line ends and unchanged.
+
+The section and elevation renders and the A101 sheet were regenerated for
+this placement: `ordinary-house-section-x6m.svg` and
+`ordinary-house-elevation.svg` now show the gutter fit (geometry from x =
+189.17 px, labels at x = 45.95 / 51.46 / 81.67 px, datum lines from x = 153.12
+px, scale cue 2 m = 146.5 px and 5 m = 167.2 px) with the two former knockout
+rectangles removed; their geometry is drawn at the gutter-reduced scale
+rather than masked. The A101 sheet stays
+byte-identical (its section labels were already in the left margin).
+
+Phase 2 documentation sheet under [`docs/renders/`](renders/):
+[`ordinary-house-sheet-a101.svg`](renders/ordinary-house-sheet-a101.svg) —
+A2 landscape sheet `A101` "General arrangement: plan, section and door/window
+schedule" composed by `scarpa.sheet` from the ordinary-house
+model: plan cut `plan:ground:1200` and section `section:x:6000:-x` at exact
+1:100, the door/window schedule, titleblock and register line. It is a
+model-derived documentation sheet, not a diagnostic render and not a surveyed
+drawing; see [docs/phase2-documentation.md](phase2-documentation.md).
 
 Temporary renders from tests/builds stay under the ignored `build/` directory
 (for example `build/wall-axonometric.svg`, `build/wave-field-axonometric.svg`).
@@ -366,3 +442,8 @@ Temporary renders from tests/builds stay under the ignored `build/` directory
 - No agent/effect overlays, no solver fields, no annual-energy or physical
   claims; static field evaluation only.
 - `render` is a command on the existing CLI, not a new application.
+- Phase 2 sheets and schedules are separate documentation outputs
+  (`scarpa.sheet`, `scarpa.schedules`); this diagnostic renderer is unchanged
+  and does not draw schedules, titleblocks or sheet layout. A sheet view
+  panel uses the same Scene selection through
+  `scarpa.render.render_view_panel` at an exact scale 1:N in millimetres.

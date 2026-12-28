@@ -1,7 +1,7 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "ordinary-house",
-  "name": "Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)",
+  "name": "Two-storey house with garden room (authored synthetic example, not a surveyed building)",
   "materials": [
     {
       "id": "brick",
@@ -645,12 +645,22 @@
         ]
       },
       {
-        "id": "ground-interior",
+        "id": "ground-south-interior",
         "kind": "Space",
         "kernels": []
       },
       {
-        "id": "upper-interior",
+        "id": "ground-north-interior",
+        "kind": "Space",
+        "kernels": []
+      },
+      {
+        "id": "upper-south-interior",
+        "kind": "Space",
+        "kernels": []
+      },
+      {
+        "id": "upper-north-interior",
         "kind": "Space",
         "kernels": []
       },
@@ -2685,45 +2695,317 @@
     "agents": [],
     "spaces": [
       {
-        "entity_id": "ground-interior",
+        "entity_id": "ground-south-interior",
         "value": {
-          "id": "ground-interior",
-          "name": "Ground floor interior (declared boundary list, not an inferred room)",
+          "id": "ground-south-interior",
+          "name": "Ground floor south room",
           "boundary_ids": [
             "south-wall",
-            "north-wall",
             "east-wall",
             "west-wall",
             "partition-ground",
             "slab-ground",
-            "slab-upper",
             "curved-screen"
           ],
-          "closure": "DeclaredBoundaries"
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 250000,
+                "y_um": 262500
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 262500
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 4200000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 4200000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 262500
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": [
+              {
+                "start": {
+                  "x_um": 3600000,
+                  "y_um": 1600000
+                },
+                "segments": [
+                  {
+                    "Line": {
+                      "to": {
+                        "x_um": 3450000,
+                        "y_um": 1600000
+                      }
+                    }
+                  },
+                  {
+                    "Arc": {
+                      "to": {
+                        "x_um": 2200000,
+                        "y_um": 2850000
+                      },
+                      "sweep_millidegrees": 90000
+                    }
+                  },
+                  {
+                    "Line": {
+                      "to": {
+                        "x_um": 2200000,
+                        "y_um": 3000000
+                      }
+                    }
+                  },
+                  {
+                    "Arc": {
+                      "to": {
+                        "x_um": 3600000,
+                        "y_um": 1600000
+                      },
+                      "sweep_millidegrees": -90000
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "level_id": "ground"
         }
       },
       {
-        "entity_id": "upper-interior",
+        "entity_id": "ground-north-interior",
         "value": {
-          "id": "upper-interior",
-          "name": "Upper floor interior (declared boundary list, not an inferred room)",
+          "id": "ground-north-interior",
+          "name": "Ground floor north room",
+          "boundary_ids": [
+            "north-wall",
+            "east-wall",
+            "west-wall",
+            "partition-ground",
+            "slab-ground"
+          ],
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 250000,
+                "y_um": 4350000
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 4350000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 6750000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 6750000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 4350000
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": []
+          },
+          "level_id": "ground"
+        }
+      },
+      {
+        "entity_id": "upper-south-interior",
+        "value": {
+          "id": "upper-south-interior",
+          "name": "Upper floor south room",
           "boundary_ids": [
             "south-wall",
+            "east-wall",
+            "west-wall",
+            "partition-upper",
+            "slab-upper"
+          ],
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 250000,
+                "y_um": 262500
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 262500
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 4200000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 4200000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 262500
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": [
+              {
+                "start": {
+                  "x_um": 9300000,
+                  "y_um": 1600000
+                },
+                "segments": [
+                  {
+                    "Arc": {
+                      "to": {
+                        "x_um": 7700000,
+                        "y_um": 1600000
+                      },
+                      "sweep_millidegrees": -180000
+                    }
+                  },
+                  {
+                    "Arc": {
+                      "to": {
+                        "x_um": 9300000,
+                        "y_um": 1600000
+                      },
+                      "sweep_millidegrees": -180000
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "level_id": "upper"
+        }
+      },
+      {
+        "entity_id": "upper-north-interior",
+        "value": {
+          "id": "upper-north-interior",
+          "name": "Upper floor north room",
+          "boundary_ids": [
             "north-wall",
             "east-wall",
             "west-wall",
             "partition-upper",
-            "slab-upper",
-            "slab-roof"
+            "slab-upper"
           ],
-          "closure": "DeclaredBoundaries"
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 250000,
+                "y_um": 4350000
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 4350000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11750000,
+                      "y_um": 6750000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 6750000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 250000,
+                      "y_um": 4350000
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": []
+          },
+          "level_id": "upper"
         }
       },
       {
         "entity_id": "garden-interior",
         "value": {
           "id": "garden-interior",
-          "name": "Garden room interior (declared boundary list, not an inferred room)",
+          "name": "Garden room",
           "boundary_ids": [
             "garden-wall-south",
             "garden-wall-north",
@@ -2731,7 +3013,51 @@
             "garden-wall-east",
             "garden-slab"
           ],
-          "closure": "DeclaredBoundaries"
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 14273205,
+                "y_um": 1773205
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 17390897,
+                      "y_um": 3573205
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 16090897,
+                      "y_um": 5824871
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 12973205,
+                      "y_um": 4024871
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 14273205,
+                      "y_um": 1773205
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": []
+          },
+          "level_id": "ground"
         }
       }
     ],
@@ -3283,9 +3609,11 @@
         "garden-wall-west": 20,
         "garden-wall-east": 21,
         "garden-slab": 22,
-        "ground-interior": 23,
-        "upper-interior": 24,
-        "garden-interior": 25
+        "ground-south-interior": 23,
+        "ground-north-interior": 24,
+        "upper-south-interior": 25,
+        "upper-north-interior": 26,
+        "garden-interior": 27
       },
       "geometry": {
         "south-door": 0,
@@ -3374,9 +3702,11 @@
         "garden-slab": 22
       },
       "spaces": {
-        "ground-interior": 0,
-        "upper-interior": 1,
-        "garden-interior": 2
+        "ground-south-interior": 0,
+        "ground-north-interior": 1,
+        "upper-south-interior": 2,
+        "upper-north-interior": 3,
+        "garden-interior": 4
       },
       "custom": {},
       "ports": {},

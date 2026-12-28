@@ -1,0 +1,32 @@
+Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]
+Building: ordinary-house — Two-storey house with garden room (authored synthetic example, not a surveyed building)
+Model: schema v4 | design 13be9e55ca69 | units: m, m2, m3 | values printed to 0.001
+Register: FACTS 0 / DERIVED 149 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
+Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts
+declared openings and full-height profile cuts; volumes and plan area come from the evaluated element report. Elements without a flat elevation face
+report no elevation area.
+Note: per-level totals sum the rows of each declared level; the unassigned bucket holds elements with no declared level.
+DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).
+Columns: entity_id | element_kind | level | gross_elevation_area_m2 | opening_area_m2 | net_elevation_area_m2 | profile_cut_area_m2 | gross_volume_m3 | net_volume_m3 | removed_volume_m3 | plan_area_m2 | note
+south-wall | boundary:wall | ground | 64.800 | 7.140 | 57.660 | 0.000 | 17.010 | 15.136 | 1.874 | 3.150 | rectangular vertical outer leaf: gross elevation area is the outer face the declared openings are cut in (host-frame X extent x height); net deducts declared openings and full-height profile cuts
+north-wall | boundary:wall | ground | 64.800 | 2.520 | 62.280 | 0.000 | 16.200 | 15.570 | 0.630 | 3.000 | rectangular vertical outer leaf: gross elevation area is the outer face the declared openings are cut in (host-frame X extent x height); net deducts declared openings and full-height profile cuts
+east-wall | boundary:wall | ground | 35.033 | 0.000 | 35.033 | 0.000 | 8.758 | 8.758 | 0.000 | 1.622 | rectangular vertical outer leaf: gross elevation area is the largest vertical outer face; net deducts declared openings and full-height profile cuts
+west-wall | boundary:wall | ground | 35.033 | 0.000 | 35.033 | 0.000 | 8.758 | 8.758 | 0.000 | 1.622 | rectangular vertical outer leaf: gross elevation area is the largest vertical outer face; net deducts declared openings and full-height profile cuts
+partition-ground | boundary:partition | ground | 31.050 | 1.890 | 29.160 | 0.000 | 4.658 | 4.374 | 0.283 | 1.725 | rectangular vertical outer leaf: gross elevation area is the outer face the declared openings are cut in (host-frame X extent x height); net deducts declared openings and full-height profile cuts
+partition-upper | boundary:partition | upper | 27.600 | 0.000 | 27.600 | 0.000 | 4.140 | 4.140 | 0.000 | 1.725 | rectangular vertical outer leaf: gross elevation area is the largest vertical outer face; net deducts declared openings and full-height profile cuts
+slab-ground | boundary:slab | ground | n/a | 0.000 | n/a | 0.000 | 12.600 | 12.600 | 0.000 | 84.000 | not a wall/partition: no elevation takeoff; volumes and plan area from the evaluated element report
+slab-roof | boundary:roof | roof | n/a | 0.000 | n/a | 0.000 | 28.728 | 28.728 | 0.000 | 95.760 | not a wall/partition: no elevation takeoff; volumes and plan area from the evaluated element report
+slab-upper | boundary:slab | upper | n/a | 0.000 | n/a | 2.011 | 22.382 | 21.779 | 0.603 | 72.596 | not a wall/partition: no elevation takeoff; volumes and plan area from the evaluated element report
+curved-screen | boundary:partition | ground | n/a | 0.000 | n/a | 0.000 | 0.843 | 0.843 | 0.000 | 0.312 | curved or non-rectangular profile: no flat rectangular elevation face; volumes, profile-cut area and plan area only
+column-b | boundary:column | ground | n/a | 0.000 | n/a | 0.000 | 0.109 | 0.109 | 0.000 | 0.045 | not a wall/partition: no elevation takeoff; volumes and plan area from the evaluated element report
+column-c | boundary:column | ground | n/a | 0.000 | n/a | 0.000 | 0.109 | 0.109 | 0.000 | 0.045 | not a wall/partition: no elevation takeoff; volumes and plan area from the evaluated element report
+porch-beam | boundary:beam | ground | n/a | 0.000 | n/a | 0.000 | 0.468 | 0.468 | 0.000 | 1.560 | not a wall/partition: no elevation takeoff; volumes and plan area from the evaluated element report
+garden-wall-south | boundary:wall | ground | 10.800 | 0.000 | 10.800 | 0.000 | 2.160 | 2.160 | 0.000 | 0.800 | rectangular vertical outer leaf: gross elevation area is the largest vertical outer face; net deducts declared openings and full-height profile cuts
+garden-wall-north | boundary:wall | ground | 10.800 | 0.000 | 10.800 | 0.000 | 2.160 | 2.160 | 0.000 | 0.800 | rectangular vertical outer leaf: gross elevation area is the largest vertical outer face; net deducts declared openings and full-height profile cuts
+garden-wall-west | boundary:wall | ground | 7.020 | 0.000 | 7.020 | 0.000 | 1.404 | 1.404 | 0.000 | 0.520 | rectangular vertical outer leaf: gross elevation area is the largest vertical outer face; net deducts declared openings and full-height profile cuts
+garden-wall-east | boundary:wall | ground | 7.020 | 0.000 | 7.020 | 0.000 | 1.404 | 1.404 | 0.000 | 0.520 | rectangular vertical outer leaf: gross elevation area is the largest vertical outer face; net deducts declared openings and full-height profile cuts
+garden-slab | boundary:slab | ground | n/a | 0.000 | n/a | 0.000 | 1.800 | 1.800 | 0.000 | 12.000 | not a wall/partition: no elevation takeoff; volumes and plan area from the evaluated element report
+Level totals:
+Level ground: 15 elements (9 with elevation takeoff); gross elevation area 266.355 m2; openings 11.550 m2; net elevation area 254.805 m2; net volume 75.652 m3; plan area 111.721 m2
+Level upper: 2 elements (1 with elevation takeoff); gross elevation area 27.600 m2; openings 0.000 m2; net elevation area 27.600 m2; net volume 25.919 m3; plan area 74.321 m2
+Level roof: 1 element (0 with elevation takeoff); gross elevation area 0.000 m2; openings 0.000 m2; net elevation area 0.000 m2; net volume 28.728 m3; plan area 95.760 m2

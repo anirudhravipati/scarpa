@@ -134,6 +134,84 @@ pub fn fmt_trimmed(value: f64, decimals: u64) -> str {
     text[0..cut].clone()
 }
 
+// ------------------------------------------------------- text layout ----
+
+/// Deterministic, conservative em-width estimate of one text run for layout
+/// fit checks and wrapping (not a font-metric query). ASCII narrow, wide and
+/// default classes are summed; any non-ASCII code point counts as full-width
+/// (1.0 em), so CJK, accents and emoji never slip past a width check. Layout
+/// facts derived from this estimate are deterministic for a fixed string.
+fn char_width_em(c: u32) -> f64 {
+    if c == 32 { 0.30 }
+    else if c == 46 || c == 44 || c == 58 || c == 59 || c == 39 || c == 124 || c == 33 || c == 96 { 0.32 }
+    else if c == 105 || c == 108 || c == 106 || c == 116 || c == 102 || c == 114 || c == 73 || c == 40 || c == 41 || c == 91 || c == 93 || c == 47 || c == 45 { 0.38 }
+    else if c == 109 || c == 119 || c == 77 || c == 87 || c == 64 || c == 37 || c == 38 { 0.92 }
+    else if c >= 65 && c <= 90 { 0.72 }
+    else if c >= 48 && c <= 57 { 0.60 }
+    else if c >= 97 && c <= 122 { 0.58 }
+    else if c < 128 { 0.60 }
+    else { 1.0 }
+}
+
+/// Width of `text` in em units (multiply by the font size in px or mm).
+pub fn text_width_em(text: str) -> f64 {
+    let total = 0.0
+    let at: u64 = 0
+    while at < text.len() {
+        let decoded = std.text.decode_char(text, at)
+        total += char_width_em(decoded.c)
+        at += decoded.len
+    }
+    total
+}
+
+/// Wrap `text` to lines of at most `max_em` em units: break at spaces, and
+/// hard-break a single token that alone is wider than a line (by code point,
+/// so UTF-8 stays whole). A single code point wider than `max_em` is emitted
+/// alone; the returned line then exceeds the budget and callers that require
+/// strict fit must check each returned line's width. Deterministic.
+pub fn wrap_em(text: str, max_em: f64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let current: str = ""
+    let current_em: f64 = 0.0
+    for word in text.split(" ") {
+        if !word.is_empty() {
+            let word_em = text_width_em(word)
+            if !current.is_empty() && current_em + 0.30 + word_em <= max_em {
+                current.push(" ")
+                current.push(word)
+                current_em += 0.30 + word_em
+            } else {
+                if !current.is_empty() { lines.push(current.clone()) }
+                if word_em <= max_em {
+                    current = word.clone()
+                    current_em = word_em
+                } else {
+                    let piece: str = ""
+                    let piece_em: f64 = 0.0
+                    let at: u64 = 0
+                    while at < word.len() {
+                        let decoded = std.text.decode_char(word, at)
+                        let cw = char_width_em(decoded.c)
+                        if !piece.is_empty() && piece_em + cw > max_em {
+                            lines.push(piece.clone())
+                            piece = ""
+                            piece_em = 0.0
+                        }
+                        std.text.push_scalar(mut piece, decoded.c)
+                        piece_em += cw
+                        at += decoded.len
+                    }
+                    current = piece.clone()
+                    current_em = piece_em
+                }
+            }
+        }
+    }
+    if !current.is_empty() { lines.push(current) }
+    lines
+}
+
 // ---------------------------------------------------------- view ontology ----
 
 /// Architectural view kinds owned by the core Scene.

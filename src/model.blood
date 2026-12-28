@@ -62,10 +62,11 @@ pub struct Building {
     @std.Json(omit_empty) pub grids: Vec<scarpa.datums.Grid> = [],
 }
 
-/// Current building schema version. v3 adds optional levels, grids and
-/// element level/grid references (all omitted from JSON when empty, so v3
-/// persistence of a migrated v2 building is byte-compatible and hashes match).
-pub const CURRENT_SCHEMA_VERSION: u64 = 3
+/// Current building schema version. v4 adds the optional authored space
+/// footprint profile and space level binding (both omitted from JSON when
+/// None, so a migrated v3 building persists without them and every pre-v4
+/// design hash is unchanged).
+pub const CURRENT_SCHEMA_VERSION: u64 = 4
 
 @derive(std.Eq, std.Show)
 pub enum ModelError {
@@ -134,6 +135,14 @@ pub fn Building.validate(building: Building) -> () fails { ModelError } {
     if building.schema_version != CURRENT_SCHEMA_VERSION || building.id.is_empty() || building.name.is_empty() {
         fail .InvalidModel { detail: "current building schema_version must be ${CURRENT_SCHEMA_VERSION} with a nonempty ID/name" }
     }
+    validate_content(building)?
+}
+
+/// The version-independent content contract of one building: budgets, datums,
+/// materials, site, component tables, declared spaces and scenarios. Used by
+/// `Building.validate` and by the explicit migration steps so each migration
+/// validates the shape it produces.
+fn validate_content(building: Building) -> () fails { ModelError } {
     building.budget.validate()?
     scarpa.datums.validate_levels(building.levels)?
     scarpa.datums.validate_grids(building.grids)?
@@ -156,6 +165,7 @@ pub fn Building.validate(building: Building) -> () fails { ModelError } {
         }
         for boundary_id in space.value.boundary_ids { let _ = building.entities.entity(boundary_id)? }
         if space.value.closure is .AuthoredVolume { recipe } { recipe.validate_metadata_with_limit(building.budget.max_recipe_nodes)? }
+        scarpa.spaces.validate_space_declaration(building, space.value.id, space.value)?
     }
     let scenario_ids = Set.new<str>()
     let run_ids = Set.new<str>()
@@ -382,10 +392,24 @@ fn LegacyBuilding.into_current(move legacy: LegacyBuilding) -> Building fails { 
 
 /// Explicit v2 -> v3 migration. Schema 3 adds optional levels, grids and
 /// element level/grid references, all absent from v2 data; the migrated
-/// building validates under the v3 contract with unchanged geometry, hashes
-/// and semantics (nothing is reinterpreted or invented).
+/// building validates under the content contract with unchanged geometry,
+/// hashes and semantics (nothing is reinterpreted or invented). It returns a
+/// schema-3 building; `Building.from_json` then applies `migrate_v3_to_v4`.
 pub fn migrate_v2_to_v3(building: Building) -> Building fails { ModelError } {
     if building.schema_version != 2 { fail .InvalidModel { detail: "v2 to v3 migration requires schema_version 2 input" } }
+    let upgraded = building.clone()
+    upgraded.schema_version = 3
+    upgraded.entities.reindex()?
+    validate_content(upgraded)?
+    upgraded
+}
+
+/// Explicit v3 -> v4 migration. Schema 4 adds the optional authored space
+/// footprint profile and space level binding. Nothing is inferred: a migrated
+/// space keeps its declared boundary list and gains no footprint and no level,
+/// so its design hash, geometry and evaluated outputs are unchanged.
+pub fn migrate_v3_to_v4(building: Building) -> Building fails { ModelError } {
+    if building.schema_version != 3 { fail .InvalidModel { detail: "v3 to v4 migration requires schema_version 3 input" } }
     let upgraded = building.clone()
     upgraded.schema_version = CURRENT_SCHEMA_VERSION
     upgraded.entities.reindex()?
@@ -400,9 +424,15 @@ pub fn Building.from_json(text: str) -> Building fails { std.json.Bad, ModelErro
         2 => {
             let decoded = std.json.decode<Building>(text)?
             decoded.schema_version = 2
-            migrate_v2_to_v3(decoded)?
+            let v3 = migrate_v2_to_v3(decoded)?
+            migrate_v3_to_v4(v3)?
         },
-        3 => std.json.decode<Building>(text)?,
+        3 => {
+            let decoded = std.json.decode<Building>(text)?
+            decoded.schema_version = 3
+            migrate_v3_to_v4(decoded)?
+        },
+        4 => std.json.decode<Building>(text)?,
         _ => fail .InvalidModel { detail: "unsupported building schema_version $version" },
     }
     building.entities.reindex()?

@@ -396,6 +396,40 @@ fn upper_slab_tree() -> scarpa.geometry.Tree fails { scarpa.model.ModelError } {
     tree
 }
 
+/// Closed counterclockwise ring with straight edges through world points.
+fn world_ring_ccw(points: [scarpa.model.Point2]) -> scarpa.profile.ProfileRing {
+    let segments: Vec<scarpa.profile.RingSegment> = []
+    for i in 1..points.len() {
+        segments.push(scarpa.profile.RingSegment.Line { to: points[i] })
+    }
+    segments.push(scarpa.profile.RingSegment.Line { to: points[0] })
+    scarpa.profile.ProfileRing { start: points[0], segments: segments }
+}
+
+/// Declared space footprint: an axis-aligned rectangle in world micrometres
+/// with optional clockwise hole rings (authored, never inferred).
+fn rect_footprint(min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64, holes: [scarpa.profile.ProfileRing]) -> scarpa.profile.Profile2D fails { scarpa.model.ModelError } {
+    let hole_rings: Vec<scarpa.profile.ProfileRing> = []
+    for hole in holes { hole_rings.push(hole.clone()) }
+    scarpa.profile.Profile2D {
+        outer: scarpa.profile.rect_ring_ccw(min_x_um, min_y_um, max_x_um, max_y_um)?,
+        holes: hole_rings,
+    }
+}
+
+/// Declared space footprint of the rotated garden room: the local rectangle
+/// (min..max) transformed to world XY by the room frame (declared 1 um
+/// rotation rounding, same as every arbitrary-yaw element).
+fn rotated_rect_footprint(frame: scarpa.contracts.Frame, min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64) -> scarpa.profile.Profile2D fails { scarpa.model.ModelError } {
+    let corners: Vec<scarpa.model.Point2> = []
+    for corner in [(min_x_um, min_y_um), (max_x_um, min_y_um), (max_x_um, max_y_um), (min_x_um, max_y_um)] {
+        let world = frame.to_world(scarpa.model.Point3 { x_um: corner.0, y_um: corner.1, z_um: 0 })?
+        corners.push(scarpa.model.Point2 { x_um: world.x_um, y_um: world.y_um })
+    }
+    let ring = world_ring_ccw(corners)
+    scarpa.profile.Profile2D { outer: ring, holes: [] }
+}
+
 fn curved_screen_profile() -> scarpa.profile.Profile2D {
     let outer_start = scarpa.profile.point(3_600_000, 1_600_000)
     let segments: Vec<scarpa.profile.RingSegment> = [
@@ -514,28 +548,64 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
     store.material_stacks.push(scarpa.ecs.record("garden-slab", stack_of(["timber"], [150_000])))
     store.assemblies.push(scarpa.ecs.record("garden-slab", assembly_for("garden-slab", ["timber"], .PositiveZ, false)))
 
-    // Declared spaces: boundary lists, NOT inferred watertight rooms; no
-    // automatic room detection or area inference is performed.
-    store.entities.push(scarpa.ecs.Entity { id: "ground-interior", kind: .Space, kernels: [] })
-    store.spaces.push(scarpa.ecs.record("ground-interior", scarpa.contracts.Space {
-        id: "ground-interior",
-        name: "Ground floor interior (declared boundary list, not an inferred room)",
-        boundary_ids: ["south-wall", "north-wall", "east-wall", "west-wall", "partition-ground", "slab-ground", "slab-upper", "curved-screen"],
+    // Declared spaces: declared boundary lists with AUTHORED 2D footprint
+    // profiles (world XY). Floor area and perimeter are closed-form
+    // measurements of these authored profiles; no room detection or area
+    // inference is performed. The ground and upper floors are split by the
+    // declared partitions into south and north rooms; the curved screen is
+    // an authored hole in the ground-floor south room and the circular
+    // atrium is an authored hole in the upper-floor south room.
+    let screen_hole = scarpa.profile.reversed_ring(curved_screen_profile().outer)
+    let atrium_hole = scarpa.profile.reversed_ring(scarpa.profile.circle_ring_ccw(8_500_000, 1_600_000, 800_000)?)
+    let ground_south_footprint = rect_footprint(250_000, 262_500, 11_750_000, 4_200_000, [screen_hole])?
+    let ground_north_footprint = rect_footprint(250_000, 4_350_000, 11_750_000, 6_750_000, [])?
+    let upper_south_footprint = rect_footprint(250_000, 262_500, 11_750_000, 4_200_000, [atrium_hole])?
+    let upper_north_footprint = rect_footprint(250_000, 4_350_000, 11_750_000, 6_750_000, [])?
+    let garden_footprint = rotated_rect_footprint(studio_frame, 200_000, 200_000, 3_800_000, 2_800_000)?
+    store.entities.push(scarpa.ecs.Entity { id: "ground-south-interior", kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("ground-south-interior", scarpa.contracts.Space {
+        id: "ground-south-interior",
+        name: "Ground floor south room",
+        boundary_ids: ["south-wall", "east-wall", "west-wall", "partition-ground", "slab-ground", "curved-screen"],
         closure: .DeclaredBoundaries,
+        footprint: .Some(ground_south_footprint),
+        level_id: .Some("ground"),
     }))
-    store.entities.push(scarpa.ecs.Entity { id: "upper-interior", kind: .Space, kernels: [] })
-    store.spaces.push(scarpa.ecs.record("upper-interior", scarpa.contracts.Space {
-        id: "upper-interior",
-        name: "Upper floor interior (declared boundary list, not an inferred room)",
-        boundary_ids: ["south-wall", "north-wall", "east-wall", "west-wall", "partition-upper", "slab-upper", "slab-roof"],
+    store.entities.push(scarpa.ecs.Entity { id: "ground-north-interior", kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("ground-north-interior", scarpa.contracts.Space {
+        id: "ground-north-interior",
+        name: "Ground floor north room",
+        boundary_ids: ["north-wall", "east-wall", "west-wall", "partition-ground", "slab-ground"],
         closure: .DeclaredBoundaries,
+        footprint: .Some(ground_north_footprint),
+        level_id: .Some("ground"),
+    }))
+    store.entities.push(scarpa.ecs.Entity { id: "upper-south-interior", kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("upper-south-interior", scarpa.contracts.Space {
+        id: "upper-south-interior",
+        name: "Upper floor south room",
+        boundary_ids: ["south-wall", "east-wall", "west-wall", "partition-upper", "slab-upper"],
+        closure: .DeclaredBoundaries,
+        footprint: .Some(upper_south_footprint),
+        level_id: .Some("upper"),
+    }))
+    store.entities.push(scarpa.ecs.Entity { id: "upper-north-interior", kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("upper-north-interior", scarpa.contracts.Space {
+        id: "upper-north-interior",
+        name: "Upper floor north room",
+        boundary_ids: ["north-wall", "east-wall", "west-wall", "partition-upper", "slab-upper"],
+        closure: .DeclaredBoundaries,
+        footprint: .Some(upper_north_footprint),
+        level_id: .Some("upper"),
     }))
     store.entities.push(scarpa.ecs.Entity { id: "garden-interior", kind: .Space, kernels: [] })
     store.spaces.push(scarpa.ecs.record("garden-interior", scarpa.contracts.Space {
         id: "garden-interior",
-        name: "Garden room interior (declared boundary list, not an inferred room)",
+        name: "Garden room",
         boundary_ids: ["garden-wall-south", "garden-wall-north", "garden-wall-west", "garden-wall-east", "garden-slab"],
         closure: .DeclaredBoundaries,
+        footprint: .Some(garden_footprint),
+        level_id: .Some("ground"),
     }))
 
     // Level hosting and grid alignment references (declared, never inferred).
@@ -607,7 +677,7 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
     let house = scarpa.model.Building {
         schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
         id: "ordinary-house",
-        name: "Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)",
+        name: "Two-storey house with garden room (authored synthetic example, not a surveyed building)",
         materials: materials,
         entities: store,
         site: scarpa.analysis.Site {

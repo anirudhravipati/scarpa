@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="890" viewBox="0 0 1120 890" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>ordinary-house - Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building) (plan:ground evaluated-geometry diagnostic)</title>
+<title>ordinary-house - Two-storey house with garden room (authored synthetic example, not a surveyed building) (plan:ground evaluated-geometry diagnostic)</title>
 <desc>Deterministic orthographic SVG of Scarpa's evaluated geometry and material fields; not a photoreal render.</desc>
 <rect x="0" y="0" width="1120" height="890" fill="#F1EEE7"/>
-<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">ordinary-house - Two-storey house with garden room (authored synthetic Phase 1 example, not a surveyed building)</text>
+<text x="36" y="38" font-size="21" font-weight="700" fill="#1B222A">ordinary-house - Two-storey house with garden room (authored synthetic example, not a surveyed building)</text>
 <text x="36" y="60" font-size="12.5" fill="#4B5560">Scarpa evaluated-geometry diagnostic | plan:ground view | orthographic | looking down -Z; +X right, +Y up; horizontal plan cut at z=1.2 m; cut poche at the plane, evaluated surfaces below</text>
-<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 5a7fb77380a2 | 23 geometry entities | 26 prisms | 0 height cells | 11 profile regions | bbox 17.9641 x 8.2 x 5.85 m</text>
+<text x="36" y="79" font-size="11.5" fill="#4B5560">Static evaluated model | design 13be9e55ca69 | 23 geometry entities | 26 prisms | 0 height cells | 11 profile regions | bbox 17.9641 x 8.2 x 5.85 m</text>
 <text x="36" y="96" font-size="11.5" fill="#4B5560">Faces from evaluated solids after CSG | 26 evaluated material patches | 1680 drawn visible fragments after exact occlusion clipping | 218 viewer-facing faces</text>
 <rect x="36" y="104" width="788" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <rect x="836" y="104" width="248" height="560" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>

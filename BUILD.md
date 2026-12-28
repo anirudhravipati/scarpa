@@ -1,6 +1,6 @@
 # Building and verifying Scarpa Core v2
 
-This is the build guide for `feature/scarpa-phase1-geometry`. It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md) and for the public query/command surface [docs/sdk.md](docs/sdk.md).
+This is the build guide for `feature/scarpa-phase2-documentation`. It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md) and for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md).
 
 ## Toolchain
 
@@ -53,47 +53,53 @@ blood lint src tests
 
 # Native CLI.
 New-Item -ItemType Directory -Force build
-blood build -o build/scarpa-phase1.exe
+blood build -o build/scarpa-phase2.exe
 ```
 
 Do not substitute the VM test engine for the native suite: this branch uses host-backed shared world state and deterministic native effects. WebAssembly and other compiler/toolchain versions are not part of the validation claim.
 
 ## CLI
 
-The commands operate on building JSON. Version-1 rectangular inputs and version-2 buildings are migrated explicitly (v1 → v2 → v3); saved buildings are schema version 3, which adds optional levels, grids and element level/grid references (omitted from JSON when empty, so pre-Phase-1 designs persist without them).
+The commands operate on building JSON. Version-1 rectangular inputs and version-2/3 buildings are migrated explicitly (v1 → v2 → v3 → v4, with the explicit `migrate_v2_to_v3` and `migrate_v3_to_v4` steps); saved buildings are schema version 4, which adds the optional authored space footprint profile and declared space level binding (both omitted from JSON when absent, so migrated pre-Phase-2 designs persist without them and keep their design hashes).
 
 ```powershell
 # Report the bundled v1 wall after explicit migration.
 blood run -- examples/insulated-wall.scarpa.json
 
 # Use the built executable.
-.\build\scarpa-phase1.exe help
-.\build\scarpa-phase1.exe load examples\insulated-wall.scarpa.json build\wall-v2.scarpa.json
+.\build\scarpa-phase2.exe help
+.\build\scarpa-phase2.exe load examples\insulated-wall.scarpa.json build\wall-v2.scarpa.json
 
 # Six-event inspection: Sense, Move, Wait, metric, atomic assembly edit, Sense.
-.\build\scarpa-phase1.exe run examples\insulated-wall.scarpa.json build\journal.scarpa.json build\after.scarpa.json
+.\build\scarpa-phase2.exe run examples\insulated-wall.scarpa.json build\journal.scarpa.json build\after.scarpa.json
 
 # Re-solve from the original building and compare the complete replay.
-.\build\scarpa-phase1.exe replay build\wall-v2.scarpa.json build\journal.scarpa.json build\replayed-journal.scarpa.json build\replayed-after.scarpa.json
+.\build\scarpa-phase2.exe replay build\wall-v2.scarpa.json build\journal.scarpa.json build\replayed-journal.scarpa.json build\replayed-after.scarpa.json
 
 # Generate and then reload the synthetic wave-field roof fixture (rectangle + wave/material fields).
-.\build\scarpa-phase1.exe example wave-field-roof examples\wave-field-roof.scarpa.json
-.\build\scarpa-phase1.exe examples\wave-field-roof.scarpa.json
+.\build\scarpa-phase2.exe example wave-field-roof examples\wave-field-roof.scarpa.json
+.\build\scarpa-phase2.exe examples\wave-field-roof.scarpa.json
 
-# Generate and reload the authored ordinary-house example (profiles, arcs, holes, arbitrary yaw, levels, grids).
-.\build\scarpa-phase1.exe example ordinary-house examples\ordinary-house.scarpa.json
-.\build\scarpa-phase1.exe render examples\ordinary-house.scarpa.json build\house-plan.svg plan:ground:1200
-.\build\scarpa-phase1.exe render examples\ordinary-house.scarpa.json build\house-section.svg section:x:6000:-x
+# Generate and reload the authored ordinary-house example (profiles, arcs, holes, arbitrary yaw, levels, grids, declared spaces).
+.\build\scarpa-phase2.exe example ordinary-house examples\ordinary-house.scarpa.json
+.\build\scarpa-phase2.exe render examples\ordinary-house.scarpa.json build\house-plan.svg plan:ground:1200
+.\build\scarpa-phase2.exe render examples\ordinary-house.scarpa.json build\house-section.svg section:x:6000:-x
+
+# Phase 2 schedules (text or SVG by output extension) and an A2 documentation sheet.
+.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json build\house-spaces.txt spaces
+.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json build\house-openings.svg openings
+.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json build\house-takeoff.txt takeoff
+.\build\scarpa-phase2.exe sheet examples\ordinary-house.scarpa.json build\house-sheet-a101.svg A101 "General arrangement: plan, section, door/window schedule" plan:ground:1200@100 section:x:6000:-x@100 schedule:openings
 
 # Deterministic orthographic SVG diagnostic of the evaluated model on the core Scene.
-.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
-.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
-.\build\scarpa-phase1.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
-.\build\scarpa-phase1.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
-.\build\scarpa-phase1.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
+.\build\scarpa-phase2.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
+.\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
-`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`.
+`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules.
 
 A valid journal is a completed deterministic inspection round, not an accepted prefix. It must contain the full event sequence generated by that round. A partial or empty journal is not a replayable checkpoint. Subsequent no-op ticks do not add events or change the exact replay result. The scripted inspector is one bounded edit round per nominal building; a second run on an already-edited stack is explicitly rejected as `Unsupported` (fresh nominal building required), and buildings without exactly one scripted inspector are unsupported. Native run/replay errors preserve the detailed model reason in stderr. Malformed journal JSON diagnostics name the actual journal path with byte/field/expected/found details; replay/model diagnostics name both building and journal paths.
 
@@ -105,8 +111,9 @@ For a multi-scenario building, use `quantity_report_for_scenario` at the API lay
 
 - Integer micrometres for coordinates, profiles, extrusions, layer thicknesses, and opening positions. `1_000_000 µm = 1 m`; +Z is up. The supported bounded domain is `±10^15 µm`, heights/positive dimensions up to `10^15 µm`; source transforms, opening extents/overlap, instance grids and bounds are range-checked before addition or rotation. Local frames support `CounterclockwiseFromLocalX` only; `ClockwiseFromNorth` local frames reject explicitly, while `Site` metadata may retain clockwise orientation. Arbitrary yaw about +Z is supported: quarter turns keep the exact integer transform (zero numeric tolerance), other angles rotate in f64 and round to micrometres (declared 1e-6 m tolerance); sloped/tilted 3D frames stay unsupported. Layer base/uniform thicknesses are bounded and coupled totals checked with `Unsupported` on overflow; instance grid origins/steps and extreme placements are validated at load (zero counts invalid; counts are unsigned).
 - Phase 1 profiles (`scarpa.profile`) are closed integer-micrometre rings of line and circular-arc segments (endpoint + signed millidegree sweep, |sweep| < 360°) with clockwise holes. Profile areas, perimeters and extruded volumes are closed-form in the arc geometry; drawing, triangulation and cut clipping tessellate arcs into chords with sagitta at most 500 µm + 1 µm rounding and at most 1024 chords per ring (larger arcs reject typed `Unsupported`). Profile subtract-chain cuts must be full-height and stay strictly inside the outer profile as disjoint holes; partial-height, boundary-crossing, overlapping, nested or oblique-plane cases reject typed `Unsupported` rather than approximating.
-- The committed `examples/wave-field-roof.scarpa.json` is persisted at schema version 3 (regenerated once from the Phase 0 schema-2 file: the only changed line is the `schema_version` leaf; geometry, design digest, renders and run/replay outputs are unchanged).
-- Levels (`scarpa.datums.Level`) are ordered with strictly increasing elevations and storey heights equal to the next elevation difference; grids are labelled axis families with normalized direction and optional exact spacing. Plan cuts resolve a declared level plus cut height (default 1200 mm); section cuts are axis-aligned vertical planes looking toward a named direction (`section:<x|y>:<offset_mm>:<look>`). Derived `ElementReport`s give exact volumes (gross outer leaf minus holes/cuts), exact exposed boundary surface (shared faces of touching prism/height-cell fragments dissolved; a single profile extrusion as 2*area + perimeter*length) and exact projected footprint (union of overlapping footprints; profile area for vertical extrusions; length * horizontal profile extent for horizontal extrusions), plus openings and holes, independently of the projected 1D thermal kernel (which rejects profile hosts typed). An opening that reaches an element edge removes the adjacent edge strip and has no reveal there. `Space` stays a declared boundary list: no automatic room detection or inferred areas.
+- The committed `examples/wave-field-roof.scarpa.json` is persisted at schema version 4 (regenerated from the Phase 1 schema-3 file: the only changed line is the `schema_version` leaf 3 → 4; geometry, design digest `7577213a4a30`, renders and run/replay outputs are unchanged).
+- Levels (`scarpa.datums.Level`) are ordered with strictly increasing elevations and storey heights equal to the next elevation difference; grids are labelled axis families with normalized direction and optional exact spacing. Plan cuts resolve a declared level plus cut height (default 1200 mm); section cuts are axis-aligned vertical planes looking toward a named direction (`section:<x|y>:<offset_mm>:<look>`). Derived `ElementReport`s give exact volumes (gross outer leaf minus holes/cuts), exact exposed boundary surface (shared faces of touching prism/height-cell fragments dissolved; a single profile extrusion as 2*area + perimeter*length) and exact projected footprint (union of overlapping footprints; profile area for vertical extrusions; length * horizontal profile extent for horizontal extrusions), plus openings and holes, independently of the projected 1D thermal kernel (which rejects profile hosts typed). An opening that reaches an element edge removes the adjacent edge strip and has no reveal there.
+- Declared spaces (`Space`, schema v4) stay declared boundary lists: no automatic room detection, flood fill or inferred areas. A space may carry an authored closed 2D footprint profile (`footprint`, world XY integer micrometres: counterclockwise outer ring, clockwise holes) and a declared `level_id`. `scarpa.spaces.space_report` claims a floor area and perimeter only from that authored footprint (closed-form, arc-exact) and checks the footprint lies inside the evaluated XY bounds of the declared boundaries; a boundary list alone reports no area. Open/self-intersecting rings, stray/nested holes, unknown boundary or level references and footprints outside their boundary bounds fail typed, never silently. Schedules (`scarpa.schedules`) print `FACTS 0 / DERIVED n / ESTIMATES 0` and sheets (`scarpa.sheet`) compose exact-scale view panels, schedules and a titleblock into deterministic A2 SVG — model-derived documentation, not a survey. See [docs/phase2-documentation.md](docs/phase2-documentation.md).
 - Right-handed local frames and explicitly named reference faces. Current coupled-wall support uses negative-Y exterior and positive-Y inward growth. Other reference frames and full 3D orientations are not silently approximated.
 - Versioned formulas with normalized surface coordinates `u,v ∈ [0,1]`. Wave and parametric evaluations are midpoint-height cells, not exact NURBS or curved solids. A wave's local midpoint error bound is `amplitude_um * 2π * cell_width_um / (2 * period_um) + 0.5 µm`; the wave-field roof fixture reports about `235619.949 µm`, not an incorrectly unit-scaled value.
 - Thermal resistance is `Rsi + Σ(thickness_m / conductivity) + Rse`. Areas/integrals and heat flow use an explicit steady/static 1D model. The material-property schema and report provenance carry units and revision information.
@@ -201,5 +208,333 @@ busier host than the first PR #6 session
 (p95 spreads are wide and absolute latencies are higher for baseline and new
 alike); paired baseline/new medians differ by within-run noise and show no
 systematic Phase 1 regression.
+
+For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.
+
+## Checkpoint validation — 2026-12-28 (Phase 2 documentation, schedules and takeoff)
+
+Measured on this Windows host with Blood 0.0.23 and LLVM 23.1.7 on the
+`feature/scarpa-phase2-documentation` head (built from merged main `d06223b`):
+
+- `blood pkg fetch` → `pkg: 2 verified dependencies`.
+- `blood check --all-errors` → `ok: check`.
+- `blood lint src tests` → `ok: 0 lint findings`.
+- `blood build -o build/scarpa-phase2.exe` → `ok: built scarpa.cli.main`.
+- `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching --engine native --timeout 120`
+  → **159 of 159 passed** (`listed=0 picked=159 executed=159 passed=159 failed=0 skipped=0 refused=0`):
+  the 147 Phase 1/Phase 0 tests plus the 12 new tests of
+  `tests/phase2_tests.blood` (declared-space closed-form areas and
+  non-inference; typed space failures for unknown references, open/bow-tie
+  rings, stray holes, out-of-bounds footprints and unevaluable boundaries;
+  schedules computed from the evaluated model with hand-checked oracles;
+  opening/takeoff schedules following the insulated-wall inspection edit;
+  deterministic schedule text/SVG with register, digest and escaping; sheet
+  view panels at exact scale with typed fit failure; sheet composition with
+  titleblock, register and byte determinism; typed sheet failures (unknown
+  level, zero/bad scale, panel count, schedule fit, blank id/title);
+  schema v3 → v4 migration preserving hashes, spaces and digests; SDK
+  space/schedule/sheet queries and typed errors; CLI `schedule`/`sheet`
+  commands with exit codes, diagnostics and no output file on failure;
+  committed artifacts byte-identical to regeneration). Existing tests were
+  updated in place for schema version 4 (core, SDK, legacy migration, Phase 1
+  and the scene/renderer helper fixtures; the Phase 1 migration test now also
+  exercises the explicit `migrate_v2_to_v3` → `migrate_v3_to_v4` steps).
+- Committed artifacts regenerated and byte-checked by
+  `tests/phase2_tests.blood`:
+  - `examples/ordinary-house.scarpa.json` — schema v4 with five declared
+    spaces carrying authored footprint profiles (ground/upper split into
+    south/north rooms, annular curved-screen hole, circular atrium hole,
+    30°-rotated garden room); design digest `d0e3ad6c57bc` (previously
+    `5a7fb77380a2`, because the design identity now includes the declared
+    spaces); geometry, levels, grids and annotations unchanged.
+  - the five `docs/renders/ordinary-house-*.svg` — exactly one changed line
+    each: the design digest in the facts line (`5a7fb77380a2` →
+    `d0e3ad6c57bc`). `wall-*.svg` and `wave-field-*.svg` are byte-identical
+    to Phase 1.
+  - `examples/wave-field-roof.scarpa.json` — one changed line
+    (`schema_version` 3 → 4); design digest `7577213a4a30` unchanged.
+  - new: `docs/schedules/ordinary-house-{spaces,openings,takeoff}.{txt,svg}`
+    (`FACTS 0 / DERIVED 19 | 33 | 149 / ESTIMATES 0`) and
+    `docs/renders/ordinary-house-sheet-a101.svg` (`FACTS 0 / DERIVED 30 /
+    ESTIMATES 0`; plan `plan:ground:1200` and section `section:x:6000:-x` at
+    exact 1:100 plus the door/window schedule).
+- Wall/wave design digests unchanged (`6b222819a37c` / `7577213a4a30`), as are
+  the layered-wall (`12c091dbb8d0`) and high-rise (`eb6bdb1c8aa1`) fixture
+  digests checked by the native suites. Native `run` / `replay` on
+  `examples/insulated-wall.scarpa.json` stay byte-identical (same tests).
+- CLI smoke: `scarpa schedule … spaces|openings|takeoff` writes `.txt` or
+  `.svg` by extension, exits 0 and prints the register line; `scarpa sheet …
+  A101 "General arrangement: plan, section, door/window schedule"
+  plan:ground:1200@100 section:x:6000:-x@100 schedule:openings` writes the
+  committed A101 SVG; usage errors (wrong kind, wrong extension, bad panel,
+  `@0` denominator, `front`, missing arguments) exit 2; typed failures
+  (`plan:attic`, 1:10 panel too large, missing input) exit 1 with a
+  `scarpa sheet for <path>: …` / `scarpa schedule for <path>: …` stderr
+  diagnostic and no output file.
+- Measured latency and peak memory on this host (Python `subprocess` +
+  `GetProcessMemoryInfo`, one warm-up discarded, 11 measured runs each;
+  baseline = `build\scarpa-baseline.exe` built from merged main `d06223b`,
+  both executables reading the same inputs — schema-3 copies of the
+  wave-field and ordinary-house fixtures for the baseline and the candidate
+  alike, the candidate migrating them explicitly to v4):
+
+| Workload | baseline p50 ms | phase2 p50 ms | phase2 p95 ms | baseline peak WS MB | phase2 peak WS MB | phase2 peak private MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| wall report | 18.12 | 20.62 | 31.77 | 5.84 | 5.86 | 3.40 |
+| wall render axonometric | 33.75 | 28.67 | 35.80 | 6.15 | 6.16 | 3.54 |
+| wave report | 67.87 | 71.36 | 80.84 | 11.76 | 11.88 | 11.38 |
+| wave render axonometric | 94.92 | 89.95 | 107.24 | 10.96 | 11.02 | 10.75 |
+| ordinary-house report | 25.93 | 29.71 | 38.55 | 6.29 | 6.35 | 3.70 |
+| ordinary-house render axonometric | 42.60 | 56.16 | 66.11 | 7.26 | 7.29 | 4.93 |
+| ordinary-house render plan:ground | 105.66 | 132.04 | 158.76 | 8.36 | 8.40 | 6.30 |
+| ordinary-house render section | 43.81 | 46.26 | 52.56 | 6.85 | 6.93 | 4.39 |
+| ordinary-house schedule takeoff (txt, new) | n/a | 34.09 | 51.48 | n/a | 6.57 | 3.68 |
+| ordinary-house schedule spaces (txt, new) | n/a | 36.62 | 48.44 | n/a | 6.50 | 3.69 |
+| ordinary-house schedule openings (svg, new) | n/a | 37.76 | 47.24 | n/a | 6.53 | 3.68 |
+| ordinary-house sheet A101 (svg, new) | n/a | 135.86 | 185.18 | n/a | 8.32 | 6.24 |
+
+A second, paired interleaved run (17 alternating pairs per workload,
+baseline/candidate order swapped every pair) separated host drift from any
+change in the shared workloads: ordinary-house report +2.9 ms, render
+axonometric +2.6 ms, render plan:ground −16.9 ms, render section +6.6 ms,
+wall render axonometric −2.0 ms, wave render axonometric +8.7 ms. The
+deltas alternate in sign and sit inside the run-to-run spread (p95 46–210
+ms on a busy host); there is no systematic regression, and peak memory is
+unchanged (within 0.1 MB on every shared workload). The candidate performs
+the explicit schema-3 → v4 migration (an extra validation pass) when reading
+legacy input, which is bounded by the same JSON/validation cost class.
+
+### Phase 2 review-fix successor — 2026-12-28
+
+One clean successor commit on `feature/scarpa-phase2-documentation` (not an
+amend of `0379ce7`) folds in the independent review's HOLD findings and the
+Staff Architect's two legibility defects. No new features and no schema
+change; wall/wave digests unchanged (`6b222819a37c` / `7577213a4a30`), as are
+layered `12c091dbb8d0` and high-rise `eb6bdb1c8aa1`; wall run/replay stays
+byte-identical.
+
+- **F1 sheet DERIVED undercount.** The embedded spaces schedule panel prints
+  four numeric totals (declared-space count, with-area, without-area, total
+  area); the panel now adds `derived += 4` instead of 3. A spaces-only sheet
+  for the ordinary house reports `FACTS 0 / DERIVED 14 / ESTIMATES 0` (was 13
+  for 14 printed values); an openings-only sheet is 28, a takeoff-only sheet
+  77, the A102 sheet (spaces + takeoff + axonometric) 92, A101 stays 30.
+- **F2 as-built honesty in the titleblock.** The Model value branches on
+  `model_is_nominal` exactly like the register line: a nominal model says
+  `nominal source, not a surveyed building`; an as-built representation says
+  `includes as-built survey representation; surveyed facts not counted`
+  (never "nominal source").
+- **F3 titleblock horizontal fit.** New deterministic text-width estimate
+  `scarpa.scene.text_width_em` (conservative per-code-point em table;
+  non-ASCII counts as 1.0 em) and `scarpa.scene.wrap_em` (space wrap plus
+  hard break of over-long tokens by code point). The sheet id at font 9.0,
+  title lines at 3.0, every label value at 2.4 and material ids at 2.25 are
+  wrapped inside the 120 mm titleblock column where the layout allows, and
+  every line is width-checked fail-closed: a 120-character sheet id or a
+  40-character CJK id fails typed `Unsupported` (`sheet titleblock fit`); a
+  104-character unbroken title token or 122-character building id wraps
+  inside the column. Panel captions, schedule table cells and wrapped table
+  notes are width-checked the same way (`sheet panel caption fit`,
+  `sheet table cell fit`).
+- **A1 schedule SVG header collisions.** Standalone schedule SVG tables now
+  measure column widths from the actual header and cell text (11.5 px bold
+  header, 10.5 px cells, 12 px pad), span the 1064 px table width with slack
+  in the last column, wrap header/footer text to the width, and widen the
+  canvas deterministically when measured columns need more room (takeoff
+  canvas 1165 px). Content beyond a 2600 px table budget fails typed
+  (`schedule table width`) instead of overlapping. The three committed
+  schedule SVGs were regenerated; takeoff row values are unchanged and only
+  the opening-hosted walls' note wording changed.
+- **A2 datum label legibility.** `place_annotation_label` in `render.blood`
+  right-aligns a horizontal datum label just before the line's left end when
+  it fits inside the clip rectangle (sheet panels: labels sit in the left
+  panel margin, outside the section geometry); otherwise the label stays at
+  the line start and, when its measured box overlaps the drawn geometry box,
+  a panel-coloured knockout rectangle is emitted before the text (diagnostic
+  `#FBFAF7`, sheet white). Labels that do not touch geometry (roof datum,
+  plan grid labels) get no knockout. `ordinary-house-section-x6m.svg` and
+  `ordinary-house-elevation.svg` were regenerated with two knockout rects
+  each; the A101 sheet's section labels moved into the left margin (its
+  plan "1/2/3" grid labels shifted 3.9 mm left of the line end); the plan
+  render and wall/wave renders are unaffected by label placement. **The
+  knockout placement recorded in this bullet was superseded by successor 2
+  below: the knockout rects were removed and the standalone diagnostic now
+  reserves a left datum gutter so labels never cover geometry.**
+- **Cheap polish.** The ordinary-house building name is now phase-neutral
+  ("Two-storey house with garden room (authored synthetic example, not a
+  surveyed building)"), changing the design digest to **`13be9e55ca69`**
+  (the five renders, schedule outputs and sheet carry the new name/digest).
+  Takeoff gross elevation uses the face the declared openings are cut in
+  when an element hosts openings (host-frame X extent × height), fixing the
+  mixed-face pier case (0.8 × 3.0 m pier with a 0.4 × 1.3 m opening: gross
+  2.4 m², opening 0.52 m², net 1.88 m² — not a 3.0 × 3.0 end face). A
+  schedule-only sheet builds no Scene and works without evaluable geometry.
+  `scarpa sheet` rejects a non-`.svg` output path (exit 2). The sheet CLI
+  example title is "General arrangement: plan, section and door/window
+  schedule"; docs note that schedule totals are computed from unrounded
+  values, that a building with preserved Mesh geometry fails the takeoff
+  typed (exit 1, no file), and that `host_level` is the host element's
+  declared level.
+- **Gate (successor head).** `blood pkg fetch` → `pkg: 2 verified dependencies`;
+  `blood check --all-errors` → `ok: check`; `blood lint src tests` →
+  `ok: 0 lint findings`; `blood build -o build/scarpa-phase2.exe` →
+  `ok: built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test
+  --all-reaching --engine native --timeout 120` → **164 of 164 passed**
+  (`listed=0 picked=164 executed=164 passed=164 failed=0 skipped=0 refused=0`):
+  the 159 previous tests plus 5 new tests in `tests/phase2_tests.blood` (17
+  in the Phase 2 suite) — sheet derived-count/representation honesty
+  (F1/F2), titleblock wrapping and typed fit (F3), measured schedule SVG
+  columns and table-width failure (A1), datum-label knockout and margin
+  placement (A2), and the pier opening-face takeoff.
+- **Committed artifacts changed in the successor.** `examples/ordinary-house.scarpa.json`
+  (name only; digest `13be9e55ca69`); `docs/schedules/ordinary-house-*.{txt,svg}`
+  (name, digest, takeoff note wording, measured SVG columns / wider takeoff
+  canvas); `docs/renders/ordinary-house-{axonometric,top,plan-ground}.svg`
+  (name and digest lines only); `docs/renders/ordinary-house-section-x6m.svg`
+  and `...-elevation.svg` (name, digest, two knockout rects each);
+  `docs/renders/ordinary-house-sheet-a101.svg` (title wording, name, digest,
+  measured titleblock wrapping, section labels in the left margin, plan
+  grid labels shifted left). Regeneration after the final rebuild reproduced
+  every file byte-identically.
+- **Refreshed measurements (successor head; same host; 11 runs after one
+  warm-up; Python `subprocess` + `GetProcessMemoryInfo`; baseline =
+  `build\scarpa-baseline.exe` from main `d06223b`; both executables read the
+  same schema-3 fixture copies for shared workloads):**
+
+| Workload | baseline p50 ms | phase2 p50 ms | phase2 p95 ms | baseline peak WS MB | phase2 peak WS MB | phase2 peak private MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| wall report | 18.23 | 18.11 | 20.95 | 5.84 | 5.88 | 3.40 |
+| wall render axonometric | 29.04 | 25.14 | 32.21 | 6.16 | 6.21 | 3.54 |
+| wave report | 59.32 | 59.07 | 66.69 | 11.80 | 11.85 | 11.39 |
+| wave render axonometric | 77.25 | 77.33 | 91.76 | 10.96 | 11.03 | 10.74 |
+| ordinary-house report | 26.06 | 25.53 | 33.34 | 6.29 | 6.36 | 3.70 |
+| ordinary-house render axonometric | 42.43 | 45.78 | 52.15 | 7.26 | 7.32 | 4.92 |
+| ordinary-house render plan:ground | 91.57 | 102.83 | 127.04 | 8.34 | 8.37 | 6.24 |
+| ordinary-house render section | 26.54 | 27.22 | 30.32 | 6.85 | 6.93 | 4.39 |
+| ordinary-house schedule takeoff (txt, new) | n/a | 20.96 | 22.41 | n/a | 6.54 | 3.68 |
+| ordinary-house schedule spaces (txt, new) | n/a | 29.41 | 33.47 | n/a | 6.51 | 3.68 |
+| ordinary-house schedule openings (svg, new) | n/a | 31.49 | 37.73 | n/a | 6.57 | 3.69 |
+| ordinary-house sheet A101 (svg, new) | n/a | 95.80 | 100.53 | n/a | 8.33 | 6.25 |
+
+Paired interleaved re-run (17 alternating pairs per shared workload):
+ordinary-house report +0.6 ms, render axonometric −3.0 ms, render
+plan:ground −0.9 ms, render section +1.3 ms, wall render axonometric −2.5 ms,
+wave render axonometric −1.3 ms — all inside run-to-run noise; no systematic
+regression. Peak working set is unchanged on shared workloads (within 0.08
+MB); the schedule-only sheet skips Scene construction (95.8 ms p50 vs the
+earlier 135.9 ms session, 8.33 MB peak working set).
+
+
+### Phase 2 review-fix successor 2 — 2026-12-28 (datum labels clear of geometry, no masks)
+
+One narrow successor commit on top of `c6464a5` (not an amend). The Staff
+Architect's re-check HOLD found that the standalone diagnostic renders
+`docs/renders/ordinary-house-section-x6m.svg` and
+`docs/renders/ordinary-house-elevation.svg` still carried the
+`#FBFAF7` knockout rectangles from the previous A2 fix, and those rectangles
+masked evaluated geometry (the porch column bottom and the wall base). This
+supersedes the knockout approach recorded above; the sheet A101, schedules,
+plan/axonometric/top renders and wall/wave renders are unchanged.
+
+- **Standalone diagnostic: left datum gutter, no masks.** `render_scene` now
+  reserves a left gutter when the view carries horizontal level-datum
+  annotations (`datum_label_gutter`): the fit rectangle starts at
+  `FIT_X + gutter`, where `gutter` is the widest `LevelDatum` label measured
+  with `scarpa.scene.text_width_em` at the 9.5 px annotation font plus a 4 px
+  label gap and a 12 px plot-edge margin (ordinary house: 103.17 + 16 =
+  119.17 px). The drawing therefore starts at x = 189.17 px and every datum
+  label is right-aligned in the gutter, ending 4 px before its dashed line
+  start (lines from x = 153.12 px). No knockout/mask rectangle is drawn:
+  evaluated geometry is never erased, severed or covered. Views without level
+  annotations (plans with grid labels, uncut axonometric/top views) keep
+  gutter 0 and their exact previous fit.
+- **Knockout removed everywhere.** `place_annotation_label` /
+  `knockout_rect` are replaced by `annotation_label_position`; neither the
+  diagnostic document nor the sheet panel path emits a mask rectangle. Sheet
+  panels keep the same right-aligned margin placement and their output is
+  byte-identical (A101 section labels still at x = 276.98 / 278.43 / 286.38 mm,
+  no knockout rects).
+- **Committed SVGs changed by this commit:** only
+  `docs/renders/ordinary-house-section-x6m.svg` and
+  `docs/renders/ordinary-house-elevation.svg` — regenerated with the gutter
+  fit, labels at x = 45.95 / 51.46 / 81.67 px (y = 559.33 / 339.51 / 141.68 and
+  448.81 / 348.47 / 258.17 px), datum lines from x = 153.12 px, the two former
+  knockout rectangles removed, geometry drawn at the gutter-reduced scale
+  (73.27 px/m section, 33.44 px/m elevation; the same polygons at the
+  gutter-reduced width-limited fit). `ordinary-house-{axonometric,top,plan-ground}.svg`,
+  `ordinary-house-sheet-a101.svg`, all `docs/schedules/*`, both examples'
+  JSON, and the wall/wave-field SVGs are byte-identical to `c6464a5`.
+- **Tests.** The Phase 2 datum-label test now asserts: standalone section and
+  elevation datum labels end left of the minimum polygon x (clear of drawn
+  geometry), no solid `#FBFAF7` rect precedes a label, plan grid labels keep
+  gutter 0 (polygon min x 70.0), and the A101 sheet keeps its margin label
+  positions with no `#FFFFFF` knockout rect. 164 tests total (unchanged
+  count; the existing test was rewritten, no test removed).
+- **Gate (successor 2 head).** `blood pkg fetch` → `pkg: 2 verified
+  dependencies`; `blood check --all-errors` → `ok: check`; `blood lint src
+  tests` → `ok: 0 lint findings`; `blood build -o build/scarpa-phase2.exe` →
+  `ok: built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test
+  --all-reaching --engine native --timeout 120` → **164 of 164 passed**;
+  committed artifacts regenerated byte-identically; wall/wave digests
+  unchanged (`6b222819a37c` / `7577213a4a30`), layered `12c091dbb8d0` and
+  highrise `eb6bdb1c8aa1` unchanged; wall run→replay byte-identical.
+
+
+### Phase 2 review-fix successor 3 — 2026-12-28 (bounded datum-label gutter, guarded fit scale)
+
+One narrow successor commit on top of `790c09c` (not an amend), fixing the
+reviewer's Medium finding that the unbounded datum-label gutter made the fit
+width negative for valid buildings with a long declared level name (76 `M`
+characters gave an exit-0 SVG with mirrored geometry, an off-canvas 5e12 m
+scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
+11 px / 2.5 px sliver).
+
+- **Bounded gutter with typed failure.** `datum_label_gutter` now refuses a
+  label whose gutter would leave less than `MIN_DATUM_FIT_WIDTH = 360` px of
+  the 720 px fit width: it fails typed `Unsupported` (feature `datum label
+  gutter width`) with the measured label width, the needed gutter and the
+  360 px minimum in the detail. `scarpa render` exits 1, prints
+  `scarpa render for <path>: unsupported datum label gutter width: …` and
+  writes no output file. `Level` names stay free text with no length bound;
+  only the diagnostic fit is bounded. Inside the budget the gutter grows with
+  the label and the drawing keeps the full remaining fit width (30 uppercase
+  `M` + ` +0.000 m` = 304.95 px label -> 320.95 px gutter -> 399.05 px fit;
+  a 34-character name still fits at a 360.86 px drawing width).
+- **Positive-scale guard.** After the fit scale is computed, `render_scene`
+  fails typed `Unsupported` (feature `non-positive view fit scale`) if the
+  scale is not positive and finite, so a negative or degenerate fit can never
+  emit mirrored geometry or a negative-pixel scale bar even if the gutter
+  bound ever changed. Deterministic; no file is written.
+- **Committed artifacts unchanged.** The ordinary-house gutter (119.17 px) is
+  inside the 360 px cap, so regeneration reproduces every committed artifact
+  byte-for-byte: the two regenerated standalone SVGs at `790c09c`
+  (`ordinary-house-section-x6m.svg`: geometry 189.17..790.00 px, labels
+  45.95 / 51.46 / 81.67 px, scale 2 m = 146.5 px; `ordinary-house-elevation.svg`:
+  scale 5 m = 167.2 px) stay exactly as the Staff Architect accepted them;
+  sheet A101, plan/top/axonometric renders, schedules, examples JSON and
+  wall/wave-field SVGs are byte-identical. No committed SVG changed in this
+  commit.
+- **Tests.** One new test in `tests/phase2_tests.blood` ("datum label gutter
+  is bounded: over-wide level labels fail typed and the fit scale stays
+  positive"): 35, 74, 75, 76, 120 and 150 `M` level names fail typed for
+  section and elevation through the library; the CLI render of the 76 `M`
+  fixture exits with failure, prints the diagnostic and writes no file; the
+  30 `M` case renders inside the cap with geometry 394.18..790.00 px (a
+  395.82 px drawing, not a sliver), every datum label ending left of the
+  geometry, a positive on-canvas scale cue (`2 m along +Y (96.5 px)`) and no
+  knockout; positive controls confirm the committed section/elevation scale
+  cues (146.5 px / 167.2 px) and geometry start (189.17 px); the existing
+  datum-label test gained positive controls proving `svg_has_label_knockout`
+  detects a real `#FBFAF7` / `#FFFFFF` knockout pattern (and ignores a
+  stroked panel-cell rect). **165 of 165 native tests pass.**
+- **Gate (successor 3 head).** `blood pkg fetch` -> `pkg: 2 verified
+  dependencies`; `blood check --all-errors` -> `ok: check`; `blood lint src
+  tests` -> `ok: 0 lint findings`; `blood build -o build/scarpa-phase2.exe`
+  -> `ok: built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test
+  --all-reaching --engine native --timeout 120` -> **165/165 passed**;
+  committed artifacts regenerate byte-identically; wall/wave design digests
+  unchanged (`6b222819a37c` / `7577213a4a30`), layered `12c091dbb8d0` and
+  highrise `eb6bdb1c8aa1` unchanged; wall run/replay byte-identical.
+
 
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.

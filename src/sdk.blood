@@ -123,6 +123,16 @@ pub enum Query {
     ElementReport { entity_id: str },
     /// Derived geometry reports for every entity owning geometry.
     ElementReports,
+    /// Declared-space report (floor area from its declared footprint, if any).
+    SpaceReport { space_id: str },
+    /// Declared spaces with declared-footprint floor areas.
+    SpaceSchedule,
+    /// Declared door/window openings with host, size, area and sill/head.
+    OpeningSchedule,
+    /// Per-element gross/net elevation takeoff and per-level totals.
+    TakeoffSchedule,
+    /// Composed documentation sheet (views, schedules, titleblock, register).
+    Sheet { spec: scarpa.sheet.SheetSpec },
 }
 
 /// Typed query result; every variant carries the model's own typed value or
@@ -147,6 +157,11 @@ pub enum QueryResult {
     Grids { grids: Vec<scarpa.datums.Grid> },
     ElementReport { report: scarpa.quantities.ElementReport },
     ElementReports { reports: Vec<scarpa.quantities.ElementReport> },
+    SpaceReport { report: scarpa.spaces.SpaceReport },
+    SpaceSchedule { schedule: scarpa.schedules.SpaceSchedule },
+    OpeningSchedule { schedule: scarpa.schedules.OpeningSchedule },
+    TakeoffSchedule { schedule: scarpa.schedules.TakeoffSchedule },
+    Sheet { summary: scarpa.sheet.SheetSummary },
 }
 
 fn opening_view(building: scarpa.model.Building, entry: scarpa.ecs.Entry<scarpa.ecs.Opening>) -> OpeningView {
@@ -253,6 +268,15 @@ fn run_query(building: scarpa.model.Building, request: Query) -> QueryResult fai
             let reports = scarpa.quantities.element_reports(building)?
             .ElementReports { reports: reports }
         },
+        .SpaceReport { space_id } => {
+            let _ = building.entities.entity(space_id)?
+            let report = scarpa.spaces.space_report(building, space_id)?
+            .SpaceReport { report: report }
+        },
+        .SpaceSchedule => .SpaceSchedule { schedule: scarpa.schedules.space_schedule(building)? },
+        .OpeningSchedule => .OpeningSchedule { schedule: scarpa.schedules.opening_schedule(building)? },
+        .TakeoffSchedule => .TakeoffSchedule { schedule: scarpa.schedules.takeoff_schedule(building)? },
+        .Sheet { spec } => .Sheet { summary: scarpa.sheet.render_sheet(building, spec)? },
     }
 }
 

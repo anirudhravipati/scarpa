@@ -164,6 +164,9 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
     emit_line("  scarpa render BUILDING.json OUTPUT.svg [VIEW] deterministic orthographic SVG")?
     emit_line("    VIEW: axonometric | top | elevation | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>")?
+    emit_line("  scarpa schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff   model-derived schedule table")?
+    emit_line("  scarpa sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...   sheet with titleblock and register line")?
+    emit_line("    PANEL: VIEW[@<scale_denominator>] (default 100 = 1:100) or schedule:spaces|openings|takeoff")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -383,6 +386,137 @@ priv fn render_command(arguments: Vec<str>, view: scarpa.render.View) -> () need
     emit_line("Rendered ${building.id} (${summary.view}) to ${arguments[2]}: ${summary.face_count} ${face_word}${quad_fragment}, ${summary.prism_count} prisms, ${summary.height_cell_count} height cells, ${summary.patch_count} evaluated material patches, materials: $material_list")?
 }
 
+/// Building input for the schedule/sheet commands: same typed diagnostics as
+/// the render command, prefixed with the command name.
+fn document_input(command: str, path: str) -> scarpa.model.Building needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: io_path } => {
+            let error = std.sys.IoError { kind: kind, path: io_path.clone() }
+            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: cannot read building input: ${std.text.show(error)} at $io_path")
+            fail error
+        },
+        _ => ?,
+    }
+    scarpa.model.Building.from_json(text) catch {
+        std.json.Bad { at, field, expected, found } => {
+            let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
+            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: invalid building JSON at byte $at: ${std.text.show(error.clone())}")
+            fail error
+        },
+        scarpa.model.ModelError.InvalidModel { detail } => {
+            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: invalid model: $detail")
+            fail scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+        },
+        scarpa.model.ModelError.UnknownId { kind, id } => {
+            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: unknown $kind: $id")
+            fail scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
+        },
+        scarpa.model.ModelError.InvalidSequence { expected, found } => {
+            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: invalid sequence expected $expected found $found")
+            fail scarpa.model.ModelError.InvalidSequence { expected, found }
+        },
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => {
+            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: non-monotonic tick $previous then $found")
+            fail scarpa.model.ModelError.NonMonotonicTick { previous, found }
+        },
+        scarpa.model.ModelError.Unsupported { feature, detail } => {
+            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: unsupported $feature: $detail")
+            fail scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+        },
+    }
+}
+
+/// Report a typed documentation failure on stderr and propagate it (exit 1).
+/// Nothing is written to the output path before the whole output is computed.
+fn fail_document(command: str, path: str, error: scarpa.model.ModelError) -> () needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
+    std.sys.Stdio.eprintln("scarpa ${command} for ${path}: ${model_error_detail(error)}")
+    fail error.clone()
+}
+
+fn schedule_command(arguments: Vec<str>, kind: scarpa.schedules.ScheduleKind) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let out_path = arguments[2].clone()
+    let building = document_input("schedule", path)?
+    let as_svg = out_path.ends_with(".svg")
+    let produced = if as_svg {
+        try { scarpa.schedules.render_schedule_svg(building, kind)? }
+    } else {
+        try { scarpa.schedules.render_schedule_text(building, kind)? }
+    }
+    let produced_attempt = produced
+    match produced_attempt {
+        .Ok(output) => {
+            std.sys.write_text(out_path, output)?
+            let register = try { scarpa.schedules.schedule_register_line(building, kind)? }
+            match register {
+                .Ok(line) => emit_line("Wrote ${kind.key()} schedule for ${building.id} to ${out_path}: ${line}")?,
+                .Err(error) => fail_document("schedule", path, error)?,
+            }
+        },
+        .Err(error) => fail_document("schedule", path, error)?,
+    }
+}
+
+fn parse_positive_u64(text: str) -> Option<u64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .None }
+    let value: u64 = 0
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+        if value > 100_000_000_000 { return .None }
+        value = value * 10 + (b - 48u8).to_u64()
+    }
+    if value == 0 || value > 100_000 { return .None }
+    .Some(value)
+}
+
+/// Sheet panel syntax: `VIEW[@<scale_denominator>]` (default 100 = 1:100) or
+/// `schedule:spaces|openings|takeoff`.
+fn parse_sheet_panel(text: str) -> Option<scarpa.sheet.SheetPanel> {
+    if text.starts_with("schedule:") {
+        let kind_text = text[9..text.len()].clone()
+        match scarpa.schedules.parse_schedule_kind(kind_text) {
+            .Some(kind) => return .Some(.Schedule { kind: kind }),
+            .None => return .None,
+        }
+    }
+    let denominator: u64 = 100
+    let view_text = text.clone()
+    if text.contains("@") {
+        let pieces = text.split("@")
+        if pieces.len() != 2 { return .None }
+        view_text = pieces[0].clone()
+        match parse_positive_u64(pieces[1].clone()) {
+            .Some(value) => denominator = value,
+            .None => return .None,
+        }
+    }
+    match scarpa.render.parse_view_spec(view_text) {
+        .Some(view) => .Some(.View { view: view, scale_denominator: denominator }),
+        .None => .None,
+    }
+}
+
+fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let out_path = arguments[2].clone()
+    let building = document_input("sheet", path)?
+    let spec = scarpa.sheet.SheetSpec {
+        sheet_id: arguments[3].clone(),
+        title: arguments[4].clone(),
+        panels: panels.clone(),
+    }
+    let attempt = try { scarpa.sheet.render_sheet(building, spec)? }
+    match attempt {
+        .Ok(summary) => {
+            std.sys.write_text(out_path, summary.svg)?
+            emit_line("Wrote sheet ${summary.sheet_id} for ${building.id} (${summary.panel_count} panels: ${summary.view_count} views, ${summary.schedule_count} schedules) to ${out_path}: ${summary.register_line} | design ${summary.design_digest}")?
+        },
+        .Err(error) => fail_document("sheet", path, error)?,
+    }
+}
+
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa.json")?)?; 0 }
     else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
@@ -417,6 +551,40 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         } else {
             render_command(arguments, scarpa.render.View.Axonometric)?
             0
+        }
+    }
+    else if arguments[0] == "schedule" {
+        if arguments.len() != 4 {
+            reject_input("schedule needs BUILDING.json, OUTPUT.(txt|svg) and spaces|openings|takeoff")
+        } else if !(arguments[2].ends_with(".txt") || arguments[2].ends_with(".svg")) {
+            reject_input("schedule output must end with .txt (text table) or .svg (SVG table)")
+        } else {
+            match scarpa.schedules.parse_schedule_kind(arguments[3]) {
+                .Some(kind) => { schedule_command(arguments, kind)?; 0 },
+                .None => reject_input("schedule kind must be spaces, openings or takeoff"),
+            }
+        }
+    }
+    else if arguments[0] == "sheet" {
+        if arguments.len() < 6 {
+            reject_input("sheet needs BUILDING.json, OUTPUT.svg, SHEET_ID, TITLE and 1..6 panels (VIEW[@<scale_denominator>] or schedule:spaces|openings|takeoff)")
+        } else if !arguments[2].ends_with(".svg") {
+            reject_input("sheet output must end with .svg (the sheet is written as SVG)")
+        } else {
+            let panels: Vec<scarpa.sheet.SheetPanel> = []
+            let bad_panel = false
+            for i in 5..arguments.len() {
+                match parse_sheet_panel(arguments[i]) {
+                    .Some(panel) => panels.push(panel),
+                    .None => { bad_panel = true },
+                }
+            }
+            if bad_panel {
+                reject_input("sheet panel must be a view spec (axonometric | top | elevation | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff")
+            } else {
+                sheet_command(arguments, panels)?
+                0
+            }
         }
     }
     else if arguments.len() == 1 { report(load_diagnostic(arguments[0])?)?; 0 }
