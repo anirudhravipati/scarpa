@@ -24,7 +24,7 @@ test "typed wave-field roof generates positive sampled solids and valid field qu
 }
 
 test "fixed envelopes permit fields that a coupled layered envelope cannot generate" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         let stack = building.entities.material_stack("wall-south")?
         stack.layers[1].thickness_um = .Some(scarpa.fields.sinusoid(150_000.0, 40_000.0, 0.5)?)
@@ -32,3 +32,4 @@ test "fixed envelopes permit fields that a coupled layered envelope cannot gener
         assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
     }
 }
+

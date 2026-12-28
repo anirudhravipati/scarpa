@@ -190,6 +190,86 @@ fn ray_hits_polygon(poly: scarpa.scene.ScenePolygon, ray: scarpa.viewer_camera.R
     .Some(t)
 }
 
+/// Projected screen bounding box of one drawn face outline (quads then
+/// polygons in draw order), computed once per capture so the any-outline edge
+/// test is a cheap box reject per face instead of a full segment scan.
+@derive(std.Eq, Copy)
+pub struct OutlineBox {
+    pub min_x: f64,
+    pub min_y: f64,
+    pub max_x: f64,
+    pub max_y: f64,
+    pub valid: bool,
+}
+
+fn corners_box(camera: scarpa.viewer_camera.Camera, viewport_w: f64, viewport_h: f64, corners: [scarpa.viewer_camera.Vec3]) -> OutlineBox {
+    let min_x: f64 = 1.0e30
+    let min_y: f64 = 1.0e30
+    let max_x: f64 = -1.0e30
+    let max_y: f64 = -1.0e30
+    let valid = true
+    for c in corners {
+        match scarpa.viewer_camera.project(camera, viewport_w, viewport_h, c) {
+            .Some(p) => {
+                if p.x_px < min_x { min_x = p.x_px }
+                if p.x_px > max_x { max_x = p.x_px }
+                if p.y_px < min_y { min_y = p.y_px }
+                if p.y_px > max_y { max_y = p.y_px }
+            },
+            .None => { valid = false },
+        }
+    }
+    OutlineBox { min_x: min_x, min_y: min_y, max_x: max_x, max_y: max_y, valid: valid }
+}
+
+/// Projected outline boxes of every drawn face: quads first, then polygons
+/// (the same order as the view draw).
+pub fn outline_boxes(draw: scarpa.scene.ViewDraw, camera: scarpa.viewer_camera.Camera, viewport_w: f64, viewport_h: f64) -> Vec<OutlineBox> {
+    let out: Vec<OutlineBox> = []
+    for i in 0..draw.quads.len() {
+        out.push(corners_box(camera, viewport_w, viewport_h, quad_corners(draw.quads[i])))
+    }
+    for i in 0..draw.polygons.len() {
+        let verts: Vec<scarpa.viewer_camera.Vec3> = []
+        for v in draw.polygons[i].vertices { verts.push(point_of_um(v.x_um, v.y_um, v.z_um)) }
+        out.push(corners_box(camera, viewport_w, viewport_h, verts))
+    }
+    out
+}
+
+/// Minimum distance in logical px from the sample to any drawn face outline
+/// (the projected quads and convex polygons of the view draw), capped at
+/// `limit`: the exact figure is computed only for faces whose projected
+/// bounding box (grown by `limit`) contains the sample. Returns `limit + 1.0`
+/// when nothing is within `limit`. A sample within `limit` of ANY drawn face
+/// boundary is an edge sample even when the ray itself misses: a pixel on the
+/// far side of a face boundary from the GPU id readback is an edge sample,
+/// not a disagreement.
+pub fn nearest_outline_px(draw: scarpa.scene.ViewDraw, boxes: [OutlineBox], camera: scarpa.viewer_camera.Camera, viewport_w: f64, viewport_h: f64, x_px: f64, y_px: f64, limit: f64) -> f64 {
+    let best = limit + 1.0
+    for i in 0..draw.quads.len() {
+        let b = boxes[i]
+        if !b.valid { continue }
+        if x_px < b.min_x - limit || x_px > b.max_x + limit || y_px < b.min_y - limit || y_px > b.max_y + limit { continue }
+        let d = outline_distance_px(camera, viewport_w, viewport_h, quad_corners(draw.quads[i]), x_px, y_px)
+        if d < best { best = d }
+        if best <= 0.0 { return best }
+    }
+    let offset = draw.quads.len()
+    for i in 0..draw.polygons.len() {
+        let b = boxes[offset + i]
+        if !b.valid { continue }
+        if x_px < b.min_x - limit || x_px > b.max_x + limit || y_px < b.min_y - limit || y_px > b.max_y + limit { continue }
+        let p = draw.polygons[i]
+        let verts: Vec<scarpa.viewer_camera.Vec3> = []
+        for v in p.vertices { verts.push(point_of_um(v.x_um, v.y_um, v.z_um)) }
+        let d = outline_distance_px(camera, viewport_w, viewport_h, verts, x_px, y_px)
+        if d < best { best = d }
+        if best <= 0.0 { return best }
+    }
+    best
+}
+
 /// Analytic CPU pick at one logical viewport pixel (0-based, top-left
 /// origin). Returns the nearest front-facing drawn Scene item or None when
 /// the pixel sees no drawn geometry.
@@ -302,3 +382,7 @@ pub fn triangle_count(draw: scarpa.scene.ViewDraw) -> u64 {
     }
     total
 }
+
+
+
+

@@ -365,7 +365,7 @@ test "Phase 9b leader notes: one per material layer band, anchored on the band's
 }
 
 test "Phase 9b leader notes are drawing metadata: omitted from JSON when empty and excluded from the design digest" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load("examples/archdetail-detail.scarpa.json")?
         let committed_json = std.sys.Fs.read_text("examples/archdetail-detail.scarpa.json")?
         assert committed_json.contains("\"leaders\"")
@@ -388,7 +388,7 @@ test "Phase 9b leader notes are drawing metadata: omitted from JSON when empty a
 // --------------------------------------------------------------- the model ---
 
 test "Phase 9b detail fixture meets the model bar: wall >= 6 layers outside -> inside, roof >= 3, floor >= 2, >= 8 materials with insulation, one opening (AD-M1..M5)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load("examples/archdetail-detail.scarpa.json")?
         assert building.schema_version == 6
         // AD-M1: six named wall layers in true millimetres, declared outside
@@ -463,7 +463,7 @@ test "Phase 9b detail fixture meets the model bar: wall >= 6 layers outside -> i
 // --------------------------------------------------------------- the sheet ---
 
 test "Phase 9b the 1:10 A3 detail sheet: exact scale, titleblock fields (paper, revision, undated), byte-stable (AD-S1, S2, S9, E1)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.examples.archdetail_detail()?
         let spec = detail_sheet_spec()
         let summary = scarpa.sheet.render_sheet(building, spec)?
@@ -589,7 +589,7 @@ fn fortis_m(um: i64) -> str {
 // ---------------------------------------------- witness-line clearance ----
 
 test "Phase 9b crowded-chain dimensions: every label is centred on its own span and no label is struck by a witness, dimension or tick line (P9b-1)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.examples.archdetail_detail()?
         let summary = scarpa.sheet.render_sheet(building, detail_sheet_spec())?
         let svg = summary.svg
@@ -684,7 +684,7 @@ fn layer_label(building: scarpa.model.Building, material_id: str) -> str {
 // ------------------------------------------------------------- the edit check ---
 
 test "Phase 9b one layer thickness edit moves that band, its dimension, its leader note and the legend and nothing else (AD-E2)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.examples.archdetail_detail()?
         let before = scarpa.sheet.render_sheet(building, detail_sheet_spec())?
         // The declared edit: wall-external layer 1 (insulation-batt) 100 -> 120 mm.
@@ -748,7 +748,7 @@ test "Phase 9b one layer thickness edit moves that band, its dimension, its lead
 // ------------------------------------------------------------ typed refusals ---
 
 test "Phase 9b typed refusals: leader anchors, layer-boundary anchors and view-scoped dimensions" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.examples.archdetail_detail()?
         // Positive control: the committed fixture validates.
         assert validate_outcome(building) == "ok"
@@ -966,7 +966,7 @@ test "Phase 9b typed refusals: leader anchors, layer-boundary anchors and view-s
 }
 
 test "Phase 9b a declared-view dimension draws only in its declared view (horizontal chain in the section)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
     let building = scarpa.examples.archdetail_detail()?
     let scene = scarpa.scene.build_scene(building)?
     let section = scarpa.scene.view_section_cut_x(1_200_000, .TowardNegativeAxis)
@@ -1010,3 +1010,4 @@ test "Phase 9b a declared-view dimension draws only in its declared view (horizo
     assert wall_x == 1
     }
 }
+

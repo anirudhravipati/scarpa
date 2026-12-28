@@ -353,7 +353,7 @@ fn xml_well_formed(text: str) -> bool {
 }
 
 test "renderer projects the same model to byte-identical SVG in each supported view" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load(EXAMPLE)?
         let first = scarpa.render.render_building(building, .Axonometric)?
         let second = scarpa.render.render_building(load(EXAMPLE)?, .Axonometric)?
@@ -425,7 +425,7 @@ test "renderer projects the same model to byte-identical SVG in each supported v
 }
 
 test "wall render uses shared evaluated patches, stable legend colours and a real opening cut" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load(EXAMPLE)?
         // The shared evaluated query matches the quantity kernel's opaque area.
         let report = scarpa.quantities.quantity_report(building, "wall-south")?
@@ -527,7 +527,7 @@ test "wall render uses shared evaluated patches, stable legend colours and a rea
 }
 
 test "wave-field roof render keeps flat stepped cells and evaluated material stripes" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.examples.wave_field_roof()?
         building.validate()?
         let geometry = building.entities.geometry("wave-field-roof")?
@@ -589,7 +589,7 @@ test "wave-field roof render keeps flat stepped cells and evaluated material str
 }
 
 test "post-inspection wall render shows the 50 mm envelope change with opening and glazing preserved" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = load(EXAMPLE)?
         let result = scarpa.sim.run(original.clone(), 6)?
         let before = scarpa.render.render_building(original, .Axonometric)?
@@ -631,7 +631,7 @@ test "post-inspection wall render shows the 50 mm envelope change with opening a
 }
 
 test "renderer rejects unsupported mesh, curved and empty geometry without rectangular fallback" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let mesh = scarpa.geometry.Tree {
             program_version: 1,
             nodes: [scarpa.geometry.Node {
@@ -712,7 +712,7 @@ test "material palette keeps first 16 materials distinct and repeats hues beyond
 }
 
 test "native render command writes identical deterministic SVG and keeps exit codes" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let path = "build/renderer-cli-wall.svg"
         std.sys.Stdio.Capture.clear_stdout()
@@ -762,7 +762,7 @@ test "native render command writes identical deterministic SVG and keeps exit co
 }
 
 test "native render reports unsupported geometry as a clean typed failure without an output file" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let building = scarpa.examples.wave_field_roof()?
         building.entities.entities.push(scarpa.ecs.Entity { id: "synthetic-mesh", kind: .Custom, kernels: [.Geometry] })
@@ -803,7 +803,7 @@ test "native render reports unsupported geometry as a clean typed failure withou
 }
 
 test "two disjoint walls with overlapping projections paint the nearest face at the reviewer pixel" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let building = two_wall_building()?
         std.sys.write_text("build/renderer-two-wall.scarpa.json", building.to_json()?)?
@@ -828,7 +828,7 @@ test "two disjoint walls with overlapping projections paint the nearest face at 
 }
 
 test "render preserves valid UTF-8 identity and rejects XML-illegal control characters without output" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let unicode = load(EXAMPLE)?
         unicode.id = "café Ω 東京"
@@ -895,7 +895,7 @@ test "render preserves valid UTF-8 identity and rejects XML-illegal control char
 }
 
 test "missing render input names the path and writes no output" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let missing = "build/renderer-missing-input.json"
         let output_path = "build/renderer-missing-output.svg"
@@ -910,7 +910,7 @@ test "missing render input names the path and writes no output" {
 }
 
 test "honest vocabulary: committed renders, examples and docs avoid misleading terms" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let banned: Vec<str> = ["Aalto", "recessed", "plan view", "substrate", "courtyard", "courtyard room", "Studio"]
         let files: Vec<str> = [
             "docs/renders/wall-axonometric.svg",
@@ -982,7 +982,7 @@ test "honest vocabulary: committed renders, examples and docs avoid misleading t
 }
 
 test "multi-opening captions grow the SVG canvas and keep every text baseline inside it" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // The canvas layout is measured on the emitted SVGs below: the 760 px
         // default is kept while text fits and grows deterministically only when
         // wrapped header, caption or legend-note lines need room.
@@ -1055,3 +1055,4 @@ fn svg_text_flat(svg: str) -> str {
     }
     out
 }
+

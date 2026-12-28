@@ -1,0 +1,257 @@
+{
+  "schema": "scarpa.view.layout/1",
+  "viewport": {
+    "logical": [
+      1600,
+      1000
+    ],
+    "dpr": 1
+  },
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "regions": [
+    {
+      "id": "top-strip",
+      "rect_px": [
+        0,
+        0,
+        1600,
+        56
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "legend",
+      "rect_px": [
+        1328,
+        64,
+        264,
+        48
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "status-bar",
+      "rect_px": [
+        0,
+        968,
+        1600,
+        32
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "viewport",
+      "rect_px": [
+        0,
+        56,
+        1600,
+        912
+      ],
+      "role": "content"
+    }
+  ],
+  "texts": [
+    {
+      "id": "top.view",
+      "text": "axonometric",
+      "rect_px": [
+        16.0,
+        12.0,
+        77.0,
+        11.0
+      ],
+      "font_px": 13,
+      "weight": 700,
+      "colour": "#1B222A",
+      "role": "title"
+    },
+    {
+      "id": "top.projection",
+      "text": "ortho",
+      "rect_px": [
+        112.0,
+        12.0,
+        29.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#4B5560",
+      "role": "label"
+    },
+    {
+      "id": "top.model-id",
+      "text": "design-eval-empty-building",
+      "rect_px": [
+        158.0,
+        12.0,
+        152.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title"
+    },
+    {
+      "id": "top.design-prefix",
+      "text": "design cce6fd817b1d",
+      "rect_px": [
+        337.0,
+        11.0,
+        112.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "label"
+    },
+    {
+      "id": "top.model-name",
+      "text": "Empty building stress fixture: no spaces, openings, materials or geometry",
+      "rect_px": [
+        17.0,
+        33.0,
+        385.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "top.register",
+      "text": "nominal — not a surveyed building",
+      "rect_px": [
+        1413.0,
+        33.0,
+        171.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body"
+    },
+    {
+      "id": "legend.title",
+      "text": "Materials",
+      "rect_px": [
+        1344.0,
+        76.0,
+        52.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 700,
+      "colour": "#1B222A",
+      "role": "title"
+    },
+    {
+      "id": "legend.toggle",
+      "text": "Hide (L)",
+      "rect_px": [
+        1520.0,
+        80.0,
+        41.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "label"
+    },
+    {
+      "id": "status.units",
+      "text": "units: m",
+      "rect_px": [
+        16.0,
+        979.0,
+        38.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "status"
+    },
+    {
+      "id": "status.cursor",
+      "text": "cursor: not claimed",
+      "rect_px": [
+        76.0,
+        979.0,
+        93.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status"
+    },
+    {
+      "id": "status.selection",
+      "text": "selection: none",
+      "rect_px": [
+        197.0,
+        979.0,
+        74.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status"
+    },
+    {
+      "id": "viewport.empty-title",
+      "text": "design-eval-empty-building — Empty building stress fixture: no spaces, openings, materials or geometry",
+      "rect_px": [
+        16.0,
+        76.0,
+        617.0,
+        14.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title"
+    },
+    {
+      "id": "viewport.empty-reason",
+      "text": "Empty scene: the model declares no geometry, spaces or materials — nothing to draw.",
+      "rect_px": [
+        17.0,
+        98.0,
+        456.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    }
+  ],
+  "swatches": [],
+  "focus": null,
+  "hit_targets": [
+    {
+      "id": "legend-toggle",
+      "rect_px": [
+        1504,
+        72,
+        72,
+        24
+      ]
+    }
+  ],
+  "state": {
+    "hover_id": null,
+    "selected_count": 0,
+    "legend": "open",
+    "clip_active": false,
+    "phase": "ready"
+  }
+}

@@ -1,7 +1,7 @@
 namespace scarpa.cli_diagnostic_tests
 
 test "CLI preserves malformed JSON type and exposes useful token context" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         let result: Option<u8> = try { scarpa.cli.dispatch(["tests/malformed-input.scarpa.json"])? }
         assert result.is_none()
         let stderr = std.sys.Stdio.Capture.stderr_text()?
@@ -12,7 +12,7 @@ test "CLI preserves malformed JSON type and exposes useful token context" {
 }
 
 test "CLI replay preserves malformed journal JSON and model diagnostics" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
         let path = "build/malformed-journal-cli-probe.json"
         std.sys.write_text(path, "{\"schema_version\":\"not-a-number\"}")?
@@ -38,3 +38,4 @@ test "CLI replay preserves malformed journal JSON and model diagnostics" {
         assert model_detail.contains("schema_version must be 2")
     }
 }
+

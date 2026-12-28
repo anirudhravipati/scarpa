@@ -88,7 +88,7 @@ fn school_sheet_a301_spec() -> scarpa.sheet.SheetSpec {
 }
 
 test "GP-02 school archetype: authored nominal programme closes with the BB103 arithmetic" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let school = load(SCHOOL_JSON)?
         assert school.schema_version == 6
         assert school.id == "school-archetype"
@@ -264,7 +264,7 @@ fn office_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
 }
 
 test "GP-03 office archetype: seven storeys, regular grid, core and NIA/GIA accounting" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let office = load(OFFICE_JSON)?
         assert office.schema_version == 6
         assert office.id == "office-archetype"
@@ -416,7 +416,7 @@ fn open_area_of(office: scarpa.model.Building, opening_id: str) -> f64 fails { s
 // --------------------------------------------- register and honesty ------
 
 test "GP-02/GP-03 outputs print the nominal register and never claim a survey or published facts" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let school = load(SCHOOL_JSON)?
         let office = load(OFFICE_JSON)?
         for building in [school.clone(), office.clone()] {
@@ -460,7 +460,7 @@ fn create_build_dir() -> () needs { std.sys.Fs } {
 }
 
 test "Phase 4 archetype examples are deterministic and byte-identical to committed artifacts" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // The example generators reproduce the committed models byte-identically,
         // and a second call is identical (deterministic; no caches).
         let school_a = scarpa.examples.school_archetype()?
@@ -522,7 +522,7 @@ test "Phase 4 archetype examples are deterministic and byte-identical to committ
 }
 
 test "CLI generates both archetype examples and rejects unknown names" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         let school_path = "build/phase4-school.json"
         assert scarpa.cli.dispatch(["example", "school-archetype", school_path.clone()])? == 0
@@ -551,7 +551,7 @@ fn school_with_ledger(ledger: Vec<scarpa.model.SourceFact>) -> scarpa.model.Buil
 }
 
 test "provenance guard: a PublishedFact whose source begins with ESTIMATE: fails typed validation" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Positive control: a PublishedFact with a real citation validates.
         let good = school_with_ledger([scarpa.model.SourceFact {
             id: "overall-length",
@@ -616,7 +616,7 @@ test "provenance guard: a PublishedFact whose source begins with ESTIMATE: fails
 }
 
 test "Phase 4 legacy digests and artifacts are unchanged by the provenance guard" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         assert load("examples/insulated-wall.scarpa.json")?.design_hash()[0..12].clone() == "6b222819a37c"
         assert scarpa.examples.wave_field_roof()?.design_hash()[0..12].clone() == "7577213a4a30"
         assert scarpa.examples.ordinary_house()?.design_hash()[0..12].clone() == "13be9e55ca69"
@@ -835,7 +835,7 @@ fn ordinary_house_a101_spec() -> scarpa.sheet.SheetSpec {
 }
 
 test "sheet panel datum labels never overlap drawn geometry (successor fix for the Phase 4 HOLD)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let school = load(SCHOOL_JSON)?
         let office = load(OFFICE_JSON)?
         let hapco = load("examples/hapco-house-26-4.scarpa.json")?
@@ -1011,3 +1011,4 @@ fn svg_text_flat(svg: str) -> str {
     }
     out
 }
+

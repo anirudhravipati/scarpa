@@ -46,7 +46,7 @@ fn ensure_build_dir() needs { std.sys.Fs } {
     std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
 }
 
-fn rejection_message(building: scarpa.model.Building, path: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed } {
+fn rejection_message(building: scarpa.model.Building, path: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, scarpa.viewer_host.ViewerHost } fails { std.sys.IoError, std.Malformed } {
     std.sys.write_text(path, std.json.encode_pretty(building))?
     std.sys.Stdio.Capture.clear_stderr()
     let result: Option<u8> = try { scarpa.cli.dispatch([path.clone()])? }
@@ -67,7 +67,7 @@ fn require_positive_dimension_rejection(detail: str) {
 }
 
 test "CLI rejects out-of-domain single opening coordinates and dimensions before arithmetic" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let maximum = 9_223_372_036_854_775_807
         let minimum = -9_223_372_036_854_775_807 - 1
@@ -95,7 +95,7 @@ test "CLI rejects out-of-domain single opening coordinates and dimensions before
 }
 
 test "CLI rejects invalid in-domain single opening placement and dimensions with typed messages" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let negative_u = rejection_message(single_case_building(0, -1)?, PROBE_PLACEMENT)?
         assert negative_u.contains("scarpa invalid model")
@@ -107,7 +107,7 @@ test "CLI rejects invalid in-domain single opening placement and dimensions with
 }
 
 test "CLI rejects extreme second openings before pairwise overlap arithmetic" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let maximum = 9_223_372_036_854_775_807
         let minimum = -9_223_372_036_854_775_807 - 1
@@ -135,7 +135,7 @@ test "CLI rejects extreme second openings before pairwise overlap arithmetic" {
 }
 
 test "CLI rejects extreme second opening min_u with max width before pairwise arithmetic" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let maximum = 9_223_372_036_854_775_807
         let building = pair_case_building(0, 0)?
@@ -147,7 +147,7 @@ test "CLI rejects extreme second opening min_u with max width before pairwise ar
 }
 
 test "CLI rejects out-of-i64 JSON field values as parse errors rather than trapping" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         for field in 0u64..4 {
             for raw_value in ["9223372036854775808", "-9223372036854775809"] {
@@ -204,3 +204,6 @@ test "opening bounds helper classifies extremes and boundary results without tra
     let edge_bottom = scarpa.geometry.checked_opening_rectangle(0, -limit, 1, limit)?
     assert edge_bottom.min.y_um == -limit && edge_bottom.max.y_um == 0
 }
+
+
+

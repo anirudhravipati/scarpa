@@ -391,7 +391,7 @@ fn scan_clearance(svg: str) -> ClearanceScan {
 // ============================================================ dimensions ====
 
 test "dimensions equal closed-form oracles and update on a one-edit change" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // ---- ordinary house: X 12.000, Y 7.000, Z 5.700 ----
         let house = scarpa.examples.ordinary_house()?
         let house_scene = scarpa.scene.build_scene(house)?
@@ -471,7 +471,7 @@ test "dimensions equal closed-form oracles and update on a one-edit change" {
 }
 
 test "typed refusals: oblique, mismatched and dangling anchors; swing and marker declarations" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         // Control: the unedited house validates.
         assert unsupported_feature(house) == "" && unknown_kind(house) == "" && !invalid_model(house)
@@ -593,7 +593,7 @@ test "typed refusals: oblique, mismatched and dangling anchors; swing and marker
 // =============================================================== markers ====
 
 test "view markers reference real core view ids and render on plans" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         let scene = scarpa.scene.build_scene(house)?
         // Every committed house view (the section and the four elevations) is
@@ -656,7 +656,7 @@ test "view markers reference real core view ids and render on plans" {
 // ==================================================== swings and reveals ====
 
 test "door swings only for Door openings; window reveals are never swings" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         let scene = scarpa.scene.build_scene(house)?
         assert scene.swings.len() == 2 && scene.reveals.len() == 3
@@ -729,7 +729,7 @@ test "door swings only for Door openings; window reveals are never swings" {
 // ============================================================ space tags ====
 
 test "space tags: declared spaces only, closed-form areas, never dropped" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let school = scarpa.examples.school_archetype()?
         let scene = scarpa.scene.build_scene(school)?
         assert scene.space_tags.len() == 31
@@ -808,7 +808,7 @@ test "space tags: declared spaces only, closed-form areas, never dropped" {
 // ===================================================== annotation clearance ====
 
 test "annotation clearance: no label overlaps drawn geometry (all annotation kinds)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let files: Vec<str> = [
             "docs/renders/hapco-house-26-4-elevation-minus-x.svg",
             "docs/renders/hapco-house-26-4-elevation-minus-y.svg",
@@ -993,7 +993,7 @@ test "label placement: movable labels dodge every placed label and are never dro
 // ============================== no clear position fails typed ================
 
 test "a movable label with no clear position fails typed, never overprints" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         // Reviewer M2 repro A: one valid interior dimension (grids B -> C on
         // the X family, offset 0) on the ordinary house. Its value label has no
         // candidate clear of the projected geometry rectangle; the old
@@ -1119,7 +1119,7 @@ test "a movable label with no clear position fails typed, never overprints" {
 // ============================== BeyondCut, lineweights, multi-layer poche ====
 
 test "BeyondCut role, lineweight hierarchy and multi-layer profile poche" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // ---- axis path: school section has BeyondCut quads; plan/elevation do not ----
         let school = scarpa.examples.school_archetype()?
         let school_scene = scarpa.scene.build_scene(school)?
@@ -1204,7 +1204,7 @@ test "BeyondCut role, lineweight hierarchy and multi-layer profile poche" {
 // ============================================================== semantics ====
 
 test "data semantics: roof level kind, environments, sheet pages, unchanged digests" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // ---- design digests unchanged for every committed example ----
         assert load("examples/insulated-wall.scarpa.json")?.design_hash()[0..12].clone() == "6b222819a37c"
         assert scarpa.examples.wave_field_roof()?.design_hash()[0..12].clone() == "7577213a4a30"
@@ -1346,7 +1346,7 @@ test "data semantics: roof level kind, environments, sheet pages, unchanged dige
 // ============================================================ determinism ====
 
 test "annotation layer determinism: same model, same bytes twice" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let school = scarpa.examples.school_archetype()?
         let plan_a = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
         let plan_b = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
@@ -1367,3 +1367,4 @@ test "annotation layer determinism: same model, same bytes twice" {
         assert sheet_a == sheet_b
     }
 }
+

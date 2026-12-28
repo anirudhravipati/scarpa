@@ -120,7 +120,7 @@ test "invalid instance acceleration bounds reject before rotation for yaw 0 and 
 }
 
 test "coupled host uses its root and rejects unreachable source nodes" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = geometry_building()?
         let geometry = building.entities.geometry("wall-south")?
         assert scarpa.relations.outer_node_id(geometry)? == 0
@@ -149,7 +149,7 @@ test "coupled host uses its root and rejects unreachable source nodes" {
 }
 
 test "transformed host frames reject openings rather than mixing local and world coordinates" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = geometry_building()?
         let component = building.entities.geometry("wall-south")?
         let shifted = component.clone()
@@ -165,7 +165,7 @@ test "transformed host frames reject openings rather than mixing local and world
 }
 
 test "wave height bound uses local micrometres and honors orientation" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.examples.wave_field_roof()?
         let geometry = building.entities.geometry("wave-field-roof")?
         let evaluated = geometry.source.evaluate()?
@@ -194,7 +194,7 @@ test "wave height bound uses local micrometres and honors orientation" {
 }
 
 test "static reports label performed analysis separately from input scenario kind without Energy" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = geometry_building()?
         let report = scarpa.quantities.quantity_report(building, "wall-south")?
         assert report.analysis.analysis_kind == .Steady
@@ -234,7 +234,7 @@ test "static reports label performed analysis separately from input scenario kin
 }
 
 test "recipe node budget is enforced at building load" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = geometry_building()?
         building.budget.max_recipe_nodes = 1
         assert (try { building.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
@@ -260,7 +260,7 @@ fn with_grid_coordinate(field: scarpa.contracts.InstanceField, slot: u64, axis: 
 }
 
 test "coupled layer base and total thickness domains reject without trapping" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         let v2 = geometry_building()?
         v2.entities.material_stacks[0].value.layers[0].base.thickness_um = 5_000_000_000_000_000_000
         v2.entities.material_stacks[0].value.layers[1].base.thickness_um = 5_000_000_000_000_000_000
@@ -350,3 +350,4 @@ test "instance grid rejects bad origins strides and zero counts before sampling"
     assert (try { load_bad_step.validate()? }) is .Err(scarpa.model.ModelError.Unsupported { .. })
     // PatternGrid rows/columns are u64; negative counts are not representable.
 }
+

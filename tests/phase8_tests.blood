@@ -205,7 +205,7 @@ test "STEP tokenizer: header, entities, escapes, enums, lists, null/derived, com
 }
 
 test "synthetic IFC4 fixture imports exactly: 2 levels, 2 spaces, wall+opening+door+slab, exact areas and digest" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let path = SYNTHETIC.clone()
         let text = read(path)?
         let outcome = scarpa.ifc.import_ifc(text, path)?
@@ -298,7 +298,7 @@ test "synthetic IFC4 fixture imports exactly: 2 levels, 2 spaces, wall+opening+d
 }
 
 test "unit conversion: millimetre and centimetre fixtures give exact micrometre geometry" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let mm_text = read(SYNTHETIC_MM.clone())?
         let mm = scarpa.ifc.import_ifc(mm_text, SYNTHETIC_MM.clone())?
         assert mm.report.length_unit == "millimetre"
@@ -341,7 +341,7 @@ test "unit conversion: millimetre and centimetre fixtures give exact micrometre 
 }
 
 test "malformed variants are typed refused: bad #ref, non-IFC schema, curved profile Unsupported, opening on rotated host Unsupported" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Bad reference: a hard typed STEP parse error naming the entity id and line.
         let bad_ref = read("examples/ifc/malformed-bad-ref.ifc")?
         match import_attempt(bad_ref, "malformed-bad-ref.ifc") {
@@ -394,7 +394,7 @@ test "malformed variants are typed refused: bad #ref, non-IFC schema, curved pro
 }
 
 test "FZK Haus IFC4 gate: 2 levels, 7 spaces, exact areas and counts, 7 NetFloorArea comparisons" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, scarpa.viewer_host.ViewerHost } {
         let maybe_text = corpus_text("fzk_house_arc.ifc", FZK_SHA.clone())
         match maybe_text {
             .Some(text) => {
@@ -496,7 +496,7 @@ test "FZK Haus IFC4 gate: 2 levels, 7 spaces, exact areas and counts, 7 NetFloor
 }
 
 test "Duplex IFC2X3 gate: 4 levels, 21 spaces names A101-R301 exact, in-scope counts and out-of-scope skips" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, scarpa.viewer_host.ViewerHost } {
         let maybe_text = corpus_text("duplex_arc.ifc", DUPLEX_SHA.clone())
         match maybe_text {
             .Some(text) => {
@@ -574,7 +574,7 @@ test "Duplex IFC2X3 gate: 4 levels, 21 spaces names A101-R301 exact, in-scope co
 }
 
 test "IFC4 explicit MEP subtypes, ports and IfcVirtualElement are counted Skipped(out of scope), never silently dropped" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let outcome = scarpa.ifc.import_ifc(read(SYNTHETIC_MEP)?, SYNTHETIC_MEP)?
         let building = outcome.building
         let report = outcome.report
@@ -616,7 +616,7 @@ test "IFC4 explicit MEP subtypes, ports and IfcVirtualElement are counted Skippe
 }
 
 test "determinism: re-import is byte-identical, digest stable, import_source excluded from design hash" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let text = read(SYNTHETIC.clone())?
         let first = scarpa.ifc.import_ifc(text, SYNTHETIC.clone())?
         let second = scarpa.ifc.import_ifc(text, SYNTHETIC.clone())?
@@ -638,7 +638,7 @@ test "determinism: re-import is byte-identical, digest stable, import_source exc
 }
 
 test "digest guard: all eleven existing design digests unchanged and import_source is additive" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let wall = load("examples/insulated-wall.scarpa.json")?
         let wave = load("examples/wave-field-roof.scarpa.json")?
         let layered = load("examples/core-v2-fixtures/layered-wall.v2.json")?
@@ -683,7 +683,7 @@ fn material_none(building: scarpa.model.Building) -> bool {
 }
 
 test "disposition report format: deterministic by-type table with Imported, Unsupported(reason) and Skipped(reason)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let outcome = scarpa.ifc.import_ifc(read(SYNTHETIC.clone())?, SYNTHETIC.clone())?
         let text = scarpa.ifc.render_report(outcome.report)
         assert text.starts_with("Scarpa IFC import disposition report (read-only; schema v6; no IFC export)\n")
@@ -713,7 +713,7 @@ test "disposition report format: deterministic by-type table with Imported, Unsu
 }
 
 test "CLI import-ifc: success writes validated files, usage exits 2, typed failure exits 1 without output" {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         std.sys.Stdio.Capture.clear_stdout()
         std.sys.Stdio.Capture.clear_stderr()
@@ -751,3 +751,4 @@ test "CLI import-ifc: success writes validated files, usage exits 2, typed failu
         assert missing_stderr.contains("scarpa import-ifc for build/phase8-no-such-file.ifc: cannot read IFC input")
     }
 }
+

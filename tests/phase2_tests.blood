@@ -421,7 +421,7 @@ test "space, opening and takeoff schedules are computed from the evaluated model
 }
 
 test "schedules follow model edits: the insulated wall takeoff changes after the inspection edit" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
     let wall = load(WALL)?
     assert wall.schema_version == 6
     // The migrated v1 wall keeps its declared boundary-list space with NO
@@ -465,7 +465,7 @@ test "schedules follow model edits: the insulated wall takeoff changes after the
 
 test "schedules are deterministic text and SVG with register line, digest and escaping" {
     let building = rooms_probe()?
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
     // Hand-checkable register count: rows contribute boundary_count plus
     // area/perimeter when present (3 + 3 + 3 + 1 = 10), plus four totals = 14.
     assert scarpa.schedules.space_schedule_derived_count(scarpa.schedules.space_schedule(building)?) == 14
@@ -738,7 +738,7 @@ test "sheet requests fail typed: unknown level, bad scale, panel count, schedule
 // ------------------------------------------- schema v4/v5 + migration ----
 
 test "schema v3 migrates explicitly through v4 and v5 to v6 preserving geometry, hashes and declared spaces" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         // Serialize, relabel as schema 3, and reload: migration adds nothing
         // and preserves declared spaces, footprints, digest and evaluated data.
@@ -892,7 +892,7 @@ test "SDK exposes declared spaces, schedules and sheets with typed errors" {
 }
 
 test "CLI schedule and sheet commands write deterministic outputs and fail typed without files" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
         let example_path = "build/phase2-house.json"
         std.sys.Stdio.Capture.clear_stdout()
@@ -1041,7 +1041,7 @@ fn surveyed_wall() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys
 }
 
 test "sheet derived count counts every printed numeric value and states model representation honestly" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         // Spaces panel alone: 5 rows x (area, perimeter) = 10 numeric cells +
         // 4 totals (declared count, with-area, without-area, total area) = 14.
@@ -1411,7 +1411,7 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
 }
 
 test "datum label gutter is bounded: over-wide level labels fail typed and the fit scale stays positive" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         // A level name wider than the gutter budget (needed gutter > 720 -
         // 360 px) previously made fit_w negative, mirroring the geometry and
         // emitting a 5e12 m scale bar. It now fails typed, deterministically,
@@ -1490,7 +1490,7 @@ test "datum label gutter is bounded: over-wide level labels fail typed and the f
 }
 
 test "takeoff deducts a declared opening from the face it cuts, not a larger perpendicular end face" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
     let pier = pier_with_opening()?
     let takeoff = scarpa.schedules.takeoff_schedule(pier)?
     assert takeoff.rows.len() == 1
@@ -1521,7 +1521,7 @@ test "takeoff deducts a declared opening from the face it cuts, not a larger per
 // ----------------------------------------------------- committed artifacts ----
 
 test "committed Phase 2 artifacts are byte-identical to regenerated output" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         assert std.sys.Fs.read_text(HOUSE_JSON)? == house.to_json()?
         assert std.sys.Fs.read_text("docs/schedules/ordinary-house-spaces.txt")? == scarpa.schedules.render_schedule_text(house, .Spaces)?
@@ -1564,3 +1564,4 @@ fn svg_text_flat(svg: str) -> str {
     }
     out
 }
+

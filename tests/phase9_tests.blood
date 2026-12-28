@@ -161,7 +161,7 @@ fn polygon_fills(svg: str) -> Vec<str> {
 // ------------------------------------------------------------ typography ---
 
 test "Phase 9 diagnostic type floor is 10 px and sheet type floor is 2.5 mm (TY-1, TY-3, P9-02)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Positive: every committed diagnostic and sheet honours the floor.
         for path in ["docs/renders/ordinary-house-plan-ground.svg", "docs/renders/school-archetype-plan.svg",
                      "docs/renders/office-archetype-families-plan-ground.svg", "docs/renders/hapco-house-26-4-plan-living.svg"] {
@@ -191,7 +191,7 @@ test "Phase 9 diagnostic type floor is 10 px and sheet type floor is 2.5 mm (TY-
 }
 
 test "Phase 9 headers wrap inside the 1120 px canvas and the canvas grows (P9-01, AC-8)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // The materials fixture title used to end at 1922 px on the 1120 canvas;
         // it now wraps into two 21 px lines and the canvas height grows.
         let svg = std.sys.Fs.read_text("docs/renders/office-archetype-families-materials-plan-ground.svg")?
@@ -221,7 +221,7 @@ test "Phase 9 headers wrap inside the 1120 px canvas and the canvas grows (P9-01
 // ---------------------------------------------------- contrast + lineweight --
 
 test "Phase 9 structural contrast and ISO lineweights on the committed sheet (CO-2, LW-1)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let svg = std.sys.Fs.read_text("docs/renders/ordinary-house-sheet-a101.svg")?
         // Structural colours meet 3:1 (frame on sheet fill: (0.956+0.05)/(0.214+0.05) = 3.81;
         // row rule: 3.34) and the old faint tokens are gone from every output.
@@ -243,7 +243,7 @@ test "Phase 9 structural contrast and ISO lineweights on the committed sheet (CO
 // -------------------------------------------------------- extension lines --
 
 test "Phase 9 witness lines: two per dimension, perpendicular, measured overshoot (P9-06, LW-5)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Ordinary-house plan: 2 dimensions -> 4 witness lines, 0.6 px diagnostic.
         let plan = std.sys.Fs.read_text("docs/renders/ordinary-house-plan-ground.svg")?
         let diag_w = witness_lines(plan)
@@ -278,7 +278,7 @@ test "Phase 9 witness lines: two per dimension, perpendicular, measured overshoo
 // --------------------------------------------------------- storey column ---
 
 test "Phase 9 opening storey column: declared level + elevation or not claimed (P9-08)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let text = std.sys.Fs.read_text("docs/schedules/ordinary-house-openings.txt")?
         assert text.contains("Columns: opening_id | kind | host | host_kind | host_level | storey | width_m")
         assert text.contains(" | ground | Ground floor +0.000 m | ")
@@ -319,7 +319,7 @@ test "Phase 9 opening storey column: declared level + elevation or not claimed (
 // ------------------------------------------------------ titleblock composition
 
 test "Phase 9 titleblock composition: largest gap <= 60 mm and legend bottom-anchored (P9-09)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         for path in ["docs/renders/ordinary-house-sheet-a101.svg", "docs/renders/school-archetype-sheet-a101.svg",
                      "docs/renders/office-archetype-sheet-a101.svg", "docs/renders/hapco-house-26-4-sheet-a201.svg",
                      "docs/renders/office-archetype-families-sheet-a301.svg"] {
@@ -386,7 +386,7 @@ test "Phase 9 titleblock composition: largest gap <= 60 mm and legend bottom-anc
 // ----------------------------------------------------------- layer bands ---
 
 test "Phase 9 layer-band cuts: canonical plans and sections show declared layers, not neutral (P9-03)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         for path in ["docs/renders/school-archetype-plan.svg",
                      "docs/renders/office-archetype-plan-ground.svg",
                      "docs/renders/office-archetype-families-plan-ground.svg",
@@ -440,7 +440,7 @@ test "Phase 9 layer-band cuts: canonical plans and sections show declared layers
 // ------------------------------------------------------------------ hatch --
 
 test "Phase 9 hatch convention: 16 unique signatures, clipped to cut faces, legend swatch carried (P9-04, CO-6)" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Uniqueness: the 16 palette slots give 16 distinct (family, class) pairs.
         let colours = ["#4E79A7", "#F28E2B", "#59A14F", "#E15759", "#B07AA1", "#76B7B2", "#D9B41F", "#9C755F",
                        "#7F9F3A", "#D37295", "#5B8FC7", "#C25B2A", "#8E7CC3", "#2F8E8E", "#B6992D", "#A4576E"]
@@ -523,7 +523,7 @@ fn ink_lines(svg: str) -> Vec<InkLine> {
 }
 
 test "Phase 9 renderer faults A/B/C: curved-profile facet seams and clip seams are not stroked; fill seams carry the face weight" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Fault A: the round timber porch column (elevation, screen x
         // 487.46..494.88, y 399.6..473.8): only its two silhouette lines are
         // stroked; no interior facet seam (an ink line strictly inside the
@@ -612,7 +612,7 @@ fn pdf_pages_count(pdf: str) -> u64 {
 }
 
 test "Phase 9 [P9-05] vector PDF: page box = paper mm, text extractable (hex WinAnsi), deterministic, metadata, typed refusal" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         let panels: Vec<scarpa.sheet.SheetPanel> = [
             scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
@@ -661,7 +661,7 @@ test "Phase 9 [P9-05] vector PDF: page box = paper mm, text extractable (hex Win
 }
 
 test "Phase 9 [P9-07] paginated schedule sheets: fixed pages, page k of N, repeated header, totals once, rows cover the source" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let families = scarpa.examples.office_archetype_families()?
         let pages = scarpa.schedules.schedule_svg_pages(families, .Instances)?
         assert pages.len() >= 2
@@ -720,3 +720,4 @@ test "Phase 9 [P9-07] paginated schedule sheets: fixed pages, page k of N, repea
         let _ = seen
     }
 }
+

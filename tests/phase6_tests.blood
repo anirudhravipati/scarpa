@@ -111,14 +111,14 @@ fn create_build_dir() -> () needs { std.sys.Fs } {
     std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
 }
 
-fn dispatch_label(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+fn dispatch_label(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let code = scarpa.cli.dispatch(arguments)?
     "ok:${code}"
 }
 
 /// CLI outcome label: `ok:<exit>` or the typed error kind/detail (never a
 /// silent success for a rejected command).
-fn dispatch_outcome(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } {
+fn dispatch_outcome(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } {
     dispatch_label(arguments) catch {
         std.sys.IoError { .. } => "io",
         std.Malformed { .. } => "malformed",
@@ -163,7 +163,7 @@ fn rows_from_columns(text: str) -> str {
 // ---------------------------------------------------- schema v6 baseline ----
 
 test "schema v6: every pre-v6 digest is unchanged and the v5 to v6 migration is explicit and identity" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Every committed digest named in the Phase 6 brief is unchanged.
         assert load("examples/insulated-wall.scarpa.json")?.design_hash()[0..12].clone() == "6b222819a37c"
         assert scarpa.examples.wave_field_roof()?.design_hash()[0..12].clone() == "7577213a4a30"
@@ -217,7 +217,7 @@ test "schema v6: every pre-v6 digest is unchanged and the v5 to v6 migration is 
 // ------------------------------------------- GP-03 families re-expression ----
 
 test "GP-03 families re-expression reproduces the authored office schedules row-for-row and value-for-value" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let office = load(OFFICE_JSON)?
         let families = load(FAMILIES_JSON)?
         assert families.schema_version == 6
@@ -327,7 +327,7 @@ test "GP-03 families re-expression reproduces the authored office schedules row-
 }
 
 test "families counts and the type schedule: 56 columns, 21 meeting rooms, 15 windows, 106 doors" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let families = load(FAMILIES_JSON)?
         // Exact counts from the brief.
         assert scarpa.families.instance_count_of(families, "interior-column") == 56
@@ -441,7 +441,7 @@ test "families counts and the type schedule: 56 columns, 21 meeting rooms, 15 wi
 // -------------------------------------------------------- edit propagation ----
 
 test "one type edit propagates to all 21 meeting-room instances, schedules, sheets and renders deterministically" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let families = load(FAMILIES_JSON)?
         let original_digest = families.design_hash()
         // Edit the meeting-room type width 6.0 m -> 6.5 m.
@@ -669,7 +669,7 @@ fn probe_model() -> scarpa.model.Building fails { scarpa.model.ModelError } {
 }
 
 test "typed refusals: bounded parameters, UnknownId references and unsupported combinations" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // Positive control: the minimal probe resolves and validates with
         // closed-form values.
         let probe = probe_model()?
@@ -989,7 +989,7 @@ fn with_wall_yaw(text: str, wall_id: str, new_yaw: str) -> str fails { std.NotFo
 }
 
 test "opening instances are exact on identity and half-turn hosts; quarter-turn and oblique hosts are refused" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
     // ---- yaw 0 control: the unmodified probe ----
     let upright = scarpa.families.resolve(probe_model()?)?
     upright.validate()?
@@ -1179,7 +1179,7 @@ test "sheet schedule:instances panel prints the register count it actually print
 // --------------------------------------------------- declared JSON round trip ----
 
 test "family declarations serialize as a declared projection and round-trip deterministically" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let families = scarpa.examples.office_archetype_families()?
         let families_b = scarpa.examples.office_archetype_families()?
         assert families.to_json()? == families_b.to_json()?
@@ -1245,7 +1245,7 @@ fn families_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
 }
 
 test "committed families artifacts are byte-identical to regeneration; rows equal the authored office schedules" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let families = load(FAMILIES_JSON)?
         let prefix = "office-archetype-families"
         // Renders: byte-identical to the committed SVG files.
@@ -1305,7 +1305,7 @@ test "committed families artifacts are byte-identical to regeneration; rows equa
 // ------------------------------------- SDK queries and CLI facing paths ----
 
 test "type schedule and instance list are SDK queries and CLI schedule kinds; edit-type runs through the SDK" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let families = load(FAMILIES_JSON)?
         let caps = scarpa.sdk.Capabilities.read_only()
         // SDK: the type schedule query equals the core query.
@@ -1340,7 +1340,7 @@ test "type schedule and instance list are SDK queries and CLI schedule kinds; ed
         let house_attempt = try { scarpa.sdk.query(house, caps, .InstancesByType { type_id: "anything" })? }
         assert house_attempt is .Err(scarpa.sdk.SdkError.Model { error: scarpa.model.ModelError.UnknownId { kind: "type", id: "anything" } })
     }
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         let families = load(FAMILIES_JSON)?
         // CLI: generate the families fixture; it matches the committed JSON.
@@ -1489,3 +1489,4 @@ fn svg_text_flat(svg: str) -> str {
     }
     out
 }
+

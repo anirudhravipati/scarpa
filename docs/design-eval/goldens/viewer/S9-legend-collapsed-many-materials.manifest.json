@@ -1,0 +1,96 @@
+{
+  "schema": "scarpa.view.manifest/1",
+  "binary_sha256": "da792367028d732780cd14d682ce9aa9b7a4c950c96e8eaac0fa636f2eadef12",
+  "blood_version": "blood 0.0.23",
+  "toolchain": "rustc 1.101.0 (4fe83d837 2026-12-22); cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "scene": {
+    "design_hash": "20b0275027fd4f264c85c379730c54aea918a285ab542492f8b5ae18409e6b99",
+    "design_prefix": "20b0275027fd",
+    "register": "nominal",
+    "register_clause": "nominal — not a surveyed building",
+    "bounds_m": {
+      "has_geometry": true,
+      "min": [
+        -0.3,
+        -0.9,
+        -0.15
+      ],
+      "max": [
+        17.664102,
+        7.3,
+        5.7
+      ]
+    }
+  },
+  "viewport": {
+    "logical": [
+      1600,
+      1000
+    ],
+    "dpr": 1,
+    "pixels": [
+      1600,
+      1000
+    ]
+  },
+  "state": {
+    "id": "S9-legend-collapsed-many-materials",
+    "view": "axonometric",
+    "projection": "ortho",
+    "camera": {
+      "target_m": [
+        8.98205,
+        4.1,
+        2.925
+      ],
+      "yaw_deg": 45,
+      "pitch_deg": 30,
+      "distance_m": 40,
+      "ortho_height_m": 16
+    },
+    "clip": null,
+    "hover": null,
+    "selected": [],
+    "legend": "collapsed",
+    "phase": "ready",
+    "loading_progress": 0.0,
+    "error_message": "",
+    "motion": null,
+    "ui_scale": 1.0
+  },
+  "effective_camera": {
+    "target_m": [
+      8.98205,
+      4.1,
+      2.925
+    ],
+    "yaw_deg": 45.0,
+    "pitch_deg": 30.0,
+    "distance_m": 40.0,
+    "ortho_height_m": 16.0
+  },
+  "adapter": {
+    "kind": "cpu",
+    "name": "Microsoft Basic Render Driver",
+    "backend": "dx12",
+    "driver": "10.0.26100.10248"
+  },
+  "reproducibility": "byte-identical",
+  "pick": null,
+  "counts": {
+    "visible_items": 644,
+    "triangles": 911,
+    "draw_calls": 4
+  },
+  "measured": {
+    "frame_times_ms": [
+      640.269
+    ],
+    "frame_time_p50_ms": 640.269,
+    "frame_time_p95_ms": 640.269,
+    "frame_time_p99_ms": 640.269,
+    "capture_ms": 1379.791,
+    "load_to_first_frame_ms": 679.486,
+    "warmup_frames": 0
+  }
+}

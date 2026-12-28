@@ -133,7 +133,7 @@ fn two_window_building() -> scarpa.model.Building needs { std.sys.Fs } fails { s
 }
 
 test "v1 extreme temperatures reject while ordinary negative ground and outdoor values remain valid" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let text = v1_text()?
         // Positive controls: a valid v1 input is accepted and must not satisfy
         // the Unsupported rejection predicate. Malformed text is a separate canary.
@@ -189,7 +189,7 @@ test "v1 extreme temperatures reject while ordinary negative ground and outdoor 
 }
 
 test "v2 outdoor and indoor temperature extremes reject before evaluation" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         let outdoor_bad = original.clone()
         let minimum = -9_223_372_036_854_775_807 - 1
@@ -215,7 +215,7 @@ test "v2 outdoor and indoor temperature extremes reject before evaluation" {
 }
 
 test "larger unattributed host cavity enclosing a window is rejected instead of inflating gross area" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = larger_void_building()?
         match (try { building.validate()? }) {
             .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
@@ -231,7 +231,7 @@ test "larger unattributed host cavity enclosing a window is rejected instead of 
 }
 
 test "two valid declared opening cuts keep gross opening and opaque areas consistent" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = two_window_building()?
         let report = scarpa.quantities.quantity_report(building, "wall-south")?
         assert approx(report.gross_area_m2, 15.0)
@@ -274,7 +274,7 @@ test "compensated instance grid limits remain valid when the actual coordinate s
 }
 
 test "thermal condition reference with zero scenarios rejects as invalid" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         building.scenarios = []
         match (try { building.validate()? }) {
@@ -283,3 +283,4 @@ test "thermal condition reference with zero scenarios rejects as invalid" {
         }
     }
 }
+

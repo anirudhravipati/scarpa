@@ -24,7 +24,7 @@ fn unchanged(move store: std.sync.Shared<std.sync.Mutex<scarpa.agent.World>>, ex
 }
 
 test "legacy wall imports into typed components and v2 JSON round-trips" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let first = fixture()?
         assert first.schema_version == 6
         assert first.entities.geometry.len() == 2
@@ -38,7 +38,7 @@ test "legacy wall imports into typed components and v2 JSON round-trips" {
 }
 
 test "constant component stacks preserve thermal quantities and integrate energy" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let r = scarpa.quantities.quantity_report(fixture()?, "wall-south")?
         let resistance = 0.13 + 0.1 / 0.77 + 0.15 / 0.035 + 0.0125 / 0.25 + 0.04
         let u = 1.0 / resistance
@@ -61,7 +61,7 @@ test "constant component stacks preserve thermal quantities and integrate energy
 }
 
 test "custom typed values and per-kernel requirements validate at load" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = fixture()?
         let wall_index = building.entities.entity_index("wall-south")
         if wall_index is .Some(index) { building.entities.entities[index].kernels.push(.Structure) }
@@ -94,7 +94,7 @@ test "custom typed values and per-kernel requirements validate at load" {
 }
 
 test "six effects update shared assembly fields and log hashes" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = fixture()?
         let result = scarpa.sim.run(original.clone(), 6)?
         assert result.journal.schema_version == 2
@@ -139,7 +139,7 @@ test "six effects update shared assembly fields and log hashes" {
 }
 
 test "repeat runs exact replay JSON and formula divergence rejection" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let first = scarpa.sim.run(fixture()?, 6)?
         let second = scarpa.sim.run(fixture()?, 6)?
         let building_json = first.building.to_json()?
@@ -179,7 +179,7 @@ test "repeat runs exact replay JSON and formula divergence rejection" {
 }
 
 test "no-op ticks do not add events or change exact replay state" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let result = scarpa.sim.run(fixture()?, 20)?
         assert result.journal.events.len() == 6
         let replayed = scarpa.sim.replay(fixture()?, result.journal)?
@@ -189,7 +189,7 @@ test "no-op ticks do not add events or change exact replay state" {
 }
 
 test "invalid relationships positions and properties are rejected explicitly" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let empty = fixture()?
         empty.entities.material_stacks[0].value.layers = []
         assert (try { empty.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
@@ -216,7 +216,7 @@ test "invalid relationships positions and properties are rejected explicitly" {
 }
 
 test "inconsistent partial edits roll back state and journal" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = fixture()?
         let before = original.to_json()?
         let geometry = original.entities.geometry("wall-south")?
@@ -260,15 +260,16 @@ test "inconsistent partial edits roll back state and journal" {
 }
 
 test "CLI rejection returns a status and exact captured diagnostic" {
-    provide { std.sys.Stdio.Capture } {
+    provide { std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         assert scarpa.cli.reject_input("unknown command") == 2
         assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: unknown command\n"
     }
 }
 
 test "CLI unknown-command dispatch returns a usage-error status" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         assert scarpa.cli.dispatch(["unknown", "extra"])? == 2
         assert std.sys.Stdio.Capture.stderr_text()? == "scarpa: unknown command unknown; run scarpa help\n"
     }
 }
+

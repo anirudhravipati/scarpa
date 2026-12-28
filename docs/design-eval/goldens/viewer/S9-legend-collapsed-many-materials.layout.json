@@ -1,0 +1,215 @@
+{
+  "schema": "scarpa.view.layout/1",
+  "viewport": {
+    "logical": [
+      1600,
+      1000
+    ],
+    "dpr": 1
+  },
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "regions": [
+    {
+      "id": "top-strip",
+      "rect_px": [
+        0,
+        0,
+        1600,
+        56
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "legend",
+      "rect_px": [
+        1480,
+        64,
+        112,
+        32
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "status-bar",
+      "rect_px": [
+        0,
+        968,
+        1600,
+        32
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "viewport",
+      "rect_px": [
+        0,
+        56,
+        1600,
+        912
+      ],
+      "role": "content"
+    }
+  ],
+  "texts": [
+    {
+      "id": "top.view",
+      "text": "axonometric",
+      "rect_px": [
+        16.0,
+        12.0,
+        77.0,
+        11.0
+      ],
+      "font_px": 13,
+      "weight": 700,
+      "colour": "#1B222A",
+      "role": "title"
+    },
+    {
+      "id": "top.projection",
+      "text": "ortho",
+      "rect_px": [
+        112.0,
+        12.0,
+        29.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#4B5560",
+      "role": "label"
+    },
+    {
+      "id": "top.model-id",
+      "text": "ordinary-house",
+      "rect_px": [
+        158.0,
+        12.0,
+        82.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title"
+    },
+    {
+      "id": "top.design-prefix",
+      "text": "design 20b0275027fd",
+      "rect_px": [
+        261.0,
+        11.0,
+        118.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "label"
+    },
+    {
+      "id": "top.model-name",
+      "text": "Two-storey house with garden room (authored synthetic example, not a surveyed building)",
+      "rect_px": [
+        16.0,
+        34.0,
+        480.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "top.register",
+      "text": "nominal — not a surveyed building",
+      "rect_px": [
+        1413.0,
+        33.0,
+        171.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body"
+    },
+    {
+      "id": "legend.chip",
+      "text": "Materials (18)",
+      "rect_px": [
+        1493.0,
+        76.0,
+        72.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "label"
+    },
+    {
+      "id": "status.units",
+      "text": "units: m",
+      "rect_px": [
+        16.0,
+        979.0,
+        38.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "status"
+    },
+    {
+      "id": "status.cursor",
+      "text": "cursor: not claimed",
+      "rect_px": [
+        76.0,
+        979.0,
+        93.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status"
+    },
+    {
+      "id": "status.selection",
+      "text": "selection: none",
+      "rect_px": [
+        197.0,
+        979.0,
+        74.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status"
+    }
+  ],
+  "swatches": [],
+  "focus": null,
+  "hit_targets": [
+    {
+      "id": "legend-toggle",
+      "rect_px": [
+        1480,
+        64,
+        112,
+        32
+      ]
+    }
+  ],
+  "state": {
+    "hover_id": null,
+    "selected_count": 0,
+    "legend": "collapsed",
+    "clip_active": false,
+    "phase": "ready"
+  }
+}

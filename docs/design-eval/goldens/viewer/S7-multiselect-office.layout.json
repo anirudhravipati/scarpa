@@ -1,0 +1,433 @@
+{
+  "schema": "scarpa.view.layout/1",
+  "viewport": {
+    "logical": [
+      1600,
+      1000
+    ],
+    "dpr": 1
+  },
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "regions": [
+    {
+      "id": "top-strip",
+      "rect_px": [
+        0,
+        0,
+        1600,
+        56
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "legend",
+      "rect_px": [
+        1328,
+        64,
+        264,
+        216
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "status-bar",
+      "rect_px": [
+        0,
+        968,
+        1600,
+        32
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "viewport",
+      "rect_px": [
+        0,
+        56,
+        1600,
+        912
+      ],
+      "role": "content"
+    }
+  ],
+  "texts": [
+    {
+      "id": "top.view",
+      "text": "axonometric",
+      "rect_px": [
+        16.0,
+        12.0,
+        77.0,
+        11.0
+      ],
+      "font_px": 13,
+      "weight": 700,
+      "colour": "#1B222A",
+      "role": "title"
+    },
+    {
+      "id": "top.projection",
+      "text": "ortho",
+      "rect_px": [
+        112.0,
+        12.0,
+        29.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#4B5560",
+      "role": "label"
+    },
+    {
+      "id": "top.model-id",
+      "text": "office-archetype",
+      "rect_px": [
+        158.0,
+        11.0,
+        88.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title"
+    },
+    {
+      "id": "top.design-prefix",
+      "text": "design 5fe6c2ea5e38",
+      "rect_px": [
+        271.0,
+        11.0,
+        114.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "label"
+    },
+    {
+      "id": "top.model-name",
+      "text": "Mid-rise office archetype (authored UK programme, not a real named building)",
+      "rect_px": [
+        17.0,
+        33.0,
+        416.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "top.register",
+      "text": "nominal — not a surveyed building",
+      "rect_px": [
+        1413.0,
+        33.0,
+        171.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body"
+    },
+    {
+      "id": "legend.title",
+      "text": "Materials",
+      "rect_px": [
+        1344.0,
+        76.0,
+        52.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 700,
+      "colour": "#1B222A",
+      "role": "title"
+    },
+    {
+      "id": "legend.toggle",
+      "text": "Hide (L)",
+      "rect_px": [
+        1520.0,
+        80.0,
+        41.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "label"
+    },
+    {
+      "id": "legend.name.precast-concrete",
+      "text": "precast-concrete",
+      "rect_px": [
+        1366.0,
+        113.0,
+        89.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "legend.name.insulation-wool",
+      "text": "insulation-wool",
+      "rect_px": [
+        1366.0,
+        136.0,
+        81.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "legend.name.gypsum",
+      "text": "gypsum",
+      "rect_px": [
+        1366.0,
+        162.0,
+        42.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "legend.name.clear-glass",
+      "text": "clear-glass",
+      "rect_px": [
+        1366.0,
+        184.0,
+        56.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "legend.name.concrete",
+      "text": "concrete",
+      "rect_px": [
+        1366.0,
+        209.0,
+        45.0,
+        9.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "legend.name.screed",
+      "text": "screed",
+      "rect_px": [
+        1366.0,
+        232.0,
+        34.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "legend.name.waterproofing",
+      "text": "waterproofing",
+      "rect_px": [
+        1366.0,
+        255.0,
+        75.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body"
+    },
+    {
+      "id": "status.units",
+      "text": "units: m",
+      "rect_px": [
+        16.0,
+        979.0,
+        38.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "status"
+    },
+    {
+      "id": "status.cursor",
+      "text": "cursor: not claimed",
+      "rect_px": [
+        76.0,
+        979.0,
+        93.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status"
+    },
+    {
+      "id": "status.selection",
+      "text": "selection: 3 — wall-s-l6/s1/datum/a1-/projected-field/precast-concrete/-/0, slab-roof/s0/datum/a2+/projected-field/concrete/-/0, wall-s-l4/s3/datum/a1-/projected-field/precast-concrete/-/0",
+      "rect_px": [
+        197.0,
+        979.0,
+        926.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status"
+    }
+  ],
+  "swatches": [
+    {
+      "material_id": "precast-concrete",
+      "fill": "#76B7B2",
+      "hatch": "cross:0",
+      "rect_px": [
+        1344,
+        109,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "insulation-wool",
+      "fill": "#2F8E8E",
+      "hatch": "horizontal:2",
+      "rect_px": [
+        1344,
+        133,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "gypsum",
+      "fill": "#59A14F",
+      "hatch": "vertical:0",
+      "rect_px": [
+        1344,
+        157,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "clear-glass",
+      "fill": "#9C755F",
+      "hatch": "horizontal:1",
+      "rect_px": [
+        1344,
+        181,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "concrete",
+      "fill": "#5B8FC7",
+      "hatch": "diagonal135:1",
+      "rect_px": [
+        1344,
+        205,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "screed",
+      "fill": "#7F9F3A",
+      "hatch": "vertical:1",
+      "rect_px": [
+        1344,
+        229,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "waterproofing",
+      "fill": "#4E79A7",
+      "hatch": "none",
+      "rect_px": [
+        1344,
+        253,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    }
+  ],
+  "focus": null,
+  "hit_targets": [
+    {
+      "id": "legend-toggle",
+      "rect_px": [
+        1504,
+        72,
+        72,
+        24
+      ]
+    }
+  ],
+  "state": {
+    "hover_id": null,
+    "selected_count": 3,
+    "legend": "open",
+    "clip_active": false,
+    "phase": "ready"
+  }
+}

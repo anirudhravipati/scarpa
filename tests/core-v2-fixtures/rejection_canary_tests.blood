@@ -30,7 +30,7 @@ fn good_guards_are_false(path: str) -> bool needs { std.sys.Fs } fails { std.sys
 }
 
 test "valid fixtures never satisfy any negative rejection guard" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         for path in [GOOD_V2, GOOD_V1, GOOD_NORDIC] {
             assert scarpa.core_v2_fixtures.parse_class(path)? == "ok"
             assert scarpa.core_v2_fixtures.parse_detail(path)? == "ok"
@@ -46,7 +46,7 @@ test "valid fixtures never satisfy any negative rejection guard" {
 }
 
 test "each invalid fixture matches only its exact rejection category" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         // InvalidModel category.
         assert scarpa.core_v2_fixtures.parse_class(BAD_INVALID)? == "invalid"
         assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_INVALID)?
@@ -107,3 +107,4 @@ test "each invalid fixture matches only its exact rejection category" {
         assert scarpa.core_v2_fixtures.rejects_invalid_model(BAD_PORT_FRAME)?
     }
 }
+

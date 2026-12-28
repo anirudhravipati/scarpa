@@ -62,7 +62,7 @@ fn close(actual: f64, expected: f64) -> bool {
 }
 
 test "spherical spec preserves exact analytic samples and refuses solid evaluation" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let spec = std.json.decode<Spec>(scarpa.core_v2_fixtures.read(SPEC)?)?
         assert spec.spec_version == 1
         assert spec.id == "spherical-shell-rib-segment"
@@ -163,7 +163,7 @@ test "spherical spec preserves exact analytic samples and refuses solid evaluati
 }
 
 test "invalid spherical radius and trim variants are rejected explicitly" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let bad = std.json.decode<Spec>(scarpa.core_v2_fixtures.read(BAD_RADIUS)?)?
         assert bad.id == "spherical-shell-rib-segment-invalid-negative-radius"
         assert (try { bad.source_recipe.validate_metadata()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
@@ -228,3 +228,4 @@ test "invalid spherical radius and trim variants are rejected explicitly" {
         assert (try { empty_mesh.validate()? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
     }
 }
+

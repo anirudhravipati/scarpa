@@ -60,7 +60,7 @@ fn inspector_command(building: scarpa.model.Building) -> scarpa.sdk.Command fail
 }
 
 test "SDK queries read the same model, evaluated data and Scene as core APIs" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load(WALL)?
         let caps = scarpa.sdk.Capabilities.read_only()
         // Building summary and design hash.
@@ -278,7 +278,7 @@ test "SDK queries read the same model, evaluated data and Scene as core APIs" {
 }
 
 test "SDK preview and commit are equivalent and leave the original building untouched" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load(WALL)?
         let before_json = building.to_json()?
         let before_hash = building.design_hash()
@@ -368,7 +368,7 @@ test "SDK preview and commit are equivalent and leave the original building unto
 }
 
 test "SDK command validation fails atomically with typed errors" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load(WALL)?
         let before_json = building.to_json()?
         let before_hash = building.design_hash()
@@ -513,7 +513,7 @@ test "SDK command validation fails atomically with typed errors" {
 }
 
 test "SDK rename-building validates and commits a candidate" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load(WALL)?
         let original_name = building.name.clone()
         let before_hash = building.design_hash()
@@ -549,7 +549,7 @@ test "SDK rename-building validates and commits a candidate" {
 }
 
 test "scripted inspector routes through the SDK and replay stays byte-identical" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load(WALL)?
         let first = scarpa.sim.run(building.clone(), 6)?
         let second = scarpa.sim.run(building.clone(), 6)?
@@ -593,7 +593,7 @@ fn is_unknown_entity(attempted: Result<scarpa.sdk.QueryResult, scarpa.sdk.SdkErr
 }
 
 test "SDK queries reject unknown entity ids and return None for absent components on known entities" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let building = load(WALL)?
         let caps = scarpa.sdk.Capabilities.read_only()
         let unknown = "missing-entity"
@@ -670,3 +670,4 @@ test "SDK queries reject unknown entity ids and return None for absent component
         }
     }
 }
+

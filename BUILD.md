@@ -18,7 +18,7 @@ blood --version
 # blood 0.0.23 (0dc457755795b591095068f248a33000b53bf955 2026-06-30)
 ```
 
-A native build needs the LLVM and Windows SDK import-library toolchain. `blood check` alone is not proof that a native executable links or runs. No Rust toolchain, C package manager, viewer SDK, or engineering solver SDK is used.
+A native build needs the LLVM and Windows SDK import-library toolchain. `blood check` alone is not proof that a native executable links or runs. No C package manager or engineering solver SDK is used. **Rust (Phase 10 viewer backend):** `scarpa view` links the `scarpa_viewer` Rust cdylib (`viewer/`, wgpu + fontdue + png + serde) — `rustc`/`cargo` 1.101.0 stable-x86_64-pc-windows-msvc in `%USERPROFILE%\.cargo\bin`, crate versions pinned in `viewer/Cargo.lock`, toolchain in `viewer/rust-toolchain.toml`. Build it first with `scripts/build-viewer.ps1` (copies `build/scarpa_viewer.dll` and the package-internal import library `viewer/lib/scarpa_viewer.lib`). `scarpa.exe` imports `scarpa_viewer.dll` statically (packaging A): keep the DLL beside the exe for every command.
 
 The test dependency is pinned in `package.lock`:
 
@@ -46,7 +46,12 @@ blood check --all-errors
 blood test --list
 
 # Run the complete native unit, integration, and property suite.
-blood test --all-reaching
+# Phase 10: the package declares the viewer ffi link, so a cohort mixing a
+# DLL-importing test with a pure test fails the pure lane (exit 53) — run with
+# cohorting off and build/ (scarpa_viewer.dll) on PATH:
+$env:BLOOD_TEST_COHORT = '0'
+$env:Path = "$(Join-Path (Get-Location) 'build');$env:Path"
+blood test --all-reaching --engine native --timeout 600
 
 # Explicit lint of current implementation and test files.
 blood lint src tests

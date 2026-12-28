@@ -28,7 +28,7 @@ fn without_inspector(building: scarpa.model.Building) -> scarpa.model.Building f
 }
 
 test "a second scripted inspection edit is explicitly unsupported, not a generic model failure" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let initial = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         let first = scarpa.sim.run(initial.clone(), 6)?
         let repeated = try { scarpa.sim.run(first.building.clone(), 6)? }
@@ -44,7 +44,7 @@ test "a second scripted inspection edit is explicitly unsupported, not a generic
 }
 
 test "native run rejects a building without an inspector with detailed diagnostics" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let building = without_inspector(scarpa.cli.load("examples/insulated-wall.scarpa.json")?)?
         building.validate()?
@@ -62,7 +62,7 @@ test "native run rejects a building without an inspector with detailed diagnosti
 }
 
 test "native replay rejects a building without an inspector with detailed diagnostics" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let complete = scarpa.sim.run(scarpa.cli.load("examples/insulated-wall.scarpa.json")?, 6)?
         std.sys.write_text(JOURNAL_VALID, scarpa.sim.Journal.to_json(complete.journal)?)?
@@ -83,7 +83,7 @@ test "native replay rejects a building without an inspector with detailed diagno
 }
 
 test "native run rejects an already-edited building with the one-shot explanation" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let initial = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         let first = scarpa.sim.run(initial, 6)?
@@ -101,7 +101,7 @@ test "native run rejects an already-edited building with the one-shot explanatio
 }
 
 test "native report preflights instance sample failure without partial stdout" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         ensure_build_dir()
         let building = scarpa.examples.wave_field_roof()?
         let field = building.entities.instances[0].value.clone()
@@ -124,7 +124,7 @@ test "native report preflights instance sample failure without partial stdout" {
 }
 
 test "public Journal.from_json and replay_json agree with typed deterministic replay" {
-    provide { std.sys.SystemFs } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
         let completed = scarpa.sim.run(original.clone(), 6)?
         let text = scarpa.sim.Journal.to_json(completed.journal)?
@@ -135,3 +135,4 @@ test "public Journal.from_json and replay_json agree with typed deterministic re
         assert replayed.building == completed.building
     }
 }
+

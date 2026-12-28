@@ -192,7 +192,9 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("  scarpa view BUILDING.json [VIEW]               open the interactive viewer window (default VIEW axonometric)")?
     emit_line("  scarpa view BUILDING.json --capture-png OUT.png --state STATE.json [--capture-manifest PATH] [--capture-layout PATH]")?
     emit_line("                              [--capture-picks PATH] [--size WxH] [--dpr N] [--adapter auto|cpu|gpu] [--frames N]")?
-    emit_line("    capture is headless; the state JSON is the only camera source; viewer backend not built on this branch (pre-Rust)")?
+    emit_line("    capture is headless (wgpu offscreen via scarpa_viewer.dll); the state JSON is the only camera source")?
+    emit_line("    scarpa view --adapter-probe                    list the DX12 adapters (name, backend, device type)")?
+    emit_line("    interactive window: not implemented yet; the capture path is available")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -812,7 +814,7 @@ fn parse_size_spec(text: str) -> Option<(u64, u64)> {
 /// pure-Blood half validates the CLI, the state, the view, the camera, the
 /// layout and the CPU picks, then refuses typed `viewer backend not available`
 /// because no renderer (PNG / id buffer) is built yet. Nothing is written.
-fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let positionals: Vec<str> = []
     let mut_capture_png: Option<str> = .None
     let mut_state_path: Option<str> = .None
@@ -824,6 +826,7 @@ fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     let mut_dpr: u64 = 1
     let mut_frames: u64 = 1
     let mut_adapter = scarpa.viewer.AdapterKind.Auto
+    let mut_adapter_probe = false
     let size_given = false
     let dpr_given = false
     let frames_given = false
@@ -831,7 +834,11 @@ fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     let i: u64 = 1
     while i < arguments.len() {
         let token = arguments[i].clone()
-        if token == "--capture-png" || token == "--state" || token == "--capture-manifest" || token == "--capture-layout" || token == "--capture-picks" || token == "--size" || token == "--dpr" || token == "--adapter" || token == "--frames" {
+        if token == "--adapter-probe" {
+            if mut_adapter_probe { return reject_input("view: duplicate --adapter-probe") }
+            mut_adapter_probe = true
+            i += 1
+        } else if token == "--capture-png" || token == "--state" || token == "--capture-manifest" || token == "--capture-layout" || token == "--capture-picks" || token == "--size" || token == "--dpr" || token == "--adapter" || token == "--frames" {
             if i + 1 >= arguments.len() { return reject_input("view: ${token} needs a value") }
             let value = arguments[i + 1].clone()
             if token == "--capture-png" {
@@ -892,6 +899,14 @@ fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
             i += 1
         }
     }
+    if mut_adapter_probe {
+        if positionals.len() > 0 || mut_capture_png is .Some(_) || mut_state_path is .Some(_) || size_given || dpr_given || frames_given || adapter_given {
+            return reject_input("view: --adapter-probe takes no other arguments")
+        }
+        let probe_code = provide { scarpa.viewer_host.ViewerHost } { scarpa.viewer_host.ViewerHost.probe() }
+        if probe_code == 0 { return 0 }
+        return 1
+    }
     if positionals.len() == 0 { return reject_input("view needs BUILDING.json [VIEW], or BUILDING.json --capture-png OUT.png --state STATE.json ...") }
     if positionals.len() > 2 { return reject_input("view takes BUILDING.json and at most one VIEW token") }
     let building_path = positionals[0].clone()
@@ -940,12 +955,23 @@ fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         }
         let prepared_attempt = try { scarpa.viewer.prepare(building, state, options)? }
         match prepared_attempt {
-            .Ok(_prepared) => {
-                // The pure-Blood half validated the capture; the rasteriser and
-                // id-buffer readback wait for the Rust/wgpu backend. Nothing is
-                // written: exit 1 with the typed reason.
-                std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${scarpa.viewer.backend_unavailable_reason()}")
-                1
+            .Ok(prepared) => {
+                // The Blood half validated the state and model, built the
+                // layout and the CPU pick truth, and packed the drawn ViewDraw
+                // into SCN1; the Rust/wgpu backend renders offscreen and
+                // writes the PNG + manifest/layout/picks (typed failures are
+                // printed by the backend and leave no files behind).
+                let samples = scarpa.viewer.sample_grid(prepared)
+                let request_text = scarpa.viewer_host.request_json(prepared, options, building_path, "", scarpa.viewer_host.blood_toolchain_version(), samples)
+                let request_bytes: Vec<u8> = []
+                for k in 0..request_text.len() { request_bytes.push(request_text.byte(k)) }
+                let scene_bytes = if prepared.visible_items == 0 {
+                    scarpa.scene_pack.pack_empty(prepared.origin_x_um, prepared.origin_y_um, prepared.origin_z_um)
+                } else {
+                    scarpa.scene_pack.pack_view(prepared.draw, prepared.origin_x_um, prepared.origin_y_um, prepared.origin_z_um)
+                }
+                let code = provide { scarpa.viewer_host.ViewerHost } { scarpa.viewer_host.ViewerHost.run(request_bytes, scene_bytes) }
+                if code == 0 { 0 } else { 1 }
             },
             .Err(failure) => {
                 let code: u8 = 1
@@ -1010,7 +1036,7 @@ fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     }
 }
 
-pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa.json")?)?; 0 }
     else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
     else if arguments[0] == "load" {
@@ -1157,7 +1183,13 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, scarpa.viewer_host.ViewerHost } {
         dispatch(std.os.args())?
     }
 }
+
+
+
+
+
+

@@ -523,6 +523,76 @@ coarse upper bound on 21 samples; process start-up is included in every
 number; re-run the harness on your own host for comparable numbers.
 
 
+## Phase 10 D7 — viewer (Rust/wgpu backend)
+
+Measured at the Rust milestone on the same host (Windows 11 laptop: NVIDIA
+GeForce RTX 4050 Laptop GPU, AMD Radeon 780M Graphics, WARP; `rustc 1.101.0`,
+`cargo 1.101.0`, Blood 0.0.23). One host, one recording; not a benchmark.
+Goldens are captured on WARP (`--adapter cpu`); performance is measured on the
+RTX 4050 (`--adapter gpu`).
+
+**SCN1 pack (`scarpa.viewer_bench`, 5 repeats, min / mean ms; bytes; axonometric
+`ViewDraw` per building):**
+
+| Fixture | items | SCN1 bytes | pack min ms | pack mean ms |
+| --- | ---: | ---: | ---: | ---: |
+| office-archetype (S1/S5/S6/S7/S13) | 2323 | 916 659 | 4.636 | 5.473 |
+| ordinary-house (S2/S3/S4/S11) | 644 | 189 262 | 0.995 | 1.150 |
+| many-materials (S8/S9) | 644 | 189 262 | 0.978 | 1.321 |
+| long-names (S12) | 644 | 189 262 | 1.019 | 1.178 |
+| office-archetype-families (B1/B2) | 2274 | 908 396 | 5.172 | 5.400 |
+
+(empty-building has no geometry and is skipped by the bench: the viewer's empty
+state packs a zero-count SCN1 header of 160 bytes.)
+
+**Frames (`--frames 120`, 10 warm-up frames excluded, 1600×1000 DPR 1, `--adapter gpu`,
+RTX 4050, driver 32.0.16.1719):**
+
+| State | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| S1 idle ortho (office-archetype) | 0.426 | 0.655 | 0.939 | 703 | 799 | 4 |
+| S4 section clip x = 6 m (ordinary-house) | 0.248 | 0.465 | 0.921 | 689 | 766 | 4 |
+| S6 selected single (office-archetype) | 0.440 | 0.721 | 1.013 | 748 | 850 | 6 |
+| B1 fit-all (office-archetype-families) | 0.346 | 0.493 | 0.555 | 781 | 868 | 4 |
+
+**Capture wall ms per canonical state** (whole `scarpa view --capture-png`
+process on WARP, golden run; includes Blood load/validate/pack + DX12 device
+creation + font rasterisation + render + readback + PNG):
+
+| State | wall ms | State | wall ms |
+| --- | ---: | --- | ---: |
+| S1 idle ortho | 3643 | S9 legend collapsed | 1734 |
+| S2 idle persp | 1876 | S10 empty | 1420 |
+| S3 zoom top | 1867 | S11 error state | 1798 |
+| S4 section clip | 1543 | S12 motion mid | 1788 |
+| S5 hover | 3472 | S13 DPR 2 (S1) | 3580 |
+| S6 selected | 3502 | S13 DPR 2 (S6) | 3866 |
+| S7 multi-select | 3590 | L1 loading | 3683 |
+| S8 legend 18 | 1938 | B1 fit-all | 3020 |
+| | | B2 ×10 zoom | 3971 |
+
+**Other measured facts:**
+
+| Measure | Value |
+| --- | ---: |
+| adapters enumerated (`--adapter-probe`) | AMD Radeon 780M Graphics (integrated, 32.0.31033.3) · NVIDIA GeForce RTX 4050 Laptop GPU (discrete, 32.0.16.1719) · Microsoft Basic Render Driver (cpu / WARP, 10.0.26100.10248) |
+| peak working set (S1, 120 frames) | 294 MB GPU · 175 MB WARP |
+| `build/scarpa_viewer.dll` | sha256 `72aca7f41263169939607629907e066afcbe958631d9c48f94e1c77a859b715b`, 5 651 456 B |
+| `viewer/lib/scarpa_viewer.lib` | sha256 `fdc7e63f6c89791ccc915cf0d40702e7bf7c8e5790d0e2121e8c74d295e7be67`, 2 122 B |
+| GPU↔CPU pick agreement (non-edge samples, 17 states) | 9346 / 9346 |
+| WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %) | S1 0.148 %, S2 0.003 %, S4 0.0004 %, S6 0.146 % |
+| repeat-run determinism | WARP: PNG + stable manifest + layout + picks byte-identical for every state; RTX 4050: two S1 `--frames 120` runs share one PNG sha256 |
+
+**Reading it.** The 0.7 s `load_to_first_frame_ms` is DX12 device creation
+(cold), the same for every capture and state; the steady-state frame cost on
+the RTX 4050 is under 1 ms p95 for every canonical state (the 16.7 ms target
+is met by an order of magnitude). WARP (the golden reference) is ~2 s of
+capture wall per 1600×1000 state and is not a performance claim. One host,
+one recording with the machine otherwise idle; re-run the harness on your own
+host for comparable numbers. The interactive window is not built, so there is
+no window frame-time figure.
+
+
 ## Phase 10 D7 ride-along (viewer, pre-Rust)
 
 The Phase 10 viewer (`scarpa view`) has **no renderer on this branch**: Rust is
