@@ -617,3 +617,229 @@ test "documented reconstruction validation fails closed and schema v5 round-trip
     }
 }
 
+
+// ------------------------------------------ GP-01b HAPCo House No. 26-4 ----
+
+const HAPCO_JSON: str = "examples/hapco-house-26-4.scarpa.json"
+
+fn hapco_house() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    load(HAPCO_JSON)?
+}
+
+/// Outer extrusion of one rectangular wall element (node 0 of its tree).
+fn outer_extrusion(building: scarpa.model.Building, entity_id: str) -> (i64, i64, i64, i64, i64, i64) fails { scarpa.model.ModelError } {
+    let geometry = building.entities.geometry(entity_id)?
+    match geometry.source.tree.nodes[0].operation {
+        .Extrusion { rectangle, base_z_um, height_um } => (rectangle.min.x_um, rectangle.min.y_um, rectangle.max.x_um, rectangle.max.y_um, base_z_um, height_um),
+        _ => fail .InvalidModel { detail: "expected a rectangular extrusion for ${entity_id}" },
+    }
+}
+
+test "GP-01b HAPCo fixture: envelope facts, derived levels and zones match the printed HABS HI-547 strings" {
+    provide { std.sys.SystemFs } {
+        let hapco = hapco_house()?
+        assert hapco.schema_version == 5
+        assert hapco.id == "hapco-house-26-4"
+        assert hapco.design_hash()[0..12].clone() == "89db5298cc1c"
+        // Documented reconstruction with its declared provenance ledger.
+        assert scarpa.model.model_source(hapco) == .DocumentedReconstruction
+        let counts = scarpa.model.source_fact_counts(hapco)
+        assert counts.0 == 15 && counts.1 == 7
+        let first_geometry = hapco.entities.geometry("wall-minus-y")?
+        match first_geometry.source.representation {
+            .DocumentedReconstruction { source } => assert source.contains("HABS HI-547") && source.contains("sheet 2 of 3"),
+            _ => assert false,
+        }
+        // FACT: overall 36'-6 1/2" x 18'-4" = 11.1379 x 5.588 m on the wall outer faces.
+        let (ymin_x, ymin_y, ymax_x, ymax_y, ymin_base, ymin_height) = outer_extrusion(hapco, "wall-minus-y")?
+        assert ymin_x == 0 && ymax_x == 11_137_900
+        assert ymin_y == 0 && ymax_y == 152_400
+        let (py_min_x, py_min_y, py_max_x, py_max_y, py_base, py_height) = outer_extrusion(hapco, "wall-plus-y")?
+        assert py_min_x == 0 && py_max_x == 11_137_900
+        assert py_max_y == 5_588_000 && py_min_y == 5_588_000 - 152_400
+        // FACT: wall height 7'-10" = 2.3876 m; walls run from the DERIVED raised
+        // living floor (46.5 in = 1.1811 m) to the DERIVED wall plate (3.5687 m).
+        assert ymin_height == 2_387_600 && py_height == 2_387_600
+        assert ymin_base == 1_181_100 && py_base == 1_181_100
+        let (x_min_x, x_min_y, x_max_x, x_max_y, x_base, x_height) = outer_extrusion(hapco, "wall-minus-x")?
+        assert x_min_x == 0 && x_max_x == 152_400 && x_min_y == 152_400 && x_max_y == 5_588_000 - 152_400
+        assert x_base == 1_181_100 && x_height == 2_387_600
+        let (px_min_x, px_min_y, px_max_x, px_max_y, px_base, px_height) = outer_extrusion(hapco, "wall-plus-x")?
+        assert px_min_x == 11_137_900 - 152_400 && px_max_x == 11_137_900 && px_min_y == 152_400 && px_max_y == 5_588_000 - 152_400
+        assert px_base == 1_181_100 && px_height == 2_387_600
+        // Factor the chains exactly: lanai 60.75 in + main 257.75 in + garage 120 in.
+        let grids_x = hapco.grids[0]
+        assert grids_x.axes.len() == 4
+        assert grids_x.axes[0].offset_um == 0 && grids_x.axes[1].offset_um == 1_543_050
+        assert grids_x.axes[2].offset_um == 8_089_900 && grids_x.axes[3].offset_um == 11_137_900
+        assert grids_x.axes[1].offset_um + (grids_x.axes[3].offset_um - grids_x.axes[2].offset_um) + (grids_x.axes[2].offset_um - grids_x.axes[1].offset_um) == 11_137_900
+        // Depth chain 63 in + 57.5 in + 99.5 in = 220 in.
+        let grids_y = hapco.grids[1]
+        assert grids_y.axes.len() == 4
+        assert grids_y.axes[0].offset_um == 0 && grids_y.axes[1].offset_um == 1_600_200
+        assert grids_y.axes[2].offset_um == 3_060_700 && grids_y.axes[3].offset_um == 5_588_000
+        // Levels: published lower datum 0.000 and ridge +4.9657 m (16'-3 1/2");
+        // derived raised floor +1.1811 m (46.5 in) and plate +3.5687 m (140.5 in).
+        assert hapco.levels.len() == 4
+        assert hapco.levels[0].id == "garage" && hapco.levels[0].elevation_um == 0
+        assert hapco.levels[1].id == "living" && hapco.levels[1].elevation_um == 1_181_100
+        assert hapco.levels[2].id == "plate" && hapco.levels[2].elevation_um == 3_568_700
+        assert hapco.levels[3].id == "ridge" && hapco.levels[3].elevation_um == 4_965_700
+        let living_inches: f64 = 46.5
+        let plate_inches: f64 = 140.5
+        let ridge_inches: f64 = 195.5
+        let mm_per_inch: f64 = 25.4
+        assert living_inches * 1000.0 * mm_per_inch == 1_181_100.0
+        assert plate_inches * 1000.0 * mm_per_inch == 3_568_700.0
+        assert ridge_inches * 1000.0 * mm_per_inch == 4_965_700.0
+        assert hapco.levels[1].elevation_um + 2_387_600 == hapco.levels[2].elevation_um
+        // Declared plan zones: two floor plates, closed-form areas from the
+        // authored footprints; they close with the gross rectangle oracle.
+        let raised = scarpa.spaces.space_report(hapco, "zone-raised-floor")?
+        let garage = scarpa.spaces.space_report(hapco, "zone-garage")?
+        assert raised.declared_footprint && garage.declared_footprint
+        assert !raised.name.contains("room") && !garage.name.contains("room")
+        let raised_area = opt_area(raised.floor_area_m2)
+        let garage_area = opt_area(garage.floor_area_m2)
+        assert close(raised_area, 8.0899 * 5.588, 0.000_000_001)
+        assert close(garage_area, 3.048 * 5.588, 0.000_000_001)
+        let gross_oracle = 11.1379 * 5.588
+        assert close(gross_oracle, 62.2385852, 0.000_000_001)
+        assert close(raised_area + garage_area, gross_oracle, 0.000_000_001)
+        let spaces = scarpa.schedules.space_schedule(hapco)?
+        assert spaces.rows.len() == 2 && spaces.with_area == 2 && spaces.without_area == 0
+        assert close(spaces.total_floor_area_m2, gross_oracle, 0.000_001)
+        // Roof band: top plane slope 0.5 through plate and ridge; eave overhang
+        // 2'-4 1/2" = 0.7239 m; band vertical thickness 0.1 m (estimate).
+        let roof = scarpa.quantities.element_report(hapco, "roof-gable")?
+        assert close(roof.net_volume_m3, 7.0358 * 0.1 * 11.1379, 0.000_001)
+        assert close(roof.plan_area_m2, 7.0358 * 11.1379, 0.000_001)
+        let roof_takeoff = scarpa.schedules.takeoff_schedule(hapco)?
+        let roof_row = takeoff_row(roof_takeoff, "roof-gable")
+        assert roof_row.gross_elevation_area_m2 is .None
+        assert roof_row.basis == "non-wall element"
+        // Openings: 1 door + 2 windows, all three placeholders cut and attributed.
+        let openings = scarpa.schedules.opening_schedule(hapco)?
+        assert openings.rows.len() == 3 && openings.door_count == 1 && openings.window_count == 2
+        assert close(openings.total_area_m2, 4.005, 0.000_000_001)
+        for i in 0..openings.rows.len() {
+            if !openings.rows[i].cut_attributed { assert false }
+            assert openings.rows[i].infill_layer_count == 1
+            assert openings.rows[i].infill_materials[0] == "clear-glass"
+        }
+        // Wall takeoff: gross elevation face = host-frame X extent x height.
+        let takeoff = scarpa.schedules.takeoff_schedule(hapco)?
+        let south = takeoff_row(takeoff, "wall-minus-y")
+        assert close(opt_area(south.gross_elevation_area_m2), 11.1379 * 2.3876, 0.000_001)
+        assert close(south.opening_area_m2, 1.845 + 1.08, 0.000_001)
+        assert close(opt_area(south.net_elevation_area_m2), 11.1379 * 2.3876 - 2.925, 0.000_001)
+    }
+}
+
+fn opt_area(value: Option<f64>) -> f64 {
+    match value {
+        .Some(inner) => inner,
+        .None => -1.0,
+    }
+}
+
+fn takeoff_row(schedule: scarpa.schedules.TakeoffSchedule, entity_id: str) -> scarpa.schedules.TakeoffRow {
+    for row in schedule.rows {
+        if row.entity_id == entity_id { return row.clone() }
+    }
+    schedule.rows[0].clone()
+}
+
+test "GP-01b outputs print the reconstruction register and never claim nominal or surveyed facts" {
+    provide { std.sys.SystemFs } {
+        let hapco = hapco_house()?
+        let canonical = "FACTS 15 / DERIVED {n} / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building"
+        let _ = canonical
+        // Diagnostic caption states the representation and the ledger counts.
+        let elevation = scarpa.render.render_building(hapco, .ElevationFrom { side: .NegativeX })?
+        assert elevation.svg.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 15 published facts, 7 estimates).")
+        assert elevation.svg.contains("HAPCo House No. 26-4 (HABS HI-547)")
+        assert !elevation.svg.contains("nominal — not a surveyed")
+        // Schedules: exact register lines and ledger note; never nominal wording.
+        let spaces_text = scarpa.schedules.render_schedule_text(hapco, .Spaces)?
+        assert spaces_text.contains("FACTS 15 / DERIVED 10 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building")
+        assert spaces_text.contains("Register note: FACTS counts the published-fact entries declared in the model provenance ledger")
+        assert !spaces_text.contains("declared nominal model") && !spaces_text.contains("as-built survey")
+        let openings_text = scarpa.schedules.render_schedule_text(hapco, .Openings)?
+        assert openings_text.contains("FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building")
+        let takeoff_text = scarpa.schedules.render_schedule_text(hapco, .Takeoff)?
+        assert takeoff_text.contains("FACTS 15 / DERIVED 83 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building")
+        let takeoff_svg = scarpa.schedules.render_schedule_svg(hapco, .Takeoff)?
+        assert takeoff_svg.contains("FACTS 15 / DERIVED 83 / ESTIMATES 7")
+        assert !takeoff_svg.contains("declared nominal model")
+        // Sheets: A101 register + titleblock Model line; never a nominal claim.
+        let a101 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a101_spec())?
+        assert a101.register_line == "FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building"
+        assert a101.svg.contains("documented reconstruction from published")
+        assert a101.svg.contains("not a survey; not the real building")
+        assert !a101.svg.contains("nominal source") && !a101.svg.contains("declared nominal model") && !a101.svg.contains("as-built survey")
+        let a201 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a201_spec())?
+        assert a201.register_line == "FACTS 15 / DERIVED 4 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building"
+        assert a201.view_count == 4 && a201.schedule_count == 0
+        // The three schedule SVG headers carry the register too.
+        assert scarpa.schedules.render_schedule_svg(hapco, .Spaces)?.contains("FACTS 15 / DERIVED 10 / ESTIMATES 7; reconstruction from published")
+        assert scarpa.schedules.render_schedule_svg(hapco, .Openings)?.contains("FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published")
+    }
+}
+
+fn hapco_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "living", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 4_450_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A101",
+        title: "HAPCo House No. 26-4 reconstruction: plan, cross section, elevation -Y and door/window schedule",
+        panels: panels,
+    }
+}
+
+fn hapco_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveY }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveX }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeX }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 100 },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A201",
+        title: "HAPCo House No. 26-4: four principal elevations",
+        panels: panels,
+    }
+}
+
+test "GP-01b committed HAPCo model, renders, schedules and sheets are byte-identical to regenerated output" {
+    provide { std.sys.SystemFs } {
+        let hapco = scarpa.examples.hapco_house_26_4()?
+        assert std.sys.Fs.read_text(HAPCO_JSON)? == hapco.to_json()?
+        assert load(HAPCO_JSON)?.design_hash() == hapco.design_hash()
+        // Renders: plan cut, two sections and the four principal elevations.
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-plan-living.svg")? == scarpa.render.render_building(hapco, .PlanCut { level_id: "living", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-section-cross-x4m45.svg")? == scarpa.render.render_building(hapco, .SectionCut { axis: 0, position_um: 4_450_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-section-long-y1m.svg")? == scarpa.render.render_building(hapco, .SectionCut { axis: 1, position_um: 1_000_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-elevation-minus-y.svg")? == scarpa.render.render_building(hapco, .ElevationFrom { side: .NegativeY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-elevation-plus-y.svg")? == scarpa.render.render_building(hapco, .ElevationFrom { side: .PositiveY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-elevation-plus-x.svg")? == scarpa.render.render_building(hapco, .ElevationFrom { side: .PositiveX })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-elevation-minus-x.svg")? == scarpa.render.render_building(hapco, .ElevationFrom { side: .NegativeX })?.svg
+        // Schedules: text and SVG.
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-spaces.txt")? == scarpa.schedules.render_schedule_text(hapco, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-openings.txt")? == scarpa.schedules.render_schedule_text(hapco, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-takeoff.txt")? == scarpa.schedules.render_schedule_text(hapco, .Takeoff)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-spaces.svg")? == scarpa.schedules.render_schedule_svg(hapco, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-openings.svg")? == scarpa.schedules.render_schedule_svg(hapco, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-takeoff.svg")? == scarpa.schedules.render_schedule_svg(hapco, .Takeoff)?
+        // Sheets A101 and A201.
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-sheet-a101.svg")? == scarpa.sheet.render_sheet(hapco, hapco_sheet_a101_spec())?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-sheet-a201.svg")? == scarpa.sheet.render_sheet(hapco, hapco_sheet_a201_spec())?.svg
+        // The example command produces the committed model too.
+        let generated = scarpa.examples.hapco_house_26_4()?
+        assert generated.to_json()? == std.sys.Fs.read_text(HAPCO_JSON)?
+    }
+}

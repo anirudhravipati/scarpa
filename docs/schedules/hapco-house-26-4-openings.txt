@@ -1,0 +1,15 @@
+Scarpa schedule — door/window openings [openings]
+Building: hapco-house-26-4 — HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from published dimensions, not a survey
+Model: schema v5 | design 89db5298cc1c | units: m, m2, m3 | values printed to 0.001
+Register: FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building
+Basis: declared door/window openings on declared hosts; width and height are the declared host-frame cut rectangles; area = width x height; sill and
+head are measured from the host's evaluated base z. No frame, sill, head, jamb or reveal is modelled.
+Note: an opening whose cut is not attributed in the host subtract chain is marked cut=no; it is still scheduled as a declared opening.
+Register note: FACTS counts the published-fact entries declared in the model provenance ledger (each cited to its published source); ESTIMATES counts
+ledger entries declared as estimates; DERIVED counts the numeric model-derived values printed on this schedule.
+DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).
+Columns: opening_id | kind | host | host_kind | host_level | width_m | height_m | area_m2 | sill_above_host_base_m | head_above_host_base_m | cut | infill_layers | infill_materials
+door-lanai | door | wall-minus-y | boundary:wall | living | 0.900 | 2.050 | 1.845 | 0.000 | 2.050 | yes | 1 | clear-glass
+window-minus-y | window | wall-minus-y | boundary:wall | living | 0.900 | 1.200 | 1.080 | 0.900 | 2.100 | yes | 1 | clear-glass
+window-plus-y | window | wall-plus-y | boundary:wall | living | 0.900 | 1.200 | 1.080 | 0.900 | 2.100 | yes | 1 | clear-glass
+Totals: 1 door; 2 windows; total opening area 4.005 m2
