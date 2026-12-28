@@ -244,7 +244,12 @@
    "result": "PASS"
   }
  ],
- "scale_positive_control_flagged": true,
+ "scale_positive_control": {
+  "measured_mm": 10.0,
+  "perturbed_x1.05_mm": 10.5,
+  "expected_mm": 10.0,
+  "flagged": true
+ },
  "cut_bands": {
   "distinct_fills": [
    "#2F8E8E",
@@ -451,6 +456,193 @@
   ],
   "witness_lines": 20,
   "witness_expected": 20
+ },
+ "association": {
+  "detail": {
+   "ok": true,
+   "labels": 10,
+   "dim_lines": 10,
+   "unmatched_dim_lines": 0,
+   "rows": [
+    {
+     "label": "0.700 m",
+     "axis": "v",
+     "span_centre": 147.9,
+     "label_centre": 147.52,
+     "distance_mm": 0.38,
+     "result": "PASS"
+    },
+    {
+     "label": "0.250 m",
+     "axis": "v",
+     "span_centre": 60.4,
+     "label_centre": 60.03,
+     "distance_mm": 0.37,
+     "result": "PASS"
+    },
+    {
+     "label": "0.250 m",
+     "axis": "v",
+     "span_centre": 235.4,
+     "label_centre": 235.03,
+     "distance_mm": 0.37,
+     "result": "PASS"
+    },
+    {
+     "label": "0.018 m",
+     "axis": "h",
+     "span_centre": 124.9,
+     "label_centre": 124.905,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.100 m",
+     "axis": "h",
+     "span_centre": 130.8,
+     "label_centre": 130.805,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.012 m",
+     "axis": "h",
+     "span_centre": 136.4,
+     "label_centre": 136.405,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.080 m",
+     "axis": "h",
+     "span_centre": 141.0,
+     "label_centre": 140.995,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.025 m",
+     "axis": "h",
+     "span_centre": 146.25,
+     "label_centre": 146.245,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.015 m",
+     "axis": "h",
+     "span_centre": 148.25,
+     "label_centre": 148.245,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.250 m",
+     "axis": "h",
+     "span_centre": 136.5,
+     "label_centre": 136.495,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    }
+   ]
+  },
+  "edited": {
+   "ok": true,
+   "labels": 10,
+   "dim_lines": 10,
+   "unmatched_dim_lines": 0,
+   "rows": [
+    {
+     "label": "0.700 m",
+     "axis": "v",
+     "span_centre": 147.9,
+     "label_centre": 147.52,
+     "distance_mm": 0.38,
+     "result": "PASS"
+    },
+    {
+     "label": "0.250 m",
+     "axis": "v",
+     "span_centre": 60.4,
+     "label_centre": 60.03,
+     "distance_mm": 0.37,
+     "result": "PASS"
+    },
+    {
+     "label": "0.250 m",
+     "axis": "v",
+     "span_centre": 235.4,
+     "label_centre": 235.03,
+     "distance_mm": 0.37,
+     "result": "PASS"
+    },
+    {
+     "label": "0.018 m",
+     "axis": "h",
+     "span_centre": 124.9,
+     "label_centre": 124.905,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.120 m",
+     "axis": "h",
+     "span_centre": 131.8,
+     "label_centre": 131.805,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.012 m",
+     "axis": "h",
+     "span_centre": 138.4,
+     "label_centre": 138.405,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.080 m",
+     "axis": "h",
+     "span_centre": 143.0,
+     "label_centre": 142.995,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.025 m",
+     "axis": "h",
+     "span_centre": 148.25,
+     "label_centre": 148.245,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.015 m",
+     "axis": "h",
+     "span_centre": 150.25,
+     "label_centre": 150.245,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    },
+    {
+     "label": "0.270 m",
+     "axis": "h",
+     "span_centre": 137.5,
+     "label_centre": 137.495,
+     "distance_mm": 0.005,
+     "result": "PASS"
+    }
+   ]
+  },
+  "positive_control_shift_mm": -5.6,
+  "positive_control_flagged": true
+ },
+ "ink_crossings": {
+  "files": 66,
+  "label_boxes": 147,
+  "crossings": 0,
+  "offenders": [],
+  "positive_control_flagged": true
  },
  "leaders": {
   "notes_printed": 13,

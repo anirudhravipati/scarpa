@@ -1,9 +1,9 @@
 {
  "header": {
-  "commit": "f64047ff631c67c4355a962afc1ef4f7fe7bae56",
+  "commit": "ab3f1527c6b86a679ca347971abfe8d1c34f9c43",
   "branch": "feature/scarpa-phase9b-archdetail",
   "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-phase9b\\build\\scarpa-phase9.exe",
-  "built_binary_sha256": "b72ead047417d58c83ba57a118e1192790b028746ec0a6f85d5de2a6fb929d63",
+  "built_binary_sha256": "a539e40d812802bef3fc896937e8acc21f45780c6489f0e3b19eeb029c68e1ed",
   "blood_version": "blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)",
   "os": "Windows-11-10.0.26300-SP0",
   "edge_version": "159.0.4402.78",
@@ -12,8 +12,8 @@
   "pillow": "12.3.0"
  },
  "summary": {
-  "total": 41,
-  "passed": 41,
+  "total": 43,
+  "passed": 43,
   "failed": 0,
   "waived": 0,
   "not_implemented": 0,
@@ -28,7 +28,7 @@
    "png": "captures/ordinary-house-sheet-a101.png",
    "sha256": "796ec434685135407ccb5d5cffcd5809a7d89930e085b77eeeb492103d6f72dc",
    "bytes": 163206,
-   "capture_ms": 1098
+   "capture_ms": 940
   },
   {
    "id": "hapco-house-26-4-sheet-a101",
@@ -38,7 +38,7 @@
    "png": "captures/hapco-house-26-4-sheet-a101.png",
    "sha256": "21418c320042653d2e6c8628aa2e5db40cbe34120ec392f45630c9dc793c6781",
    "bytes": 160969,
-   "capture_ms": 1086
+   "capture_ms": 871
   },
   {
    "id": "hapco-house-26-4-sheet-a201",
@@ -48,7 +48,7 @@
    "png": "captures/hapco-house-26-4-sheet-a201.png",
    "sha256": "96bd87b4eff250756afe48da0add39f834e5fc054cfbb85842b33c23f788012e",
    "bytes": 149945,
-   "capture_ms": 1089
+   "capture_ms": 911
   },
   {
    "id": "school-archetype-sheet-a101",
@@ -56,9 +56,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/school-archetype-sheet-a101.png",
-   "sha256": "04844e08441c5975e7a7efa0096e10afa9eae7d024384962649b723ab89be874",
-   "bytes": 214344,
-   "capture_ms": 1161
+   "sha256": "fd0b5193b8bd7874cd78f8798478ad5918b7bb981259d1f4464315b051a4d15f",
+   "bytes": 214606,
+   "capture_ms": 1264
   },
   {
    "id": "school-archetype-sheet-a201",
@@ -68,7 +68,7 @@
    "png": "captures/school-archetype-sheet-a201.png",
    "sha256": "61c8e9a2f4b3fbd1e8d341b6e70bbe13256db24d717068f9984124a72e01a384",
    "bytes": 118160,
-   "capture_ms": 1131
+   "capture_ms": 1466
   },
   {
    "id": "school-archetype-sheet-a301",
@@ -78,7 +78,7 @@
    "png": "captures/school-archetype-sheet-a301.png",
    "sha256": "167dea686eb0ecd4ff5790808100e8c33188d34442a0f8b7524f86d1b3c7542b",
    "bytes": 261284,
-   "capture_ms": 1161
+   "capture_ms": 1415
   },
   {
    "id": "office-archetype-sheet-a101",
@@ -86,9 +86,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-sheet-a101.png",
-   "sha256": "59d02acd74b95933efcc571c30f502fd4f282fa6473fa4dbbc59b799f4af73c0",
-   "bytes": 262014,
-   "capture_ms": 1292
+   "sha256": "9a0c33019804adf2601bda25d3f9d59ff0674d40496c6c0eddd338c496465981",
+   "bytes": 262155,
+   "capture_ms": 1480
   },
   {
    "id": "office-archetype-sheet-a201",
@@ -98,7 +98,7 @@
    "png": "captures/office-archetype-sheet-a201.png",
    "sha256": "df989701ccb1f30bb5282aee62d6a8c90cb52dbc972c3d38733dda4975d4acf6",
    "bytes": 279209,
-   "capture_ms": 1294
+   "capture_ms": 1635
   },
   {
    "id": "office-archetype-families-sheet-a101",
@@ -106,9 +106,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-families-sheet-a101.png",
-   "sha256": "9adb81e79faac506655ea332a3950501fba88eabc0b31f84e110525e57a2db06",
-   "bytes": 299217,
-   "capture_ms": 1257
+   "sha256": "b1cc1aab2af6b4421165f64c02ce82e691dee096279cdf25d371ed91d67acce5",
+   "bytes": 299398,
+   "capture_ms": 1593
   },
   {
    "id": "office-archetype-families-sheet-a201",
@@ -118,7 +118,7 @@
    "png": "captures/office-archetype-families-sheet-a201.png",
    "sha256": "34987eb0772918d06b29c9c3a6baa52b3cf6e4411dc1192d4899d3a5538dcc03",
    "bytes": 210016,
-   "capture_ms": 1300
+   "capture_ms": 1860
   },
   {
    "id": "office-archetype-families-sheet-a301",
@@ -128,7 +128,7 @@
    "png": "captures/office-archetype-families-sheet-a301.png",
    "sha256": "2e73e488af7356b3824cb97c86ab40a15d46e051c03a7c229161082e17bb58f3",
    "bytes": 121735,
-   "capture_ms": 1000
+   "capture_ms": 1434
   },
   {
    "id": "office-archetype-families-materials-sheet-a101",
@@ -136,9 +136,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-families-materials-sheet-a101.png",
-   "sha256": "37d688767c4910ccf4fb5889b074cf3dcbca293e6aa85485058d047f02505d4c",
-   "bytes": 280654,
-   "capture_ms": 1227
+   "sha256": "f0fc882b0ec1a404d5231c5202b00fc00f22097650f53ea77d2f926baa812a10",
+   "bytes": 280688,
+   "capture_ms": 1696
   },
   {
    "id": "office-archetype-families-materials-edited-sheet-a101",
@@ -146,9 +146,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
-   "sha256": "a5a2a02ea802f0928e6984a06bd2f2376adddc2fe0a3cf91791126406fb13364",
-   "bytes": 281522,
-   "capture_ms": 1326
+   "sha256": "e9ccabec7de8670aca7e957c0eeba6ea61e53ef78bdd179cea0b4644f3d7345f",
+   "bytes": 281574,
+   "capture_ms": 1440
   },
   {
    "id": "archdetail-detail-sheet-a501",
@@ -156,9 +156,9 @@
    "viewport": "1587x1122",
    "dpr": 1,
    "png": "captures/archdetail-detail-sheet-a501.png",
-   "sha256": "46c4097dc5168b0a5fab217b27067a650c523d52df7c7cf53914e79269389666",
-   "bytes": 141552,
-   "capture_ms": 1105
+   "sha256": "b1023eeded35e6d7158745f283eced5bfbdc42dde80086997d609adb781c524f",
+   "bytes": 138640,
+   "capture_ms": 1113
   },
   {
    "id": "archdetail-detail-edited-sheet-a501",
@@ -166,9 +166,9 @@
    "viewport": "1587x1122",
    "dpr": 1,
    "png": "captures/archdetail-detail-edited-sheet-a501.png",
-   "sha256": "3bf588a6a9a8403a783ee863609e9b8e319608e1845f2750f40ef0024d591d9b",
-   "bytes": 139476,
-   "capture_ms": 1095
+   "sha256": "712e038c846677e65ac758dccada37f9c8e04c7031135be619a6cf25e5974449",
+   "bytes": 136247,
+   "capture_ms": 1274
   }
  ],
  "checks": [
@@ -436,8 +436,8 @@
   {
    "id": "AD-S2",
    "requirement": "AD-S2 the 1:10 detail: a 100 mm layer measures 10 mm (+/-0.15 mm)",
-   "observed": "12 layer bands measured on the committed sheet at 1:10: render 1.80/1.80, insulation-batt 10.00/10.00, sheathing 1.20/1.20, framing 8.00/8.00, service-cavity 2.50/2.50, gypsum 1.50/1.50, roof-membrane 1.00/1.00, roof-insulation 10.00/10.00, concrete 14.00/14.00, floor-screed 2.00/2.00, floor-insulation 8.00/8.00, concrete 15.00/15.00; positive control (a 10.5 mm 100 mm layer) flagged = True",
-   "expected": "every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm",
+   "observed": "12 layer bands measured on the committed sheet at 1:10: render 1.80/1.80, insulation-batt 10.00/10.00, sheathing 1.20/1.20, framing 8.00/8.00, service-cavity 2.50/2.50, gypsum 1.50/1.50, roof-membrane 1.00/1.00, roof-insulation 10.00/10.00, concrete 14.00/14.00, floor-screed 2.00/2.00, floor-insulation 8.00/8.00, concrete 15.00/15.00; positive control: the measured insulation band 10.00 mm scaled x1.05 = 10.5 mm is flagged by the same predicate = True",
+   "expected": "every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm; a 5 % perturbation of the measured band is rejected",
    "tolerance": "0.15 mm",
    "result": "PASS",
    "evidence": "metrics/ad-benchmark.json"
@@ -475,6 +475,24 @@
    "observed": "10 dimension labels printed: 0.012 m, 0.015 m, 0.018 m, 0.025 m, 0.080 m, 0.100 m, 0.250 m, 0.250 m, 0.250 m, 0.700 m; equal to the model multiset 0.012 m, 0.015 m, 0.018 m, 0.025 m, 0.080 m, 0.100 m, 0.250 m, 0.250 m, 0.250 m, 0.700 m at 3 decimals = True; 20 witness lines (2 per dimension, 0.18 mm, perpendicular) = True",
    "expected": ">= 6 dimension strings incl. overall wall thickness, every layer thickness and the opening height; each equals the model value; two witness lines per dimension",
    "tolerance": "exact / 1e-6",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S6a",
+   "requirement": "AD-S6a every dimension label is centred on its own span (<= 0.5 mm); a label one span over is flagged",
+   "observed": "detail sheet: 10 labels, 10 dimension lines, every label centre within 0.380 mm of its own span centre = True; edited sheet = True; positive control (0.012 m label moved -5.6 mm onto the 0.100 m span) flagged = True",
+   "expected": "each ann-dim label centre equals its own dimension span centre within 0.5 mm, one-to-one, on both detail sheets",
+   "tolerance": "0.5 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S6b",
+   "requirement": "AD-S6b no ann-dim / ann-leader text box is crossed by a witness, dimension or tick line",
+   "observed": "66 regenerated SVGs scanned (all renders, all sheets, both detail sheets): 147 annotation label boxes, 0 ink crossings (witness / dimension / tick lines, text box from the conservative em width); positive control (a label printed over a witness line) flagged = True",
+   "expected": "zero intersections between any ann-dim/ann-leader label box and any ann-witness, dimension-line or tick segment in every regenerated SVG",
+   "tolerance": "0.01 mm / 0.01 mm",
    "result": "PASS",
    "evidence": "metrics/ad-benchmark.json"
   },

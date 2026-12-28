@@ -1,9 +1,9 @@
 # Scarpa design eval report (Phase 9 issuable set + Phase 9b ArchDetail benchmark)
 
-- commit: `f64047ff631c67c4355a962afc1ef4f7fe7bae56` (branch `feature/scarpa-phase9b-archdetail`)
-- built binary: `C:\Users\ravip\River Pilot\scarpa-phase9b\build\scarpa-phase9.exe` sha256 `b72ead047417d58c83ba57a118e1192790b028746ec0a6f85d5de2a6fb929d63`
+- commit: `ab3f1527c6b86a679ca347971abfe8d1c34f9c43` (branch `feature/scarpa-phase9b-archdetail`)
+- built binary: `C:\Users\ravip\River Pilot\scarpa-phase9b\build\scarpa-phase9.exe` sha256 `a539e40d812802bef3fc896937e8acc21f45780c6489f0e3b19eeb029c68e1ed`
 - blood: blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30); OS: Windows-11-10.0.26300-SP0; Edge: 159.0.4402.78; font: 'Segoe UI' (pinned stack first family; system font, no downloads); Python 3.14.5 + Pillow 12.3.0
-- overall: **PASS** — 41 checks, 41 passed, 0 failed, 0 NOT IMPLEMENTED, 0 waived
+- overall: **PASS** — 43 checks, 43 passed, 0 failed, 0 NOT IMPLEMENTED, 0 waived
 
 ## Checks
 
@@ -38,11 +38,13 @@
 | AD-M4 | AD-M4 >= 8 distinct named materials including an insulation layer | 12 distinct materials used as layers (clear-glass, concrete, floor-insulation, floor-screed, framing, gypsum, insulation-batt, render, roof-insulation, roof-membrane, service-cavity, sheathing); all named = True; insulation: floor-insulation, insulation-batt, roof-insulation | >= 8 distinct materials with architectural names; at least one insulation layer | PASS | metrics/ad-benchmark.json |
 | AD-M5 | AD-M5 one opening in the layered wall shown in the same section; wall layers stop at the opening; placeholder pane | declared Window opening in wall-external 600 x 700 mm (sill 400 mm); drawn placeholder pane 2.4 x 70.0 mm at 1:10; 12 cut wall band polygons, every one clear of the opening band y 112.90..182.90 = True | opening declared in the layered wall; the wall cut bands stop at the opening; a placeholder pane spans the opening | PASS | metrics/ad-benchmark.json |
 | AD-S1 | AD-S1 one fixed-size A3 sheet with border, margins and titleblock | SVG 420mm x 297mm, viewBox 0 0 420 297; 8 mm inset border = True; 128 mm titleblock column at x = 282 mm = True | A3 landscape 420 x 297 mm fixed size; border present; titleblock column present | PASS | metrics/ad-benchmark.json |
-| AD-S2 | AD-S2 the 1:10 detail: a 100 mm layer measures 10 mm (+/-0.15 mm) | 12 layer bands measured on the committed sheet at 1:10: render 1.80/1.80, insulation-batt 10.00/10.00, sheathing 1.20/1.20, framing 8.00/8.00, service-cavity 2.50/2.50, gypsum 1.50/1.50, roof-membrane 1.00/1.00, roof-insulation 10.00/10.00, concrete 14.00/14.00, floor-screed 2.00/2.00, floor-insulation 8.00/8.00, concrete 15.00/15.00; positive control (a 10.5 mm 100 mm layer) flagged = True | every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm | PASS | metrics/ad-benchmark.json |
+| AD-S2 | AD-S2 the 1:10 detail: a 100 mm layer measures 10 mm (+/-0.15 mm) | 12 layer bands measured on the committed sheet at 1:10: render 1.80/1.80, insulation-batt 10.00/10.00, sheathing 1.20/1.20, framing 8.00/8.00, service-cavity 2.50/2.50, gypsum 1.50/1.50, roof-membrane 1.00/1.00, roof-insulation 10.00/10.00, concrete 14.00/14.00, floor-screed 2.00/2.00, floor-insulation 8.00/8.00, concrete 15.00/15.00; positive control: the measured insulation band 10.00 mm scaled x1.05 = 10.5 mm is flagged by the same predicate = True | every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm; a 5 % perturbation of the measured band is rejected | PASS | metrics/ad-benchmark.json |
 | AD-S3 | AD-S3 every cut layer a band of its true thickness and order, distinct fill or hatch per material, none neutral | 12 distinct palette fills for 12 materials used; neutral fills among cut bands 0; 12 unique (hatch family, spacing class) signatures; hatch inside every hatched band wider than its spacing (the 1.0 mm roof-membrane band is thinner than its 1.15 mm spacing and carries fill only) and none in a fill-only band = True | one distinct fill/hatch signature per drawn material; no neutral band in the cut; bands in true thickness order | PASS | metrics/ad-benchmark.json |
 | AD-S4 | AD-S4 the insulation layer is recognisable: own fill and hatch, named in the legend | insulation-batt fill #9C755F, #B07AA1, #D9B41F with 124 hatch lines inside its band; legend row: insulation-batt — 100 mm | insulation layer has its own fill/hatch and its name in the material key | PASS | metrics/ad-benchmark.json |
 | AD-S5 | AD-S5 lineweight hierarchy from one declared set: cut outline heaviest, visible face next, hatch and annotation lightest | stroke widths present 0.13 x 590, 0.18 x 116, 0.25 x 29, 0.35 x 49, 0.5 x 1; 48 cut outline lines at 0.35 mm; cut band fill seams [0.25]; annotation lines ['0.18']; hatch 0.13 mm | every stroke width in {0.13, 0.18, 0.25, 0.35, 0.50} mm; cut outline (0.35) > face (0.25) > annotation (0.18) > hatch (0.13) | PASS | metrics/ad-benchmark.json |
 | AD-S6 | AD-S6 >= 6 dimension strings equal to the model values at printed precision, each with extension lines | 10 dimension labels printed: 0.012 m, 0.015 m, 0.018 m, 0.025 m, 0.080 m, 0.100 m, 0.250 m, 0.250 m, 0.250 m, 0.700 m; equal to the model multiset 0.012 m, 0.015 m, 0.018 m, 0.025 m, 0.080 m, 0.100 m, 0.250 m, 0.250 m, 0.250 m, 0.700 m at 3 decimals = True; 20 witness lines (2 per dimension, 0.18 mm, perpendicular) = True | >= 6 dimension strings incl. overall wall thickness, every layer thickness and the opening height; each equals the model value; two witness lines per dimension | PASS | metrics/ad-benchmark.json |
+| AD-S6a | AD-S6a every dimension label is centred on its own span (<= 0.5 mm); a label one span over is flagged | detail sheet: 10 labels, 10 dimension lines, every label centre within 0.380 mm of its own span centre = True; edited sheet = True; positive control (0.012 m label moved -5.6 mm onto the 0.100 m span) flagged = True | each ann-dim label centre equals its own dimension span centre within 0.5 mm, one-to-one, on both detail sheets | PASS | metrics/ad-benchmark.json |
+| AD-S6b | AD-S6b no ann-dim / ann-leader text box is crossed by a witness, dimension or tick line | 66 regenerated SVGs scanned (all renders, all sheets, both detail sheets): 147 annotation label boxes, 0 ink crossings (witness / dimension / tick lines, text box from the conservative em width); positive control (a label printed over a witness line) flagged = True | zero intersections between any ann-dim/ann-leader label box and any ann-witness, dimension-line or tick segment in every regenerated SVG | PASS | metrics/ad-benchmark.json |
 | AD-S7 | AD-S7 >= 1 leader note per material layer visible in the cut, attached to that layer | 13 leader notes printed for 13 material layers visible in the cut (wall 6, roof 3, floor 3, pane 1); text = declared text + evaluated thickness = True; 13 of 13 notes carry a leader line from an anchor inside that layer band to the label | one leader note per cut material layer, anchored on that layer, no note floating without its leader | PASS | metrics/ad-benchmark.json |
 | AD-S8 | AD-S8 material key naming every material shown with its fill swatch | 12 key rows for 12 materials drawn; every drawn material has a row whose swatch fill equals its band fill = True; rows: render — 18 mm, insulation-batt — 100 mm, sheathing — 12 mm, framing — 80 mm, service-cavity — 25 mm, gypsum — 15 mm, roof-membrane — 10 mm, roof-insulation — 100 mm, concrete, floor-screed — 20 mm, floor-insulation — 80 mm, clear-glass — 24 mm | every material drawn in the sheet appears in the key with a matching swatch | PASS | metrics/ad-benchmark.json |
 | AD-S9 | AD-S9 titleblock carries title, sheet id, scale, paper size, revision, date or undated, model digest and the honesty register line | fields sheet_id=True, title=True, scale=True, paper=True, revision=True, date_or_undated=True, no_invented_date=True, digest=True, register=True, honesty_nominal=True; paper "A3 — 420 x 297 mm landscape"; revision "A"; date "undated"; digest ff82289109f3 | every required titleblock field present; paper A3; revision A; date or the word undated; digest printed; nominal, not a survey | PASS | metrics/ad-benchmark.json |
@@ -55,21 +57,21 @@
 
 | id | input | viewport | dpr | png | sha256 | bytes | ms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `796ec43468513540` | 163206 | 1098 |
-| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `21418c320042653d` | 160969 | 1086 |
-| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `96bd87b4eff25075` | 149945 | 1089 |
-| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `04844e08441c5975` | 214344 | 1161 |
-| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `61c8e9a2f4b3fbd1` | 118160 | 1131 |
-| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `167dea686eb0ecd4` | 261284 | 1161 |
-| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `59d02acd74b95933` | 262014 | 1292 |
-| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `df989701ccb1f30b` | 279209 | 1294 |
-| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a101.png | `9adb81e79faac506` | 299217 | 1257 |
-| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a201.png | `34987eb0772918d0` | 210016 | 1300 |
-| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a301.png | `2e73e488af7356b3` | 121735 | 1000 |
-| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-sheet-a101.png | `37d688767c4910cc` | 280654 | 1227 |
-| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-edited-sheet-a101.png | `a5a2a02ea802f092` | 281522 | 1326 |
-| archdetail-detail-sheet-a501 | docs/renders/archdetail-detail-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-sheet-a501.png | `46c4097dc5168b0a` | 141552 | 1105 |
-| archdetail-detail-edited-sheet-a501 | docs/renders/archdetail-detail-edited-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-edited-sheet-a501.png | `3bf588a6a9a8403a` | 139476 | 1095 |
+| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `796ec43468513540` | 163206 | 940 |
+| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `21418c320042653d` | 160969 | 871 |
+| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `96bd87b4eff25075` | 149945 | 911 |
+| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `fd0b5193b8bd7874` | 214606 | 1264 |
+| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `61c8e9a2f4b3fbd1` | 118160 | 1466 |
+| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `167dea686eb0ecd4` | 261284 | 1415 |
+| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `9a0c33019804adf2` | 262155 | 1480 |
+| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `df989701ccb1f30b` | 279209 | 1635 |
+| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a101.png | `b1cc1aab2af6b442` | 299398 | 1593 |
+| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a201.png | `34987eb0772918d0` | 210016 | 1860 |
+| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a301.png | `2e73e488af7356b3` | 121735 | 1434 |
+| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-sheet-a101.png | `f0fc882b0ec1a404` | 280688 | 1696 |
+| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-edited-sheet-a101.png | `e9ccabec7de8670a` | 281574 | 1440 |
+| archdetail-detail-sheet-a501 | docs/renders/archdetail-detail-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-sheet-a501.png | `b1023eeded35e6d7` | 138640 | 1113 |
+| archdetail-detail-edited-sheet-a501 | docs/renders/archdetail-detail-edited-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-edited-sheet-a501.png | `712e038c846677e6` | 136247 | 1274 |
 
 ## Pixel diffs (goldens)
 
@@ -96,7 +98,7 @@ pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha>
 pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe   # adds the opt-in P9-05-sensitivity check (one deleted 0.13 mm hatch stroke + one deleted arc)
 ```
 
-This report was produced with `-SensitivityProbe` (41 checks, 41 passed).
+This report was produced with `-SensitivityProbe` (43 checks, 43 passed).
 
 Environment: Windows, Blood 0.0.23, Edge 159 headless, Python 3.14.5 + Pillow 12.3.0, Segoe UI
 
