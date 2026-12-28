@@ -356,7 +356,9 @@ test "GP-03 office archetype: seven storeys, regular grid, core and NIA/GIA acco
         // core on an efficient 38 x 38 m square plate).
         assert efficiency > 0.85
         // Core footprint 20 x 12 = 240 m2 = 17.16 % of GIA; service spaces
-        // excluding circulation = 155.06 m2 = 11.09 % of GIA.
+        // (stairs, lifts, plant, IT, three WCs; excluding circulation and the
+        // cleaner store) = 119.80 m2 = 8.56 % of GIA (128.48 = 9.18 % with the
+        // cleaner store).
         let core_ratio = 240.0 / gia_per_floor
         assert close(core_ratio, 0.171580, 0.000_001)
         let service = opt_area(space_row(office, "l1-stair-1")?.floor_area_m2) + opt_area(space_row(office, "l1-stair-2")?.floor_area_m2)
@@ -624,5 +626,352 @@ test "Phase 4 legacy digests and artifacts are unchanged by the provenance guard
         let house = scarpa.examples.ordinary_house()?
         assert std.sys.Fs.read_text("docs/schedules/ordinary-house-spaces.txt")? == scarpa.schedules.render_schedule_text(house, .Spaces)?
         assert std.sys.Fs.read_text("docs/schedules/ordinary-house-takeoff.txt")? == scarpa.schedules.render_schedule_text(house, .Takeoff)?
+    }
+}
+
+// ------------------------------------ sheet panel datum labels (successor) ----
+
+fn find_after(text: str, marker: str) -> u64 {
+    text.find(marker) catch { std.NotFound { .. } => 0 }
+}
+
+fn parse_signed_f64(text: str) -> f64 {
+    if text.starts_with("-") {
+        let rest = text[1..text.len()].clone()
+        -(std.num.parse_f64(rest) ?? 0.0)
+    } else {
+        std.num.parse_f64(text) ?? 0.0
+    }
+}
+
+/// Number in the quoted attribute that follows `marker` on `line`.
+fn attr_f64(line: str, marker: str) -> f64 {
+    let at = find_after(line, marker)
+    if at == 0 { return 0.0 }
+    let rest = line[at + marker.len()..line.len()].clone()
+    let quote = find_after(rest, "\"")
+    if quote == 0 { return 0.0 }
+    parse_signed_f64(rest[0..quote].clone())
+}
+
+struct SheetPanelScan {
+    index: u64,
+    rect_x: f64,
+    rect_y: f64,
+    rect_w: f64,
+    rect_h: f64,
+    polygon_count: u64,
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+}
+
+/// One panel annotation `<text font-size="2.5">` label with its conservative
+/// text box (`x .. x + text_width_em * 2.5`, `y - 2.5 .. y`) and the number of
+/// drawn polygons in the same panel whose bounding box it intersects.
+struct SheetLabelBox {
+    panel: u64,
+    text: str,
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+    overlaps: u64,
+}
+
+struct SheetLabelScan {
+    panels: Vec<SheetPanelScan>,
+    labels: Vec<SheetLabelBox>,
+}
+
+/// Scan a sheet SVG: panel cell rectangles, drawn `<polygon>` boxes and every
+/// panel annotation label (`font-size="2.5" fill="#4B5560"`) with its overlap
+/// count against the polygons of its own panel. Bbox arithmetic with the
+/// engine's own `text_width_em` table, the same box height the renderer
+/// reserves (the label font size).
+fn scan_sheet_labels(svg: str) -> SheetLabelScan {
+    let panels: Vec<SheetPanelScan> = []
+    let labels: Vec<SheetLabelBox> = []
+    // (panel index, min_x, max_x, min_y, max_y) for every drawn polygon.
+    let poly_boxes: Vec<(u64, f64, f64, f64, f64)> = []
+    let seen_panel = false
+    let panel_index: u64 = 0
+    for line in svg.split("\n") {
+        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"") {
+            panel_index = panels.len()
+            panels.push(SheetPanelScan {
+                index: panel_index,
+                rect_x: attr_f64(line, "x=\""),
+                rect_y: attr_f64(line, "y=\""),
+                rect_w: attr_f64(line, "width=\""),
+                rect_h: attr_f64(line, "height=\""),
+                polygon_count: 0,
+                min_x: 1.0e12,
+                max_x: -1.0e12,
+                min_y: 1.0e12,
+                max_y: -1.0e12,
+            })
+            seen_panel = true
+        } else if seen_panel && line.starts_with("<polygon points=\"") {
+            let start = find_after(line, "points=\"")
+            if start > 0 {
+                let body = line[start + 8..line.len()].clone()
+                let end = find_after(body, "\"")
+                if end > 0 {
+                    let last = panels.len() - 1
+                    panels[last].polygon_count = panels[last].polygon_count + 1
+                    let min_x = 1.0e12
+                    let max_x = -1.0e12
+                    let min_y = 1.0e12
+                    let max_y = -1.0e12
+                    for pair in body[0..end].clone().split(" ") {
+                        if !pair.is_empty() {
+                            let comma = find_after(pair, ",")
+                            if comma > 0 {
+                                let px = parse_signed_f64(pair[0..comma].clone())
+                                let py = parse_signed_f64(pair[comma + 1..pair.len()].clone())
+                                if px < min_x { min_x = px }
+                                if px > max_x { max_x = px }
+                                if py < min_y { min_y = py }
+                                if py > max_y { max_y = py }
+                            }
+                        }
+                    }
+                    if min_x < panels[last].min_x { panels[last].min_x = min_x }
+                    if max_x > panels[last].max_x { panels[last].max_x = max_x }
+                    if min_y < panels[last].min_y { panels[last].min_y = min_y }
+                    if max_y > panels[last].max_y { panels[last].max_y = max_y }
+                    poly_boxes.push((panel_index, min_x, max_x, min_y, max_y))
+                }
+            }
+        } else if seen_panel && line.starts_with("<text ") && line.contains("font-size=\"2.5\" fill=\"#4B5560\"") {
+            let x = attr_f64(line, "x=\"")
+            let y = attr_f64(line, "y=\"")
+            let open = find_after(line, ">")
+            let close = find_after(line, "</text>")
+            if open > 0 && close > open {
+                let text = line[open + 1..close].clone()
+                let w = scarpa.scene.text_width_em(text) * 2.5
+                let x0 = x
+                let x1 = x + w
+                let y0 = y - 2.5
+                let y1 = y
+                let hits: u64 = 0
+                for b in poly_boxes {
+                    if b.0 == panel_index && x0 < b.2 && x1 > b.1 && y0 < b.4 && y1 > b.3 { hits = hits + 1 }
+                }
+                labels.push(SheetLabelBox { panel: panel_index, text: text, x0: x0, x1: x1, y0: y0, y1: y1, overlaps: hits })
+            }
+        }
+    }
+    SheetLabelScan { panels: panels, labels: labels }
+}
+
+fn sheet_panel(scan: SheetLabelScan, index: u64) -> SheetPanelScan {
+    for p in scan.panels {
+        if p.index == index { return p.clone() }
+    }
+    scan.panels[0].clone()
+}
+
+/// The widest-level datum label box in one panel (the one the gutter is sized
+/// for), or the first label of the panel when none matches `text`.
+fn panel_label(scan: SheetLabelScan, index: u64, text: str) -> SheetLabelBox {
+    for l in scan.labels {
+        if l.panel == index && l.text == text { return l.clone() }
+    }
+    scan.labels[0].clone()
+}
+
+/// True when every drawn polygon of every panel lies inside its panel cell
+/// rectangle (0.005 mm rounding allowance) — the Phase 3 panel-containment
+/// property re-checked with the label gutter shifts applied.
+fn panels_confined(scan: SheetLabelScan) -> bool {
+    for p in scan.panels {
+        if p.polygon_count > 0 {
+            if p.min_x < p.rect_x - 0.005 || p.max_x > p.rect_x + p.rect_w + 0.005 || p.min_y < p.rect_y - 0.005 || p.max_y > p.rect_y + p.rect_h + 0.005 {
+                return false
+            }
+        }
+    }
+    true
+}
+fn hapco_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "living", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 4_450_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+    ]
+    scarpa.sheet.SheetSpec { sheet_id: "A101", title: "HAPCo House, 644 Lanai Avenue reconstruction: plan, cross section, elevation -Y and door/window schedule", panels: panels }
+}
+
+fn hapco_a201_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveY }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveX }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeX }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 100 },
+    ]
+    scarpa.sheet.SheetSpec { sheet_id: "A201", title: "HAPCo House, 644 Lanai Avenue: four principal elevations", panels: panels }
+}
+
+fn ordinary_house_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+    ]
+    scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section and door/window schedule", panels: panels }
+}
+
+test "sheet panel datum labels never overlap drawn geometry (successor fix for the Phase 4 HOLD)" {
+    provide { std.sys.SystemFs } {
+        let school = load(SCHOOL_JSON)?
+        let office = load(OFFICE_JSON)?
+        let hapco = load("examples/hapco-house-26-4.scarpa.json")?
+        let house = load("examples/ordinary-house.scarpa.json")?
+
+        // ---- GP-02 school A101: plan, section, elevation, space schedule ----
+        // Before this fix the section and elevation panels carried 'Ground
+        // floor +0.000 m' left-aligned at the datum line start (x 253.69 and
+        // 19.93), over 17 and 18 polygons: the panel centring left no margin
+        // and the right-aligned candidate could not fit inside the clip.
+        let s_a101_sheet = scarpa.sheet.render_sheet(school, school_sheet_a101_spec())?
+        let s_a101 = scan_sheet_labels(s_a101_sheet.svg)
+        assert s_a101.panels.len() == 4
+        for l in s_a101.labels { assert l.overlaps == 0 }
+        assert panels_confined(s_a101)
+        let s_sec = sheet_panel(s_a101, 1)
+        assert close(s_sec.rect_x, 232.5, 0.000_001) && close(s_sec.rect_x + s_sec.rect_w, 452.0, 0.000_001)
+        // Section: the gutter let the label right-align before the datum line
+        // start: 'Ground floor +0.000 m' ends at 262.76 mm, the geometry starts
+        // at 273.32 mm (was x 253.69..280.84 over geometry 264.25..420.25).
+        let s_sec_floor = panel_label(s_a101, 1, "Ground floor +0.000 m")
+        assert s_sec_floor.x0 > 235.0 && s_sec_floor.x0 < 236.0
+        assert s_sec_floor.x1 < s_sec.min_x - 5.0
+        assert s_sec.min_x > 272.0 && s_sec.min_x < 274.0
+        // Elevation at 1:500 (span 180.4 mm in a 215.5 mm rect): no room for the
+        // right-aligned candidate, so the gutter switches the horizontal level
+        // labels to the left clip edge (x 13.10) and shifts the geometry clear
+        // (41.46..221.86 mm, inside the 10..229.5 mm cell).
+        let s_elev = sheet_panel(s_a101, 2)
+        let s_elev_floor = panel_label(s_a101, 2, "Ground floor +0.000 m")
+        assert close(s_elev_floor.x0, 13.10, 0.01)
+        assert s_elev_floor.x1 < s_elev.min_x
+        assert s_elev.min_x > 41.0 && s_elev.max_x < 222.5
+        assert s_elev.max_x <= s_elev.rect_x + s_elev.rect_w + 0.005
+
+        // ---- GP-02 school A201: four elevations (panels 0 and 3 changed) ----
+        let s_a201 = scan_sheet_labels(scarpa.sheet.render_sheet(school, school_sheet_a201_spec())?.svg)
+        assert s_a201.panels.len() == 4
+        for l in s_a201.labels { assert l.overlaps == 0 }
+        assert panels_confined(s_a201)
+        let s_p0 = sheet_panel(s_a201, 0)
+        let s_p3 = sheet_panel(s_a201, 3)
+        assert panel_label(s_a201, 0, "Ground floor +0.000 m").x1 < s_p0.min_x
+        assert panel_label(s_a201, 3, "Ground floor +0.000 m").x1 < s_p3.min_x
+        // The +X and -X gable elevations already fitted right-aligned and are
+        // unchanged by the gutter (zero shift): labels still end before the
+        // geometry and the panels keep their centred geometry.
+        for pi in [1u64, 2u64] {
+            let p = sheet_panel(s_a201, pi)
+            let floor = panel_label(s_a201, pi, "Ground floor +0.000 m")
+            assert floor.x1 < p.min_x
+            assert close((p.min_x + p.max_x) * 0.5, p.rect_x + p.rect_w * 0.5, 0.01)
+        }
+
+        // ---- GP-03 office A101: plans unchanged, section and elevation gutted
+        let o_a101 = scan_sheet_labels(scarpa.sheet.render_sheet(office, office_sheet_a101_spec())?.svg)
+        assert o_a101.panels.len() == 4
+        for l in o_a101.labels { assert l.overlaps == 0 }
+        assert panels_confined(o_a101)
+        // The two plan panels carry grid labels only and keep their centred
+        // geometry (x 30.15..209.35 and 30.15..209.35 mm).
+        for pi in [0u64, 1u64] {
+            let p = sheet_panel(o_a101, pi)
+            assert close((p.min_x + p.max_x) * 0.5, p.rect_x + p.rect_w * 0.5, 0.01)
+        }
+        let o_sec = sheet_panel(o_a101, 2)
+        let o_sec_floor = panel_label(o_a101, 2, "Ground floor +0.000 m")
+        assert o_sec_floor.x0 > 13.0 && o_sec_floor.x0 < 13.2
+        assert o_sec_floor.x1 < o_sec.min_x - 5.0
+        assert o_sec.min_x > 50.0 && o_sec.min_x < 51.0
+        let o_elev = sheet_panel(o_a101, 3)
+        assert panel_label(o_a101, 3, "Ground floor +0.000 m").x1 < o_elev.min_x
+        assert o_elev.max_x <= o_elev.rect_x + o_elev.rect_w + 0.005
+
+        // ---- GP-03 office A201: all four elevations gutted (right-aligned) ---
+        let o_a201 = scan_sheet_labels(scarpa.sheet.render_sheet(office, office_sheet_a201_spec())?.svg)
+        assert o_a201.panels.len() == 4
+        for l in o_a201.labels { assert l.overlaps == 0 }
+        assert panels_confined(o_a201)
+        for pi in 0..4u64 {
+            let p = sheet_panel(o_a201, pi)
+            let floor = panel_label(o_a201, pi, "Ground floor +0.000 m")
+            assert floor.x1 < p.min_x - 5.0
+            assert floor.x0 > p.rect_x + 0.9
+            assert floor.x1 - floor.x0 > 27.0 && floor.x1 - floor.x0 < 27.3
+            assert p.max_x <= p.rect_x + p.rect_w + 0.005
+            // Every other level label is right-aligned to the same right edge.
+            let level6 = panel_label(o_a201, pi, "Level 6 +21.600 m")
+            assert close(level6.x1, floor.x1, 0.01)
+        }
+
+        // ---- unchanged sheets stay clean and untouched (zero shift) ----------
+        // HAPCo A101/A201 and ordinary-house A101: no label overlaps any
+        // polygon, and the HAPCo long 'Garage floor (lower datum) +0.000 m'
+        // label keeps its left-aligned fallback at the line start (its
+        // right-align candidate falls 0.17 mm short, but it sits above the
+        // slab and overlaps nothing, so no gutter is reserved and the
+        // committed bytes are unchanged).
+        let h_a101 = scan_sheet_labels(scarpa.sheet.render_sheet(hapco, hapco_a101_spec())?.svg)
+        for l in h_a101.labels { assert l.overlaps == 0 }
+        assert panels_confined(h_a101)
+        let h_a201 = scan_sheet_labels(scarpa.sheet.render_sheet(hapco, hapco_a201_spec())?.svg)
+        for l in h_a201.labels { assert l.overlaps == 0 }
+        assert panels_confined(h_a201)
+        let oh_a101 = scan_sheet_labels(scarpa.sheet.render_sheet(house, ordinary_house_a101_spec())?.svg)
+        for l in oh_a101.labels { assert l.overlaps == 0 }
+        assert panels_confined(oh_a101)
+        // Swapped labels are unchanged: the OH section datum labels keep their
+        // exact positions (267.98 / 269.43 / 277.38 mm).
+        assert close(panel_label(oh_a101, 1, "Ground floor +0.000 m").x0, 267.98, 0.01)
+        assert oh_a101.labels.len() == 10
+        // Non-vacuity: the HAPCo A201 +Y panel's long garage label is present
+        // and clear (its box runs past the geometry start in x, but no polygon
+        // box reaches its y band).
+        let h_p0 = sheet_panel(h_a201, 0)
+        let garage = panel_label(h_a201, 0, "Garage floor (lower datum) +0.000 m")
+        assert close(garage.x0, 56.18, 0.01)
+        assert garage.x1 > h_p0.min_x
+        assert garage.overlaps == 0
+
+        // ---- positive control: the OLD, pre-fix label box is flagged --------
+        // The school A101 elevation label at x 19.93 (box 19.93..47.08 x
+        // 310.55..313.05) over polygons spanning x 29.55..209.95 and the same
+        // y band: one polygon box inside the old label box is an overlap.
+        let old_section_svg = "<svg>\n<rect x=\"232.50\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"264.25,131.15 264.25,86.15 420.25,86.15 420.25,131.15\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text x=\"253.69\" y=\"127.15\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n<text x=\"235.61\" y=\"127.15\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
+        let old_scan = scan_sheet_labels(old_section_svg)
+        assert old_scan.labels.len() == 2
+        assert old_scan.labels[0].overlaps == 1
+        assert old_scan.labels[1].overlaps == 0
+        assert old_scan.labels[0].x1 > old_scan.labels[1].x1
+        // The overlap test is strict and box-based: a polygon whose top edge
+        // touches the label baseline (y 157.45) does not overlap the box
+        // (154.95..157.45); one that reaches 157.44 does.
+        let touching = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"13.11,200.00 13.11,157.45 100.00,157.45 100.00,200.00\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text x=\"13.11\" y=\"157.45\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
+        let touching_scan = scan_sheet_labels(touching)
+        assert touching_scan.labels.len() == 1 && touching_scan.labels[0].overlaps == 0
+        let intruding = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"13.11,200.00 13.11,157.44 100.00,157.44 100.00,200.00\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text x=\"13.11\" y=\"157.45\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
+        let intruding_scan = scan_sheet_labels(intruding)
+        assert intruding_scan.labels.len() == 1 && intruding_scan.labels[0].overlaps == 1
+
+        // ---- captions and scales unchanged ----------------------------------
+        assert s_a101_sheet.panel_labels[0].ends_with("1:500")
+        assert s_a101_sheet.panel_labels[1].ends_with("1:100")
+        assert s_a101_sheet.panel_labels[2].ends_with("1:500")
+        assert s_a101_sheet.view_count == 3 && s_a101_sheet.schedule_count == 1
     }
 }

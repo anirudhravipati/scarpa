@@ -74,9 +74,11 @@ The plan is a linear **double-loaded** layout: a south band (foyer, hall,
 7 classrooms, shared practical area, kitchen; 8.0 m deep), a **2.2 m clear
 central corridor**, and a north band (15 rooms plus four stores; 3.9 m deep).
 Every room opens off the corridor through a declared door. Every working room
-has an external facade window; the rooms without one are the entrance foyer
-(it has the entrance double door instead), the kitchen, the plant room and the
-four stores — service rooms, none of them a habitable teaching space.
+has an external facade window (the school kitchen included: a 2.4 m × 1.65 m
+window at sill 0.9 m on the south facade). The windowless rooms are the
+entrance foyer (which has the 1.8 × 2.4 m entrance double door instead), the
+plant room and the four stores — six service rooms, none of them a habitable
+teaching space; the kitchen is not among them.
 No columns: load-bearing wall construction, so the declared grid is the
 **wall-centreline setting-out grid** rather than a column grid.
 
@@ -87,7 +89,7 @@ No columns: load-bearing wall construction, so the declared grid is the
 | External walls | Four rectangular `FixedEnvelope` walls 0.30 m thick, 3.9 m high: `wall-south` and `wall-north` (89.6 m) carry all facade openings (windows and the entrance door); `wall-west` and `wall-east` (0.3 × 14.4 m) are solid. |
 | Partitions | Two corridor walls (89.0 × 0.15 m, 3.0 m high) carrying the classroom and north-room door openings; 28 room-bay partitions 0.15 m thick × 3.0 m high (10 in the south band, 18 in the north band). |
 | Slabs | `slab-ground` 89.6 × 15.0 × 0.3 m (top at 0.000); `slab-roof` flat 90.2 × 15.6 m with a 0.3 m overhang (top at +4.200 m, 0.3 m thick). |
-| Openings | 31 doors (1 entrance 1.8 × 2.4 m; classroom/room doors 1.000 or 0.900 m × 2.1 m; hall and shared practical 1.8 m; kitchen 1.2 m) and 26 windows (classroom 5.4 or 5.5 m × 1.65 m, sill 0.9 m; hall 2 × 6.0 × 2.4 m; others 1.2–6.0 m × 1.65 m). Every opening is a declared rectangle cut through its host wall's thickness and carries a 24 mm `clear-glass` infill placeholder pane, flush at the host's declared local −Y datum. |
+| Openings | **31 doors**: entrance 1.800 × 2.400 m (1); 1.800 × 2.100 m (3: foyer, hall, shared study); 1.200 × 2.100 m (1: kitchen); 1.000 × 2.100 m (12: the 7 classrooms, shared practical area, library, staff room, admin office, accessible WC); 0.900 × 2.100 m (13: head office, small group rooms ×2, SEN/quiet, medical, family, pupil WCs ×2, plant room, stores ×4); 0.800 × 2.100 m (1: staff WC). **26 windows** (sill 0.9 m, 1.65 m high, except the hall): hall 2 × 6.000 × 2.400 m; reception 6.000; Y1 and Y2 5.500 each; Y3–Y6 5.400 each; shared practical 4.400; shared study 2 × 3.600; library 3.000; staff 2.800; admin 2.600; kitchen 2.400; SEN/quiet 1.600; head, small groups ×2, medical, family and pupil WCs ×2 at 1.400 each (7); accessible WC 1.200; staff WC 0.800. Every opening is a declared rectangle cut through its host wall's thickness and carries a 24 mm `clear-glass` infill placeholder pane, flush at the host's declared local −Y datum. |
 | Levels | `ground` (Ground floor, +0.000, storey height 4.2 m), `roof` (Roof, +4.200). |
 | Grids | `x` A–L (12 wall centre lines, parallel to Y) and `y` 1–4 (south facade, corridor south, corridor north, north facade). |
 | Declared spaces | 31 declared footprint profiles (30 room rectangles + the corridor rectangle) with closed-form areas and perimeters. |
@@ -116,7 +118,7 @@ gross:net ratio is tabulated in BB103 (the ratio emerges from Annex A).
 | Reception / EYFS basic teaching | p.16: 2.3 m² per pupil place (3–4-year-olds): 30 × 2.3 = 69.0 m² | class-r 69.000 m² | **Pass** (exact) |
 | Infant classroom standard room | p.14: infant classroom (extensive) 62 m² for 30 | class-y1, class-y2 62.000 m² | **Pass** |
 | Junior classroom standard room | p.14: junior classroom 55 m² for 30 | class-y3..y6 55.000 m² | **Pass** |
-| Main hall | p.21: ≥ 140 m² (juniors) / ≥ 120 m² (infants); Annex A row 100 + 0.3 × 210 = 163 m² | hall 164.000 m² | **Pass** (1.0 m² above the Annex A row) |
+| Main hall | p.21: ≥ 140 m² (juniors) / ≥ 120 m² (infants). Annex A halls row 100 + 0.3 × 210 = 163 m² is the Annex A guideline (its per-pupil figure is asterisked, like the basic-teaching row — see the note below) | hall 164.000 m² | **Pass** at p.21 (164 ≥ 140); 1.0 m² above the Annex A guideline |
 | Library / LRC | p.25: ≥ 9 + 0.05 × 210 = 19.5 m² | library-lrc 29.640 m² | **Pass** |
 | Small group room | p.25: 9 m² per 150 pupil places | 2 rooms at 9.165 m² | **Pass** |
 | Accessible WC | p.32: 9 m² | wc-accessible 11.427 m² | **Pass** |
@@ -128,7 +130,7 @@ gross:net ratio is tabulated in BB103 (the ratio emerges from Annex A).
 | Annex A staff & admin row | p.43: 30 + 0.2 × 210 = 72.0 m² | staff-room + admin + head + medical + family = 93.717 m² | **Pass** (grouped; see note) |
 | Annex A storage row | p.43: 20 + 0.15 × 210 = 51.5 m² | 4 stores = 51.519 m² | **Pass** (by 0.019 m²) |
 | Annex A learning resources row | p.43: 10 + 0.1 × 210 = 31.0 m² | library 29.640 + 2 × 9.165 small groups + 12.168 SEN/quiet = 60.138 m² | **Pass** (grouped) |
-| Annex A basic teaching row | p.43: basic teaching 2\*/2.9/3.2 (per pupil) | 7 classrooms + practical = 453.20 m² | **Unchecked(mapping of the asterisked All-primary figure to the column set is unresolved in the source extraction)** |
+| Annex A basic teaching row | p.43: basic teaching 2\*/2.9/3.2 (per pupil; the All-primary `2*` figure is asterisked) | 7 classrooms + practical = 453.20 m² | **Unchecked(mapping of the asterisked All-primary figure to the column set is unresolved in the source extraction)** — no gate is claimed on this row |
 | Annex A float row | p.43: 80 + 0.15 × 210 = 111.5 m² | no separate float space declared | **Unchecked(no float declared; total net inside the Annex A band so no additional float is required)** |
 | Annex A non-net row | p.43: 110 + 1.2 × 210 = 362.0 m² | declared non-net spaces 309.29 m² (corridor, WCs, plant, kitchen); internal walls not declared as spaces | **Unchecked(internal walls are not declared spaces; indicative only)** |
 | BB93 acoustics | — | not modelled | **Unchecked(no acoustic solver; BB93 performance standards are a declared P4 requirement, not a number this model computes)** |
@@ -136,9 +138,18 @@ gross:net ratio is tabulated in BB103 (the ratio emerges from Annex A).
 **Category-row grouping is authored judgement.** BB103 Annex A tabulates
 categories, not rooms; the grouping of the model's declared rooms into the
 halls / learning resources / staff & admin / storage categories above is the
-author's mapping and is stated so the reader can re-group. The basic
-teaching row is left Unchecked because the asterisked All-primary figure
-(the EYFS 2.3 m²/pupil note) does not map cleanly to a single per-pupil value.
+author's mapping and is stated so the reader can re-group.
+
+**How the asterisked Annex A figures are treated (uniform rule).** Several
+Annex A All-primary per-pupil figures carry an asterisk (the EYFS 2.3 m²/pupil
+note: the halls `0.3*`, basic teaching `2*`, float rows). This fixture uses an
+asterisked Annex A figure **only as an indicative guideline where a clean
+non-asterisked rule also passes the same room** (the hall passes p.21
+≥ 140 m² independently of the asterisked 100 + 0.3 × 210 = 163 m² row) and
+**never as a gate**. Where no such clean rule exists, the row is left
+`Unchecked` with the reason stated (basic teaching `2*`), not silently passed.
+The non-asterisked Annex A totals (minimum/maximum net and gross) are used as
+gates because their page mapping is verified and the Consultant confirmed them.
 
 ## 4. A1–A7 architectural review checklist (author's self-assessment — not a sign-off)
 
@@ -148,9 +159,9 @@ Archivist (norms) sign-offs are not recorded. Nothing below is a gate pass.
 | Gate | Status | Evidence / notes |
 | --- | --- | --- |
 | **A1 — Setting-out and identity** | **PASS with notes** | Name states "authored UK programme, not a real named building"; every geometry source is Nominal (no reconstruction or survey claim). Two ordered levels (`ground` +0.000, `roof` +4.200). Grids: 12 setting-out x wall centre lines (A–L) and 4 y wall lines (1–4) — declared, regular only in the sense that they follow the authored bay widths. Units integer micrometres, metres on output. Site north is not declared or invented (elevations are +X/−X/+Y/−Y only). |
-| **A2 — Plan organisation metrics** | **PASS with notes** | 31 declared spaces, each with unique id, name, level and closed-form area/perimeter; declared-space + internal-wall accounting closes exactly with GIA 1281.600 m². Every room has a door off the corridor; every working room has a facade window, and the windowless rooms are the foyer (which has the entrance door), the kitchen, the plant room and the four stores. Circulation 21.21 % of net; no room is sealed. Notes: **declared spaces are not inferred rooms** (rooms are never detected); there is no adjacency graph or served/servant classification; WFR per room is reported in §5 (window area / floor area) but no daylight solver exists. |
+| **A2 — Plan organisation metrics** | **PASS with notes** | 31 declared spaces, each with unique id, name, level and closed-form area/perimeter; declared-space + internal-wall accounting closes exactly with GIA 1281.600 m². Every room has a door off the corridor; every working room has a facade window (the kitchen included) and the windowless rooms are the foyer (which has the entrance door), the plant room and the four stores. Circulation 21.21 % of net; no room is sealed. Notes: **declared spaces are not inferred rooms** (rooms are never detected); there is no adjacency graph or served/servant classification; no window-to-floor (WFR) ratio table is computed or claimed in this milestone (window areas and room areas are both in the schedules, but no daylight metric is reported and there is no daylight solver). |
 | **A3 — Typology/programme conformance** | **PASS against authored programme; BB103 Pass on computed checks** | All programme items present at the authored areas; the table in §3 reports each BB103 rule with its page, computed value and Pass/Unchecked result. Unchecked items are named with reasons (basic-teaching row mapping, float, non-net internal walls, BB93). |
-| **A4 — Documentation completeness** | **PASS for the P1 core + completion set** | Plan cut at ground + 1.2 m, two sections (cross x = 44.5 m; longitudinal y = 5.0 m), all four principal elevations, 3 A2 sheets with titleblock/register/exact scales (A101 plan + section + elevation + space schedule; A201 four elevations; A301 openings + takeoff schedules), space/opening/takeoff schedules as text and SVG. Rows/values are computed from the model. Missing (Phase 3 carry-overs): dimension strings, grid bubbles, door swings, section/elevation markers on plans, room tags, hatch/lineweights. |
+| **A4 — Documentation completeness** | **PASS for the P1 core + completion set** | Plan cut at ground + 1.2 m, two sections (cross x = 44.5 m; longitudinal y = 5.0 m), all four principal elevations, 3 A2 sheets with titleblock/register/exact scales (A101 plan + section + elevation + space schedule; A201 four elevations; A301 openings + takeoff schedules), space/opening/takeoff schedules as text and SVG. Rows/values are computed from the model. **Sheet datum labels:** the Phase 4 successor (`panel_datum_gutter`, `src/render.blood`) reserves a left gutter for the horizontal level datum labels on the A101 section/elevation and A201 panels so no label box overlaps any drawn polygon (the pre-fix section label sat at x 253.69 over 17 polygons; it now right-aligns at 235.61, geometry 273.32, and the 1:500 elevation labels sit at the left clip edge 13.10 with geometry 41.46..221.86; a test asserts zero label/polygon overlaps on all seven committed sheets). A4 PASS is sustained only after this fix. Optional Phase 3 documentation improvement: at 1:500 the long elevations read small but legible; a split at 1:200 across panels is a later documentation option. Missing (Phase 3 carry-overs): dimension strings, grid bubbles, door swings, section/elevation markers on plans, room tags, hatch/lineweights. |
 | **A5 — Fabric/assembly truth** | **PASS with notes** | Declared `FixedEnvelope` projected material stacks (external wall brick/insulation/gypsum, partitions gypsum/insulation, slabs concrete/insulation/screed, roof concrete/insulation/waterproofing). These are projected surface fields, not coupled build-ups; cut faces stay neutral by design. The 24 mm clear-glass panes are declared infill placeholders ("1D conduction proxy, not a glazed-unit specification"); no frame/sill/head/jamb is modelled. No fake structural members; no columns claimed (the construction is declared load-bearing wall). |
 | **A6 — Provenance, labelling and metrics honesty** | **PASS** | Every register-carrying output prints `FACTS 0 / DERIVED n / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building`; the diagnostic caption states "Model representation: nominal — not a surveyed building"; the name carries the authored/non-real label. BB103 rules are page-verified; the Metric Handbook and BCO are page-verified for the office fixture, not used here. No standard is claimed as a gate unless its page is cited. |
 | **A7 — Review decision and record** | **PENDING** | Requires Staff Architect (architecture), Consultant (engineering/D-score) and Archivist (norms) sign-off; pinned to the design digest `4f44c95cbe1a`. Not self-signed. |
@@ -174,8 +185,8 @@ Archivist (norms) sign-offs are not recorded. Nothing below is a gate pass.
 - **No acoustic, daylight, egress, thermal or structural solver.** BB93
   acoustics, EN 17037 daylight (P4), travel distance / exit widths (ADB/IBC
   cited targets) and thermal performance are **Unchecked**; only
-  plan-computable numbers (areas, circulation %, corridor clear width, counts,
-  simple WFR) are reported.
+  plan-computable numbers (areas, circulation %, corridor clear width, counts)
+  are reported — no window-to-floor ratio or other daylight metric is claimed.
 - **Disabled-egress path computation, door swings, sill/head graphics,**
   **dimension strings, grid bubbles, section/elevation markers on plans,**
   **hatch/lineweights, PDF export and sheet-size selection** remain typed
@@ -183,3 +194,17 @@ Archivist (norms) sign-offs are not recorded. Nothing below is a gate pass.
 - **Single storey.** The two-storey primary circulation figure (22.5 %) is
   reported for context; this model is single storey and is measured against
   the 20 % single-storey minimum.
+
+## 6. Measured timings (this host; D7 evidence in progress)
+
+Same host as [docs/phase4-p1-fixtures.md](../phase4-p1-fixtures.md) §6 (Windows
+11, Ryzen 7 8845HS, 15.31 GiB RAM), 1 warm-up + 7 timed runs, wall clock via
+`Stopwatch`, peak working set sampled at ~1 ms. This is a small measurement
+table for the fixture; a full p50/p95/p99 distribution (≥ 20 runs) is **pack
+D7 evidence to follow** — the 7-run numbers below are indicative only.
+
+| Workload | p50 (min–max) | peak WS |
+| --- | --- | --- |
+| `example school-archetype` (build + validate + save 391 KB) | 133.4 ms (126.0–154.9) | ≤ 6.8 MB |
+| `render school plan:ground:1200` | 61.2 ms (47.6–74.4) | ≤ 8.8 MB |
+| `sheet school A101` (4 panels) | 77.0 ms (74.1–85.3) | ≤ 9.4 MB |

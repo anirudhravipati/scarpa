@@ -327,7 +327,11 @@ Nothing is inferred and no pre-Phase-2 design hash changes (wall
   the diagnostic render reserves a left gutter for its level labels (the fit
   rectangle shifts right by the widest label plus gaps, bounded to 360 px of
   the 720 px fit width) and sheet panel labels are right-aligned into the
-  left panel margin; no mask or knockout rectangle is drawn. A level label
+  left panel margin; a panel whose labels would still cover geometry reserves
+  a left gutter instead (panel_datum_gutter, Phase 4 successor: the geometry
+  shifts right, labels fall back to the left clip edge when the right-aligned
+  candidate cannot fit, typed sheet view scale if no gutter fits). No mask
+  or knockout rectangle is drawn. A level label
   wider than the gutter budget fails typed `Unsupported` (`datum label gutter
   width`) with no output file, and the view fit refuses a non-positive scale
   (`non-positive view fit scale`) so mirrored or degenerate geometry is never

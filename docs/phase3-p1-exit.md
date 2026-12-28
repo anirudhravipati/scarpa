@@ -312,7 +312,7 @@ the Phase 4 fixtures:
    room 103 BEDROOM vs enclosed porch/laundry) plus the data-page build-up
    facts as context only.
 7. **Re-pin** — the ledger value and name changes move the design digest from
-   `89db5298cc1c` to **`5edc9313d1a6`**. All 17 HAPCo committed artifacts
+   `89db5298cc1c` to **`5edc9313d1a6`**. All 16 HAPCo committed artifact files
    (example JSON, 7 renders, 6 schedules, sheets A101/A201), the tests and
    the digest references in this doc, the fixture doc, README and BUILD were
    regenerated/updated. Every non-HAPCo digest and artifact is unchanged

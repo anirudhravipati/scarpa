@@ -46,10 +46,10 @@ ledger-value corrections.
 | Declared floor area | 1 232.370 m² | 9 510.323 m² |
 | GIA (RICS internal face) | 1 281.600 m² | 9 791.320 m² (1 398.760 per storey) |
 | Openings | 31 doors, 26 windows, 221.190 m² | 106 doors, 15 windows (ribbon bands), 1 500.600 m² |
-| Walls / partitions / slabs | 4 walls, 30 partitions, 2 slabs | 4 walls + 4 core walls + 16 core partitions + 4 meeting partitions per storey, 8 slabs (7 floors + roof) |
+| Walls / partitions / slabs | 4 external walls, 30 partitions, 2 slabs | per storey: 4 external walls + 4 core walls, 17 partitions (13 core + 4 meeting), 8 columns, 1 floor slab (34 elements, 25 with elevation takeoff); plus the roof slab = 8 slabs |
 | Committed renders | plan cut, 2 sections, 4 elevations, 3 sheets | 3 plan cuts, 2 sections, 4 elevations, 2 sheets |
 | Committed schedules | spaces/opening/takeoff (txt + svg) | spaces/opening/takeoff (txt + svg, per-level totals) |
-| Model JSON size | 391 KB | 1.08 MB |
+| Model JSON size | 391 KB (391 199 B) | 1.36 MB (1 360 401 B) |
 
 ## 3. P1 fixture pack status (unchanged claim: NOT yet at P1 exit)
 
@@ -114,7 +114,8 @@ Handbook figure is verified and none is cited as a gate.**
   sheet panel that cannot hold a schedule fails typed `Unsupported`
   ("schedule … does not fit its panel"). The office A301 openings sheet was
   therefore **not** committed (it exceeded one panel); the standalone
-  schedules are committed for both fixtures.
+  schedules are committed for both fixtures. **P2 continuation:** a
+  paginated / multi-panel schedule sheet.
 - **FixedEnvelope non-datum faces neutral** (unchanged from Phase 3): only
   the declared local −Y datum face carries a material colour, so the +Y
   elevations show those walls neutral.
@@ -149,7 +150,7 @@ GP-02/GP-03 workloads on the branch (no main counterpart):
 | Workload | p50 (min–max) | peak WS |
 | --- | --- | --- |
 | `example school-archetype` (build + validate + save 391 KB) | 133.4 ms (126.0–154.9) | ≤ 6.8 MB |
-| `example office-archetype` (build + validate + save 1.08 MB) | 272.1 ms (247.8–300.0) | ≤ 9.5 MB |
+| `example office-archetype` (build + validate + save 1.36 MB) | 272.1 ms (247.8–300.0) | ≤ 9.5 MB |
 | `render school plan:ground:1200` | 61.2 ms (47.6–74.4) | ≤ 8.8 MB |
 | `sheet school A101` (4 panels @500/100) | 77.0 ms (74.1–85.3) | ≤ 9.4 MB |
 | `render office elevation` | 62.0 ms (61.2–71.7) | ≤ 14.0 MB |
@@ -159,7 +160,7 @@ GP-02/GP-03 workloads on the branch (no main counterpart):
 | `sheet office A101` (4 panels @250) | 89.5 ms (77.6–93.6) | ≤ 14.7 MB |
 
 The full native suite (`BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching
---engine native --timeout 120`) runs in about 12 s wall clock for 185 tests;
+--engine native --timeout 120`) runs in about 12 s wall clock for 186 tests;
 no test exceeded the 120 s per-test timeout.
 
 ## 7. Validation
@@ -169,10 +170,11 @@ no test exceeded the 120 s per-test timeout.
 - `blood lint src tests` → `ok: 0 lint findings`
 - `blood build -o build\scarpa-phase4.exe` → `ok: built scarpa.cli.main`
 - `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching --engine native --timeout 120`
-  → **185 of 185 passed** (178 at main `d30c9e4`; 7 added in
-  `tests/phase4_tests.blood`). No existing test was weakened; the phase 3
-  HAPCo test was updated only for the corrected name/digest/titles plus three
-  new ledger-correction assertions.
+  → **186 of 186 passed** (178 at main `d30c9e4`; 7 added in the Phase 4
+  commit `fd28f3b` and 1 in the successor commit — the sheet-panel datum
+  label overlap test). No existing test was weakened; the phase 3 HAPCo test
+  was updated only for the corrected name/digest/titles plus three new
+  ledger-correction assertions.
 - All committed artifacts are byte-identical to regenerated output by tests:
   the GP-01b HAPCo model (re-pinned), its 7 renders, 6 schedules and 2 sheets;
   the GP-02 school model, 7 renders, 6 schedules and 3 sheets; the GP-03
@@ -182,3 +184,78 @@ no test exceeded the 120 s per-test timeout.
 - The GP-01b source-fact corrections are carried in their own commit; the
   GP-02/GP-03 archetypes, their docs and the provenance guard in separate
   commits.
+
+## 8. Successor (Staff Architect HOLD): sheet-panel datum labels on the geometry
+
+**Defect.** On the wide archetypes the panel centring left no left margin, so
+`annotation_label_position`'s right-aligned candidate failed and the horizontal
+level datum labels fell back to the datum line start, extending over drawn
+geometry: school A101 section `Ground floor +0.000 m` at x 253.69..280.84 over
+17 polygons (geometry 264.25..420.25) and elevation at x 19.93..47.08 over 18
+(geometry 29.55..209.95); school A201 panels 0 (+Y) and 3 (−Y) likewise (21
+and 18 polygons); office A101 section and elevation and all four office A201
+panels (labels at x 33.43 / 255.93, 4–14 polygons each). All 12 standalone
+diagnostics, the schedule-only school A301 sheet, HAPCo A101/A201 and the
+ordinary-house A101 were clean.
+
+**Fix (`src/render.blood`, `panel_datum_gutter`).** A panel measures the boxes
+it would draw (the same placement rule, the conservative font-height box) and
+the bounding box of every polygon it draws. Only when a horizontal level label
+box intersects a polygon box does the panel reserve a left gutter: the
+geometry shifts right by the least amount that keeps every horizontal level
+label clear of the polygon boxes — right-aligned before the datum line start
+when it fits (`required_right`), else flush at the panel's left clip edge
+(`required_left`, `clip_left` mode) — with a 0.01 mm rounding slack so the
+right-aligned candidate clears the clip margin strictly. A gutter that fits
+neither mode fails typed `Unsupported` (`sheet view scale`). Panels whose
+labels already sit clear take zero shift, so the Phase 2/3 sheets keep their
+exact bytes. No mask, no knockout: nothing is drawn over evaluated geometry.
+
+| Sheet / panel | Label | Old x (mm) | New x (mm) | Geometry left (mm) |
+| --- | --- | --- | --- | --- |
+| school A101 section (`section:x:44500:-x` @1:100) | `Ground floor +0.000 m` | 253.69 | 235.61 (right-aligned) | 273.32 |
+| school A101 section | `Roof +4.200 m` | 235.94 | 245.01 (right-aligned) | 273.32 |
+| school A101 elevation (−Y @1:500) | both level labels | 19.93 | 13.10 (left clip edge) | 41.46 |
+| school A201 panel 0 (+Y @1:500) | both level labels | 19.93 | 13.10 (left clip edge) | 41.46 |
+| school A201 panel 3 (−Y @1:500) | both level labels | 242.43 | 235.60 (right-aligned; the gutter shifted the geometry right) | 273.32 |
+| school A201 panels 1 (+X), 2 (−X) | unchanged | 296.43 / 305.83, 73.93 / 83.33 | unchanged | unchanged |
+| office A101 section (`section:y:19000:-y` @1:250) | `Ground floor +0.000 m` | 33.43 | 13.11 | 50.57 |
+| office A101 section | Level 1–6 / Roof | 33.43 / 14.18 | 18.81 / 18.81 / 17.31 / 17.31 / 17.31 / 17.31 / 21.01 | 50.57 |
+| office A101 elevation (−Y @1:250) | `Ground floor +0.000 m` | 255.93 | 235.61 | 273.07 |
+| office A101 elevation | Level 1–6 / Roof | 255.93 / 236.68 | 241.31 / 241.31 / 239.81 ×4 / 243.51 | 273.07 |
+| office A201 all four panels | same labels at the same right edge | 33.43 / 255.93 | as above per panel | 50.57 / 273.07 |
+
+Only the four affected sheets changed (`school-archetype-sheet-a101.svg`,
+`-a201.svg`, `office-archetype-sheet-a101.svg`, `-a201.svg`): every standalone
+diagnostic, every schedule, the school A301 sheet, HAPCo A101/A201, the
+ordinary-house A101 and every model JSON is byte-identical. Panel captions
+and scales are unchanged. The school A101 section panel geometry moved from
+264.25..420.25 to 273.32..429.32 mm and the office A201 panels from
+43.75..195.75 to 50.57..202.57 mm (all still inside their panel rectangles:
+the existing panel-containment test holds and the new test also asserts it).
+
+**Test.** `tests/phase4_tests.blood` "sheet panel datum labels never overlap
+drawn geometry (successor fix for the Phase 4 HOLD)" scans the SVG of all
+seven committed sheets (school A101/A201, office A101/A201, HAPCo A101/A201,
+ordinary-house A101) with `text_width_em` bbox arithmetic and asserts zero
+label/polygon overlaps on every panel, that the gutted panels keep positive
+clearance and stay inside their cells, and that the unchanged sheets are still
+clean; its positive controls flag the old overlapping label box (x 253.69 over
+a polygon from 264.25, overlaps == 1) and a polygon intruding 0.01 mm into a
+label box, while a polygon touching the baseline at exactly y 157.45 does not
+overlap. The GP-01b HAPCo A201 +Y panel's long `Garage floor (lower datum)
++0.000 m` label keeps its left-aligned line-start fallback (its right-align
+candidate falls 0.17 mm short but its box sits above the slab, overlaps
+nothing, so no gutter is reserved and the sheet bytes are unchanged).
+
+**Doc corrections folded into the same successor (review notes only, no
+model/geometry change):** school doc room-window statement (the kitchen *has*
+a 2.4 m × 1.65 m window; windowless rooms are foyer, plant, four stores), the
+school openings inventory (per-room door/window widths), the removed WFR
+claims, the office workspace arithmetic (124–155 per storey), the BCO core
+row worded "different metric, for scale only", the daylight face stated
+(13.0 m outer / 12.7 m internal), the office core-partition count (13 core +
+4 meeting partitions per storey), the office model size (1.36 MB), the HAPCo
+artifact count (16 artifact files plus the fixture doc), the uniform Annex A
+asterisk rule in the school doc, and a small per-fixture timing table (p95/p99
+is pack D7 evidence to follow).

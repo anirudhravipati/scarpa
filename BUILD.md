@@ -611,7 +611,7 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   A301 openings + takeoff). Programme brief, norms table and A1–A7:
   [docs/fixtures/school-archetype.md](docs/fixtures/school-archetype.md).
 - **GP-03 authored UK mid-rise office archetype** — `scarpa example office-archetype`,
-  committed at `examples/office-archetype.scarpa.json` (1.08 MB, schema v5,
+  committed at `examples/office-archetype.scarpa.json` (1.36 MB, schema v5,
   design `d9cc30dad950`): 7 storeys (ground + L1–L6) on a 38 x 38 m plate,
   floor-to-floor 3.6 m, levels to roof +25.200 m, regular 9.5 m column grid
   (A–E x 1–5, 4 bays each way, 8 interior columns per storey = 56), a
@@ -638,7 +638,7 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   is accepted. Tested with positive and negative controls; no committed digest
   changes.
 - **GP-01b source-fact corrections** — separate commit; digest
-  `89db5298cc1c` -> `5edc9313d1a6`; all 17 HAPCo artifacts regenerated; see
+  `89db5298cc1c` -> `5edc9313d1a6`; all 16 HAPCo artifact files (example JSON, 7 renders, 6 schedules, sheets A101/A201) regenerated plus the fixture doc; see
   [docs/phase3-p1-exit.md](docs/phase3-p1-exit.md) §7.
 - **No schema change** (still v5). Legacy digests unchanged (wall
   `6b222819a37c`, wave-field `7577213a4a30`, layered `12c091dbb8d0`, highrise
@@ -648,8 +648,9 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   `blood check --all-errors` -> `ok: check`; `blood lint src tests` -> `ok: 0
   lint findings`; `blood build -o build\scarpa-phase4.exe` -> `ok: built
   scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching
-  --engine native --timeout 120` -> **185 of 185 passed** (178 at main
-  `d30c9e4`; 7 added in `tests/phase4_tests.blood`). Timings on the same host
+  --engine native --timeout 120` -> **186 of 186 passed** at the successor
+  head (185 in commit `fd28f3b`, 178 at main `d30c9e4`; the successor commit
+  adds 1 test in `tests/phase4_tests.blood`). Timings on the same host
   (Windows 11, Ryzen 7 8845HS, 15.31 GiB RAM; 1 warm-up + 7 runs, wall clock
   via `Stopwatch`, peak working set sampled at ~1 ms): ordinary-house
   workloads branch vs main `d30c9e4` — render elevation p50 24.7–28.3 vs
@@ -662,6 +663,29 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   school: render plan:ground:1200 61.2 ms, A101 sheet 77.0 ms,
   `example school-archetype` 133.4 ms; peak WS <= 6.8–9.4 MB. Full table:
   [docs/phase4-p1-fixtures.md](docs/phase4-p1-fixtures.md).
-
+- **Successor commit (Staff Architect HOLD): sheet-panel datum labels.** On the
+  wide archetypes the centred panel left no left margin, so the horizontal
+  level datum labels fell back to the datum line start and covered drawn
+  geometry (school A101 section label x 253.69..280.84 over 17 polygons,
+  elevation x 19.93..47.08 over 18; school A201 panels 0/3; office A101
+  section/elevation and all four A201 panels). `panel_datum_gutter`
+  (`src/render.blood`) now measures the label boxes a panel would draw against
+  the bounding boxes of the polygons it draws and, only when a horizontal
+  level label box intersects a polygon box, reserves a left gutter: the
+  geometry shifts right by the least amount that keeps every horizontal level
+  label clear (right-aligned before the datum line start when it fits, else
+  flush at the left clip edge, 0.01 mm rounding slack; typed `Unsupported`
+  `sheet view scale` when no gutter fits). Zero shift when the centred
+  placement is already clear, so HAPCo A101/A201, ordinary-house A101, the
+  school A301 sheet and every diagnostic and schedule are byte-identical. Only
+  the four affected sheets were regenerated (school A101/A201, office
+  A101/A201); captions and scales unchanged. New test: "sheet panel datum
+  labels never overlap drawn geometry (successor fix for the Phase 4 HOLD)"
+  with old-box and intruding-polygon positive controls. Docs corrected in the
+  same commit (reviewer D1–D7 + notes): kitchen window, openings inventory,
+  WFR claims removed, office workspace count, BCO core wording, daylight face,
+  core-partition count, office JSON size 1.36 MB, HAPCo artifact count,
+  uniform Annex A asterisk rule, per-fixture timing tables (D7 p95/p99 to
+  follow). See [docs/phase4-p1-fixtures.md](docs/phase4-p1-fixtures.md) §8.
 
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.
