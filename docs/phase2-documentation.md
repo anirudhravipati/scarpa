@@ -107,6 +107,14 @@ Typed records computed from the evaluated model — never hard-coded values:
   `infill_materials`; plus door/window counts and total opening area;
 - `takeoff_schedule(building) -> TakeoffSchedule` — section 2.
 
+Phase 6 added `scarpa.families.type_schedule` and `instance_list` (schedule
+kinds `types` / `instances`) and Phase 7 adds `materials_schedule` (kind
+`materials`, the declared-material takeoff with declared conductivity and
+density, closed-form volume, mass, cost and embodied carbon and `not claimed`
+for missing declared values) — see [docs/phase6-families.md](phase6-families.md)
+and [docs/phase7-assemblies.md](phase7-assemblies.md) §3. The Phase 2 kinds
+above and their register counts are unchanged.
+
 `render_schedule_text` writes a deterministic plain-text table
 (`|`-separated columns with a header listing the column names) and
 `render_schedule_svg` a deterministic SVG table. The SVG column widths are
@@ -146,6 +154,9 @@ output**:
 | spaces | per row: `boundary_count`; plus `floor_area_m2` and `floor_perimeter_m` when a footprint is declared; plus 4 totals (rows, with-area, without-area, total area) |
 | openings | per row: width, height, area and infill layer count; plus sill and head when evaluated; plus 3 totals (doors, windows, total opening area) |
 | takeoff | per row: opening area, profile-cut area, gross/net/removed volume and plan area; plus gross and net elevation area when present; plus 7 per-level total values (element count, elevation element count, gross/opening/net elevation area, net volume, plan area) |
+| types (Phase 6) | per row: instance count, total area, total volume; plus 2 totals (type count, instance count) |
+| instances (Phase 6) | per instance: 3 origin coordinates, yaw, area, volume; plus 1 total (instance count) |
+| materials (Phase 7) | per row: conductivity; plus density, total volume, mass, cost and embodied carbon when claimed; plus the declared material count and each claimed total (volume, mass, cost, carbon) — `not claimed` values are not counted and never summed |
 
 Values are printed rounded to `0.001` (mm, 0.001 m², 0.001 m³), half away
 from zero, locale-free.

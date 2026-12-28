@@ -405,7 +405,12 @@ committed renders are `docs/renders/office-archetype-families-*.svg`,
 byte-checked against regeneration by `tests/phase6_tests.blood`. The type
 schedule and instance list are schedule outputs (`scarpa schedule …
 types|instances`, `schedule:types`/`schedule:instances` sheet panels), not
-rendered views.
+rendered views. Phase 7 adds the `materials` schedule kind (`scarpa schedule …
+materials`, `schedule:materials` sheet panel) — a declared-material takeoff,
+not a rendered view — and the materials fixture's own committed renders under
+`docs/renders/office-archetype-families-materials-*.svg` (the edited state's
+plan/section/sheet show the moved poche bands; byte-checked by
+`tests/phase7_tests.blood`). See [docs/phase7-assemblies.md](phase7-assemblies.md).
 
 ## Examples
 

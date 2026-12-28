@@ -4,8 +4,12 @@
 survey** — re-expressed as parametric **element types and family instances**
 (schema v6). It is a **parallel fixture** to the committed authored office
 fixture ([office-archetype.md](office-archetype.md)); that model, its digest
-`d9cc30dad950` and its committed artifacts are unchanged. Nothing here is
-signed off: A7 review and Consultant D-scoring are outstanding.
+`d9cc30dad950` and its committed artifacts are unchanged. **Staff Architect A7
+review: ACCEPT** (stands at `main` `3243126`); Consultant D-scoring is
+outstanding. Phase 7 adds a materials-density sibling of this fixture and the
+coupled layer-edit surface — see
+[docs/fixtures/office-archetype-families-materials.md](office-archetype-families-materials.md)
+and [docs/phase7-assemblies.md](../phase7-assemblies.md).
 
 - Generator: `scarpa.examples.office_archetype_families()` (`src/examples.blood`),
   emitted by `scarpa example office-archetype-families examples/office-archetype-families.scarpa.json`.
@@ -31,6 +35,11 @@ signed off: A7 review and Consultant D-scoring are outstanding.
   - schedules under [`docs/schedules/`](../schedules/):
     `office-archetype-families-spaces.{txt,svg}`, `-openings.{txt,svg}`,
     `-takeoff.{txt,svg}`, `-types.{txt,svg}` and `-instances.{txt,svg}`.
+  - Phase 7 adds one committed sheet for this fixture:
+    `office-archetype-families-sheet-a301.svg` (A2, one `schedule:types`
+    panel listing all 39 types and 479 instances; register `DERIVED 119` =
+    3N+2). The A101/A201 sheets and every schedule above are byte-identical to
+    their Phase 6 bytes.
 
 ## 1. Types (39)
 
@@ -182,7 +191,10 @@ expressions**. In this fixture that means in particular:
   resize the 4.7 m `meet-partition` instances (there is no constraint or
   formula linking them);
 - thickness and material stacks are authored together (stack sums to the
-  thickness); thickness is not an editable parameter in v6;
+  thickness); thickness is not an editable `edit-type` parameter in v6
+  (`edit-type` refuses it). A layer's thickness or material is edited through
+  the Phase 7 coupled layer-edit surface (`scarpa edit-layer`, §"Phase 7"
+  below) — thickness becomes the layer sum and every instance re-resolves;
 - openings host only on earlier wall-family instances (all doors/windows here
   are opening instances on the wall instances listed above, every one placed
   at yaw 0 — an identity or half-turn host is required; quarter-turn and
@@ -199,4 +211,33 @@ expressions**. In this fixture that means in particular:
 The Phase 6 edit→recompute→render timing and the 1k/10k/100k instance scale
 sweep for this fixture are recorded in
 [docs/performance.md](../performance.md) § "Phase 6 — families edit-recompute
-and scale sweep" (one host's recording, not a benchmark claim).
+and scale sweep" (one host's recording, not a benchmark claim). The Phase 7
+`edit-layer` timing on this fixture and the materials fixture's takeoff are in
+[docs/performance.md](../performance.md) § "Phase 7 — layer edits and
+material takeoff".
+
+## 6. Phase 7: coupled layer edits and the materials sibling
+
+Phase 7 adds the coupled layer-edit surface (`scarpa edit-layer`, SDK
+`edit-layer` v1 — see [docs/phase7-assemblies.md](../phase7-assemblies.md)).
+On this fixture the acceptance B edit is
+`scarpa edit-layer examples/office-archetype-families.scarpa.json
+external-wall 1 thickness 100000 out.json` (wool 75 → 100 mm): the type
+thickness becomes the layer sum 300 → **325 mm**, all 14 `external-wall`
+instances re-resolve (per-wall plan 11.400 → 12.350 m², gross volume 37.620 →
+40.755 m³), the `ribbon-window` (408.915 m³) and `door-entrance` (2.340 m³)
+type rows move with their removed host volume, the level totals move
+(ground net volume 661.550 m³ and plan 1533.282 m², l1–l6 655.115 m³ and
+1533.282 m², roof unchanged), and the 9510.3225 m² declared floor area is
+unchanged because rooms are authored footprints. The edit is byte-identical
+when repeated; the unedited fixture keeps `af1bf84b6a8b` and this file's
+committed artifacts are untouched.
+
+A parallel sibling fixture,
+[`office-archetype-families-materials.scarpa.json`](../../examples/office-archetype-families-materials.scarpa.json)
+(39 types / 479 instances, identical values, declared worked-example
+densities on the 7 materials, digest `8e51b9dae22a`), its edited state
+(`76b900dadaa8`) and the materials takeoff are documented in
+[office-archetype-families-materials.md](office-archetype-families-materials.md).
+The new `office-archetype-families-sheet-a301.svg` committed in Phase 7 lists
+this fixture's 39 types as one `schedule:types` panel.

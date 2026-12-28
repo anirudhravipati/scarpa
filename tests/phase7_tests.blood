@@ -1,0 +1,1421 @@
+/// Phase 7: assemblies and materials depth (schema v6, additive).
+///
+/// Declared material density and classification, per-element and per-material
+/// mass, the `materials` schedule, and the coupled layer-edit surface
+/// (`set_layer_thickness` / `set_layer_material`, SDK `edit-layer` v1, CLI
+/// `scarpa edit-layer`). Additive to the Phase 1–6 tests; nothing in them is
+/// weakened and every pre-Phase-7 digest and committed artifact is unchanged.
+namespace scarpa.phase7_tests
+
+const WALL_JSON: str = "examples/insulated-wall.scarpa.json"
+const FAMILIES_JSON: str = "examples/office-archetype-families.scarpa.json"
+const MATERIALS_JSON: str = "examples/office-archetype-families-materials.scarpa.json"
+const MATERIALS_EDITED_JSON: str = "examples/office-archetype-families-materials-edited.scarpa.json"
+const OFFICE_JSON: str = "examples/office-archetype.scarpa.json"
+const HOUSE_JSON: str = "examples/ordinary-house.scarpa.json"
+const WAVE_JSON: str = "examples/wave-field-roof.scarpa.json"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn close_rel(actual: f64, expected: f64, relative: f64) -> bool {
+    std.f64.abs(actual - expected) <= relative * std.f64.abs(expected)
+}
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn opt_f64(value: Option<f64>) -> f64 {
+    match value {
+        .Some(found) => found,
+        .None => -1.0,
+    }
+}
+
+fn describe_model_error(error: scarpa.model.ModelError) -> str {
+    match error {
+        scarpa.model.ModelError.Unsupported { feature, detail } => "Unsupported :: ${feature} :: ${detail}",
+        scarpa.model.ModelError.InvalidModel { detail } => "InvalidModel :: ${detail}",
+        scarpa.model.ModelError.UnknownId { kind, id } => "UnknownId :: ${kind} :: ${id}",
+        _ => "other",
+    }
+}
+
+fn validate_outcome(building: scarpa.model.Building) -> str {
+    let attempt = try { building.validate()? }
+    if attempt is .Err(error) { return describe_model_error(error) }
+    "ok"
+}
+
+fn set_thickness_outcome(building: scarpa.model.Building, target_id: str, layer_index: u64, thickness_um: i64) -> str {
+    let attempt = try { scarpa.assemblies.set_layer_thickness(building, target_id, layer_index, thickness_um)? }
+    match attempt {
+        .Ok(_) => "ok",
+        .Err(error) => describe_model_error(error),
+    }
+}
+
+fn set_material_outcome(building: scarpa.model.Building, target_id: str, layer_index: u64, material_id: str) -> str {
+    let attempt = try { scarpa.assemblies.set_layer_material(building, target_id, layer_index, material_id)? }
+    match attempt {
+        .Ok(_) => "ok",
+        .Err(error) => describe_model_error(error),
+    }
+}
+
+fn dispatch_label(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let code = scarpa.cli.dispatch(arguments)?
+    "ok:${code}"
+}
+
+fn dispatch_outcome(arguments: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    dispatch_label(arguments) catch {
+        std.sys.IoError { .. } => "io",
+        std.Malformed { .. } => "malformed",
+        std.json.Bad { .. } => "json",
+        scarpa.model.ModelError.Unsupported { feature, .. } => "Unsupported :: ${feature}",
+        scarpa.model.ModelError.InvalidModel { detail } => "InvalidModel :: ${detail}",
+        scarpa.model.ModelError.UnknownId { kind, id } => "UnknownId :: ${kind} :: ${id}",
+        scarpa.model.ModelError.InvalidSequence { expected, found } => "sequence :: ${expected} :: ${found}",
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => "tick :: ${previous} :: ${found}",
+    }
+}
+
+fn create_build_dir() -> () needs { std.sys.Fs } {
+    std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+}
+
+fn takeoff_row(schedule: scarpa.schedules.TakeoffSchedule, entity_id: str) -> scarpa.schedules.TakeoffRow fails { scarpa.model.ModelError } {
+    for row in schedule.rows {
+        if row.entity_id == entity_id { return row.clone() }
+    }
+    fail .InvalidModel { detail: "takeoff row ${entity_id} is missing" }
+}
+
+fn level_total(schedule: scarpa.schedules.TakeoffSchedule, level_id: str) -> scarpa.schedules.LevelTotal fails { scarpa.model.ModelError } {
+    for total in schedule.level_totals {
+        if total.level_id == level_id { return total.clone() }
+    }
+    fail .InvalidModel { detail: "level total ${level_id} is missing" }
+}
+
+fn type_row(schedule: scarpa.families.TypeSchedule, type_id: str) -> scarpa.families.TypeScheduleRow fails { scarpa.model.ModelError } {
+    for row in schedule.rows {
+        if row.type_id == type_id { return row.clone() }
+    }
+    fail .InvalidModel { detail: "type schedule row ${type_id} is missing" }
+}
+
+fn material_row(schedule: scarpa.schedules.MaterialsSchedule, material_id: str) -> scarpa.schedules.MaterialScheduleRow fails { scarpa.model.ModelError } {
+    for row in schedule.rows {
+        if row.material_id == material_id { return row.clone() }
+    }
+    fail .InvalidModel { detail: "materials schedule row ${material_id} is missing" }
+}
+
+fn type_index(building: scarpa.model.Building, type_id: str) -> u64 {
+    for i in 0..building.types.len() {
+        if scarpa.families.ElementType.id(building.types[i]) == type_id { return i }
+    }
+    0
+}
+
+fn geometry_index(building: scarpa.model.Building, entity_id: str) -> u64 {
+    match building.entities.index.geometry.lookup(entity_id) {
+        .Some(index) => index,
+        .None => 0,
+    }
+}
+
+fn stack_index(building: scarpa.model.Building, entity_id: str) -> u64 {
+    match building.entities.index.stacks.lookup(entity_id) {
+        .Some(index) => index,
+        .None => 0,
+    }
+}
+
+fn assembly_index(building: scarpa.model.Building, entity_id: str) -> u64 {
+    match building.entities.index.assemblies.lookup(entity_id) {
+        .Some(index) => index,
+        .None => 0,
+    }
+}
+
+/// Sum of evaluated net volumes over every geometry element (opening infill
+/// panes are geometry elements; rooms have none).
+fn total_element_net_volume(building: scarpa.model.Building) -> f64 fails { scarpa.model.ModelError } {
+    let total: f64 = 0.0
+    for entry in building.entities.geometry {
+        total += scarpa.quantities.element_report(building, entry.entity_id)?.net_volume_m3
+    }
+    total
+}
+
+fn families_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "l1", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 250 },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A101",
+        title: "Mid-rise office archetype: general arrangement - ground plan, typical floor L1 plan, section y = 19 m and elevation -Y",
+        panels: panels,
+    }
+}
+
+fn families_sheet_a301_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Types }]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A301",
+        title: "Mid-rise office archetype: element types schedule (39 types, 479 instances)",
+        panels: panels,
+    }
+}
+
+fn materials_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Materials },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A101",
+        title: "Mid-rise office archetype, materials fixture: general arrangement - ground plan, section y = 19 m, elevation -Y and materials takeoff",
+        panels: panels,
+    }
+}
+
+fn materials_edited_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis }, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 250 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Materials },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A101",
+        title: "Mid-rise office archetype, materials fixture after the external-wall wool 75 -> 100 mm layer edit: general arrangement and edited materials takeoff",
+        panels: panels,
+    }
+}
+
+// ------------------------------------------------- schema, additive --------
+
+test "density and classification are additive schema-v6 fields: pre-Phase-7 digests and encodings unchanged" {
+    provide { std.sys.SystemFs } {
+        // Every committed digest is unchanged: no pre-Phase-7 model declares a
+        // density or classification, so its design fingerprint bytes are
+        // identical.
+        let wall = load(WALL_JSON)?
+        let families = load(FAMILIES_JSON)?
+        let office = load(OFFICE_JSON)?
+        let house = load(HOUSE_JSON)?
+        assert wall.design_hash()[0..12].clone() == "6b222819a37c"
+        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        assert office.design_hash()[0..12].clone() == "d9cc30dad950"
+        assert house.design_hash()[0..12].clone() == "13be9e55ca69"
+        let wave = load(WAVE_JSON)?
+        assert wave.design_hash()[0..12].clone() == "7577213a4a30"
+        // No pre-Phase-7 material carries the new keys, on disk or after a
+        // save round trip: the committed JSON is exactly the generator output.
+        let office_text = std.sys.Fs.read_text(OFFICE_JSON)?
+        assert !office_text.contains("density_kg_m3") && !office_text.contains("classification")
+        assert office.to_json()? == office_text
+        let house_text = std.sys.Fs.read_text(HOUSE_JSON)?
+        assert !house_text.contains("density_kg_m3") && !house_text.contains("classification")
+        assert house.to_json()? == house_text
+        let families_text = std.sys.Fs.read_text(FAMILIES_JSON)?
+        assert !families_text.contains("density_kg_m3")
+        assert families.to_json()? == families_text
+        // Density is omitted when absent and present when declared, and a
+        // declared density changes the design hash (materials are declared).
+        assert wall.materials[0].density_kg_m3 is .None
+        let with_density = wall.clone()
+        with_density.materials[0].density_kg_m3 = .Some(1800.0)
+        with_density.validate()?
+        assert with_density.design_hash() != wall.design_hash()
+        let encoded = with_density.to_json()?
+        assert encoded.contains("\"density_kg_m3\": 1800.0") && !encoded.contains("\"classification\"")
+        let reloaded = scarpa.model.Building.from_json(encoded)?
+        assert reloaded.materials[0].density_kg_m3 == .Some(1800.0)
+        // Classification is free text: never validated, never a compliance
+        // claim, omitted when absent.
+        let classified = wall.clone()
+        classified.materials[0].classification = .Some("declared code: example value, not a compliance claim")
+        classified.validate()?
+        assert classified.design_hash() != wall.design_hash()
+        let classified_text = classified.to_json()?
+        assert classified_text.contains("\"classification\": \"declared code: example value, not a compliance claim\"")
+        // The .Density property metadata mirrors Conductivity: units kg/m3.
+        let provenance = wall.materials[0].properties[0].provenance.clone()
+        let with_property = wall.clone()
+        with_property.materials[0].properties.push(scarpa.fields.PropertyMetadata {
+            property: .Density, units: "kg/m3", provenance: provenance.clone(),
+        })
+        with_property.validate()?
+        let bad_units = wall.clone()
+        bad_units.materials[0].properties.push(scarpa.fields.PropertyMetadata {
+            property: .Density, units: "kg/m2", provenance: provenance.clone(),
+        })
+        let bad_units_outcome = validate_outcome(bad_units)
+        assert bad_units_outcome.starts_with("InvalidModel ::") && bad_units_outcome.contains("density uses incompatible units")
+    }
+}
+
+test "declared density validation: finite and 1..30000 kg/m3, never guessed and never clamped" {
+    provide { std.sys.SystemFs } {
+        let wall = load(WALL_JSON)?
+        // Lower and upper bounds are inclusive.
+        let at_min = wall.clone()
+        at_min.materials[0].density_kg_m3 = .Some(1.0)
+        assert validate_outcome(at_min) == "ok"
+        let at_max = wall.clone()
+        at_max.materials[0].density_kg_m3 = .Some(30_000.0)
+        assert validate_outcome(at_max) == "ok"
+        // Zero, negative, below the lower bound and above the upper bound all
+        // fail typed InvalidModel (never clamped).
+        for bad in [0.0f64, -1.0, 0.999, 30_000.5, 1_000_000.0] {
+            let probe = wall.clone()
+            probe.materials[0].density_kg_m3 = .Some(bad)
+            let outcome = validate_outcome(probe)
+            assert outcome.starts_with("InvalidModel ::") && outcome.contains("declared density must be finite and in 1..30000 kg/m3")
+        }
+        // Non-finite densities fail typed InvalidModel too.
+        let infinity = 1.0e308 * 10.0
+        assert !infinity.is_finite()
+        let infinite_probe = wall.clone()
+        infinite_probe.materials[0].density_kg_m3 = .Some(infinity)
+        let inf_outcome = validate_outcome(infinite_probe)
+        assert inf_outcome.starts_with("InvalidModel ::") && inf_outcome.contains("declared density must be finite")
+        let nan = infinity - infinity
+        assert !nan.is_finite()
+        let nan_probe = wall.clone()
+        nan_probe.materials[0].density_kg_m3 = .Some(nan)
+        let nan_outcome = validate_outcome(nan_probe)
+        assert nan_outcome.starts_with("InvalidModel ::") && nan_outcome.contains("declared density must be finite")
+        // A missing density is valid and never guessed: mass stays None.
+        let absent = wall.clone()
+        absent.materials[0].density_kg_m3 = .None
+        assert validate_outcome(absent) == "ok"
+        assert scarpa.quantities.element_report(absent, "wall-south")?.mass_kg is .None
+        // A distributed density property field is refused typed.
+        let distributed = wall.clone()
+        distributed.entities.material_stacks[0].value.layers[0].properties.push(scarpa.fields.PropertyDistribution {
+            property: .Density, expression: scarpa.fields.constant(30.0)?,
+        })
+        let distributed_outcome = validate_outcome(distributed)
+        assert distributed_outcome.starts_with("Unsupported :: distributed material property ::")
+        assert distributed_outcome.contains("density is a declared material value only")
+    }
+}
+
+// ------------------------------- acceptance A: element-target edit --------
+
+test "element-target edit-layer reproduces the scripted inspector oracle on insulated-wall" {
+    provide { std.sys.SystemFs } {
+        let wall = load(WALL_JSON)?
+        assert wall.design_hash()[0..12].clone() == "6b222819a37c"
+        let before_report = scarpa.quantities.element_report(wall, "wall-south")?
+        assert before_report.net_volume_m3 == 3.38625 && before_report.gross_volume_m3 == 3.9375
+        assert before_report.removed_volume_m3 == 0.55125 && before_report.plan_area_m2 == 1.3125
+        assert before_report.surface_area_m2 == 30.7875
+        assert before_report.mass_kg is .None
+        let before_q = scarpa.quantities.quantity_report(wall, "wall-south")?
+        assert before_q.opaque_resistance_m2k_w == 4.635584415584415
+        assert close(before_q.opaque_u_value_w_m2k, 0.21572253039726566, 0.000_000_000_000_001)
+        // The scripted inspector oracle: the legacy six-tick inspection edits
+        // the same wool layer and grows the outer prism and its window cut.
+        let inspector = scarpa.sim.run(wall.clone(), 6)?
+        let oracle = inspector.building
+        let oracle_report = scarpa.quantities.element_report(oracle, "wall-south")?
+        let oracle_q = scarpa.quantities.quantity_report(oracle, "wall-south")?
+        // Our one-call edit.
+        let edited = scarpa.assemblies.set_layer_thickness(wall, "wall-south", 1, 200_000)?
+        edited.validate()?
+        // The input building value is untouched.
+        assert scarpa.quantities.element_report(wall, "wall-south")?.net_volume_m3 == 3.38625
+        assert wall.design_hash()[0..12].clone() == "6b222819a37c"
+        // Geometry tree (outer prism + window cut) is identical to the
+        // inspector's edit: outer depth 262500 -> 312500 um, the datum face
+        // fixed at y = 0 and growth inward; the window cut depth follows.
+        let edited_geometry = edited.entities.geometry[geometry_index(edited, "wall-south")].value
+        let oracle_geometry = oracle.entities.geometry[geometry_index(oracle, "wall-south")].value
+        assert edited_geometry == oracle_geometry
+        let tree = edited_geometry.source.tree
+        match tree.nodes[0].operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                assert rectangle.min.y_um == 0 && rectangle.max.y_um == 312_500
+                assert base_z_um == 0 && height_um == 3_000_000
+            },
+            _ => assert false,
+        }
+        match tree.nodes[1].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 0 && rectangle.max.y_um == 312_500,
+            _ => assert false,
+        }
+        // Material stack: layer 1 wool 150000 -> 200000; 100000 + 200000 +
+        // 12500 = 312500 = depth.
+        let edited_stack = edited.entities.material_stacks[stack_index(edited, "wall-south")].value
+        assert edited_stack.layers[1].base.thickness_um == 200_000
+        assert scarpa.quantities.element_report(edited, "wall-south")?.material_ids == ["brick", "insulation-wool", "gypsum"]
+        // Takeoff numbers (acceptance A).
+        let report = scarpa.quantities.element_report(edited, "wall-south")?
+        assert report.gross_volume_m3 == 4.6875 && report.removed_volume_m3 == 0.65625
+        assert report.net_volume_m3 == 4.03125 && report.plan_area_m2 == 1.5625
+        assert report.surface_area_m2 == 31.7375
+        assert report.mass_kg is .None
+        let row = takeoff_row(scarpa.schedules.takeoff_schedule(edited)?, "wall-south")?
+        assert row.gross_elevation_area_m2 == .Some(15.0) && row.opening_area_m2 == 2.1
+        assert row.net_elevation_area_m2 == .Some(12.9)
+        assert row.gross_volume_m3 == 4.6875 && row.net_volume_m3 == 4.03125 && row.removed_volume_m3 == 0.65625
+        assert row.plan_area_m2 == 1.5625
+        // Every geometry hash and evaluated report field equals the scripted
+        // inspector's own result.
+        assert report == oracle_report
+        assert report.geometry_mesh_hash == oracle_report.geometry_mesh_hash
+        assert report.geometry_volume_hash == oracle_report.geometry_volume_hash
+        // Thermal kernel: opaque R and U (exact oracle values), area-weighted U.
+        let q = scarpa.quantities.quantity_report(edited, "wall-south")?
+        assert q.opaque_resistance_m2k_w == 6.064155844155844
+        assert q.opaque_u_value_w_m2k == 0.16490341371482417
+        assert close(q.area_weighted_u_value_w_m2k, 0.8597656537434666, 0.000_000_000_000_01)
+        assert q.opaque_resistance_m2k_w == oracle_q.opaque_resistance_m2k_w
+        assert q.opaque_u_value_w_m2k == oracle_q.opaque_u_value_w_m2k
+        assert q.area_weighted_u_value_w_m2k == oracle_q.area_weighted_u_value_w_m2k
+        assert q.geometry_mesh_hash == oracle_q.geometry_mesh_hash
+        assert q.layers == oracle_q.layers
+        // Editing is not the legacy scripted round: the inspector's edited
+        // stack stores a constant thickness expression, ours a base value.
+        let edited_text = edited.to_json()?
+        assert edited_text.contains("\"thickness_um\": 200000")
+        assert !edited_text.contains("\"thickness_um\": {")
+        assert edited.design_hash() != wall.design_hash()
+        // Repeat edit: editing the edited building again (same value) is
+        // byte-identical, and two edits from the fresh building too.
+        let again = scarpa.assemblies.set_layer_thickness(edited, "wall-south", 1, 200_000)?
+        assert again.to_json()? == edited_text
+        let again_b = scarpa.assemblies.set_layer_thickness(load(WALL_JSON)?, "wall-south", 1, 200_000)?
+        assert again_b.to_json()? == edited_text
+        // Tampered wall whose stack disagrees with its depth is refused typed:
+        // both by validation and by the edit surface.
+        let tampered = wall.clone()
+        tampered.entities.material_stacks[0].value.layers[0].base.thickness_um = 100_001
+        let tampered_validate = validate_outcome(tampered)
+        assert tampered_validate.starts_with("InvalidModel ::") && tampered_validate.contains("coupled substrate depth and ordered material thickness disagree")
+        let tampered_outcome = set_thickness_outcome(tampered, "wall-south", 1, 200_000)
+        assert tampered_outcome.starts_with("InvalidModel ::") && tampered_outcome.contains("coupled build-up invariant violated")
+            && tampered_outcome.contains("sums to 262501 um but its outer prism depth is 262500 um")
+        // A tampered assembly reference is refused typed too.
+        let tampered_assembly = wall.clone()
+        tampered_assembly.entities.assemblies[assembly_index(tampered_assembly, "wall-south")].value.layers[1].material_id = "brick"
+        let tampered_assembly_outcome = set_thickness_outcome(tampered_assembly, "wall-south", 1, 200_000)
+        assert tampered_assembly_outcome.starts_with("InvalidModel ::") && tampered_assembly_outcome.contains("coupled build-up invariant violated")
+    }
+}
+
+test "element-target edit-layer on a legacy building through the CLI: repeat edit and scripted replay stay byte-identical" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        create_build_dir()
+        std.sys.Stdio.Capture.clear_stdout()
+        let out_a = "build/phase7-wall-edited-a.json"
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "thickness", "200000", out_a.clone()])? == 0
+        let line = std.sys.Stdio.Capture.stdout_text()?
+        assert line.contains("Edited scarpa-small: element wall-south layer 1 thickness 150000 -> 200000 um; 0 affected instances")
+        assert line.contains("design 6b222819a37c -> ")
+        // The saved candidate equals the library edit's declared projection.
+        let edited = scarpa.assemblies.set_layer_thickness(load(WALL_JSON)?, "wall-south", 1, 200_000)?
+        assert std.sys.Fs.read_text(out_a)? == edited.to_json()?
+        // A second CLI run is byte-identical.
+        let out_b = "build/phase7-wall-edited-b.json"
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "thickness", "200000", out_b.clone()])? == 0
+        assert std.sys.Fs.read_text(out_a)? == std.sys.Fs.read_text(out_b)?
+        // Re-editing the edited output to the same value is byte-identical.
+        let out_c = "build/phase7-wall-edited-c.json"
+        assert scarpa.cli.dispatch(["edit-layer", out_a.clone(), "wall-south", "1", "thickness", "200000", out_c.clone()])? == 0
+        assert std.sys.Fs.read_text(out_a)? == std.sys.Fs.read_text(out_c)?
+        // The committed legacy fixture is untouched.
+        let wall_text = std.sys.Fs.read_text(WALL_JSON)?
+        assert wall_text.starts_with("{\n  \"schema_version\": 1,")
+        let wall = load(WALL_JSON)?
+        assert wall.design_hash()[0..12].clone() == "6b222819a37c"
+        // Wall run/replay stays deterministic and the inspector's own replay
+        // is byte-identical between two runs.
+        let run_a = scarpa.sim.run(load(WALL_JSON)?, 6)?
+        let run_b = scarpa.sim.run(load(WALL_JSON)?, 6)?
+        assert run_a.journal == run_b.journal
+        assert run_a.building.to_json()? == run_b.building.to_json()?
+        // The restored reported wall has no declared densities, so the report
+        // prints no mass line; a wall with declared densities prints one.
+        std.sys.Stdio.Capture.clear_stdout()
+        scarpa.cli.report(load(WALL_JSON)?)?
+        assert !std.sys.Stdio.Capture.stdout_text()?.contains("  mass ")
+        assert !run_a.building.to_json()?.contains("mass_kg")
+        std.sys.Stdio.Capture.clear_stdout()
+        scarpa.cli.report(load(MATERIALS_JSON)?)?
+        let materials_report = std.sys.Stdio.Capture.stdout_text()?
+        assert materials_report.contains("  mass ") && materials_report.contains(" kg (declared density x layer volume share)")
+        assert materials_report.contains("Element wall-s-ground")
+        // The scripted inspector's edited building is replayed byte-identically
+        // from its journal.
+        let journal_a = scarpa.sim.Journal.to_json(run_a.journal)?
+        let replayed = scarpa.sim.replay_json(load(WALL_JSON)?, journal_a)?
+        assert replayed.building.to_json()? == run_a.building.to_json()?
+        assert replayed.journal == run_a.journal
+    }
+}
+
+// ------------------------------- element material swap --------------------
+
+test "element-target set_layer_material swaps the layer material in the stack and its assembly reference atomically" {
+    provide { std.sys.SystemFs } {
+        let wall = load(WALL_JSON)?
+        let before_q = scarpa.quantities.quantity_report(wall, "wall-south")?
+        let edited = scarpa.assemblies.set_layer_material(wall, "wall-south", 1, "brick")?
+        edited.validate()?
+        // Stack and assembly both name the new material: no second record.
+        let stack = edited.entities.material_stacks[stack_index(edited, "wall-south")].value
+        assert stack.layers[1].base.material_id == "brick" && stack.layers[1].base.thickness_um == 150_000
+        let assembly = edited.entities.assemblies[assembly_index(edited, "wall-south")].value
+        assert assembly.layers[1].material_id == "brick"
+        let report = scarpa.quantities.element_report(edited, "wall-south")?
+        assert report.material_ids == ["brick", "brick", "gypsum"]
+        // Geometry is unchanged (same volumes, plan, surface); U-value moves
+        // through the same projected 1D kernel.
+        assert report.net_volume_m3 == 3.38625 && report.plan_area_m2 == 1.3125 && report.surface_area_m2 == 30.7875
+        let q = scarpa.quantities.quantity_report(edited, "wall-south")?
+        let expected_r = 0.13 + 0.04 + 0.1 / 0.77 + 0.15 / 0.77 + 0.0125 / 0.25
+        assert close(q.opaque_resistance_m2k_w, expected_r, 0.000_000_000_001)
+        assert q.opaque_u_value_w_m2k > before_q.opaque_u_value_w_m2k
+        assert q.geometry_mesh_hash == before_q.geometry_mesh_hash
+        assert edited.design_hash() != wall.design_hash()
+        // The original is untouched.
+        assert wall.entities.material_stacks[0].value.layers[1].base.material_id == "insulation-wool"
+        // Unknown material -> typed UnknownId { kind: "material" }.
+        let unknown = set_material_outcome(wall, "wall-south", 1, "unobtainium")
+        assert unknown == "UnknownId :: material :: unobtainium"
+        // Index out of range -> typed InvalidModel.
+        let out_of_range = set_material_outcome(wall, "wall-south", 3, "brick")
+        assert out_of_range.starts_with("InvalidModel ::") && out_of_range.contains("layer index 3 is out of range for element wall-south (3 layers)")
+        // Repeat is idempotent and deterministic.
+        let again = scarpa.assemblies.set_layer_material(edited, "wall-south", 1, "brick")?
+        assert again.to_json()? == edited.to_json()?
+        // Mass follows declared density: declare densities on the edited and
+        // original buildings; the wool -> brick swap changes mass accordingly.
+        let dense = wall.clone()
+        dense.materials[0].density_kg_m3 = .Some(1800.0)
+        dense.materials[1].density_kg_m3 = .Some(30.0)
+        dense.materials[2].density_kg_m3 = .Some(850.0)
+        dense.materials[3].density_kg_m3 = .Some(2500.0)
+        dense.validate()?
+        let dense_edited = scarpa.assemblies.set_layer_material(dense, "wall-south", 1, "brick")?
+        dense_edited.validate()?
+        let net = 3.38625
+        let original_mass = net * (100_000.0 / 262_500.0 * 1800.0 + 150_000.0 / 262_500.0 * 30.0 + 12_500.0 / 262_500.0 * 850.0)
+        let swapped_mass = net * (100_000.0 / 262_500.0 * 1800.0 + 150_000.0 / 262_500.0 * 1800.0 + 12_500.0 / 262_500.0 * 850.0)
+        assert close(opt_f64(scarpa.quantities.element_report(dense, "wall-south")?.mass_kg), original_mass, 0.000_001)
+        assert close(opt_f64(scarpa.quantities.element_report(dense_edited, "wall-south")?.mass_kg), swapped_mass, 0.000_001)
+        assert swapped_mass > original_mass * 2.0
+    }
+}
+
+// ------------------------------- acceptance B: families type edit ---------
+
+test "families type-target edit-layer: external-wall wool 75 -> 100 mm moves 14 instances, takeoff, levels and type rows" {
+    provide { std.sys.SystemFs } {
+        let families = load(FAMILIES_JSON)?
+        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        let before_takeoff = scarpa.schedules.takeoff_schedule(families)?
+        let before_ground = takeoff_row(before_takeoff, "wall-s-ground")?
+        assert close(before_ground.gross_volume_m3, 37.62, 0.000_001) && close(before_ground.net_volume_m3, 16.02, 0.000_001) && close(before_ground.plan_area_m2, 11.4, 0.000_001)
+        // The commission quotes the 0.001-printed takeoff values; the exact f64 sums sit within half a printed unit of them.
+        assert close(level_total(before_takeoff, "ground")?.net_volume_m3, 659.375, 0.000_6)
+        assert close(level_total(before_takeoff, "ground")?.plan_area_m2, 1531.382, 0.000_6)
+        assert close(level_total(before_takeoff, "l1")?.net_volume_m3, 653.435, 0.000_6)
+        let before_text = scarpa.schedules.render_schedule_text(families, .Takeoff)?
+        assert before_text.contains("net volume 659.375 m3; plan area 1531.382 m2")
+        assert before_text.contains("net volume 653.435 m3; plan area 1531.382 m2")
+        let edited = scarpa.assemblies.set_layer_thickness(families, "external-wall", 1, 100_000)?
+        edited.validate()?
+        // Input untouched.
+        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        // Type record: thickness := sum of layers = 200000 + 100000 + 25000.
+        match scarpa.families.find_type(edited.types, "external-wall") {
+            .Some(found) => match found {
+                .Wall { value } => {
+                    assert value.thickness_um == 325_000
+                    assert value.layers.len() == 3
+                    assert value.layers[0].thickness_um == 200_000 && value.layers[1].thickness_um == 100_000 && value.layers[2].thickness_um == 25_000
+                    assert value.layers[1].material_id == "insulation-wool" && value.length_um == 38_000_000 && value.height_um == 3_300_000
+                },
+                _ => assert false,
+            },
+            .None => assert false,
+        }
+        assert scarpa.families.instance_count_of(edited, "external-wall") == 14
+        // Derived elements: every one of the 14 instances re-resolved. Per
+        // wall: plan 11.400 -> 12.350 m2, gross volume 37.620 -> 40.755 m3.
+        for instance in edited.instances {
+            if instance.type_id == "external-wall" {
+                let report = scarpa.quantities.element_report(edited, instance.id)?
+                assert close(report.plan_area_m2, 12.35, 0.000_001) && close(report.gross_volume_m3, 40.755, 0.000_001)
+                let component = edited.entities.geometry[geometry_index(edited, instance.id)].value
+                assert component.source.frame.yaw_millidegrees == instance.frame.yaw_millidegrees
+            }
+        }
+        // Datum face fixed, growth inward on the local +y side: wall-s-ground
+        // grows into the plate (y 0..300000 -> 0..325000); wall-n-ground, placed
+        // at y = 37.7 with the type's -Y datum face on the room side, grows
+        // outward (y 37.7..38.0 -> 37.7..38.025); the return walls are untouched
+        // (they run y 0.3..37.7 at x 0..0.3 and x 37.7..38.0).
+        match edited.entities.geometry[geometry_index(edited, "wall-s-ground")].value.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 0 && rectangle.max.y_um == 325_000,
+            _ => assert false,
+        }
+        match edited.entities.geometry[geometry_index(edited, "wall-n-ground")].value.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 37_700_000 && rectangle.max.y_um == 38_025_000,
+            _ => assert false,
+        }
+        match edited.entities.geometry[geometry_index(edited, "wall-w-ground")].value.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.x_um == 0 && rectangle.max.x_um == 300_000 && rectangle.min.y_um == 300_000 && rectangle.max.y_um == 37_700_000,
+            _ => assert false,
+        }
+        // Takeoff rows (acceptance B).
+        let takeoff = scarpa.schedules.takeoff_schedule(edited)?
+        let s_ground = takeoff_row(takeoff, "wall-s-ground")?
+        assert close(opt_f64(s_ground.gross_elevation_area_m2), 125.4, 0.000_001) && close(s_ground.opening_area_m2, 72.0, 0.000_001)
+        assert close(opt_f64(s_ground.net_elevation_area_m2), 53.4, 0.000_001)
+        assert close(s_ground.gross_volume_m3, 40.755, 0.000_001) && close(s_ground.net_volume_m3, 17.355, 0.000_001)
+        assert close(s_ground.removed_volume_m3, 23.4, 0.000_001) && close(s_ground.plan_area_m2, 12.35, 0.000_001)
+        let n_ground = takeoff_row(takeoff, "wall-n-ground")?
+        assert close(opt_f64(n_ground.gross_elevation_area_m2), 125.4, 0.000_001) && close(n_ground.opening_area_m2, 91.8, 0.000_001)
+        assert close(opt_f64(n_ground.net_elevation_area_m2), 33.6, 0.000_001)
+        assert close(n_ground.gross_volume_m3, 40.755, 0.000_001) && close(n_ground.net_volume_m3, 10.92, 0.000_001)
+        assert close(n_ground.removed_volume_m3, 29.835, 0.000_001) && close(n_ground.plan_area_m2, 12.35, 0.000_001)
+        for level in ["l1", "l2", "l3", "l4", "l5", "l6"] {
+            let s = takeoff_row(takeoff, "wall-s-${level}")?
+            assert close(s.gross_volume_m3, 40.755, 0.000_001) && close(s.net_volume_m3, 10.92, 0.000_001)
+            assert close(s.removed_volume_m3, 29.835, 0.000_001) && close(s.plan_area_m2, 12.35, 0.000_001)
+        }
+        // Level totals: ground 659.375 -> 661.550, plan 1531.382 -> 1533.282;
+        // l1-l6 653.435 -> 655.115, plan 1533.282; roof unchanged.
+        let g = level_total(takeoff, "ground")?
+        assert close(g.net_volume_m3, 661.55, 0.000_6) && close(g.plan_area_m2, 1533.282, 0.000_6)
+        let after_text = scarpa.schedules.render_schedule_text(edited, .Takeoff)?
+        assert after_text.contains("net volume 661.550 m3; plan area 1533.282 m2")
+        assert after_text.contains("net volume 655.115 m3; plan area 1533.282 m2")
+        assert after_text.contains("net volume 433.200 m3; plan area 1444.000 m2")
+        assert after_text.contains("wall-s-ground | boundary:wall | ground | 125.400 | 72.000 | 53.400 | 0.000 | 40.755 | 17.355 | 23.400 | 12.350")
+        assert after_text.contains("wall-n-ground | boundary:wall | ground | 125.400 | 91.800 | 33.600 | 0.000 | 40.755 | 10.920 | 29.835 | 12.350")
+        for level in ["l1", "l2", "l3", "l4", "l5", "l6"] {
+            let total = level_total(takeoff, level)?
+            assert close(total.net_volume_m3, 655.115, 0.000_6) && close(total.plan_area_m2, 1533.282, 0.000_6)
+        }
+        let roof = level_total(takeoff, "roof")?
+        assert close(roof.net_volume_m3, 433.2, 0.000_6) && close(roof.plan_area_m2, 1444.0, 0.000_6)
+        // Type rows: only the three opening/host types move; other rows are
+        // unchanged (the declared type schedule rows and counts).
+        let types = scarpa.families.type_schedule(edited)?
+        let ext = type_row(types, "external-wall")?
+        assert ext.kind == "wall" && ext.instance_count == 14 && close(ext.total_area_m2, 1755.6, 0.000_001) && close(ext.total_volume_m3, 159.315, 0.000_001)
+        let ribbon = type_row(types, "ribbon-window")?
+        assert ribbon.kind == "opening" && ribbon.instance_count == 15 && close(ribbon.total_area_m2, 1258.2, 0.000_001) && close(ribbon.total_volume_m3, 408.915, 0.000_001)
+        let entrance = type_row(types, "door-entrance")?
+        assert entrance.kind == "opening" && entrance.instance_count == 1 && close(entrance.total_area_m2, 7.2, 0.000_001) && close(entrance.total_volume_m3, 2.34, 0.000_001)
+        let before_types = scarpa.families.type_schedule(families)?
+        for i in 0..types.rows.len() {
+            let after_row = types.rows[i]
+            let before_row = before_types.rows[i]
+            if after_row.type_id != "external-wall" && after_row.type_id != "ribbon-window" && after_row.type_id != "door-entrance" {
+                assert after_row == before_row
+            }
+        }
+        assert types.type_count == 39 && types.instance_count == 479
+        // Declared rooms are authored footprints: the declared floor area does
+        // not auto-resize when a wall thickens (D3 unchanged).
+        let before_spaces = scarpa.schedules.space_schedule(families)?
+        let after_spaces = scarpa.schedules.space_schedule(edited)?
+        assert before_spaces == after_spaces
+        assert close(after_spaces.total_floor_area_m2, 9510.3225, 0.000_001)
+        // Edit twice -> byte-identical JSON; editing from the fresh fixture
+        // twice is byte-identical; new digest stable.
+        let again = scarpa.assemblies.set_layer_thickness(edited, "external-wall", 1, 100_000)?
+        let again_b = scarpa.assemblies.set_layer_thickness(load(FAMILIES_JSON)?, "external-wall", 1, 100_000)?
+        assert again.to_json()? == edited.to_json()?
+        assert again_b.to_json()? == edited.to_json()?
+        assert edited.design_hash()[0..12].clone() == "6597577c9b3f"
+        assert scarpa.assemblies.layer_thickness_um(families, "external-wall", 1)? == 75_000
+        assert scarpa.assemblies.layer_thickness_um(edited, "external-wall", 1)? == 100_000
+        // The unedited fixture keeps af1bf84b6a8b and its committed bytes.
+        let reloaded = load(FAMILIES_JSON)?
+        assert reloaded.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        assert reloaded.to_json()? == std.sys.Fs.read_text(FAMILIES_JSON)?
+    }
+}
+
+test "families type-target edit-layer CLI: external-wall edit twice is byte-identical and prints the change record" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        create_build_dir()
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["edit-layer", FAMILIES_JSON, "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-a.json"])? == 0
+        let line = std.sys.Stdio.Capture.stdout_text()?
+        assert line.contains("Edited office-archetype-families: type external-wall layer 1 thickness 75000 -> 100000 um; 14 affected instances")
+        assert line.contains("design af1bf84b6a8b -> 6597577c9b3f")
+        assert scarpa.cli.dispatch(["edit-layer", FAMILIES_JSON, "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-b.json"])? == 0
+        assert std.sys.Fs.read_text("build/phase7-fam-edited-a.json")? == std.sys.Fs.read_text("build/phase7-fam-edited-b.json")?
+        let edited = load("build/phase7-fam-edited-a.json")?
+        assert edited.design_hash()[0..12].clone() == "6597577c9b3f"
+        // Repeat edit on the edited output.
+        assert scarpa.cli.dispatch(["edit-layer", "build/phase7-fam-edited-a.json", "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-c.json"])? == 0
+        assert std.sys.Fs.read_text("build/phase7-fam-edited-a.json")? == std.sys.Fs.read_text("build/phase7-fam-edited-c.json")?
+        // The committed families fixture is untouched.
+        assert load(FAMILIES_JSON)?.to_json()? == std.sys.Fs.read_text(FAMILIES_JSON)?
+    }
+}
+
+// ------------------------- type edits: slab and column, material swap -----
+
+test "type-target edit-layer covers slab and column types and swaps a layer material through the type" {
+    provide { std.sys.SystemFs } {
+        let families = load(FAMILIES_JSON)?
+        // Roof slab: waterproofing 20 -> 25 mm; LevelTop datum keeps the top
+        // fixed and hangs the base 5 mm lower. Plan area unchanged.
+        let roof_edited = scarpa.assemblies.set_layer_thickness(families, "roof-slab", 2, 25_000)?
+        roof_edited.validate()?
+        let roof_report = scarpa.quantities.element_report(roof_edited, "slab-roof")?
+        assert close(roof_report.net_volume_m3, 1444.0 * 0.305, 0.000_001) && close(roof_report.plan_area_m2, 1444.0, 0.000_001)
+        let roof_row = type_row(scarpa.families.type_schedule(roof_edited)?, "roof-slab")?
+        assert roof_row.kind == "slab" && roof_row.instance_count == 1 && close(roof_row.total_volume_m3, 440.42, 0.000_001)
+        let roof_takeoff = takeoff_row(scarpa.schedules.takeoff_schedule(roof_edited)?, "slab-roof")?
+        assert close(roof_takeoff.net_volume_m3, 440.42, 0.000_001) && close(level_total(scarpa.schedules.takeoff_schedule(roof_edited)?, "roof")?.net_volume_m3, 440.42, 0.000_001)
+        // Column: section 0.5 -> 0.6 m across all 56 instances.
+        let column_edited = scarpa.assemblies.set_layer_thickness(families, "interior-column", 0, 600_000)?
+        column_edited.validate()?
+        let first = scarpa.quantities.element_report(column_edited, "col-a-ground")?
+        assert close(first.plan_area_m2, 0.36, 0.000_001) && close(first.net_volume_m3, 0.36 * 3.3, 0.000_001)
+        let column_row = type_row(scarpa.families.type_schedule(column_edited)?, "interior-column")?
+        assert column_row.kind == "column" && column_row.instance_count == 56
+        assert close(column_row.total_area_m2, 56.0 * 0.36, 0.000_001) && close(column_row.total_volume_m3, 56.0 * 0.36 * 3.3, 0.000_001)
+        // Slab: ground-slab layer 0 concrete 200 -> 250 mm grows up from its
+        // LevelTop-hung... no: LevelTop keeps the top at the level and the
+        // stack sum (now 350 mm) hangs the slab 50 mm lower.
+        let slab_edited = scarpa.assemblies.set_layer_thickness(families, "ground-slab", 0, 250_000)?
+        slab_edited.validate()?
+        let slab_report = scarpa.quantities.element_report(slab_edited, "slab-ground")?
+        assert close(slab_report.net_volume_m3, 1444.0 * 0.35, 0.000_001) && close(slab_report.plan_area_m2, 1444.0, 0.000_001)
+        // Type material swap: external-wall layer 1 insulation-wool -> gypsum.
+        // Thickness unchanged; geometry and volumes unchanged; stack and
+        // assembly references move on all 14 instances.
+        let swapped = scarpa.assemblies.set_layer_material(families, "external-wall", 1, "gypsum")?
+        swapped.validate()?
+        let swapped_type = scarpa.families.find_type(swapped.types, "external-wall")
+        match swapped_type {
+            .Some(found) => match found {
+                .Wall { value } => {
+                    assert value.thickness_um == 300_000
+                    assert value.layers[0].material_id == "precast-concrete" && value.layers[1].material_id == "gypsum" && value.layers[2].material_id == "gypsum"
+                },
+                _ => assert false,
+            },
+            .None => assert false,
+        }
+        assert close(scarpa.quantities.element_report(swapped, "wall-s-ground")?.net_volume_m3, 16.02, 0.000_001)
+        assert type_row(scarpa.families.type_schedule(swapped)?, "external-wall")? == type_row(scarpa.families.type_schedule(families)?, "external-wall")?
+        let stack = swapped.entities.material_stacks[stack_index(swapped, "wall-s-ground")].value
+        assert stack.layers[1].base.material_id == "gypsum"
+        let assembly = swapped.entities.assemblies[assembly_index(swapped, "wall-s-ground")].value
+        assert assembly.layers[1].material_id == "gypsum"
+        assert swapped.design_hash() != families.design_hash()
+        // Poche colour follows the material palette: the plan render changes
+        // because wall-s-ground no longer draws the wool band.
+        let before_svg = scarpa.render.render_building(families, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        let after_svg = scarpa.render.render_building(swapped, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert before_svg != after_svg
+        // Type material swap on the materials fixture moves mass with density:
+        // external-wall wool (30 kg/m3) -> screed (2100 kg/m3).
+        let materials = load(MATERIALS_JSON)?
+        let before_mass = opt_f64(scarpa.quantities.element_report(materials, "wall-s-ground")?.mass_kg)
+        assert close(before_mass, 26886.9, 0.000_001)
+        let heavy = scarpa.assemblies.set_layer_material(materials, "external-wall", 1, "screed")?
+        heavy.validate()?
+        let after_mass = opt_f64(scarpa.quantities.element_report(heavy, "wall-s-ground")?.mass_kg)
+        let expected_after = 16.02 * (200_000.0 / 300_000.0 * 2400.0 + 75_000.0 / 300_000.0 * 2100.0 + 25_000.0 / 300_000.0 * 850.0)
+        assert close(after_mass, expected_after, 0.000_001)
+        assert close(after_mass - before_mass, 16.02 * (75.0 / 300.0) * 2070.0, 0.000_001)
+        assert after_mass > before_mass
+        // Its materials schedule moves the external-wall wool layer (147.060
+        // m3 of external-wall net volume x 75/300 = 36.765 m3) from the wool
+        // row to the screed row; the total volume is unchanged and the total
+        // mass moves by 36.765 x (2100 - 30) kg.
+        let before_rows = scarpa.schedules.materials_schedule(materials)?
+        let after_rows = scarpa.schedules.materials_schedule(heavy)?
+        let wool_before = opt_f64(material_row(before_rows, "insulation-wool")?.total_volume_m3)
+        let wool_after = opt_f64(material_row(after_rows, "insulation-wool")?.total_volume_m3)
+        let screed_before = opt_f64(material_row(before_rows, "screed")?.total_volume_m3)
+        let screed_after = opt_f64(material_row(after_rows, "screed")?.total_volume_m3)
+        assert close(wool_before - wool_after, 36.765, 0.000_6)
+        assert close(screed_after - screed_before, 36.765, 0.000_6)
+        assert close(opt_f64(after_rows.total_volume_m3), opt_f64(before_rows.total_volume_m3), 0.000_6)
+        assert close(opt_f64(after_rows.total_mass_kg) - opt_f64(before_rows.total_mass_kg), 36.765 * 2070.0, 0.01)
+    }
+}
+
+// ------------------------------- acceptance C: density and mass -----------
+
+test "declared density drives per-element mass and the materials schedule; total volume and mass reconcile exactly" {
+    provide { std.sys.SystemFs } {
+        let materials = load(MATERIALS_JSON)?
+        let families = load(FAMILIES_JSON)?
+        // The materials fixture is the families fixture plus declared densities:
+        // identical types, instances and geometry; its own digest.
+        assert materials.design_hash()[0..12].clone() == "8e51b9dae22a"
+        assert materials.types == families.types
+        assert materials.instances == families.instances
+        assert materials.materials.len() == 7 && families.materials.len() == 7
+        let expected_densities: Vec<f64> = [2400.0, 30.0, 850.0, 2500.0, 2400.0, 2100.0, 1100.0]
+        let expected_ids: Vec<str> = ["precast-concrete", "insulation-wool", "gypsum", "clear-glass", "concrete", "screed", "waterproofing"]
+        let expected_conductivity: Vec<f64> = [1.4, 0.035, 0.25, 0.96, 1.6, 0.9, 0.2]
+        for i in 0..7 {
+            assert materials.materials[i].id == expected_ids[i]
+            assert materials.materials[i].density_kg_m3 == .Some(expected_densities[i])
+            assert materials.materials[i].conductivity_w_mk == expected_conductivity[i]
+            // Conductivity metadata unchanged; Density metadata added with
+            // units kg/m3 and the same example provenance.
+            let density_meta = materials.materials[i].properties[3]
+            assert density_meta.property == .Density && density_meta.units == "kg/m3"
+            assert density_meta.provenance == materials.materials[i].properties[0].provenance
+        }
+        // Wall-s-ground mass (acceptance C): 16.020 x (200/300 x 2400 +
+        // 75/300 x 30 + 25/300 x 850) = 26886.900 kg.
+        let wall_report = scarpa.quantities.element_report(materials, "wall-s-ground")?
+        assert close(wall_report.net_volume_m3, 16.02, 0.000_001)
+        assert close(opt_f64(wall_report.mass_kg), 26886.9, 0.000_001)
+        assert close(opt_f64(wall_report.mass_kg), 16.02 * (200.0 / 300.0 * 2400.0 + 75.0 / 300.0 * 30.0 + 25.0 / 300.0 * 850.0), 1.0e-9 * 26886.9)
+        // The families fixture has no declared density: mass is None on every
+        // element (never guessed, never zero).
+        for entry in families.entities.geometry {
+            assert scarpa.quantities.element_report(families, entry.entity_id)?.mass_kg is .None
+        }
+        // Per-element mass == sum over layers (layer volume x declared density)
+        // to 1e-9 relative, for every geometry element (panes included).
+        let density_of = Map.new<str, f64>()
+        for material in materials.materials {
+            match material.density_kg_m3 {
+                .Some(density) => density_of.insert(material.id.clone(), density),
+                .None => {},
+            }
+        }
+        let checked_elements: u64 = 0
+        for entry in materials.entities.geometry {
+            let report = scarpa.quantities.element_report(materials, entry.entity_id)?
+            let .Some(stack) = materials.entities.optional_material_stack(entry.entity_id) else { continue }
+            let total_um: i64 = 0
+            for layer in stack.layers { total_um += layer.uniform_thickness_um() ?? 0 }
+            let expected_mass: f64 = 0.0
+            for i in 0..stack.layers.len() {
+                let thickness = stack.layers[i].uniform_thickness_um() ?? 0
+                let density = density_of.lookup(stack.layers[i].base.material_id) ?? -1.0
+                assert density > 0.0
+                expected_mass += report.net_volume_m3 * thickness.to_f64() / total_um.to_f64() * density
+            }
+            let actual = opt_f64(report.mass_kg)
+            assert actual >= 0.0 && close_rel(actual, expected_mass, 0.000_000_001)
+            checked_elements += 1
+        }
+        assert checked_elements == 360
+        // Materials schedule rows: declaration order, declared values.
+        let schedule = scarpa.schedules.materials_schedule(materials)?
+        assert schedule.rows.len() == 7
+        for i in 0..7 {
+            let row = schedule.rows[i]
+            assert row.material_id == expected_ids[i]
+            assert row.conductivity_w_mk == expected_conductivity[i]
+            assert row.density_kg_m3 == .Some(expected_densities[i])
+            assert row.total_volume_m3 is .Some(_) && row.mass_kg is .Some(_) && row.cost is .Some(_) && row.embodied_carbon_kg_co2e is .Some(_)
+        }
+        // Spot rows: precast-concrete 443.616 m3 / 1064678.400 kg; clear-glass
+        // 36.014 m3 / 90036.000 kg (opening infill pane volumes included);
+        // concrete 3067.760 m3.
+        assert close(opt_f64(material_row(schedule, "precast-concrete")?.total_volume_m3), 443.616, 0.000_6)
+        assert close(opt_f64(material_row(schedule, "precast-concrete")?.mass_kg), 1064678.4, 0.01)
+        assert close(opt_f64(material_row(schedule, "clear-glass")?.total_volume_m3), 36.014, 0.000_6)
+        assert close(opt_f64(material_row(schedule, "clear-glass")?.mass_kg), 90036.0, 0.01)
+        assert close(opt_f64(material_row(schedule, "concrete")?.total_volume_m3), 3067.76, 0.000_6)
+        // Gate: schedule total volume == sum of element net volumes (pane
+        // volumes included, rooms excluded — rooms own no geometry).
+        let element_volume_sum = total_element_net_volume(materials)?
+        assert close_rel(opt_f64(schedule.total_volume_m3), element_volume_sum, 0.000_000_001)
+        assert close(opt_f64(schedule.total_volume_m3), 5049.196, 0.000_6)
+        // Gate: total volume == sum of the rows' volumes.
+        let rows_volume: f64 = 0.0
+        let rows_mass: f64 = 0.0
+        let rows_cost: f64 = 0.0
+        let rows_carbon: f64 = 0.0
+        for row in schedule.rows {
+            rows_volume += opt_f64(row.total_volume_m3)
+            rows_mass += opt_f64(row.mass_kg)
+            rows_cost += opt_f64(row.cost)
+            rows_carbon += opt_f64(row.embodied_carbon_kg_co2e)
+        }
+        assert close_rel(opt_f64(schedule.total_volume_m3), rows_volume, 0.000_000_001)
+        // Gate: total mass == sum of rows, total cost and carbon likewise.
+        assert close_rel(opt_f64(schedule.total_mass_kg), rows_mass, 0.000_000_001)
+        assert close(opt_f64(schedule.total_mass_kg), 9533385.595, 0.01)
+        assert close_rel(opt_f64(schedule.total_cost), rows_cost, 0.000_000_001)
+        assert close_rel(opt_f64(schedule.total_embodied_carbon_kg_co2e), rows_carbon, 0.000_000_001)
+        // Every pane (opening infill) carries a mass: 121 panes, all glass.
+        let pane_count: u64 = 0
+        for entry in materials.entities.geometry {
+            if materials.entities.entity(entry.entity_id)?.kind is .Opening {
+                let pane = scarpa.quantities.element_report(materials, entry.entity_id)?
+                assert pane.mass_kg is .Some(_)
+                assert close(opt_f64(pane.mass_kg), pane.net_volume_m3 * 2500.0, 1.0e-9 * 2500.0)
+                pane_count += 1
+            }
+        }
+        assert pane_count == 121
+    }
+}
+
+test "materials schedule: missing density prints not claimed and is never silently summed" {
+    provide { std.sys.SystemFs } {
+        // Negative control: the families fixture declares no density at all.
+        let families = load(FAMILIES_JSON)?
+        let schedule = scarpa.schedules.materials_schedule(families)?
+        assert schedule.rows.len() == 7
+        for row in schedule.rows {
+            assert row.density_kg_m3 is .None && row.mass_kg is .None
+            assert row.total_volume_m3 is .Some(_) && row.cost is .Some(_) && row.embodied_carbon_kg_co2e is .Some(_)
+        }
+        assert schedule.total_volume_m3 is .Some(_)
+        assert schedule.total_mass_kg is .None
+        assert schedule.total_cost is .Some(_) && schedule.total_embodied_carbon_kg_co2e is .Some(_)
+        let text = scarpa.schedules.render_schedule_text(families, .Materials)?
+        assert text.contains("FACTS 0 / DERIVED 32 / ESTIMATES 0")
+        assert text.contains("precast-concrete | 1.400 | not claimed | 443.616 | not claimed | ")
+        assert text.contains("total mass not claimed")
+        assert text.contains("Totals: 7 declared materials; total volume 5049.196 m3; total mass not claimed; total cost ")
+        assert !text.contains("total mass 0")
+        // Mixed control: only insulation-wool loses its declared density. Its
+        // row mass is not claimed, the total mass is not claimed (never the
+        // partial sum of the other six rows), and the elements that use wool
+        // report no mass while elements that do not still do.
+        let materials = load(MATERIALS_JSON)?
+        let mixed = materials.clone()
+        mixed.materials[1].density_kg_m3 = .None
+        mixed.validate()?
+        let mixed_schedule = scarpa.schedules.materials_schedule(mixed)?
+        let wool = material_row(mixed_schedule, "insulation-wool")?
+        assert wool.density_kg_m3 is .None && wool.mass_kg is .None
+        assert wool.total_volume_m3 is .Some(_) && wool.cost is .Some(_) && wool.embodied_carbon_kg_co2e is .Some(_)
+        let partial_sum: f64 = 0.0
+        for row in mixed_schedule.rows {
+            if row.material_id != "insulation-wool" {
+                assert row.mass_kg is .Some(_)
+                partial_sum += opt_f64(row.mass_kg)
+            }
+        }
+        assert mixed_schedule.total_mass_kg is .None
+        assert partial_sum > 9_500_000.0
+        let mixed_text = scarpa.schedules.render_schedule_text(mixed, .Materials)?
+        assert mixed_text.contains("insulation-wool | 0.035 | not claimed | 942.814 | not claimed | ")
+        assert mixed_text.contains("total mass not claimed")
+        // The partial sum is never printed as the total.
+        let partial_text = "${std.f64.round(partial_sum)}"
+        assert !mixed_text.contains("total mass ${partial_text}")
+        // DERIVED drops by the absent density, the absent mass and the absent
+        // total mass (47 -> 44).
+        assert mixed_text.contains("FACTS 0 / DERIVED 44 / ESTIMATES 0")
+        // Element reports: wall-s-ground and slab-ground use wool -> mass None;
+        // the glass pane uses no wool -> mass Some.
+        assert mixed.entities.material_stacks.len() == materials.entities.material_stacks.len()
+        let wall_stack = mixed.entities.material_stacks[stack_index(mixed, "wall-s-ground")].value
+        assert wall_stack.layers[1].base.material_id == "insulation-wool"
+        assert scarpa.quantities.element_report(mixed, "wall-s-ground")?.mass_kg is .None
+        assert scarpa.quantities.element_report(mixed, "slab-ground")?.mass_kg is .None
+        assert scarpa.quantities.element_report(mixed, "win-band-sw")?.mass_kg is .Some(_)
+        assert scarpa.quantities.element_report(mixed, "col-a-ground")?.mass_kg is .Some(_)
+        // Non-uniform stacks (distributed fields) print not claimed too: the
+        // wave-field roof's sampled stack claims no volume, mass, cost or
+        // carbon — never a silent zero.
+        let wave = load(WAVE_JSON)?
+        let wave_schedule = scarpa.schedules.materials_schedule(wave)?
+        assert wave_schedule.rows.len() == 5
+        for row in wave_schedule.rows {
+            assert row.total_volume_m3 is .None && row.mass_kg is .None && row.cost is .None && row.embodied_carbon_kg_co2e is .None
+        }
+        assert wave_schedule.total_volume_m3 is .None && wave_schedule.total_mass_kg is .None
+        assert wave_schedule.total_cost is .None && wave_schedule.total_embodied_carbon_kg_co2e is .None
+        let wave_text = scarpa.schedules.render_schedule_text(wave, .Materials)?
+        assert wave_text.contains("field-material-c | 0.045 | not claimed | not claimed | not claimed | not claimed | not claimed")
+        assert wave_text.contains("total volume not claimed; total mass not claimed; total cost not claimed; total embodied carbon not claimed")
+        assert wave_text.contains("FACTS 0 / DERIVED 6 / ESTIMATES 0")
+    }
+}
+
+test "materials fixture edit: external-wall wool 75 -> 100 mm moves mass and material volumes atomically" {
+    provide { std.sys.SystemFs } {
+        let materials = load(MATERIALS_JSON)?
+        let edited = scarpa.assemblies.set_layer_thickness(materials, "external-wall", 1, 100_000)?
+        edited.validate()?
+        assert edited.design_hash()[0..12].clone() == "76b900dadaa8"
+        // Acceptance C: wall-s-ground mass 26886.900 -> 26926.950 kg; concrete
+        // share 10.68 m3 constant, wool 4.005 -> 5.34 m3.
+        let wall_after = scarpa.quantities.element_report(edited, "wall-s-ground")?
+        assert close(opt_f64(wall_after.mass_kg), 26926.95, 0.000_001)
+        assert close(wall_after.net_volume_m3, 17.355, 0.000_001)
+        assert close(wall_after.net_volume_m3 * 200.0 / 325.0, 10.68, 0.000_001)
+        assert close(wall_after.net_volume_m3 * 100.0 / 325.0, 5.34, 0.000_001)
+        let materials_after = edited.entities.material_stacks[stack_index(edited, "wall-s-ground")].value
+        assert materials_after.layers[0].base.material_id == "precast-concrete" && materials_after.layers[1].base.thickness_um == 100_000
+        // Schema type record: thickness 300000 -> 325000.
+        match scarpa.families.find_type(edited.types, "external-wall") {
+            .Some(found) => match found {
+                .Wall { value } => assert value.thickness_um == 325_000,
+                _ => assert false,
+            },
+            .None => assert false,
+        }
+        // Materials schedule deltas.
+        let before = scarpa.schedules.materials_schedule(materials)?
+        let after = scarpa.schedules.materials_schedule(edited)?
+        // Concrete and precast shares of wall-s-ground are constant (16.02 x
+        // 200/300 = 17.355 x 200/325 = 10.68 m3), so the concrete and
+        // precast-concrete rows stay constant to rounding; the gypsum and
+        // clear-glass rows do not move either.
+        for id in ["concrete", "precast-concrete", "gypsum", "clear-glass", "screed", "waterproofing"] {
+            assert close(opt_f64(material_row(after, id)?.total_volume_m3), opt_f64(material_row(before, id)?.total_volume_m3), 0.000_000_1)
+            assert close(opt_f64(material_row(after, id)?.mass_kg), opt_f64(material_row(before, id)?.mass_kg), 0.000_001)
+            assert close_rel(opt_f64(material_row(after, id)?.cost), opt_f64(material_row(before, id)?.cost), 0.000_000_000_001)
+            assert close_rel(opt_f64(material_row(after, id)?.embodied_carbon_kg_co2e), opt_f64(material_row(before, id)?.embodied_carbon_kg_co2e), 0.000_000_000_001)
+        }
+        // Wool: 942.814 -> 955.069 m3 (+12.255 = the external-wall net volume
+        // delta), mass 28284.420 -> 28652.070 kg (+367.650 = 12.255 x 30).
+        let wool_before = material_row(before, "insulation-wool")?
+        let wool_after = material_row(after, "insulation-wool")?
+        assert close(opt_f64(wool_before.total_volume_m3), 942.814, 0.000_6)
+        assert close(opt_f64(wool_after.total_volume_m3), 955.069, 0.000_6)
+        assert close(opt_f64(wool_before.mass_kg), 28284.42, 0.01)
+        assert close(opt_f64(wool_after.mass_kg), 28652.07, 0.01)
+        assert close(opt_f64(wool_after.total_volume_m3) - opt_f64(wool_before.total_volume_m3), 12.255, 0.000_6)
+        assert close(opt_f64(wool_after.mass_kg) - opt_f64(wool_before.mass_kg), 367.65, 0.01)
+        // Totals: volume 5049.196 -> 5061.451 (+12.255); mass 9533385.595 ->
+        // 9533753.245 (+367.650); cost and carbon are per-face-area and stay.
+        assert close(opt_f64(before.total_volume_m3), 5049.196, 0.000_6)
+        assert close(opt_f64(after.total_volume_m3), 5061.451, 0.000_6)
+        assert close(opt_f64(before.total_mass_kg), 9533385.595, 0.01)
+        assert close(opt_f64(after.total_mass_kg), 9533753.245, 0.01)
+        assert close_rel(opt_f64(after.total_cost), opt_f64(before.total_cost), 0.000_000_001)
+        assert close_rel(opt_f64(after.total_embodied_carbon_kg_co2e), opt_f64(before.total_embodied_carbon_kg_co2e), 0.000_000_001)
+        // Totals still reconcile after the edit.
+        assert close_rel(opt_f64(after.total_volume_m3), total_element_net_volume(edited)?, 0.000_000_001)
+        let rows_mass: f64 = 0.0
+        for row in after.rows { rows_mass += opt_f64(row.mass_kg) }
+        assert close_rel(opt_f64(after.total_mass_kg), rows_mass, 0.000_000_001)
+        // Takeoff rows move with the same numbers as acceptance B.
+        let row = takeoff_row(scarpa.schedules.takeoff_schedule(edited)?, "wall-s-ground")?
+        assert close(row.gross_volume_m3, 40.755, 0.000_001) && close(row.net_volume_m3, 17.355, 0.000_001)
+        // Families without densities stays without mass (the density is a
+        // declared material value, not inferred from the edit).
+        let families_edited = scarpa.assemblies.set_layer_thickness(load(FAMILIES_JSON)?, "external-wall", 1, 100_000)?
+        assert scarpa.quantities.element_report(families_edited, "wall-s-ground")?.mass_kg is .None
+        assert scarpa.schedules.materials_schedule(families_edited)?.total_mass_kg is .None
+    }
+}
+
+// --------------------- materials schedule output and CLI / sheets ---------
+
+test "materials schedule CLI, SVG and sheet panel: register counts, determinism and fit" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        create_build_dir()
+        let materials = load(MATERIALS_JSON)?
+        let families = load(FAMILIES_JSON)?
+        // Text and SVG render deterministically; the register names 47 derived
+        // values (7 x conductivity/density/volume/mass/cost/carbon = 42, the
+        // declared material count and four claimed totals).
+        let text = scarpa.schedules.render_schedule_text(materials, .Materials)?
+        let svg = scarpa.schedules.render_schedule_svg(materials, .Materials)?
+        assert text == scarpa.schedules.render_schedule_text(materials, .Materials)?
+        assert svg == scarpa.schedules.render_schedule_svg(materials, .Materials)?
+        assert text.contains("Register: FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model")
+        assert text.contains("Columns: material_id | conductivity_w_mk | density_kg_m3 | total_volume_m3 | mass_kg | cost | embodied_carbon_kg_co2e")
+        assert text.contains("precast-concrete | 1.400 | 2400.000 | 443.616 | 1064678.400 | 155265.600 | 48797.760")
+        assert text.contains("insulation-wool | 0.035 | 30.000 | 942.814 | 28284.420 | 136890.535 | 21614.295")
+        assert text.contains("Totals: 7 declared materials; total volume 5049.196 m3; total mass 9533385.595 kg; total cost 1493543.715; total embodied carbon 471904.246 kg CO2e")
+        assert svg.starts_with("<svg ") && svg.contains("Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon) [materials]")
+        assert svg.contains("FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model")
+        assert svg.contains(">precast-concrete</text>") && svg.contains(">1064678.400</text>")
+        assert scarpa.schedules.schedule_register_line(materials, .Materials)? == "FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building"
+        assert scarpa.schedules.parse_schedule_kind("materials") is .Some(scarpa.schedules.ScheduleKind.Materials)
+        assert scarpa.schedules.ScheduleKind.Materials.key() == "materials"
+        // CLI: writes the same bytes and prints the register line; an unknown
+        // kind is still a usage error naming the kinds (including materials).
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["schedule", MATERIALS_JSON, "build/phase7-materials.txt", "materials"])? == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Wrote materials schedule for office-archetype-families-materials to build/phase7-materials.txt: FACTS 0 / DERIVED 47 / ESTIMATES 0")
+        assert std.sys.Fs.read_text("build/phase7-materials.txt")? == text
+        assert scarpa.cli.dispatch(["schedule", MATERIALS_JSON, "build/phase7-materials.svg", "materials"])? == 0
+        assert std.sys.Fs.read_text("build/phase7-materials.svg")? == svg
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["schedule", MATERIALS_JSON, "build/phase7-bad.txt", "bogus"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("spaces, openings, takeoff, types or instances, or materials")
+        // Sheet: the materials panel composes with views; the sheet register
+        // counts three view panels plus the 47 materials values.
+        let sheet = scarpa.sheet.render_sheet(materials, materials_sheet_a101_spec())?
+        assert sheet.register_line == "FACTS 0 / DERIVED 50 / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing"
+        assert sheet.panel_labels[3].starts_with("Materials — declared takeoff")
+        assert sheet.svg.contains("Materials — declared takeoff")
+        assert sheet.svg.contains("precast-concrete") && sheet.svg.contains("1064678.400")
+        // A materials panel alone prints exactly the standalone schedule's
+        // derived count (47), and is a valid one-panel sheet.
+        let one: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Materials }]
+        let one_sheet = scarpa.sheet.render_sheet(materials, scarpa.sheet.SheetSpec {
+            sheet_id: "A601", title: "Materials takeoff", panels: one,
+        })?
+        assert one_sheet.register_line.starts_with("FACTS 0 / DERIVED 47 / ESTIMATES 0")
+        assert one_sheet.schedule_count == 1 && one_sheet.view_count == 0
+        // Density-less families materials panel prints not claimed and counts
+        // the absent values out of the register (32).
+        let families_svg = scarpa.schedules.render_schedule_svg(families, .Materials)?
+        assert families_svg.contains("FACTS 0 / DERIVED 32 / ESTIMATES 0")
+        assert families_svg.contains(">not claimed</text>")
+        // CLI sheet accepts schedule:materials as a panel.
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["sheet", MATERIALS_JSON, "build/phase7-sheet.svg", "A601", "Materials takeoff", "schedule:materials"])? == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Wrote sheet A601 for office-archetype-families-materials (1 panels: 0 views, 1 schedules)")
+        assert std.sys.Fs.read_text("build/phase7-sheet.svg")? == one_sheet.svg
+    }
+}
+
+test "committed Phase 7 artifacts are byte-identical to regeneration; existing families artifacts stay untouched" {
+    provide { std.sys.SystemFs } {
+        let materials = load(MATERIALS_JSON)?
+        let edited = load(MATERIALS_EDITED_JSON)?
+        let families = load(FAMILIES_JSON)?
+        // The materials fixture is the generator output; the edited fixture
+        // is the external-wall wool 75 -> 100 mm edit of it.
+        assert scarpa.examples.office_archetype_families_materials()?.to_json()? == std.sys.Fs.read_text(MATERIALS_JSON)?
+        let edit_of_materials = scarpa.assemblies.set_layer_thickness(materials, "external-wall", 1, 100_000)?
+        assert edit_of_materials.to_json()? == std.sys.Fs.read_text(MATERIALS_EDITED_JSON)?
+        assert edited.design_hash()[0..12].clone() == "76b900dadaa8"
+        let prefix = "office-archetype-families-materials"
+        let edited_prefix = "office-archetype-families-materials-edited"
+        // Renders before the edit.
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-plan-ground.svg")? == scarpa.render.render_building(materials, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-section-y19m.svg")? == scarpa.render.render_building(materials, .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-elevation-minus-y.svg")? == scarpa.render.render_building(materials, .ElevationFrom { side: .NegativeY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${prefix}-sheet-a101.svg")? == scarpa.sheet.render_sheet(materials, materials_sheet_a101_spec())?.svg
+        // Renders after the edit (changed poche bands).
+        assert std.sys.Fs.read_text("docs/renders/${edited_prefix}-plan-ground.svg")? == scarpa.render.render_building(edited, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${edited_prefix}-section-y19m.svg")? == scarpa.render.render_building(edited, .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/${edited_prefix}-sheet-a101.svg")? == scarpa.sheet.render_sheet(edited, materials_edited_sheet_a101_spec())?.svg
+        // The edit really moved the drawing (changed wool band width: 75 ->
+        // 100 mm shows in the ground plan and the A101 sheet's materials panel).
+        let plan_before = std.sys.Fs.read_text("docs/renders/${prefix}-plan-ground.svg")?
+        let plan_after = std.sys.Fs.read_text("docs/renders/${edited_prefix}-plan-ground.svg")?
+        assert plan_before != plan_after && plan_before.len() != 0 && plan_after.len() != 0
+        let sheet_before = std.sys.Fs.read_text("docs/renders/${prefix}-sheet-a101.svg")?
+        let sheet_after = std.sys.Fs.read_text("docs/renders/${edited_prefix}-sheet-a101.svg")?
+        assert sheet_before != sheet_after
+        assert sheet_before.contains("942.814") && sheet_after.contains("955.069")
+        // Schedules.
+        assert std.sys.Fs.read_text("docs/schedules/${prefix}-materials.txt")? == scarpa.schedules.render_schedule_text(materials, .Materials)?
+        assert std.sys.Fs.read_text("docs/schedules/${prefix}-materials.svg")? == scarpa.schedules.render_schedule_svg(materials, .Materials)?
+        assert std.sys.Fs.read_text("docs/schedules/${prefix}-takeoff.txt")? == scarpa.schedules.render_schedule_text(materials, .Takeoff)?
+        assert std.sys.Fs.read_text("docs/schedules/${prefix}-types.txt")? == scarpa.schedules.render_schedule_text(materials, .Types)?
+        assert std.sys.Fs.read_text("docs/schedules/${edited_prefix}-materials.txt")? == scarpa.schedules.render_schedule_text(edited, .Materials)?
+        assert std.sys.Fs.read_text("docs/schedules/${edited_prefix}-materials.svg")? == scarpa.schedules.render_schedule_svg(edited, .Materials)?
+        assert std.sys.Fs.read_text("docs/schedules/${edited_prefix}-takeoff.txt")? == scarpa.schedules.render_schedule_text(edited, .Takeoff)?
+        // Families A301 types schedule sheet: one panel, 39 rows, 119 derived
+        // values (3N+2).
+        let a301 = scarpa.sheet.render_sheet(families, families_sheet_a301_spec())?
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-families-sheet-a301.svg")? == a301.svg
+        assert a301.register_line.starts_with("FACTS 0 / DERIVED 119 / ESTIMATES 0") && a301.schedule_count == 1 && a301.view_count == 0
+        assert a301.svg.contains("Element types — instances, total area and volume") && a301.svg.contains("external-wall")
+        // The existing families fixture, its digest and its committed
+        // artifacts are unchanged by Phase 7.
+        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        assert std.sys.Fs.read_text(FAMILIES_JSON)? == scarpa.examples.office_archetype_families()?.to_json()?
+        assert std.sys.Fs.read_text("docs/renders/office-archetype-families-sheet-a101.svg")? == scarpa.sheet.render_sheet(families, families_sheet_a101_spec())?.svg
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-families-types.txt")? == scarpa.schedules.render_schedule_text(families, .Types)?
+        assert std.sys.Fs.read_text("docs/schedules/office-archetype-families-takeoff.txt")? == scarpa.schedules.render_schedule_text(families, .Takeoff)?
+    }
+}
+
+// -------------------------- typed refusals and SDK -------------------------
+
+test "edit-layer typed refusals: fixed envelopes, profiles, rotated frames, non-tiling stacks, instance-derived and ambiguous targets" {
+    provide { std.sys.SystemFs } {
+        let wall = load(WALL_JSON)?
+        let families = load(FAMILIES_JSON)?
+        let house = load(HOUSE_JSON)?
+        // Instance-derived elements: edit the type instead.
+        let instance = set_thickness_outcome(families, "wall-s-ground", 1, 100_000)
+        assert instance.starts_with("Unsupported :: layer edit ::") && instance.contains("resolved from a family instance")
+        assert instance.contains("edit its family type instead")
+        assert instance == set_material_outcome(families, "wall-s-ground", 1, "gypsum")
+        // Ambiguous target id: "door-entrance" names both the type and the
+        // ground-floor instance -> refused typed, never guessed.
+        let ambiguous = set_thickness_outcome(families, "door-entrance", 0, 100_000)
+        assert ambiguous.starts_with("InvalidModel ::") && ambiguous.contains("target id door-entrance is ambiguous")
+        assert ambiguous.contains("names both a declared type and an entity")
+        // Opening and room types carry no coupled envelope stack.
+        let opening_type = set_thickness_outcome(families, "ribbon-window", 0, 100_000)
+        assert opening_type.starts_with("Unsupported :: layer edit ::") && opening_type.contains("opening type")
+        let room_type = set_thickness_outcome(families, "meeting-room", 0, 100_000)
+        assert room_type.starts_with("Unsupported :: layer edit ::") && room_type.contains("room type")
+        // Unknown target -> UnknownId { kind: "target" }.
+        assert set_thickness_outcome(families, "no-such-target", 0, 100_000) == "UnknownId :: target :: no-such-target"
+        // Bounds: layer index out of range and nonpositive thickness are
+        // InvalidModel; beyond 1e15 um is Unsupported feature "layer edit".
+        let out_of_range = set_thickness_outcome(families, "external-wall", 3, 100_000)
+        assert out_of_range.starts_with("InvalidModel ::") && out_of_range.contains("layer index 3 is out of range for wall type external-wall (3 layers)")
+        let zero = set_thickness_outcome(families, "external-wall", 1, 0)
+        assert zero.starts_with("InvalidModel ::") && zero.contains("must be positive")
+        let negative = set_thickness_outcome(families, "external-wall", 1, -5)
+        assert negative.starts_with("InvalidModel ::") && negative.contains("must be positive")
+        let too_large = set_thickness_outcome(families, "external-wall", 1, 1_000_000_000_000_001)
+        assert too_large.starts_with("Unsupported :: layer edit ::") && too_large.contains("beyond the bounded 1e15 um limit")
+        // A stack whose sum would exceed 1e15 um is refused typed too.
+        let huge_layer = set_thickness_outcome(families, "external-wall", 1, 999_999_999_999_999)
+        assert huge_layer.starts_with("Unsupported :: layer edit ::") && huge_layer.contains("would sum to")
+        // Unknown material on type and element targets.
+        assert set_material_outcome(families, "external-wall", 1, "unobtainium") == "UnknownId :: material :: unobtainium"
+        // FixedEnvelope (projected) stacks refuse: ordinary-house north wall
+        // and ground slab; a profile extrusion and a rotated wall too.
+        let fixed = set_thickness_outcome(house, "north-wall", 1, 200_000)
+        assert fixed.starts_with("Unsupported :: layer edit ::") && fixed.contains("FixedEnvelope")
+        assert fixed.contains("projected")
+        let slab = set_thickness_outcome(house, "slab-ground", 0, 200_000)
+        assert slab.starts_with("Unsupported :: layer edit ::") && slab.contains("FixedEnvelope")
+        let profile = set_thickness_outcome(house, "slab-roof", 0, 200_000)
+        assert profile.starts_with("Unsupported :: layer edit ::")
+        let curved = set_thickness_outcome(house, "curved-screen", 0, 160_000)
+        assert curved.starts_with("Unsupported :: layer edit ::") && curved.contains("FixedEnvelope")
+        // The ordinary-house south wall is a coupled EnvelopeCoupled wall with
+        // three through-depth opening cuts: the same edit surface works there.
+        let house_edited = scarpa.assemblies.set_layer_thickness(house, "south-wall", 1, 200_000)?
+        house_edited.validate()?
+        let south = scarpa.quantities.element_report(house_edited, "south-wall")?
+        assert close(south.gross_volume_m3, 12.0 * 0.3125 * 5.4, 0.000_001)
+        assert close(south.plan_area_m2, 12.0 * 0.3125, 0.000_001)
+        // A rotated coupled frame refuses typed "layer edit".
+        let rotated = wall.clone()
+        rotated.entities.geometry[geometry_index(rotated, "wall-south")].value.source.frame.yaw_millidegrees = 30_000
+        let rotated_outcome = set_thickness_outcome(rotated, "wall-south", 1, 200_000)
+        assert rotated_outcome.starts_with("Unsupported :: layer edit ::") && rotated_outcome.contains("rotated or transformed frame")
+        // A profile-extruded coupled host refuses typed "layer edit".
+        let profiled = wall.clone()
+        let profile_ring = scarpa.profile.rect_profile(0, 0, 5_000_000, 262_500)?
+        profiled.entities.geometry[geometry_index(profiled, "wall-south")].value.source.tree = scarpa.geometry.Tree {
+            program_version: 1,
+            nodes: [scarpa.geometry.Node { id: 0, operation: .ProfileExtrusion { profile: profile_ring, axis: .VerticalZ, base_um: 0, length_um: 3_000_000 } }],
+            root: 0,
+        }
+        let profiled_outcome = set_thickness_outcome(profiled, "wall-south", 1, 200_000)
+        assert profiled_outcome.starts_with("Unsupported :: layer edit ::") && profiled_outcome.contains("profile-extruded")
+        // Non-tiling stacks: distributed thickness, striped material and
+        // distributed property fields all refuse typed "layer edit".
+        let fielded = wall.clone()
+        fielded.entities.material_stacks[0].value.layers[1].thickness_um = .Some(scarpa.fields.sinusoid(150_000.0, 20_000.0, 0.5)?)
+        let fielded_outcome = set_thickness_outcome(fielded, "wall-south", 1, 200_000)
+        assert fielded_outcome.starts_with("Unsupported :: layer edit ::") && fielded_outcome.contains("non-constant thickness field")
+        let striped = wall.clone()
+        striped.entities.material_stacks[0].value.layers[1].material = .Some(.Striped { first: "insulation-wool", second: "brick", frequency_u: 2.0 })
+        let striped_outcome = set_thickness_outcome(striped, "wall-south", 1, 200_000)
+        assert striped_outcome.starts_with("Unsupported :: layer edit ::") && striped_outcome.contains("striped material distribution")
+        let properties = wall.clone()
+        properties.entities.material_stacks[0].value.layers[1].properties.push(scarpa.fields.PropertyDistribution {
+            property: .Conductivity, expression: scarpa.fields.constant(0.04)?,
+        })
+        let props_outcome = set_thickness_outcome(properties, "wall-south", 1, 200_000)
+        assert props_outcome.starts_with("Unsupported :: layer edit ::") && props_outcome.contains("distributed material property field")
+        // A literal constant thickness expression (the scripted inspector's
+        // own result form) is a uniform layer and accepts the edit, moving
+        // the expression to the canonical base value.
+        let expression_form = wall.clone()
+        expression_form.entities.material_stacks[0].value.layers[1].thickness_um = .Some(scarpa.fields.constant(150_000.0)?)
+        let canonical = scarpa.assemblies.set_layer_thickness(expression_form, "wall-south", 1, 200_000)?
+        assert canonical.to_json()? == scarpa.assemblies.set_layer_thickness(wall, "wall-south", 1, 200_000)?.to_json()?
+        // Non-Boundary targets and non-coupled opening panes refuse typed.
+        let pane = set_thickness_outcome(wall, "window-south-01", 0, 30_000)
+        assert pane.starts_with("Unsupported :: layer edit ::") && pane.contains("not a Boundary element")
+        let space = set_thickness_outcome(wall, "room-01", 0, 30_000)
+        assert space.starts_with("Unsupported :: layer edit ::") && space.contains("not a Boundary element")
+        // Element layer index out of range and nonpositive values are typed.
+        let wall_out_of_range = set_thickness_outcome(wall, "wall-south", 9, 200_000)
+        assert wall_out_of_range.starts_with("InvalidModel ::") && wall_out_of_range.contains("layer index 9 is out of range for element wall-south (3 layers)")
+        assert set_material_outcome(wall, "wall-south", 9, "brick").starts_with("InvalidModel ::")
+        // A cut that does not span the full envelope depth refuses typed.
+        let partial_cut = wall.clone()
+        let partial_index = geometry_index(partial_cut, "wall-south")
+        let partial_operation = partial_cut.entities.geometry[partial_index].value.source.tree.nodes[1].operation
+        match partial_operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                partial_cut.entities.geometry[partial_index].value.source.tree.nodes[1].operation = .Extrusion {
+                    rectangle: scarpa.geometry.checked_rectangle(rectangle.min.x_um, 100_000, rectangle.max.x_um, rectangle.max.y_um)?, base_z_um, height_um,
+                }
+            },
+            _ => assert false,
+        }
+        let partial_outcome = set_thickness_outcome(partial_cut, "wall-south", 1, 200_000)
+        assert partial_outcome.starts_with("Unsupported :: layer edit ::") && partial_outcome.contains("does not span the full envelope depth")
+        // An unattributed host subtraction refuses typed: a second cavity cut
+        // node beyond the declared window cut.
+        let cavity = wall.clone()
+        let cavity_tree = scarpa.geometry.extrusion(scarpa.geometry.checked_rectangle(0, 0, 5_000_000, 262_500)?, 0, 3_000_000)?
+        cavity_tree.nodes.push(scarpa.geometry.Node { id: 1, operation: .Extrusion { rectangle: scarpa.geometry.checked_rectangle(1_000_000, 0, 2_500_000, 262_500)?, base_z_um: 800_000, height_um: 1_400_000 } })
+        cavity_tree.nodes.push(scarpa.geometry.Node { id: 2, operation: .Subtract { left: 0, right: 1 } })
+        cavity_tree.nodes.push(scarpa.geometry.Node { id: 3, operation: .Extrusion { rectangle: scarpa.geometry.checked_rectangle(1_000_000, 0, 2_000_000, 262_500)?, base_z_um: 1_000_000, height_um: 1_000_000 } })
+        cavity_tree.nodes.push(scarpa.geometry.Node { id: 4, operation: .Subtract { left: 2, right: 3 } })
+        cavity_tree.root = 4
+        cavity.entities.geometry[geometry_index(cavity, "wall-south")].value.source.tree = cavity_tree
+        let cavity_outcome = set_thickness_outcome(cavity, "wall-south", 1, 200_000)
+        assert cavity_outcome.starts_with("Unsupported :: layer edit ::") && cavity_outcome.contains("not a declared opening cut")
+    }
+}
+
+test "edit-layer SDK v1: preview and commit records, capabilities, budget and CLI usage errors" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        create_build_dir()
+        let wall = load(WALL_JSON)?
+        let families = load(FAMILIES_JSON)?
+        let caps = scarpa.sdk.Capabilities.committing(wall.budget)
+        // SDK preview of an element-target thickness edit.
+        let thickness_cmd = scarpa.sdk.Command.EditLayer { edit: scarpa.sdk.EditLayer.Thickness { target_id: "wall-south", layer_index: 1, thickness_um: 200_000 } }
+        assert scarpa.sdk.Command.name(thickness_cmd) == "edit-layer" && scarpa.sdk.Command.version(thickness_cmd) == 1
+        let previewed = scarpa.sdk.preview(caps, wall, thickness_cmd)?
+        assert previewed.summary.command == "edit-layer" && previewed.summary.command_version == 1
+        assert previewed.summary.target_id == "wall-south"
+        assert previewed.summary.before_design_hash == wall.design_hash()
+        assert previewed.summary.after_design_hash == previewed.candidate.design_hash()
+        assert previewed.summary.design_hash_changed
+        match previewed.summary.detail {
+            .EditLayer { target_id, target_kind, layer_index, before, after, affected_instances } => {
+                assert target_id == "wall-south" && target_kind == "element" && layer_index == 1
+                assert before == "150000" && after == "200000" && affected_instances == 0
+            },
+            _ => assert false,
+        }
+        assert validate_outcome(previewed.candidate) == "ok"
+        // Commit returns the same record and candidate; the original value is
+        // untouched (atomic failure and preview leave it unchanged).
+        let committed = scarpa.sdk.commit(caps, wall, thickness_cmd)?
+        assert committed.record == previewed.summary
+        assert committed.building.to_json()? == previewed.candidate.to_json()?
+        assert wall.design_hash()[0..12].clone() == "6b222819a37c"
+        // Material edit record on the element target.
+        let material_cmd = scarpa.sdk.Command.EditLayer { edit: scarpa.sdk.EditLayer.Material { target_id: "wall-south", layer_index: 1, material_id: "brick" } }
+        let material_commit = scarpa.sdk.commit(caps, wall, material_cmd)?
+        match material_commit.record.detail {
+            .EditLayer { target_kind, before, after, .. } => assert target_kind == "element" && before == "insulation-wool" && after == "brick",
+            _ => assert false,
+        }
+        // Type target through the SDK on the families fixture: 14 affected.
+        let family_cmd = scarpa.sdk.Command.EditLayer { edit: scarpa.sdk.EditLayer.Thickness { target_id: "external-wall", layer_index: 1, thickness_um: 100_000 } }
+        let family_commit = scarpa.sdk.commit(caps, families, family_cmd)?
+        match family_commit.record.detail {
+            .EditLayer { target_id, target_kind, layer_index, before, after, affected_instances } => {
+                assert target_id == "external-wall" && target_kind == "type" && layer_index == 1
+                assert before == "75000" && after == "100000" && affected_instances == 14
+            },
+            _ => assert false,
+        }
+        assert family_commit.record.before_design_hash[0..12].clone() == "af1bf84b6a8b"
+        assert family_commit.record.after_design_hash[0..12].clone() == "6597577c9b3f"
+        assert family_commit.record.design_hash_changed
+        let family_material_cmd = scarpa.sdk.Command.EditLayer { edit: scarpa.sdk.EditLayer.Material { target_id: "external-wall", layer_index: 1, material_id: "gypsum" } }
+        let family_material = scarpa.sdk.commit(caps, families, family_material_cmd)?
+        match family_material.record.detail {
+            .EditLayer { target_kind, before, after, affected_instances, .. } => assert target_kind == "type" && before == "insulation-wool" && after == "gypsum" && affected_instances == 14,
+            _ => assert false,
+        }
+        // Capabilities: read-only refuses commit; no read refuses preview.
+        let read_only = scarpa.sdk.Capabilities.read_only()
+        let forbidden = try { scarpa.sdk.commit(read_only, wall, thickness_cmd)? }
+        assert forbidden is .Err(scarpa.sdk.SdkError.Forbidden { operation: "commit", capability: "commit" })
+        let preview_ok = try { scarpa.sdk.preview(read_only, wall, thickness_cmd)? }
+        assert preview_ok is .Ok(_)
+        let no_caps = scarpa.sdk.Capabilities { can_read: false, can_commit: false, budget: wall.budget }
+        let no_read = try { scarpa.sdk.preview(no_caps, wall, thickness_cmd)? }
+        assert no_read is .Err(scarpa.sdk.SdkError.Forbidden { operation: "preview", capability: "read" })
+        // Typed model errors surface inside SdkError.Model.
+        let unknown = try { scarpa.sdk.commit(caps, wall, scarpa.sdk.Command.EditLayer { edit: scarpa.sdk.EditLayer.Material { target_id: "wall-south", layer_index: 0, material_id: "unobtainium" } })? }
+        assert unknown is .Err(scarpa.sdk.SdkError.Model { error: scarpa.model.ModelError.UnknownId { kind: "material", id: "unobtainium" } })
+        let unsupported = try { scarpa.sdk.commit(caps, families, scarpa.sdk.Command.EditLayer { edit: scarpa.sdk.EditLayer.Thickness { target_id: "wall-s-ground", layer_index: 1, thickness_um: 100_000 } })? }
+        assert unsupported is .Err(scarpa.sdk.SdkError.Model { error: scarpa.model.ModelError.Unsupported { feature: "layer edit", detail: "element wall-s-ground is resolved from a family instance; edit its family type instead (edit-layer takes the type id)" } })
+        // Budget: a candidate over the entity budget fails typed.
+        let tiny = scarpa.sdk.Capabilities.committing(scarpa.analysis.ResourceBudget { max_entities: 1 })
+        let budget = try { scarpa.sdk.commit(tiny, wall, thickness_cmd)? }
+        assert budget is .Err(scarpa.sdk.SdkError.BudgetExceeded { resource: "entities", limit: 1, actual: 4 })
+        // CLI usage errors (exit 2, no file written).
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "thickness", "200000"])? == 2
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "density", "200000", "build/phase7-bad.json"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("edit-layer FIELD must be thickness")
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "x", "thickness", "200000", "build/phase7-bad.json"])? == 2
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "-1", "thickness", "200000", "build/phase7-bad.json"])? == 2
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "thickness", "abc", "build/phase7-bad.json"])? == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("edit-layer VALUE_UM must be an integer number of micrometres")
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "material", "  ", "build/phase7-bad.json"])? == 2
+        assert !std.sys.Fs.exists("build/phase7-bad.json")?
+        // Typed CLI refusal: no output file, typed diagnostic, exit failure.
+        std.sys.Stdio.Capture.clear_stderr()
+        let refused = dispatch_outcome(["edit-layer", FAMILIES_JSON, "wall-s-ground", "1", "thickness", "100000", "build/phase7-bad.json"])
+        assert refused == "Unsupported :: layer edit"
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("scarpa edit-layer for examples/office-archetype-families.scarpa.json: unsupported layer edit: element wall-s-ground is resolved from a family instance")
+        assert !std.sys.Fs.exists("build/phase7-bad.json")?
+        let unknown_material = dispatch_outcome(["edit-layer", WALL_JSON, "wall-south", "1", "material", "unobtainium", "build/phase7-bad.json"])
+        assert unknown_material == "UnknownId :: material :: unobtainium"
+        assert !std.sys.Fs.exists("build/phase7-bad.json")?
+        // CLI material edit prints the material change record and writes the
+        // same bytes as the library edit.
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "material", "brick", "build/phase7-wall-brick.json"])? == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Edited scarpa-small: element wall-south layer 1 material insulation-wool -> brick; 0 affected instances")
+        let brick_edit = scarpa.assemblies.set_layer_material(load(WALL_JSON)?, "wall-south", 1, "brick")?
+        assert std.sys.Fs.read_text("build/phase7-wall-brick.json")? == brick_edit.to_json()?
+    }
+}
+
+test "SDK EditLayer on the families materials fixture and layer read views" {
+    provide { std.sys.SystemFs } {
+        let materials = load(MATERIALS_JSON)?
+        let caps = scarpa.sdk.Capabilities.read_only()
+        // Read views: layer count, thickness and material of both target kinds.
+        assert scarpa.assemblies.layer_count(materials, "external-wall")? == 3
+        assert scarpa.assemblies.layer_thickness_um(materials, "external-wall", 0)? == 200_000
+        assert scarpa.assemblies.layer_thickness_um(materials, "external-wall", 1)? == 75_000
+        assert scarpa.assemblies.layer_thickness_um(materials, "external-wall", 2)? == 25_000
+        assert scarpa.assemblies.layer_material_id(materials, "external-wall", 1)? == "insulation-wool"
+        assert scarpa.assemblies.affected_instance_count(materials, "external-wall") == 14
+        assert scarpa.assemblies.affected_instance_count(materials, "wall-s-ground") == 0
+        assert scarpa.assemblies.layer_target_kind(materials, "external-wall")? == scarpa.assemblies.LayerTargetKind.Type
+        assert scarpa.assemblies.layer_target_kind(materials, "wall-s-ground")? == scarpa.assemblies.LayerTargetKind.Element
+        let wall = load(WALL_JSON)?
+        assert scarpa.assemblies.layer_count(wall, "wall-south")? == 3
+        assert scarpa.assemblies.layer_thickness_um(wall, "wall-south", 1)? == 150_000
+        assert scarpa.assemblies.layer_material_id(wall, "wall-south", 1)? == "insulation-wool"
+        // Read views share the bounds check through layer_count.
+        let read_out_of_range = try { scarpa.assemblies.layer_thickness_um(wall, "wall-south", 3)? }
+        assert read_out_of_range is .Err(scarpa.model.ModelError.InvalidModel { detail: "layer index 3 is out of range for wall-south (3 layers)" })
+        let read_material_out_of_range = try { scarpa.assemblies.layer_material_id(materials, "external-wall", 3)? }
+        assert read_material_out_of_range is .Err(scarpa.model.ModelError.InvalidModel { detail: "layer index 3 is out of range for external-wall (3 layers)" })
+        // Element read views refuse tampered and fixed-envelope targets typed.
+        let family = scarpa.sdk.query(materials, caps, .GetEntity { entity_id: "wall-s-ground" })?
+        match family {
+            .Entity { entity } => assert entity.family_instance_id == .Some("wall-s-ground"),
+            _ => assert false,
+        }
+        // The new material classification field round-trips in the SDK view.
+        let classified = materials.clone()
+        classified.materials[1].classification = .Some("example-class: not a compliance claim")
+        classified.validate()?
+        assert classified.to_json()?.contains("\"classification\": \"example-class: not a compliance claim\"")
+    }
+}

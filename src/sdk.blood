@@ -312,6 +312,8 @@ pub const COMMAND_RENAME_BUILDING: str = "rename-building"
 pub const COMMAND_RENAME_BUILDING_VERSION: u64 = 1
 pub const COMMAND_EDIT_TYPE: str = "edit-type"
 pub const COMMAND_EDIT_TYPE_VERSION: u64 = 1
+pub const COMMAND_EDIT_LAYER: str = "edit-layer"
+pub const COMMAND_EDIT_LAYER_VERSION: u64 = 1
 
 /// One geometry formula edit addressed by stable geometry node id.
 @derive(std.Eq)
@@ -349,12 +351,24 @@ pub struct EditType {
     pub value_um: i64,
 }
 
+/// Command (d) `edit-layer` v1: edits one layer of a coupled build-up through
+/// `scarpa.assemblies.set_layer_thickness` / `set_layer_material`. The target
+/// is a declared wall/column/slab type id (every instance re-resolves) or an
+/// authored EnvelopeCoupled Boundary element id (outer prism, declared opening
+/// cuts and the stack move together).
+@derive(std.Eq)
+pub enum EditLayer {
+    Thickness { target_id: str, layer_index: u64, thickness_um: i64 },
+    Material { target_id: str, layer_index: u64, material_id: str },
+}
+
 /// Typed command. Names and versions are part of the replayable contract.
 @derive(std.Eq)
 pub enum Command {
     EditAssembly { edit: EditAssembly },
     RenameBuilding { edit: RenameBuilding },
     EditType { edit: EditType },
+    EditLayer { edit: EditLayer },
 }
 
 pub fn Command.name(command: Command) -> str {
@@ -362,6 +376,7 @@ pub fn Command.name(command: Command) -> str {
         .EditAssembly { .. } => COMMAND_EDIT_ASSEMBLY,
         .RenameBuilding { .. } => COMMAND_RENAME_BUILDING,
         .EditType { .. } => COMMAND_EDIT_TYPE,
+        .EditLayer { .. } => COMMAND_EDIT_LAYER,
     }
 }
 
@@ -370,6 +385,7 @@ pub fn Command.version(command: Command) -> u64 {
         .EditAssembly { .. } => COMMAND_EDIT_ASSEMBLY_VERSION,
         .RenameBuilding { .. } => COMMAND_RENAME_BUILDING_VERSION,
         .EditType { .. } => COMMAND_EDIT_TYPE_VERSION,
+        .EditLayer { .. } => COMMAND_EDIT_LAYER_VERSION,
     }
 }
 
@@ -392,6 +408,20 @@ pub enum ChangeDetail {
         parameter: scarpa.families.TypeParameter,
         before_value_um: i64,
         after_value_um: i64,
+        affected_instances: u64,
+    },
+    /// One layer edit of a coupled build-up. `target_kind` is "type" or
+    /// "element"; `before`/`after` carry the layer thickness in integer
+    /// micrometres (rendered as decimal text) for a thickness edit and the
+    /// material id for a material edit; `affected_instances` counts the
+    /// declared instances re-resolved (0 for an authored element target). The
+    /// before/after design digests are on the enclosing `ChangeSummary`.
+    EditLayer {
+        target_id: str,
+        target_kind: str,
+        layer_index: u64,
+        before: str,
+        after: str,
         affected_instances: u64,
     },
 }
@@ -454,6 +484,20 @@ fn target_hashes(building: scarpa.model.Building, entity_id: str) -> (str, str) 
     (evaluated.mesh_hash(), evaluated.volume_hash())
 }
 
+fn edit_layer_target_id(edit: EditLayer) -> str {
+    match edit {
+        .Thickness { target_id, .. } => target_id.clone(),
+        .Material { target_id, .. } => target_id.clone(),
+    }
+}
+
+fn edit_layer_index(edit: EditLayer) -> u64 {
+    match edit {
+        .Thickness { layer_index, .. } => layer_index,
+        .Material { layer_index, .. } => layer_index,
+    }
+}
+
 fn preflight_command(command: Command) -> () fails { SdkError } {
     match command {
         .EditAssembly { .. } => {},
@@ -463,6 +507,7 @@ fn preflight_command(command: Command) -> () fails { SdkError } {
             }
         },
         .EditType { .. } => {},
+        .EditLayer { .. } => {},
     }
 }
 
@@ -555,6 +600,42 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                     before_value_um: before_value,
                     after_value_um: edit.value_um,
                     affected_instances: scarpa.families.instance_count_of(candidate, edit.type_id),
+                },
+            }
+            (candidate, summary)
+        },
+        .EditLayer { edit } => {
+            let target_id = edit_layer_target_id(edit)
+            let layer_index = edit_layer_index(edit)
+            let target_kind = scarpa.assemblies.layer_target_kind(building, target_id)?
+            let before_text = match edit {
+                .Thickness { .. } => "${scarpa.assemblies.layer_thickness_um(building, target_id, layer_index)?}",
+                .Material { .. } => scarpa.assemblies.layer_material_id(building, target_id, layer_index)?,
+            }
+            let candidate: scarpa.model.Building = match edit {
+                .Thickness { target_id: edited_id, layer_index: edited_layer, thickness_um } => scarpa.assemblies.set_layer_thickness(building, edited_id, edited_layer, thickness_um)?,
+                .Material { target_id: edited_id, layer_index: edited_layer, material_id } => scarpa.assemblies.set_layer_material(building, edited_id, edited_layer, material_id)?,
+            }
+            let after_text = match edit {
+                .Thickness { thickness_um, .. } => "${thickness_um}",
+                .Material { material_id, .. } => material_id.clone(),
+            }
+            let after = candidate.design_hash()
+            let changed = after != before
+            let summary = ChangeSummary {
+                command: command_name,
+                command_version: command_version,
+                target_id: target_id.clone(),
+                before_design_hash: before,
+                after_design_hash: after,
+                design_hash_changed: changed,
+                detail: .EditLayer {
+                    target_id: target_id.clone(),
+                    target_kind: target_kind.key(),
+                    layer_index: layer_index,
+                    before: before_text,
+                    after: after_text,
+                    affected_instances: scarpa.assemblies.affected_instance_count(candidate, target_id),
                 },
             }
             (candidate, summary)

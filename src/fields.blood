@@ -46,6 +46,16 @@ pub struct Material {
     pub conductivity_w_mk: f64,
     pub cost_per_m2: f64,
     pub embodied_carbon_kg_co2e_per_m2: f64,
+    /// Phase 7 (schema v6, additive) declared bulk density in kg/m3. Omitted
+    /// from JSON when undeclared, so every model without a declared density
+    /// encodes exactly as before (unchanged design digests). When declared it
+    /// must be finite and in 1..30000 kg/m3 (`InvalidModel` otherwise); it is
+    /// never guessed from conductivity, cost or carbon.
+    @std.Json(omit_empty) pub density_kg_m3: Option<f64> = .None,
+    /// Phase 7 (schema v6, additive) free-text declared material
+    /// classification code (for example an authored product or fire class).
+    /// Never validated, never a compliance claim, omitted when undeclared.
+    @std.Json(omit_empty) pub classification: Option<str> = .None,
     pub schema_version: u64 = 1,
     pub properties: Vec<PropertyMetadata> = [],
 }
@@ -76,6 +86,7 @@ pub enum MaterialProperty {
     Conductivity,
     Cost,
     EmbodiedCarbon,
+    Density,
 }
 
 @derive(std.Json, std.Eq)
@@ -224,6 +235,42 @@ pub fn Expression.replace_node(mut expression: Expression, node_id: u64, operati
     expression.validate()?
 }
 
+/// Effective uniform thickness of one layer in micrometres when the layer is a
+/// **constant physical layer**: a declared base thickness, or a literal
+/// constant thickness expression whose rounded value stays in 1..1e15 um.
+/// Returns `None` for a distributed (non-tiling) layer — a non-constant
+/// thickness expression, a striped material distribution or a distributed
+/// property field — so callers report `not claimed` instead of guessing a
+/// share.
+pub fn FieldLayer.uniform_thickness_um(layer: FieldLayer) -> Option<i64> {
+    if layer.material is .Some(_) { return .None }
+    if layer.properties.len() > 0 { return .None }
+    let out: Option<i64> = .None
+    match layer.thickness_um {
+        .None => {
+            if layer.base.thickness_um > 0 && layer.base.thickness_um <= 1_000_000_000_000_000 {
+                out = .Some(layer.base.thickness_um)
+            }
+        },
+        .Some(expression) => {
+            if expression.nodes.len() == 1 && expression.root == 0 {
+                match expression.nodes[0].operation {
+                    .Constant { value } => {
+                        if value.is_finite() && value <= 1_000_000_000_000_000.0 {
+                            let rounded = value.round()
+                            if rounded >= 1.0 && rounded <= 1_000_000_000_000_000.0 {
+                                out = .Some(rounded.to_i64())
+                            }
+                        }
+                    },
+                    _ => {},
+                }
+            }
+        },
+    }
+    out
+}
+
 pub fn MaterialStack.constant(layers: [MaterialLayer]) -> MaterialStack {
     MaterialStack {
         layers: [FieldLayer { base: layer.clone(), thickness_um: .None, material: .None, properties: [] } for layer in layers],
@@ -289,6 +336,9 @@ pub fn MaterialStack.validate(stack: MaterialStack, materials: [Material]) -> ()
             if !properties.insert(distribution.property) {
                 fail .InvalidModel { detail: "a material property may have only one distribution per layer" }
             }
+            if distribution.property == .Density {
+                fail .Unsupported { feature: "distributed material property", detail: "density is a declared material value only; distributed density fields are not supported" }
+            }
             distribution.expression.validate()?
         }
     }
@@ -340,6 +390,7 @@ pub fn FieldLayer.evaluate(
             .Conductivity => conductivity = value,
             .Cost => cost = value,
             .EmbodiedCarbon => carbon = value,
+            .Density => fail .Unsupported { feature: "distributed material property", detail: "density is a declared material value only; distributed density fields are not supported" },
         }
     }
     if !conductivity.is_finite() || conductivity <= 0.0 || !cost.is_finite() || cost < 0.0 || !carbon.is_finite() || carbon < 0.0 {

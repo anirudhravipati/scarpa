@@ -207,6 +207,7 @@ fn schedule_panel_caption(kind: scarpa.schedules.ScheduleKind) -> str {
         .Takeoff => "Element takeoff — elevation area and volumes",
         .Types => "Element types — instances, total area and volume",
         .Instances => "Family instances by type — placement, overrides, area and volume",
+        .Materials => "Materials — declared takeoff: conductivity, density, volume, mass, cost and carbon",
     }
 }
 
@@ -511,6 +512,74 @@ fn schedule_table_panel(building: scarpa.model.Building, kind: scarpa.schedules.
             let totals = "Totals: ${instances}; bases are per type kind and not summed across kinds"
             for line in table_cell_lines(left, ty, table_w, totals, true, false, font)? { lines.push(line.clone()) }
             derived += 1
+            for line in note_lines(left, ty + 4.0, table_w, note_text)? { lines.push(line.clone()) }
+        },
+        .Materials => {
+            let schedule = scarpa.schedules.materials_schedule(building)?
+            let widths = weighted_widths(table_w, [0.24, 0.115, 0.115, 0.14, 0.145, 0.11, 0.135])
+            let right: [bool] = [false, true, true, true, true, true, true]
+            let header: [str] = ["material_id", "cond W/mK", "density", "vol m3", "mass kg", "cost", "carbon kg"]
+            let note_text = "Declared material properties with the closed-form layer share of every uniform constant stack (opening infill panes included, rooms excluded); mass uses declared density only; 'not claimed' is printed for a missing density or non-uniform stack and is never summed into a total."
+            let needed_h = row_h * (schedule.rows.len().to_f64() + 1.0) + 9.0 + note_line_count(table_w, note_text).to_f64() * 3.2
+            if needed_h > available_h {
+                fail .Unsupported { feature: "sheet schedule fit", detail: "schedule materials has ${schedule.rows.len()} rows and does not fit its panel (${mm(w)} x ${mm(h)} mm); use the standalone schedule output or fewer panels" }
+            }
+            for line in emit_table_row(left, top, widths, header, right, true, font)? { lines.push(line.clone()) }
+            let mut_derived: u64 = 0
+            let y0 = top + row_h + 1.0
+            for i in 0..schedule.rows.len() {
+                let row = schedule.rows[i]
+                mut_derived += 1
+                let density_text: str = match row.density_kg_m3 {
+                    .Some(value) => {
+                        mut_derived += 1
+                        f3(value)
+                    },
+                    .None => "not claimed",
+                }
+                let volume_text: str = match row.total_volume_m3 {
+                    .Some(value) => {
+                        mut_derived += 1
+                        f3(value)
+                    },
+                    .None => "not claimed",
+                }
+                let mass_text: str = match row.mass_kg {
+                    .Some(value) => {
+                        mut_derived += 1
+                        f3(value)
+                    },
+                    .None => "not claimed",
+                }
+                let cost_text: str = match row.cost {
+                    .Some(value) => {
+                        mut_derived += 1
+                        f3(value)
+                    },
+                    .None => "not claimed",
+                }
+                let carbon_text: str = match row.embodied_carbon_kg_co2e {
+                    .Some(value) => {
+                        mut_derived += 1
+                        f3(value)
+                    },
+                    .None => "not claimed",
+                }
+                let cells: [str] = [row.material_id.clone(), f3(row.conductivity_w_mk), density_text, volume_text, mass_text, cost_text, carbon_text]
+                let ry = y0 + row_h * i.to_f64()
+                for line in emit_table_row(left, ry, widths, cells, right, false, font)? { lines.push(line.clone()) }
+                lines.push("<line x1=\"${mm(left)}\" y1=\"${mm(ry + 1.2)}\" x2=\"${mm(left + table_w)}\" y2=\"${mm(ry + 1.2)}\" stroke=\"${HAIRLINE}\" stroke-width=\"0.1\"/>")
+            }
+            derived += mut_derived
+            let ty = y0 + row_h * schedule.rows.len().to_f64() + 4.6
+            let totals = scarpa.schedules.materials_panel_totals_line(schedule)
+            for line in table_cell_lines(left, ty, table_w, totals, true, false, font)? { lines.push(line.clone()) }
+            // One numeric declared-material count plus each claimed total.
+            derived += 1
+            if schedule.total_volume_m3 is .Some(_) { derived += 1 }
+            if schedule.total_mass_kg is .Some(_) { derived += 1 }
+            if schedule.total_cost is .Some(_) { derived += 1 }
+            if schedule.total_embodied_carbon_kg_co2e is .Some(_) { derived += 1 }
             for line in note_lines(left, ty + 4.0, table_w, note_text)? { lines.push(line.clone()) }
         },
     }

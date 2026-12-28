@@ -418,6 +418,48 @@ pub struct ElementReport {
     pub material_ids: Vec<str>,
     pub geometry_mesh_hash: str,
     pub geometry_volume_hash: str,
+    /// Phase 7 (additive, omitted when absent): declared-density mass in kg.
+    /// `net_volume x sum_i(layer_i thickness / stack thickness x density_i)`
+    /// over a uniform constant material stack whose every layer's material
+    /// declares a `density_kg_m3`; `None` when any layer's material declares
+    /// no density, when the stack is non-uniform (distributed thickness,
+    /// striped material or property field) or when the element has no stack.
+    /// Never guessed and never printed as zero.
+    @std.Json(omit_empty) pub mass_kg: Option<f64> = .None,
+}
+
+/// Declared bulk density (kg/m3) of a material id, when declared.
+fn declared_density(materials: [scarpa.fields.Material], material_id: str) -> Option<f64> {
+    for material in materials {
+        if material.id == material_id { return material.density_kg_m3 }
+    }
+    .None
+}
+
+/// Mass (kg) of one element from its evaluated net volume and its declared
+/// material stack: `net_volume x sum_i(thickness_i / stack thickness x
+/// density_i)`. Returns `None` unless every layer is a uniform constant layer
+/// and its material declares a density — mass is never guessed from
+/// conductivity, cost or carbon, and a missing density is never treated as
+/// zero.
+pub fn stack_mass_kg(building: scarpa.model.Building, stack: scarpa.fields.MaterialStack, net_volume_m3: f64) -> Option<f64> {
+    if stack.layers.len() == 0 { return .None }
+    let total_um: i64 = 0
+    for i in 0..stack.layers.len() {
+        match stack.layers[i].uniform_thickness_um() {
+            .Some(thickness_um) => { total_um += thickness_um },
+            .None => { return .None },
+        }
+    }
+    if total_um <= 0 { return .None }
+    let mass: f64 = 0.0
+    for i in 0..stack.layers.len() {
+        let .Some(thickness_um) = stack.layers[i].uniform_thickness_um() else { return .None }
+        let .Some(density) = declared_density(building.materials, stack.layers[i].base.material_id) else { return .None }
+        mass += net_volume_m3 * (thickness_um.to_f64() / total_um.to_f64()) * density
+    }
+    if !mass.is_finite() { return .None }
+    .Some(mass)
 }
 
 pub fn element_kind_label(kind: scarpa.ecs.EntityKind) -> str {
@@ -743,8 +785,10 @@ pub fn element_report(building: scarpa.model.Building, entity_id: str) -> Elemen
         opening_area += area_m2
     }
     let material_ids: Vec<str> = []
+    let mut_mass_kg: Option<f64> = .None
     if building.entities.optional_material_stack(entity_id) is .Some(stack) {
         for layer in stack.layers { material_ids.push(layer.base.material_id.clone()) }
+        mut_mass_kg = stack_mass_kg(building, stack, net_volume)
     }
     ElementReport {
         entity_id: entity_id.clone(),
@@ -764,6 +808,7 @@ pub fn element_report(building: scarpa.model.Building, entity_id: str) -> Elemen
         material_ids: material_ids,
         geometry_mesh_hash: evaluated.mesh_hash(),
         geometry_volume_hash: evaluated.volume_hash(),
+        mass_kg: mut_mass_kg,
     }
 }
 

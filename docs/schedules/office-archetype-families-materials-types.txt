@@ -1,0 +1,51 @@
+Scarpa schedule — element types (instances, total area and volume) [types]
+Building: office-archetype-families-materials — Mid-rise office archetype, families re-expression with worked example material densities (authored UK programme, not a real named building)
+Model: schema v6 | design 8e51b9dae22a | units: m, m2, m3 | values printed to 0.001
+Register: FACTS 0 / DERIVED 119 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
+Basis: each declared element type in declaration order with its instance count and the closed-form totals over its resolved instances; the area and
+volume basis is stated on every row and differ by type kind, so no cross-kind sum is printed. Totals come from the same evaluated element reports,
+declared space footprints and opening cut volumes the other schedules use.
+Note: a type is a declared named parameter record — no formulas, no expressions, no constraints and no nested families in v6; an unsupported
+parameter combination fails typed and is never approximated.
+DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).
+Columns: type_id | kind | instances | total_area_m2 | total_volume_m3 | area_basis | volume_basis
+external-wall | wall | 14 | 1755.600 | 147.060 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+external-return-wall | wall | 14 | 1727.880 | 518.364 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-wall | wall | 14 | 924.000 | 271.908 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-wall-return | wall | 14 | 526.680 | 158.004 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+meet-partition | wall | 21 | 296.100 | 44.415 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+meet-front-partition | wall | 7 | 387.450 | 51.503 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-partition-9300 | wall | 7 | 195.300 | 23.184 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-partition-8100 | wall | 7 | 170.100 | 26.082 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-partition-8800 | wall | 14 | 369.600 | 73.920 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-partition-4000 | wall | 14 | 168.000 | 33.600 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-partition-6500 | wall | 7 | 136.500 | 27.300 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-partition-5300 | wall | 7 | 111.300 | 22.260 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-partition-3800 | wall | 7 | 79.800 | 15.960 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-partition-14200 | wall | 7 | 298.200 | 48.762 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+core-partition-3100 | wall | 21 | 195.300 | 39.060 | gross elevation area of the outer face (length x height; same basis as the takeoff gross) | net evaluated element volume after openings
+interior-column | column | 56 | 14.000 | 46.200 | evaluated plan area (declared square section) | net evaluated element volume
+ground-slab | slab | 1 | 1444.000 | 433.200 | evaluated plan area (declared width x depth) | net evaluated element volume
+floor-slab | slab | 6 | 8664.000 | 2599.200 | evaluated plan area (declared width x depth) | net evaluated element volume
+roof-slab | slab | 1 | 1444.000 | 433.200 | evaluated plan area (declared width x depth) | net evaluated element volume
+ribbon-window | opening | 15 | 1258.200 | 377.460 | declared opening area (width x height) | removed host volume of the cut opening
+door-900 | opening | 49 | 92.610 | 18.522 | declared opening area (width x height) | removed host volume of the cut opening
+door-1000 | opening | 28 | 58.800 | 9.555 | declared opening area (width x height) | removed host volume of the cut opening
+door-1200 | opening | 7 | 17.640 | 5.292 | declared opening area (width x height) | removed host volume of the cut opening
+door-1500 | opening | 21 | 66.150 | 13.230 | declared opening area (width x height) | removed host volume of the cut opening
+door-entrance | opening | 1 | 7.200 | 2.160 | declared opening area (width x height) | removed host volume of the cut opening
+open-office-south | room | 7 | 2698.483 | 8095.448 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+open-office-west | room | 7 | 730.800 | 2192.400 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+open-office-east | room | 7 | 730.800 | 2192.400 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+open-office-north | room | 7 | 3324.860 | 9974.580 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+meeting-room | room | 21 | 592.200 | 1776.600 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+core-circulation | room | 7 | 533.820 | 1601.460 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+stair-well | room | 14 | 295.680 | 887.040 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+lift-well | room | 7 | 172.900 | 518.700 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+plant-room | room | 7 | 69.160 | 207.480 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+it-room | room | 7 | 66.500 | 199.500 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+wc-male | room | 7 | 84.630 | 253.890 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+wc-female | room | 7 | 84.630 | 253.890 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+wc-accessible | room | 7 | 65.100 | 195.300 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+cleaner-store | room | 7 | 60.760 | 182.280 | declared floor area (footprint, closed form) | declared room envelope volume (floor area x declared room height; no ceiling is modelled)
+Totals: 39 declared types; 479 instances; area and volume bases differ by type kind and are not summed across kinds

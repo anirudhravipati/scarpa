@@ -73,6 +73,9 @@ pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fai
                     let joined_layers = std.text.join(element.material_ids, ", ")
                     element_lines.push("  declared layers: $joined_layers")
                 }
+                if element.mass_kg is .Some(mass) {
+                    element_lines.push("  mass ${mass} kg (declared density x layer volume share)")
+                }
             },
             .Err(error) => {
                 element_lines.push("Element ${entry.entity_id}: not evaluated — ${model_error_detail(error)}")
@@ -153,6 +156,8 @@ fn example_building(name: str) -> scarpa.model.Building needs { std.sys.Stdio } 
         try { scarpa.examples.office_archetype()? }
     } else if name == "office-archetype-families" {
         try { scarpa.examples.office_archetype_families()? }
+    } else if name == "office-archetype-families-materials" {
+        try { scarpa.examples.office_archetype_families_materials()? }
     } else {
         try { scarpa.examples.ordinary_house()? }
     }
@@ -167,16 +172,19 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
     emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
     emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
-    emit_line("  scarpa example wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families SAVED.json  generate a bounded example")?
+    emit_line("  scarpa example wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials SAVED.json  generate a bounded example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
     emit_line("  scarpa render BUILDING.json OUTPUT.svg [VIEW] deterministic orthographic SVG")?
     emit_line("    VIEW: axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>")?
-    emit_line("  scarpa schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances   model-derived schedule table")?
+    emit_line("  scarpa schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances|materials   model-derived schedule table")?
     emit_line("  scarpa sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...   sheet with titleblock and register line")?
-    emit_line("    PANEL: VIEW[@<scale_denominator>] (default 100 = 1:100) or schedule:spaces|openings|takeoff|types|instances")?
+    emit_line("    PANEL: VIEW[@<scale_denominator>] (default 100 = 1:100) or schedule:spaces|openings|takeoff|types|instances|materials")?
     emit_line("  scarpa edit-type BUILDING.json TYPE_ID PARAMETER VALUE_UM OUT.json  edit one family type parameter and re-resolve every instance")?
     emit_line("    PARAMETER: length|width|depth|height|sill (integer micrometres; types/instances are schema v6)")?
+    emit_line("  scarpa edit-layer BUILDING.json TARGET_ID LAYER_INDEX thickness VALUE_UM OUT.json   set one coupled layer thickness (micrometres) and move its geometry")?
+    emit_line("  scarpa edit-layer BUILDING.json TARGET_ID LAYER_INDEX material MATERIAL_ID OUT.json   swap one coupled layer material")?
+    emit_line("    TARGET_ID: a wall/column/slab type id (every instance re-resolves) or an authored EnvelopeCoupled element id")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -590,6 +598,60 @@ fn edit_type_command(arguments: Vec<str>, parameter: scarpa.families.TypeParamet
     }
 }
 
+fn parse_layer_index(text: str) -> Option<u64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .None }
+    let value: u64 = 0
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+        if value > 100_000 { return .None }
+        value = value * 10 + (b - 48u8).to_u64()
+    }
+    .Some(value)
+}
+
+/// `edit-layer` v1 through the public SDK command: one coupled layer edit
+/// (thickness or material) on a type or authored element target, then save the
+/// validated declared projection. Nothing is written on a typed failure; the
+/// printed line names the target kind, the layer, the before/after value, the
+/// affected instance count and the before/after design digest.
+fn edit_layer_command(arguments: Vec<str>, field: str, command: scarpa.sdk.Command) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let out_path = arguments[6].clone()
+    let target_id = arguments[2].clone()
+    let building = document_input("edit-layer", path)?
+    let caps = scarpa.sdk.Capabilities.committing(building.budget)
+    let attempt = try { scarpa.sdk.commit(caps, building, command)? }
+    match attempt {
+        .Ok(result) => {
+            let target_kind = ""
+            let before = ""
+            let after = ""
+            let affected: u64 = 0
+            let edited_layer: u64 = 0
+            match result.record.detail {
+                .EditLayer { target_kind: kind, layer_index, before: before_value, after: after_value, affected_instances, .. } => {
+                    target_kind = kind.clone()
+                    edited_layer = layer_index
+                    before = before_value.clone()
+                    after = after_value.clone()
+                    affected = affected_instances
+                },
+                _ => {},
+            }
+            let encoded = scarpa.model.Building.to_json(result.building)?
+            std.sys.write_text(out_path, encoded)?
+            if field == "thickness" {
+                emit_line("Edited ${result.building.id}: ${target_kind} ${target_id} layer ${edited_layer} thickness ${before} -> ${after} um; ${affected} affected instances; design ${hash12(result.record.before_design_hash)} -> ${hash12(result.record.after_design_hash)}; wrote ${out_path}")?
+            } else {
+                emit_line("Edited ${result.building.id}: ${target_kind} ${target_id} layer ${edited_layer} material ${before} -> ${after}; ${affected} affected instances; design ${hash12(result.record.before_design_hash)} -> ${hash12(result.record.after_design_hash)}; wrote ${out_path}")?
+            }
+        },
+        .Err(error) => fail_document("edit-layer", path, sdk_error_model(error))?,
+    }
+}
+
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa.json")?)?; 0 }
     else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
@@ -598,8 +660,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         else { load_command(arguments)?; 0 }
     }
     else if arguments[0] == "example" {
-        if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house" && arguments[1] != "hapco-house-26-4" && arguments[1] != "school-archetype" && arguments[1] != "office-archetype" && arguments[1] != "office-archetype-families") {
-            reject_input("example needs wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families SAVED.json")
+        if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house" && arguments[1] != "hapco-house-26-4" && arguments[1] != "school-archetype" && arguments[1] != "office-archetype" && arguments[1] != "office-archetype-families" && arguments[1] != "office-archetype-families-materials") {
+            reject_input("example needs wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials SAVED.json")
         } else {
             example_command(arguments)?
             0
@@ -628,19 +690,19 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     }
     else if arguments[0] == "schedule" {
         if arguments.len() != 4 {
-            reject_input("schedule needs BUILDING.json, OUTPUT.(txt|svg) and spaces|openings|takeoff|types|instances")
+            reject_input("schedule needs BUILDING.json, OUTPUT.(txt|svg) and spaces|openings|takeoff|types|instances|materials")
         } else if !(arguments[2].ends_with(".txt") || arguments[2].ends_with(".svg")) {
             reject_input("schedule output must end with .txt (text table) or .svg (SVG table)")
         } else {
             match scarpa.schedules.parse_schedule_kind(arguments[3]) {
                 .Some(kind) => { schedule_command(arguments, kind)?; 0 },
-                .None => reject_input("schedule kind must be spaces, openings, takeoff, types or instances"),
+                .None => reject_input("schedule kind must be spaces, openings, takeoff, types or instances, or materials"),
             }
         }
     }
     else if arguments[0] == "sheet" {
         if arguments.len() < 6 {
-            reject_input("sheet needs BUILDING.json, OUTPUT.svg, SHEET_ID, TITLE and 1..6 panels (VIEW[@<scale_denominator>] or schedule:spaces|openings|takeoff|types|instances)")
+            reject_input("sheet needs BUILDING.json, OUTPUT.svg, SHEET_ID, TITLE and 1..6 panels (VIEW[@<scale_denominator>] or schedule:spaces|openings|takeoff|types|instances|materials)")
         } else if !arguments[2].ends_with(".svg") {
             reject_input("sheet output must end with .svg (the sheet is written as SVG)")
         } else {
@@ -653,7 +715,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
                 }
             }
             if bad_panel {
-                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff|types|instances")
+                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff|types|instances|materials")
             } else {
                 sheet_command(arguments, panels)?
                 0
@@ -670,6 +732,37 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
                     .None => reject_input("edit-type VALUE_UM must be an integer number of micrometres within +/-1e15"),
                 },
                 .None => reject_input("edit-type PARAMETER must be length, width, depth, height or sill"),
+            }
+        }
+    }
+    else if arguments[0] == "edit-layer" {
+        if arguments.len() != 7 {
+            reject_input("edit-layer needs BUILDING.json, TARGET_ID, LAYER_INDEX, thickness|material, VALUE and OUT.json")
+        } else if !(arguments[4] == "thickness" || arguments[4] == "material") {
+            reject_input("edit-layer FIELD must be thickness (VALUE_UM integer micrometres) or material (MATERIAL_ID)")
+        } else {
+            match parse_layer_index(arguments[3]) {
+                .Some(layer_index) => {
+                    if arguments[4] == "thickness" {
+                        match parse_i64_text(arguments[5]) {
+                            .Some(thickness_um) => {
+                                let command = scarpa.sdk.Command.EditLayer { edit: scarpa.sdk.EditLayer.Thickness { target_id: arguments[2].clone(), layer_index, thickness_um } }
+                                edit_layer_command(arguments, "thickness", command)?
+                                0
+                            },
+                            .None => reject_input("edit-layer VALUE_UM must be an integer number of micrometres within +/-1e15"),
+                        }
+                    } else {
+                        if arguments[5].trim().is_empty() {
+                            reject_input("edit-layer MATERIAL_ID must be a nonempty material id")
+                        } else {
+                            let command = scarpa.sdk.Command.EditLayer { edit: scarpa.sdk.EditLayer.Material { target_id: arguments[2].clone(), layer_index, material_id: arguments[5].clone() } }
+                            edit_layer_command(arguments, "material", command)?
+                            0
+                        }
+                    }
+                },
+                .None => reject_input("edit-layer LAYER_INDEX must be a nonnegative integer layer index"),
             }
         }
     }

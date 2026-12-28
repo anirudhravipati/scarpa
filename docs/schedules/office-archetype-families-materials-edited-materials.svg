@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="488" viewBox="0 0 1120 488" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<title>Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon) — office-archetype-families-materials</title>
+<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
+<rect x="0" y="0" width="1120" height="488" fill="#F1EEE7"/>
+<rect x="16" y="16" width="1088" height="456" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon) [materials]</text>
+<text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families-materials — Mid-rise office archetype, families re-expression with worked example material densities (authored UK programme, not a</text>
+<text x="28" y="73.0" font-size="12.5" fill="#4B5560">real named building)</text>
+<text x="28" y="91.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 76b900dadaa8 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="106.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
+<text x="28" y="121.0" font-size="11" fill="#4B5560">Basis: every declared material in declaration order with its declared conductivity (W/(m.K)) and declared density (kg/m3, 0.001 precision); total volume is the closed-form layer share of every</text>
+<text x="28" y="135.0" font-size="11" fill="#4B5560">element with a uniform constant material stack (net evaluated element volume x layer thickness / stack thickness; opening infill panes are elements and are included; rooms carry no layers and</text>
+<text x="28" y="149.0" font-size="11" fill="#4B5560">are excluded); mass = sum of layer volumes x declared density; cost and embodied carbon = layer face area (net volume / stack thickness) x the declared per-m2 factor.</text>
+<text x="28" y="163.0" font-size="11" fill="#4B5560">Note: mass uses declared density only — a material without a declared density prints not claimed for mass and the total mass prints not claimed (never 0 and never silently summed). A</text>
+<text x="28" y="177.0" font-size="11" fill="#4B5560">non-uniform (distributed thickness, striped material or property field) stack prints not claimed for its volume, mass, cost and carbon. Cost and carbon are declared example factors, printed not</text>
+<text x="28" y="191.0" font-size="11" fill="#4B5560">gated; density and classification are declared values, not compliance claims.</text>
+<text x="28" y="205.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
+<line x1="28.0" y1="216.0" x2="1092.0" y2="216.0" stroke="#9A9484" stroke-width="0.8"/>
+<text x="28.0" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">material_id</text>
+<text x="126.9" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">conductivity_w_mk</text>
+<text x="258.2" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">density_kg_m3</text>
+<text x="362.1" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">total_volume_m3</text>
+<text x="479.4" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">mass_kg</text>
+<text x="557.8" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">cost</text>
+<text x="629.8" y="231.0" font-size="11.5" font-weight="700" fill="#1B222A">embodied_carbon_kg_co2e</text>
+<text x="28.0" y="256.0" font-size="10.5" font-weight="400" fill="#1B222A">precast-concrete</text>
+<text x="126.9" y="256.0" font-size="10.5" font-weight="400" fill="#1B222A">1.400</text>
+<text x="258.2" y="256.0" font-size="10.5" font-weight="400" fill="#1B222A">2400.000</text>
+<text x="362.1" y="256.0" font-size="10.5" font-weight="400" fill="#1B222A">443.616</text>
+<text x="479.4" y="256.0" font-size="10.5" font-weight="400" fill="#1B222A">1064678.400</text>
+<text x="557.8" y="256.0" font-size="10.5" font-weight="400" fill="#1B222A">155265.600</text>
+<text x="629.8" y="256.0" font-size="10.5" font-weight="400" fill="#1B222A">48797.760</text>
+<text x="28.0" y="277.0" font-size="10.5" font-weight="400" fill="#1B222A">insulation-wool</text>
+<text x="126.9" y="277.0" font-size="10.5" font-weight="400" fill="#1B222A">0.035</text>
+<text x="258.2" y="277.0" font-size="10.5" font-weight="400" fill="#1B222A">30.000</text>
+<text x="362.1" y="277.0" font-size="10.5" font-weight="400" fill="#1B222A">955.069</text>
+<text x="479.4" y="277.0" font-size="10.5" font-weight="400" fill="#1B222A">28652.070</text>
+<text x="557.8" y="277.0" font-size="10.5" font-weight="400" fill="#1B222A">136890.535</text>
+<text x="629.8" y="277.0" font-size="10.5" font-weight="400" fill="#1B222A">21614.295</text>
+<text x="28.0" y="298.0" font-size="10.5" font-weight="400" fill="#1B222A">gypsum</text>
+<text x="126.9" y="298.0" font-size="10.5" font-weight="400" fill="#1B222A">0.250</text>
+<text x="258.2" y="298.0" font-size="10.5" font-weight="400" fill="#1B222A">850.000</text>
+<text x="362.1" y="298.0" font-size="10.5" font-weight="400" fill="#1B222A">125.792</text>
+<text x="479.4" y="298.0" font-size="10.5" font-weight="400" fill="#1B222A">106922.775</text>
+<text x="557.8" y="298.0" font-size="10.5" font-weight="400" fill="#1B222A">17145.180</text>
+<text x="629.8" y="298.0" font-size="10.5" font-weight="400" fill="#1B222A">7715.331</text>
+<text x="28.0" y="319.0" font-size="10.5" font-weight="400" fill="#1B222A">clear-glass</text>
+<text x="126.9" y="319.0" font-size="10.5" font-weight="400" fill="#1B222A">0.960</text>
+<text x="258.2" y="319.0" font-size="10.5" font-weight="400" fill="#1B222A">2500.000</text>
+<text x="362.1" y="319.0" font-size="10.5" font-weight="400" fill="#1B222A">36.014</text>
+<text x="479.4" y="319.0" font-size="10.5" font-weight="400" fill="#1B222A">90036.000</text>
+<text x="557.8" y="319.0" font-size="10.5" font-weight="400" fill="#1B222A">63025.200</text>
+<text x="629.8" y="319.0" font-size="10.5" font-weight="400" fill="#1B222A">12755.100</text>
+<text x="28.0" y="340.0" font-size="10.5" font-weight="400" fill="#1B222A">concrete</text>
+<text x="126.9" y="340.0" font-size="10.5" font-weight="400" fill="#1B222A">1.600</text>
+<text x="258.2" y="340.0" font-size="10.5" font-weight="400" fill="#1B222A">2400.000</text>
+<text x="362.1" y="340.0" font-size="10.5" font-weight="400" fill="#1B222A">3067.760</text>
+<text x="479.4" y="340.0" font-size="10.5" font-weight="400" fill="#1B222A">7362624.000</text>
+<text x="557.8" y="340.0" font-size="10.5" font-weight="400" fill="#1B222A">950825.200</text>
+<text x="629.8" y="340.0" font-size="10.5" font-weight="400" fill="#1B222A">321817.760</text>
+<text x="28.0" y="361.0" font-size="10.5" font-weight="400" fill="#1B222A">screed</text>
+<text x="126.9" y="361.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
+<text x="258.2" y="361.0" font-size="10.5" font-weight="400" fill="#1B222A">2100.000</text>
+<text x="362.1" y="361.0" font-size="10.5" font-weight="400" fill="#1B222A">404.320</text>
+<text x="479.4" y="361.0" font-size="10.5" font-weight="400" fill="#1B222A">849072.000</text>
+<text x="557.8" y="361.0" font-size="10.5" font-weight="400" fill="#1B222A">141512.000</text>
+<text x="629.8" y="361.0" font-size="10.5" font-weight="400" fill="#1B222A">50540.000</text>
+<text x="28.0" y="382.0" font-size="10.5" font-weight="400" fill="#1B222A">waterproofing</text>
+<text x="126.9" y="382.0" font-size="10.5" font-weight="400" fill="#1B222A">0.200</text>
+<text x="258.2" y="382.0" font-size="10.5" font-weight="400" fill="#1B222A">1100.000</text>
+<text x="362.1" y="382.0" font-size="10.5" font-weight="400" fill="#1B222A">28.880</text>
+<text x="479.4" y="382.0" font-size="10.5" font-weight="400" fill="#1B222A">31768.000</text>
+<text x="557.8" y="382.0" font-size="10.5" font-weight="400" fill="#1B222A">28880.000</text>
+<text x="629.8" y="382.0" font-size="10.5" font-weight="400" fill="#1B222A">8664.000</text>
+<text x="28.0" y="409.0" font-size="11.5" font-weight="700" fill="#1B222A">Totals: 7 declared materials; total volume 5061.451 m3; total mass 9533753.245 kg; total cost 1493543.715; total embodied carbon 471904.246 kg CO2e</text>
+<text x="28.0" y="432.0" font-size="10.5" font-weight="400" fill="#4B5560">Row basis: declared conductivity and density per material; total volume is the closed-form layer share of every element with a uniform constant material stack (net evaluated volume x layer thickness /</text>
+<text x="28.0" y="446.0" font-size="10.5" font-weight="400" fill="#4B5560">stack thickness; opening infill panes included; rooms have no layers), mass is layer volume x declared density, and cost and embodied carbon are layer face area x the declared per-m2 factor. A missing</text>
+<text x="28.0" y="460.0" font-size="10.5" font-weight="400" fill="#4B5560">density or a non-uniform stack prints &apos;not claimed&apos; and is never summed into a total.</text>
+</svg>
