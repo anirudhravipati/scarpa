@@ -4,7 +4,12 @@
 ordinary-house example — not a real named building and not a survey. It adds
 declared floor areas (from authored footprints only), element takeoff,
 schedules as deterministic queries, and sheets with titleblock and register
-line. Schema version is 4; every pre-v4 design hash is unchanged.
+line. Schema version 4 introduced the space footprint and level binding;
+the current schema is **version 5** (Phase 3 adds the optional provenance
+ledger and the documented-reconstruction representation; every pre-v5 design
+hash is unchanged). Nominal and as-built wording recorded below is unchanged
+in Phase 3; the documented-reconstruction branch and the four principal
+elevations are described in [docs/phase3-p1-exit.md](phase3-p1-exit.md).
 
 ## 1. Declared spaces and floor areas (no emergence)
 
@@ -128,8 +133,13 @@ asset: the same building always produces byte-identical output.
 Every output prints `FACTS 0 / DERIVED n / ESTIMATES 0; derived from the
 declared nominal model — not a survey and not the real building` (an
 as-built representation keeps `FACTS 0` with an explicit note that surveyed
-facts are not counted by this milestone). `n` is the number of numeric
-model-derived values printed **on that output**:
+facts are not counted by this milestone). Phase 3 adds the
+**documented-reconstruction** branch: `FACTS k / DERIVED n / ESTIMATES e;
+reconstruction from published dimensions — not a survey; not the real
+building`, where `k` and `e` are the model's declared ledger counts (see
+[phase3-p1-exit.md](phase3-p1-exit.md)). For nominal and as-built models `n`
+is unchanged: the number of numeric model-derived values printed **on that
+output**:
 
 | Schedule | `n` counts |
 | --- | --- |
@@ -183,7 +193,12 @@ the page. The column's vertical extent is checked the same way.
 **Register line:** `FACTS 0 / DERIVED n / ESTIMATES 0; model-derived drawing
 from the declared nominal model — not a surveyed drawing` (an as-built
 representation reads `model includes as-built survey representation;
-model-derived drawing, surveyed facts not counted`), where `n` = one
+model-derived drawing, surveyed facts not counted`; a documented
+reconstruction reads `FACTS k / DERIVED n / ESTIMATES e; reconstruction from
+published dimensions — not a survey; not the real building` — the titleblock
+Model line says `documented reconstruction from published dimensions — not a
+survey; not the real building` instead of `nominal source, not a surveyed
+building`), where `n` = one
 per view panel plus the numeric cells printed in embedded schedule tables
 and their totals. Embedded schedule panels print the same numeric cells as
 the standalone schedules except that the spaces panel has no
@@ -238,12 +253,15 @@ in `.svg`, unparseable panel or denominator);
 
 ## 6. Ordinary-house example and committed artifacts
 
-`examples/ordinary-house.scarpa.json` is regenerated at schema v4 with five
-declared spaces carrying authored footprints and the phase-neutral building
-name “Two-storey house with garden room (authored synthetic example, not a
-surveyed building)”. Geometry, levels, grids and annotations are unchanged;
-the design identity changed twice: the declared spaces (`5a7fb77380a2` →
-`d0e3ad6c57bc`), then the neutral name (`d0e3ad6c57bc` → **`13be9e55ca69`**).
+`examples/ordinary-house.scarpa.json` is persisted at schema v5 (Phase 2 wrote
+it at schema v4; the Phase 3 schema bump changed only the `schema_version`
+line in the model and the `Model: schema` line in the committed schedules and
+the A101 sheet) with five declared spaces carrying authored footprints and the
+phase-neutral building name “Two-storey house with garden room (authored
+synthetic example, not a surveyed building)”. Geometry, levels, grids and
+annotations are unchanged; the design identity changed twice: the declared
+spaces (`5a7fb77380a2` → `d0e3ad6c57bc`), then the neutral name
+(`d0e3ad6c57bc` → **`13be9e55ca69`**).
 The five committed `ordinary-house-*.svg` diagnostic renders were regenerated
 for the name and digest lines; the section and elevation renders were
 then regenerated once more for the left datum-label gutter (see
@@ -267,10 +285,10 @@ Committed Phase 2 artifacts (all byte-checked against regeneration by
 `tests/phase2_tests.blood`):
 
 - [`examples/ordinary-house.scarpa.json`](../examples/ordinary-house.scarpa.json)
-  — schema v4, five declared spaces; design digest `13be9e55ca69`;
+  — schema v5 (only the schema line changed from the Phase 2 v4 file), five declared spaces; design digest `13be9e55ca69`;
 - [`examples/wave-field-roof.scarpa.json`](../examples/wave-field-roof.scarpa.json)
-  — schema line 3 → 4 only; geometry, digest (`7577213a4a30`) and renders
-  unchanged;
+  — schema line only (3 → 4 in Phase 2, 4 → 5 in Phase 3); geometry, digest
+  (`7577213a4a30`) and renders unchanged;
 - [`docs/schedules/ordinary-house-spaces.txt`](schedules/ordinary-house-spaces.txt)
   and [`.svg`](schedules/ordinary-house-spaces.svg) — `FACTS 0 / DERIVED 19 / ESTIMATES 0`;
 - [`docs/schedules/ordinary-house-openings.txt`](schedules/ordinary-house-openings.txt)
@@ -308,10 +326,13 @@ place or architect's name is claimed.
 - **No emergent rooms or area inference.** A room must be declared (space ids
   and boundary references plus an authored footprint). There is no wall-loop
   tracing, flood fill, adjacency, thermal zone or zone detection.
-- **No surveyed-fact accounting.** `FACTS` is always 0 and `ESTIMATES` is
-  always 0 in this milestone: nominal models assert no surveyed fact, and
-  schedule values are computed rather than estimated. An as-built
-  representation is reported honestly as not counted.
+- **No surveyed-fact accounting for nominal or as-built models.** `FACTS` is
+  always 0 and `ESTIMATES` is always 0 for nominal and as-built models in
+  this milestone: nominal models assert no surveyed fact, and schedule values
+  are computed rather than estimated. An as-built representation is reported
+  honestly as not counted. (Phase 3 adds the declared ledger channel for
+  documented reconstructions only; a nominal model that declares facts is
+  rejected — see [phase3-p1-exit.md](phase3-p1-exit.md).)
 - **Elevation takeoff only for flat rectangular outer leaves** (walls and
   partitions). Curved, annular or non-rectangular profiles (e.g. the curved
   screen) report no elevation area with an explicit basis; non-wall elements
@@ -330,8 +351,11 @@ place or architect's name is claimed.
   section markers, grid bubbles, or general annotation authoring** beyond the
   declared dashed datum/grid lines, panel captions, scale bars and the
   titleblock.
-- **Elevations remain direction −Y only** (`DirectionalElevation`); other
-  elevation directions and compass naming are not implemented.
+- **Elevations as of Phase 2 were direction −Y only** (`DirectionalElevation`).
+  Phase 3 adds the other three cardinal elevations (`elevation:+y`,
+  `elevation:+x`, `elevation:-x`) and a sheet that composes all four; compass
+  naming remains unimplemented because no interpreted site north exists (see
+  [phase3-p1-exit.md](phase3-p1-exit.md)).
 - **Sheets are fixed A2 landscape** with 1–6 panels; there is no paper-size
   selector, viewport zoom, or sheet template library, and a sheet is a query
   result, never a persisted document or part of `design_hash`.

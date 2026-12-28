@@ -25,7 +25,7 @@ remains a compatibility wrapper that builds the Scene and renders one view.
 | `SceneQuad`, `SceneFace` | View-neutral flat draw artifact in world micrometres (axis path) |
 | `ScenePolygon`, `SceneBox`, `SceneProfileRegion`, `SceneAnnotation`, `ViewDraw` | General planar artifact, solid boxes, cut regions, datum/grid annotations and per-view selection |
 | `MaterialSwatch`, `material_palette`, `swatch_colour`, `neutral_colour` | Material palette and role colours |
-| `SceneBounds`, `AccuracyRecord`, `GeometryRegister` | Bounds and accuracy/provenance |
+| `SceneBounds`, `AccuracyRecord`, `GeometryRegister` | Bounds and accuracy/provenance (`GeometryRegister` is `Nominal`, `AsBuilt` or `DocumentedReconstruction`; an as-built claim dominates a reconstruction claim and a reconstruction is never reported nominal) |
 | `CaptionFacts`, `DatumFaceFact`, `GlazingFact` | View-neutral caption facts (`DatumFaceFact` carries the nearest axis/sign, `exact_axis` — true when the quantized `world_normal` is exactly one signed unit axis at 1 milli-unit resolution, so a rotated frame whose normal quantizes to an axis also reads true; `world_normal` always carries the true quantized normal — and `GlazingFact` carries the declared opening kind) |
 | `Scene`, `build_scene` | The built Scene |
 | `visible_face_indices`, `visible_quads`, `legend` | View selection and legend facts |
@@ -236,8 +236,12 @@ whether the opening cut is attributed in the host subtract chain.
 place where caption and legend wording is produced. Backends only lay out the
 strings. Caption clauses are conditional on Scene facts:
 
-- the model-register sentence comes from `register` (`nominal — not a surveyed
-  building`, or `as-built survey geometry`);
+- the model-register sentence comes from `register`: `nominal — not a surveyed
+  building`, `as-built survey geometry`, or `documented reconstruction from
+  published dimensions — not a survey; not the real building (declared
+  provenance ledger: k published facts, e estimates)` for a documented
+  reconstruction; `CaptionFacts.fact_count` and `estimate_count` carry the
+  declared ledger counts;
 - glazing sentences are built from each `GlazingFact`: material ids, total
   thickness when constant, whether it is a single homogeneous conduction layer
   (a 1D conduction proxy, not a glazed-unit specification), evaluated flushness

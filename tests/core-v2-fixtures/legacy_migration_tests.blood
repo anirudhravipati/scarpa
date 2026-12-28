@@ -9,7 +9,7 @@ const SCHEMA99: str = "examples/core-v2-fixtures/invalid/schema-v99.json"
 test "legacy v1 wall migrates with explicit cut and no fabricated topology" {
     provide { std.sys.SystemFs } {
         let building = scarpa.core_v2_fixtures.load(scarpa.core_v2_fixtures.LEGACY_WALL)?
-        assert building.schema_version == 4
+        assert building.schema_version == 5
         assert building.id == "scarpa-fixture-legacy-wall"
         assert building.entities.entities.len() == 3
         assert building.entities.geometry.len() == 2

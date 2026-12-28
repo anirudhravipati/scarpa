@@ -36,6 +36,62 @@ pub enum Behavior {
     InspectionRound { boundary_id: str, added_insulation_um: i64 },
 }
 
+@derive(std.Json, std.Eq, Copy)
+pub enum FactBasis {
+    PublishedFact,
+    Estimate,
+}
+
+/// One declared provenance entry of the model's source ledger: an authored
+/// value tagged as a published fact (with its citation) or as an estimate
+/// (with the rule it was estimated by). The register counts these entries:
+/// FACTS counts PublishedFact entries, ESTIMATES counts Estimate entries.
+@derive(std.Json, std.Eq)
+pub struct SourceFact {
+    pub id: str,
+    pub description: str,
+    pub value: str,
+    pub basis: FactBasis,
+    pub source: str,
+}
+
+/// Model-level source character derived from the declared geometry sources.
+/// AsBuilt dominates (a survey claim is the strongest claim); otherwise any
+/// documented-reconstruction source makes the model a DocumentedReconstruction;
+/// only when every geometry source is Nominal is the model Nominal. A
+/// reconstruction is never reported as nominal.
+@derive(std.Eq, Copy)
+pub enum ModelSource {
+    Nominal,
+    DocumentedReconstruction,
+    AsBuilt,
+}
+
+pub fn model_source(building: Building) -> ModelSource {
+    let found = ModelSource.Nominal
+    for entry in building.entities.geometry {
+        match entry.value.source.representation {
+            .Nominal => {},
+            .AsBuilt { .. } => return .AsBuilt,
+            .DocumentedReconstruction { .. } => { found = .DocumentedReconstruction },
+        }
+    }
+    found
+}
+
+/// Declared provenance ledger counts as (published facts, estimates).
+pub fn source_fact_counts(building: Building) -> (u64, u64) {
+    let facts: u64 = 0
+    let estimates: u64 = 0
+    for record in building.source_facts {
+        match record.basis {
+            .PublishedFact => facts += 1,
+            .Estimate => estimates += 1,
+        }
+    }
+    (facts, estimates)
+}
+
 @derive(std.Json, std.Eq)
 pub struct AgentState {
     pub space_id: str,
@@ -60,13 +116,19 @@ pub struct Building {
     @std.Json(omit_empty) pub levels: Vec<scarpa.datums.Level> = [],
     /// Named structural grid axis families. Omitted from JSON when empty.
     @std.Json(omit_empty) pub grids: Vec<scarpa.datums.Grid> = [],
+    /// Declared source-provenance ledger: authored values tagged as published
+    /// facts (each cited) or as labelled estimates. Required non-empty when a
+    /// geometry source declares a documented reconstruction; refused when no
+    /// geometry source does. Omitted from JSON when empty so pre-v5 designs
+    /// keep their exact hashes.
+    @std.Json(omit_empty) pub source_facts: Vec<SourceFact> = [],
 }
 
-/// Current building schema version. v4 adds the optional authored space
-/// footprint profile and space level binding (both omitted from JSON when
-/// None, so a migrated v3 building persists without them and every pre-v4
-/// design hash is unchanged).
-pub const CURRENT_SCHEMA_VERSION: u64 = 4
+/// Current building schema version. v5 adds the optional source-provenance
+/// ledger and the documented-reconstruction representation variant (an absent
+/// ledger serializes without the field, so every pre-v5 design hash is
+/// unchanged).
+pub const CURRENT_SCHEMA_VERSION: u64 = 5
 
 @derive(std.Eq, std.Show)
 pub enum ModelError {
@@ -87,6 +149,7 @@ struct DesignFingerprint {
     budget: scarpa.analysis.ResourceBudget,
     @std.Json(omit_empty) levels: Vec<scarpa.datums.Level> = [],
     @std.Json(omit_empty) grids: Vec<scarpa.datums.Grid> = [],
+    @std.Json(omit_empty) source_facts: Vec<SourceFact> = [],
 }
 
 pub fn Building.design_hash(building: Building) -> str {
@@ -99,6 +162,7 @@ pub fn Building.design_hash(building: Building) -> str {
         budget: building.budget,
         levels: building.levels.clone(),
         grids: building.grids.clone(),
+        source_facts: building.source_facts.clone(),
     })
 }
 
@@ -131,6 +195,36 @@ fn validate_material(material: scarpa.fields.Material) -> () fails { ModelError 
     }
 }
 
+fn validate_source_facts(building: Building) -> () fails { ModelError } {
+    let ids = Set.new<str>()
+    let published: u64 = 0
+    for record in building.source_facts {
+        if record.id.trim().is_empty() || !ids.insert(record.id.clone()) {
+            fail .InvalidModel { detail: "source fact ids must be nonempty and unique" }
+        }
+        if record.description.trim().is_empty() || record.value.trim().is_empty() || record.source.trim().is_empty() {
+            fail .InvalidModel { detail: "source fact ${record.id} needs a description, a value and a source (the published citation for a fact, the estimate rule for an estimate)" }
+        }
+        match record.basis {
+            .PublishedFact => published += 1,
+            .Estimate => {},
+        }
+    }
+    let reconstruction_source = false
+    for entry in building.entities.geometry {
+        match entry.value.source.representation {
+            .DocumentedReconstruction { .. } => { reconstruction_source = true },
+            _ => {},
+        }
+    }
+    if reconstruction_source && published == 0 {
+        fail .InvalidModel { detail: "a documented-reconstruction geometry source requires at least one published-fact entry in the model source ledger" }
+    }
+    if !reconstruction_source && building.source_facts.len() > 0 {
+        fail .InvalidModel { detail: "declared source facts require a documented-reconstruction geometry source; a nominal model asserts no published facts" }
+    }
+}
+
 pub fn Building.validate(building: Building) -> () fails { ModelError } {
     if building.schema_version != CURRENT_SCHEMA_VERSION || building.id.is_empty() || building.name.is_empty() {
         fail .InvalidModel { detail: "current building schema_version must be ${CURRENT_SCHEMA_VERSION} with a nonempty ID/name" }
@@ -159,6 +253,7 @@ fn validate_content(building: Building) -> () fails { ModelError } {
         fail .InvalidModel { detail: "site coordinates/azimuth convention are invalid or unsupported" }
     }
     building.entities.validate_tables(building.budget)?
+    validate_source_facts(building)?
     for space in building.entities.spaces {
         if space.value.id != space.entity_id || space.value.name.is_empty() {
             fail .InvalidModel { detail: "space component and entity IDs must agree" }
@@ -407,9 +502,25 @@ pub fn migrate_v2_to_v3(building: Building) -> Building fails { ModelError } {
 /// Explicit v3 -> v4 migration. Schema 4 adds the optional authored space
 /// footprint profile and space level binding. Nothing is inferred: a migrated
 /// space keeps its declared boundary list and gains no footprint and no level,
-/// so its design hash, geometry and evaluated outputs are unchanged.
+/// so its design hash, geometry and evaluated outputs are unchanged. It
+/// returns a schema-4 building; `Building.from_json` then applies
+/// `migrate_v4_to_v5`.
 pub fn migrate_v3_to_v4(building: Building) -> Building fails { ModelError } {
     if building.schema_version != 3 { fail .InvalidModel { detail: "v3 to v4 migration requires schema_version 3 input" } }
+    let upgraded = building.clone()
+    upgraded.schema_version = 4
+    upgraded.entities.reindex()?
+    validate_content(upgraded)?
+    upgraded
+}
+
+/// Explicit v4 -> v5 migration. Schema 5 adds the optional source-provenance
+/// ledger (`source_facts`) and the documented-reconstruction representation.
+/// Nothing is inferred: a migrated building gains no ledger entry and no
+/// documented-reconstruction source, so its design hash, geometry and
+/// evaluated outputs are unchanged.
+pub fn migrate_v4_to_v5(building: Building) -> Building fails { ModelError } {
+    if building.schema_version != 4 { fail .InvalidModel { detail: "v4 to v5 migration requires schema_version 4 input" } }
     let upgraded = building.clone()
     upgraded.schema_version = CURRENT_SCHEMA_VERSION
     upgraded.entities.reindex()?
@@ -425,14 +536,21 @@ pub fn Building.from_json(text: str) -> Building fails { std.json.Bad, ModelErro
             let decoded = std.json.decode<Building>(text)?
             decoded.schema_version = 2
             let v3 = migrate_v2_to_v3(decoded)?
-            migrate_v3_to_v4(v3)?
+            let v4 = migrate_v3_to_v4(v3)?
+            migrate_v4_to_v5(v4)?
         },
         3 => {
             let decoded = std.json.decode<Building>(text)?
             decoded.schema_version = 3
-            migrate_v3_to_v4(decoded)?
+            let v4 = migrate_v3_to_v4(decoded)?
+            migrate_v4_to_v5(v4)?
         },
-        4 => std.json.decode<Building>(text)?,
+        4 => {
+            let decoded = std.json.decode<Building>(text)?
+            decoded.schema_version = 4
+            migrate_v4_to_v5(decoded)?
+        },
+        5 => std.json.decode<Building>(text)?,
         _ => fail .InvalidModel { detail: "unsupported building schema_version $version" },
     }
     building.entities.reindex()?

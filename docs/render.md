@@ -130,7 +130,11 @@ Header/caption fields:
   - evaluated-geometry diagnostic, orthographic, not a photoreal render and not
     an interactive viewer;
   - model register from geometry representation (`nominal — not a surveyed
-    building` when every source is nominal);
+    building` when every source is nominal; `as-built survey geometry` when a
+    source declares an as-built survey; `documented reconstruction from
+    published dimensions — not a survey; not the real building (declared
+    provenance ledger: k published facts, e estimates)` when a source
+    declares a documented reconstruction — never a nominal claim);
   - glazing composition from evaluated opening facts (see below);
   - opening-cut clause only when the Scene has openings and prisms, flat-cell
     clause only when the Scene has height cells, so a wall caption never

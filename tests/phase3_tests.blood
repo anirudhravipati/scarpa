@@ -392,3 +392,228 @@ test "committed ordinary-house elevation renders (four directions) are byte-iden
         assert scarpa.render.render_building(house, .ElevationFrom { side: .NegativeY })?.svg == scarpa.render.render_building(house, .Elevation)?.svg
     }
 }
+
+// --------------------------------- documented-reconstruction provenance ----
+
+fn recon_source_text() -> str {
+    "Published test sheet T-1 (documented reconstruction probe)"
+}
+
+fn probe_ledger() -> Vec<scarpa.model.SourceFact> {
+    [
+        scarpa.model.SourceFact {
+            id: "overall-length",
+            description: "Overall length",
+            value: "36'-6 1/2\" = 11.1379 m",
+            basis: .PublishedFact,
+            source: "Published test sheet T-1, overall dimension string",
+        },
+        scarpa.model.SourceFact {
+            id: "wall-height",
+            description: "Wall height",
+            value: "7'-10\" = 2.3876 m",
+            basis: .PublishedFact,
+            source: "Published test sheet T-1, section B wall height",
+        },
+        scarpa.model.SourceFact {
+            id: "wall-thickness",
+            description: "Wall thickness",
+            value: "0.1524 m",
+            basis: .Estimate,
+            source: "ESTIMATE: thickness not printed on T-1; 6 in nominal assumed",
+        },
+    ]
+}
+
+fn reconstruction_probe() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let probe = four_sided_probe()?
+    for i in 0..probe.entities.geometry.len() {
+        probe.entities.geometry[i].value.source.representation = .DocumentedReconstruction { source: recon_source_text() }
+    }
+    probe.source_facts = probe_ledger()
+    probe.validate()?
+    probe
+}
+
+fn as_built_probe() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let probe = four_sided_probe()?
+    for i in 0..probe.entities.geometry.len() {
+        probe.entities.geometry[i].value.source.representation = scarpa.geometry.Representation.AsBuilt {
+            survey_id: "phase3-test-survey",
+            observed_at_utc_epoch_seconds: 1_800_000_000,
+            provenance: test_provenance(),
+        }
+    }
+    probe.validate()?
+    probe
+}
+
+fn caption_words_text(building: scarpa.model.Building) -> str fails { scarpa.model.ModelError } {
+    let scene = scarpa.scene.build_scene(building)?
+    let words = scarpa.scene.caption(scene, scarpa.scene.view_directional_elevation(.NegativeY), 0, 0)
+    std.text.join(words.scope_lines, " ")
+}
+
+test "documented reconstruction branches caption, schedule register and sheet titleblock/register honestly" {
+    let recon = reconstruction_probe()?
+    assert scarpa.model.model_source(recon) == .DocumentedReconstruction
+    assert !scarpa.schedules.model_is_nominal(recon)
+    let counts = scarpa.model.source_fact_counts(recon)
+    assert counts.0 == 2 && counts.1 == 1
+    let scene = scarpa.scene.build_scene(recon)?
+    assert scene.register == .DocumentedReconstruction && scene.facts.register == .DocumentedReconstruction
+    assert scene.facts.fact_count == 2 && scene.facts.estimate_count == 1
+    // Caption (diagnostic SVG) carries the canonical honesty suffix and the
+    // declared ledger counts; it is never called nominal.
+    let caption_text = caption_words_text(recon)?
+    assert caption_text.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 2 published facts, 1 estimates).")
+    assert !caption_text.contains("Model representation: nominal")
+    let elevation = scarpa.render.render_building(recon, .Elevation)?
+    assert elevation.svg.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 2 published facts, 1 estimates).")
+    assert !elevation.svg.contains("nominal — not a surveyed")
+    // Schedule text and SVG: canonical register line with FACTS/ESTIMATES from
+    // the ledger and DERIVED from the printed model-derived values.
+    let schedule_text = scarpa.schedules.render_schedule_text(recon, .Spaces)?
+    assert schedule_text.contains("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey; not the real building")
+    assert schedule_text.contains("Register note: FACTS counts the published-fact entries declared in the model provenance ledger")
+    assert !schedule_text.contains("declared nominal model") && !schedule_text.contains("as-built survey")
+    let schedule_svg = scarpa.schedules.render_schedule_svg(recon, .Spaces)?
+    assert schedule_svg.contains("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey; not the real building")
+    assert !schedule_svg.contains("declared nominal model")
+    assert scarpa.schedules.schedule_register_line(recon, .Spaces)?.starts_with("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions")
+    // Sheet: register line and titleblock Model line both branch honestly.
+    let spaces_only: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Spaces }]
+    let sheet = scarpa.sheet.render_sheet(recon, scarpa.sheet.SheetSpec { sheet_id: "R1", title: "Reconstruction probe", panels: spaces_only.clone() })?
+    assert sheet.register_line == "FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey; not the real building"
+    // The titleblock wraps the register value inside its 120 mm column: the
+    // first wrapped line carries the counts and the honesty suffix start.
+    assert sheet.svg.contains("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey;")
+    assert sheet.svg.contains("not the real building")
+    assert sheet.svg.contains("documented reconstruction from published")
+    assert !sheet.svg.contains("nominal source") && !sheet.svg.contains("declared nominal model") && !sheet.svg.contains("as-built survey")
+    // Deterministic: the same model always prints the same registers.
+    assert scarpa.schedules.render_schedule_text(recon, .Spaces)? == schedule_text
+    let repeat_sheet = scarpa.sheet.render_sheet(recon, scarpa.sheet.SheetSpec { sheet_id: "R1", title: "Reconstruction probe", panels: spaces_only })?
+    assert repeat_sheet.register_line == sheet.register_line && repeat_sheet.svg == sheet.svg
+}
+
+test "all three representation branches differ; nominal and as-built wording is unchanged" {
+    let nominal = four_sided_probe()?
+    assert scarpa.model.model_source(nominal) == .Nominal
+    assert scarpa.schedules.model_is_nominal(nominal)
+    assert caption_words_text(nominal)?.contains("Model representation: nominal — not a surveyed building.")
+    let nominal_text = scarpa.schedules.render_schedule_text(nominal, .Spaces)?
+    assert nominal_text.contains("FACTS 0 / DERIVED 4 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building")
+    let spaces_only: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Spaces }]
+    let nominal_sheet = scarpa.sheet.render_sheet(nominal, scarpa.sheet.SheetSpec { sheet_id: "N1", title: "Nominal probe", panels: spaces_only.clone() })?
+    assert nominal_sheet.register_line == "FACTS 0 / DERIVED 4 / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing"
+    assert nominal_sheet.svg.contains("nominal source, not a surveyed building")
+    // As-built survey: unchanged wording, never nominal.
+    let surveyed = as_built_probe()?
+    assert scarpa.model.model_source(surveyed) == .AsBuilt
+    let surveyed_scene = scarpa.scene.build_scene(surveyed)?
+    assert surveyed_scene.register == .AsBuilt
+    assert caption_words_text(surveyed)?.contains("Model representation: as-built survey geometry.")
+    let surveyed_text = scarpa.schedules.render_schedule_text(surveyed, .Spaces)?
+    assert surveyed_text.contains("FACTS 0 / DERIVED 4 / ESTIMATES 0; model includes as-built survey representation")
+    let surveyed_sheet = scarpa.sheet.render_sheet(surveyed, scarpa.sheet.SheetSpec { sheet_id: "B1", title: "As-built probe", panels: spaces_only })?
+    assert surveyed_sheet.register_line == "FACTS 0 / DERIVED 4 / ESTIMATES 0; model includes as-built survey representation; model-derived drawing, surveyed facts not counted"
+    assert surveyed_sheet.svg.contains("includes as-built survey representation;") && !surveyed_sheet.svg.contains("nominal source")
+    // Every branch is distinct.
+    let recon = reconstruction_probe()?
+    let recon_text = scarpa.schedules.render_schedule_text(recon, .Spaces)?
+    assert recon_text != nominal_text && recon_text != surveyed_text
+    // Mixed sources: a reconstruction claim is never reported nominal; an
+    // as-built survey claim dominates a reconstruction claim.
+    let mixed = reconstruction_probe()?
+    mixed.entities.geometry[0].value.source.representation = .Nominal
+    mixed.validate()?
+    assert scarpa.model.model_source(mixed) == .DocumentedReconstruction
+    let dominated = reconstruction_probe()?
+    dominated.entities.geometry[0].value.source.representation = scarpa.geometry.Representation.AsBuilt {
+        survey_id: "phase3-test-survey",
+        observed_at_utc_epoch_seconds: 1_800_000_000,
+        provenance: test_provenance(),
+    }
+    dominated.validate()?
+    assert scarpa.model.model_source(dominated) == .AsBuilt
+    assert scarpa.schedules.render_schedule_text(dominated, .Spaces)?.contains("FACTS 0 / DERIVED 4 / ESTIMATES 0; model includes as-built survey representation")
+}
+
+test "documented reconstruction validation fails closed and schema v5 round-trips with unchanged pre-v5 hashes" {
+    provide { std.sys.SystemFs } {
+        // Reconstruction without a ledger fails closed.
+        let bare = four_sided_probe()?
+        for i in 0..bare.entities.geometry.len() {
+            bare.entities.geometry[i].value.source.representation = .DocumentedReconstruction { source: recon_source_text() }
+        }
+        match (try { bare.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("requires at least one published-fact entry in the model source ledger"),
+            _ => assert false,
+        }
+        // An estimates-only ledger behind a reconstruction claim fails closed.
+        bare.source_facts = [scarpa.model.SourceFact {
+            id: "only-estimate",
+            description: "Estimated thickness",
+            value: "0.1524 m",
+            basis: .Estimate,
+            source: "ESTIMATE: thickness not printed",
+        }]
+        match (try { bare.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("at least one published-fact entry"),
+            _ => assert false,
+        }
+        // A nominal model may not declare a fact ledger.
+        let nominal = four_sided_probe()?
+        nominal.source_facts = probe_ledger()
+        match (try { nominal.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("declared source facts require a documented-reconstruction geometry source"),
+            _ => assert false,
+        }
+        // Ledger entries need a description, value and source; ids are unique.
+        let missing = reconstruction_probe()?
+        missing.source_facts[0].source = "  "
+        match (try { missing.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("needs a description, a value and a source"),
+            _ => assert false,
+        }
+        let duplicate = reconstruction_probe()?
+        duplicate.source_facts[1].id = "overall-length"
+        match (try { duplicate.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("source fact ids must be nonempty and unique"),
+            _ => assert false,
+        }
+        // A whitespace representation citation fails closed.
+        let blank_source = reconstruction_probe()?
+        blank_source.entities.geometry[0].value.source.representation = .DocumentedReconstruction { source: "  " }
+        match (try { blank_source.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("nonempty published-source citation"),
+            _ => assert false,
+        }
+        // Schema v5 round trip: ledger and representation persist; the design
+        // hash covers the ledger; a v4-labelled text migrates without adding
+        // a ledger and keeps its hash.
+        let recon = reconstruction_probe()?
+        let recon_json = recon.to_json()?
+        assert recon_json.contains("\"schema_version\": 5")
+        assert recon_json.contains("\"source_facts\"") && recon_json.contains("DocumentedReconstruction") && recon_json.contains("PublishedFact") && recon_json.contains("Estimate")
+        let reloaded = scarpa.model.Building.from_json(recon_json)?
+        assert reloaded == recon && reloaded.schema_version == 5
+        assert scarpa.model.source_fact_counts(reloaded).0 == 2 && scarpa.model.source_fact_counts(reloaded).1 == 1
+        assert recon.design_hash() != four_sided_probe()?.design_hash()
+        let nominal_text = four_sided_probe()?.to_json()?
+        assert !nominal_text.contains("\"source_facts\"") && !nominal_text.contains("DocumentedReconstruction")
+        let v4_text = nominal_text.replace("\"schema_version\": 5", "\"schema_version\": 4")
+        let migrated = scarpa.model.Building.from_json(v4_text)?
+        assert migrated.schema_version == 5 && migrated.source_facts.len() == 0
+        assert migrated.design_hash() == four_sided_probe()?.design_hash()
+        // The legacy digests stay unchanged by schema v5.
+        assert load("examples/insulated-wall.scarpa.json")?.design_hash()[0..12].clone() == "6b222819a37c"
+        assert scarpa.examples.wave_field_roof()?.design_hash()[0..12].clone() == "7577213a4a30"
+        assert scarpa.examples.ordinary_house()?.design_hash()[0..12].clone() == "13be9e55ca69"
+        assert scarpa.examples.ordinary_house()?.schema_version == 5
+        assert load("examples/core-v2-fixtures/layered-wall.v2.json")?.design_hash()[0..12].clone() == "12c091dbb8d0"
+        assert load("examples/core-v2-fixtures/highrise-topology.v2.json")?.design_hash()[0..12].clone() == "eb6bdb1c8aa1"
+    }
+}
+
