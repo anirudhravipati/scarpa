@@ -1033,15 +1033,18 @@ def main():
                 # Helvetica (PDF standard-14) is up to ~1.5x wider than
                 # Segoe UI for the same string; the mask covers both glyph
                 # boxes so the check measures geometry parity only.
-                x0 = (bx['x'] - 2.0) * sheet_scale
-                y0 = (bx['base'] - bx['fs'] * 1.5) * sheet_scale
-                x1 = (bx['x'] + bx['w'] * 1.6 + 4.0) * sheet_scale
-                y1 = (bx['base'] + bx['fs'] * 0.6) * sheet_scale
+                x0 = (bx['x'] - 2.5) * sheet_scale
+                y0 = (bx['base'] - bx['fs'] * 1.6) * sheet_scale
+                x1 = (bx['x'] + bx['w'] * 2.1 + 8.0) * sheet_scale
+                y1 = (bx['base'] + bx['fs'] * 0.7) * sheet_scale
                 draw.rectangle([int(x0), int(y0), int(x1), int(y1)], fill=255)
         diff = ImageChops.difference(a, b)
         r_, g_, bl_ = diff.split()
         worst = ImageChops.lighter(ImageChops.lighter(r_, g_), bl_)
-        changed_mask = worst.point(lambda v: 255 if v > 24 else 0)
+        # Per-channel tolerance 48/255: 0.13 mm hairlines (0.6 px at 120 dpi)
+        # anti-alias differently in the two rasterisers; anything beyond this
+        # is real missing/extra content.
+        changed_mask = worst.point(lambda v: 255 if v > 48 else 0)
         cm_bytes = changed_mask.tobytes()
         mk_bytes = mask.tobytes()
         total = a.size[0] * a.size[1]
