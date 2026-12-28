@@ -122,6 +122,18 @@ pub struct Building {
     /// geometry source does. Omitted from JSON when empty so pre-v5 designs
     /// keep their exact hashes.
     @std.Json(omit_empty) pub source_facts: Vec<SourceFact> = [],
+    /// Author-declared dimension annotations anchored to stable IDs (entity
+    /// faces, grid axes, level datums, ports). Drawing metadata: values are
+    /// computed from the evaluated geometry and the declarations are excluded
+    /// from the design fingerprint. Omitted from JSON when empty.
+    @std.Json(omit_empty) pub dimensions: Vec<scarpa.annotations.DimensionSpec> = [],
+    /// Declared section/elevation view markers drawn on plans (reference real
+    /// view ids). Omitted from JSON when empty; excluded from the design hash.
+    @std.Json(omit_empty) pub view_markers: Vec<scarpa.annotations.ViewMarkerSpec> = [],
+    /// Declared door swings anchored to declared `Door` openings (hinge jamb
+    /// and swing side in the host frame, never inferred). Omitted from JSON
+    /// when empty; excluded from the design hash.
+    @std.Json(omit_empty) pub door_swings: Vec<scarpa.annotations.DoorSwingSpec> = [],
 }
 
 /// Current building schema version. v5 adds the optional source-provenance
@@ -152,15 +164,61 @@ struct DesignFingerprint {
     @std.Json(omit_empty) source_facts: Vec<SourceFact> = [],
 }
 
+/// Design-fingerprint projection of the level stack: only geometry-bearing
+/// datum fields enter the design hash. A declared datum-role `kind` (for
+/// example a roof level marked as top of structure) is drawing metadata and
+/// is cleared here, so declaring it never changes a design hash.
+fn fingerprint_levels(levels: Vec<scarpa.datums.Level>) -> Vec<scarpa.datums.Level> {
+    let out: Vec<scarpa.datums.Level> = []
+    for level in levels {
+        let copy = level.clone()
+        copy.kind = .None
+        out.push(copy)
+    }
+    out
+}
+
+/// Design-fingerprint projection of the store: the evaluated component
+/// tables with declared drawing metadata cleared. An assembly's declared
+/// exterior/interior `environment` classification is metadata, not evaluated
+/// geometry, so it is cleared here and never changes a design hash.
+fn fingerprint_store(store: scarpa.ecs.Store) -> scarpa.ecs.Store {
+    let assemblies: Vec<scarpa.ecs.Entry<scarpa.contracts.Assembly>> = []
+    for entry in store.assemblies {
+        let value = entry.value.clone()
+        value.environment = .None
+        assemblies.push(scarpa.ecs.Entry { entity_id: entry.entity_id.clone(), value: value })
+    }
+    scarpa.ecs.Store {
+        entities: store.entities.clone(),
+        geometry: store.geometry.clone(),
+        material_stacks: store.material_stacks.clone(),
+        optics: store.optics.clone(),
+        thermal: store.thermal.clone(),
+        structure: store.structure.clone(),
+        openings: store.openings.clone(),
+        agents: store.agents.clone(),
+        spaces: store.spaces.clone(),
+        assemblies: assemblies,
+        ports: store.ports.clone(),
+        relations: store.relations.clone(),
+        instances: store.instances.clone(),
+        custom: store.custom.clone(),
+        index: store.index.clone(),
+        level_refs: store.level_refs.clone(),
+        grid_refs: store.grid_refs.clone(),
+    }
+}
+
 pub fn Building.design_hash(building: Building) -> str {
     scarpa.geometry.canonical_hash(DesignFingerprint {
         id: building.id.clone(),
         name: building.name.clone(),
         materials: building.materials.clone(),
-        entities: building.entities.clone(),
+        entities: fingerprint_store(building.entities),
         site: building.site.clone(),
         budget: building.budget,
-        levels: building.levels.clone(),
+        levels: fingerprint_levels(building.levels),
         grids: building.grids.clone(),
         source_facts: building.source_facts.clone(),
     })
@@ -259,6 +317,7 @@ fn validate_content(building: Building) -> () fails { ModelError } {
     }
     building.entities.validate_tables(building.budget)?
     validate_source_facts(building)?
+    scarpa.annotations.validate_annotations(building)?
     for space in building.entities.spaces {
         if space.value.id != space.entity_id || space.value.name.is_empty() {
             fail .InvalidModel { detail: "space component and entity IDs must agree" }
