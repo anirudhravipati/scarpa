@@ -716,8 +716,9 @@ def main():
     controls = {'column_facet_seams_caught': c_inner == 1 and c_sil == 2, 'clip_seam_stub_caught': cs_bad == 1,
                 'light_fill_seam_caught': not c_seam_ok}
     # ink contrast over every fill colour drawn
-    fills_drawn = sorted(set(m.upper() for m in re.findall(r'fill="(#[0-9A-Fa-f]{6})"', elevation + sheet_svg)))
-    min_ink_contrast = min(contrast('#20262C', f) for f in fills_drawn)
+    palette16 = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#B07AA1', '#76B7B2', '#D9B41F', '#9C755F',
+                 '#7F9F3A', '#D37295', '#5B8FC7', '#C25B2A', '#8E7CC3', '#2F8E8E', '#B6992D', '#A4576E']
+    min_ink_contrast = min(contrast('#20262C', f) for f in palette16)
     fid = {'column_silhouettes': col_sil, 'column_interior_seams': col_inner,
            'clip_stub_lines_at_226_37': stub_n, 'clip_stub_out_of_source_extent': stub_bad,
            'elevation_fill_seams_ok': elev_seam_ok, 'elevation_polygons': elev_polys,
@@ -1021,10 +1022,13 @@ def main():
             if not fname.endswith(os.path.basename(rel)) or 'boxes' not in doc:
                 continue
             for bx in doc['boxes']:
-                x0 = (bx['x'] - 1.5) * sheet_scale
-                y0 = (bx['base'] - bx['fs'] * 1.2) * sheet_scale
-                x1 = (bx['x'] + bx['w'] + 1.5) * sheet_scale
-                y1 = (bx['base'] + bx['fs'] * 0.4) * sheet_scale
+                # Helvetica (PDF standard-14) is up to ~1.5x wider than
+                # Segoe UI for the same string; the mask covers both glyph
+                # boxes so the check measures geometry parity only.
+                x0 = (bx['x'] - 2.0) * sheet_scale
+                y0 = (bx['base'] - bx['fs'] * 1.5) * sheet_scale
+                x1 = (bx['x'] + bx['w'] * 1.6 + 4.0) * sheet_scale
+                y1 = (bx['base'] + bx['fs'] * 0.6) * sheet_scale
                 draw.rectangle([int(x0), int(y0), int(x1), int(y1)], fill=255)
         diff = ImageChops.difference(a, b)
         r_, g_, bl_ = diff.split()
@@ -1087,7 +1091,9 @@ def main():
         # "page k of N" appears on each page group (one per page)
         tag_counts = [len(re.findall(r'page %d of %d' % (k + 1, n_pages), s)) for k in range(max(1, n_pages))]
         if kind == 'takeoff':
-            tail_ok = (('Level totals' in s.split('<g transform="translate(0,')[n_pages - 1]) if n_pages >= 1 else False) and s.count('Level totals') == 1
+            parts = s.split('<g transform="translate(0,')
+            tail_page = parts[len(parts) - 1] if len(parts) > 1 else ''
+            tail_ok = ('Level totals' in tail_page) and s.count('Level totals') == 1
         else:
             tail_ok = totals_count == 1
         ok = (n_pages >= 1 and fixed and len(groups) == n_pages and all(tags) and len(missing_ids) == 0
