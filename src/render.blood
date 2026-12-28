@@ -1,4 +1,4 @@
-/// Deterministic orthographic SVG backend over the core-owned Scene.
+﻿/// Deterministic orthographic SVG backend over the core-owned Scene.
 /// It lays out the Scene's view-neutral world-space draw items (evaluated
 /// prisms, flat height cells, evaluated material patches and EnvelopeCoupled
 /// layer bands) for one view definition: back/front face selection, exact
@@ -452,15 +452,32 @@ fn side_on_face_bound(axis: u8, side: u64, p_lo: scarpa.model.Point3, p_hi: scar
     }
 }
 
-fn boundary_svg(poly: scarpa.scene.SceneQuad, projector: Projector) -> Vec<str> {
+/// Lineweight hierarchy, deterministic by drawn role: cut poche and section
+/// layer bands are the heaviest outlines, evaluated surface faces lighter and
+/// BeyondCut geometry the lightest hairlines (never dropped, never at full
+/// strength beside the cut).
+priv fn edge_stroke_for(role: scarpa.scene.MaterialRole, cut_face: bool, panel: bool, cut_active: bool) -> f64 {
+    if role == .BeyondCut {
+        // Beyond-cut geometry is always the lightest hairline, whatever face
+        // group it was cloned from.
+        if panel { 0.14 } else { 0.5 }
+    } else if cut_active && (scarpa.scene.is_cut_role(role) || cut_face) {
+        if panel { 0.34 } else { 1.2 }
+    } else {
+        if panel { 0.24 } else { 0.9 }
+    }
+}
+
+fn boundary_svg(poly: scarpa.scene.SceneQuad, projector: Projector, cut_active: bool) -> Vec<str> {
     let lines: Vec<str> = []
     let corners = rquad_corners(poly.lo, poly.hi, poly.axis)
+    let weight = fmt_trimmed(edge_stroke_for(poly.role, poly.face_group == .Cut, false, cut_active), 3)
     for side in 0..4u64 {
         if side_on_face_bound(poly.axis, side, poly.lo, poly.hi, poly.face_lo, poly.face_hi) {
             let a = corners[side]
             let next = if side == 3 { 0 } else { side + 1 }
             let b = corners[next]
-            lines.push("<line x1=\"${fmt_fixed(project_x(a, projector), 2)}\" y1=\"${fmt_fixed(project_y(a, projector), 2)}\" x2=\"${fmt_fixed(project_x(b, projector), 2)}\" y2=\"${fmt_fixed(project_y(b, projector), 2)}\" stroke=\"${EDGE}\" stroke-width=\"0.9\" stroke-linecap=\"round\"/>")
+            lines.push("<line x1=\"${fmt_fixed(project_x(a, projector), 2)}\" y1=\"${fmt_fixed(project_y(a, projector), 2)}\" x2=\"${fmt_fixed(project_x(b, projector), 2)}\" y2=\"${fmt_fixed(project_y(b, projector), 2)}\" stroke=\"${EDGE}\" stroke-width=\"${weight}\" stroke-linecap=\"round\"/>")
         }
     }
     lines
@@ -583,6 +600,9 @@ struct ScreenPoly {
     colour: str,
     material_id: str,
     role: scarpa.scene.MaterialRole,
+    /// True when the polygon belongs to a semantic `Cut` face group (a cut
+    /// cap or layer band), so the cut lineweight applies in cut views.
+    cut_face: bool,
     pts: Vec<ScreenPoint>,
     edge_outline: Vec<bool>,
     /// Depth along the view direction at screen (u, v): t = depth_const + depth_u * u + depth_v * v.
@@ -676,6 +696,7 @@ fn screen_poly_from_scene(poly: scarpa.scene.ScenePolygon, view: scarpa.scene.Vi
         colour: poly.colour.clone(),
         material_id: poly.material_id.clone(),
         role: poly.role,
+        cut_face: poly.face_group == .Cut,
         pts: pts,
         edge_outline: flags,
         depth_u: depth_u,
@@ -788,7 +809,7 @@ fn visible_screen_fragments(polys: [ScreenPoly]) -> Vec<ScreenPoly> fails { scar
         let p = polys[pi]
         let fragments: Vec<ScreenPoly> = [ScreenPoly {
             item_id: p.item_id.clone(), entity_id: p.entity_id.clone(), colour: p.colour.clone(), material_id: p.material_id.clone(),
-            role: p.role, pts: p.pts.clone(), edge_outline: p.edge_outline.clone(),
+            role: p.role, cut_face: p.cut_face, pts: p.pts.clone(), edge_outline: p.edge_outline.clone(),
             depth_u: p.depth_u, depth_v: p.depth_v, depth_const: p.depth_const,
             min_x: p.min_x, max_x: p.max_x, min_y: p.min_y, max_y: p.max_y,
         }]
@@ -857,7 +878,7 @@ fn visible_screen_fragments(polys: [ScreenPoly]) -> Vec<ScreenPoly> fails { scar
                                         }
                                         kept.push(ScreenPoly {
                                             item_id: fragment.item_id.clone(), entity_id: fragment.entity_id.clone(), colour: fragment.colour.clone(),
-                                            material_id: fragment.material_id.clone(), role: fragment.role, pts: piece.clone(), edge_outline: flags,
+                                            material_id: fragment.material_id.clone(), role: fragment.role, cut_face: fragment.cut_face, pts: piece.clone(), edge_outline: flags,
                                             depth_u: fragment.depth_u, depth_v: fragment.depth_v, depth_const: fragment.depth_const,
                                             min_x: px0, max_x: px1, min_y: py0, max_y: py1,
                                         })
@@ -880,7 +901,7 @@ fn visible_screen_fragments(polys: [ScreenPoly]) -> Vec<ScreenPoly> fails { scar
     out
 }
 
-fn screen_polygon_lines(poly: ScreenPoly) -> Vec<str> {
+fn screen_polygon_lines(poly: ScreenPoly, cut_active: bool) -> Vec<str> {
     let out: Vec<str> = []
     let text: str = ""
     let n = poly.pts.len()
@@ -889,11 +910,12 @@ fn screen_polygon_lines(poly: ScreenPoly) -> Vec<str> {
         text.push("${fmt_fixed(poly.pts[i].x, 2)},${fmt_fixed(poly.pts[i].y, 2)}")
     }
     out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.45\" stroke-linejoin=\"round\"/>")
+    let weight = fmt_trimmed(edge_stroke_for(poly.role, poly.cut_face, false, cut_active), 3)
     for i in 0..n {
         if poly.edge_outline[i] {
             let a = poly.pts[i]
             let b = poly.pts[(if i + 1 == n { 0 } else { i + 1 })]
-            out.push("<line x1=\"${fmt_fixed(a.x, 2)}\" y1=\"${fmt_fixed(a.y, 2)}\" x2=\"${fmt_fixed(b.x, 2)}\" y2=\"${fmt_fixed(b.y, 2)}\" stroke=\"${EDGE}\" stroke-width=\"0.9\" stroke-linecap=\"round\"/>")
+            out.push("<line x1=\"${fmt_fixed(a.x, 2)}\" y1=\"${fmt_fixed(a.y, 2)}\" x2=\"${fmt_fixed(b.x, 2)}\" y2=\"${fmt_fixed(b.y, 2)}\" stroke=\"${EDGE}\" stroke-width=\"${weight}\" stroke-linecap=\"round\"/>")
         }
     }
     out
@@ -1000,7 +1022,7 @@ fn datum_label_gutter(annotations: [scarpa.scene.SceneAnnotation]) -> f64 fails 
                 let w = scarpa.scene.text_width_em(ann.label) * 9.5
                 if w > widest { widest = w }
             },
-            .GridAxis => {},
+            _ => {},
         }
     }
     if widest <= 0.0 { return 0.0 }
@@ -1009,25 +1031,6 @@ fn datum_label_gutter(annotations: [scarpa.scene.SceneAnnotation]) -> f64 fails 
         fail .Unsupported { feature: "datum label gutter width", detail: "the widest level datum label is ${fmt_fixed(widest, 1)} px at the 9.5 px annotation font and needs ${fmt_fixed(needed, 1)} px of left gutter, leaving less than the ${fmt_fixed(MIN_DATUM_FIT_WIDTH, 0)} px minimum drawing width inside the ${fmt_fixed(FIT_WIDTH, 0)} px fit width; shorten the level name so the label can sit clear of the geometry without masking it" }
     }
     needed
-}
-
-fn annotation_svg_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector) -> Vec<str> fails { scarpa.model.ModelError } {
-    let out: Vec<str> = []
-    let x0 = PLOT_X + 2.0
-    let y0 = PLOT_Y + 2.0
-    let x1 = PLOT_X + PLOT_WIDTH - 2.0
-    let y1 = PLOT_Y + PLOT_HEIGHT - 2.0
-    let font = 9.5
-    for ann in annotations {
-        let (ax, ay) = project_point_m(ann.a.x_um.to_f64() / 1_000_000.0, ann.a.y_um.to_f64() / 1_000_000.0, ann.a.z_um.to_f64() / 1_000_000.0, projector)
-        let (bx, by) = project_point_m(ann.b.x_um.to_f64() / 1_000_000.0, ann.b.y_um.to_f64() / 1_000_000.0, ann.b.z_um.to_f64() / 1_000_000.0, projector)
-        if clip_segment_to_rect(ax, ay, bx, by, x0, y0, x1, y1) is .Some(seg) {
-            out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"#7B8590\" stroke-width=\"0.9\" stroke-dasharray=\"4 3\"/>")
-            let (label_x, label_y) = annotation_label_position(ann.label, seg, x0, y0, font, 4.0, 30.0, 16.0, 12.0, 4.0, false)
-            out.push("<text x=\"${fmt_fixed(label_x, 2)}\" y=\"${fmt_fixed(label_y, 2)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
-        }
-    }
-    out
 }
 
 /// Render a core Scene and view definition as a deterministic orthographic SVG
@@ -1128,16 +1131,58 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     // the explicit positive-scale guard below makes a mirrored or degenerate
     // fit impossible even if that bound ever changed.
     let label_gutter = datum_label_gutter(draw.annotations)?
-    let fit_x = FIT_X + label_gutter
-    let fit_w = FIT_WIDTH - label_gutter
-    let scale_u = fit_w / safe_u
+    let fit_x0 = FIT_X + label_gutter
+    let fit_w0 = FIT_WIDTH - label_gutter
+    let scale_u = fit_w0 / safe_u
     let scale_v = FIT_HEIGHT / safe_v
-    let scale = if scale_u < scale_v { scale_u } else { scale_v }
+    let scale0 = if scale_u < scale_v { scale_u } else { scale_v }
+    if scale0 <= 0.0 || !scale0.is_finite() {
+        fail .Unsupported { feature: "non-positive view fit scale", detail: "the view fit produced a non-positive or non-finite scale (fit width ${fmt_fixed(fit_w0, 2)} px); the diagnostic refuses to emit mirrored or degenerate geometry" }
+    }
+    let ox0 = fit_x0 + (fit_w0 - span_u * scale0) * 0.5
+    let oy0 = FIT_Y + (FIT_HEIGHT - span_v * scale0) * 0.5
+    // Annotation margins: a first-pass fit is measured for the drawing units
+    // the annotations need beyond the projected geometry (marker arrows and
+    // their two-line labels, dimension lines and their value text). Only when
+    // that overhang exceeds the free margin between the fit rectangle and the
+    // plot frame does the fit shrink from that side; a view whose annotations
+    // already fit keeps the exact previous fit and its bytes.
+    let style0 = diag_style()
+    let free_left = FIT_X - (PLOT_X + 2.0)
+    let free_right = (PLOT_X + PLOT_WIDTH - 2.0) - (FIT_X + FIT_WIDTH)
+    let free_top = FIT_Y - (PLOT_Y + 2.0)
+    let free_bottom = (PLOT_Y + PLOT_HEIGHT - 2.0) - (FIT_Y + FIT_HEIGHT)
+    let extra_l = 0.0
+    let extra_r = 0.0
+    let extra_t = 0.0
+    let extra_b = 0.0
+    let probe = Projector {
+        rx: view.right.x, ry: view.right.y, rz: view.right.z,
+        ux: view.up.x, uy: view.up.y, uz: view.up.z,
+        min_u: min_u, max_v: max_v, scale: scale0, ox: ox0, oy: oy0,
+    }
+    let over = annotation_overhang(draw.annotations, probe, ox0, oy0, ox0 + span_u * scale0, oy0 + span_v * scale0, style0)
+    if over.0 > free_left { extra_l = over.0 - free_left }
+    if over.1 > free_right { extra_r = over.1 - free_right }
+    if over.2 > free_top { extra_t = over.2 - free_top }
+    if over.3 > free_bottom { extra_b = over.3 - free_bottom }
+    let fit_x = fit_x0 + extra_l
+    let fit_y = FIT_Y + extra_t
+    let fit_w = fit_w0 - extra_l - extra_r
+    let fit_h = FIT_HEIGHT - extra_t - extra_b
+    if (extra_l > 0.0 || extra_r > 0.0 || extra_t > 0.0 || extra_b > 0.0) && (fit_w < 160.0 || fit_h < 160.0) {
+        fail .Unsupported { feature: "annotation margin fit", detail: "the view annotations need ${fmt_fixed(extra_l + extra_r, 1)} px of horizontal and ${fmt_fixed(extra_t + extra_b, 1)} px of vertical margin and leave a ${fmt_fixed(fit_w, 1)} x ${fmt_fixed(fit_h, 1)} px drawing area; shorten the annotation text or use a larger canvas" }
+    }
+    let scale = if extra_l > 0.0 || extra_r > 0.0 || extra_t > 0.0 || extra_b > 0.0 {
+        let su = fit_w / safe_u
+        let sv = fit_h / safe_v
+        if su < sv { su } else { sv }
+    } else { scale0 }
     if scale <= 0.0 || !scale.is_finite() {
         fail .Unsupported { feature: "non-positive view fit scale", detail: "the view fit produced a non-positive or non-finite scale (fit width ${fmt_fixed(fit_w, 2)} px); the diagnostic refuses to emit mirrored or degenerate geometry" }
     }
     let ox = fit_x + (fit_w - span_u * scale) * 0.5
-    let oy = FIT_Y + (FIT_HEIGHT - span_v * scale) * 0.5
+    let oy = fit_y + (fit_h - span_v * scale) * 0.5
     let projector = Projector {
         rx: view.right.x, ry: view.right.y, rz: view.right.z,
         ux: view.up.x, uy: view.up.y, uz: view.up.z,
@@ -1160,7 +1205,7 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
         quad_count = fragments.len()
         let used = Set.new<str>()
         for poly in fragments {
-            let lines = screen_polygon_lines(poly)
+            let lines = screen_polygon_lines(poly, draw.cut_active)
             for line in lines { shape_lines.push(line.clone()) }
             if !poly.material_id.is_empty() { let _ = used.insert(poly.material_id.clone()) }
             if poly.material_id.is_empty() || poly.role == .NeutralUnmapped || poly.colour == scarpa.scene.POCHE_COLOUR.clone() { legend_neutral_used = true }
@@ -1178,14 +1223,14 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
             let poly = ordered[k].clone()
             let points = polygon_points(poly.lo, poly.hi, poly.axis, projector)
             shape_lines.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.45\" stroke-linejoin=\"round\"/>")
-            let edges = boundary_svg(poly, projector)
+            let edges = boundary_svg(poly, projector, draw.cut_active)
             for e in 0..edges.len() { shape_lines.push(edges[e].clone()) }
         }
     }
     let words = scarpa.scene.caption(scene, view, visible_face_count, quad_count)
     let view_label = words.view_label.clone()
     let canvas_height = caption_canvas_height(words.scope_lines.len(), legend_swatches.len(), words.legend_notes.len(), legend_neutral_used)
-    let ann_lines = annotation_svg_lines(draw.annotations, projector)?
+    let ann_lines = annotation_emit(draw.annotations, projector, PLOT_X + 2.0, PLOT_Y + 2.0, PLOT_X + PLOT_WIDTH - 2.0, PLOT_Y + PLOT_HEIGHT - 2.0, diag_style(), false)?
 
     // --- SVG document ---
     let escaped_title = xml_escape(words.title)?
@@ -1352,26 +1397,27 @@ pub struct ViewPanel {
     pub viewer_facing_faces: u64,
 }
 
-fn panel_axis_lines(ordered: [scarpa.scene.SceneQuad], projector: Projector) -> Vec<str> {
+fn panel_axis_lines(ordered: [scarpa.scene.SceneQuad], projector: Projector, cut_active: bool) -> Vec<str> {
     let out: Vec<str> = []
     for k in 0..ordered.len() {
         let poly = ordered[k]
         let points = polygon_points(poly.lo, poly.hi, poly.axis, projector)
         out.push("<polygon points=\"${points}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.18\" stroke-linejoin=\"round\"/>")
         let corners = rquad_corners(poly.lo, poly.hi, poly.axis)
+        let weight = fmt_trimmed(edge_stroke_for(poly.role, poly.face_group == .Cut, true, cut_active), 3)
         for side in 0..4u64 {
             if side_on_face_bound(poly.axis, side, poly.lo, poly.hi, poly.face_lo, poly.face_hi) {
                 let a = corners[side]
                 let next = if side == 3 { 0 } else { side + 1 }
                 let b = corners[next]
-                out.push("<line x1=\"${fmt_fixed(project_x(a, projector), 2)}\" y1=\"${fmt_fixed(project_y(a, projector), 2)}\" x2=\"${fmt_fixed(project_x(b, projector), 2)}\" y2=\"${fmt_fixed(project_y(b, projector), 2)}\" stroke=\"${EDGE}\" stroke-width=\"0.24\" stroke-linecap=\"round\"/>")
+                out.push("<line x1=\"${fmt_fixed(project_x(a, projector), 2)}\" y1=\"${fmt_fixed(project_y(a, projector), 2)}\" x2=\"${fmt_fixed(project_x(b, projector), 2)}\" y2=\"${fmt_fixed(project_y(b, projector), 2)}\" stroke=\"${EDGE}\" stroke-width=\"${weight}\" stroke-linecap=\"round\"/>")
             }
         }
     }
     out
 }
 
-fn panel_screen_lines(poly: ScreenPoly) -> Vec<str> {
+fn panel_screen_lines(poly: ScreenPoly, cut_active: bool) -> Vec<str> {
     let out: Vec<str> = []
     let text: str = ""
     let n = poly.pts.len()
@@ -1380,11 +1426,12 @@ fn panel_screen_lines(poly: ScreenPoly) -> Vec<str> {
         text.push("${fmt_fixed(poly.pts[i].x, 2)},${fmt_fixed(poly.pts[i].y, 2)}")
     }
     out.push("<polygon points=\"${text}\" fill=\"${poly.colour}\" stroke=\"${poly.colour}\" stroke-width=\"0.18\" stroke-linejoin=\"round\"/>")
+    let weight = fmt_trimmed(edge_stroke_for(poly.role, poly.cut_face, true, cut_active), 3)
     for i in 0..n {
         if poly.edge_outline[i] {
             let a = poly.pts[i]
             let b = poly.pts[(if i + 1 == n { 0 } else { i + 1 })]
-            out.push("<line x1=\"${fmt_fixed(a.x, 2)}\" y1=\"${fmt_fixed(a.y, 2)}\" x2=\"${fmt_fixed(b.x, 2)}\" y2=\"${fmt_fixed(b.y, 2)}\" stroke=\"${EDGE}\" stroke-width=\"0.24\" stroke-linecap=\"round\"/>")
+            out.push("<line x1=\"${fmt_fixed(a.x, 2)}\" y1=\"${fmt_fixed(a.y, 2)}\" x2=\"${fmt_fixed(b.x, 2)}\" y2=\"${fmt_fixed(b.y, 2)}\" stroke=\"${EDGE}\" stroke-width=\"${weight}\" stroke-linecap=\"round\"/>")
         }
     }
     out
@@ -1456,7 +1503,7 @@ fn panel_datum_gutter(
     for ann in annotations {
         let level = match ann.kind {
             .LevelDatum => true,
-            .GridAxis => false,
+            _ => false,
         }
         if level {
             let (ax, ay) = project_point_m(ann.a.x_um.to_f64() / 1_000_000.0, ann.a.y_um.to_f64() / 1_000_000.0, ann.a.z_um.to_f64() / 1_000_000.0, projector)
@@ -1506,19 +1553,394 @@ fn panel_datum_gutter(
     fail .Unsupported { feature: "sheet view scale", detail: "view ${view_id} at 1:${scale_denominator} needs a ${fmt_fixed(required_left - clip_x0 + overhang, 1)} mm left gutter for its level datum labels and does not fit its ${fmt_fixed(panel_w, 1)} x ${fmt_fixed(panel_h, 1)} mm panel without covering the geometry; use a larger scale denominator or fewer panels" }
 }
 
-fn panel_annotation_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, x0: f64, y0: f64, x1: f64, y1: f64, clip_left_fallback: bool) -> Vec<str> fails { scarpa.model.ModelError } {
+// ------------------------------------------------- annotation layer ----
+//
+// One emission routine draws every Scene annotation kind for both the
+// diagnostic document and the sheet panels; the two differ only in the unit
+// style (px for the diagnostic, mm for sheet panels) and in the clip
+// fallback used by the datum-label gutter fix. Placement is deterministic and
+// documented in docs/render.md: no clock, no randomness, no masking of
+// evaluated geometry. A space tag draws a small plate in the panel
+// background *inside its own declared footprint* (a room tag, never a mask
+// over linework); every other annotation is pure linework and text.
+
+struct AnnStyle {
+    font: f64,
+    gap: f64,
+    left_margin: f64,
+    below_threshold: f64,
+    below_offset: f64,
+    above_offset: f64,
+    line_stroke: f64,
+    dash: str,
+    solid_stroke: f64,
+    symbol_stroke: f64,
+    bubble_r: f64,
+    bubble_stroke: f64,
+    bubble_font: f64,
+    dim_font: f64,
+    marker_font: f64,
+    tag_font: f64,
+    tick: f64,
+    symbol_dash: str,
+    knockout: str,
+}
+
+fn diag_style() -> AnnStyle {
+    AnnStyle {
+        font: 9.5, gap: 4.0, left_margin: 30.0, below_threshold: 16.0, below_offset: 12.0, above_offset: 4.0,
+        line_stroke: 0.9, dash: "4 3", solid_stroke: 1.1, symbol_stroke: 0.8, bubble_r: 8.0, bubble_stroke: 0.9,
+        bubble_font: 8.8, dim_font: 9.0, marker_font: 8.5, tag_font: 8.5, tick: 3.5, symbol_dash: "7 3 2 3", knockout: PANEL,
+    }
+}
+
+fn panel_style() -> AnnStyle {
+    AnnStyle {
+        font: 2.5, gap: 1.2, left_margin: 12.0, below_threshold: 6.0, below_offset: 3.2, above_offset: 1.0,
+        line_stroke: 0.22, dash: "1.4 1.1", solid_stroke: 0.28, symbol_stroke: 0.2, bubble_r: 2.0, bubble_stroke: 0.22,
+        bubble_font: 2.2, dim_font: 2.3, marker_font: 2.2, tag_font: 2.2, tick: 0.8, symbol_dash: "1.8 0.8 0.5 0.8", knockout: "#FFFFFF",
+    }
+}
+
+fn f2(value: f64) -> str { fmt_fixed(value, 2) }
+
+fn fn3(value: f64) -> str { fmt_trimmed(value, 3) }
+
+fn proj_point(p: scarpa.model.Point3, projector: Projector) -> (f64, f64) {
+    project_point_m(p.x_um.to_f64() / 1_000_000.0, p.y_um.to_f64() / 1_000_000.0, p.z_um.to_f64() / 1_000_000.0, projector)
+}
+
+/// Arrowhead barbs at the tip of a shaft from (sx, sy) to (tx, ty): two short
+/// strokes swept back from the tip, sized from `length`, in drawing units.
+fn arrow_barb_lines(sx: f64, sy: f64, tx: f64, ty: f64, length: f64, stroke_width: f64, edge: str) -> Vec<str> {
     let out: Vec<str> = []
-    let font = PANEL_LABEL_FONT_MM
+    let dx = tx - sx
+    let dy = ty - sy
+    let len = std.f64.hypot(dx, dy)
+    if len <= 0.000_001 { return out }
+    let ux = dx / len
+    let uy = dy / len
+    let back = length * 2.2
+    let spread = length * 1.05
+    let signs: [f64] = [-1.0, 1.0]
+    for sign in signs {
+        let bx = tx - ux * back + (-uy) * spread * sign
+        let by = ty - uy * back + ux * spread * sign
+        out.push("<line x1=\"${f2(tx)}\" y1=\"${f2(ty)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${edge}\" stroke-width=\"${fn3(stroke_width)}\" stroke-linecap=\"round\"/>")
+    }
+    out
+}
+
+/// Emit every Scene annotation kind inside the clip rectangle. Deterministic.
+fn annotation_emit(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, clip_x0: f64, clip_y0: f64, clip_x1: f64, clip_y1: f64, style: AnnStyle, clip_left_fallback: bool) -> Vec<str> fails { scarpa.model.ModelError } {
+    let out: Vec<str> = []
+    let ink = "#1B222A"
     for ann in annotations {
-        let (ax, ay) = project_point_m(ann.a.x_um.to_f64() / 1_000_000.0, ann.a.y_um.to_f64() / 1_000_000.0, ann.a.z_um.to_f64() / 1_000_000.0, projector)
-        let (bx, by) = project_point_m(ann.b.x_um.to_f64() / 1_000_000.0, ann.b.y_um.to_f64() / 1_000_000.0, ann.b.z_um.to_f64() / 1_000_000.0, projector)
-        if clip_segment_to_rect(ax, ay, bx, by, x0, y0, x1, y1) is .Some(seg) {
-            out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"#7B8590\" stroke-width=\"0.22\" stroke-dasharray=\"1.4 1.1\"/>")
-            let (label_x, label_y) = annotation_label_position(ann.label, seg, x0, y0, font, PANEL_LABEL_GAP_MM, PANEL_LABEL_LEFT_MARGIN_MM, PANEL_LABEL_BELOW_THRESHOLD_MM, PANEL_LABEL_BELOW_OFFSET_MM, PANEL_LABEL_ABOVE_OFFSET_MM, clip_left_fallback)
-            out.push("<text x=\"${fmt_fixed(label_x, 2)}\" y=\"${fmt_fixed(label_y, 2)}\" font-size=\"2.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+        match ann.kind {
+            .LevelDatum => {
+                let (ax, ay) = proj_point(ann.a, projector)
+                let (bx, by) = proj_point(ann.b, projector)
+                if clip_segment_to_rect(ax, ay, bx, by, clip_x0, clip_y0, clip_x1, clip_y1) is .Some(seg) {
+                    out.push("<line x1=\"${f2(seg.0)}\" y1=\"${f2(seg.1)}\" x2=\"${f2(seg.2)}\" y2=\"${f2(seg.3)}\" stroke=\"#7B8590\" stroke-width=\"${fn3(style.line_stroke)}\" stroke-dasharray=\"${style.dash}\"/>")
+                    let (label_x, label_y) = annotation_label_position(ann.label, seg, clip_x0, clip_y0, style.font, style.gap, style.left_margin, style.below_threshold, style.below_offset, style.above_offset, clip_left_fallback)
+                    out.push("<text x=\"${f2(label_x)}\" y=\"${f2(label_y)}\" font-size=\"${fn3(style.font)}\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+                }
+            },
+            .GridAxis => {
+                // The declared grid axis line: dashed, clipped to the view.
+                // Its label sits inside the GridBubble at the line end.
+                let (ax, ay) = proj_point(ann.a, projector)
+                let (bx, by) = proj_point(ann.b, projector)
+                if clip_segment_to_rect(ax, ay, bx, by, clip_x0, clip_y0, clip_x1, clip_y1) is .Some(seg) {
+                    out.push("<line x1=\"${f2(seg.0)}\" y1=\"${f2(seg.1)}\" x2=\"${f2(seg.2)}\" y2=\"${f2(seg.3)}\" stroke=\"#7B8590\" stroke-width=\"${fn3(style.line_stroke)}\" stroke-dasharray=\"${style.dash}\"/>")
+                }
+            },
+            .GridBubble => {
+                // The bubble sits just outside the clipped line end at `a`
+                // (the line end the Scene names), one radius beyond it and
+                // clamped inside the clip rectangle, so a short declared line
+                // overhang never lets the bubble cover drawn geometry.
+                let (ax, ay) = proj_point(ann.a, projector)
+                let (bx, by) = proj_point(ann.b, projector)
+                if clip_segment_to_rect(ax, ay, bx, by, clip_x0, clip_y0, clip_x1, clip_y1) is .Some(seg) {
+                    let r = style.bubble_r
+                    let dx = seg.2 - seg.0
+                    let dy = seg.3 - seg.1
+                    let len = std.f64.hypot(dx, dy)
+                    let cx = (seg.0 + seg.2) * 0.5
+                    let cy = (seg.1 + seg.3) * 0.5
+                    if len > 0.000_001 {
+                        cx = seg.0 - dx / len * r
+                        cy = seg.1 - dy / len * r
+                    }
+                    if cx < clip_x0 + r { cx = clip_x0 + r }
+                    if cx > clip_x1 - r { cx = clip_x1 - r }
+                    if cy < clip_y0 + r { cy = clip_y0 + r }
+                    if cy > clip_y1 - r { cy = clip_y1 - r }
+                    out.push("<circle cx=\"${f2(cx)}\" cy=\"${f2(cy)}\" r=\"${fn3(r)}\" fill=\"${style.knockout}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.bubble_stroke)}\"/>")
+                    let w = scarpa.scene.text_width_em(ann.label) * style.bubble_font
+                    out.push("<text class=\"ann-bubble\" x=\"${f2(cx - w * 0.5)}\" y=\"${f2(cy + style.bubble_font * 0.35)}\" font-size=\"${fn3(style.bubble_font)}\" fill=\"${ink}\">${xml_escape(ann.label)?}</text>")
+                }
+            },
+            .DoorSwing => {
+                // Leaf line from the hinge to the declared open tip and the
+                // quarter swing arc from the closed leaf to the open leaf.
+                let (hx, hy) = proj_point(ann.a, projector)
+                let (cx, cy) = proj_point(ann.b, projector)
+                let (ox, oy) = proj_point(ann.c, projector)
+                out.push("<line x1=\"${f2(hx)}\" y1=\"${f2(hy)}\" x2=\"${f2(ox)}\" y2=\"${f2(oy)}\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.solid_stroke)}\" stroke-linecap=\"round\"/>")
+                let r = std.f64.hypot(cx - hx, cy - hy)
+                let sweep: i64 = if ann.arc_turn > 0 { 1 } else { 0 }
+                out.push("<path d=\"M ${f2(cx)} ${f2(cy)} A ${f2(r)} ${f2(r)} 0 0 ${sweep} ${f2(ox)} ${f2(oy)}\" fill=\"none\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.symbol_stroke)}\" stroke-linecap=\"round\"/>")
+            },
+            .WindowReveal => {
+                // Two jamb reveal lines across the host wall thickness.
+                let (ax, ay) = proj_point(ann.a, projector)
+                let (bx, by) = proj_point(ann.b, projector)
+                let (cx, cy) = proj_point(ann.c, projector)
+                let (dx, dy) = proj_point(ann.d, projector)
+                out.push("<line x1=\"${f2(ax)}\" y1=\"${f2(ay)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.solid_stroke)}\" stroke-linecap=\"round\"/>")
+                out.push("<line x1=\"${f2(cx)}\" y1=\"${f2(cy)}\" x2=\"${f2(dx)}\" y2=\"${f2(dy)}\" stroke=\"${EDGE}\" stroke-width=\"${fn3(style.solid_stroke)}\" stroke-linecap=\"round\"/>")
+            },
+            .SpaceTag => {
+                // Three deterministic fit levels: the full "name (area)"
+                // label, the declared space id, or a bare anchor dot. A tag is
+                // never placed outside its own interior span and never dropped:
+                // the dot marks the declared space centroid.
+                let (ax, ay) = proj_point(ann.a, projector)
+                let span_u = ann.span_u_um.to_f64() / 1_000_000.0 * projector.scale
+                let span_v = ann.span_v_um.to_f64() / 1_000_000.0 * projector.scale
+                let font = style.tag_font
+                let pad = font * 0.3
+                let full_w = scarpa.scene.text_width_em(ann.label) * font
+                let short_font = style.tag_font * 0.9
+                let short_w = scarpa.scene.text_width_em(ann.detail) * short_font
+                let full_fits = full_w + 2.0 * pad <= span_u && font + 2.0 * pad <= span_v && ax - full_w * 0.5 - pad >= clip_x0 && ax + full_w * 0.5 + pad <= clip_x1 && ay - font * 0.8 >= clip_y0 && ay + font * 0.6 <= clip_y1
+                let short_fits = short_w + 2.0 * pad <= span_u && short_font + 2.0 * pad <= span_v && ax - short_w * 0.5 - pad >= clip_x0 && ax + short_w * 0.5 + pad <= clip_x1 && ay - short_font * 0.8 >= clip_y0 && ay + short_font * 0.6 <= clip_y1
+                if full_fits {
+                    out.push("<rect x=\"${f2(ax - full_w * 0.5 - pad)}\" y=\"${f2(ay - font * 0.95)}\" width=\"${f2(full_w + 2.0 * pad)}\" height=\"${f2(font * 1.35)}\" fill=\"${style.knockout}\"/>")
+                    out.push("<text class=\"ann-tag\" x=\"${f2(ax - full_w * 0.5)}\" y=\"${f2(ay + font * 0.35)}\" font-size=\"${fn3(font)}\" fill=\"${ink}\">${xml_escape(ann.label)?}</text>")
+                } else if short_fits {
+                    out.push("<rect x=\"${f2(ax - short_w * 0.5 - pad)}\" y=\"${f2(ay - short_font * 0.95)}\" width=\"${f2(short_w + 2.0 * pad)}\" height=\"${f2(short_font * 1.35)}\" fill=\"${style.knockout}\"/>")
+                    out.push("<text class=\"ann-tag\" x=\"${f2(ax - short_w * 0.5)}\" y=\"${f2(ay + short_font * 0.35)}\" font-size=\"${fn3(short_font)}\" fill=\"${ink}\">${xml_escape(ann.detail)?}</text>")
+                } else if ax >= clip_x0 && ax <= clip_x1 && ay >= clip_y0 && ay <= clip_y1 {
+                    // Neither label fits the interior span: a bare anchor dot
+                    // marks the declared space (the tag is never dropped).
+                    out.push("<circle class=\"ann-tag-dot\" cx=\"${f2(ax)}\" cy=\"${f2(ay)}\" r=\"${fn3(font * 0.22)}\" fill=\"${ink}\"/>")
+                }
+            },
+            .Dimension => {
+                // Dimension line between the two anchor coordinates at the
+                // declared offset, with end ticks and the computed value text:
+                // centred below a horizontal line, right of a vertical line
+                // above its top end.
+                let (ax, ay) = proj_point(ann.a, projector)
+                let (bx, by) = proj_point(ann.b, projector)
+                out.push("<line x1=\"${f2(ax)}\" y1=\"${f2(ay)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                let dx = bx - ax
+                let dy = by - ay
+                let len = std.f64.hypot(dx, dy)
+                if len > 0.000_001 {
+                    let nx = -dy / len * style.tick
+                    let ny = dx / len * style.tick
+                    out.push("<line x1=\"${f2(ax - nx)}\" y1=\"${f2(ay - ny)}\" x2=\"${f2(ax + nx)}\" y2=\"${f2(ay + ny)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                    out.push("<line x1=\"${f2(bx - nx)}\" y1=\"${f2(by - ny)}\" x2=\"${f2(bx + nx)}\" y2=\"${f2(by + ny)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                }
+                let w = scarpa.scene.text_width_em(ann.label) * style.dim_font
+                if std.f64.abs(dx) >= std.f64.abs(dy) {
+                    let mx = (ax + bx) * 0.5
+                    let my = if ay > by { ay } else { by }
+                    out.push("<text class=\"ann-dim\" x=\"${f2(mx - w * 0.5)}\" y=\"${f2(my + style.gap * 0.75 + style.dim_font * 0.8)}\" font-size=\"${fn3(style.dim_font)}\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+                } else {
+                    // Vertical dimension: value text right-aligned to the left
+                    // of the line, just above its top end (never crossing the
+                    // line towards the drawing).
+                    let top_y = if ay < by { ay } else { by }
+                    out.push("<text class=\"ann-dim\" x=\"${f2(ax - style.gap - w)}\" y=\"${f2(top_y - style.gap)}\" font-size=\"${fn3(style.dim_font)}\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
+                }
+            },
+            .ViewMarker => {
+                // Section marker: dashed cut line at the plane, look arrows at
+                // both ends. Elevation marker: an arrow outside the plan edge
+                // pointing at the elevation. The two-line label carries the
+                // referenced core view id (wrapped at the first ':').
+                let section_marker = ann.c.x_um != 0 || ann.c.y_um != 0 || ann.c.z_um != 0 || ann.d.x_um != 0 || ann.d.y_um != 0 || ann.d.z_um != 0
+                let (ax, ay) = proj_point(ann.a, projector)
+                let (bx, by) = proj_point(ann.b, projector)
+                let label_lines = scarpa.scene.marker_label_lines(ann.label)
+                let line_h = style.marker_font * 1.2
+                if section_marker {
+                    let (cx, cy) = proj_point(ann.c, projector)
+                    let (dx, dy) = proj_point(ann.d, projector)
+                    if clip_segment_to_rect(ax, ay, bx, by, clip_x0, clip_y0, clip_x1, clip_y1) is .Some(seg) {
+                        out.push("<line x1=\"${f2(seg.0)}\" y1=\"${f2(seg.1)}\" x2=\"${f2(seg.2)}\" y2=\"${f2(seg.3)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.symbol_stroke)}\" stroke-dasharray=\"${style.symbol_dash}\"/>")
+                    }
+                    for end in [(ax, ay, cx, cy), (bx, by, dx, dy)] {
+                        out.push("<line x1=\"${f2(end.0)}\" y1=\"${f2(end.1)}\" x2=\"${f2(end.2)}\" y2=\"${f2(end.3)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.symbol_stroke)}\"/>")
+                        for barb in arrow_barb_lines(end.0, end.1, end.2, end.3, style.symbol_stroke * 2.2, style.symbol_stroke, ink) { out.push(barb.clone()) }
+                    }
+                    if std.f64.abs(ax - bx) <= std.f64.abs(ay - by) {
+                        // Vertical cut line: the label sits below its lower end.
+                        let base_y = (if ay > by { ay } else { by }) + style.gap + style.marker_font
+                        for i in 0..label_lines.len() {
+                            out.push("<text class=\"ann-marker\" x=\"${f2(ax + style.gap)}\" y=\"${f2(base_y + line_h * i.to_f64())}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
+                        }
+                    } else {
+                        // Horizontal cut line: the label sits left of its left end.
+                        for i in 0..label_lines.len() {
+                            let w = scarpa.scene.text_width_em(label_lines[i]) * style.marker_font
+                            let by_line = ay - line_h * ((label_lines.len() - 1 - i).to_f64()) + style.marker_font * 0.15
+                            out.push("<text class=\"ann-marker\" x=\"${f2(ax - style.gap - w)}\" y=\"${f2(by_line)}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
+                        }
+                    }
+                } else {
+                    // Elevation marker: tail a (outer), tip b (pointing at the plan).
+                    out.push("<line x1=\"${f2(ax)}\" y1=\"${f2(ay)}\" x2=\"${f2(bx)}\" y2=\"${f2(by)}\" stroke=\"${ink}\" stroke-width=\"${fn3(style.solid_stroke)}\"/>")
+                    for barb in arrow_barb_lines(ax, ay, bx, by, style.solid_stroke * 1.6, style.solid_stroke, ink) { out.push(barb.clone()) }
+                    let out_x = ax - bx
+                    let out_y = ay - by
+                    if std.f64.abs(out_y) >= std.f64.abs(out_x) {
+                        // Vertical arrow: label above the tail (top side) or
+                        // below it (bottom side), centred on the arrow.
+                        if out_y < 0.0 {
+                            let base_y = ay - style.gap - line_h * (label_lines.len() - 1).to_f64()
+                            for i in 0..label_lines.len() {
+                                let w = scarpa.scene.text_width_em(label_lines[i]) * style.marker_font
+                                out.push("<text class=\"ann-marker\" x=\"${f2(ax - w * 0.5)}\" y=\"${f2(base_y + line_h * i.to_f64())}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
+                            }
+                        } else {
+                            let base_y = ay + style.gap + style.marker_font
+                            for i in 0..label_lines.len() {
+                                let w = scarpa.scene.text_width_em(label_lines[i]) * style.marker_font
+                                out.push("<text class=\"ann-marker\" x=\"${f2(ax - w * 0.5)}\" y=\"${f2(base_y + line_h * i.to_f64())}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
+                            }
+                        }
+                    } else {
+                        // Horizontal arrow: label above the arrow, run outward
+                        // from the tail (never crossing the tail towards the plan).
+                        let base_y = ay - style.gap - line_h * (label_lines.len() - 1).to_f64()
+                        for i in 0..label_lines.len() {
+                            let w = scarpa.scene.text_width_em(label_lines[i]) * style.marker_font
+                            let lx = if out_x >= 0.0 { ax } else { ax - w }
+                            out.push("<text class=\"ann-marker\" x=\"${f2(lx)}\" y=\"${f2(base_y + line_h * i.to_f64())}\" font-size=\"${fn3(style.marker_font)}\" fill=\"${MUTED_INK}\">${xml_escape(label_lines[i])?}</text>")
+                        }
+                    }
+                }
+            },
         }
     }
     out
+}
+
+/// Extra drawing-unit margins (left, right, top, bottom) beyond the projected
+/// geometry rectangle that annotations need to be drawn whole: marker arrows
+/// and their two-line labels, dimension lines, ticks and value text. Measured
+/// with the same placement arithmetic and `text_width_em` table the emitter
+/// uses. Datum and grid lines are clipped by design and contribute nothing;
+/// space tags and opening graphics live inside the geometry.
+fn annotation_overhang(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, geo_x0: f64, geo_y0: f64, geo_x1: f64, geo_y1: f64, style: AnnStyle) -> (f64, f64, f64, f64) {
+    let left = 0.0
+    let right = 0.0
+    let top = 0.0
+    let bottom = 0.0
+    let line_h = style.marker_font * 1.2
+    for ann in annotations {
+        if ann.kind == .ViewMarker {
+            let section_marker = ann.c.x_um != 0 || ann.c.y_um != 0 || ann.c.z_um != 0 || ann.d.x_um != 0 || ann.d.y_um != 0 || ann.d.z_um != 0
+            let (ax, ay) = proj_point(ann.a, projector)
+            let label_lines = scarpa.scene.marker_label_lines(ann.label)
+            let n_lines = label_lines.len().to_f64()
+            let wmax = scarpa.scene.text_width_em(ann.label) * style.marker_font
+            // The wrapped label lines are no wider than the whole id; use the
+            // exact widest line instead.
+            let widest = 0.0
+            for line in label_lines {
+                let w = scarpa.scene.text_width_em(line) * style.marker_font
+                if w > widest { widest = w }
+            }
+            let _ = wmax
+            let _ = n_lines
+            if section_marker {
+                let (bx, by) = proj_point(ann.b, projector)
+                if std.f64.abs(ax - bx) <= std.f64.abs(ay - by) {
+                    let low = if ay > by { ay } else { by }
+                    let need_b = low + style.gap + style.marker_font + line_h * (label_lines.len() - 1).to_f64() - geo_y1
+                    if need_b > bottom { bottom = need_b }
+                    let need_r = ax + style.gap + widest - geo_x1
+                    if need_r > right { right = need_r }
+                    let need_l = geo_x0 - ax
+                    if need_l > left { left = need_l }
+                } else {
+                    let widest_edge = ax - style.gap - widest
+                    let need_l = geo_x0 - widest_edge
+                    if need_l > left { left = need_l }
+                    let need_t = geo_y0 - (ay - line_h * (label_lines.len() - 1).to_f64() - style.marker_font * 0.85)
+                    if need_t > top { top = need_t }
+                    let need_b = ay + style.marker_font * 0.15 - geo_y1
+                    if need_b > bottom { bottom = need_b }
+                }
+                continue
+            }
+            let (bx, by) = proj_point(ann.b, projector)
+            let out_x = ax - bx
+            let out_y = ay - by
+            if std.f64.abs(out_y) >= std.f64.abs(out_x) {
+                if out_y < 0.0 {
+                    let need = geo_y0 - (ay - style.gap - line_h * (label_lines.len() - 1).to_f64() - style.marker_font)
+                    if need > top { top = need }
+                } else {
+                    let need = ay + style.gap + style.marker_font + line_h * (label_lines.len() - 1).to_f64() - geo_y1
+                    if need > bottom { bottom = need }
+                }
+                let half = widest * 0.5
+                let need_l = geo_x0 - (ax - half)
+                if need_l > left { left = need_l }
+                let need_r = ax + half - geo_x1
+                if need_r > right { right = need_r }
+            } else {
+                let base_y = ay - style.gap - line_h * (label_lines.len() - 1).to_f64()
+                let need_t = geo_y0 - (base_y - style.marker_font)
+                if need_t > top { top = need_t }
+                if out_x >= 0.0 {
+                    let need_r = ax + widest - geo_x1
+                    if need_r > right { right = need_r }
+                } else {
+                    let need_l = geo_x0 - (ax - widest)
+                    if need_l > left { left = need_l }
+                }
+                // the label sits above the arrow's tail: its vertical band is
+                // far inside the geometry's vertical extent on the ±X edges
+                let need_b = (base_y + line_h * (label_lines.len() - 1).to_f64()) - geo_y1
+                if need_b > bottom { bottom = need_b }
+            }
+        } else if ann.kind == .Dimension {
+            let (ax, ay) = proj_point(ann.a, projector)
+            let (bx, by) = proj_point(ann.b, projector)
+            let w = scarpa.scene.text_width_em(ann.label) * style.dim_font
+            if std.f64.abs(by - ay) <= 0.000_001 {
+                let line_y = ay
+                let low = line_y + style.gap * 0.75 + style.dim_font * 1.8 - geo_y1
+                if low > bottom { bottom = low }
+                let high = geo_y0 - (line_y - style.tick)
+                if high > top { top = high }
+                let need_l = geo_x0 - (if ax < bx { ax } else { bx })
+                if need_l > left { left = need_l }
+                let need_r = (if ax > bx { ax } else { bx }) - geo_x1
+                if need_r > right { right = need_r }
+            } else {
+                let top_y = if ay < by { ay } else { by }
+                let high = geo_y0 - (top_y - style.gap - style.dim_font)
+                if high > top { top = high }
+                let low = (if ay > by { ay } else { by }) + style.tick - geo_y1
+                if low > bottom { bottom = low }
+                let need_l = geo_x0 - (ax - style.gap - w)
+                if need_l > left { left = need_l }
+                let need_r = ax + style.tick - geo_x1
+                if need_r > right { right = need_r }
+            }
+        }
+    }
+    (left, right, top, bottom)
 }
 
 /// Render one view into a sheet rectangle (millimetres, sheet coordinates)
@@ -1684,6 +2106,24 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
         ux: view.up.x, uy: view.up.y, uz: view.up.z,
         min_u: min_u, max_v: max_v, scale: mm_per_m, ox: ox, oy: oy,
     }
+    // Annotation fit: marker arrows/labels and dimension text must lie inside
+    // the panel clip rectangle around the exact-scale geometry. A panel can
+    // shift its geometry (datum gutter) but never rescale; an annotation that
+    // does not fit fails typed rather than being clipped or drawn outside.
+    let geo_x0 = ox
+    let geo_y0 = oy
+    let geo_x1 = ox + need_w
+    let geo_y1 = oy + need_h
+    let over = annotation_overhang(draw.annotations, projector, geo_x0, geo_y0, geo_x1, geo_y1, panel_style())
+    let slack = 0.02
+    let need_left = over.0 + slack - (geo_x0 - clip_x0)
+    let need_right = over.1 + slack - (clip_x1 - geo_x1)
+    let need_top = over.2 + slack - (geo_y0 - clip_y0)
+    let need_bottom = over.3 + slack - (clip_y1 - geo_y1)
+    if need_left > 0.0 || need_right > 0.0 || need_top > 0.0 || need_bottom > 0.0 {
+        let worst = std.f64.max(std.f64.max(need_left, need_right), std.f64.max(need_top, need_bottom))
+        fail .Unsupported { feature: "sheet view annotations", detail: "view ${view.view_id} at 1:${scale_denominator} has annotations that need ${fmt_fixed(worst, 1)} mm more margin than its ${fmt_fixed(rect_w, 1)} x ${fmt_fixed(rect_h, 1)} mm panel provides (left ${fmt_fixed(need_left, 1)}, right ${fmt_fixed(need_right, 1)}, top ${fmt_fixed(need_top, 1)}, bottom ${fmt_fixed(need_bottom, 1)} mm); use a larger scale denominator or fewer panels" }
+    }
     let lines: Vec<str> = []
     let materials: Vec<str> = []
     let neutral_used = false
@@ -1697,7 +2137,7 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
         quad_count = fragments.len()
         let used = Set.new<str>()
         for poly in fragments {
-            for line in panel_screen_lines(poly) { lines.push(line.clone()) }
+            for line in panel_screen_lines(poly, draw.cut_active) { lines.push(line.clone()) }
             if !poly.material_id.is_empty() { let _ = used.insert(poly.material_id.clone()) }
             if poly.material_id.is_empty() || poly.role == .NeutralUnmapped || poly.colour == scarpa.scene.POCHE_COLOUR.clone() { neutral_used = true }
         }
@@ -1710,9 +2150,9 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
         let legend = scarpa.scene.legend(scene, ordered)
         for swatch in legend.swatches { materials.push(swatch.id.clone()) }
         neutral_used = legend.neutral_used
-        for line in panel_axis_lines(ordered, projector) { lines.push(line.clone()) }
+        for line in panel_axis_lines(ordered, projector, draw.cut_active) { lines.push(line.clone()) }
     }
-    let annotation_lines = panel_annotation_lines(draw.annotations, projector, clip_x0, clip_y0, clip_x1, clip_y1, gutter.clip_left)?
+    let annotation_lines = annotation_emit(draw.annotations, projector, clip_x0, clip_y0, clip_x1, clip_y1, panel_style(), gutter.clip_left)?
     for line in annotation_lines { lines.push(line.clone()) }
     ViewPanel {
         lines: lines,
