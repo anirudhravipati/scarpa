@@ -76,12 +76,29 @@ pub struct LayerReference {
     pub attachment: LayerAttachment,
 }
 
+/// Exterior/interior designation of a declared assembly. A declared role, not
+/// inferred from the datum face: the datum face is never presumed exterior.
+/// `Exterior` marks an exterior envelope element or an external element
+/// (facade walls, roof slabs, ground-contact slabs, external columns/beams and
+/// outbuildings); `Interior` marks an interior element (partitions,
+/// inter-storey slabs, internal screens and raised floors). Undeclared by
+/// default.
+@derive(std.Json, std.Eq, Copy)
+pub enum Environment {
+    Exterior,
+    Interior,
+}
+
 @derive(std.Json, std.Eq)
 pub struct Assembly {
     pub schema_version: u64 = 1,
     pub substrate_id: str,
     pub layers: Vec<LayerReference>,
     pub policy: LayerPolicy,
+    /// Declared exterior/interior designation; omitted from JSON when
+    /// undeclared and excluded from the design fingerprint (drawing and
+    /// classification metadata, not evaluated geometry).
+    @std.Json(omit_empty) pub environment: Option<Environment> = .None,
 }
 
 @derive(std.Json, std.Eq, Copy)

@@ -244,7 +244,7 @@ pub struct Vec3 {
     pub z: f64,
 }
 
-@derive(std.Eq, Copy)
+@derive(std.Json, std.Eq, Copy)
 pub enum CutLook {
     TowardNegativeAxis,
     TowardPositiveAxis,
@@ -320,7 +320,7 @@ pub fn view_top_projection() -> ViewDefinition {
 /// whose normal is the view direction. Named by world axis only (+X, -X, +Y,
 /// -Y); no compass name is derived because the core declares no interpreted
 /// site north (see docs/scene.md).
-@derive(std.Eq, Copy)
+@derive(std.Json, std.Eq, Copy)
 pub enum ElevationSide {
     NegativeX,
     PositiveX,
@@ -836,19 +836,169 @@ pub struct SceneProfileRegion {
 
 @derive(std.Eq, Copy)
 pub enum AnnotationKind {
+    /// Dashed level datum line with a labelled elevation (elevations, sections).
     LevelDatum,
+    /// Declared grid axis line (Plan) or projected grid line (elevation,
+    /// section, where the grid family runs parallel to the view direction).
     GridAxis,
+    /// Grid bubble: a circle carrying the grid axis label at the line end.
+    GridBubble,
+    /// Door swing: a leaf line from the hinge to the declared open position
+    /// with a quarter swing arc from the closed leaf to the open leaf. Only
+    /// `Door` openings with a declared swing produce one.
+    DoorSwing,
+    /// Window reveal lines: the two jamb lines across the host wall thickness
+    /// at the opening's jambs (the plan sill/head graphics of a `Window`).
+    WindowReveal,
+    /// Space tag at a declared space's footprint: the space name and area
+    /// (or its id short form) anchored inside the declared footprint.
+    SpaceTag,
+    /// Section/elevation view marker: cut line with look arrows (section) or
+    /// an arrow pointing at the elevation (elevation), labelled with the
+    /// referenced view id.
+    ViewMarker,
+    /// Linear dimension between two stable anchors, with extension lines and
+    /// the computed value text.
+    Dimension,
 }
 
-/// A view annotation line in world micrometres with a core-owned label. Only
-/// produced from declared levels and grids; never inferred.
+/// A view annotation in world micrometres with a core-owned label. Produced
+/// only from declared levels, grids, openings, spaces, dimensions and view
+/// markers; never inferred. `a`/`b` are the primary segment; `c`/`d` carry
+/// the secondary points of a kind (extension-line anchors for a dimension,
+/// arc centre and arrow tips for other kinds) and are the zero point when
+/// unused.
 @derive(std.Eq)
 pub struct SceneAnnotation {
     pub kind: AnnotationKind,
     pub label: str,
     pub a: scarpa.model.Point3,
     pub b: scarpa.model.Point3,
+    pub c: scarpa.model.Point3 = scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+    pub d: scarpa.model.Point3 = scarpa.model.Point3 { x_um: 0, y_um: 0, z_um: 0 },
+    /// World radius/size of a circular symbol (grid bubble) or arc radius
+    /// (door leaf); 0 when unused.
+    pub radius_um: i64 = 0,
+    /// Secondary text: a space id short form (SpaceTag), the referenced view
+    /// id (ViewMarker), an opening id (DoorSwing/WindowReveal), the dimension
+    /// id (Dimension); empty when unused.
+    pub detail: str = "",
+    /// Computed numeric value in micrometres for a measured annotation (the
+    /// dimension length, the space floor area in square micrometres is NOT
+    /// stored here: `value_um` is a length); 0 when unused.
+    pub value_um: i64 = 0,
+    /// Clear interior span along world X at the anchor (SpaceTag), um.
+    pub span_u_um: i64 = 0,
+    /// Clear interior span along world Y at the anchor (SpaceTag), um.
+    pub span_v_um: i64 = 0,
+    /// Signed quarter-turn direction of a door swing arc (+1 counterclockwise
+    /// from the closed leaf to the open leaf, -1 clockwise); 0 when unused.
+    pub arc_turn: i64 = 0,
 }
+
+/// Evaluated world bounds of one entity's solids (prisms, height cells and
+/// profile regions), kept so dimension anchors can reference an entity's
+/// extent planes without re-evaluating a recipe.
+@derive(std.Eq)
+pub struct SceneEntityBounds {
+    pub entity_id: str,
+    pub has_geometry: bool,
+    pub min_um: scarpa.model.Point3,
+    pub max_um: scarpa.model.Point3,
+}
+
+/// Evaluated door swing in world horizontal geometry (z carried by the
+/// opening band). The hinge sits at the declared jamb on the declared swing
+/// face; `closed_tip` is the closed leaf tip across the opening and
+/// `open_tip` the leaf rotated a quarter turn toward the declared swing side.
+@derive(std.Eq)
+pub struct SceneSwing {
+    pub opening_id: str,
+    pub hinge: scarpa.model.Point3,
+    pub closed_tip: scarpa.model.Point3,
+    pub open_tip: scarpa.model.Point3,
+    pub leaf_um: i64,
+    pub arc_turn: i64,
+    pub min_z_um: i64,
+    pub max_z_um: i64,
+}
+
+/// Evaluated window reveal lines: the two jamb lines across the host wall
+/// thickness from the declared datum face (`outer`) to the opposite face
+/// (`inner`).
+@derive(std.Eq)
+pub struct SceneReveal {
+    pub opening_id: str,
+    pub a_outer: scarpa.model.Point3,
+    pub a_inner: scarpa.model.Point3,
+    pub b_outer: scarpa.model.Point3,
+    pub b_inner: scarpa.model.Point3,
+    pub min_z_um: i64,
+    pub max_z_um: i64,
+}
+
+/// One declared space's tag anchor: the interior point of its authored
+/// footprint centre line, the closed-form floor area and the clear interior
+/// spans at that anchor. Declared spaces only; never an inferred room.
+@derive(std.Eq)
+pub struct SceneSpaceTag {
+    pub space_id: str,
+    pub name: str,
+    pub level_id: str,
+    pub area_m2: f64,
+    pub anchor: scarpa.model.Point3,
+    pub area_text: str,
+    pub full_text: str,
+    pub span_u_um: i64,
+    pub span_v_um: i64,
+}
+
+/// One resolved author-declared dimension: the computed value in micrometres
+/// from the evaluated anchors and the anchor chord base points the view
+/// builder offsets the dimension line from.
+@derive(std.Eq)
+pub struct SceneDimension {
+    pub id: str,
+    pub direction: u8,
+    pub value_um: i64,
+    pub from_coord_um: i64,
+    pub to_coord_um: i64,
+    pub from_base: scarpa.model.Point3,
+    pub to_base: scarpa.model.Point3,
+    pub offset_um: i64,
+    pub label: str,
+}
+
+/// One evaluated layer band of a declared material stack (constant layer
+/// thickness and its palette colour), kept for multi-layer profile poche.
+@derive(std.Eq)
+pub struct SceneLayerBand {
+    pub material_id: str,
+    pub thickness_um: i64,
+    pub colour: str,
+    pub layer_index: u64,
+}
+
+/// Evaluated declared stack of one entity: total declared thickness and the
+/// ordered bands. Constant-thickness layers only; a stack with a distributed
+/// thickness expression is not banded.
+@derive(std.Eq)
+pub struct SceneEntityStack {
+    pub entity_id: str,
+    pub total_um: i64,
+    pub bands: Vec<SceneLayerBand>,
+}
+
+/// One resolved view marker: the referenced view's core view id and the
+/// parsed reference used to draw it on plans.
+@derive(std.Eq)
+pub struct SceneMarker {
+    pub id: str,
+    /// Core view id of the referenced view (e.g. `section:x=44.5m`).
+    pub view_id: str,
+    pub view: scarpa.annotations.MarkerView,
+}
+
 
 /// Result of selecting a Scene for one view: exact axis draw quads (the axis
 /// path) OR general convex polygons (the field of general geometry), plus
@@ -917,6 +1067,20 @@ pub struct Scene {
     pub levels: Vec<scarpa.datums.Level>,
     pub grids: Vec<scarpa.datums.Grid>,
     pub has_general_geometry: bool,
+    /// Evaluated world bounds per entity (dimension anchors).
+    pub entity_bounds: Vec<SceneEntityBounds> = [],
+    /// Evaluated door swings and window reveals (declared openings only).
+    pub swings: Vec<SceneSwing> = [],
+    pub reveals: Vec<SceneReveal> = [],
+    /// Declared space tags (declared spaces with an authored footprint bound
+    /// to a declared level).
+    pub space_tags: Vec<SceneSpaceTag> = [],
+    /// Resolved author-declared dimensions (values from evaluated geometry).
+    pub dimensions: Vec<SceneDimension> = [],
+    /// Resolved view markers (validated against declared views).
+    pub markers: Vec<SceneMarker> = [],
+    /// Evaluated declared material stacks per entity (multi-layer poche).
+    pub entity_stacks: Vec<SceneEntityStack> = [],
 }
 
 /// Indices into `scene.faces` visible in `view`, in canonical Scene order.
@@ -1735,6 +1899,309 @@ fn region_world_bounds(frame: scarpa.contracts.Frame, axis: scarpa.geometry.Extr
     (minimum, maximum)
 }
 
+// ------------------------------------------- declared annotation resolve ----
+
+fn entity_bounds_of(bounds: [SceneEntityBounds], entity_id: str) -> Option<SceneEntityBounds> {
+    for entry in bounds {
+        if entry.entity_id == entity_id { return .Some(entry.clone()) }
+    }
+    .None
+}
+
+/// Walk a host's aperture subtract chain to its outer extrusion rectangle (the
+/// wall's local-frame outline). Profile/extrusion hosts with a non-prismatic
+/// root return `None`.
+fn host_outer_rect(component: scarpa.geometry.Component) -> Option<scarpa.geometry.Rect2> {
+    let tree = component.source.tree
+    let node_id = tree.root
+    let steps: u64 = 0
+    while steps < 64 {
+        if node_id >= tree.nodes.len() { return .None }
+        match tree.nodes[node_id].operation.clone() {
+            .Subtract { left, .. } => { node_id = left },
+            .Extrusion { rectangle, .. } => { return .Some(rectangle) },
+            _ => { return .None },
+        }
+        steps += 1
+    }
+    .None
+}
+
+/// Nearest point on the footprint's horizontal centre line that lies inside
+/// the authored profile: the interior span along X at the bounds mid-height
+/// (the interval containing the horizontal centre when one does, otherwise
+/// the widest interval), and its midpoint. Closed-form via `line_intervals`.
+fn footprint_interior_point(profile: scarpa.profile.Profile2D, min_x_um: i64, min_y_um: i64, max_x_um: i64, max_y_um: i64) -> (i64, i64, i64, i64, i64, i64) fails { scarpa.model.ModelError } {
+    let x_mid = (min_x_um + max_x_um) / 2
+    let y_mid = (min_y_um + max_y_um) / 2
+    let horizontal = scarpa.profile.line_intervals(profile, 0.0, 1.0, y_mid.to_f64())?
+    // n = (0, 1): t = -x, so an interval (t0, t1) is x in (-t1, -t0).
+    let x0 = min_x_um
+    let x1 = max_x_um
+    let x_found = false
+    let x_widest_lo = min_x_um
+    let x_widest_hi = max_x_um
+    let x_widest = -1.0
+    for pair in horizontal {
+        let lo = -pair.1
+        let hi = -pair.0
+        if hi - lo > x_widest { x_widest = hi - lo; x_widest_lo = std.f64.round(lo).to_i64(); x_widest_hi = std.f64.round(hi).to_i64() }
+        if !x_found && lo <= x_mid.to_f64() && hi >= x_mid.to_f64() {
+            x0 = std.f64.round(lo).to_i64()
+            x1 = std.f64.round(hi).to_i64()
+            x_found = true
+        }
+    }
+    if !x_found {
+        x0 = x_widest_lo
+        x1 = x_widest_hi
+    }
+    let anchor_x = (x0 + x1) / 2
+    let vertical = scarpa.profile.line_intervals(profile, 1.0, 0.0, anchor_x.to_f64())?
+    // n = (1, 0): t = y.
+    let y0 = min_y_um
+    let y1 = max_y_um
+    let y_found = false
+    let y_widest_lo = min_y_um
+    let y_widest_hi = max_y_um
+    let y_widest = -1.0
+    for pair in vertical {
+        if pair.1 - pair.0 > y_widest { y_widest = pair.1 - pair.0; y_widest_lo = std.f64.round(pair.0).to_i64(); y_widest_hi = std.f64.round(pair.1).to_i64() }
+        if !y_found && pair.0 <= y_mid.to_f64() && pair.1 >= y_mid.to_f64() {
+            y0 = std.f64.round(pair.0).to_i64()
+            y1 = std.f64.round(pair.1).to_i64()
+            y_found = true
+        }
+    }
+    if !y_found {
+        y0 = y_widest_lo
+        y1 = y_widest_hi
+    }
+    let anchor_y = (y0 + y1) / 2
+    (anchor_x, anchor_y, x1 - x0, y1 - y0, x0, y0)
+}
+
+/// Space tags for declared spaces that carry an authored footprint and a
+/// declared level binding. A space without a footprint has no area and no
+/// anchor and is not tagged; nothing is inferred.
+fn build_space_tags(building: scarpa.model.Building) -> Vec<SceneSpaceTag> fails { scarpa.model.ModelError } {
+    let out: Vec<SceneSpaceTag> = []
+    for entry in building.entities.spaces {
+        let space = entry.value
+        let .Some(level_id) = space.level_id.clone() else { continue }
+        let .Some(profile) = space.footprint.clone() else { continue }
+        let report = scarpa.spaces.space_report(building, entry.entity_id)?
+        let .Some(area_m2) = report.floor_area_m2 else { continue }
+        let (min_x, min_y, max_x, max_y) = profile.bounds_um()?
+        let (ax, ay, span_u, span_v, _, _) = footprint_interior_point(profile, min_x, min_y, max_x, max_y)?
+        let area_text = "${fmt_fixed(area_m2, 3)} m²"
+        out.push(SceneSpaceTag {
+            space_id: entry.entity_id.clone(),
+            name: space.name.clone(),
+            level_id: level_id,
+            area_m2: area_m2,
+            anchor: point3(ax, ay, 0),
+            area_text: area_text.clone(),
+            full_text: "${space.name} (${area_text})",
+            span_u_um: span_u,
+            span_v_um: span_v,
+        })
+    }
+    out
+}
+
+/// Evaluated door swings (declared swings on declared `Door` openings only)
+/// and window reveal lines (every declared `Window` opening). Local-frame
+/// points are transformed by the host frame; a non-quarter-turn host fails
+/// typed because openings are only supported on identity-frame hosts.
+fn build_opening_graphics(building: scarpa.model.Building) -> (Vec<SceneSwing>, Vec<SceneReveal>) fails { scarpa.model.ModelError } {
+    let swings: Vec<SceneSwing> = []
+    let reveals: Vec<SceneReveal> = []
+    for entry in building.entities.openings {
+        let opening = entry.value
+        let component = building.entities.geometry(opening.host_entity_id)?
+        let frame = component.source.frame
+        if !scarpa.contracts.yaw_is_quarter_turn(frame.yaw_millidegrees) {
+            fail .Unsupported { feature: "opening graphic on a rotated host", detail: "opening ${entry.entity_id} sits on a non-quarter-turn host frame; its swing and reveal graphics are not defined" }
+        }
+        let .Some(rect) = host_outer_rect(component) else {
+            fail .Unsupported { feature: "opening graphic on a profile host", detail: "opening ${entry.entity_id} sits on a host whose outer solid is not a rectangular extrusion; swing and reveal graphics are not defined" }
+        }
+        let u0 = opening.min_u_um
+        let u1 = checked_add(opening.min_u_um, opening.width_um)?
+        let min_z = opening.min_v_um
+        let max_z = checked_add(opening.min_v_um, opening.height_um)?
+        let local_min_y = rect.min.y_um
+        let local_max_y = rect.max.y_um
+        if opening.kind == .Window {
+            // Reveal lines sit across the host wall thickness from the
+            // declared datum face (outer) to the opposite face (inner).
+            let outer_y = match component.source.datum {
+                .NegativeY => local_min_y,
+                .PositiveY => local_max_y,
+                _ => fail .Unsupported { feature: "window reveal on a non-vertical host datum", detail: "window ${entry.entity_id} host datum is not the -Y or +Y face; reveal lines are not defined" },
+            }
+            let inner_y = if outer_y == local_min_y { local_max_y } else { local_min_y }
+            let a_outer = scarpa.geometry.transform_point(point3(u0, outer_y, 0), frame)?
+            let a_inner = scarpa.geometry.transform_point(point3(u0, inner_y, 0), frame)?
+            let b_outer = scarpa.geometry.transform_point(point3(u1, outer_y, 0), frame)?
+            let b_inner = scarpa.geometry.transform_point(point3(u1, inner_y, 0), frame)?
+            reveals.push(SceneReveal { opening_id: entry.entity_id.clone(), a_outer: a_outer, a_inner: a_inner, b_outer: b_outer, b_inner: b_inner, min_z_um: min_z, max_z_um: max_z })
+        }
+    }
+    for spec in building.door_swings {
+        let .Some(index) = building.entities.index.openings.lookup(spec.opening_id) else {
+            fail .UnknownId { kind: "opening", id: spec.opening_id.clone() }
+        }
+        if index >= building.entities.openings.len() { fail .UnknownId { kind: "opening", id: spec.opening_id.clone() } }
+        let entry = building.entities.openings[index]
+        let opening = entry.value
+        if opening.kind != .Door {
+            fail .InvalidModel { detail: "door swing declared for opening ${spec.opening_id}, which is not a Door opening; window openings never carry a swing" }
+        }
+        let component = building.entities.geometry(opening.host_entity_id)?
+        let frame = component.source.frame
+        let .Some(rect) = host_outer_rect(component) else {
+            fail .Unsupported { feature: "door swing on a profile host", detail: "door ${spec.opening_id} sits on a host whose outer solid is not a rectangular extrusion; the swing is not defined" }
+        }
+        let u0 = opening.min_u_um
+        let u1 = checked_add(opening.min_u_um, opening.width_um)?
+        let leaf = opening.width_um
+        let y_swing = if spec.toward_positive_y { rect.max.y_um } else { rect.min.y_um }
+        let hinge_u = if spec.hinge_at_max_u { u1 } else { u0 }
+        let other_u = if spec.hinge_at_max_u { u0 } else { u1 }
+        let s_u: i64 = if spec.hinge_at_max_u { -1 } else { 1 }
+        let dy: i64 = if spec.toward_positive_y { 1 } else { -1 }
+        let hinge = scarpa.geometry.transform_point(point3(hinge_u, y_swing, 0), frame)?
+        let closed_tip = scarpa.geometry.transform_point(point3(other_u, y_swing, 0), frame)?
+        let open_tip = scarpa.geometry.transform_point(point3(hinge_u, y_swing + dy * leaf, 0), frame)?
+        swings.push(SceneSwing {
+            opening_id: spec.opening_id.clone(),
+            hinge: hinge,
+            closed_tip: closed_tip,
+            open_tip: open_tip,
+            leaf_um: leaf,
+            arc_turn: s_u * dy,
+            min_z_um: opening.min_v_um,
+            max_z_um: checked_add(opening.min_v_um, opening.height_um)?,
+        })
+    }
+    (swings, reveals)
+}
+
+fn checked_add(a: i64, b: i64) -> i64 fails { scarpa.model.ModelError } {
+    scarpa.geometry.checked_add_um(a, b)?
+}
+
+/// Exact world axis and sign of an anchor normal, or typed `Unsupported` for
+/// an oblique normal (a rotated or non-axis anchor).
+fn anchor_exact_axis(normal: scarpa.contracts.Normal, feature: str) -> (u8, i64) fails { scarpa.model.ModelError } {
+    if normal.x_milli == 1000 { (0u8, 1) }
+    else if normal.x_milli == -1000 { (0u8, -1) }
+    else if normal.y_milli == 1000 { (1u8, 1) }
+    else if normal.y_milli == -1000 { (1u8, -1) }
+    else if normal.z_milli == 1000 { (2u8, 1) }
+    else if normal.z_milli == -1000 { (2u8, -1) }
+    else { fail .Unsupported { feature: feature.clone(), detail: "the anchor normal (${normal.x_milli}, ${normal.y_milli}, ${normal.z_milli}) milli-units is not an exact world axis; oblique anchors are not measurable" } }
+}
+
+/// Measured coordinate and representative base point of one dimension anchor.
+fn anchor_point(building: scarpa.model.Building, anchor: scarpa.annotations.DimensionAnchor, entity_bounds: [SceneEntityBounds], bounds: SceneBounds, spec_id: str) -> (i64, scarpa.model.Point3) fails { scarpa.model.ModelError } {
+    let cx = (bounds.min_x_um + bounds.max_x_um) / 2
+    let cy = (bounds.min_y_um + bounds.max_y_um) / 2
+    match anchor {
+        .EntityFace { entity_id, face } => {
+            let component = building.entities.geometry(entity_id)?
+            let normal = component.source.frame.world_normal(face)
+            let (axis, sign) = anchor_exact_axis(normal, "oblique dimension anchor")?
+            let .Some(entry) = entity_bounds_of(entity_bounds, entity_id) else {
+                fail .InvalidModel { detail: "dimension ${spec_id} anchor entity ${entity_id} has no evaluated geometry" }
+            }
+            if !entry.has_geometry { fail .InvalidModel { detail: "dimension ${spec_id} anchor entity ${entity_id} has no evaluated geometry" } }
+            let coord = if axis == 0 { if sign > 0 { entry.max_um.x_um } else { entry.min_um.x_um } } else if axis == 1 { if sign > 0 { entry.max_um.y_um } else { entry.min_um.y_um } } else { if sign > 0 { entry.max_um.z_um } else { entry.min_um.z_um } }
+            let base = point3((entry.min_um.x_um + entry.max_um.x_um) / 2, (entry.min_um.y_um + entry.max_um.y_um) / 2, (entry.min_um.z_um + entry.max_um.z_um) / 2)
+            (coord, base)
+        },
+        .Grid { grid_id, axis_label } => {
+            let .Some(grid) = scarpa.datums.find_grid(building.grids, grid_id) else {
+                fail .UnknownId { kind: "grid", id: grid_id.clone() }
+            }
+            let .Some(grid_axis) = scarpa.datums.find_grid_axis(grid, axis_label) else {
+                fail .UnknownId { kind: "grid axis", id: "${grid_id}/${axis_label}" }
+            }
+            let (n, _) = scarpa.datums.grid_frame(grid)
+            if std.f64.abs(n.0) > 0.000_000_001 && std.f64.abs(n.1) > 0.000_000_001 {
+                fail .Unsupported { feature: "oblique dimension anchor", detail: "grid ${grid_id} is not axis-aligned (direction ${grid.direction_millidegrees} millidegrees); an oblique grid axis is not measurable" }
+            }
+            let on_x = std.f64.abs(n.0) > 0.5
+            let n_axis: i64 = if on_x { if n.0 > 0.0 { 1 } else { -1 } } else { if n.1 > 0.0 { 1 } else { -1 } }
+            if on_x {
+                let coord = grid.origin_um.x_um + grid_axis.offset_um * n_axis
+                (coord, point3(coord, cy, 0))
+            } else {
+                let coord = grid.origin_um.y_um + grid_axis.offset_um * n_axis
+                (coord, point3(cx, coord, 0))
+            }
+        },
+        .LevelDatum { level_id } => {
+            let .Some(level) = scarpa.datums.find_level(building.levels, level_id) else {
+                fail .UnknownId { kind: "level", id: level_id.clone() }
+            }
+            (level.elevation_um, point3(cx, cy, level.elevation_um))
+        },
+        .Port { port_id } => {
+            let port = building.entities.port(port_id)?
+            let (axis, _) = anchor_exact_axis(port.outward_normal, "oblique dimension anchor")?
+            let coord = if axis == 0 { port.position.x_um } else if axis == 1 { port.position.y_um } else { port.position.z_um }
+            (coord, port.position)
+        },
+    }
+}
+
+fn build_dimensions(building: scarpa.model.Building, entity_bounds: [SceneEntityBounds], bounds: SceneBounds) -> Vec<SceneDimension> fails { scarpa.model.ModelError } {
+    let out: Vec<SceneDimension> = []
+    for spec in building.dimensions {
+        let (from_coord, from_base) = anchor_point(building, spec.from, entity_bounds, bounds, spec.id)?
+        let (to_coord, to_base) = anchor_point(building, spec.to, entity_bounds, bounds, spec.id)?
+        let diff = to_coord - from_coord
+        let value = if diff < 0 { -diff } else { diff }
+        let label = "${fmt_fixed(value.to_f64() / 1_000_000.0, 3)} m"
+        out.push(SceneDimension {
+            id: spec.id.clone(),
+            direction: spec.direction,
+            value_um: value,
+            from_coord_um: from_coord,
+            to_coord_um: to_coord,
+            from_base: from_base,
+            to_base: to_base,
+            offset_um: spec.offset_um,
+            label: label,
+        })
+    }
+    out
+}
+
+fn build_markers(building: scarpa.model.Building) -> Vec<SceneMarker> fails { scarpa.model.ModelError } {
+    let out: Vec<SceneMarker> = []
+    for marker in building.view_markers {
+        let view_id = match marker.view.clone() {
+            .Elevation { side } => view_directional_elevation(side).view_id.clone(),
+            .Section { axis, position_um, look } => {
+                if axis > 1 { fail .Unsupported { feature: "oblique section marker", detail: "view marker ${marker.id} names a section on axis ${axis}; only axis-aligned sections exist" } }
+                if axis == 0 { view_section_cut_x(position_um, look).view_id.clone() } else { view_section_cut_y(position_um, look).view_id.clone() }
+            },
+            .PlanCut { level_id, cut_height_um } => {
+                let .Some(level) = scarpa.datums.find_level(building.levels, level_id) else {
+                    fail .UnknownId { kind: "level", id: level_id.clone() }
+                }
+                view_plan_cut(level_id, cut_height_um, level.elevation_um)?.view_id.clone()
+            },
+        }
+        out.push(SceneMarker { id: marker.id.clone(), view_id: view_id, view: marker.view.clone() })
+    }
+    out
+}
+
 /// Build the view-neutral Scene from the shared evaluated model.
 pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.model.ModelError } {
     let swatches = material_palette(building.materials)
@@ -1757,6 +2224,8 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
     let boxes: Vec<SceneBox> = []
     let polygons: Vec<ScenePolygon> = []
     let regions: Vec<SceneProfileRegion> = []
+    let entity_bounds: Vec<SceneEntityBounds> = []
+    let entity_stacks: Vec<SceneEntityStack> = []
     let profile_region_count: u64 = 0
     let exact_profile_polygonal = false
     let tessellated_arc_profiles = false
@@ -1769,6 +2238,7 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         let id = building.entities.geometry[g].entity_id.clone()
         let component = building.entities.geometry[g].value.clone()
         let evaluated = component.source.evaluate()?
+        let ent_bounds = SceneBounds.empty()
         let raster_solid_count = evaluated.backend.prisms.len() + evaluated.backend.height_cells.len()
         let solid_count = raster_solid_count + evaluated.backend.profiles.len()
         if solid_count > building.budget.max_evaluated_solids { fail .InvalidModel { detail: "evaluated solids exceed the declared host budget" } }
@@ -1818,12 +2288,28 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         for i in 0..evaluated.backend.prisms.len() {
             let prism = evaluated.backend.prisms[i]
             bounds = bound_update(bounds, prism.rectangle.min.x_um, prism.rectangle.max.x_um, prism.rectangle.min.y_um, prism.rectangle.max.y_um, prism.base_z_um, prism.top_z_um)
+            ent_bounds = bound_update(ent_bounds, prism.rectangle.min.x_um, prism.rectangle.max.x_um, prism.rectangle.min.y_um, prism.rectangle.max.y_um, prism.base_z_um, prism.top_z_um)
         }
         for i in 0..evaluated.backend.height_cells.len() {
             let cell = evaluated.backend.height_cells[i]
             bounds = bound_update(bounds, cell.rectangle.min.x_um, cell.rectangle.max.x_um, cell.rectangle.min.y_um, cell.rectangle.max.y_um, cell.base_z_um, cell.top_z_um)
+            ent_bounds = bound_update(ent_bounds, cell.rectangle.min.x_um, cell.rectangle.max.x_um, cell.rectangle.min.y_um, cell.rectangle.max.y_um, cell.base_z_um, cell.top_z_um)
         }
         let stack_opt = building.entities.optional_material_stack(id)
+        if stack_opt is .Some(stack) {
+            let bands: Vec<SceneLayerBand> = []
+            let total: i64 = 0
+            let constant = true
+            for li in 0..stack.layers.len() {
+                let layer = stack.layers[li]
+                if layer.thickness_um is .Some(_) { constant = false }
+                if layer.base.thickness_um > 0 {
+                    total += layer.base.thickness_um
+                    bands.push(SceneLayerBand { material_id: layer.base.material_id.clone(), thickness_um: layer.base.thickness_um, colour: swatch_colour(swatches, layer.base.material_id), layer_index: li })
+                }
+            }
+            if constant { entity_stacks.push(SceneEntityStack { entity_id: id.clone(), total_um: total, bands: bands }) }
+        }
         let patches: Vec<scarpa.quantities.EvaluatedMaterialPatch> = match stack_opt {
             .Some(_) => {
                 let evaluated_patches = scarpa.quantities.evaluated_material_patches(building, id)?
@@ -1965,10 +2451,16 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
                 profile_region_count += 1
                 let bounds_pair = region_world_bounds(solid.frame, part.axis, part.profile, part.start_um, part.end_um)?
                 bounds = bound_update(bounds, bounds_pair.0.x_um, bounds_pair.1.x_um, bounds_pair.0.y_um, bounds_pair.1.y_um, bounds_pair.0.z_um, bounds_pair.1.z_um)
+                ent_bounds = bound_update(ent_bounds, bounds_pair.0.x_um, bounds_pair.1.x_um, bounds_pair.0.y_um, bounds_pair.1.y_um, bounds_pair.0.z_um, bounds_pair.1.z_um)
             }
         }
+        entity_bounds.push(SceneEntityBounds { entity_id: id.clone(), has_geometry: ent_bounds.has_geometry, min_um: point3(ent_bounds.min_x_um, ent_bounds.min_y_um, ent_bounds.min_z_um), max_um: point3(ent_bounds.max_x_um, ent_bounds.max_y_um, ent_bounds.max_z_um) })
     }
     if entity_count == 0 { fail .InvalidModel { detail: "building has no geometry components to render" } }
+    let space_tags = build_space_tags(building)?
+    let (swings, reveals) = build_opening_graphics(building)?
+    let dimensions = build_dimensions(building, entity_bounds, bounds)?
+    let markers = build_markers(building)?
     let design = building.design_hash()
     let digest = if design.len() >= 12 { design[0..12].clone() } else { design.clone() }
     let accuracy = AccuracyRecord {
@@ -2027,6 +2519,13 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         levels: building.levels.clone(),
         grids: building.grids.clone(),
         has_general_geometry: has_general,
+        entity_bounds: entity_bounds,
+        swings: swings,
+        reveals: reveals,
+        space_tags: space_tags,
+        dimensions: dimensions,
+        markers: markers,
+        entity_stacks: entity_stacks,
     }
 }
 
@@ -2154,7 +2653,16 @@ pub fn axis_section_quads(scene: Scene, cut: CutPlane, view: ViewDefinition) -> 
         if !kept_positive && min_c >= cut.position_um { continue }
         let whole = if kept_positive { min_c >= cut.position_um } else { max_c <= cut.position_um }
         if whole {
-            for q in face_quads(scene, box.entity_id, box.solid_index, pa, toward_sign) { out.push(q.clone()) }
+            // A solid wholly on the kept side is beyond-cut geometry: drawn
+            // with the BeyondCut role and a faded colour, never dropped and
+            // never at full strength beside the cut poche.
+            for q in face_quads(scene, box.entity_id, box.solid_index, pa, toward_sign) {
+                let shifted = q.clone()
+                shifted.role = .BeyondCut
+                shifted.colour = fade_colour(shifted.colour)
+                shifted.item_id = make_item_id(box.entity_id, box.solid_index, shifted.face_group, shifted.face_axis, shifted.face_sign, .BeyondCut, shifted.material_id, shifted.layer_index, 0)
+                out.push(shifted)
+            }
         } else {
             let source = face_quads(scene, box.entity_id, box.solid_index, pa, toward_sign)
             let surface_only = source.len() > 0 && source[0].role == .SurfaceFace
@@ -2239,6 +2747,101 @@ fn region_poche(scene: Scene, part: SceneProfileRegion) -> (str, str, Option<u64
         }
     }
     ("", POCHE_COLOUR.clone(), .None, .CutPoche)
+}
+
+/// The declared constant stack of one entity, when it has at least two
+/// layers and its declared thicknesses tile `length_um` exactly: the
+/// condition under which a profile extrusion shows evaluated layer bands on
+/// its cut faces (the same band semantics as a coupled wall). A stack that
+/// declares a distributed thickness, has one layer, or does not sum to the
+/// extrusion length is NOT banded: the poche stays the single first declared
+/// layer colour and nothing is faked.
+fn profile_bands_for(scene: Scene, entity_id: str, length_um: i64) -> Option<Vec<SceneLayerBand>> {
+    for entry in scene.entity_stacks {
+        if entry.entity_id == entity_id {
+            if entry.bands.len() >= 2 && entry.total_um == length_um { return .Some(entry.bands.clone()) }
+            return .None
+        }
+    }
+    .None
+}
+
+/// Layer band index containing local extrusion coordinate `local_w`
+/// (relative to the region start), for a tiling stack; clamped to the last
+/// band so a coordinate exactly on the far face still lands in the stack.
+fn band_index_at(bands: [SceneLayerBand], local_w: i64) -> u64 {
+    let cumulative: i64 = 0
+    for i in 0..bands.len() {
+        cumulative += bands[i].thickness_um
+        if local_w < cumulative { return i }
+    }
+    bands.len() - 1
+}
+
+fn hex_digit_value(c: u8) -> i64 {
+    if c >= 48u8 && c <= 57u8 { (c - 48u8).to_i64() }
+    else if c >= 65u8 && c <= 70u8 { (c - 55u8).to_i64() }
+    else if c >= 97u8 && c <= 102u8 { (c - 87u8).to_i64() }
+    else { 0 }
+}
+
+fn hex_pair_value(text: str) -> i64 {
+    if text.len() != 2 { return 0 }
+    hex_digit_value(text.byte(0)) * 16 + hex_digit_value(text.byte(1))
+}
+
+fn hex_pair_text(value: i64) -> str {
+    let v = value
+    if v < 0 { v = 0 }
+    if v > 255 { v = 255 }
+    let digits = "0123456789ABCDEF"
+    let hi = v / 16
+    let lo = v % 16
+    "${digits[hi.to_u64()..(hi + 1).to_u64()].clone()}${digits[lo.to_u64()..(lo + 1).to_u64()].clone()}"
+}
+
+/// Deterministic fade of a #RRGGBB colour toward white by 55%, the BeyondCut
+/// display colour: geometry wholly beyond a section plane is drawn in the
+/// faded form of its evaluated colour, never dropped and never at full
+/// strength beside the cut poche.
+pub fn fade_colour(colour: str) -> str {
+    if colour.len() != 7 || !colour.starts_with("#") { return colour.clone() }
+    let r = hex_pair_value(colour[1..3].clone())
+    let g = hex_pair_value(colour[3..5].clone())
+    let b = hex_pair_value(colour[5..7].clone())
+    let fr = std.f64.round(r.to_f64() * 0.45 + 140.25).to_i64()
+    let fg = std.f64.round(g.to_f64() * 0.45 + 140.25).to_i64()
+    let fb = std.f64.round(b.to_f64() * 0.45 + 140.25).to_i64()
+    "#${hex_pair_text(fr)}${hex_pair_text(fg)}${hex_pair_text(fb)}"
+}
+
+/// Cut-edge lineweight class: cut poche and section layer bands are drawn
+/// with the heaviest edge weight.
+pub fn is_cut_role(role: MaterialRole) -> bool {
+    role == .CutPoche || role == .SectionLayer
+}
+
+fn last_id_segment(id: str) -> str {
+    let start = 0
+    for i in 0..id.len() { if id.byte(i) == 47u8 { start = i + 1 } }
+    if start >= id.len() { return "0" }
+    id[start..id.len()].clone()
+}
+
+/// Beyond-cut display variant of one general polygon: the evaluated colour
+/// faded toward white and the role set to `BeyondCut`, with a fresh item id
+/// that keeps the polygon identity prefix and ordinal and carries the
+/// beyond-cut role token. The vertex geometry, normal and outline flags are
+/// unchanged (the polygon is the same evaluated face, drawn as beyond-cut).
+fn beyond_cut_polygon(p: ScenePolygon) -> ScenePolygon {
+    let out = p.clone()
+    out.role = .BeyondCut
+    out.colour = fade_colour(p.colour)
+    let material_key = if p.material_id.is_empty() { "-" } else { p.material_id.clone() }
+    let layer_key = match p.layer_index { .Some(index) => "$index", .None => "-" }
+    let ordinal = last_id_segment(p.item_id)
+    out.item_id = "${p.entity_id}/s${p.solid_index}/${p.face_group.key()}/gen/${MaterialRole.BeyondCut.key()}/${material_key}/${layer_key}/${ordinal}"
+    out
 }
 
 fn ring_boundary_edge_keys(tess: scarpa.profile.TessProfile) -> Set<str> {
@@ -2425,6 +3028,22 @@ fn line_point(n_u: f64, n_v: f64, d: f64, t: f64) -> (i64, i64) {
     (std.f64.round(u).to_i64(), std.f64.round(v).to_i64())
 }
 
+/// Push the cut-face quads of one vertical profile-band range [w0, w1] on a
+/// vertical section plane: every profile interval crossed by the plane
+/// becomes one quad between the two extrusion coordinates.
+fn push_section_band_quads(mut polygons: Vec<ScenePolygon>, part: SceneProfileRegion, material_id: str, colour: str, layer_index: Option<u64>, role: MaterialRole, clx: f64, cly: f64, d: f64, w0: i64, w1: i64, view_dir: (f64, f64, f64)) -> () fails { scarpa.model.ModelError } {
+    let intervals = scarpa.profile.line_intervals(part.profile, clx, cly, d)?
+    for pair in intervals {
+        let l0 = line_point(clx, cly, d, pair.0)
+        let l1 = line_point(clx, cly, d, pair.1)
+        let wa = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, w0), part.frame)?
+        let wb = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w0), part.frame)?
+        let wc = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w1), part.frame)?
+        let wd = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, w1), part.frame)?
+        push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, role, .Cut, [wa, wb, wc, wd], [true, true, true, true], view_dir)
+    }
+}
+
 /// General-path cut selection and view filtering for scenes containing
 /// profile extrusions, arbitrary-yaw boxes or rotated frames.
 pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePolygon> fails { scarpa.model.ModelError } {
@@ -2447,7 +3066,16 @@ pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePol
                         }
                     } else {
                         let local_w = c - part.frame.origin_um.z_um
-                        push_region_cap_at_plane(mut polygons, part, poche_role, material_id, colour, layer_index, local_w, true, (0.0, 0.0, 1.0))?
+                        match profile_bands_for(scene, part.entity_id, part.end_um - part.start_um) {
+                            .Some(bands) => {
+                                // A declared stack that tiles the extrusion length shows the
+                                // evaluated band at the cut plane, exactly like a coupled wall.
+                                let bi = band_index_at(bands, local_w - part.start_um)
+                                let band = bands[bi]
+                                push_region_cap_at_plane(mut polygons, part, .CutPoche, band.material_id, band.colour, .Some(band.layer_index), local_w, true, (0.0, 0.0, 1.0))?
+                            },
+                            .None => push_region_cap_at_plane(mut polygons, part, poche_role, material_id, colour, layer_index, local_w, true, (0.0, 0.0, 1.0))?,
+                        }
                     }
                 } else {
                     // Horizontal beam: world z = origin.z + profile v.
@@ -2525,7 +3153,13 @@ pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePol
                     }
                 }
                 if min_g >= 0.0 {
+                    // The whole profile solid is kept beyond the cut plane:
+                    // every drawn face is a BeyondCut polygon (faded colour).
+                    let before = polygons.len()
                     append_region_polygons_filtered(mut polygons, scene, part, view)
+                    for pi in before..polygons.len() {
+                        polygons[pi] = beyond_cut_polygon(polygons[pi].clone())
+                    }
                 } else if max_g <= 0.0 {
                     // dropped
                 } else {
@@ -2533,17 +3167,21 @@ pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePol
                     if part.axis == .VerticalZ {
                         append_region_polygons_clipped(mut polygons, scene, part, view, pa, c, kept_positive)
                         let d = target
-                        let intervals = scarpa.profile.line_intervals(part.profile, clx, cly, d)?
-                        for pair in intervals {
-                            let l0 = line_point(clx, cly, d, pair.0)
-                            let l1 = line_point(clx, cly, d, pair.1)
-                            let w0 = part.start_um
-                            let w1 = part.end_um
-                            let wa = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, w0), frame)?
-                            let wb = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w0), frame)?
-                            let wc = scarpa.geometry.transform_point(local_extrude_point(part.axis, l1.0, l1.1, w1), frame)?
-                            let wd = scarpa.geometry.transform_point(local_extrude_point(part.axis, l0.0, l0.1, w1), frame)?
-                            push_general_polygon(mut polygons, part.entity_id, part.solid_index, material_id, colour, layer_index, poche_role, .Cut, [wa, wb, wc, wd], [true, true, true, true], (view.direction.x, view.direction.y, view.direction.z))
+                        let view_dir = (view.direction.x, view.direction.y, view.direction.z)
+                        match profile_bands_for(scene, part.entity_id, part.end_um - part.start_um) {
+                            .Some(bands) => {
+                                // A declared stack that tiles the extrusion length is
+                                // drawn as its evaluated layer bands on the cut face.
+                                let w_cursor = part.start_um
+                                for bi in 0..bands.len() {
+                                    let band = bands[bi]
+                                    let wb0 = w_cursor
+                                    let wb1 = w_cursor + band.thickness_um
+                                    w_cursor = wb1
+                                    push_section_band_quads(mut polygons, part, band.material_id, band.colour, .Some(band.layer_index), .CutPoche, clx, cly, d, wb0, wb1, view_dir)?
+                                }
+                            },
+                            .None => push_section_band_quads(mut polygons, part, material_id, colour, layer_index, poche_role, clx, cly, d, part.start_um, part.end_um, view_dir)?,
                         }
                     } else if std.f64.abs(a_u) < eps && std.f64.abs(a_v) < eps {
                         // Plane perpendicular to the horizontal extrusion axis.
@@ -2596,7 +3234,7 @@ pub fn general_view_polygons(scene: Scene, view: ViewDefinition) -> Vec<ScenePol
 fn level_label(level: scarpa.datums.Level) -> str {
     let elevation_m = level.elevation_um.to_f64() / 1_000_000.0
     let sign_prefix = if level.elevation_um >= 0 { "+" } else { "" }
-    "${level.name} ${sign_prefix}${fmt_fixed(elevation_m, 3)} m"
+    "${level.display_name()} ${sign_prefix}${fmt_fixed(elevation_m, 3)} m"
 }
 
 fn bounds_corner(bounds: SceneBounds, index: u8) -> scarpa.model.Point3 {
@@ -2607,70 +3245,263 @@ fn bounds_corner(bounds: SceneBounds, index: u8) -> scarpa.model.Point3 {
 }
 
 /// Annotation lines from declared levels (datum lines on elevations and
-/// sections) and grids (axis lines on plans). Nothing is inferred.
+/// Annotation lines for one view, all derived from declared datums and
+/// declarations; nothing is inferred:
+///
+/// - elevations and sections: dashed level datum lines, projected declared
+///   grid lines where the grid family runs parallel to the view direction
+///   (with a bubble at the top), and vertical (Z) declared dimensions;
+/// - plans: dashed grid axis lines with a bubble at the line start, declared
+///   door swings (leaf line + quarter arc) and window reveal lines for the
+///   openings that cross the cut plane, space tags for declared spaces bound
+///   to the cut level, declared section/elevation view markers, and
+///   horizontal (X/Y) declared dimensions;
+/// - top projection: horizontal declared dimensions.
 pub fn view_annotations(scene: Scene, view: ViewDefinition) -> Vec<SceneAnnotation> {
     let out: Vec<SceneAnnotation> = []
     if !scene.bounds.has_geometry { return out }
     match view.kind {
         .DirectionalElevation | .Section => {
-            if scene.levels.len() == 0 { return out }
+            if scene.levels.len() > 0 {
+                let min_u = 1.0e30
+                let max_u = -1.0e30
+                for i in 0..8u8 {
+                    let c = bounds_corner(scene.bounds, i)
+                    let u = c.x_um.to_f64() * view.right.x + c.y_um.to_f64() * view.right.y + c.z_um.to_f64() * view.right.z
+                    if u < min_u { min_u = u }
+                    if u > max_u { max_u = u }
+                }
+                let centre_x = ((scene.bounds.min_x_um + scene.bounds.max_x_um) / 2).to_f64()
+                let centre_y = ((scene.bounds.min_y_um + scene.bounds.max_y_um) / 2).to_f64()
+                let half = (max_u - min_u) * 0.56
+                for level in scene.levels {
+                    let z = level.elevation_um.to_f64()
+                    let a = point3(std.f64.round(centre_x - view.right.x * half).to_i64(), std.f64.round(centre_y - view.right.y * half).to_i64(), std.f64.round(z).to_i64())
+                    let b = point3(std.f64.round(centre_x + view.right.x * half).to_i64(), std.f64.round(centre_y + view.right.y * half).to_i64(), std.f64.round(z).to_i64())
+                    out.push(SceneAnnotation { kind: .LevelDatum, label: level_label(level), a: a, b: b })
+                }
+            }
+            // Projected grid lines: a grid family whose axis direction is
+            // parallel to the view direction appears as vertical lines at the
+            // axis planes (the family that recedes into the page). Other
+            // families are edge-on/parallel to the elevation plane and are
+            // not projectable; nothing is faked.
+            let z_overhang = (scene.bounds.max_z_um - scene.bounds.min_z_um) * 6 / 100
+            // Projected model extent along screen right: a grid plane only
+            // applies to this view when it crosses the projected model.
             let min_u = 1.0e30
             let max_u = -1.0e30
             for i in 0..8u8 {
                 let c = bounds_corner(scene.bounds, i)
-                let u = c.x_um.to_f64() * view.right.x + c.y_um.to_f64() * view.right.y + c.z_um.to_f64() * view.right.z
+                let u = c.x_um.to_f64() * view.right.x + c.y_um.to_f64() * view.right.y
                 if u < min_u { min_u = u }
                 if u > max_u { max_u = u }
             }
-            let centre_x = ((scene.bounds.min_x_um + scene.bounds.max_x_um) / 2).to_f64()
-            let centre_y = ((scene.bounds.min_y_um + scene.bounds.max_y_um) / 2).to_f64()
-            let half = (max_u - min_u) * 0.56
-            for level in scene.levels {
-                let z = level.elevation_um.to_f64()
-                let a = point3(std.f64.round(centre_x - view.right.x * half).to_i64(), std.f64.round(centre_y - view.right.y * half).to_i64(), std.f64.round(z).to_i64())
-                let b = point3(std.f64.round(centre_x + view.right.x * half).to_i64(), std.f64.round(centre_y + view.right.y * half).to_i64(), std.f64.round(z).to_i64())
-                out.push(SceneAnnotation { kind: .LevelDatum, label: level_label(level), a: a, b: b })
+            for grid in scene.grids {
+                let (n, d) = scarpa.datums.grid_frame(grid)
+                let along = d.0 * view.direction.x + d.1 * view.direction.y
+                if std.f64.abs(std.f64.abs(along) - 1.0) > 0.000_001 { continue }
+                let n_right = n.0 * view.right.x + n.1 * view.right.y
+                let origin_right = grid.origin_um.x_um.to_f64() * view.right.x + grid.origin_um.y_um.to_f64() * view.right.y
+                for axis in grid.axes {
+                    // World point on the axis plane at the screen-u of the line.
+                    let u_target = origin_right + axis.offset_um.to_f64() * n_right
+                    if u_target < min_u - 1.0 || u_target > max_u + 1.0 { continue }
+                    let centre_x = ((scene.bounds.min_x_um + scene.bounds.max_x_um) / 2).to_f64()
+                    let centre_y = ((scene.bounds.min_y_um + scene.bounds.max_y_um) / 2).to_f64()
+                    let centre_u = centre_x * view.right.x + centre_y * view.right.y
+                    let shift = u_target - centre_u
+                    let px = std.f64.round(centre_x + view.right.x * shift).to_i64()
+                    let py = std.f64.round(centre_y + view.right.y * shift).to_i64()
+                    let a = point3(px, py, scene.bounds.min_z_um - z_overhang)
+                    let b = point3(px, py, scene.bounds.max_z_um + z_overhang)
+                    out.push(SceneAnnotation { kind: .GridAxis, label: axis.label.clone(), a: a, b: b })
+                    out.push(SceneAnnotation { kind: .GridBubble, label: axis.label.clone(), a: b, b: a })
+                }
+            }
+            for dim in scene.dimensions {
+                if dim.direction != 2 { continue }
+                // A vertical (Z) dimension sits left of the projected drawing:
+                // its line is |offset_um| beyond the projected left edge of
+                // the model bounds, spanning the two anchor elevations (the
+                // offset is a gap from the drawing edge, so the same declared
+                // dimension renders consistently in every elevation/section).
+                let centre_x = ((scene.bounds.min_x_um + scene.bounds.max_x_um) / 2).to_f64()
+                let centre_y = ((scene.bounds.min_y_um + scene.bounds.max_y_um) / 2).to_f64()
+                let centre_u = centre_x * view.right.x + centre_y * view.right.y
+                let min_u = 1.0e30
+                for i in 0..8u8 {
+                    let c = bounds_corner(scene.bounds, i)
+                    let u = c.x_um.to_f64() * view.right.x + c.y_um.to_f64() * view.right.y
+                    if u < min_u { min_u = u }
+                }
+                let gap_um = if dim.offset_um < 0 { -dim.offset_um } else { dim.offset_um }
+                let shift = min_u - gap_um.to_f64() - centre_u
+                let ox = std.f64.round(centre_x + view.right.x * shift).to_i64()
+                let oy = std.f64.round(centre_y + view.right.y * shift).to_i64()
+                let a = point3(ox, oy, dim.from_coord_um)
+                let b = point3(ox, oy, dim.to_coord_um)
+                out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: dim.from_base, d: dim.to_base, detail: dim.id.clone(), value_um: dim.value_um })
             }
         },
         .Plan => {
-            if scene.grids.len() == 0 { return out }
             let z = match view.cut {
                 .Some(cut) => cut.position_um,
                 .None => scene.bounds.max_z_um,
             }
-            let min_x = scene.bounds.min_x_um.to_f64()
-            let max_x = scene.bounds.max_x_um.to_f64()
-            let min_y = scene.bounds.min_y_um.to_f64()
-            let max_y = scene.bounds.max_y_um.to_f64()
-            let cx = (min_x + max_x) * 0.5
-            let cy = (min_y + max_y) * 0.5
-            for grid in scene.grids {
-                let frame = scarpa.datums.grid_frame(grid)
-                let (nx, ny) = frame.0
-                let (dx, dy) = frame.1
-                let ox = grid.origin_um.x_um.to_f64()
-                let oy = grid.origin_um.y_um.to_f64()
-                // Projected extent of the model bounding box along the axis direction.
-                let min_s = 1.0e30
-                let max_s = -1.0e30
-                for corner in [point3(scene.bounds.min_x_um, scene.bounds.min_y_um, 0), point3(scene.bounds.max_x_um, scene.bounds.min_y_um, 0), point3(scene.bounds.max_x_um, scene.bounds.max_y_um, 0), point3(scene.bounds.min_x_um, scene.bounds.max_y_um, 0)] {
-                    let s = corner.x_um.to_f64() * dx + corner.y_um.to_f64() * dy
-                    if s < min_s { min_s = s }
-                    if s > max_s { max_s = s }
-                }
-                let centre_s = cx * dx + cy * dy
-                let half = (max_s - min_s) * 0.56
-                for axis in grid.axes {
-                    let centre_n = (cx - ox) * nx + (cy - oy) * ny
-                    let shift = axis.offset_um.to_f64() - centre_n
-                    let fx = cx + nx * shift
-                    let fy = cy + ny * shift
-                    let a = point3(std.f64.round(fx - dx * half).to_i64(), std.f64.round(fy - dy * half).to_i64(), z)
-                    let b = point3(std.f64.round(fx + dx * half).to_i64(), std.f64.round(fy + dy * half).to_i64(), z)
-                    let _ = centre_s
-                    out.push(SceneAnnotation { kind: .GridAxis, label: axis.label.clone(), a: a, b: b })
+            if scene.grids.len() > 0 {
+                let min_x = scene.bounds.min_x_um.to_f64()
+                let max_x = scene.bounds.max_x_um.to_f64()
+                let min_y = scene.bounds.min_y_um.to_f64()
+                let max_y = scene.bounds.max_y_um.to_f64()
+                let cx = (min_x + max_x) * 0.5
+                let cy = (min_y + max_y) * 0.5
+                for grid in scene.grids {
+                    let frame = scarpa.datums.grid_frame(grid)
+                    let (nx, ny) = frame.0
+                    let (dx, dy) = frame.1
+                    let ox = grid.origin_um.x_um.to_f64()
+                    let oy = grid.origin_um.y_um.to_f64()
+                    let min_s = 1.0e30
+                    let max_s = -1.0e30
+                    for corner in [point3(scene.bounds.min_x_um, scene.bounds.min_y_um, 0), point3(scene.bounds.max_x_um, scene.bounds.min_y_um, 0), point3(scene.bounds.max_x_um, scene.bounds.max_y_um, 0), point3(scene.bounds.min_x_um, scene.bounds.max_y_um, 0)] {
+                        let s = corner.x_um.to_f64() * dx + corner.y_um.to_f64() * dy
+                        if s < min_s { min_s = s }
+                        if s > max_s { max_s = s }
+                    }
+                    let half = (max_s - min_s) * 0.56
+                    for axis in grid.axes {
+                        let centre_n = (cx - ox) * nx + (cy - oy) * ny
+                        let shift = axis.offset_um.to_f64() - centre_n
+                        let fx = cx + nx * shift
+                        let fy = cy + ny * shift
+                        let a = point3(std.f64.round(fx - dx * half).to_i64(), std.f64.round(fy - dy * half).to_i64(), z)
+                        let b = point3(std.f64.round(fx + dx * half).to_i64(), std.f64.round(fy + dy * half).to_i64(), z)
+                        out.push(SceneAnnotation { kind: .GridAxis, label: axis.label.clone(), a: a, b: b })
+                        out.push(SceneAnnotation { kind: .GridBubble, label: axis.label.clone(), a: a, b: b })
+                    }
                 }
             }
+            // Declared door swings and window reveal lines that cross the cut.
+            for swing in scene.swings {
+                if swing.min_z_um <= z && z <= swing.max_z_um {
+                    out.push(SceneAnnotation {
+                        kind: .DoorSwing,
+                        label: swing.opening_id.clone(),
+                        a: point3(swing.hinge.x_um, swing.hinge.y_um, z),
+                        b: point3(swing.closed_tip.x_um, swing.closed_tip.y_um, z),
+                        c: point3(swing.open_tip.x_um, swing.open_tip.y_um, z),
+                        d: point3(swing.hinge.x_um, swing.hinge.y_um, z),
+                        radius_um: swing.leaf_um,
+                        detail: swing.opening_id.clone(),
+                        arc_turn: swing.arc_turn,
+                    })
+                }
+            }
+            for reveal in scene.reveals {
+                if reveal.min_z_um <= z && z <= reveal.max_z_um {
+                    out.push(SceneAnnotation {
+                        kind: .WindowReveal,
+                        label: reveal.opening_id.clone(),
+                        a: point3(reveal.a_outer.x_um, reveal.a_outer.y_um, z),
+                        b: point3(reveal.a_inner.x_um, reveal.a_inner.y_um, z),
+                        c: point3(reveal.b_outer.x_um, reveal.b_outer.y_um, z),
+                        d: point3(reveal.b_inner.x_um, reveal.b_inner.y_um, z),
+                        detail: reveal.opening_id.clone(),
+                    })
+                }
+            }
+            // Space tags for declared spaces bound to the cut level.
+            match view.level_id {
+                .Some(level_id) => {
+                    for tag in scene.space_tags {
+                        if tag.level_id == level_id {
+                            out.push(SceneAnnotation {
+                                kind: .SpaceTag,
+                                label: tag.full_text.clone(),
+                                a: point3(tag.anchor.x_um, tag.anchor.y_um, z),
+                                b: point3(tag.anchor.x_um, tag.anchor.y_um, z),
+                                detail: tag.space_id.clone(),
+                                span_u_um: tag.span_u_um,
+                                span_v_um: tag.span_v_um,
+                            })
+                        }
+                    }
+                },
+                .None => {},
+            }
+            // Declared view markers. Section markers draw the cut line where
+            // the plane crosses the plan with look arrows toward the kept
+            // side; elevation markers draw an arrow outside the plan edge
+            // pointing at the elevation. A plan-cut marker is not drawn on a
+            // plan (it would reference the view it sits in).
+            let span_min = std.f64.min(scene.bounds.max_x_um.to_f64() - scene.bounds.min_x_um.to_f64(), scene.bounds.max_y_um.to_f64() - scene.bounds.min_y_um.to_f64())
+            let centre_x = ((scene.bounds.min_x_um + scene.bounds.max_x_um) / 2).to_f64()
+            let centre_y = ((scene.bounds.min_y_um + scene.bounds.max_y_um) / 2).to_f64()
+            for marker in scene.markers {
+                match marker.view.clone() {
+                    .Section { axis, position_um, look } => {
+                        let look_sign: i64 = match look { .TowardNegativeAxis => -1, .TowardPositiveAxis => 1 }
+                        let arrow = std.f64.round(span_min * 0.04).to_i64()
+                        let a = if axis == 0 {
+                            let ov = (scene.bounds.max_y_um - scene.bounds.min_y_um) * 3 / 100
+                            point3(position_um, scene.bounds.min_y_um - ov, z)
+                        } else {
+                            let ov = (scene.bounds.max_x_um - scene.bounds.min_x_um) * 3 / 100
+                            point3(scene.bounds.min_x_um - ov, position_um, z)
+                        }
+                        let b = if axis == 0 {
+                            let ov = (scene.bounds.max_y_um - scene.bounds.min_y_um) * 3 / 100
+                            point3(position_um, scene.bounds.max_y_um + ov, z)
+                        } else {
+                            let ov = (scene.bounds.max_x_um - scene.bounds.min_x_um) * 3 / 100
+                            point3(scene.bounds.max_x_um + ov, position_um, z)
+                        }
+                        let c = if axis == 0 { point3(a.x_um, a.y_um + look_sign * arrow, z) } else { point3(a.x_um + look_sign * arrow, a.y_um, z) }
+                        let d = if axis == 0 { point3(b.x_um, b.y_um + look_sign * arrow, z) } else { point3(b.x_um + look_sign * arrow, b.y_um, z) }
+                        out.push(SceneAnnotation { kind: .ViewMarker, label: marker.view_id.clone(), a: a, b: b, c: c, d: d, radius_um: arrow, detail: marker.id.clone() })
+                    },
+                    .Elevation { side } => {
+                        let dir = view_directional_elevation(side).direction
+                        let half_x = (scene.bounds.max_x_um - scene.bounds.min_x_um) / 2
+                        let half_y = (scene.bounds.max_y_um - scene.bounds.min_y_um) / 2
+                        let extent = if std.f64.abs(dir.x) > 0.5 { half_x } else { half_y }
+                        let gap = std.f64.round(span_min * 0.02).to_i64()
+                        let length = std.f64.round(span_min * 0.035).to_i64()
+                        let tail_dist = (extent + gap + length).to_f64()
+                        let tip_dist = (extent + gap).to_f64()
+                        let a = point3(std.f64.round(centre_x + dir.x * tail_dist).to_i64(), std.f64.round(centre_y + dir.y * tail_dist).to_i64(), z)
+                        let b = point3(std.f64.round(centre_x + dir.x * tip_dist).to_i64(), std.f64.round(centre_y + dir.y * tip_dist).to_i64(), z)
+                        out.push(SceneAnnotation { kind: .ViewMarker, label: marker.view_id.clone(), a: a, b: b, detail: marker.id.clone(), radius_um: length })
+                    },
+                    .PlanCut { .. } => {},
+                }
+            }
+            // Horizontal declared dimensions at the cut plane.
+            for dim in scene.dimensions {
+                if dim.direction == 2 { continue }
+                if dim.direction == 0 {
+                    let base_y = (dim.from_base.y_um + dim.to_base.y_um) / 2
+                    let y_line = base_y + dim.offset_um
+                    let a = point3(dim.from_coord_um, y_line, z)
+                    let b = point3(dim.to_coord_um, y_line, z)
+                    let c = point3(dim.from_coord_um, base_y, z)
+                    let d = point3(dim.to_coord_um, base_y, z)
+                    out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: c, d: d, detail: dim.id.clone(), value_um: dim.value_um })
+                } else {
+                    let base_x = (dim.from_base.x_um + dim.to_base.x_um) / 2
+                    let x_line = base_x + dim.offset_um
+                    let a = point3(x_line, dim.from_coord_um, z)
+                    let b = point3(x_line, dim.to_coord_um, z)
+                    let c = point3(base_x, dim.from_coord_um, z)
+                    let d = point3(base_x, dim.to_coord_um, z)
+                    out.push(SceneAnnotation { kind: .Dimension, label: dim.label.clone(), a: a, b: b, c: c, d: d, detail: dim.id.clone(), value_um: dim.value_um })
+                }
+            }
+        },
+        .TopProjection => {
+            // The uncut top projection carries no annotations: plan
+            // dimensions belong to plan cuts, where the cut level is declared.
         },
         _ => {},
     }
@@ -2937,6 +3768,55 @@ fn wrap_sentences(sentences: [str], max_chars: u64) -> Vec<str> {
 /// only when attributed, EnvelopeCoupled bands only when coupled, FixedEnvelope
 /// projected fields only when fixed, glazing composition only from evaluated
 /// glazing facts). The word "substrate" is not used for the datum layer.
+/// Split a marker's core view id at the first ':' into at most two label
+/// lines: `elevation:+y` becomes `elevation` / `+y`, `section:x=44.5m` becomes
+/// `section` / `x=44.5m`, and a single-token id such as `elevation` stays one
+/// line. Deterministic; the id is never truncated.
+pub fn marker_label_lines(label: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: i64 = -1
+    for i in 0..label.len() {
+        if label.byte(i) == 58u8 && at < 0 { at = i.to_i64() }
+    }
+    if at > 0 {
+        out.push(label[0..at.to_u64()].clone())
+        out.push(label[(at + 1).to_u64()..label.len()].clone())
+    } else {
+        out.push(label.clone())
+    }
+    out
+}
+
+/// True when the section view keeps at least one solid wholly beyond the
+/// cut plane (drawn with the BeyondCut role): a box of the axis artifact, or
+/// a profile region whose evaluated world bounds lie wholly on the kept side.
+pub fn section_has_beyond_cut(scene: Scene, view: ViewDefinition) -> bool {
+    match view.kind {
+        .Section => {},
+        _ => { return false },
+    }
+    let .Some(cut) = view.cut else { return false }
+    let pa = cut.axis
+    let kept_positive = cut_kept_positive_side(cut)
+    for box in scene.boxes {
+        let min_c = axis_coord(box.min_um, pa)
+        let max_c = axis_coord(box.max_um, pa)
+        if kept_positive && min_c >= cut.position_um { return true }
+        if !kept_positive && max_c <= cut.position_um { return true }
+    }
+    for part in scene.regions {
+        let attempt = try { region_world_bounds(part.frame, part.axis, part.profile, part.start_um, part.end_um)? }
+        if attempt is .Ok(bounds_pair) {
+            let lo = if pa == 0 { bounds_pair.0.x_um } else { bounds_pair.0.y_um }
+            let hi = if pa == 0 { bounds_pair.1.x_um } else { bounds_pair.1.y_um }
+            if kept_positive && lo >= cut.position_um { return true }
+            if !kept_positive && hi <= cut.position_um { return true }
+        }
+    }
+    false
+}
+
+/// glazing facts). The word "substrate" is not used for the datum layer.
 pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, drawn_polygon_count: u64) -> CaptionLines {
     let facts = scene.facts.clone()
     let view_label = view.view_id.clone()
@@ -2978,7 +3858,7 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
                 let axis_name = if cut.axis == 0 { "X" } else { "Y" }
                 let look_text = match cut.look { .TowardNegativeAxis => "-", .TowardPositiveAxis => "+" }
                 let v_text = fmt_trimmed(cut.position_um.to_f64() / 1_000_000.0, 4)
-                sentences.push("Vertical section cut at ${axis_text} = ${v_text} m looking toward ${look_text}${axis_name}: geometry on the viewer side is removed; cut faces show poche; beyond-cut geometry is drawn opaque without depth fade.")
+                sentences.push("Vertical section cut at ${axis_text} = ${v_text} m looking toward ${look_text}${axis_name}: geometry on the viewer side is removed; cut faces show poche; geometry wholly beyond the plane is drawn with the BeyondCut role in a faded colour.")
             },
             .None => {},
         },
@@ -3006,6 +3886,20 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     }
     if facts.level_count > 0 || facts.grid_count > 0 {
         sentences.push("Dashed annotation lines are declared datums: ${facts.level_count} named levels and ${facts.grid_count} grid families; nothing is inferred.")
+    }
+    if view.kind == .Plan {
+        if scene.space_tags.len() > 0 {
+            sentences.push("Space tags name declared spaces bound to the cut level at their authored footprint: ${scene.space_tags.len()} declared spaces; a declared space is not an inferred room.")
+        }
+        if scene.swings.len() > 0 || scene.reveals.len() > 0 {
+            sentences.push("Door swings follow declared swings on Door openings (hinge jamb and swing side: ${scene.swings.len()} declared); window openings draw reveal lines and never a swing (${scene.reveals.len()} windows).")
+        }
+    }
+    if scene.markers.len() > 0 && view.kind == .Plan {
+        sentences.push("View markers reference real core view ids (${scene.markers.len()} declared); a marker for an absent view is refused typed.")
+    }
+    if view.kind == .Section && section_has_beyond_cut(scene, view) {
+        sentences.push("Beyond-cut geometry (wholly beyond the cut plane) is drawn with the BeyondCut role in a faded colour, never dropped and never at full strength beside the cut poche.")
     }
     if facts.has_openings && facts.has_prisms {
         sentences.push("Opening cuts are the evaluated subtract-chain fragments of the prism, not a rectangular fallback.")
@@ -3058,6 +3952,12 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     }
     if facts.level_count > 0 || facts.grid_count > 0 {
         note_lines.push("Dashed datum/grid lines are declared levels and grids.")
+    }
+    if view.kind == .Section && section_has_beyond_cut(scene, view) {
+        note_lines.push("BeyondCut = wholly beyond the cut plane,")
+        note_lines.push("drawn faded. Lineweights: cut poche")
+        note_lines.push("heaviest, face outlines lighter, beyond-cut")
+        note_lines.push("hairlines lightest.")
     }
     CaptionLines {
         view_label: view_label,

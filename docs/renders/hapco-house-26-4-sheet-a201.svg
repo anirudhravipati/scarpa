@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="594mm" height="420mm" viewBox="0 0 594 420" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>A201 HAPCo House, 644 Lanai Avenue: four principal elevations — hapco-house-26-4 (model-derived documentation sheet)</title>
+<title>A201 HAPCo House, 644 Lanai Avenue: four principal elevations — hapco-house-26-4 (model-derived documentation sheet, A2)</title>
 <desc>Deterministic Scarpa documentation sheet composed from the evaluated model: exact-scale views, schedules and titleblock. A model-derived drawing, not a surveyed drawing and not a photoreal render.</desc>
 <rect x="0" y="0" width="594" height="420" fill="#FBFAF7"/>
 <rect x="8" y="8" width="578" height="404" fill="none" stroke="#B9B3A6" stroke-width="0.5"/>
@@ -53,6 +53,22 @@
 <text x="31.43" y="96.29" font-size="2.5" fill="#4B5560">Wall plate +3.569 m</text>
 <line x1="57.38" y1="83.32" x2="182.12" y2="83.32" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
 <text x="31.43" y="82.32" font-size="2.5" fill="#4B5560">Roof ridge +4.966 m</text>
+<line x1="175.44" y1="137.02" x2="175.44" y2="80.28" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="175.44" cy="78.28" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="174.65" y="79.05" font-size="2.2" fill="#1B222A">A</text>
+<line x1="160.01" y1="137.02" x2="160.01" y2="80.28" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="160.01" cy="78.28" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="159.22" y="79.05" font-size="2.2" fill="#1B222A">B</text>
+<line x1="94.54" y1="137.02" x2="94.54" y2="80.28" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="94.54" cy="78.28" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="93.75" y="79.05" font-size="2.2" fill="#1B222A">C</text>
+<line x1="64.06" y1="137.02" x2="64.06" y2="80.28" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="64.06" cy="78.28" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="63.27" y="79.05" font-size="2.2" fill="#1B222A">D</text>
+<line x1="54.06" y1="132.98" x2="54.06" y2="97.29" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="53.26" y1="132.98" x2="54.86" y2="132.98" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="53.26" y1="97.29" x2="54.86" y2="97.29" stroke="#1B222A" stroke-width="0.28"/>
+<text class="ann-dim" x="43.90" y="137.28" font-size="2.3" fill="#4B5560">3.569 m</text>
 <line x1="13.40" y1="205.50" x2="33.40" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="13.40" y1="204.70" x2="13.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="33.40" y1="204.70" x2="33.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
@@ -105,6 +121,22 @@
 <text x="276.90" y="96.29" font-size="2.5" fill="#4B5560">Wall plate +3.569 m</text>
 <line x1="302.85" y1="83.32" x2="381.65" y2="83.32" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
 <text x="276.90" y="82.32" font-size="2.5" fill="#4B5560">Roof ridge +4.966 m</text>
+<line x1="314.31" y1="137.02" x2="314.31" y2="80.28" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="314.31" cy="78.28" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="313.65" y="79.05" font-size="2.2" fill="#1B222A">1</text>
+<line x1="330.31" y1="137.02" x2="330.31" y2="80.28" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="330.31" cy="78.28" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="329.65" y="79.05" font-size="2.2" fill="#1B222A">2</text>
+<line x1="344.92" y1="137.02" x2="344.92" y2="80.28" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="344.92" cy="78.28" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="344.26" y="79.05" font-size="2.2" fill="#1B222A">3</text>
+<line x1="370.19" y1="137.02" x2="370.19" y2="80.28" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="370.19" cy="78.28" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="369.53" y="79.05" font-size="2.2" fill="#1B222A">4</text>
+<line x1="297.07" y1="132.98" x2="297.07" y2="97.29" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="296.27" y1="132.98" x2="297.87" y2="132.98" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="296.27" y1="97.29" x2="297.87" y2="97.29" stroke="#1B222A" stroke-width="0.28"/>
+<text class="ann-dim" x="286.91" y="137.28" font-size="2.3" fill="#4B5560">3.569 m</text>
 <line x1="235.90" y1="205.50" x2="255.90" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="235.90" y1="204.70" x2="235.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="255.90" y1="204.70" x2="255.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
@@ -157,6 +189,22 @@
 <text x="54.40" y="297.79" font-size="2.5" fill="#4B5560">Wall plate +3.569 m</text>
 <line x1="80.35" y1="284.82" x2="159.15" y2="284.82" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
 <text x="54.40" y="283.82" font-size="2.5" fill="#4B5560">Roof ridge +4.966 m</text>
+<line x1="147.69" y1="338.52" x2="147.69" y2="281.78" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="147.69" cy="279.78" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="147.03" y="280.55" font-size="2.2" fill="#1B222A">1</text>
+<line x1="131.69" y1="338.52" x2="131.69" y2="281.78" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="131.69" cy="279.78" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="131.03" y="280.55" font-size="2.2" fill="#1B222A">2</text>
+<line x1="117.08" y1="338.52" x2="117.08" y2="281.78" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="117.08" cy="279.78" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="116.42" y="280.55" font-size="2.2" fill="#1B222A">3</text>
+<line x1="91.81" y1="338.52" x2="91.81" y2="281.78" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="91.81" cy="279.78" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="91.15" y="280.55" font-size="2.2" fill="#1B222A">4</text>
+<line x1="74.57" y1="334.48" x2="74.57" y2="298.79" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="73.77" y1="334.48" x2="75.37" y2="334.48" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="73.77" y1="298.79" x2="75.37" y2="298.79" stroke="#1B222A" stroke-width="0.28"/>
+<text class="ann-dim" x="64.41" y="338.78" font-size="2.3" fill="#4B5560">3.569 m</text>
 <line x1="13.40" y1="407.00" x2="33.40" y2="407.00" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="13.40" y1="406.20" x2="13.40" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="33.40" y1="406.20" x2="33.40" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
@@ -220,6 +268,22 @@
 <text x="253.93" y="297.79" font-size="2.5" fill="#4B5560">Wall plate +3.569 m</text>
 <line x1="279.88" y1="284.82" x2="404.62" y2="284.82" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
 <text x="253.93" y="283.82" font-size="2.5" fill="#4B5560">Roof ridge +4.966 m</text>
+<line x1="286.56" y1="338.52" x2="286.56" y2="281.78" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="286.56" cy="279.78" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="285.77" y="280.55" font-size="2.2" fill="#1B222A">A</text>
+<line x1="301.99" y1="338.52" x2="301.99" y2="281.78" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="301.99" cy="279.78" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="301.20" y="280.55" font-size="2.2" fill="#1B222A">B</text>
+<line x1="367.46" y1="338.52" x2="367.46" y2="281.78" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="367.46" cy="279.78" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="366.67" y="280.55" font-size="2.2" fill="#1B222A">C</text>
+<line x1="397.94" y1="338.52" x2="397.94" y2="281.78" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="397.94" cy="279.78" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="397.15" y="280.55" font-size="2.2" fill="#1B222A">D</text>
+<line x1="276.56" y1="334.48" x2="276.56" y2="298.79" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="275.76" y1="334.48" x2="277.36" y2="334.48" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="275.76" y1="298.79" x2="277.36" y2="298.79" stroke="#1B222A" stroke-width="0.28"/>
+<text class="ann-dim" x="266.40" y="338.78" font-size="2.3" fill="#4B5560">3.569 m</text>
 <line x1="235.90" y1="407.00" x2="255.90" y2="407.00" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="235.90" y1="406.20" x2="235.90" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="255.90" y1="406.20" x2="255.90" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
@@ -253,14 +317,14 @@
 <text x="460.00" y="128.20" font-size="2.0" fill="#4B5560">Notes</text>
 <text x="460.00" y="131.70" font-size="2.4" fill="#1B222A">Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are diagnostic</text>
 <text x="460.00" y="135.20" font-size="2.4" fill="#1B222A">evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill.</text>
-<line x1="460.00" y1="383.20" x2="580.00" y2="383.20" stroke="#B9B3A6" stroke-width="0.25"/>
-<text x="460.00" y="387.00" font-size="2.1" fill="#4B5560">Materials — flat diagnostic colour key</text>
-<rect x="460.00" y="388.30" width="3.40" height="2.20" fill="#A4576E" stroke="#1B222A" stroke-width="0.12"/>
-<text x="465.00" y="390.20" font-size="2.25" fill="#1B222A">corrugated-metal</text>
-<rect x="460.00" y="391.60" width="3.40" height="2.20" fill="#9C755F" stroke="#1B222A" stroke-width="0.12"/>
-<text x="465.00" y="393.50" font-size="2.25" fill="#1B222A">clear-glass</text>
-<rect x="460.00" y="394.90" width="3.40" height="2.20" fill="#76B7B2" stroke="#1B222A" stroke-width="0.12"/>
-<text x="465.00" y="396.80" font-size="2.25" fill="#1B222A">wood-cladding</text>
-<rect x="460.00" y="398.20" width="3.40" height="2.20" fill="#B9C0C7" stroke="#1B222A" stroke-width="0.12"/>
-<text x="465.00" y="400.10" font-size="2.25" fill="#1B222A">neutral / cut poche (unmapped)</text>
+<line x1="460.00" y1="387.20" x2="580.00" y2="387.20" stroke="#B9B3A6" stroke-width="0.25"/>
+<text x="460.00" y="391.00" font-size="2.1" fill="#4B5560">Materials — flat diagnostic colour key</text>
+<rect x="460.00" y="392.30" width="3.40" height="2.20" fill="#A4576E" stroke="#1B222A" stroke-width="0.12"/>
+<text x="465.00" y="394.20" font-size="2.25" fill="#1B222A">corrugated-metal</text>
+<rect x="460.00" y="395.60" width="3.40" height="2.20" fill="#9C755F" stroke="#1B222A" stroke-width="0.12"/>
+<text x="465.00" y="397.50" font-size="2.25" fill="#1B222A">clear-glass</text>
+<rect x="460.00" y="398.90" width="3.40" height="2.20" fill="#76B7B2" stroke="#1B222A" stroke-width="0.12"/>
+<text x="465.00" y="400.80" font-size="2.25" fill="#1B222A">wood-cladding</text>
+<rect x="460.00" y="402.20" width="3.40" height="2.20" fill="#B9C0C7" stroke="#1B222A" stroke-width="0.12"/>
+<text x="465.00" y="404.10" font-size="2.25" fill="#1B222A">neutral / cut poche (unmapped)</text>
 </svg>

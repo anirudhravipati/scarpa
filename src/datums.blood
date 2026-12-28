@@ -28,12 +28,37 @@ fn coordinate_in_range(value: i64) -> bool {
 /// elevations must strictly increase. `storey_height_um`, when present, is
 /// the floor-to-floor height to the next level and must equal the actual
 /// elevation difference; on the top level it is the height above the datum.
+/// What a level datum measures (a declared role, never inferred from the
+/// name or the elevation). `RoofTopOfStructure` marks the top of the roof
+/// structure (TOS): the level label then reads `<name> (TOS)`.
+@derive(std.Json, std.Eq, Copy)
+pub enum LevelKind {
+    RoofTopOfStructure,
+}
+
 @derive(std.Json, std.Eq)
 pub struct Level {
     pub id: str,
     pub name: str,
     pub elevation_um: i64,
     pub storey_height_um: Option<i64> = .None,
+    /// Declared datum-role metadata (for example a roof level that is the
+    /// top of the roof structure); omitted from JSON when undeclared and
+    /// excluded from the design fingerprint (a role declaration, not
+    /// evaluated geometry).
+    @std.Json(omit_empty) pub kind: Option<LevelKind> = .None,
+}
+
+/// Display name of a declared level including its declared kind suffix:
+/// `Roof (TOS)` for a level whose kind is `RoofTopOfStructure` (the declared
+/// name is kept and never rewritten; the suffix is appended once).
+pub fn Level.display_name(level: Level) -> str {
+    match level.kind {
+        .Some(kind) => match kind {
+            .RoofTopOfStructure => "${level.name} (TOS)",
+        },
+        .None => level.name.clone(),
+    }
 }
 
 /// One labelled grid axis line in a grid family.

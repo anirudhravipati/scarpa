@@ -1,6 +1,6 @@
 # Building and verifying Scarpa Core v2
 
-This is the build guide for `feature/scarpa-phase2-documentation`. It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md) and for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md).
+This is the build guide for `feature/scarpa-phase5-annotations` (the Phase 1–4 checkpoint sections below are historical records of those milestones). It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md) and for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md).
 
 ## Toolchain
 
@@ -53,7 +53,7 @@ blood lint src tests
 
 # Native CLI.
 New-Item -ItemType Directory -Force build
-blood build -o build/scarpa-phase2.exe
+blood build -o build/scarpa-phase5.exe
 ```
 
 Do not substitute the VM test engine for the native suite: this branch uses host-backed shared world state and deterministic native effects. WebAssembly and other compiler/toolchain versions are not part of the validation claim.
@@ -689,3 +689,92 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   follow). See [docs/phase4-p1-fixtures.md](docs/phase4-p1-fixtures.md) §8.
 
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.
+
+## Phase 5 — documentation completion: annotation and drawing-convention layer
+
+Branch `feature/scarpa-phase5-annotations`, from merged `main`
+`1f5ba4eb3737ce21ab0c24dfbeb7ee3ebeb57d32`. Schema stays **v5**; every digest
+is unchanged. Full detail: [docs/phase5-annotations.md](docs/phase5-annotations.md);
+D7 pack timings: [docs/performance.md](docs/performance.md).
+
+- **Declared annotation layer** (`src/annotations.blood`): `Building.dimensions`
+  (`DimensionSpec` anchored to `EntityFace`, `Grid`, `LevelDatum` or `Port`),
+  `Building.view_markers` (`MarkerView.Elevation | Section | PlanCut` naming
+  real core view ids) and `Building.door_swings` (`DoorSwingSpec` per `Door`
+  opening), plus `Level.kind` (`RoofTopOfStructure` → `Roof (TOS)`) and
+  `Assembly.environment` (`Exterior` / `Interior`). All optional, omitted from
+  JSON when absent, and excluded from the design fingerprint
+  (`fingerprint_levels` / `fingerprint_store`; the new `Building` lists are not
+  fingerprint fields), so declarations never change a design hash. Validation
+  fails closed: `UnknownId` for absent IDs and typed `Unsupported` for oblique
+  or mismatched dimension anchors, oblique section markers and swing graphics
+  on rotated/profile hosts.
+- **Scene** (`src/scene.blood`): `AnnotationKind` gains `GridBubble`,
+  `DoorSwing`, `WindowReveal`, `SpaceTag`, `ViewMarker`, `Dimension`;
+  `SceneAnnotation` gains secondary points, radius, detail, `value_um`,
+  interior spans and `arc_turn`; `Scene` gains `entity_bounds`, `swings`,
+  `reveals`, `space_tags`, `dimensions` (values computed from evaluated
+  geometry), `markers` and `entity_stacks`. `view_annotations` emits the kinds
+  per view; `BeyondCut` is a real role for section geometry wholly on the kept
+  side (colour faded 55 % toward white, `fade_colour`); layered profile
+  extrusions whose constant stack tiles the extrusion length show evaluated
+  layer bands (`CutPoche`) on cut faces; caption/legend clauses are conditional.
+- **Renderer** (`src/render.blood`): one shared `annotation_emit` for the
+  diagnostic and sheet panels draws grid bubbles, dimensions with ticks and
+  value text, section/elevation markers with arrows and two-line labels, door
+  swings (leaf + quarter-arc path) and window reveal lines, and space tags with
+  a three-level fit (full label / space id / anchor dot, never dropped). Labels
+  never overprint each other: fixed labels (level datums, grid bubbles, tag
+  texts, plus the diagnostic's static `axes` label) are placed first and
+  recorded as boxed obstacles, then every movable label (dimension value,
+  view-marker label) takes the first candidate of a deterministic list that is
+  inside the clip, off the projected geometry rectangle and clear of every
+  placed label; when no candidate is clear the label has no clear position and
+  the render fails typed `Unsupported` `annotation label fit`, naming the
+  label(s) and their declaration ids (no drawing is written, nothing is ever
+  drawn over geometry or over another label). `annotation_overhang` measures the
+  margin from the layout the emitter actually produces (chosen label positions
+  included) and reserves it in the diagnostic fit; panels fail typed when
+  annotations or panels do not fit; `edge_stroke_for` applies the lineweight
+  hierarchy (cut faces 1.2/0.34, surface outlines 0.9/0.24, BeyondCut hairlines
+  0.5/0.14) in cut views only.
+- **Sheets** (`src/sheet.blood`): `SheetSpec.page: SheetPage = .A2` (A3 420×297,
+  A2 594×420, A1 841×594, A0 1189×841 landscape); the layout is derived from
+  the selected page; the `<title>` metadata names the page, so an explicitly
+  selected A2 sheet still differs from its Phase 4 bytes in that title line (and
+  the Phase 5 annotations, and `Roof (TOS)` labels, in its panels). PDF export
+  and hatch patterns are **not** implemented.
+- **Fixtures**: `examples/{ordinary-house,hapco-house-26-4,school-archetype,office-archetype}.scarpa.json`
+  carry the new declarations; `docs/renders/*` were regenerated. Changed:
+  ordinary-house plan/section/four elevations/A101 sheet; HAPCo plan/two
+  sections/four elevations/A101+A201; school plan/two sections/four
+  elevations/A101+A201 (A301 changed only in the `<title>` page tag and the
+  titleblock datum list `Roof (TOS)`); office 3 plans/two sections/four
+  elevations/A101+A201. Label positions moved in the successor commit so that
+  no annotation label overprints another (Z dimension values below the lower
+  tick, plan dimension values beside the line's left end, elevation marker
+  labels beside the arrow or inside the bubble column).
+  **Unchanged**: `ordinary-house-axonometric.svg`, `ordinary-house-top.svg`,
+  every `wall-*.svg`, every `wave-field-*.svg`, all 18 schedule files. The
+  changes are declared annotations (markers, bubbles, tags, dimensions, door
+  swings, window reveals, BeyondCut fade/lineweights, `Roof (TOS)` labels)
+  plus annotation-margin rejoins in the plan/section fits.
+- **Gates (this branch, final head):** `blood pkg fetch` → `pkg: 2 verified
+  dependencies`; `blood check --all-errors` → `ok: check`; `blood lint src tests`
+  → `ok: 0 lint findings`; `blood build -o build\scarpa-phase5.exe` → `ok:
+  built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching
+  --engine native --timeout 120` → **197 of 197 passed** (186 pre-existing + 11
+  Phase 5 tests in `tests/phase5_tests.blood`; the Phase 2/4 label-position
+  assertions were re-pinned to the new annotation geometry and the sheet
+  `<title>` assertion to the `, A2` page tag, properties intact). The scanner
+  in `tests/phase5_tests.blood` asserts zero label/polygon **and zero
+  label/label** overlaps across the 37 annotation-bearing committed SVGs, with
+  positive controls for both.
+- **D7 performance** (`docs/performance.md`): p50/p95/p99 + peak working set
+  for wall, ordinary house, HAPCo, school and office (load/report, render
+  elevation, render plan, takeoff schedule, sheet) on this host, 21 timed runs
+  after one warm-up, branch vs `main` `1f5ba4e` with the same harness
+  (`scripts/performance.ps1`); all runs exited 0. Takeoff/report unchanged;
+  school/office plan, elevation and sheet rise by ~12–20 ms p50 (annotation
+  drawing); peak WS 2.5–4.4 MB on both sides. Single-host recording, not a
+  benchmark claim.

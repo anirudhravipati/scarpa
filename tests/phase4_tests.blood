@@ -893,11 +893,15 @@ test "sheet panel datum labels never overlap drawn geometry (successor fix for t
             let p = sheet_panel(o_a101, pi)
             assert close((p.min_x + p.max_x) * 0.5, p.rect_x + p.rect_w * 0.5, 0.01)
         }
+        // Phase 5: the office section panel carries projected grid lines and
+        // the declared Z dimension, so its datum labels sit 0.15 mm further
+        // right (13.26) and the geometry starts at 50.73 mm; the labels still
+        // end right-aligned before the geometry (40.41 < 45.73).
         let o_sec = sheet_panel(o_a101, 2)
         let o_sec_floor = panel_label(o_a101, 2, "Ground floor +0.000 m")
-        assert o_sec_floor.x0 > 13.0 && o_sec_floor.x0 < 13.2
+        assert o_sec_floor.x0 > 13.2 && o_sec_floor.x0 < 13.3
         assert o_sec_floor.x1 < o_sec.min_x - 5.0
-        assert o_sec.min_x > 50.0 && o_sec.min_x < 51.0
+        assert o_sec.min_x > 50.5 && o_sec.min_x < 51.0
         let o_elev = sheet_panel(o_a101, 3)
         assert panel_label(o_a101, 3, "Ground floor +0.000 m").x1 < o_elev.min_x
         assert o_elev.max_x <= o_elev.rect_x + o_elev.rect_w + 0.005
@@ -938,7 +942,10 @@ test "sheet panel datum labels never overlap drawn geometry (successor fix for t
         // Swapped labels are unchanged: the OH section datum labels keep their
         // exact positions (267.98 / 269.43 / 277.38 mm).
         assert close(panel_label(oh_a101, 1, "Ground floor +0.000 m").x0, 267.98, 0.01)
-        assert oh_a101.labels.len() == 10
+        // Phase 5: plan grid labels moved inside grid bubbles (not 2.5 mm
+        // muted text), so the scanned datum labels are the section's three;
+        // the other annotations are covered by the Phase 5 clearance test.
+        assert oh_a101.labels.len() == 3
         // Non-vacuity: the HAPCo A201 +Y panel's long garage label is present
         // and clear (its box runs past the geometry start in x, but no polygon
         // box reaches its y band).

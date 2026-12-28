@@ -1,0 +1,219 @@
+/// Author-declared drawing annotations anchored to stable IDs.
+///
+/// The author declares dimensions, section/elevation view markers and door
+/// swings in the model's data; every *value* the drawing shows (a dimension
+/// length, a space area, a grid coordinate) is computed from the evaluated
+/// geometry, never hard-coded text. A declaration refers to a stable ID
+/// (entity face, grid axis, level datum, port, opening, view) — never to a
+/// display index or a pixel position.
+///
+/// These declarations are drawing metadata: they are carried in the building
+/// JSON (omitted when empty, so pre-Phase-5 designs serialize unchanged) and
+/// are excluded from the design fingerprint, so declaring an annotation never
+/// changes a design hash. Every dangling or mismatched reference fails typed:
+/// `UnknownId` for an absent ID and `Unsupported` for an anchor whose geometry
+/// cannot be measured on the declared axis (an oblique anchor).
+namespace scarpa.annotations
+
+fn invalid(detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+}
+
+fn unsupported(feature: str, detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+}
+
+const COORDINATE_LIMIT_UM: i64 = 1_000_000_000_000_000
+
+fn coordinate_in_range(value: i64) -> bool {
+    value >= -COORDINATE_LIMIT_UM && value <= COORDINATE_LIMIT_UM
+}
+
+/// One end of a declared dimension: a stable anchor ID, never a coordinate.
+///
+/// - `EntityFace { entity_id, face }` — the evaluated extent plane of the
+///   entity on the side named by `face`: the evaluated solids' maximum
+///   coordinate along the face's world normal axis when that normal points
+///   positive, the minimum when it points negative. The face's world normal
+///   must be an exact world axis (an identity or quarter-turn frame);
+///   anything else is an oblique anchor and fails typed `Unsupported`.
+/// - `Grid { grid_id, axis_label }` — a declared grid axis line, measured on
+///   the grid's normal axis (the grid must be axis-aligned: direction
+///   0/90/180/270 degrees).
+/// - `LevelDatum { level_id }` — a declared level elevation (always +Z).
+/// - `Port { port_id }` — a declared port position on the port's outward
+///   normal axis (must be an exact world axis).
+@derive(std.Json, std.Eq)
+pub enum DimensionAnchor {
+    EntityFace { entity_id: str, face: scarpa.contracts.ReferenceFace },
+    Grid { grid_id: str, axis_label: str },
+    LevelDatum { level_id: str },
+    Port { port_id: str },
+}
+
+/// One authored linear dimension between two stable anchors.
+///
+/// `direction` is the measured world axis (0 = X, 1 = Y, 2 = Z). Both anchors
+/// must measure on that axis; the dimension value is
+/// `|coord(to) - coord(from)|` in micrometres, computed from the evaluated
+/// geometry at build time. `offset_um` is the signed offset of the dimension
+/// line from the anchor chord along the perpendicular axis of the measuring
+/// view plane (for a plan X/Y dimension the other horizontal axis; for a
+/// vertical Z dimension the viewed horizontal axis). Oblique anchors and
+/// mismatched anchor axes fail typed `Unsupported`.
+@derive(std.Json, std.Eq)
+pub struct DimensionSpec {
+    pub id: str,
+    pub from: DimensionAnchor,
+    pub to: DimensionAnchor,
+    pub direction: u8,
+    pub offset_um: i64,
+}
+
+/// The view a plan marker points to. Markers name real core views, never a
+/// free-text label: the marker text is the referenced view's core view id
+/// (`elevation`, `elevation:+y`, `section:x=44.5m`, `plan:ground`).
+@derive(std.Json, std.Eq)
+pub enum MarkerView {
+    Elevation { side: scarpa.scene.ElevationSide },
+    Section { axis: u8, position_um: i64, look: scarpa.scene.CutLook },
+    PlanCut { level_id: str, cut_height_um: i64 },
+}
+
+/// One section/elevation marker drawn on plans. A section marker draws the
+/// cut line at the section plane with look arrows toward the kept side; an
+/// elevation marker draws an arrow at the plan edge facing the elevation
+/// side. A marker for an absent level fails typed `UnknownId`; an oblique
+/// section axis fails typed `Unsupported`.
+@derive(std.Json, std.Eq)
+pub struct ViewMarkerSpec {
+    pub id: str,
+    pub view: MarkerView,
+}
+
+/// One declared door swing, anchored to a declared `Door` opening. The hinge
+/// jamb and the swing side are declared in the host frame, never inferred
+/// from rooms: `hinge_at_max_u` puts the hinge at the opening's max-u jamb
+/// (false = min-u jamb) and `toward_positive_y` swings toward the host's
+/// local +Y side (false = local -Y side). A swing declared for a non-Door
+/// opening or an absent opening fails typed.
+@derive(std.Json, std.Eq)
+pub struct DoorSwingSpec {
+    pub opening_id: str,
+    pub hinge_at_max_u: bool,
+    pub toward_positive_y: bool,
+}
+
+/// Exact world axis index and sign of a quantized normal, when it is one
+/// signed unit axis at 1 milli-unit resolution; `None` otherwise (oblique).
+fn exact_normal_axis(normal: scarpa.contracts.Normal) -> Option<(u8, i64)> {
+    let ax = std.i64.abs(normal.x_milli)
+    let ay = std.i64.abs(normal.y_milli)
+    let az = std.i64.abs(normal.z_milli)
+    if ax == 1000 && ay == 0 && az == 0 { .Some((0u8, if normal.x_milli > 0 { 1 } else { -1 })) }
+    else if ay == 1000 && ax == 0 && az == 0 { .Some((1u8, if normal.y_milli > 0 { 1 } else { -1 })) }
+    else if az == 1000 && ax == 0 && ay == 0 { .Some((2u8, if normal.z_milli > 0 { 1 } else { -1 })) }
+    else { .None }
+}
+
+/// Measured axis and sign of an anchor: `Some((axis, sign))` when the anchor
+/// can be measured on an exact world axis, `None` when it is oblique.
+fn anchor_axis(building: scarpa.model.Building, anchor: DimensionAnchor) -> Option<(u8, i64)> fails { scarpa.model.ModelError } {
+    match anchor {
+        .EntityFace { entity_id, face } => {
+            let component = building.entities.geometry(entity_id)?
+            exact_normal_axis(component.source.frame.world_normal(face))
+        },
+        .Grid { grid_id, axis_label } => {
+            let .Some(grid) = scarpa.datums.find_grid(building.grids, grid_id) else {
+                fail .UnknownId { kind: "grid", id: grid_id.clone() }
+            }
+            let .Some(_) = scarpa.datums.find_grid_axis(grid, axis_label) else {
+                fail .UnknownId { kind: "grid axis", id: "${grid_id}/${axis_label}" }
+            }
+            let (n, _) = scarpa.datums.grid_frame(grid)
+            // Axis-aligned grids only: the normal is one signed unit axis.
+            if std.f64.abs(n.0) > 0.000_000_001 && std.f64.abs(n.1) > 0.000_000_001 { return .None }
+            if std.f64.abs(n.0) > 0.5 { .Some((0u8, if n.0 > 0.0 { 1 } else { -1 })) } else { .Some((1u8, if n.1 > 0.0 { 1 } else { -1 })) }
+        },
+        .LevelDatum { level_id } => {
+            let .Some(_) = scarpa.datums.find_level(building.levels, level_id) else {
+                fail .UnknownId { kind: "level", id: level_id.clone() }
+            }
+            .Some((2u8, 1))
+        },
+        .Port { port_id } => {
+            let port = building.entities.port(port_id)?
+            exact_normal_axis(port.outward_normal)
+        },
+    }
+}
+
+fn anchor_label(anchor: DimensionAnchor) -> str {
+    match anchor {
+        .EntityFace { entity_id, .. } => entity_id.clone(),
+        .Grid { grid_id, axis_label } => "${grid_id}/${axis_label}",
+        .LevelDatum { level_id } => level_id.clone(),
+        .Port { port_id } => port_id.clone(),
+    }
+}
+
+/// Validate every author-declared annotation: unique non-empty IDs, anchors
+/// that resolve to declared IDs, anchors that measure on the declared axis
+/// (typed `Unsupported` for oblique anchors and mismatched axes), markers
+/// that reference a resolvable view, and door swings that reference a declared
+/// `Door` opening. Nothing is inferred or silently skipped.
+pub fn validate_annotations(building: scarpa.model.Building) -> () fails { scarpa.model.ModelError } {
+    let dim_ids = Set.new<str>()
+    for spec in building.dimensions {
+        if spec.id.is_empty() { fail invalid("dimension requires a nonempty id") }
+        if !dim_ids.insert(spec.id.clone()) { fail invalid("dimension IDs must be unique: ${spec.id} repeats") }
+        if spec.direction > 2 { fail invalid("dimension ${spec.id} direction must be 0 (X), 1 (Y) or 2 (Z); got ${spec.direction}") }
+        if !coordinate_in_range(spec.offset_um) { fail unsupported("dimension offset outside bounded micrometres", "dimension ${spec.id} offset must lie within +/-1e15 micrometres") }
+        let from_axis = anchor_axis(building, spec.from)?
+        let to_axis = anchor_axis(building, spec.to)?
+        match from_axis {
+            .Some((axis, _)) => {
+                if axis != spec.direction { fail unsupported("dimension anchor mismatch", "dimension ${spec.id} measures on axis ${spec.direction} but its from anchor ${anchor_label(spec.from)} is measured on axis ${axis}") }
+            },
+            .None => fail unsupported("oblique dimension anchor", "dimension ${spec.id} from anchor ${anchor_label(spec.from)} has no exact world axis normal; oblique anchors are not measurable"),
+        }
+        match to_axis {
+            .Some((axis, _)) => {
+                if axis != spec.direction { fail unsupported("dimension anchor mismatch", "dimension ${spec.id} measures on axis ${spec.direction} but its to anchor ${anchor_label(spec.to)} is measured on axis ${axis}") }
+            },
+            .None => fail unsupported("oblique dimension anchor", "dimension ${spec.id} to anchor ${anchor_label(spec.to)} has no exact world axis normal; oblique anchors are not measurable"),
+        }
+        if std.i64.abs(spec.offset_um) > COORDINATE_LIMIT_UM { fail unsupported("dimension offset outside bounded micrometres", "dimension ${spec.id} offset must lie within +/-1e15 micrometres") }
+    }
+    let marker_ids = Set.new<str>()
+    for marker in building.view_markers {
+        if marker.id.is_empty() { fail invalid("view marker requires a nonempty id") }
+        if !marker_ids.insert(marker.id.clone()) { fail invalid("view marker IDs must be unique: ${marker.id} repeats") }
+        match marker.view {
+            .Elevation { .. } => {},
+            .Section { axis, position_um, .. } => {
+                if axis > 1 { fail unsupported("oblique section marker", "view marker ${marker.id} names a section on axis ${axis}; only axis-aligned sections (x = const or y = const) exist") }
+                if !coordinate_in_range(position_um) { fail unsupported("section marker position outside bounded micrometres", "view marker ${marker.id} section position must lie within +/-1e15 micrometres") }
+            },
+            .PlanCut { level_id, cut_height_um } => {
+                if scarpa.datums.find_level(building.levels, level_id) is .None {
+                    fail .UnknownId { kind: "level", id: level_id.clone() }
+                }
+                if !coordinate_in_range(cut_height_um) { fail unsupported("plan marker cut height outside bounded micrometres", "view marker ${marker.id} plan cut height must lie within +/-1e15 micrometres") }
+            },
+        }
+    }
+    let swing_ids = Set.new<str>()
+    for swing in building.door_swings {
+        if !swing_ids.insert(swing.opening_id.clone()) { fail invalid("door swings must name distinct openings: ${swing.opening_id} repeats") }
+        let .Some(index) = building.entities.index.openings.lookup(swing.opening_id) else {
+            fail .UnknownId { kind: "opening", id: swing.opening_id.clone() }
+        }
+        if index >= building.entities.openings.len() { fail .UnknownId { kind: "opening", id: swing.opening_id.clone() } }
+        let opening = building.entities.openings[index].value
+        if opening.kind != .Door {
+            fail invalid("door swing declared for opening ${swing.opening_id}, which is not a Door opening; window openings never carry a swing")
+        }
+    }
+}

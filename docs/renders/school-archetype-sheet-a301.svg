@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="594mm" height="420mm" viewBox="0 0 594 420" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>A301 Primary school archetype: door/window openings and element takeoff schedules — school-archetype (model-derived documentation sheet)</title>
+<title>A301 Primary school archetype: door/window openings and element takeoff schedules — school-archetype (model-derived documentation sheet, A2)</title>
 <desc>Deterministic Scarpa documentation sheet composed from the evaluated model: exact-scale views, schedules and titleblock. A model-derived drawing, not a surveyed drawing and not a photoreal render.</desc>
 <rect x="0" y="0" width="594" height="420" fill="#FBFAF7"/>
 <rect x="8" y="8" width="578" height="404" fill="none" stroke="#B9B3A6" stroke-width="0.5"/>
@@ -1034,7 +1034,7 @@
 <text x="460.00" y="77.00" font-size="2.0" fill="#4B5560">Scales</text>
 <text x="460.00" y="80.50" font-size="2.4" fill="#1B222A">no view panels (schedules only)</text>
 <text x="460.00" y="85.60" font-size="2.0" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
-<text x="460.00" y="89.10" font-size="2.4" fill="#1B222A">Ground floor +0.000 m; Roof +4.200 m</text>
+<text x="460.00" y="89.10" font-size="2.4" fill="#1B222A">Ground floor +0.000 m; Roof (TOS) +4.200 m</text>
 <text x="460.00" y="94.20" font-size="2.0" fill="#4B5560">Panels</text>
 <text x="460.00" y="97.70" font-size="2.4" fill="#1B222A">Door/window schedule — declared openings | Element takeoff — elevation area and volumes</text>
 <text x="460.00" y="102.80" font-size="2.0" fill="#4B5560">Register</text>

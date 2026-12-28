@@ -1,0 +1,1315 @@
+﻿/// Phase 5: documentation completion — the annotation and drawing-convention
+/// layer. Dimensions anchored to stable IDs (values from evaluated geometry),
+/// section/elevation markers referencing real view ids, grid bubbles and
+/// projected grid lines, door swings and window reveals, space tags, the
+/// BeyondCut role with a lineweight hierarchy, multi-layer profile poche,
+/// roof level kind, assembly environment designation and sheet page sizes.
+/// Additive to the Phase 1–4 tests; nothing in them is weakened.
+namespace scarpa.phase5_tests
+
+const SCHOOL_JSON: str = "examples/school-archetype.scarpa.json"
+const OFFICE_JSON: str = "examples/office-archetype.scarpa.json"
+const HAPCO_JSON: str = "examples/hapco-house-26-4.scarpa.json"
+const HOUSE_JSON: str = "examples/ordinary-house.scarpa.json"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn find_dim(scene: scarpa.scene.Scene, id: str) -> scarpa.scene.SceneDimension {
+    for dim in scene.dimensions {
+        if dim.id == id { return dim.clone() }
+    }
+    scene.dimensions[0].clone()
+}
+
+fn entity_bounds(scene: scarpa.scene.Scene, entity_id: str) -> scarpa.scene.SceneEntityBounds {
+    for entry in scene.entity_bounds {
+        if entry.entity_id == entity_id { return entry.clone() }
+    }
+    scene.entity_bounds[0].clone()
+}
+
+fn count_kind(annotations: [scarpa.scene.SceneAnnotation], kind: scarpa.scene.AnnotationKind) -> u64 {
+    let n: u64 = 0
+    for ann in annotations { if ann.kind == kind { n += 1 } }
+    n
+}
+
+fn count_role_quads(quads: [scarpa.scene.SceneQuad], role: scarpa.scene.MaterialRole) -> u64 {
+    let n: u64 = 0
+    for q in quads { if q.role == role { n += 1 } }
+    n
+}
+
+fn count_role_polygons(polygons: [scarpa.scene.ScenePolygon], role: scarpa.scene.MaterialRole) -> u64 {
+    let n: u64 = 0
+    for p in polygons { if p.role == role { n += 1 } }
+    n
+}
+
+/// Count occurrences of an ASCII needle, advancing over the text with `find`
+/// so slicing always lands on a UTF-8 character boundary.
+fn count_substr(text: str, needle: str) -> u64 {
+    if needle.is_empty() { return 0 }
+    let n: u64 = 0
+    let pos: u64 = 0
+    let running = true
+    while running && pos < text.len() {
+        let rest = text[pos..text.len()]
+        let attempt = try { rest.find(needle)? }
+        match attempt {
+            .Ok(at) => {
+                n += 1
+                pos += at + needle.len()
+            },
+            .Err(_) => { running = false },
+        }
+    }
+    n
+}
+
+fn joined(lines: [str]) -> str {
+    let out: str = ""
+    for line in lines { out.push(line); out.push(" ") }
+    out
+}
+
+fn has_marker(scene: scarpa.scene.Scene, view_id: str) -> bool {
+    for marker in scene.markers { if marker.view_id == view_id { return true } }
+    false
+}
+
+// -------------------------------------------------- typed refusal helpers ----
+
+fn unsupported_feature(building: scarpa.model.Building) -> str {
+    let attempt = try { building.validate()? }
+    if attempt is .Err(error) {
+        match error {
+            scarpa.model.ModelError.Unsupported { feature, .. } => return feature.clone(),
+            _ => return "",
+        }
+    }
+    ""
+}
+
+fn unknown_kind(building: scarpa.model.Building) -> str {
+    let attempt = try { building.validate()? }
+    if attempt is .Err(error) {
+        match error {
+            scarpa.model.ModelError.UnknownId { kind, .. } => return kind.clone(),
+            _ => return "",
+        }
+    }
+    ""
+}
+
+fn invalid_model(building: scarpa.model.Building) -> bool {
+    let attempt = try { building.validate()? }
+    attempt is .Err(scarpa.model.ModelError.InvalidModel { .. })
+}
+
+/// Outcome of a diagnostic render attempt for the typed-refusal tests: `"ok"`
+/// when the view renders, else `"<kind> :: <feature or detail>"`.
+fn render_outcome(building: scarpa.model.Building, view: scarpa.render.View) -> str {
+    let attempt = try { scarpa.render.render_building(building, view)? }
+    if attempt is .Err(error) {
+        match error {
+            scarpa.model.ModelError.Unsupported { feature, detail } => return "Unsupported :: ${feature} :: ${detail}",
+            scarpa.model.ModelError.InvalidModel { detail } => return "InvalidModel :: ${detail}",
+            scarpa.model.ModelError.UnknownId { kind, id } => return "UnknownId :: ${kind} :: ${id}",
+            _ => return "other",
+        }
+    }
+    "ok"
+}
+
+// ------------------------------------------------------ SVG scan helpers ----
+
+fn parse_num(text: str) -> f64 {
+    let trimmed = text.trim()
+    if trimmed.starts_with("-") {
+        let rest = trimmed[1..trimmed.len()].clone()
+        -(std.num.parse_f64(rest) ?? 0.0)
+    } else {
+        std.num.parse_f64(trimmed) ?? 0.0
+    }
+}
+
+fn attr_at(line: str, marker: str) -> f64 {
+    let at = line.find(marker) catch { std.NotFound { .. } => 0 }
+    if at == 0 { return 0.0 }
+    let rest = line[at + marker.len()..line.len()].clone()
+    let quote = rest.find("\"") catch { std.NotFound { .. } => 0 }
+    if quote == 0 { return 0.0 }
+    parse_num(rest[0..quote].clone())
+}
+
+fn attr_text(line: str, marker: str) -> str {
+    let at = line.find(marker) catch { std.NotFound { .. } => 0 }
+    if at == 0 { return "" }
+    let rest = line[at + marker.len()..line.len()].clone()
+    let quote = rest.find("\"") catch { std.NotFound { .. } => 0 }
+    if quote == 0 { return "" }
+    rest[0..quote].clone()
+}
+
+/// One drawn polygon bounding box in one panel (panel 0 for diagnostics).
+@derive(Copy)
+struct PolyBox {
+    panel: u64,
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+}
+
+/// One annotation text label with its conservative box and the number of
+/// polygon boxes it intersects. `tag` labels are the declared room-tag plates
+/// (they sit inside their own declared footprint by design and are counted
+/// separately, not in the overlap count).
+struct AnnLabel {
+    panel: u64,
+    kind: str,
+    text: str,
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+    overlaps: u64,
+}
+
+struct ClearanceScan {
+    polygons: Vec<PolyBox>,
+    labels: Vec<AnnLabel>,
+    non_tag_overlaps: u64,
+    label_overlaps: u64,
+    tag_texts: u64,
+    tag_dots: u64,
+    dim_labels: u64,
+    bubble_labels: u64,
+    marker_labels: u64,
+    datum_labels: u64,
+    out_of_panel: u64,
+}
+
+/// Count annotation-label text-box overlaps against each other inside one
+/// panel: every annotation label (class ann-* and the muted datum labels,
+/// space tags included) against every other. Box = x..x+w with w =
+/// text_width_em * font, y-font..y, strict intersection (touching edges do
+/// not collide). A space-tag plate inside its own declared footprint is by
+/// design; its text still must not overprint any other label.
+/// First label of one kind with exactly this text (an empty kind marks a miss).
+fn find_label(labels: [AnnLabel], kind: str, text: str) -> AnnLabel {
+    for lab in labels {
+        if lab.kind == kind && lab.text == text { return lab.clone() }
+    }
+    AnnLabel { panel: 999, kind: "", text: "", x0: 0.0, x1: 0.0, y0: 0.0, y1: 0.0, overlaps: 0 }
+}
+
+/// Strict text-box intersection of two annotation labels.
+fn box_hits(a: AnnLabel, b: AnnLabel) -> bool {
+    a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0
+}
+
+fn count_label_overlaps(labels: [AnnLabel]) -> u64 {
+    let hits: u64 = 0
+    let n = labels.len()
+    for i in 0..n {
+        let a = labels[i]
+        for j in (i + 1)..n {
+            let b = labels[j]
+            if a.panel == b.panel && a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0 { hits += 1 }
+        }
+    }
+    hits
+}
+
+/// Scan one Scarpa SVG (diagnostic or sheet): polygon bounding boxes per
+/// panel, every annotation label (class `ann-*` and the muted datum labels),
+/// its conservative box via `text_width_em`, and its overlap count against
+/// the polygon boxes of its own panel.
+fn scan_clearance(svg: str) -> ClearanceScan {
+    let polygons: Vec<PolyBox> = []
+    let labels: Vec<AnnLabel> = []
+    let non_tag_overlaps: u64 = 0
+    let tag_texts: u64 = 0
+    let tag_dots: u64 = 0
+    let dim_labels: u64 = 0
+    let bubble_labels: u64 = 0
+    let marker_labels: u64 = 0
+    let datum_labels: u64 = 0
+    let panel: u64 = 0
+    let sheet_mode = false
+    // Sheet panels are identified by the white stroked cell rectangle; a
+    // diagnostic has none and is a single panel 0 with the full canvas box.
+    for line in svg.split("\n") {
+        if line.starts_with("<svg ") {
+            if line.contains("viewBox=\"0 0 594 420\"") || line.contains("viewBox=\"0 0 420 297\"") || line.contains("viewBox=\"0 0 841 594\"") || line.contains("viewBox=\"0 0 1189 841\"") { sheet_mode = true }
+            continue
+        }
+        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"") {
+            panel += 1
+            continue
+        }
+        if line.starts_with("<polygon ") {
+            let pts = attr_text(line, "points=\"")
+            if !pts.is_empty() {
+                let x0 = 1.0e12
+                let x1 = -1.0e12
+                let y0 = 1.0e12
+                let y1 = -1.0e12
+                for pair in pts.split(" ") {
+                    if pair.contains(",") {
+                        let comma = pair.find(",") catch { std.NotFound { .. } => 0 }
+                        if comma > 0 {
+                            let px = parse_num(pair[0..comma].clone())
+                            let py = parse_num(pair[comma + 1..pair.len()].clone())
+                            if px < x0 { x0 = px }
+                            if px > x1 { x1 = px }
+                            if py < y0 { y0 = py }
+                            if py > y1 { y1 = py }
+                        }
+                    }
+                }
+                polygons.push(PolyBox { panel: if sheet_mode { panel } else { 0 }, x0: x0, x1: x1, y0: y0, y1: y1 })
+            }
+            continue
+        }
+        if line.starts_with("<circle ") && line.contains("class=\"ann-tag-dot\"") {
+            tag_dots += 1
+            continue
+        }
+        if line.starts_with("<text ") {
+            let fs = attr_at(line, "font-size=\"")
+            let cls = attr_text(line, "class=\"")
+            let fill = attr_text(line, "fill=\"")
+            let open = line.find(">") catch { std.NotFound { .. } => 0 }
+            let close_at = line.find("</text>") catch { std.NotFound { .. } => 0 }
+            if open == 0 || close_at <= open { continue }
+            let body = line[open + 1..close_at].clone()
+            let kind = if cls.starts_with("ann-") { cls }
+                else if fill == "#4B5560" && (fs == 9.5 || fs == 2.5) { "ann-datum" }
+                else { "" }
+            if kind.is_empty() { continue }
+            let x = attr_at(line, "x=\"")
+            let y = attr_at(line, "y=\"")
+            let w = scarpa.scene.text_width_em(body) * fs
+            let hits: u64 = 0
+            let p_idx = if sheet_mode { panel } else { 0 }
+            for box in polygons {
+                if box.panel == p_idx && x < box.x1 && x + w > box.x0 && y - fs < box.y1 && y > box.y0 { hits += 1 }
+            }
+            let is_tag = kind == "ann-tag"
+            if is_tag { tag_texts += 1 }
+            else {
+                if kind == "ann-dim" { dim_labels += 1 }
+                if kind == "ann-bubble" { bubble_labels += 1 }
+                if kind == "ann-marker" { marker_labels += 1 }
+                if kind == "ann-datum" { datum_labels += 1 }
+                non_tag_overlaps += hits
+            }
+            labels.push(AnnLabel { panel: p_idx, kind: kind, text: body, x0: x, x1: x + w, y0: y - fs, y1: y, overlaps: hits })
+        }
+    }
+    // Out-of-panel check for sheet labels against the panel cell rectangles.
+    let out_of_panel: u64 = 0
+    let rects: Vec<(f64, f64, f64, f64)> = []
+    if sheet_mode {
+        for line in svg.split("\n") {
+            if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"") {
+                rects.push((attr_at(line, "x=\""), attr_at(line, "y=\""), attr_at(line, "width=\""), attr_at(line, "height=\"")))
+            }
+        }
+    }
+    if sheet_mode {
+        for label in labels {
+            if label.panel > 0 && label.panel <= rects.len() {
+                let r = rects[label.panel - 1]
+                if label.x0 < r.0 - 0.01 || label.x1 > r.0 + r.2 + 0.01 || label.y0 < r.1 - 0.01 || label.y1 > r.1 + r.3 + 0.01 { out_of_panel += 1 }
+            }
+        }
+    }
+    let label_overlaps = count_label_overlaps(labels)
+    ClearanceScan {
+        polygons: polygons,
+        labels: labels,
+        non_tag_overlaps: non_tag_overlaps,
+        label_overlaps: label_overlaps,
+        tag_texts: tag_texts,
+        tag_dots: tag_dots,
+        dim_labels: dim_labels,
+        bubble_labels: bubble_labels,
+        marker_labels: marker_labels,
+        datum_labels: datum_labels,
+        out_of_panel: out_of_panel,
+    }
+}
+
+// ============================================================ dimensions ====
+
+test "dimensions equal closed-form oracles and update on a one-edit change" {
+    provide { std.sys.SystemFs } {
+        // ---- ordinary house: X 12.000, Y 7.000, Z 5.700 ----
+        let house = scarpa.examples.ordinary_house()?
+        let house_scene = scarpa.scene.build_scene(house)?
+        let length = find_dim(house_scene, "dim-house-length-x")
+        let depth = find_dim(house_scene, "dim-house-depth-y")
+        let height = find_dim(house_scene, "dim-house-height-z")
+        // Closed-form oracles from the evaluated entity extents, within the
+        // Consultant's +-5 mm Tier-A linear tolerance (here exactly 0 um).
+        let west = entity_bounds(house_scene, "west-wall")
+        let east = entity_bounds(house_scene, "east-wall")
+        let south = entity_bounds(house_scene, "south-wall")
+        let north = entity_bounds(house_scene, "north-wall")
+        let ground = entity_bounds(house_scene, "slab-ground")
+        let roof = entity_bounds(house_scene, "slab-roof")
+        let oracle_x = east.max_um.x_um - west.min_um.x_um
+        let oracle_y = north.max_um.y_um - south.min_um.y_um
+        let oracle_z = roof.max_um.z_um - ground.max_um.z_um
+        assert length.value_um == 12_000_000 && std.i64.abs(length.value_um - oracle_x) <= 500
+        assert depth.value_um == 7_000_000 && std.i64.abs(depth.value_um - oracle_y) <= 500
+        assert height.value_um == 5_700_000 && std.i64.abs(height.value_um - oracle_z) <= 500
+        assert length.label == "12.000 m" && depth.label == "7.000 m" && height.label == "5.700 m"
+        assert length.direction == 0 && depth.direction == 1 && height.direction == 2
+        // The rendered plan and elevation carry the computed values.
+        let house_plan = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert house_plan.contains("class=\"ann-dim\"")
+        assert house_plan.contains(">12.000 m</text>") && house_plan.contains(">7.000 m</text>")
+        let house_elevation = scarpa.render.render_building(house, .Elevation)?.svg
+        assert house_elevation.contains(">5.700 m</text>")
+        assert !house_plan.contains(">5.700 m</text>")  // a Z dimension is not a plan annotation
+
+        // ---- HAPCo GP-01b: printed length / depth chains and the plate height ----
+        let hapco = scarpa.examples.hapco_house_26_4()?
+        let hapco_scene = scarpa.scene.build_scene(hapco)?
+        let hapco_length = find_dim(hapco_scene, "dim-hapco-length-x")
+        let hapco_depth = find_dim(hapco_scene, "dim-hapco-depth-y")
+        let hapco_plate = find_dim(hapco_scene, "dim-hapco-plate-z")
+        assert hapco_length.value_um == 11_137_900 && hapco_length.label == "11.138 m"
+        assert hapco_depth.value_um == 5_588_000 && hapco_depth.label == "5.588 m"
+        assert hapco_plate.value_um == 3_568_700 && hapco_plate.label == "3.569 m"
+
+        // ---- GP-02 school and GP-03 office ----
+        let school = scarpa.examples.school_archetype()?
+        let school_scene = scarpa.scene.build_scene(school)?
+        assert find_dim(school_scene, "dim-school-length-x").value_um == 89_600_000
+        assert find_dim(school_scene, "dim-school-depth-y").value_um == 15_000_000
+        assert find_dim(school_scene, "dim-school-height-z").value_um == 4_200_000
+        let office = scarpa.examples.office_archetype()?
+        let office_scene = scarpa.scene.build_scene(office)?
+        assert find_dim(office_scene, "dim-office-length-x").value_um == 38_000_000
+        assert find_dim(office_scene, "dim-office-depth-y").value_um == 38_000_000
+        assert find_dim(office_scene, "dim-office-height-z").value_um == 25_200_000
+
+        // ---- one-edit propagation: extend the east wall's outer face by 1 m ----
+        let edited = house.clone()
+        let component = edited.entities.geometry("east-wall")?
+        let tree = component.source.tree.clone()
+        let widened = component.clone()
+        let new_rect = scarpa.geometry.checked_rectangle(11_750_000, 262_500, 13_000_000, 6_750_000)?
+        tree.nodes[0].operation = scarpa.geometry.Operation.Extrusion { rectangle: new_rect, base_z_um: 0, height_um: 5_400_000 }
+        widened.source.tree = tree
+        let wall_index: u64 = 0
+        for i in 0..edited.entities.geometry.len() {
+            if edited.entities.geometry[i].entity_id == "east-wall" { wall_index = i }
+        }
+        edited.entities.geometry[wall_index] = scarpa.ecs.record("east-wall", widened)
+        edited.validate()?
+        let edited_scene = scarpa.scene.build_scene(edited)?
+        let edited_length = find_dim(edited_scene, "dim-house-length-x")
+        assert edited_length.value_um == 13_000_000 && edited_length.label == "13.000 m"
+        // The other dimensions are untouched by the edit.
+        assert find_dim(edited_scene, "dim-house-depth-y").value_um == 7_000_000
+        assert find_dim(edited_scene, "dim-house-height-z").value_um == 5_700_000
+        let edited_plan = scarpa.render.render_building(edited, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert edited_plan.contains(">13.000 m</text>")
+        assert !edited_plan.contains(">12.000 m</text>")
+    }
+}
+
+test "typed refusals: oblique, mismatched and dangling anchors; swing and marker declarations" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        // Control: the unedited house validates.
+        assert unsupported_feature(house) == "" && unknown_kind(house) == "" && !invalid_model(house)
+
+        // Oblique anchor: the 30-degree rotated garden-room wall has no exact
+        // world-axis normal.
+        let oblique = house.clone()
+        oblique.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-oblique",
+            from: scarpa.annotations.DimensionAnchor.EntityFace { entity_id: "garden-wall-south", face: .NegativeX },
+            to: scarpa.annotations.DimensionAnchor.EntityFace { entity_id: "east-wall", face: .PositiveX },
+            direction: 0,
+            offset_um: 0,
+        })
+        assert unsupported_feature(oblique) == "oblique dimension anchor"
+
+        // Mismatched axes: an X-direction dimension cannot anchor to a Y face.
+        let mismatch = house.clone()
+        mismatch.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-mismatch",
+            from: scarpa.annotations.DimensionAnchor.EntityFace { entity_id: "west-wall", face: .NegativeX },
+            to: scarpa.annotations.DimensionAnchor.EntityFace { entity_id: "north-wall", face: .PositiveY },
+            direction: 0,
+            offset_um: 0,
+        })
+        assert unsupported_feature(mismatch) == "dimension anchor mismatch"
+
+        // A level datum anchor measures on +Z only.
+        let level_mismatch = house.clone()
+        level_mismatch.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-level-x",
+            from: scarpa.annotations.DimensionAnchor.LevelDatum { level_id: "ground" },
+            to: scarpa.annotations.DimensionAnchor.LevelDatum { level_id: "upper" },
+            direction: 0,
+            offset_um: 0,
+        })
+        assert unsupported_feature(level_mismatch) == "dimension anchor mismatch"
+
+        // Dangling IDs: absent entity, absent grid axis, absent level.
+        let dangling_entity = house.clone()
+        dangling_entity.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-dangling-entity",
+            from: scarpa.annotations.DimensionAnchor.EntityFace { entity_id: "no-such-wall", face: .NegativeX },
+            to: scarpa.annotations.DimensionAnchor.EntityFace { entity_id: "east-wall", face: .PositiveX },
+            direction: 0,
+            offset_um: 0,
+        })
+        assert unknown_kind(dangling_entity) == "entity"
+        let dangling_grid = house.clone()
+        dangling_grid.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-dangling-grid",
+            from: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "ZZ" },
+            to: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "D" },
+            direction: 0,
+            offset_um: 0,
+        })
+        assert unknown_kind(dangling_grid) == "grid axis"
+        let dangling_level = house.clone()
+        dangling_level.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-dangling-level",
+            from: scarpa.annotations.DimensionAnchor.LevelDatum { level_id: "nowhere" },
+            to: scarpa.annotations.DimensionAnchor.LevelDatum { level_id: "roof" },
+            direction: 2,
+            offset_um: 0,
+        })
+        assert unknown_kind(dangling_level) == "level"
+
+        // Duplicate dimension id and out-of-range direction.
+        let duplicate = house.clone()
+        duplicate.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-house-length-x",
+            from: scarpa.annotations.DimensionAnchor.EntityFace { entity_id: "west-wall", face: .NegativeX },
+            to: scarpa.annotations.DimensionAnchor.EntityFace { entity_id: "east-wall", face: .PositiveX },
+            direction: 0,
+            offset_um: 0,
+        })
+        assert invalid_model(duplicate)
+        let bad_direction = house.clone()
+        bad_direction.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-bad-direction",
+            from: scarpa.annotations.DimensionAnchor.LevelDatum { level_id: "ground" },
+            to: scarpa.annotations.DimensionAnchor.LevelDatum { level_id: "upper" },
+            direction: 3,
+            offset_um: 0,
+        })
+        assert invalid_model(bad_direction)
+
+        // Door swings: a swing on a Window opening is refused, a dangling
+        // opening is UnknownId, and repeated swings are refused.
+        let swing_window = house.clone()
+        swing_window.door_swings.push(scarpa.annotations.DoorSwingSpec { opening_id: "south-window-ground", hinge_at_max_u: false, toward_positive_y: true })
+        assert invalid_model(swing_window)
+        let swing_dangling = house.clone()
+        swing_dangling.door_swings.push(scarpa.annotations.DoorSwingSpec { opening_id: "no-such-door", hinge_at_max_u: false, toward_positive_y: true })
+        assert unknown_kind(swing_dangling) == "opening"
+        let swing_repeated = house.clone()
+        swing_repeated.door_swings.push(scarpa.annotations.DoorSwingSpec { opening_id: "south-door", hinge_at_max_u: true, toward_positive_y: false })
+        assert invalid_model(swing_repeated)
+
+        // View markers: an oblique section axis and an absent plan level.
+        let oblique_marker = house.clone()
+        oblique_marker.view_markers.push(scarpa.annotations.ViewMarkerSpec { id: "mk-oblique", view: scarpa.annotations.MarkerView.Section { axis: 2, position_um: 0, look: .TowardNegativeAxis } })
+        assert unsupported_feature(oblique_marker) == "oblique section marker"
+        let dangling_plan_marker = house.clone()
+        dangling_plan_marker.view_markers.push(scarpa.annotations.ViewMarkerSpec { id: "mk-plan", view: scarpa.annotations.MarkerView.PlanCut { level_id: "nowhere", cut_height_um: 1_200_000 } })
+        assert unknown_kind(dangling_plan_marker) == "level"
+
+        // A space whose declared level binding dangles is refused typed too.
+        let dangling_space = house.clone()
+        let entry = dangling_space.entities.spaces[0]
+        let space_value = entry.value.clone()
+        space_value.level_id = .Some("nowhere")
+        dangling_space.entities.spaces[0] = scarpa.ecs.record(entry.entity_id.clone(), space_value)
+        dangling_space.entities.reindex()?
+        assert unknown_kind(dangling_space) == "level"
+    }
+}
+
+// =============================================================== markers ====
+
+test "view markers reference real core view ids and render on plans" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        let scene = scarpa.scene.build_scene(house)?
+        // Every committed house view (the section and the four elevations) is
+        // referenced by a declared marker whose text is that view's core id.
+        let views: Vec<scarpa.scene.ViewDefinition> = [
+            scarpa.render.View.resolve(scarpa.render.View.SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, house)?,
+            scarpa.render.View.resolve(scarpa.render.View.Elevation, house)?,
+            scarpa.render.View.resolve(scarpa.render.View.ElevationFrom { side: .PositiveY }, house)?,
+            scarpa.render.View.resolve(scarpa.render.View.ElevationFrom { side: .PositiveX }, house)?,
+            scarpa.render.View.resolve(scarpa.render.View.ElevationFrom { side: .NegativeX }, house)?,
+        ]
+        for view in views { assert has_marker(scene, view.view_id) }
+        assert has_marker(scene, "section:x=6m")
+        assert has_marker(scene, "elevation") && has_marker(scene, "elevation:+y")
+        assert has_marker(scene, "elevation:+x") && has_marker(scene, "elevation:-x")
+        assert scene.markers.len() == 5
+
+        let plan = scarpa.scene.view_plan_cut("ground", 1_200_000, 0)?
+        let plan_anns = scarpa.scene.view_annotations(scene, plan)
+        assert count_kind(plan_anns, .ViewMarker) == 5
+        // A marker only appears on plans; the elevation and the section carry
+        // none.
+        let elevation_anns = scarpa.scene.view_annotations(scene, scarpa.scene.view_directional_elevation(.NegativeY))
+        assert count_kind(elevation_anns, .ViewMarker) == 0
+        let section_anns = scarpa.scene.view_annotations(scene, scarpa.scene.view_section_cut_x(6_000_000, .TowardNegativeAxis))
+        assert count_kind(section_anns, .ViewMarker) == 0
+        // The two-line label wraps at the first ':' and is never truncated.
+        let lines = scarpa.scene.marker_label_lines("section:x=6m")
+        assert lines.len() == 2 && lines[0] == "section" && lines[1] == "x=6m"
+        let single = scarpa.scene.marker_label_lines("elevation")
+        assert single.len() == 1 && single[0] == "elevation"
+        let plan_svg = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert plan_svg.contains("class=\"ann-marker\"") && plan_svg.contains(">section</text>") && plan_svg.contains(">x=6m</text>")
+        assert plan_svg.contains(">elevation</text>") && plan_svg.contains(">+y</text>") && plan_svg.contains(">+x</text>") && plan_svg.contains(">-x</text>")
+
+        // School, office and HAPCo markers name their own committed views.
+        let school = scarpa.examples.school_archetype()?
+        let school_scene = scarpa.scene.build_scene(school)?
+        let school_views: Vec<scarpa.scene.ViewDefinition> = [
+            scarpa.render.View.resolve(scarpa.render.View.SectionCut { axis: 0, position_um: 44_500_000, look: .TowardNegativeAxis }, school)?,
+            scarpa.render.View.resolve(scarpa.render.View.SectionCut { axis: 1, position_um: 5_000_000, look: .TowardNegativeAxis }, school)?,
+            scarpa.render.View.resolve(scarpa.render.View.Elevation, school)?,
+            scarpa.render.View.resolve(scarpa.render.View.ElevationFrom { side: .PositiveY }, school)?,
+            scarpa.render.View.resolve(scarpa.render.View.ElevationFrom { side: .PositiveX }, school)?,
+            scarpa.render.View.resolve(scarpa.render.View.ElevationFrom { side: .NegativeX }, school)?,
+        ]
+        for view in school_views { assert has_marker(school_scene, view.view_id) }
+        assert has_marker(school_scene, "section:x=44.5m") && has_marker(school_scene, "section:y=5m")
+        let office = scarpa.examples.office_archetype()?
+        let office_scene = scarpa.scene.build_scene(office)?
+        assert has_marker(office_scene, "section:y=19m") && has_marker(office_scene, "section:x=13.5m")
+        let hapco = scarpa.examples.hapco_house_26_4()?
+        let hapco_scene = scarpa.scene.build_scene(hapco)?
+        assert has_marker(hapco_scene, "section:x=4.45m") && has_marker(hapco_scene, "section:y=1m")
+        let school_plan_svg = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert school_plan_svg.contains(">x=44.5m</text>") && school_plan_svg.contains(">y=5m</text>")
+    }
+}
+
+// ==================================================== swings and reveals ====
+
+test "door swings only for Door openings; window reveals are never swings" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        let scene = scarpa.scene.build_scene(house)?
+        assert scene.swings.len() == 2 && scene.reveals.len() == 3
+        // Swing ids are the two declared Door openings; reveal ids are the
+        // three declared Window openings.
+        let swing_ids: Vec<str> = []
+        for swing in scene.swings { swing_ids.push(swing.opening_id.clone()) }
+        assert swing_ids.contains("south-door") && swing_ids.contains("partition-door-ground")
+        let reveal_ids: Vec<str> = []
+        for reveal in scene.reveals { reveal_ids.push(reveal.opening_id.clone()) }
+        assert reveal_ids.contains("south-window-ground") && reveal_ids.contains("south-window-upper") && reveal_ids.contains("north-window")
+        for entry in house.entities.openings {
+            if entry.value.kind == .Door {
+                assert swing_ids.contains(entry.entity_id.clone())
+                assert !reveal_ids.contains(entry.entity_id.clone())
+            } else {
+                assert reveal_ids.contains(entry.entity_id.clone())
+                assert !swing_ids.contains(entry.entity_id.clone())
+            }
+        }
+        // The closed-form leaf geometry: hinge on the swing face at the min-u
+        // jamb, closed leaf one opening width along +u, open leaf one width
+        // into the declared interior (+Y for the south wall, datum -Y).
+        let south_swing = scene.swings[0]
+        assert south_swing.leaf_um == 1_000_000
+        assert south_swing.hinge.x_um == 1_000_000 && south_swing.hinge.y_um == 262_500
+        assert south_swing.closed_tip.x_um == 2_000_000 && south_swing.closed_tip.y_um == 262_500
+        assert south_swing.open_tip.x_um == 1_000_000 && south_swing.open_tip.y_um == 1_262_500
+        assert south_swing.arc_turn == 1
+        let plan = scarpa.scene.view_plan_cut("ground", 1_200_000, 0)?
+        let plan_anns = scarpa.scene.view_annotations(scene, plan)
+        assert count_kind(plan_anns, .DoorSwing) == 2
+        assert count_kind(plan_anns, .WindowReveal) == 2  // both ground-storey windows cross 1.2 m
+        let upper = scarpa.scene.view_plan_cut("upper", 1_200_000, 3_000_000)?
+        let upper_anns = scarpa.scene.view_annotations(scene, upper)
+        assert count_kind(upper_anns, .DoorSwing) == 0
+        assert count_kind(upper_anns, .WindowReveal) == 1  // the upper window only
+        let plan_svg = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert count_substr(plan_svg, "<path d=\"M ") == 2
+        assert count_substr(plan_svg, "stroke=\"#20262C\" stroke-width=\"1.1\"") >= 4  // two reveal lines per window
+
+        // School: one declared swing per Door opening, reveals only for Windows.
+        let school = scarpa.examples.school_archetype()?
+        let school_scene = scarpa.scene.build_scene(school)?
+        let doors: u64 = 0
+        let windows: u64 = 0
+        let door_ids: Vec<str> = []
+        let window_ids: Vec<str> = []
+        for entry in school.entities.openings {
+            if entry.value.kind == .Door { doors += 1; door_ids.push(entry.entity_id.clone()) } else { windows += 1; window_ids.push(entry.entity_id.clone()) }
+        }
+        assert school_scene.swings.len() == doors && school_scene.reveals.len() == windows
+        for swing in school_scene.swings { assert door_ids.contains(swing.opening_id.clone()) && !window_ids.contains(swing.opening_id.clone()) }
+        for reveal in school_scene.reveals { assert window_ids.contains(reveal.opening_id.clone()) && !door_ids.contains(reveal.opening_id.clone()) }
+
+        // A Door with no declared swing draws no swing (honest, not invented).
+        let undeclared = house.clone()
+        undeclared.door_swings = []
+        undeclared.validate()?
+        let undeclared_scene = scarpa.scene.build_scene(undeclared)?
+        assert undeclared_scene.swings.len() == 0
+        let undeclared_anns = scarpa.scene.view_annotations(undeclared_scene, plan)
+        assert count_kind(undeclared_anns, .DoorSwing) == 0
+        // ...and the caption states the honest count.
+        let words = scarpa.scene.caption(undeclared_scene, plan, 0, 0)
+        assert joined(words.scope_lines).contains("swing side: 0 declared")
+    }
+}
+
+// ============================================================ space tags ====
+
+test "space tags: declared spaces only, closed-form areas, never dropped" {
+    provide { std.sys.SystemFs } {
+        let school = scarpa.examples.school_archetype()?
+        let scene = scarpa.scene.build_scene(school)?
+        assert scene.space_tags.len() == 31
+        let schedule = scarpa.schedules.space_schedule(school)?
+        for tag in scene.space_tags {
+            // The tag area equals the declared footprint areas of the schedule.
+            for candidate in schedule.rows {
+                if candidate.space_id == tag.space_id {
+                    match candidate.floor_area_m2 {
+                        .Some(area) => assert close(tag.area_m2, area, 0.000_000_001),
+                        .None => assert false,
+                    }
+                    assert tag.full_text.starts_with(candidate.name)
+                }
+            }
+            assert tag.full_text.contains(" m²)")
+            assert tag.span_u_um > 0 && tag.span_v_um > 0
+            // The anchor lies inside the authored footprint (closed-form ring
+            // test), never in an inferred room.
+            let space = school.entities.space(tag.space_id)?
+            let .Some(profile) = space.footprint else { assert false }
+            let tess = profile.tessellate()?
+            let probe = scarpa.model.Point2 { x_um: tag.anchor.x_um, y_um: tag.anchor.y_um }
+            assert scarpa.profile.point_in_polygon(tess.outer.points, probe) != 0
+        }
+        let plan = scarpa.scene.view_plan_cut("ground", 1_200_000, 0)?
+        let plan_anns = scarpa.scene.view_annotations(scene, plan)
+        assert count_kind(plan_anns, .SpaceTag) == 31
+        // Never dropped: each tagged space renders as a full label, its id, or
+        // a bare anchor dot.
+        let plan_svg = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        let scan = scan_clearance(plan_svg)
+        assert scan.tag_texts + scan.tag_dots == 31
+        // Every printed tag text is one of the declared spaces' full label or id.
+        let label_ok: u64 = 0
+        for label in scan.labels {
+            if label.kind == "ann-tag" {
+                let valid = false
+                for tag in scene.space_tags { if label.text == tag.full_text || label.text == tag.space_id { valid = true } }
+                if valid { label_ok += 1 }
+            }
+        }
+        assert label_ok == scan.tag_texts
+
+        // Ordinary house: three ground spaces (the garden room rotates its
+        // footprint) and two upper spaces; HAPCo: the two declared plan zones.
+        let house = scarpa.examples.ordinary_house()?
+        let house_scene = scarpa.scene.build_scene(house)?
+        let ground = scarpa.scene.view_plan_cut("ground", 1_200_000, 0)?
+        let upper = scarpa.scene.view_plan_cut("upper", 1_200_000, 3_000_000)?
+        assert count_kind(scarpa.scene.view_annotations(house_scene, ground), .SpaceTag) == 3
+        assert count_kind(scarpa.scene.view_annotations(house_scene, upper), .SpaceTag) == 2
+        let hapco = scarpa.examples.hapco_house_26_4()?
+        let hapco_scene = scarpa.scene.build_scene(hapco)?
+        assert hapco_scene.space_tags.len() == 2
+        let living = scarpa.scene.view_plan_cut("living", 1_200_000, 1_181_100)?
+        assert count_kind(scarpa.scene.view_annotations(hapco_scene, living), .SpaceTag) == 1
+        // A space without a footprint is never tagged (no area is claimed).
+        let wall = load("examples/insulated-wall.scarpa.json")?
+        let wall_scene = scarpa.scene.build_scene(wall)?
+        assert wall_scene.space_tags.len() == 0
+        // Office: 17 declared spaces per storey; small rooms fall back to the
+        // id or an anchor dot but none is dropped.
+        let office = scarpa.examples.office_archetype()?
+        let office_scene = scarpa.scene.build_scene(office)?
+        let l1 = scarpa.scene.view_plan_cut("l1", 1_200_000, 3_600_000)?
+        let l1_anns = scarpa.scene.view_annotations(office_scene, l1)
+        assert count_kind(l1_anns, .SpaceTag) == 17
+        let l1_svg = scarpa.render.render_building(office, .PlanCut { level_id: "l1", cut_height_um: 1_200_000 })?.svg
+        let l1_scan = scan_clearance(l1_svg)
+        assert l1_scan.tag_texts + l1_scan.tag_dots == 17
+        assert l1_scan.tag_dots > 0  // small rooms degrade to the anchor dot, never dropped
+    }
+}
+
+// ===================================================== annotation clearance ====
+
+test "annotation clearance: no label overlaps drawn geometry (all annotation kinds)" {
+    provide { std.sys.SystemFs } {
+        let files: Vec<str> = [
+            "docs/renders/hapco-house-26-4-elevation-minus-x.svg",
+            "docs/renders/hapco-house-26-4-elevation-minus-y.svg",
+            "docs/renders/hapco-house-26-4-elevation-plus-x.svg",
+            "docs/renders/hapco-house-26-4-elevation-plus-y.svg",
+            "docs/renders/hapco-house-26-4-plan-living.svg",
+            "docs/renders/hapco-house-26-4-section-cross-x4m45.svg",
+            "docs/renders/hapco-house-26-4-section-long-y1m.svg",
+            "docs/renders/hapco-house-26-4-sheet-a101.svg",
+            "docs/renders/hapco-house-26-4-sheet-a201.svg",
+            "docs/renders/office-archetype-elevation-minus-x.svg",
+            "docs/renders/office-archetype-elevation-minus-y.svg",
+            "docs/renders/office-archetype-elevation-plus-x.svg",
+            "docs/renders/office-archetype-elevation-plus-y.svg",
+            "docs/renders/office-archetype-plan-ground.svg",
+            "docs/renders/office-archetype-plan-l1.svg",
+            "docs/renders/office-archetype-plan-l6.svg",
+            "docs/renders/office-archetype-section-x13m5.svg",
+            "docs/renders/office-archetype-section-y19m.svg",
+            "docs/renders/office-archetype-sheet-a101.svg",
+            "docs/renders/office-archetype-sheet-a201.svg",
+            "docs/renders/ordinary-house-elevation-minus-x.svg",
+            "docs/renders/ordinary-house-elevation-plus-x.svg",
+            "docs/renders/ordinary-house-elevation-plus-y.svg",
+            "docs/renders/ordinary-house-elevation.svg",
+            "docs/renders/ordinary-house-plan-ground.svg",
+            "docs/renders/ordinary-house-section-x6m.svg",
+            "docs/renders/ordinary-house-sheet-a101.svg",
+            "docs/renders/school-archetype-elevation-minus-x.svg",
+            "docs/renders/school-archetype-elevation-minus-y.svg",
+            "docs/renders/school-archetype-elevation-plus-x.svg",
+            "docs/renders/school-archetype-elevation-plus-y.svg",
+            "docs/renders/school-archetype-plan.svg",
+            "docs/renders/school-archetype-section-cross.svg",
+            "docs/renders/school-archetype-section-long.svg",
+            "docs/renders/school-archetype-sheet-a101.svg",
+            "docs/renders/school-archetype-sheet-a201.svg",
+            "docs/renders/school-archetype-sheet-a301.svg",
+        ]
+        let total_dims: u64 = 0
+        let total_bubbles: u64 = 0
+        let total_markers: u64 = 0
+        let total_tags: u64 = 0
+        let total_dots: u64 = 0
+        for file in files {
+            let scan = scan_clearance(std.sys.Fs.read_text(file.clone())?)
+            assert scan.non_tag_overlaps == 0
+            assert scan.label_overlaps == 0
+            assert scan.out_of_panel == 0
+            total_dims += scan.dim_labels
+            total_bubbles += scan.bubble_labels
+            total_markers += scan.marker_labels
+            total_tags += scan.tag_texts
+            total_dots += scan.tag_dots
+        }
+        // Non-vacuity: the scan really saw every annotation kind.
+        assert total_dims > 20 && total_bubbles > 100 && total_markers > 20 && total_tags > 40 && total_dots > 0
+
+        // Positive control: a dimension label over a polygon is flagged, and
+        // the box test is strict (touching the baseline does not overlap).
+        let bad = "<svg viewBox=\"0 0 1120 760\">\n<polygon points=\"100,100 100,200 300,200 300,100\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text class=\"ann-dim\" x=\"150.00\" y=\"150.00\" font-size=\"9\" fill=\"#4B5560\">12.000 m</text>\n</svg>"
+        assert scan_clearance(bad).non_tag_overlaps == 1
+        let clear = "<svg viewBox=\"0 0 1120 760\">\n<polygon points=\"100,100 100,200 300,200 300,100\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<text class=\"ann-dim\" x=\"150.00\" y=\"99.00\" font-size=\"9\" fill=\"#4B5560\">12.000 m</text>\n</svg>"
+        assert scan_clearance(clear).non_tag_overlaps == 0
+        // Positive control for the label-vs-label pass: a dimension value
+        // printed on a level-datum label's baseline collides; the same two
+        // labels a font height apart do not (touching edges never count).
+        let piled = "<svg viewBox=\"0 0 1120 760\">\n<text x=\"100.00\" y=\"200.00\" font-size=\"9.5\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>\n<text class=\"ann-dim\" x=\"140.00\" y=\"200.00\" font-size=\"9\" fill=\"#4B5560\">5.700 m</text>\n</svg>"
+        assert scan_clearance(piled).label_overlaps == 1
+        let apart = "<svg viewBox=\"0 0 1120 760\">\n<text x=\"100.00\" y=\"200.00\" font-size=\"9.5\" fill=\"#4B5560\">Roof (TOS) +5.700 m</text>\n<text class=\"ann-dim\" x=\"140.00\" y=\"212.00\" font-size=\"9\" fill=\"#4B5560\">5.700 m</text>\n</svg>"
+        assert scan_clearance(apart).label_overlaps == 0
+        // Marker label over a grid-bubble label is the other Phase 5 case.
+        let edge = "<svg viewBox=\"0 0 1120 760\">\n<text class=\"ann-bubble\" x=\"104.70\" y=\"197.10\" font-size=\"8.8\" fill=\"#1B222A\">2</text>\n<text class=\"ann-marker\" x=\"98.00\" y=\"197.00\" font-size=\"8.5\" fill=\"#4B5560\">elevation</text>\n</svg>"
+        assert scan_clearance(edge).label_overlaps == 1
+    }
+}
+
+// ============================== label-vs-label placement rule ================
+
+test "label placement: movable labels dodge every placed label and are never dropped" {
+    // The Phase 5 successor rule (docs/render.md "Annotation clearance"):
+    // fixed labels (level datums, grid bubbles, space tags) are placed once,
+    // then each movable label (dimension value, view-marker label) takes the
+    // first candidate that is inside the clip, off the projected geometry and
+    // clear of every label already placed. These four views are the collision
+    // sites the Staff Architect and the reviewer measured.
+    let house = scarpa.examples.ordinary_house()?
+    let section = scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
+    let sscan = scan_clearance(section.svg)
+    assert sscan.label_overlaps == 0
+    assert sscan.non_tag_overlaps == 0
+    // The Z dimension value sits wholly below the lowest level-datum label in
+    // the left gutter: it used to print on the `Roof (TOS) +5.700 m` baseline
+    // (datum box y 162..171, dimension box y 167..176 at the old head).
+    let dim = find_label(sscan.labels, "ann-dim", "5.700 m")
+    assert dim.kind == "ann-dim"
+    assert sscan.dim_labels == 1
+    let lowest_datum = 0.0
+    for lab in sscan.labels {
+        if lab.kind == "ann-datum" && lab.x1 < 260.0 && lab.y1 > lowest_datum { lowest_datum = lab.y1 }
+    }
+    assert lowest_datum > 500.0
+    assert dim.y0 > lowest_datum
+    // ... and still in the gutter, left of the drawn geometry.
+    assert dim.x1 < 270.0
+
+    // Ordinary house plan: the X dimension value no longer sits on the
+    // section marker's label below the cut line (old: both at y ~545).
+    let plan = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+    let pscan = scan_clearance(plan.svg)
+    assert pscan.label_overlaps == 0
+    assert pscan.non_tag_overlaps == 0
+    assert pscan.dim_labels == 2
+    let dim_x = find_label(pscan.labels, "ann-dim", "12.000 m")
+    let sec_label = find_label(pscan.labels, "ann-marker", "section")
+    assert dim_x.kind == "ann-dim" && sec_label.kind == "ann-marker"
+    assert !box_hits(dim_x, sec_label)
+    // The dimension value moved to the left end of its line, left of the
+    // geometry's left edge; the marker label stays below the cut line.
+    assert dim_x.x1 < 107.88
+    assert sec_label.y0 > 530.0
+
+    // Mid-rise office L1 plan: the four-way pile-up of the X dimension value,
+    // the section label, the elevation label and the reserved `axes` triad
+    // label is gone; the `axes` box is reserved, so no annotation label sits
+    // on it (old: the 38.000 m value overlapped `axes`).
+    let office = scarpa.examples.office_archetype()?
+    let oplan = scarpa.render.render_building(office, .PlanCut { level_id: "l1", cut_height_um: 1_200_000 })?
+    let oscan = scan_clearance(oplan.svg)
+    assert oscan.label_overlaps == 0
+    assert oscan.non_tag_overlaps == 0
+    assert oscan.dim_labels == 2
+    let axes = find_label(oscan.labels, "ann-datum", "axes")
+    assert axes.kind == "ann-datum"
+    assert close(axes.x0, 704.0, 0.000_001)
+    for lab in oscan.labels {
+        if lab.kind != "ann-datum" || lab.text != "axes" {
+            assert !box_hits(lab, axes)
+        }
+    }
+
+    // Primary school ground plan: the six-way pile-up of the 89.600 m value,
+    // the two section labels and the elevation label at the cut-line crossing
+    // is gone; the 15.000 m value clears the elevation marker at the top end.
+    let school = scarpa.examples.school_archetype()?
+    let splan = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+    let scscan = scan_clearance(splan.svg)
+    assert scscan.label_overlaps == 0
+    assert scscan.non_tag_overlaps == 0
+    assert scscan.dim_labels == 2
+    let long_dim = find_label(scscan.labels, "ann-dim", "89.600 m")
+    assert long_dim.kind == "ann-dim"
+    for lab in scscan.labels {
+        if lab.kind != "ann-dim" { assert !box_hits(long_dim, lab) }
+    }
+    // Grid bubble labels are placed first and never yield: every bubble of the
+    // 12 + 4 family is still printed (no bubble displaced or dropped).
+    assert scscan.bubble_labels == 16
+
+    // HAPCo living-zone plan: the elevation markers no longer overprint grid
+    // bubble 3 at the left edge, and every marker label keeps its two lines.
+    let hapco = scarpa.examples.hapco_house_26_4()?
+    let hplan = scarpa.render.render_building(hapco, .PlanCut { level_id: "living", cut_height_um: 1_200_000 })?
+    let hscan = scan_clearance(hplan.svg)
+    assert hscan.label_overlaps == 0
+    assert hscan.non_tag_overlaps == 0
+    assert hscan.bubble_labels == 8
+    assert hscan.marker_labels == 11
+}
+
+// ============================== no clear position fails typed ================
+
+test "a movable label with no clear position fails typed, never overprints" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        // Reviewer M2 repro A: one valid interior dimension (grids B -> C on
+        // the X family, offset 0) on the ordinary house. Its value label has no
+        // candidate clear of the projected geometry rectangle; the old
+        // fallback printed `4.000 m` over 25 plan polygons at exit 0. Now the
+        // plan render fails typed `annotation label fit` naming the label.
+        let house = scarpa.examples.ordinary_house()?
+        let interior = house.clone()
+        interior.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-interior-x",
+            from: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "B" },
+            to: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "C" },
+            direction: 0,
+            offset_um: 0,
+        })
+        interior.validate()?
+        let outcome = render_outcome(interior, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })
+        assert outcome.starts_with("Unsupported :: annotation label fit :: no clear position for 1 annotation label(s) inside the drawing: \"4.000 m\" (dimension dim-interior-x)")
+        assert outcome.contains("every candidate lies over drawn geometry or over another annotation label")
+        assert outcome.contains("move the declaration's offset outside the projected geometry")
+        // The sheet panel path refuses the same label typed too (both callers
+        // of the emitter, not only the diagnostic).
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        ]
+        let sheet_attempt = try { scarpa.sheet.render_sheet(interior, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "label fit refusal probe", panels: panels })? }
+        match sheet_attempt {
+            .Err(error) => match error {
+                .Unsupported { feature, detail } => {
+                    assert feature == "annotation label fit"
+                    assert detail.contains("\"4.000 m\" (dimension dim-interior-x)")
+                },
+                _ => assert false,
+            },
+            .Ok(_) => assert false,
+        }
+        // CLI: exit failure, stderr names the feature, the path and the label,
+        // and no output file is written (never an exit-0 silent overprint).
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let interior_path = "build/phase5-interior-dimension.json"
+        std.sys.write_text(interior_path.clone(), interior.to_json()?)?
+        let out_path = "build/phase5-interior-dimension.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let failed: Option<u8> = try { scarpa.cli.dispatch(["render", interior_path.clone(), out_path.clone(), "plan:ground:1200"])? }
+        assert failed.is_none()
+        let diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert diagnostic.contains("scarpa render for ${interior_path}: unsupported annotation label fit:")
+        assert diagnostic.contains("\"4.000 m\" (dimension dim-interior-x)")
+        assert !std.sys.Fs.exists(out_path)?
+
+        // Control 1 (non-vacuous): the same interior anchors with an offset
+        // that puts the value label outside the projected geometry render
+        // fine, with zero label overlaps — the refusal is about the label's
+        // position, not about interior anchors.
+        let outside = house.clone()
+        outside.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-outside-x",
+            from: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "B" },
+            to: scarpa.annotations.DimensionAnchor.Grid { grid_id: "x", axis_label: "C" },
+            direction: 0,
+            offset_um: -4_394_000,
+        })
+        outside.validate()?
+        let outside_render = scarpa.render.render_building(outside, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+        let outside_scan = scan_clearance(outside_render.svg)
+        assert outside_scan.label_overlaps == 0
+        assert outside_scan.non_tag_overlaps == 0
+        assert outside_scan.dim_labels == 3
+        // ... and the declared value is still the computed 4.000 m.
+        assert outside_render.svg.contains(">4.000 m</text>")
+
+        // Control 2: the unmodified house plan still renders with every label
+        // placed clear (the committed plan, byte-identical at this head).
+        let plain = scarpa.render.render_building(house, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+        let plain_scan = scan_clearance(plain.svg)
+        assert plain_scan.label_overlaps == 0
+        assert plain_scan.non_tag_overlaps == 0
+        assert plain_scan.dim_labels == 2
+
+        // Reviewer M2 repro B: 44 x-section markers (every 0.25 m) and 11
+        // y-section markers (every 0.5 m). The model validates; the marker
+        // labels then collide with each other, so the plan fails typed naming
+        // the markers that have no clear position (the old fallback drew 12
+        // label-vs-label overlaps at exit 0).
+        let crowded = house.clone()
+        for i in 0..44 {
+            crowded.view_markers.push(scarpa.annotations.ViewMarkerSpec { id: "mk-x-${i}", view: scarpa.annotations.MarkerView.Section { axis: 0, position_um: i.to_i64() * 250_000, look: .TowardNegativeAxis } })
+        }
+        for i in 0..11 {
+            crowded.view_markers.push(scarpa.annotations.ViewMarkerSpec { id: "mk-y-${i}", view: scarpa.annotations.MarkerView.Section { axis: 1, position_um: i.to_i64() * 500_000, look: .TowardNegativeAxis } })
+        }
+        crowded.validate()?
+        let crowd_outcome = render_outcome(crowded, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })
+        assert crowd_outcome.starts_with("Unsupported :: annotation label fit :: no clear position for ")
+        assert crowd_outcome.contains("annotation label(s) inside the drawing: \"section:")
+        assert crowd_outcome.contains("(marker mk-x-")
+        // CLI: the crowded plan also writes no file.
+        let crowded_path = "build/phase5-crowded-markers.json"
+        std.sys.write_text(crowded_path.clone(), crowded.to_json()?)?
+        let crowded_out_path = "build/phase5-crowded-markers.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let crowded_failed: Option<u8> = try { scarpa.cli.dispatch(["render", crowded_path.clone(), crowded_out_path.clone(), "plan:ground:1200"])? }
+        assert crowded_failed.is_none()
+        let crowded_diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert crowded_diagnostic.contains("scarpa render for ${crowded_path}: unsupported annotation label fit:")
+        assert !std.sys.Fs.exists(crowded_out_path)?
+
+        // Control 3: a modest extra marker set (6 section markers every 2 m)
+        // fits around the declared markers and renders with zero label
+        // overlaps — the refusal is a density limit, not a blanket ban.
+        let modest = house.clone()
+        for i in 0..6 {
+            modest.view_markers.push(scarpa.annotations.ViewMarkerSpec { id: "mk-mod-x-${i}", view: scarpa.annotations.MarkerView.Section { axis: 0, position_um: i.to_i64() * 2_000_000, look: .TowardNegativeAxis } })
+        }
+        modest.validate()?
+        let modest_render = scarpa.render.render_building(modest, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?
+        let modest_scan = scan_clearance(modest_render.svg)
+        assert modest_scan.label_overlaps == 0
+        assert modest_scan.non_tag_overlaps == 0
+        assert modest_scan.marker_labels > plain_scan.marker_labels
+    }
+}
+
+// ============================== BeyondCut, lineweights, multi-layer poche ====
+
+test "BeyondCut role, lineweight hierarchy and multi-layer profile poche" {
+    provide { std.sys.SystemFs } {
+        // ---- axis path: school section has BeyondCut quads; plan/elevation do not ----
+        let school = scarpa.examples.school_archetype()?
+        let school_scene = scarpa.scene.build_scene(school)?
+        let section_def = scarpa.scene.view_section_cut_x(44_500_000, .TowardNegativeAxis)
+        let section_draw = scarpa.scene.view_draw(school_scene, section_def)?
+        let beyond_quads = count_role_quads(section_draw.quads, .BeyondCut)
+        assert beyond_quads > 0
+        // Cut faces (face_group Cut: cut caps at the plane) are the heavy
+        // lineweight class; the school's projected-field walls have no
+        // coupled layer bands, so the heavy weight keys on the cut face group.
+        let cut_face_quads: u64 = 0
+        for q in section_draw.quads { if q.face_group == .Cut { cut_face_quads += 1 } }
+        assert cut_face_quads > 0
+        for q in section_draw.quads {
+            if q.role == .BeyondCut { assert q.colour != scarpa.scene.POCHE_COLOUR }
+        }
+        let plan_draw = scarpa.scene.view_draw(school_scene, scarpa.scene.view_plan_cut("ground", 1_200_000, 0)?)?
+        assert count_role_quads(plan_draw.quads, .BeyondCut) == 0
+        let elev_draw = scarpa.scene.view_draw(school_scene, scarpa.scene.view_directional_elevation(.NegativeY))?
+        assert count_role_quads(elev_draw.quads, .BeyondCut) == 0
+        // Caption wording and legend note appear only on the section.
+        let section_words = scarpa.scene.caption(school_scene, section_def, 0, 0)
+        assert joined(section_words.scope_lines).contains("BeyondCut role")
+        assert joined(section_words.legend_notes).contains("BeyondCut = wholly beyond the cut plane")
+        let elev_words = scarpa.scene.caption(school_scene, scarpa.scene.view_directional_elevation(.NegativeY), 0, 0)
+        assert !joined(elev_words.scope_lines).contains("BeyondCut")
+        assert !joined(elev_words.legend_notes).contains("BeyondCut")
+        // Deterministic fade: 55% toward white.
+        assert scarpa.scene.fade_colour("#000000") == "#8C8C8C"
+        assert scarpa.scene.fade_colour("#FFFFFF") == "#FFFFFF"
+        // Lineweights: cut edges heavy (1.2 px) in cut views only; beyond-cut
+        // hairlines 0.5 px; uncut elevations keep 0.9 px outlines.
+        let school_section_svg = scarpa.render.render_building(school, .SectionCut { axis: 0, position_um: 44_500_000, look: .TowardNegativeAxis })?.svg
+        assert school_section_svg.contains("stroke-width=\"1.2\"")
+        assert school_section_svg.contains("stroke-width=\"0.5\"")
+        let school_plan_svg = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert school_plan_svg.contains("stroke-width=\"1.2\"")
+        let school_elev_svg = scarpa.render.render_building(school, .Elevation)?.svg
+        assert !school_elev_svg.contains("stroke-width=\"1.2\"")
+        assert !school_elev_svg.contains("stroke-width=\"0.5\"")
+
+        // ---- general path: ordinary house section beyond-cut polygons ----
+        let house = scarpa.examples.ordinary_house()?
+        let house_scene = scarpa.scene.build_scene(house)?
+        let house_section = scarpa.scene.view_section_cut_x(6_000_000, .TowardNegativeAxis)
+        let house_draw = scarpa.scene.view_draw(house_scene, house_section)?
+        assert count_role_polygons(house_draw.polygons, .BeyondCut) > 0
+        let house_elev = scarpa.scene.view_draw(house_scene, scarpa.scene.view_directional_elevation(.NegativeY))?
+        assert count_role_polygons(house_elev.polygons, .BeyondCut) == 0
+
+        // ---- multi-layer poche: the declared slab stacks tile the extrusion ----
+        // length and show their evaluated bands on the cut face; the single
+        // 150 mm plaster stack on the 2.7 m curved screen does not tile it and
+        // stays one poche band (never faked).
+        let upper_mats: Vec<str> = []
+        let roof_mats: Vec<str> = []
+        let screen_mats: Vec<str> = []
+        for p in house_draw.polygons {
+            if p.role == .CutPoche && p.entity_id == "slab-upper" && !upper_mats.contains(p.material_id.clone()) { upper_mats.push(p.material_id.clone()) }
+            if p.role == .CutPoche && p.entity_id == "slab-roof" && !roof_mats.contains(p.material_id.clone()) { roof_mats.push(p.material_id.clone()) }
+        }
+        assert upper_mats.len() == 3 && upper_mats.contains("concrete") && upper_mats.contains("insulation-wool") && upper_mats.contains("screed")
+        assert roof_mats.len() == 3 && roof_mats.contains("concrete") && roof_mats.contains("insulation-wool") && roof_mats.contains("waterproofing")
+        let screen_section = scarpa.scene.view_section_cut_x(3_000_000, .TowardNegativeAxis)
+        let screen_draw = scarpa.scene.view_draw(house_scene, screen_section)?
+        for p in screen_draw.polygons {
+            if p.role == .CutPoche && p.entity_id == "curved-screen" && !screen_mats.contains(p.material_id.clone()) { screen_mats.push(p.material_id.clone()) }
+        }
+        assert screen_mats.len() == 1 && screen_mats[0] == "plaster"
+        // The stacked bands are distinct polygons, three per cut interval.
+        let band_quads: u64 = 0
+        for p in house_draw.polygons { if p.role == .CutPoche && p.entity_id == "slab-roof" { band_quads += 1 } }
+        assert band_quads == 3  // one section plane crosses one interval: three stacked layer bands
+    }
+}
+
+// ============================================================== semantics ====
+
+test "data semantics: roof level kind, environments, sheet pages, unchanged digests" {
+    provide { std.sys.SystemFs } {
+        // ---- design digests unchanged for every committed example ----
+        assert load("examples/insulated-wall.scarpa.json")?.design_hash()[0..12].clone() == "6b222819a37c"
+        assert scarpa.examples.wave_field_roof()?.design_hash()[0..12].clone() == "7577213a4a30"
+        assert load("examples/core-v2-fixtures/layered-wall.v2.json")?.design_hash()[0..12].clone() == "12c091dbb8d0"
+        assert load("examples/core-v2-fixtures/highrise-topology.v2.json")?.design_hash()[0..12].clone() == "eb6bdb1c8aa1"
+        assert load(HOUSE_JSON)?.design_hash()[0..12].clone() == "13be9e55ca69"
+        assert load(HAPCO_JSON)?.design_hash()[0..12].clone() == "5edc9313d1a6"
+        assert load(SCHOOL_JSON)?.design_hash()[0..12].clone() == "4f44c95cbe1a"
+        assert load(OFFICE_JSON)?.design_hash()[0..12].clone() == "d9cc30dad950"
+        // ...and the committed JSON is the regenerated example, schema v5.
+        let house = scarpa.examples.ordinary_house()?
+        assert house.schema_version == 5
+        assert std.sys.Fs.read_text(HOUSE_JSON)? == house.to_json()?
+        assert house.to_json()?.contains("\"dimensions\"") && house.to_json()?.contains("\"schema_version\": 5")
+
+        // ---- roof level kind (declared, never inferred) ----
+        let ground = scarpa.datums.find_level(house.levels, "ground")
+        match ground { .Some(level) => assert level.display_name() == "Ground floor", .None => assert false }
+        let roof = scarpa.datums.find_level(house.levels, "roof")
+        match roof { .Some(level) => assert level.display_name() == "Roof (TOS)" && level.kind == .Some(.RoofTopOfStructure), .None => assert false }
+        // HAPCo's ridge level is the ridge, NOT a top-of-structure roof datum.
+        let hapco = scarpa.examples.hapco_house_26_4()?
+        let ridge = scarpa.datums.find_level(hapco.levels, "ridge")
+        match ridge { .Some(level) => assert level.kind is .None && level.display_name() == "Roof ridge", .None => assert false }
+        let house_section_svg = scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?.svg
+        assert house_section_svg.contains(">Roof (TOS) +5.700 m</text>")
+
+        // ---- exterior/interior assembly designation ----
+        let wall = house.entities.assembly("south-wall")?
+        assert wall.environment == .Some(.Exterior)
+        assert house.entities.assembly("partition-ground")?.environment == .Some(.Interior)
+        assert house.entities.assembly("slab-upper")?.environment == .Some(.Interior)
+        assert house.entities.assembly("slab-roof")?.environment == .Some(.Exterior)
+        assert house.entities.assembly("south-door")?.environment is .None  // infill pane undeclared
+        let school = scarpa.examples.school_archetype()?
+        assert school.entities.assembly("wall-south")?.environment == .Some(.Exterior)
+        assert school.entities.assembly("part-corridor-south")?.environment == .Some(.Interior)
+        let office = scarpa.examples.office_archetype()?
+        assert office.entities.assembly("wall-s-ground")?.environment == .Some(.Exterior)
+        assert office.entities.assembly("core-wall-s-ground")?.environment == .Some(.Interior)
+        assert office.entities.assembly("slab-roof")?.environment == .Some(.Exterior)
+        assert hapco.entities.assembly("roof-gable")?.environment == .Some(.Exterior)
+        // Exterior = envelope and external elements (facade walls, roof slabs,
+        // ground-contact slabs, external columns, outbuildings); Interior =
+        // partitions, inter-storey slabs, internal screens and raised floors.
+        assert hapco.entities.assembly("floor-garage")?.environment == .Some(.Exterior)
+        assert hapco.entities.assembly("floor-raised")?.environment == .Some(.Interior)
+        assert school.entities.assembly("slab-ground")?.environment == .Some(.Exterior)
+        assert school.entities.assembly("slab-roof")?.environment == .Some(.Exterior)
+        assert office.entities.assembly("slab-l1")?.environment == .Some(.Interior)
+        assert office.entities.assembly("slab-l6")?.environment == .Some(.Interior)
+        assert office.entities.assembly("slab-ground")?.environment == .Some(.Exterior)
+        assert house.entities.assembly("garden-slab")?.environment == .Some(.Exterior)
+
+        // ---- declarations are drawing metadata: the design hash is invariant ----
+        let stripped = house.clone()
+        stripped.levels = []
+        for level in house.levels {
+            let copy = level.clone()
+            copy.kind = .None
+            stripped.levels.push(copy)
+        }
+        for i in 0..stripped.entities.assemblies.len() {
+            let entry = stripped.entities.assemblies[i]
+            let value = entry.value.clone()
+            value.environment = .None
+            stripped.entities.assemblies[i] = scarpa.ecs.record(entry.entity_id.clone(), value)
+        }
+        stripped.entities.reindex()?
+        stripped.dimensions = []
+        stripped.view_markers = []
+        stripped.door_swings = []
+        stripped.validate()?
+        assert stripped.design_hash() == house.design_hash()
+        // ...while declaring one more dimension keeps the hash too.
+        let more = house.clone()
+        more.dimensions.push(scarpa.annotations.DimensionSpec {
+            id: "dim-ground-to-upper",
+            from: scarpa.annotations.DimensionAnchor.LevelDatum { level_id: "ground" },
+            to: scarpa.annotations.DimensionAnchor.LevelDatum { level_id: "upper" },
+            direction: 2,
+            offset_um: 1_500_000,
+        })
+        more.validate()?
+        assert more.design_hash() == house.design_hash()
+        let more_scene = scarpa.scene.build_scene(more)?
+        assert find_dim(more_scene, "dim-ground-to-upper").value_um == 3_000_000
+
+        // ---- sheet pages: A2 default, A3/A1/A0 selectable ----
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+        ]
+        let default_sheet = scarpa.sheet.render_sheet(hapco, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "HAPCo elevation", panels: panels.clone() })?.svg
+        let a2_sheet = scarpa.sheet.render_sheet(hapco, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "HAPCo elevation", panels: panels.clone(), page: .A2 })?.svg
+        assert default_sheet == a2_sheet
+        assert default_sheet.contains("width=\"594mm\" height=\"420mm\" viewBox=\"0 0 594 420\"")
+        let a3_sheet = scarpa.sheet.render_sheet(hapco, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "HAPCo elevation", panels: panels.clone(), page: .A3 })?.svg
+        assert a3_sheet.contains("width=\"420mm\" height=\"297mm\" viewBox=\"0 0 420 297\"")
+        assert a3_sheet.contains("<rect x=\"0\" y=\"0\" width=\"420\" height=\"297\" fill=\"#FBFAF7\"/>")
+        assert a3_sheet.contains("width=\"404\" height=\"281\"")
+        assert a3_sheet.contains(">HAPCo elevation<") || a3_sheet.contains(">A101<")
+        let a1_sheet = scarpa.sheet.render_sheet(hapco, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "HAPCo elevation", panels: panels.clone(), page: .A1 })?.svg
+        assert a1_sheet.contains("width=\"841mm\" height=\"594mm\" viewBox=\"0 0 841 594\"")
+        let a0_sheet = scarpa.sheet.render_sheet(hapco, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "HAPCo elevation", panels: panels.clone(), page: .A0 })?.svg
+        assert a0_sheet.contains("width=\"1189mm\" height=\"841mm\" viewBox=\"0 0 1189 841\"")
+        // A schedule panel that fits A2 but not A3 fails typed (never
+        // truncated or rescaled): the HAPCo openings table at A3.
+        let sched_panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+            scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+        ]
+        let a3_schedule = try { scarpa.sheet.render_sheet(hapco, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "HAPCo elevation and openings", panels: sched_panels, page: .A3 })? }
+        match a3_schedule {
+            .Err(scarpa.model.ModelError.Unsupported { feature, .. }) => assert feature == "sheet table cell fit",
+            _ => assert false,
+        }
+        // The page tag names the paper size.
+        assert scarpa.sheet.SheetPage.A3.tag() == "A3" && scarpa.sheet.SheetPage.A0.tag() == "A0"
+        assert close(scarpa.sheet.SheetPage.A1.width_mm(), 841.0, 0.000_001) && close(scarpa.sheet.SheetPage.A1.height_mm(), 594.0, 0.000_001)
+        // A panel that fits A2 but not A3 fails typed at the smaller page.
+        let office = scarpa.examples.office_archetype()?
+        let office_panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+            scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "l1", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+        ]
+        let office_a2 = try { scarpa.sheet.render_sheet(office, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "Office ground plan", panels: office_panels.clone(), page: .A2 })? }
+        assert office_a2 is .Ok(_)
+        let office_a3 = try { scarpa.sheet.render_sheet(office, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "Office ground plan", panels: office_panels.clone(), page: .A3 })? }
+        match office_a3 {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "sheet view scale"
+                assert detail.contains("does not fit")
+            },
+            _ => assert false,
+        }
+    }
+}
+
+// ============================================================ determinism ====
+
+test "annotation layer determinism: same model, same bytes twice" {
+    provide { std.sys.SystemFs } {
+        let school = scarpa.examples.school_archetype()?
+        let plan_a = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        let plan_b = scarpa.render.render_building(school, .PlanCut { level_id: "ground", cut_height_um: 1_200_000 })?.svg
+        assert plan_a == plan_b
+        let scene_a = scarpa.scene.build_scene(school)?
+        let scene_b = scarpa.scene.build_scene(school)?
+        assert scene_a == scene_b
+        assert scene_a.dimensions == scene_b.dimensions
+        assert scene_a.space_tags == scene_b.space_tags
+        assert scene_a.swings == scene_b.swings && scene_a.reveals == scene_b.reveals
+        let office = scarpa.examples.office_archetype()?
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "l1", cut_height_um: 1_200_000 }, scale_denominator: 250 },
+            scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 1, position_um: 19_000_000, look: .TowardNegativeAxis }, scale_denominator: 250 },
+        ]
+        let sheet_a = scarpa.sheet.render_sheet(office, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "Office plan and section", panels: panels.clone() })?.svg
+        let sheet_b = scarpa.sheet.render_sheet(office, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "Office plan and section", panels: panels })?.svg
+        assert sheet_a == sheet_b
+    }
+}
