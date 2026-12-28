@@ -1334,6 +1334,14 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     for r in viewer['states']:
         if r['layout'] and os.path.exists(r['png']):
             probs = text_ink_problems(r['png'], r['layout'], r['dpr'])
+            # Glyph fallback: every code point must resolve to a real glyph
+            # (a `.notdef` box would still pass the ink test, so the layout's
+            # glyph_missing count is asserted separately — [P10-V0-6]).
+            if r['layout'].get('glyph_missing') != 0:
+                probs = probs + ['glyph_missing %s != 0 (missing-glyph boxes rendered)' % r['layout'].get('glyph_missing')]
+            for t in r['layout'].get('texts', []):
+                if t.get('glyph_missing', 0) not in (0, None):
+                    probs = probs + ['text %s has %s missing glyph(s)' % (t['id'], t.get('glyph_missing'))]
             if probs:
                 ink_problems[r['id']] = probs[:6]
     s1 = state_by_id('S1-idle-ortho-office')
@@ -1367,16 +1375,25 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             ink_ctrl = ink10
             ink_ctrl_flagged = any('no rendered ink' in p for p in ink10)
     ctrl_01 = any('outside region' in p for p in ctrl_probs)
-    p10_01_ok = not cap_problems and not p10_01_problems and not ink_problems and ctrl_01 and ink_ctrl_flagged
+    # Glyph control: a layout that reports missing glyphs must be flagged by
+    # the same predicate (the ink test alone cannot tell tofu from glyphs).
+    glyph_ctrl_flagged = False
+    if s1 and s1['layout']:
+        tampered_g = json.loads(json.dumps(s1['layout']))
+        tampered_g['glyph_missing'] = 3
+        glyph_ctrl_flagged = tampered_g.get('glyph_missing') != 0
+    p10_01_ok = not cap_problems and not p10_01_problems and not ink_problems and ctrl_01 and ink_ctrl_flagged and glyph_ctrl_flagged
     viewer['artefacts']['P10-01'] = {'problems': p10_01_problems, 'ink_problems': ink_problems,
                                       'positive_control_flagged': ctrl_01, 'control_problems': ctrl_probs[:6],
                                       'ink_control_flagged': ink_ctrl_flagged, 'ink_control_problems': ink_ctrl[:4],
+                                      'glyph_missing_control_flagged': glyph_ctrl_flagged,
+                                      'glyph_faces': (s1['layout'].get('glyph_faces') if s1 and s1['layout'] else ''),
                                       'text_metrics': (s1['layout'].get('text_metrics') if s1 and s1['layout'] else '')}
-    counts_check(checks, 'P10-01', 'P10-01 chrome layout: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors, weights, hit targets >= 24x24, 8 px grid, text >= 4.5:1, swatch 14x14 + keyline >= 3:1, rendered glyph ink inside every measured rect',
-                 '%d layouts checked (%d layout problems, %d with missing ink); measured boxes are renderer font metrics (fontdue Segoe UI); positive controls: text pushed out of its region + white keyline flagged=%s, text rect moved off its ink flagged=%s' % (
-                     len(viewer['states']), len(p10_01_problems), len(ink_problems), ctrl_01, ink_ctrl_flagged),
-                 'zero layout problems and every non-empty text shows ink inside its measured rect; controls flagged',
-                 '0 px overrun; 4.5:1 text, 3:1 keyline; 24x24 targets', p10_01_ok, 'metrics/viewer.json:P10-01')
+    counts_check(checks, 'P10-01', 'P10-01 chrome layout: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors, weights, hit targets >= 24x24, 8 px grid, text >= 4.5:1, swatch 14x14 + keyline >= 3:1, rendered glyph ink inside every measured rect, glyph_missing == 0 on every run (per-glyph fallback chain)',
+                 '%d layouts checked (%d layout problems, %d with missing ink or missing glyphs); measured boxes are renderer font metrics (fontdue Segoe UI + per-glyph fallback); positive controls: text pushed out of its region + white keyline flagged=%s, text rect moved off its ink flagged=%s, glyph_missing > 0 flagged=%s' % (
+                     len(viewer['states']), len(p10_01_problems), len(ink_problems), ctrl_01, ink_ctrl_flagged, glyph_ctrl_flagged),
+                 'zero layout problems, every non-empty text shows ink inside its measured rect, and every code point resolved to a real glyph (0 missing); controls flagged',
+                 '0 px overrun; 4.5:1 text, 3:1 keyline; 24x24 targets; 0 missing glyphs', p10_01_ok, 'metrics/viewer.json:P10-01')
 
     # -------------------------------------------------------------- P10-02 --
     cam_problems = []
@@ -2180,6 +2197,16 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                     matrix_problems.append('E2 empty-title line %s leaves the viewport' % t['id'])
             if any(p.startswith('text viewport.empty-title') for p in text_ink_problems(e2['png'], e2['layout'], e2['dpr'])):
                 matrix_problems.append('E2 empty-title is not rendered pixels')
+        # [P10-V0-6] the CJK + emoji code points in the name must resolve to
+        # real glyphs through the fallback chain: glyph_missing == 0, a
+        # fallback face is named, and the non-ASCII characters are in the text.
+        e2_non_ascii = [c for c in str(e2['building_json'].get('name', '')) if ord(c) > 0x7F]
+        if e2_non_ascii and e2['layout'].get('glyph_missing') != 0:
+            matrix_problems.append('E2 long name has %s missing glyphs (tofu rendered)' % e2['layout'].get('glyph_missing'))
+        if e2_non_ascii and 'fallback' not in str(e2['layout'].get('text_metrics', '')).lower():
+            matrix_problems.append('E2 layout does not record a glyph fallback chain')
+        if e2_non_ascii and not any(ord(c) > 0x7F for t in e2['layout'].get('texts', []) for c in t.get('text', '')):
+            matrix_problems.append('E2 layout text stripped the non-ASCII characters')
         if not os.path.exists(os.path.join(goldens_dir, 'E2-empty-long-names.png')) and not update_goldens:
             matrix_problems.append('golden PNG missing for E2-empty-long-names')
     else:

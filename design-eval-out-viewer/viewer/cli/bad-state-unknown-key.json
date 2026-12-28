@@ -1,0 +1,15 @@
+{
+  "id": "S1-idle-ortho-office",
+  "view": "axonometric",
+  "projection": "ortho",
+  "camera": { "target_m": [19.0, 19.0, 12.0], "yaw_deg": 45.0, "pitch_deg": 30.0, "distance_m": 60.0, "ortho_height_m": 40.0 },
+  "clip": null,
+  "hover": null,
+  "selected": [],
+  "legend": "open",
+  "mystery": 1, "phase": "ready",
+  "loading_progress": 0.0,
+  "error_message": "",
+  "motion": null,
+  "ui_scale": 1.0
+}

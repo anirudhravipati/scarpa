@@ -23,9 +23,17 @@ pub struct UiVertex {
 }
 
 pub struct Fonts {
+    /// Face ids 0 (400), 1 (600), 2 (700): Segoe UI.
     pub regular: Font,
     pub semibold: Font,
     pub bold: Font,
+    /// Per-glyph fallback faces, face ids 3.. in order: Microsoft YaHei
+    /// (msyh.ttc, CJK), Segoe UI Symbol (seguisym.ttf), Segoe UI Emoji
+    /// (seguiemj.ttf, monochrome outline). A code point with no glyph in the
+    /// primary weight face is looked up in this chain, one glyph at a time —
+    /// same measured advance table and layout; only the face differs.
+    pub fallbacks: Vec<Font>,
+    pub fallback_names: Vec<String>,
     pub note: String,
 }
 
@@ -43,12 +51,42 @@ impl Fonts {
         let regular = Font::from_bytes(reg, settings).map_err(|e| format!("font parse segoeui.ttf: {e}"))?;
         let semibold = Font::from_bytes(semi, settings).map_err(|e| format!("font parse seguisb.ttf: {e}"))?;
         let bold = Font::from_bytes(bold, settings).map_err(|e| format!("font parse segoeuib.ttf: {e}"))?;
-        Ok(Fonts {
-            regular,
-            semibold,
-            bold,
-            note: "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)".to_string(),
-        })
+        // Fallback chain: (file, collection index, label). A missing fallback
+        // file is skipped and named in the note (never a hard failure: the
+        // primary face still renders Latin text).
+        let chain: [(&str, u32, &str); 3] = [
+            ("msyh.ttc", 0, "msyh.ttc Microsoft YaHei"),
+            ("seguisym.ttf", 0, "seguisym.ttf Segoe UI Symbol"),
+            ("seguiemj.ttf", 0, "seguiemj.ttf Segoe UI Emoji (monochrome)"),
+        ];
+        let mut fallbacks: Vec<Font> = Vec::new();
+        let mut fallback_names: Vec<String> = Vec::new();
+        let mut skipped: Vec<String> = Vec::new();
+        for (file, coll, label) in chain {
+            match read(file) {
+                Ok(bytes) => {
+                    let s = FontSettings { collection_index: coll, scale: 40.0, load_substitutions: true };
+                    match Font::from_bytes(bytes, s) {
+                        Ok(f) => {
+                            fallbacks.push(f);
+                            fallback_names.push(label.to_string());
+                        }
+                        Err(_) => skipped.push(label.to_string()),
+                    }
+                }
+                Err(_) => skipped.push(label.to_string()),
+            }
+        }
+        let chain_text = if fallback_names.is_empty() {
+            "no fallback faces available".to_string()
+        } else {
+            fallback_names.join(" → ")
+        };
+        let skipped_text = if skipped.is_empty() { String::new() } else { format!("; unavailable: {}", skipped.join(", ")) };
+        let note = format!(
+            "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: {chain_text}{skipped_text}: measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)"
+        );
+        Ok(Fonts { regular, semibold, bold, fallbacks, fallback_names, note })
     }
 
     fn font_for(&self, weight: u32) -> &Font {
@@ -56,6 +94,49 @@ impl Fonts {
             700 => &self.bold,
             600 => &self.semibold,
             _ => &self.regular,
+        }
+    }
+
+    /// True for invisible formatting code points (variation selectors, ZWJ):
+    /// they carry no ink and take zero advance, whatever the font's `.notdef`
+    /// glyph looks like.
+    pub fn is_invisible(ch: char) -> bool {
+        let c = ch as u32;
+        (0xFE00..=0xFE0F).contains(&c) || (0xE0100..=0xE01EF).contains(&c) || c == 0x200D
+    }
+
+    /// Face for a glyph: the weight's primary face if it has the code point,
+    /// else the first fallback face that does. Returns (face id, font,
+    /// missing): `missing` is true when NO face in the chain has a glyph for
+    /// the code point (it then renders as the primary face's `.notdef` box
+    /// and the layout's `glyph_missing` count is incremented).
+    fn pick_face(&self, weight: u32, ch: char) -> (u8, &Font, bool) {
+        let primary_id = weight_index(weight);
+        let primary = self.font_for(weight);
+        if ch.is_whitespace() || primary.lookup_glyph_index(ch) != 0 {
+            return (primary_id, primary, false);
+        }
+        // Invisible formatting code points (variation selectors, ZWJ): no ink,
+        // zero advance, not counted as missing.
+        let c = ch as u32;
+        if (0xFE00..=0xFE0F).contains(&c) || (0xE0100..=0xE01EF).contains(&c) || c == 0x200D {
+            return (primary_id, primary, false);
+        }
+        for (i, f) in self.fallbacks.iter().enumerate() {
+            if f.lookup_glyph_index(ch) != 0 {
+                return (3 + i as u8, f, false);
+            }
+        }
+        (primary_id, primary, true)
+    }
+
+    /// Face by id: 0/1/2 primary weights, 3+ fallbacks.
+    fn face(&self, face_id: u8) -> &Font {
+        match face_id {
+            0 => &self.regular,
+            1 => &self.semibold,
+            2 => &self.bold,
+            i => &self.fallbacks[(i as usize) - 3],
         }
     }
 }
@@ -106,18 +187,28 @@ fn weight_index(weight: u32) -> u8 {
 /// rules follow that layout: `top.register` lines are right-aligned to the
 /// top-strip right margin, the legend toggle label is centred on its hit
 /// target, everything else is left-aligned.
-fn measure_run(fonts: &Fonts, id: &str, text: &str, rect: [f64; 4], font_px: f64, weight: u32, colour: [u8; 4], dpr: f64, p16: f64, window_w: f64, hit_rects: &HashMap<String, [f64; 4]>) -> (TextLayout, f64, f64) {
+fn measure_run(fonts: &Fonts, id: &str, text: &str, rect: [f64; 4], font_px: f64, weight: u32, colour: [u8; 4], dpr: f64, p16: f64, window_w: f64, hit_rects: &HashMap<String, [f64; 4]>) -> (TextLayout, f64, f64, u64) {
     let font = fonts.font_for(weight);
     let px = (font_px * dpr) as f32;
     let hlm = font.horizontal_line_metrics(px);
     let ascent = hlm.map(|m| m.ascent as f64).unwrap_or(0.9 * px as f64);
     let chars: Vec<char> = text.chars().collect();
-    // Total advance width (sum of real advances, no kerning).
+    // Total advance width (sum of real advances, no kerning); each code point
+    // is measured in the face that has its glyph (primary, else fallback).
     let mut advance_total = 0.0f64;
-    let mut adv: Vec<(char, f32, f32)> = Vec::with_capacity(chars.len());
+    let mut missing: u64 = 0;
+    let mut adv: Vec<(char, u8, f32)> = Vec::with_capacity(chars.len());
     for &c in &chars {
-        let m = font.metrics(c, px);
-        adv.push((c, m.advance_width, 0.0));
+        if Fonts::is_invisible(c) {
+            adv.push((c, u8::MAX, 0.0));
+            continue;
+        }
+        let (fid, f, miss) = fonts.pick_face(weight, c);
+        if miss {
+            missing += 1;
+        }
+        let m = f.metrics(c, px);
+        adv.push((c, fid, m.advance_width));
         advance_total += m.advance_width as f64;
     }
     let mut left_dev = rect[0] * dpr;
@@ -136,15 +227,16 @@ fn measure_run(fonts: &Fonts, id: &str, text: &str, rect: [f64; 4], font_px: f64
     let mut max_x = f64::NEG_INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_y = f64::NEG_INFINITY;
-    for (c, _advw, _) in &adv {
-        let m = font.metrics(*c, px);
+    for (c, fid, _advw) in &adv {
+        if *fid == u8::MAX {
+            continue;
+        }
+        let f = fonts.face(*fid);
+        let m = f.metrics(*c, px);
         let gx = pen.round() as i32 + m.xmin;
         let gy = baseline_dev as i32 - (m.ymin + m.height as i32);
-        if m.advance_width > 0.0 || *c == ' ' {
-            // keep the pen moving on spaces; only ink-bearing glyphs are drawn
-        }
         if m.width > 0 && m.height > 0 {
-            glyphs.push(PlacedGlyph { x: gx, y: gy, w: m.width as u32, h: m.height as u32, key: (weight_index(weight), px.to_bits(), *c), colour });
+            glyphs.push(PlacedGlyph { x: gx, y: gy, w: m.width as u32, h: m.height as u32, key: (*fid, px.to_bits(), *c), colour });
             min_x = min_x.min(gx as f64);
             max_x = max_x.max((gx + m.width as i32) as f64);
             min_y = min_y.min(gy as f64);
@@ -157,7 +249,7 @@ fn measure_run(fonts: &Fonts, id: &str, text: &str, rect: [f64; 4], font_px: f64
     } else {
         [min_x / dpr, min_y / dpr, (max_x - min_x) / dpr, (max_y - min_y) / dpr]
     };
-    (TextLayout { id: id.to_string(), text: text.to_string(), rect: measured, font_px, weight, colour, glyphs }, left_dev, advance_total)
+    (TextLayout { id: id.to_string(), text: text.to_string(), rect: measured, font_px, weight, colour, glyphs }, left_dev, advance_total, missing)
 }
 
 fn round3(v: f64) -> f64 {
@@ -198,24 +290,39 @@ pub fn measure_layout(layout: &Value, fonts: &Fonts, dpr: u32, window: [u32; 2],
     let w = window[0] as f64;
     let texts_arr = out.get_mut("texts").and_then(|v| v.as_array_mut()).ok_or("layout JSON has no texts array")?;
     let mut texts: Vec<TextLayout> = Vec::with_capacity(texts_arr.len());
-    for t in texts_arr.iter_mut() {
+    let mut missing_total: u64 = 0;
+    let mut per_run_missing: Vec<(usize, u64)> = Vec::new();
+    for (ti, t) in texts_arr.iter_mut().enumerate() {
         let id = t.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let body = t.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let rect = rect_of(t.get("rect_px"));
         let font_px = t.get("font_px").and_then(|v| v.as_f64()).unwrap_or(12.0);
         let weight = t.get("weight").and_then(|v| v.as_u64()).unwrap_or(400) as u32;
         let colour = parse_hex_colour(t.get("colour").and_then(|v| v.as_str()).unwrap_or("#000000"));
-        let (tl, _, _) = measure_run(fonts, &id, &body, rect, font_px, weight, colour, dprf, p16, w, &hit_rects);
+        let (tl, _, _, missing) = measure_run(fonts, &id, &body, rect, font_px, weight, colour, dprf, p16, w, &hit_rects);
+        missing_total += missing;
+        if missing > 0 {
+            per_run_missing.push((ti, missing));
+        }
         if let Some(obj) = t.as_object_mut() {
             obj.insert(
                 "rect_px".to_string(),
                 serde_json::json!([round3(tl.rect[0]), round3(tl.rect[1]), round3(tl.rect[2]), round3(tl.rect[3])]),
             );
+            obj.insert("glyph_missing".to_string(), serde_json::json!(missing));
         }
         texts.push(tl);
     }
     if let Some(obj) = out.as_object_mut() {
         obj.insert("text_metrics".to_string(), Value::String(fonts.note.clone()));
+        obj.insert("glyph_missing".to_string(), serde_json::json!(missing_total));
+        obj.insert(
+            "glyph_faces".to_string(),
+            Value::String(format!(
+                "Segoe UI 400/600/700 → {}",
+                if fonts.fallback_names.is_empty() { "none".to_string() } else { fonts.fallback_names.join(" → ") }
+            )),
+        );
     }
     Ok(MeasuredLayout { logical: window, dpr, viewport, texts, json: out, ui_scale })
 }
@@ -255,11 +362,7 @@ impl GlyphAtlas {
                 let wi = g.key.0;
                 let px = f32::from_bits(g.key.1);
                 let ch = g.key.2;
-                let font = match wi {
-                    2 => &fonts.bold,
-                    1 => &fonts.semibold,
-                    _ => &fonts.regular,
-                };
+                let font = fonts.face(wi);
                 let (m, bitmap) = font.rasterize(ch, px);
                 let w = m.width as u32;
                 let h = m.height as u32;

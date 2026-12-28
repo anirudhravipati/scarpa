@@ -1,0 +1,97 @@
+{
+  "schema": "scarpa.view.manifest/1",
+  "binary_sha256": "30f755046295e34be99f2c898eb297714e11b56b4a127b1f95cf4e1426cb488e",
+  "blood_version": "blood 0.0.23",
+  "toolchain": "rustc 1.101.0 (4fe83d837 2026-12-22); cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "scene": {
+    "design_hash": "cce6fd817b1dd9accfbe04925f57053d730dcf8350c98a3bad37eec2557b5d27",
+    "design_prefix": "cce6fd817b1d",
+    "register": "nominal",
+    "register_clause": "nominal — not a surveyed building",
+    "bounds_m": {
+      "has_geometry": false,
+      "min": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "max": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "viewport": {
+    "logical": [
+      1600,
+      1000
+    ],
+    "dpr": 1,
+    "pixels": [
+      1600,
+      1000
+    ]
+  },
+  "state": {
+    "id": "S10-empty-building",
+    "view": "axonometric",
+    "projection": "ortho",
+    "camera": {
+      "target_m": [
+        0,
+        0,
+        0
+      ],
+      "yaw_deg": 45,
+      "pitch_deg": 30,
+      "distance_m": 20,
+      "ortho_height_m": 10
+    },
+    "clip": null,
+    "hover": null,
+    "selected": [],
+    "legend": "open",
+    "phase": "ready",
+    "loading_progress": 0.0,
+    "error_message": "",
+    "motion": null,
+    "ui_scale": 1.0
+  },
+  "effective_camera": {
+    "target_m": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "yaw_deg": 45.0,
+    "pitch_deg": 30.0,
+    "distance_m": 20.0,
+    "ortho_height_m": 10.0
+  },
+  "adapter": {
+    "kind": "cpu",
+    "name": "Microsoft Basic Render Driver",
+    "backend": "dx12",
+    "driver": "10.0.26100.10248"
+  },
+  "reproducibility": "byte-identical",
+  "reproducibility_basis": "recorded on this host and adapter (Microsoft Basic Render Driver / dx12): two runs of the same capture command produced byte-identical PNG and stable manifest/layout/picks; on another adapter or driver the declared rule is pixel-identical<=2 (per-channel diff <= 1 for >= 99.9 % of pixels, <= 2 for all); the harness enforces the declared value",
+  "pick": null,
+  "counts": {
+    "visible_items": 0,
+    "triangles": 0,
+    "draw_calls": 1
+  },
+  "measured": {
+    "frame_times_ms": [
+      638.178
+    ],
+    "frame_time_p50_ms": 638.178,
+    "frame_time_p95_ms": 638.178,
+    "frame_time_p99_ms": 638.178,
+    "capture_ms": 2225.039,
+    "load_to_first_frame_ms": 1530.864,
+    "warmup_frames": 0
+  }
+}

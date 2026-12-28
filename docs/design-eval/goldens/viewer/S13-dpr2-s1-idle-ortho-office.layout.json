@@ -7,7 +7,7 @@
     ],
     "dpr": 2
   },
-  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
   "regions": [
     {
       "id": "top-strip",
@@ -53,7 +53,8 @@
       "font_px": 13,
       "weight": 600,
       "colour": "#1B222A",
-      "role": "title"
+      "role": "title",
+      "glyph_missing": 0
     },
     {
       "id": "top.register",
@@ -67,7 +68,8 @@
       "font_px": 11,
       "weight": 400,
       "colour": "#4B5560",
-      "role": "body"
+      "role": "body",
+      "glyph_missing": 0
     },
     {
       "id": "status.units",
@@ -81,7 +83,8 @@
       "font_px": 11,
       "weight": 400,
       "colour": "#4B5560",
-      "role": "status"
+      "role": "status",
+      "glyph_missing": 0
     },
     {
       "id": "status.cursor",
@@ -95,7 +98,8 @@
       "font_px": 11,
       "weight": 400,
       "colour": "#1B222A",
-      "role": "status"
+      "role": "status",
+      "glyph_missing": 0
     },
     {
       "id": "status.selection",
@@ -109,7 +113,8 @@
       "font_px": 11,
       "weight": 400,
       "colour": "#1B222A",
-      "role": "status"
+      "role": "status",
+      "glyph_missing": 0
     }
   ],
   "swatches": [],
@@ -121,5 +126,7 @@
     "legend": "open",
     "clip_active": false,
     "phase": "ready"
-  }
+  },
+  "glyph_missing": 0,
+  "glyph_faces": "Segoe UI 400/600/700 → msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome)"
 }

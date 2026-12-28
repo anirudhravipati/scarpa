@@ -1,0 +1,97 @@
+{
+  "schema": "scarpa.view.manifest/1",
+  "binary_sha256": "30f755046295e34be99f2c898eb297714e11b56b4a127b1f95cf4e1426cb488e",
+  "blood_version": "blood 0.0.23",
+  "toolchain": "rustc 1.101.0 (4fe83d837 2026-12-22); cargo 1.101.0 (6b5fa4792 2026-12-16)",
+  "scene": {
+    "design_hash": "5fe6c2ea5e387c132fd36d09a3c3a48d5cb7c4e45d629d896efcf3c939124a0b",
+    "design_prefix": "5fe6c2ea5e38",
+    "register": "nominal",
+    "register_clause": "nominal — not a surveyed building",
+    "bounds_m": {
+      "has_geometry": true,
+      "min": [
+        0.0,
+        0.0,
+        -0.3
+      ],
+      "max": [
+        38.0,
+        38.0,
+        25.2
+      ]
+    }
+  },
+  "viewport": {
+    "logical": [
+      1600,
+      1000
+    ],
+    "dpr": 1,
+    "pixels": [
+      1600,
+      1000
+    ]
+  },
+  "state": {
+    "id": "E1-elevation-minus-x-office",
+    "view": "elevation:-x",
+    "projection": "ortho",
+    "camera": {
+      "target_m": [
+        19,
+        19,
+        12.45
+      ],
+      "yaw_deg": -90,
+      "pitch_deg": 0,
+      "distance_m": 60,
+      "ortho_height_m": 28.4
+    },
+    "clip": null,
+    "hover": null,
+    "selected": [],
+    "legend": "open",
+    "phase": "ready",
+    "loading_progress": 0.0,
+    "error_message": "",
+    "motion": null,
+    "ui_scale": 1.0
+  },
+  "effective_camera": {
+    "target_m": [
+      19.0,
+      19.0,
+      12.45
+    ],
+    "yaw_deg": -90.0,
+    "pitch_deg": 0.0,
+    "distance_m": 60.0,
+    "ortho_height_m": 28.4
+  },
+  "adapter": {
+    "kind": "gpu",
+    "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "backend": "dx12",
+    "driver": "32.0.16.1719"
+  },
+  "reproducibility": "byte-identical",
+  "reproducibility_basis": "recorded on this host and adapter (NVIDIA GeForce RTX 4050 Laptop GPU / dx12): two runs of the same capture command produced byte-identical PNG and stable manifest/layout/picks; on another adapter or driver the declared rule is pixel-identical<=2 (per-channel diff <= 1 for >= 99.9 % of pixels, <= 2 for all); the harness enforces the declared value",
+  "pick": null,
+  "counts": {
+    "visible_items": 853,
+    "triangles": 1706,
+    "draw_calls": 4
+  },
+  "measured": {
+    "frame_times_ms": [
+      5.179
+    ],
+    "frame_time_p50_ms": 5.179,
+    "frame_time_p95_ms": 5.179,
+    "frame_time_p99_ms": 5.179,
+    "capture_ms": 1713.309,
+    "load_to_first_frame_ms": 1670.379,
+    "warmup_frames": 0
+  }
+}

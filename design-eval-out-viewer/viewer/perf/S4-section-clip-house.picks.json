@@ -1,0 +1,4846 @@
+{
+  "schema": "scarpa.view.picks/1",
+  "grid": [
+    32,
+    20
+  ],
+  "viewport": {
+    "logical": [
+      1600.0,
+      912.0
+    ],
+    "dpr": 1
+  },
+  "gpu": "id-buffer readback (R32Uint item index + 1) at floor(x_px * dpr), floor(y_px * dpr)",
+  "agree": 614,
+  "total": 640,
+  "non_edge": 614,
+  "edge_samples": 26,
+  "samples": [
+    {
+      "x_px": 25.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 22.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 68.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 114.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 159.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 205.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": {
+        "item_id": "slab-roof/s0/cut/gen/cut-poche/concrete/0/43",
+        "entity_id": "slab-roof",
+        "face_group": "Cut",
+        "material_id": "concrete"
+      },
+      "cpu": {
+        "item_id": "slab-roof/s0/cut/gen/cut-poche/concrete/0/43",
+        "entity_id": "slab-roof",
+        "face_group": "Cut",
+        "material_id": "concrete",
+        "world_m": [
+          6.0,
+          5.496,
+          5.444
+        ]
+      }
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 250.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 296.4,
+      "edge": true,
+      "gpu": null,
+      "cpu": {
+        "item_id": "south-wall/s0/cut/a0+/beyond-cut/gypsum/2/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "gypsum",
+        "world_m": [
+          1.0,
+          0.261,
+          4.859
+        ]
+      }
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool"
+      },
+      "cpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool",
+        "world_m": [
+          2.0,
+          0.192,
+          5.212
+        ]
+      }
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 296.4,
+      "edge": true,
+      "gpu": {
+        "item_id": "slab-roof/s0/cut/gen/cut-poche/waterproofing/2/45",
+        "entity_id": "slab-roof",
+        "face_group": "Cut",
+        "material_id": "waterproofing"
+      },
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 296.4,
+      "edge": true,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 296.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 342.0,
+      "edge": true,
+      "gpu": null,
+      "cpu": {
+        "item_id": "south-wall/s0/cut/a0+/beyond-cut/gypsum/2/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "gypsum",
+        "world_m": [
+          1.0,
+          0.261,
+          4.197
+        ]
+      }
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool"
+      },
+      "cpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool",
+        "world_m": [
+          2.0,
+          0.192,
+          4.55
+        ]
+      }
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 342.0,
+      "edge": true,
+      "gpu": {
+        "item_id": "slab-roof/s0/cut/gen/cut-poche/insulation-wool/1/44",
+        "entity_id": "slab-roof",
+        "face_group": "Cut",
+        "material_id": "insulation-wool"
+      },
+      "cpu": {
+        "item_id": "slab-roof/s0/cut/gen/cut-poche/waterproofing/2/45",
+        "entity_id": "slab-roof",
+        "face_group": "Cut",
+        "material_id": "waterproofing",
+        "world_m": [
+          6.0,
+          0.844,
+          5.654
+        ]
+      }
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 342.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 387.6,
+      "edge": true,
+      "gpu": null,
+      "cpu": {
+        "item_id": "south-wall/s0/cut/a0+/beyond-cut/gypsum/2/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "gypsum",
+        "world_m": [
+          1.0,
+          0.261,
+          3.535
+        ]
+      }
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool"
+      },
+      "cpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool",
+        "world_m": [
+          2.0,
+          0.192,
+          3.888
+        ]
+      }
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 387.6,
+      "edge": true,
+      "gpu": {
+        "item_id": "south-wall/s6/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "brick"
+      },
+      "cpu": {
+        "item_id": "south-wall/s6/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "brick",
+        "world_m": [
+          4.9,
+          0.083,
+          4.88
+        ]
+      }
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 387.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 433.2,
+      "edge": true,
+      "gpu": null,
+      "cpu": {
+        "item_id": "south-wall/s0/cut/a0+/beyond-cut/gypsum/2/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "gypsum",
+        "world_m": [
+          1.0,
+          0.261,
+          2.873
+        ]
+      }
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool"
+      },
+      "cpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool",
+        "world_m": [
+          2.0,
+          0.192,
+          3.226
+        ]
+      }
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 433.2,
+      "edge": true,
+      "gpu": {
+        "item_id": "south-wall/s6/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "brick"
+      },
+      "cpu": {
+        "item_id": "south-wall/s6/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "brick",
+        "world_m": [
+          4.9,
+          0.083,
+          4.218
+        ]
+      }
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": {
+        "item_id": "slab-upper/s0/cut/gen/cut-poche/concrete/0/46",
+        "entity_id": "slab-upper",
+        "face_group": "Cut",
+        "material_id": "concrete"
+      },
+      "cpu": {
+        "item_id": "slab-upper/s0/cut/gen/cut-poche/concrete/0/46",
+        "entity_id": "slab-upper",
+        "face_group": "Cut",
+        "material_id": "concrete",
+        "world_m": [
+          6.0,
+          5.496,
+          2.796
+        ]
+      }
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 433.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 478.8,
+      "edge": true,
+      "gpu": null,
+      "cpu": {
+        "item_id": "south-wall/s0/cut/a0+/beyond-cut/gypsum/2/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "gypsum",
+        "world_m": [
+          1.0,
+          0.261,
+          2.211
+        ]
+      }
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool"
+      },
+      "cpu": {
+        "item_id": "south-wall/s9/cut/a0+/beyond-cut/insulation-wool/1/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "insulation-wool",
+        "world_m": [
+          2.0,
+          0.192,
+          2.564
+        ]
+      }
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 478.8,
+      "edge": true,
+      "gpu": {
+        "item_id": "south-wall/s6/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "brick"
+      },
+      "cpu": {
+        "item_id": "south-wall/s6/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "brick",
+        "world_m": [
+          4.9,
+          0.083,
+          3.556
+        ]
+      }
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": {
+        "item_id": "slab-upper/s0/cut/gen/cut-poche/concrete/0/46",
+        "entity_id": "slab-upper",
+        "face_group": "Cut",
+        "material_id": "concrete"
+      },
+      "cpu": {
+        "item_id": "slab-upper/s0/cut/gen/cut-poche/concrete/0/46",
+        "entity_id": "slab-upper",
+        "face_group": "Cut",
+        "material_id": "concrete",
+        "world_m": [
+          6.0,
+          3.635,
+          2.747
+        ]
+      }
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 478.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 524.4,
+      "edge": true,
+      "gpu": null,
+      "cpu": {
+        "item_id": "south-wall/s0/cut/a0+/beyond-cut/gypsum/2/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "gypsum",
+        "world_m": [
+          1.0,
+          0.261,
+          1.549
+        ]
+      }
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 524.4,
+      "edge": true,
+      "gpu": {
+        "item_id": "south-wall/s6/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "brick"
+      },
+      "cpu": {
+        "item_id": "south-wall/s6/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "brick",
+        "world_m": [
+          4.9,
+          0.083,
+          2.894
+        ]
+      }
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 524.4,
+      "edge": true,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 524.4,
+      "edge": true,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": {
+        "item_id": "partition-ground/s0/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "partition-ground",
+        "face_group": "Cut",
+        "material_id": "brick"
+      },
+      "cpu": {
+        "item_id": "partition-ground/s0/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "partition-ground",
+        "face_group": "Cut",
+        "material_id": "brick",
+        "world_m": [
+          5.4,
+          4.235,
+          1.69
+        ]
+      }
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 524.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 570.0,
+      "edge": true,
+      "gpu": null,
+      "cpu": {
+        "item_id": "south-wall/s0/cut/a0+/beyond-cut/gypsum/2/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "gypsum",
+        "world_m": [
+          1.0,
+          0.261,
+          0.887
+        ]
+      }
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 570.0,
+      "edge": true,
+      "gpu": {
+        "item_id": "column-b/s0/end/gen/beyond-cut/timber/0/779",
+        "entity_id": "column-b",
+        "face_group": "End",
+        "material_id": "timber"
+      },
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 570.0,
+      "edge": true,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": {
+        "item_id": "partition-ground/s0/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "partition-ground",
+        "face_group": "Cut",
+        "material_id": "brick"
+      },
+      "cpu": {
+        "item_id": "partition-ground/s0/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "partition-ground",
+        "face_group": "Cut",
+        "material_id": "brick",
+        "world_m": [
+          5.4,
+          4.235,
+          1.028
+        ]
+      }
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 570.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 615.6,
+      "edge": true,
+      "gpu": null,
+      "cpu": {
+        "item_id": "south-wall/s0/cut/a0+/beyond-cut/gypsum/2/0",
+        "entity_id": "south-wall",
+        "face_group": "Cut",
+        "material_id": "gypsum",
+        "world_m": [
+          1.0,
+          0.261,
+          0.225
+        ]
+      }
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 615.6,
+      "edge": true,
+      "gpu": {
+        "item_id": "column-b/s0/end/gen/beyond-cut/timber/0/779",
+        "entity_id": "column-b",
+        "face_group": "End",
+        "material_id": "timber"
+      },
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 615.6,
+      "edge": true,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": {
+        "item_id": "partition-ground/s0/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "partition-ground",
+        "face_group": "Cut",
+        "material_id": "brick"
+      },
+      "cpu": {
+        "item_id": "partition-ground/s0/cut/a0+/beyond-cut/brick/0/0",
+        "entity_id": "partition-ground",
+        "face_group": "Cut",
+        "material_id": "brick",
+        "world_m": [
+          5.4,
+          4.235,
+          0.366
+        ]
+      }
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 615.6,
+      "edge": true,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 615.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 661.2,
+      "edge": true,
+      "gpu": {
+        "item_id": "column-b/s0/end/gen/beyond-cut/timber/0/779",
+        "entity_id": "column-b",
+        "face_group": "End",
+        "material_id": "timber"
+      },
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 661.2,
+      "edge": true,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 661.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 706.8,
+      "edge": true,
+      "gpu": {
+        "item_id": "column-b/s0/end/gen/beyond-cut/timber/0/779",
+        "entity_id": "column-b",
+        "face_group": "End",
+        "material_id": "timber"
+      },
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 706.8,
+      "edge": true,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 706.8,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 752.4,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 798.0,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 843.6,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 25.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 75.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 125.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 175.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 225.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 275.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 325.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 375.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 425.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 475.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 525.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 575.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 625.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 675.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 725.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 775.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 825.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 875.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 925.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 975.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1025.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1075.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1125.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1175.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1225.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1275.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1325.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1375.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1425.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1475.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1525.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    },
+    {
+      "x_px": 1575.0,
+      "y_px": 889.2,
+      "edge": false,
+      "gpu": null,
+      "cpu": null
+    }
+  ]
+}

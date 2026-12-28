@@ -1,0 +1,177 @@
+{
+  "schema": "scarpa.view.layout/1",
+  "viewport": {
+    "logical": [
+      1600,
+      1000
+    ],
+    "dpr": 1
+  },
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "regions": [
+    {
+      "id": "top-strip",
+      "rect_px": [
+        0,
+        0,
+        1600,
+        56
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "status-bar",
+      "rect_px": [
+        0,
+        968,
+        1600,
+        32
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "viewport",
+      "rect_px": [
+        0,
+        56,
+        1600,
+        912
+      ],
+      "role": "content"
+    }
+  ],
+  "texts": [
+    {
+      "id": "top.line1",
+      "text": "axonometric · ortho · design-eval-long-names-empty · design 2d65398578fa",
+      "rect_px": [
+        16.0,
+        12.0,
+        449.0,
+        14.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register",
+      "text": "nominal — not a surveyed building · a view, not the issued drawing",
+      "rect_px": [
+        16.0,
+        33.0,
+        325.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.units",
+      "text": "units: m",
+      "rect_px": [
+        16.0,
+        979.0,
+        38.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.cursor",
+      "text": "cursor: not claimed",
+      "rect_px": [
+        76.0,
+        979.0,
+        93.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.selection",
+      "text": "selection: none",
+      "rect_px": [
+        197.0,
+        979.0,
+        74.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "viewport.empty-title[0]",
+      "text": "design-eval-long-names-empty — Ordinary house stress fixture — 长名称用于测试换行 and a deliberately very long building name that must wrap inside every header, titleblock and schedule page without truncation or emoji loss 🏠🏗️",
+      "rect_px": [
+        16.0,
+        75.0,
+        1379.0,
+        15.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "viewport.empty-title[1]",
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rect_px": [
+        16.0,
+        97.0,
+        261.0,
+        7.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "viewport.empty-reason",
+      "text": "Empty scene: the model declares no geometry, spaces or materials — nothing to draw.",
+      "rect_px": [
+        17.0,
+        116.0,
+        456.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "body",
+      "glyph_missing": 0
+    }
+  ],
+  "swatches": [],
+  "focus": null,
+  "hit_targets": [],
+  "state": {
+    "hover_id": null,
+    "selected_count": 0,
+    "legend": "open",
+    "clip_active": false,
+    "phase": "ready"
+  },
+  "glyph_missing": 0,
+  "glyph_faces": "Segoe UI 400/600/700 → msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome)"
+}

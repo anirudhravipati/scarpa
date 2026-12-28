@@ -1,0 +1,1545 @@
+{
+ "emit_exe": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\build\\scarpa-phase10.exe",
+ "emit_exe_sha256": "30f755046295e34be99f2c898eb297714e11b56b4a127b1f95cf4e1426cb488e",
+ "adapter": {
+  "kind": "cpu",
+  "name": "Microsoft Basic Render Driver",
+  "backend": "dx12",
+  "driver": "10.0.26100.10248"
+ },
+ "adapter_probe": [
+  "adapter-probe: 3 DX12 adapter(s)",
+  "adapter[0]: name=\"AMD Radeon 780M Graphics\" | backend=dx12 | device_type=integrated_gpu | kind=gpu | driver=\"32.0.31033.3\" | vendor=0x1002 device=0x1900",
+  "adapter[1]: name=\"NVIDIA GeForce RTX 4050 Laptop GPU\" | backend=dx12 | device_type=discrete_gpu | kind=gpu | driver=\"32.0.16.1719\" | vendor=0x10de device=0x28e1",
+  "adapter[2]: name=\"Microsoft Basic Render Driver\" | backend=dx12 | device_type=cpu | kind=cpu | driver=\"10.0.26100.10248\" | vendor=0x1414 device=0x8c"
+ ],
+ "cli": [
+  {
+   "case": "adapter-probe",
+   "argv": [
+    "view",
+    "--adapter-probe"
+   ],
+   "exit": 0,
+   "stderr": "",
+   "stdout": "]: name=\"NVIDIA GeForce RTX 4050 Laptop GPU\" | backend=dx12 | device_type=discrete_gpu | kind=gpu | driver=\"32.0.16.1719\" | vendor=0x10de device=0x28e1\nadapter[2]: name=\"Microsoft Basic Render Driver\" | backend=dx12 | device_type=cpu | kind=cpu | driver=\"10.0.26100.10248\" | vendor=0x1414 device=0x8c",
+   "expect_exit": 0,
+   "expect_stderr_contains": "adapter[",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 525
+  },
+  {
+   "case": "capture-s1-valid",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "examples/design-eval/viewer/S1-idle-ortho-office.json",
+    "--size",
+    "640x400",
+    "--adapter",
+    "cpu"
+   ],
+   "exit": 0,
+   "stderr": "",
+   "stdout": "",
+   "expect_exit": 0,
+   "expect_stderr_contains": "",
+   "files_written": [
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png.manifest.json",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png.layout.json",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png.picks.json"
+   ],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 2632
+  },
+  {
+   "case": "positional-view-with-capture",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "axonometric",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "examples/design-eval/viewer/S1-idle-ortho-office.json"
+   ],
+   "exit": 2,
+   "stderr": "scarpa: view: a positional VIEW (axonometric) is not allowed with --capture-png; the --state JSON is the only camera source in capture mode",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "positional VIEW",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 21
+  },
+  {
+   "case": "capture-png-without-state",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png"
+   ],
+   "exit": 2,
+   "stderr": "scarpa: view: --capture-png requires --state STATE.json",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "--capture-png requires --state",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 19
+  },
+  {
+   "case": "state-without-capture-png",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--state",
+    "examples/design-eval/viewer/S1-idle-ortho-office.json"
+   ],
+   "exit": 2,
+   "stderr": "scarpa: view: --state requires --capture-png (capture mode needs a PNG output path)",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "--state requires --capture-png",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 22
+  },
+  {
+   "case": "size-out-of-range",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "examples/design-eval/viewer/S1-idle-ortho-office.json",
+    "--size",
+    "100x100"
+   ],
+   "exit": 2,
+   "stderr": "scarpa: view: --size must be WxH within 320x200 .. 4096x2560",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "--size must be WxH within",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 21
+  },
+  {
+   "case": "dpr-out-of-range",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "examples/design-eval/viewer/S1-idle-ortho-office.json",
+    "--dpr",
+    "3"
+   ],
+   "exit": 2,
+   "stderr": "scarpa: view: --dpr must be 1 or 2",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "--dpr must be 1 or 2",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 18
+  },
+  {
+   "case": "adapter-unknown",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "examples/design-eval/viewer/S1-idle-ortho-office.json",
+    "--adapter",
+    "metal"
+   ],
+   "exit": 2,
+   "stderr": "scarpa: view: --adapter must be auto, cpu or gpu",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "--adapter must be auto, cpu or gpu",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 18
+  },
+  {
+   "case": "frames-zero",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "examples/design-eval/viewer/S1-idle-ortho-office.json",
+    "--frames",
+    "0"
+   ],
+   "exit": 2,
+   "stderr": "scarpa: view: --frames must be a positive integer (1..1000000)",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "--frames must be a positive integer",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 18
+  },
+  {
+   "case": "unknown-flag",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "examples/design-eval/viewer/S1-idle-ortho-office.json",
+    "--bogus",
+    "1"
+   ],
+   "exit": 2,
+   "stderr": "scarpa: view: unknown flag --bogus",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "unknown flag --bogus",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 19
+  },
+  {
+   "case": "interactive-valid",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json"
+   ],
+   "exit": 1,
+   "stderr": "scarpa view for examples/office-archetype.scarpa.json: interactive viewer window not implemented yet (the capture path is available: scarpa view BUILDING.json --capture-png OUT.png --state STATE.json)",
+   "stdout": "",
+   "expect_exit": 1,
+   "expect_stderr_contains": "scarpa view for examples/office-archetype.scarpa.json: interactive viewer window not implemented yet",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 67
+  },
+  {
+   "case": "interactive-unknown-view",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "front"
+   ],
+   "exit": 2,
+   "stderr": "scarpa: view token must be axonometric, top, elevation[:<+x|-x|+y|-y>] (bare elevation = direction -Y), plan:<level_id>[:<cut_height_mm>] or section:<x|y>:<offset_mm>:<+x|-x|+y|-y>",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "view token must be",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 21
+  },
+  {
+   "case": "state-unknown-key",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\bad-state-unknown-key.json"
+   ],
+   "exit": 2,
+   "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\bad-state-unknown-key.json: mystery unknown key",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\bad-state-unknown-key.json: mystery unknown key",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 28
+  },
+  {
+   "case": "state-selected-not-visible",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\bad-state-selected.json"
+   ],
+   "exit": 2,
+   "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\bad-state-selected.json: selected[0] no-such-item/s0/x is not in the Scene's visible item set for view axonometric",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "selected[0] no-such-item/s0/x is not in the Scene's visible item set for view axonometric",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 81
+  },
+  {
+   "case": "state-hover-outside-viewport",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\bad-state-hover.json"
+   ],
+   "exit": 2,
+   "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\bad-state-hover.json: hover x_px/y_px must lie inside the viewport (0 <= x_px < 1600, 0 <= y_px < 912)",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\bad-state-hover.json: hover",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 67
+  },
+  {
+   "case": "state-missing-file",
+   "argv": [
+    "view",
+    "examples/office-archetype.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\no-such-state.json"
+   ],
+   "exit": 2,
+   "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\no-such-state.json: cannot read state file (C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\no-such-state.json: No such file or directory)",
+   "stdout": "",
+   "expect_exit": 2,
+   "expect_stderr_contains": "cannot read state file",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 19
+  },
+  {
+   "case": "model-missing-file",
+   "argv": [
+    "view",
+    "examples/no-such-building.scarpa.json",
+    "--capture-png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\cli\\cli-s1.png",
+    "--state",
+    "examples/design-eval/viewer/S1-idle-ortho-office.json",
+    "--size",
+    "640x400"
+   ],
+   "exit": 1,
+   "stderr": "scarpa view for examples/no-such-building.scarpa.json: cannot read building input: examples/no-such-building.scarpa.json: No such file or directory at examples/no-such-building.scarpa.json\nblood failure: std.sys.IoError",
+   "stdout": "",
+   "expect_exit": 1,
+   "expect_stderr_contains": "scarpa view for examples/no-such-building.scarpa.json: cannot read building input",
+   "files_written": [],
+   "expect_files_present": true,
+   "ok": true,
+   "ms": 18
+  }
+ ],
+ "artefacts": {
+  "captures": {
+   "problems": [],
+   "states": 19
+  },
+  "P10-01": {
+   "problems": {},
+   "ink_problems": {},
+   "positive_control_flagged": true,
+   "control_problems": [
+    "text top.line1 outside region top-strip",
+    "text top.line1 outside the window"
+   ],
+   "ink_control_flagged": true,
+   "ink_control_problems": [
+    "text viewport.empty-reason has no rendered ink inside its measured rect"
+   ],
+   "glyph_missing_control_flagged": true,
+   "glyph_faces": "Segoe UI 400/600/700 \u2192 msyh.ttc Microsoft YaHei \u2192 seguisym.ttf Segoe UI Symbol \u2192 seguiemj.ttf Segoe UI Emoji (monochrome)",
+   "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei \u2192 seguisym.ttf Segoe UI Symbol \u2192 seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)"
+  },
+  "P10-02": {
+   "problems": [],
+   "fit_problems": [],
+   "fit_nearest_margin_px": 8.823691786119525e-07,
+   "hover_projection_control_flagged": true,
+   "fit_control_flagged": true,
+   "unit_tests_present": 9,
+   "unit_tests_missing": [],
+   "camera_controls_present": true
+  },
+  "P10-04": {
+   "depth_order_samples": 361,
+   "edge_blend_samples": 2,
+   "palette_drawn_materials": [
+    "brick",
+    "clear-glass",
+    "concrete",
+    "extra-material-08",
+    "extra-material-09",
+    "gypsum",
+    "insulation-wool",
+    "precast-concrete",
+    "screed",
+    "timber",
+    "waterproofing"
+   ],
+   "palette_not_drawn_materials": [],
+   "occluded_samples": 0,
+   "depth_problems": [],
+   "material_samples": {
+    "concrete": {
+     "samples": 182,
+     "matched": 181
+    },
+    "clear-glass": {
+     "samples": 64,
+     "matched": 63
+    },
+    "precast-concrete": {
+     "samples": 17,
+     "matched": 17
+    }
+   },
+   "palette_pixels": {
+    "S1-idle-ortho-office": {
+     "precast-concrete": 83883,
+     "insulation-wool": 12083,
+     "gypsum": 279,
+     "clear-glass": 192248,
+     "concrete": 621981,
+     "screed": 4030,
+     "waterproofing": 1341
+    },
+    "S2-idle-persp-house": {
+     "brick": 47223,
+     "insulation-wool": 19148,
+     "gypsum": 113,
+     "clear-glass": 3991,
+     "concrete": 61141,
+     "screed": 0,
+     "timber": 37903,
+     "plaster": 0,
+     "waterproofing": 63
+    },
+    "S4-section-clip-house": {
+     "brick": 4178,
+     "insulation-wool": 9733,
+     "gypsum": 178,
+     "clear-glass": 138,
+     "concrete": 10283,
+     "screed": 775,
+     "timber": 298,
+     "plaster": 0,
+     "waterproofing": 915
+    },
+    "S8-legend-open-many-materials": {
+     "brick": 103482,
+     "insulation-wool": 28348,
+     "gypsum": 456,
+     "clear-glass": 10737,
+     "concrete": 196508,
+     "screed": 0,
+     "timber": 64040,
+     "plaster": 0,
+     "waterproofing": 7,
+     "extra-material-01": 0,
+     "extra-material-02": 0,
+     "extra-material-03": 0,
+     "extra-material-04": 0,
+     "extra-material-05": 0,
+     "extra-material-06": 0,
+     "extra-material-07": 0,
+     "extra-material-08": 103482,
+     "extra-material-09": 28348
+    }
+   },
+   "materials_below_20": [],
+   "palette_tolerance_control": true,
+   "wrong_face_control_flagged": true,
+   "adapter_parity": {
+    "rows": {
+     "S1-idle-ortho-office": {
+      "adapter": {
+       "kind": "gpu",
+       "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+       "backend": "dx12",
+       "driver": "32.0.16.1719"
+      },
+      "pixels_over_8": 605,
+      "total": 1600000,
+      "pct": 0.0378125,
+      "within_0_5": true
+     },
+     "S2-idle-persp-house": {
+      "adapter": {
+       "kind": "gpu",
+       "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+       "backend": "dx12",
+       "driver": "32.0.16.1719"
+      },
+      "pixels_over_8": 465,
+      "total": 1600000,
+      "pct": 0.0290625,
+      "within_0_5": true
+     },
+     "S4-section-clip-house": {
+      "adapter": {
+       "kind": "gpu",
+       "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+       "backend": "dx12",
+       "driver": "32.0.16.1719"
+      },
+      "pixels_over_8": 0,
+      "total": 1600000,
+      "pct": 0.0,
+      "within_0_5": true
+     },
+     "S6-selected-single-office": {
+      "adapter": {
+       "kind": "gpu",
+       "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+       "backend": "dx12",
+       "driver": "32.0.16.1719"
+      },
+      "pixels_over_8": 605,
+      "total": 1600000,
+      "pct": 0.0378125,
+      "within_0_5": true
+     },
+     "E1-elevation-minus-x-office": {
+      "adapter": {
+       "kind": "gpu",
+       "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+       "backend": "dx12",
+       "driver": "32.0.16.1719"
+      },
+      "pixels_over_8": 0,
+      "total": 1600000,
+      "pct": 0.0,
+      "within_0_5": true
+     }
+    },
+    "problems": [],
+    "ok": true
+   }
+  },
+  "P10-05": {
+   "problems": [],
+   "cpu_hits": 3319,
+   "non_edge_total": 10666,
+   "agree_total": 10666,
+   "highlight": {
+    "differing": 1596,
+    "inside_colour_mask_plus1": 1574,
+    "outside_mask_plus2": 0,
+    "inside_share": 98.62155388471177,
+    "mask_px": 93297
+   },
+   "hover_not_selected": true,
+   "shift_control": {
+    "disagree_all": 9,
+    "total": 640,
+    "pct": 1.40625,
+    "below_threshold": true
+   }
+  },
+  "P10-06": {
+   "deferred": "V0: legend panel cut by principal direction; hover label carries material id; legend (swatches, chip) deferred to V1",
+   "S8_swatches": 0,
+   "S9_swatches": 0
+  },
+  "P10-07": {
+   "problems": [],
+   "s_states": [
+    "S1-idle-ortho-office",
+    "S2-idle-persp-house",
+    "S3-zoom-top-house",
+    "S4-section-clip-house",
+    "S5-hover-office",
+    "S6-selected-single-office",
+    "S7-multiselect-office",
+    "S8-legend-open-many-materials",
+    "S9-legend-collapsed-many-materials",
+    "S10-empty-building",
+    "S11-error-state-house",
+    "S12-motion-mid-long-names",
+    "S13-dpr2-s1-idle-ortho-office",
+    "S13-dpr2-s6-selected-single-office"
+   ],
+   "control_flagged": true
+  },
+  "P10-08": {
+   "problems": [],
+   "control_flagged": true,
+   "scale_readout": "none in the v1 chrome (no scale claim; world->px at target depth verified by the S5 hover projection cross-check)"
+  },
+  "P10-09": {
+   "differences": [],
+   "control_flagged": true,
+   "goldens_dir": "docs/design-eval/goldens/viewer",
+   "golden_problems": [],
+   "golden_rows": [
+    {
+     "id": "S1-idle-ortho-office",
+     "png": "docs/design-eval/goldens/viewer\\S1-idle-ortho-office.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S1-idle-ortho-office.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S1-idle-ortho-office.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S2-idle-persp-house",
+     "png": "docs/design-eval/goldens/viewer\\S2-idle-persp-house.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S2-idle-persp-house.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S2-idle-persp-house.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S3-zoom-top-house",
+     "png": "docs/design-eval/goldens/viewer\\S3-zoom-top-house.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S3-zoom-top-house.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S3-zoom-top-house.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S4-section-clip-house",
+     "png": "docs/design-eval/goldens/viewer\\S4-section-clip-house.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S4-section-clip-house.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S4-section-clip-house.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S5-hover-office",
+     "png": "docs/design-eval/goldens/viewer\\S5-hover-office.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S5-hover-office.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S5-hover-office.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S6-selected-single-office",
+     "png": "docs/design-eval/goldens/viewer\\S6-selected-single-office.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S6-selected-single-office.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S6-selected-single-office.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S7-multiselect-office",
+     "png": "docs/design-eval/goldens/viewer\\S7-multiselect-office.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S7-multiselect-office.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S7-multiselect-office.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S8-legend-open-many-materials",
+     "png": "docs/design-eval/goldens/viewer\\S8-legend-open-many-materials.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S8-legend-open-many-materials.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S8-legend-open-many-materials.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S9-legend-collapsed-many-materials",
+     "png": "docs/design-eval/goldens/viewer\\S9-legend-collapsed-many-materials.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S9-legend-collapsed-many-materials.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S9-legend-collapsed-many-materials.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S10-empty-building",
+     "png": "docs/design-eval/goldens/viewer\\S10-empty-building.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S10-empty-building.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S10-empty-building.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S11-error-state-house",
+     "png": "docs/design-eval/goldens/viewer\\S11-error-state-house.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S11-error-state-house.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S11-error-state-house.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S12-motion-mid-long-names",
+     "png": "docs/design-eval/goldens/viewer\\S12-motion-mid-long-names.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S12-motion-mid-long-names.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S12-motion-mid-long-names.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S13-dpr2-s1-idle-ortho-office",
+     "png": "docs/design-eval/goldens/viewer\\S13-dpr2-s1-idle-ortho-office.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S13-dpr2-s1-idle-ortho-office.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S13-dpr2-s1-idle-ortho-office.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "S13-dpr2-s6-selected-single-office",
+     "png": "docs/design-eval/goldens/viewer\\S13-dpr2-s6-selected-single-office.png",
+     "manifest": "docs/design-eval/goldens/viewer\\S13-dpr2-s6-selected-single-office.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\S13-dpr2-s6-selected-single-office.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "E1-elevation-minus-x-office",
+     "png": "docs/design-eval/goldens/viewer\\E1-elevation-minus-x-office.png",
+     "manifest": "docs/design-eval/goldens/viewer\\E1-elevation-minus-x-office.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\E1-elevation-minus-x-office.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    {
+     "id": "E2-empty-long-names",
+     "png": "docs/design-eval/goldens/viewer\\E2-empty-long-names.png",
+     "manifest": "docs/design-eval/goldens/viewer\\E2-empty-long-names.manifest.json",
+     "layout": "docs/design-eval/goldens/viewer\\E2-empty-long-names.layout.json",
+     "changed_px": 0,
+     "pct": 0.0,
+     "budget_ok": true
+    }
+   ],
+   "golden_control_pct": 7.48,
+   "golden_control_flagged": true
+  },
+  "P10-10": {
+   "problems": [],
+   "hover_luminance": 0.2039,
+   "selected_luminance": 0.075,
+   "hover_contrast_field": 3.57,
+   "selected_contrast_field": 7.25,
+   "clip_contrast_field": 4.92,
+   "hover_outline_px": 2.0,
+   "selected_outline_px": 3.0,
+   "grey": {
+    "S4-section-clip-house": {
+     "token": "#7C3AED",
+     "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\grey\\S4-section-clip-house.grey.png",
+     "indicator_pixels": 1567,
+     "grey_luminance": 84.96,
+     "relative_luminance": 0.1343,
+     "grey_contrast_vs_field": 2.8
+    },
+    "S5-hover-office": {
+     "token": "#2F7FD1",
+     "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\grey\\S5-hover-office.grey.png",
+     "indicator_pixels": 42,
+     "grey_luminance": 115.91,
+     "relative_luminance": 0.2039,
+     "grey_contrast_vs_field": 2.05
+    },
+    "S6-selected-single-office": {
+     "token": "#8E2A1E",
+     "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\grey\\S6-selected-single-office.grey.png",
+     "indicator_pixels": 135,
+     "grey_luminance": 62.39,
+     "relative_luminance": 0.075,
+     "grey_contrast_vs_field": 3.81
+    }
+   },
+   "control_flagged": true
+  },
+  "P10-11": {
+   "problems": [],
+   "cut_cap_samples": 3,
+   "neutral_share_pct": 0.0,
+   "cap_materials": {
+    "concrete": 3
+   },
+   "no_geometry_message": "cut plane leaves no visible geometry for this view",
+   "control_flagged": true
+  },
+  "P10-12": {
+   "problems": [],
+   "control_flagged": true,
+   "drop_10pct_control_flagged": true,
+   "cull_threshold_px2": 1.0,
+   "culled_items": 0,
+   "b1_counts": {
+    "visible_items": 2274,
+    "triangles": 4548,
+    "draw_calls": 4
+   },
+   "b1_agreement": {
+    "agree": 557,
+    "non_edge": 557
+   },
+   "b2_agreement": {
+    "agree": 530,
+    "non_edge": 530
+   },
+   "b1_cold_first_frame_p50_ms": 797.245,
+   "b1_cold_first_frame_p95_ms": 797.245,
+   "b1_steady_state_p50_ms": 0.444,
+   "b1_steady_state_p95_ms": 0.825,
+   "b1_steady_state_adapter": {
+    "kind": "gpu",
+    "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "backend": "dx12",
+    "driver": "32.0.16.1719"
+   },
+   "b2_ortho_height_m": 6.119213
+  }
+ },
+ "checks_evidence": {},
+ "perf": {
+  "rows": {
+   "S1-idle-ortho-office": {
+    "adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "frame_time_p50_ms": 0.549,
+    "frame_time_p95_ms": 0.755,
+    "frame_time_p99_ms": 0.948,
+    "load_to_first_frame_ms": 1618.157,
+    "capture_ms": 1738.357,
+    "frames": 120,
+    "p95": 0.755,
+    "draw_calls": 4,
+    "triangles": 4646
+   },
+   "S4-section-clip-house": {
+    "adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "frame_time_p50_ms": 0.306,
+    "frame_time_p95_ms": 0.472,
+    "frame_time_p99_ms": 0.704,
+    "load_to_first_frame_ms": 1601.81,
+    "capture_ms": 1684.106,
+    "frames": 120,
+    "p95": 0.472,
+    "draw_calls": 4,
+    "triangles": 196
+   },
+   "S6-selected-single-office": {
+    "adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "frame_time_p50_ms": 0.552,
+    "frame_time_p95_ms": 1.662,
+    "frame_time_p99_ms": 5.041,
+    "load_to_first_frame_ms": 1569.572,
+    "capture_ms": 1718.469,
+    "frames": 120,
+    "p95": 1.662,
+    "draw_calls": 6,
+    "triangles": 4646
+   },
+   "B1-fit-families": {
+    "adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "frame_time_p50_ms": 0.444,
+    "frame_time_p95_ms": 0.825,
+    "frame_time_p99_ms": 1.105,
+    "load_to_first_frame_ms": 1705.886,
+    "capture_ms": 1816.986,
+    "frames": 120,
+    "p95": 0.825,
+    "draw_calls": 4,
+    "triangles": 4548
+   }
+  },
+  "problems": [],
+  "adapter": {
+   "kind": "gpu",
+   "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+   "backend": "dx12",
+   "driver": "32.0.16.1719"
+  },
+  "p95_predicate_control_ms": 25.0,
+  "control_flagged": true
+ },
+ "parity": {
+  "rows": {
+   "S1-idle-ortho-office": {
+    "adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "pixels_over_8": 605,
+    "total": 1600000,
+    "pct": 0.0378125,
+    "within_0_5": true
+   },
+   "S2-idle-persp-house": {
+    "adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "pixels_over_8": 465,
+    "total": 1600000,
+    "pct": 0.0290625,
+    "within_0_5": true
+   },
+   "S4-section-clip-house": {
+    "adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "pixels_over_8": 0,
+    "total": 1600000,
+    "pct": 0.0,
+    "within_0_5": true
+   },
+   "S6-selected-single-office": {
+    "adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "pixels_over_8": 605,
+    "total": 1600000,
+    "pct": 0.0378125,
+    "within_0_5": true
+   },
+   "E1-elevation-minus-x-office": {
+    "adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "pixels_over_8": 0,
+    "total": 1600000,
+    "pct": 0.0,
+    "within_0_5": true
+   }
+  },
+  "problems": [],
+  "ok": true
+ },
+ "grey": {
+  "S4-section-clip-house": {
+   "token": "#7C3AED",
+   "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\grey\\S4-section-clip-house.grey.png",
+   "indicator_pixels": 1567,
+   "grey_luminance": 84.96,
+   "relative_luminance": 0.1343,
+   "grey_contrast_vs_field": 2.8
+  },
+  "S5-hover-office": {
+   "token": "#2F7FD1",
+   "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\grey\\S5-hover-office.grey.png",
+   "indicator_pixels": 42,
+   "grey_luminance": 115.91,
+   "relative_luminance": 0.2039,
+   "grey_contrast_vs_field": 2.05
+  },
+  "S6-selected-single-office": {
+   "token": "#8E2A1E",
+   "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\design-eval-out-viewer\\viewer\\grey\\S6-selected-single-office.grey.png",
+   "indicator_pixels": 135,
+   "grey_luminance": 62.39,
+   "relative_luminance": 0.075,
+   "grey_contrast_vs_field": 3.81
+  }
+ },
+ "adapter_probe_exit": 0,
+ "capture_wall_ms": 103736,
+ "summary_rows": [
+  {
+   "id": "S1-idle-ortho-office",
+   "role": "S1",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S1-idle-ortho-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "03e151ff5c2b9b3d81fe54652149659b0d37549ab053e23561bca2a92cf67513",
+   "png_bytes": 50821,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2909,
+   "frame_p50_ms": 873.598,
+   "frame_p95_ms": 873.598
+  },
+  {
+   "id": "S2-idle-persp-house",
+   "role": "S2",
+   "building": "examples/ordinary-house.scarpa.json",
+   "state": "examples/design-eval/viewer/S2-idle-persp-house.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 644,
+   "triangles": 911,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 77,
+   "picks_edges": 23,
+   "picks_agree": 617,
+   "picks_non_edge": 617,
+   "captured_png": true,
+   "png_sha256": "aa0930b172631b901da27a0d915979d33df1b3cdc684c4588c8285b9c91b96ba",
+   "png_bytes": 62658,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2547,
+   "frame_p50_ms": 648.31,
+   "frame_p95_ms": 648.31
+  },
+  {
+   "id": "S3-zoom-top-house",
+   "role": "S3",
+   "building": "examples/ordinary-house.scarpa.json",
+   "state": "examples/design-eval/viewer/S3-zoom-top-house.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 434,
+   "triangles": 493,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 482,
+   "picks_edges": 89,
+   "picks_agree": 551,
+   "picks_non_edge": 551,
+   "captured_png": true,
+   "png_sha256": "0861b0b4b4b61b388612c4278e757a57598ef07826f52048e453dda10cf97413",
+   "png_bytes": 29364,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2532,
+   "frame_p50_ms": 628.303,
+   "frame_p95_ms": 628.303
+  },
+  {
+   "id": "S4-section-clip-house",
+   "role": "S4",
+   "building": "examples/ordinary-house.scarpa.json",
+   "state": "examples/design-eval/viewer/S4-section-clip-house.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 99,
+   "triangles": 196,
+   "layout_texts": 6,
+   "layout_regions": 4,
+   "swatches": 0,
+   "picks_hits": 24,
+   "picks_edges": 26,
+   "picks_agree": 614,
+   "picks_non_edge": 614,
+   "captured_png": true,
+   "png_sha256": "b5924e235c628372fafd01374468ea71bfa45978ed767f5d74f50da20b423d55",
+   "png_bytes": 54705,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2828,
+   "frame_p50_ms": 802.961,
+   "frame_p95_ms": 802.961
+  },
+  {
+   "id": "S5-hover-office",
+   "role": "S5",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S5-hover-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 9,
+   "layout_regions": 4,
+   "swatches": 0,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "d162629bc781a88bbe402ed2b57d8288124adedffde4b72d3bc2001891d8f7c3",
+   "png_bytes": 58645,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 3447,
+   "frame_p50_ms": 955.756,
+   "frame_p95_ms": 955.756
+  },
+  {
+   "id": "S6-selected-single-office",
+   "role": "S6",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S6-selected-single-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 9,
+   "layout_regions": 4,
+   "swatches": 0,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "988e7afc4c4fadd6bd7d96ddb1bca979ddbcc4145169698d835ca0f4ff9ddb46",
+   "png_bytes": 59205,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 3089,
+   "frame_p50_ms": 944.925,
+   "frame_p95_ms": 944.925
+  },
+  {
+   "id": "S7-multiselect-office",
+   "role": "S7",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S7-multiselect-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 9,
+   "layout_regions": 4,
+   "swatches": 0,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "e98d8afb6bffff744215a1b5f1a8ba5931131ca9f32828c5c5b6a1e079cf28b3",
+   "png_bytes": 61406,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2861,
+   "frame_p50_ms": 905.663,
+   "frame_p95_ms": 905.663
+  },
+  {
+   "id": "S8-legend-open-many-materials",
+   "role": "S8",
+   "building": "examples/design-eval/many-materials.scarpa.json",
+   "state": "examples/design-eval/viewer/S8-legend-open-many-materials.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 644,
+   "triangles": 911,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 183,
+   "picks_edges": 43,
+   "picks_agree": 597,
+   "picks_non_edge": 597,
+   "captured_png": true,
+   "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
+   "png_bytes": 35688,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2496,
+   "frame_p50_ms": 634.988,
+   "frame_p95_ms": 634.988
+  },
+  {
+   "id": "S9-legend-collapsed-many-materials",
+   "role": "S9",
+   "building": "examples/design-eval/many-materials.scarpa.json",
+   "state": "examples/design-eval/viewer/S9-legend-collapsed-many-materials.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 644,
+   "triangles": 911,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 183,
+   "picks_edges": 43,
+   "picks_agree": 597,
+   "picks_non_edge": 597,
+   "captured_png": true,
+   "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
+   "png_bytes": 35688,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2414,
+   "frame_p50_ms": 639.031,
+   "frame_p95_ms": 639.031
+  },
+  {
+   "id": "S10-empty-building",
+   "role": "S10",
+   "building": "examples/design-eval/empty-building.scarpa.json",
+   "state": "examples/design-eval/viewer/S10-empty-building.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 0,
+   "triangles": 0,
+   "layout_texts": 7,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 0,
+   "picks_edges": 0,
+   "picks_agree": 640,
+   "picks_non_edge": 640,
+   "captured_png": true,
+   "png_sha256": "916de005432b7e3dc770f3743a1378ca4b3b9e9dccfffc183761929684279b1e",
+   "png_bytes": 26953,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2335,
+   "frame_p50_ms": 628.039,
+   "frame_p95_ms": 628.039
+  },
+  {
+   "id": "S11-error-state-house",
+   "role": "S11",
+   "building": "examples/ordinary-house.scarpa.json",
+   "state": "examples/design-eval/viewer/S11-error-state-house.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 0,
+   "triangles": 0,
+   "layout_texts": 6,
+   "layout_regions": 4,
+   "swatches": 0,
+   "picks_hits": 0,
+   "picks_edges": 0,
+   "picks_agree": 640,
+   "picks_non_edge": 640,
+   "captured_png": true,
+   "png_sha256": "a21c944751dcf5a27179f1b4df9d2b34ede8085e9d1ea2a69cb391d71ace0cea",
+   "png_bytes": 25542,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2335,
+   "frame_p50_ms": 615.937,
+   "frame_p95_ms": 615.937
+  },
+  {
+   "id": "S12-motion-mid-long-names",
+   "role": "S12",
+   "building": "examples/design-eval/long-names.scarpa.json",
+   "state": "examples/design-eval/viewer/S12-motion-mid-long-names.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 644,
+   "triangles": 911,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 100,
+   "picks_edges": 33,
+   "picks_agree": 607,
+   "picks_non_edge": 607,
+   "captured_png": true,
+   "png_sha256": "66b809d286daee68b4f16ffd80df68fcd7168ac8d089110e0fd8ea54f2aec176",
+   "png_bytes": 52975,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2451,
+   "frame_p50_ms": 634.425,
+   "frame_p95_ms": 634.425
+  },
+  {
+   "id": "S13-dpr2-s1-idle-ortho-office",
+   "role": "S13",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S13-dpr2-s1-idle-ortho-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 2,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "0da74d60487a6692099636a695e6d429bb8244c39004dbbf1236ef854ac0509a",
+   "png_bytes": 121464,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2846,
+   "frame_p50_ms": 915.157,
+   "frame_p95_ms": 915.157
+  },
+  {
+   "id": "S13-dpr2-s6-selected-single-office",
+   "role": "S13",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S13-dpr2-s6-selected-single-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 2,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 9,
+   "layout_regions": 4,
+   "swatches": 0,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "c81c12a965320405b3f2c0855078b8b7ba8cebde93f4b204d3f3199cb8f164eb",
+   "png_bytes": 143537,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 3668,
+   "frame_p50_ms": 1111.748,
+   "frame_p95_ms": 1111.748
+  },
+  {
+   "id": "L1-loading-office",
+   "role": "preflight-extra",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/L1-loading-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 6,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "a44ab50995db7d255985e2998d9cad1ae2a46e43182dd9405f808e1efbe96356",
+   "png_bytes": 53146,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2777,
+   "frame_p50_ms": 859.29,
+   "frame_p95_ms": 859.29
+  },
+  {
+   "id": "B1-fit-families",
+   "role": "preflight-extra",
+   "building": "examples/office-archetype-families.scarpa.json",
+   "state": "examples/design-eval/viewer/B1-fit-families.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2274,
+   "triangles": 4548,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 188,
+   "picks_edges": 83,
+   "picks_agree": 557,
+   "picks_non_edge": 557,
+   "captured_png": true,
+   "png_sha256": "4d393b2f1683fadab3cdd671752619ab51dd809296dfaf3f32e84109aa40efd9",
+   "png_bytes": 42922,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2682,
+   "frame_p50_ms": 797.245,
+   "frame_p95_ms": 797.245
+  },
+  {
+   "id": "B2-zoom10-families",
+   "role": "preflight-extra",
+   "building": "examples/office-archetype-families.scarpa.json",
+   "state": "examples/design-eval/viewer/B2-zoom10-families.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2274,
+   "triangles": 4548,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 640,
+   "picks_edges": 110,
+   "picks_agree": 530,
+   "picks_non_edge": 530,
+   "captured_png": true,
+   "png_sha256": "f68c6799d367fd8af75d406cbff726b0b734cbde2d4cd211a4af6150f573acc7",
+   "png_bytes": 26038,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2822,
+   "frame_p50_ms": 917.016,
+   "frame_p95_ms": 917.016
+  },
+  {
+   "id": "E1-elevation-minus-x-office",
+   "role": "preview-extra",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/E1-elevation-minus-x-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 853,
+   "triangles": 1706,
+   "layout_texts": 5,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 33,
+   "picks_edges": 1,
+   "picks_agree": 639,
+   "picks_non_edge": 639,
+   "captured_png": true,
+   "png_sha256": "6279f5837ff6d0fd850e88710c325d3b6d49492f1fda40e1b490cd4652d8137f",
+   "png_bytes": 25693,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2415,
+   "frame_p50_ms": 647.3,
+   "frame_p95_ms": 647.3
+  },
+  {
+   "id": "E2-empty-long-names",
+   "role": "preview-extra",
+   "building": "examples/design-eval/long-names-empty.scarpa.json",
+   "state": "examples/design-eval/viewer/E2-empty-long-names.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 0,
+   "triangles": 0,
+   "layout_texts": 8,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 0,
+   "picks_edges": 0,
+   "picks_agree": 640,
+   "picks_non_edge": 640,
+   "captured_png": true,
+   "png_sha256": "f15a24541567fd626ecdb7bb9064f00b0ccaed81380778180496cb27548be94f",
+   "png_bytes": 33374,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 2371,
+   "frame_p50_ms": 617.184,
+   "frame_p95_ms": 617.184
+  }
+ ]
+}

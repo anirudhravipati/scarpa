@@ -102,10 +102,18 @@ scarpa_viewer.dll  (Rust: wgpu + fontdue + png + serde; cdylib)  → renders off
     from one RGBA8 coverage atlas;
   - `src/text.rs` — **measured** text boxes: fontdue 0.9.5 rasterises the
     system Segoe UI faces (`segoeui.ttf` 400, `seguisb.ttf` 600,
-    `segoeuib.ttf` 700 — `SCARPA_VIEWER_FONT_DIR` overrides the directory);
-    each run's `rect_px` becomes the **measured glyph ink box** at the capture
-    DPR converted back to logical px (advance widths accumulate at
-    `font_px × dpr`, no kerning). The same placed glyphs paint the overlay;
+    `segoeuib.ttf` 700 — `SCARPA_VIEWER_FONT_DIR` overrides the directory) with
+    a **per-glyph fallback chain**: a code point with no glyph in the primary
+    face is looked up one glyph at a time in `msyh.ttc` (Microsoft YaHei,
+    CJK), `seguisym.ttf` (Segoe UI Symbol) and `seguiemj.ttf` (Segoe UI Emoji,
+    monochrome outline) — same measured advance table and layout, only the
+    face differs; invisible formatting code points (variation selectors, ZWJ)
+    take zero advance and draw nothing. The layout carries `glyph_missing`
+    (code points no face resolved — `.notdef` boxes; 0 in every committed
+    state) and `glyph_faces` (the chain in use). Each run's `rect_px` becomes
+    the **measured glyph ink box** at the capture DPR converted back to
+    logical px (advance widths accumulate at `font_px × dpr`, no kerning). The
+    same placed glyphs paint the overlay;
   - `src/lib.rs` — `scarpa_viewer_run(request, scene)` parses the request
     JSON, validates it against the SCN1 pack, renders `--frames N` frames (10
     warm-up frames excluded when N ≥ 20, never time-based), reads back colour
@@ -225,7 +233,7 @@ output; frame numbers in §6.
 | Z-fighting / flicker | **Manual probe** (no P10 check names z-fighting): depth is `Less` in both triangles and edges with an edge depth bias (0.0005 ortho / 0.0015 perspective of the depth range); no speckle seen in the S4 clip view or the coplanar slab stack; the automated check that bounds depth/edge errors is P10-04 (nearest-face colour ±2 on every non-edge sample, WARP↔GPU parity ≤ 0.5 % — 0.04 % worst) | Pass (manual probe + P10-04) |
 | Roof top colour (the note on the first S1 image) | The big blue top face is **`concrete`** (`#5B8FC7`) — the thickest/dominant layer of the `slab-roof` stack (`concrete 180 / insulation-wool 100 / waterproofing 20 mm`), which is the Scene's `ProjectedField` colour rule (`dominant_material_index`, the same rule the drawings use). `waterproofing` (`#4E79A7`) appears only as a narrow band (612 px in S1). Right per the Scene data | **Confirmed, no change**: the colour is the Scene's palette assignment for the dominant layer; the viewer never invents or re-colours Scene data |
 | Colour accuracy vs palette | 328 non-edge grid samples over S1/S2/S4 equal the nearest face's Scene colour ±2/channel (2 same-colour edge AA blends; 0 wrong face — a `Less`-depth stack renders the nearest face); every drawn material has ≥ 20 interior palette pixels ±2 | Pass |
-| Text legibility | Chrome text is Segoe UI at 13/12/11 px on the white/field panels, contrast 15.6:1 (ink) / 7.4:1 (muted); measured glyph boxes. V0's top strip shows only the id/prefix (the 227-char building name is not in the strip); the long name is exercised where V0 does show it — the **E2 empty state with long names** (`viewport.empty-title` = `<id> — <227-char CJK/emoji name>`, wrapped to ≤ 2 lines inside the field, never truncated, asserted by P10-07) | Pass |
+| Text legibility | Chrome text is Segoe UI at 13/12/11 px on the white/field panels, contrast 15.6:1 (ink) / 7.4:1 (muted); measured glyph boxes. **Non-Latin glyphs resolve through a per-glyph fallback chain** (Segoe UI → Microsoft YaHei for CJK → Segoe UI Symbol / Segoe UI Emoji for symbols and emoji; [P10-V0-6]): the **E2 empty state with long names** renders `长名称用于测试换行` and 🏠🏗 as real glyphs (not `.notdef` boxes) — `glyph_missing = 0`, asserted by P10-01 and P10-07, with a control that a tampered `glyph_missing > 0` is flagged (the ink test alone cannot tell tofu from glyphs). V0's top strip shows only the id/prefix; the long name is exercised in E2 where V0 does show it (`viewport.empty-title` = `<id> — <227-char name>`, wrapped to 2 lines inside the field, never truncated, asserted by P10-07) | Pass |
 | Clip cap look | S4 (`clip x = 6.0 m, keep negative`): cut faces are drawn from the Scene cut data as layer bands (concrete, insulation, screed colours), cap neutral share 0 %, beyond-cut geometry fades 55 % toward white; clip edges are outlined `#7C3AED` | Pass |
 | Background / calm | Full-bleed field `#F1EEE7`, two thin panel strips, no shadow/glass/gradient; the model is the only object | Pass |
 | Hover / selected distinction | Hover = `#2F7FD1` 2 px outline + 30 % fill; selected = `#8E2A1E` 3 px outline + 30 % fill + pinned label + `selection:` text; both ≥ 3:1; distinguishable in greyscale (luminance 0.204 vs 0.075) | Pass |
@@ -243,7 +251,7 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 | Check | Result | What it measures (all with positive controls) |
 | --- | --- | --- |
 | P10-CLI | PASS | 17 CLI cases: exit codes 0/1/2, stderr wording, files written/absent, `--adapter-probe`, typed missing-building failure with nothing written |
-| P10-01 | PASS | 19 layouts: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors/weights, contrast, rendered glyph ink inside every measured rect; controls: text pushed out of region flagged, text rect moved off its ink flagged |
+| P10-01 | PASS | 19 layouts: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors/weights, contrast, rendered glyph ink inside every measured rect, `glyph_missing == 0` on every run (fallback chain); controls: text pushed out of region flagged, text rect moved off its ink flagged, `glyph_missing > 0` flagged |
 | P10-02 | PASS | 9 camera/session unit tests present with controls; independent Python projection cross-check of the S5 hover pick (0.01 px), S12 motion midpoint, fit-all margins, ×10 zoom; controls: 1° yaw nudge and 0.9× fit flagged. The scripted-input *window* path is not built (§8) |
 | P10-03 | PASS | GPU (`--adapter gpu`) `--frames 120` captures on S1/S4/S6: p95 ≤ 16.7 ms (0.45–0.95 ms on the committed report run; p50 0.26–0.47 ms — see `viewer.perf.rows` for the exact run), 10 warm-up frames excluded, 120 frame times recorded, adapter recorded, big fixture B1 p50/p95 reported; control: synthetic p95 list rejected |
 | P10-04 | PASS | 328 non-edge grid samples over S1/S2/S4 equal the nearest face's Scene colour ±2/channel (2 same-colour edge blends; beyond-cut fade included); ≥ 20 interior palette pixels per drawn material (±2); WARP↔GPU parity ≤ 0.5 % (0.18 % worst); controls: ±2 tolerance, tampered wrong-face colour flagged |
@@ -307,8 +315,15 @@ window).
   shadows, AO, transparency, textures. Feature edges are anti-aliased
   analytically; faces are not.
 - **Chrome text:** the system Segoe UI faces are required
-  (`C:\Windows\Fonts`; `SCARPA_VIEWER_FONT_DIR` overrides); no glyphs
-  bundled; measured glyph-ink boxes, no kerning.
+  (`C:\Windows\Fonts`; `SCARPA_VIEWER_FONT_DIR` overrides); no glyphs are
+  bundled. A **per-glyph fallback chain** covers non-Latin text: Segoe UI
+  (400/600/700 primary) → `msyh.ttc` Microsoft YaHei (CJK) → `seguisym.ttf`
+  Segoe UI Symbol → `seguiemj.ttf` Segoe UI Emoji (monochrome outline; colour
+  emoji are out of scope). A code point no face has renders as the primary
+  face's `.notdef` box and is counted in the layout's `glyph_missing` (0 in
+  every committed state; a missing fallback file is skipped and named in
+  `text_metrics`). Measured glyph-ink boxes, no kerning; emoji sequences are
+  drawn as their individual monochrome code points, not as colour clusters.
 - **Picking:** id buffer at `floor(x·dpr), floor(y·dpr)`; no sub-pixel
   accuracy claim; the renderer culls nothing (threshold declared 1 px²).
 - **Determinism:** goldens are pinned to WARP; a different GPU/driver
@@ -720,7 +735,7 @@ side) — it is a valid state that fails typed at view resolution.
 | `S9-legend-collapsed-many-materials` | S9 | many-materials | legend collapsed, chip `Materials (18)` |
 | `S10-empty-building` | S10 | empty-building | empty scene: identity + why-empty |
 | `S11-error-state-house` | S11 | ordinary-house | `phase: error` |
-| `S12-motion-mid-long-names` | S12 | long-names | `motion` progress 0.5; long name wraps in the top strip |
+| `S12-motion-mid-long-names` | S12 | long-names | `motion` progress 0.5 (V0's top strip shows the id/prefix only — the long name is exercised in E2) |
 | `S13-dpr2-s1-idle-ortho-office`, `S13-dpr2-s6-selected-single-office` | S13 | office-archetype | DPR 2 of S1 and S6 |
 | `L1-loading-office` | preflight extra | office-archetype | `phase: loading`, 40 % |
 | `B1-fit-families`, `B2-zoom10-families` | preflight extra | office-archetype-families | fit-all 10 % margins; ×10 zoom |
