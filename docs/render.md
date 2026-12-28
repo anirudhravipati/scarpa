@@ -448,7 +448,7 @@ Phase 3 GP-01b fixture renders under [`docs/renders/`](renders/):
 [`-plus-y.svg`](renders/hapco-house-26-4-elevation-plus-y.svg),
 [`-plus-x.svg`](renders/hapco-house-26-4-elevation-plus-x.svg),
 [`-minus-x.svg`](renders/hapco-house-26-4-elevation-minus-x.svg) — the HAPCo
-House No. 26-4 documented reconstruction (HABS HI-547; not a survey, not the
+House, 644 Lanai Avenue documented reconstruction (HABS HI-547; not a survey, not the
 real building; captions state the representation and the 15 published facts +
 7 estimates ledger). Sheets: `hapco-house-26-4-sheet-a101.svg` and
 `hapco-house-26-4-sheet-a201.svg` (four principal elevations). See

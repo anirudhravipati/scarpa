@@ -1,6 +1,6 @@
 /// Phase 3: four principal elevations, the documented-reconstruction
-/// provenance channel (schema v5) and the GP-01b HAPCo House No. 26-4
-/// fixture. Tests here are additive; Phase 1/2 contract tests stay.
+/// provenance channel (schema v5) and the GP-01b HAPCo House, 644 Lanai
+/// Avenue fixture. Tests here are additive; Phase 1/2 contract tests stay.
 namespace scarpa.phase3_tests
 
 const HOUSE_JSON: str = "examples/ordinary-house.scarpa.json"
@@ -618,7 +618,7 @@ test "documented reconstruction validation fails closed and schema v5 round-trip
 }
 
 
-// ------------------------------------------ GP-01b HAPCo House No. 26-4 ----
+// ------------------------------------------ GP-01b HAPCo House (HI-547) ----
 
 const HAPCO_JSON: str = "examples/hapco-house-26-4.scarpa.json"
 
@@ -640,11 +640,32 @@ test "GP-01b HAPCo fixture: envelope facts, derived levels and zones match the p
         let hapco = hapco_house()?
         assert hapco.schema_version == 5
         assert hapco.id == "hapco-house-26-4"
-        assert hapco.design_hash()[0..12].clone() == "89db5298cc1c"
+        // Source-fact corrections 2026-12-28 (Archivist HI-547 sign-off): the
+        // record is "HAPCo House, 644 Lanai Avenue" ("No. 26-4" is not on
+        // HI-547); the id slug is retained only as a slug.
+        assert hapco.name == "HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey"
+        assert !hapco.name.contains("26-4")
+        assert hapco.design_hash()[0..12].clone() == "5edc9313d1a6"
         // Documented reconstruction with its declared provenance ledger.
         assert scarpa.model.model_source(hapco) == .DocumentedReconstruction
         let counts = scarpa.model.source_fact_counts(hapco)
         assert counts.0 == 15 && counts.1 == 7
+        // Corrected ledger values: sheet 2 says WOOD DECK for the lanai (not
+        // wood floor), and the section A cladding note reads 1" x 11 5/8"
+        // WD. BOARDS.
+        let finish = ledger_entry(hapco, "floor-finish-note")
+        assert finish.basis == .PublishedFact
+        assert finish.value.contains("100 lanai: WOOD DECK") && finish.value.contains("106 garage: CONCRETE")
+        assert finish.value.contains("103 and 104 bedrooms: WOOD FLOOR")
+        assert finish.source.contains("full-resolution re-crop read 2026-12-28")
+        let cladding = ledger_entry(hapco, "wall-cladding-note")
+        assert cladding.value == "1\" x 11 5/8\" WD. BOARDS"
+        assert cladding.source.contains("longitudinal section A cladding note")
+        // The wall-thickness estimate is a placeholder retained unchanged with
+        // its rationale reworded to cite the data pages that supersede it.
+        let thickness = ledger_entry(hapco, "wall-thickness")
+        assert thickness.basis == .Estimate && thickness.value.contains("0.1524 m")
+        assert thickness.source.contains("The 14 HABS data pages") && !thickness.source.contains("until the 14 HABS data pages are read")
         let first_geometry = hapco.entities.geometry("wall-minus-y")?
         match first_geometry.source.representation {
             .DocumentedReconstruction { source } => assert source.contains("HABS HI-547") && source.contains("sheet 2 of 3"),
@@ -750,6 +771,13 @@ fn takeoff_row(schedule: scarpa.schedules.TakeoffSchedule, entity_id: str) -> sc
     schedule.rows[0].clone()
 }
 
+fn ledger_entry(building: scarpa.model.Building, id: str) -> scarpa.model.SourceFact {
+    for record in building.source_facts {
+        if record.id == id { return record.clone() }
+    }
+    building.source_facts[0].clone()
+}
+
 test "GP-01b outputs print the reconstruction register and never claim nominal or surveyed facts" {
     provide { std.sys.SystemFs } {
         let hapco = hapco_house()?
@@ -758,7 +786,8 @@ test "GP-01b outputs print the reconstruction register and never claim nominal o
         // Diagnostic caption states the representation and the ledger counts.
         let elevation = scarpa.render.render_building(hapco, .ElevationFrom { side: .NegativeX })?
         assert elevation.svg.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 15 published facts, 7 estimates).")
-        assert elevation.svg.contains("HAPCo House No. 26-4 (HABS HI-547)")
+        assert elevation.svg.contains("HAPCo House, 644 Lanai Avenue (HABS HI-547)")
+        assert !elevation.svg.contains("House No. 26-4")
         assert !elevation.svg.contains("nominal — not a surveyed")
         // Schedules: exact register lines and ledger note; never nominal wording.
         let spaces_text = scarpa.schedules.render_schedule_text(hapco, .Spaces)?
@@ -796,7 +825,7 @@ fn hapco_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
     ]
     scarpa.sheet.SheetSpec {
         sheet_id: "A101",
-        title: "HAPCo House No. 26-4 reconstruction: plan, cross section, elevation -Y and door/window schedule",
+        title: "HAPCo House, 644 Lanai Avenue reconstruction: plan, cross section, elevation -Y and door/window schedule",
         panels: panels,
     }
 }
@@ -810,7 +839,7 @@ fn hapco_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
     ]
     scarpa.sheet.SheetSpec {
         sheet_id: "A201",
-        title: "HAPCo House No. 26-4: four principal elevations",
+        title: "HAPCo House, 644 Lanai Avenue: four principal elevations",
         panels: panels,
     }
 }

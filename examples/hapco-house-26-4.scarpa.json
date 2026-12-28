@@ -1,7 +1,7 @@
 {
   "schema_version": 5,
   "id": "hapco-house-26-4",
-  "name": "HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from published dimensions, not a survey",
+  "name": "HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey",
   "materials": [
     {
       "id": "wood-cladding",
@@ -16,7 +16,7 @@
           "property": "Conductivity",
           "units": "W/(m.K)",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -27,7 +27,7 @@
           "property": "Cost",
           "units": "placeholder-cost/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -38,7 +38,7 @@
           "property": "EmbodiedCarbon",
           "units": "kg CO2e/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -59,7 +59,7 @@
           "property": "Conductivity",
           "units": "W/(m.K)",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -70,7 +70,7 @@
           "property": "Cost",
           "units": "placeholder-cost/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -81,7 +81,7 @@
           "property": "EmbodiedCarbon",
           "units": "kg CO2e/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -102,7 +102,7 @@
           "property": "Conductivity",
           "units": "W/(m.K)",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -113,7 +113,7 @@
           "property": "Cost",
           "units": "placeholder-cost/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -124,7 +124,7 @@
           "property": "EmbodiedCarbon",
           "units": "kg CO2e/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -145,7 +145,7 @@
           "property": "Conductivity",
           "units": "W/(m.K)",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -156,7 +156,7 @@
           "property": "Cost",
           "units": "placeholder-cost/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -167,7 +167,7 @@
           "property": "EmbodiedCarbon",
           "units": "kg CO2e/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -188,7 +188,7 @@
           "property": "Conductivity",
           "units": "W/(m.K)",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -199,7 +199,7 @@
           "property": "Cost",
           "units": "placeholder-cost/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -210,7 +210,7 @@
           "property": "EmbodiedCarbon",
           "units": "kg CO2e/m2",
           "provenance": {
-            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "source": "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
             "revision": "1",
             "applicability": "reconstruction from published dimensions — not a survey; not the real building",
             "uncertainty_fraction": null
@@ -1935,7 +1935,7 @@
     ]
   },
   "site": {
-    "location": "644 Lanai Avenue, Lanai City, Maui County, HI (HABS HI-547); site coordinates and north are not declared — not a survey",
+    "location": "644 Lanai Avenue, Lanai City, Maui County, Hawaii (HABS HI-547 data pages p.1-2, LOC hi0934); site coordinates and north are not declared — not a survey",
     "latitude_microdegrees": 0,
     "longitude_microdegrees": 0,
     "north_azimuth_millidegrees": 0,
@@ -2129,23 +2129,23 @@
     {
       "id": "wall-cladding-note",
       "description": "Wall cladding noted on longitudinal section A",
-      "value": "wood boards cladding",
+      "value": "1\" x 11 5/8\" WD. BOARDS",
       "basis": "PublishedFact",
-      "source": "HABS HI-547 sheet 2 of 3, longitudinal section A note"
+      "source": "HABS HI-547 sheet 2 of 3, longitudinal section A cladding note (full-resolution read 2026-12-28; the 14 data pages give the same boards 7/8\" thick x 11 1/2\"-12\" wide, forming both wall framing and finish)"
     },
     {
       "id": "floor-finish-note",
       "description": "Floor finishes noted on the floor plan room labels",
-      "value": "lanai, living room, kitchen and bedrooms: wood floor; garage: concrete",
+      "value": "100 lanai: WOOD DECK; 101 living room, 102 kitchen, 103 and 104 bedrooms: WOOD FLOOR; 106 garage: CONCRETE",
       "basis": "PublishedFact",
-      "source": "HABS HI-547 sheet 2 of 3, floor plan room labels 100-106"
+      "source": "HABS HI-547 sheet 2 of 3, floor plan room labels 100-106 (full-resolution re-crop read 2026-12-28; 105 BATHROOM carries no floor finish note)"
     },
     {
       "id": "wall-thickness",
       "description": "Wall thickness inside the overall outline",
       "value": "0.1524 m (6 in nominal), single wood-cladding surface recipe; build-up not published",
       "basis": "Estimate",
-      "source": "ESTIMATE: wall thickness is not printed on HI-547 sheet 2; 6 in nominal assumed until the 14 HABS data pages are read"
+      "source": "ESTIMATE: wall thickness is not printed on HI-547 sheet 2; 6 in nominal placeholder retained for the modelled walls. The 14 HABS data pages (read 2026-12-27) describe single-wall vertical T&G boards 7/8 in thick x 11 1/2-12 in wide, which contradicts this placeholder; the geometry is not changed in this milestone (v2 follow-up)"
     },
     {
       "id": "raised-floor-structure",

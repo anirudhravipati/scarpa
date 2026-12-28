@@ -99,7 +99,7 @@ blood run -- examples/insulated-wall.scarpa.json
 .\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
-`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `elevation:<+x|-x|+y|-y>`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `elevation:+y`, `elevation:+x` and `elevation:-x` are the other three principal elevations, named by the side seen (its outward normal is the direction; `elevation:-y` resolves to the same core view as bare `elevation`), with no interpreted site north so no compass names; unknown or malformed elevation directions (`elevation:+z`, `elevation:up`, `elevation:`) return usage error 2. `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules, and [Phase 3 P1-exit gaps](docs/phase3-p1-exit.md) for the four principal elevations, the schema-v5 documented-reconstruction provenance channel and the GP-01b HAPCo House No. 26-4 fixture (with its register at [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md)).
+`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `elevation:<+x|-x|+y|-y>`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `elevation:+y`, `elevation:+x` and `elevation:-x` are the other three principal elevations, named by the side seen (its outward normal is the direction; `elevation:-y` resolves to the same core view as bare `elevation`), with no interpreted site north so no compass names; unknown or malformed elevation directions (`elevation:+z`, `elevation:up`, `elevation:`) return usage error 2. `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules, and [Phase 3 P1-exit gaps](docs/phase3-p1-exit.md) for the four principal elevations, the schema-v5 documented-reconstruction provenance channel and the GP-01b HAPCo House, 644 Lanai Avenue fixture (with its register at [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md)). Also the GP-01b source-fact corrections of 2026-12-28 re-pinned that fixture's digest to `5edc9313d1a6` (see the fixture doc's HABS-internal source conflict register).
 
 A valid journal is a completed deterministic inspection round, not an accepted prefix. It must contain the full event sequence generated by that round. A partial or empty journal is not a replayable checkpoint. Subsequent no-op ticks do not add events or change the exact replay result. The scripted inspector is one bounded edit round per nominal building; a second run on an already-edited stack is explicitly rejected as `Unsupported` (fresh nominal building required), and buildings without exactly one scripted inspector are unsupported. Native run/replay errors preserve the detailed model reason in stderr. Malformed journal JSON diagnostics name the actual journal path with byte/field/expected/found details; replay/model diagnostics name both building and journal paths.
 
@@ -565,14 +565,18 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   `13be9e55ca69`. `examples/ordinary-house.scarpa.json`,
   `examples/wave-field-roof.scarpa.json`, the ordinary-house schedules and
   the A101 sheet changed only their `schema_version` / `schema v4 → v5` line.
-- **GP-01b HAPCo House No. 26-4 (HABS HI-547)** — documented reconstruction
+- **GP-01b HAPCo House, 644 Lanai Avenue (HABS HI-547)** — documented reconstruction
   from HABS HI-547 sheet 2 of 3 (15 published facts, 7 labelled estimates;
-  design `89db5298cc1c`): generated by `scarpa example hapco-house-26-4`,
-  committed at `examples/hapco-house-26-4.scarpa.json` with renders (plan,
+  design `5edc9313d1a6` after the 2026-12-28 source-fact corrections; the
+  superseded Phase 3 digest was `89db5298cc1c`): generated by
+  `scarpa example hapco-house-26-4`, committed at
+  `examples/hapco-house-26-4.scarpa.json` with renders (plan,
   two sections, four elevations), schedules (text + SVG) and sheets A101 /
-  A201 under `docs/renders/` and `docs/schedules/`. Register, checks and
+  A201 under `docs/renders/` and `docs/schedules/`. Register, checks,
+  the HABS-internal source conflict register and the
   A1–A7 checklist: [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md).
-  A7 sign-off is pending; rooms wait on the 14 HABS data pages.
+  A7 sign-off is pending and the re-pinned digest awaits re-sign-off; rooms
+  remain Unchecked (neither source publishes room dimensions).
 - **Gate (Phase 3 head).** `blood pkg fetch` → `pkg: 2 verified dependencies`;
   `blood check --all-errors` → `ok: check`; `blood lint src tests` → `ok: 0
   lint findings`; `blood build -o build\scarpa-phase3.exe` → `ok: built
@@ -583,5 +587,105 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   sheet 92.6 → 93.2 ms; sampled peak working set ≤ 6.6–8.5 MB on both. Full
   table: [docs/phase3-p1-exit.md](docs/phase3-p1-exit.md).
 
+## Phase 4: GP-02 school and GP-03 office P1 archetypes (authored nominal fixtures)
+
+- **GP-02 authored UK primary school archetype** — `scarpa example school-archetype`,
+  committed at `examples/school-archetype.scarpa.json` (391 KB, schema v5,
+  design `4f44c95cbe1a`): 210 pupil places (Reception + Years 1–6, 30 each),
+  single storey, 89.6 x 15.0 m outer, 31 declared spaces (30 rooms + a 2.2 m
+  clear corridor), 1 232.370 m2 declared floor area, GIA 1 281.600 m2 (closes
+  exactly with the declared spaces plus the 49.23 m2 of internal partitions),
+  31 doors and 26 windows (221.190 m2), 4 external walls, 30 partitions, floor
+  and roof slabs, levels ground/roof, setting-out grid x A–L, y 1–4. Every
+  geometry source is Nominal (no provenance ledger), so every output prints
+  `FACTS 0 / DERIVED n / ESTIMATES 0; derived from the declared nominal model
+  — not a survey and not the real building`. Page-verified BB103 checks are
+  asserted in `tests/phase4_tests.blood`: net area 923.080 m2 inside Annex A
+  All-primary min 849 / max 926 m2, GIA inside min gross 1211 / max gross
+  1345 m2, kitchen 46.800 = 30 + 0.08 x 210, EYFS 2.3 m2/place (69.000 for
+  30), infant 62 / junior 55 m2, hall 164 >= 140, LRC 29.640 >= 19.5, small
+  groups 9.165 >= 9, accessible WC 11.427 >= 9, stores 51.519 >= 51.5,
+  circulation 21.21 % >= 20 % (single-storey primary), plant 1.55 % in
+  1.5–3.5 %. Committed outputs: 7 renders, 6 schedules (text + SVG) and 3 A2
+  sheets (A101 plan/section/elevation/space schedule; A201 four elevations;
+  A301 openings + takeoff). Programme brief, norms table and A1–A7:
+  [docs/fixtures/school-archetype.md](docs/fixtures/school-archetype.md).
+- **GP-03 authored UK mid-rise office archetype** — `scarpa example office-archetype`,
+  committed at `examples/office-archetype.scarpa.json` (1.36 MB, schema v5,
+  design `d9cc30dad950`): 7 storeys (ground + L1–L6) on a 38 x 38 m plate,
+  floor-to-floor 3.6 m, levels to roof +25.200 m, regular 9.5 m column grid
+  (A–E x 1–5, 4 bays each way, 8 interior columns per storey = 56), a
+  20 x 12 m core (2 stairwells, 3 lift wells, plant/riser, IT/comms, three
+  WCs, cleaner store, T-shaped core circulation), three meeting rooms per
+  storey, 17 declared spaces per storey (119 total, 9 510.323 m2). RICS
+  GIA 9 791.320 m2 (1 398.760 per storey = declared 1 358.6175 + internal
+  walls 40.1425), declared NIA 8 671.7225 m2, NIA : GIA 88.57 % (above the
+  BCO 2019 low-rise band 80–85 %, reported as information), core 17.16 % of
+  GIA, core circulation 5.45 % GIA, column footprint 0.143 %, FAR 5.0575 on
+  the declared 44 x 44 m site. 106 doors and 15 windows (1500.600 m2; the
+  ribbon bands sit on the X-parallel facades because an opening on a
+  transformed host frame is typed Unsupported). Committed outputs: 9 renders
+  (ground/L1/L6 plans, two sections, four elevations), 6 schedules with
+  per-level totals, 2 A2 sheets (A101 general arrangement at 1:250; A201 four
+  elevations). Programme brief, area table, BCO/RICS norms and A1–A7:
+  [docs/fixtures/office-archetype.md](docs/fixtures/office-archetype.md).
+- **Provenance guard** — `validate_source_facts` in `src/model.blood` refuses a
+  `PublishedFact` whose `source` begins with `ESTIMATE:` (typed `InvalidModel`
+  naming the entry: "is declared PublishedFact but its source begins with
+  ESTIMATE:; a published fact needs a citation, not an estimate rule"). The
+  guard is exact: an `Estimate` entry with an `ESTIMATE:` source still
+  validates, and a citation that only mentions "estimate" later in the string
+  is accepted. Tested with positive and negative controls; no committed digest
+  changes.
+- **GP-01b source-fact corrections** — separate commit; digest
+  `89db5298cc1c` -> `5edc9313d1a6`; all 16 HAPCo artifact files (example JSON, 7 renders, 6 schedules, sheets A101/A201) regenerated plus the fixture doc; see
+  [docs/phase3-p1-exit.md](docs/phase3-p1-exit.md) §7.
+- **No schema change** (still v5). Legacy digests unchanged (wall
+  `6b222819a37c`, wave-field `7577213a4a30`, layered `12c091dbb8d0`, highrise
+  `eb6bdb1c8aa1`, ordinary-house `13be9e55ca69`); ordinary-house, wave-field,
+  wall and insulated-wall committed outputs byte-identical.
+- **Gate (Phase 4 head).** `blood pkg fetch` -> `pkg: 2 verified dependencies`;
+  `blood check --all-errors` -> `ok: check`; `blood lint src tests` -> `ok: 0
+  lint findings`; `blood build -o build\scarpa-phase4.exe` -> `ok: built
+  scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching
+  --engine native --timeout 120` -> **186 of 186 passed** at the successor
+  head (185 in commit `fd28f3b`, 178 at main `d30c9e4`; the successor commit
+  adds 1 test in `tests/phase4_tests.blood`). Timings on the same host
+  (Windows 11, Ryzen 7 8845HS, 15.31 GiB RAM; 1 warm-up + 7 runs, wall clock
+  via `Stopwatch`, peak working set sampled at ~1 ms): ordinary-house
+  workloads branch vs main `d30c9e4` — render elevation p50 24.7–28.3 vs
+  25.8 ms, render plan:ground:1200 63.9–64.0 vs 62.1 ms, takeoff schedule
+  25.5/24.2 vs 24.6 ms, A101 sheet 66.6/63.5 vs 62.4 ms, sampled peak WS
+  <= 6.6–8.4 MB both (all differences within run-to-run noise of tens of ms).
+  GP-03 office (no main counterpart): render elevation p50 62.0 ms, plan:l1
+  63.1 ms, section:y:19000:-y 70.7 ms, takeoff schedule 61.6 ms, A101 sheet
+  89.5 ms, `example office-archetype` 272.1 ms; peak WS <= 8.2–14.7 MB. GP-02
+  school: render plan:ground:1200 61.2 ms, A101 sheet 77.0 ms,
+  `example school-archetype` 133.4 ms; peak WS <= 6.8–9.4 MB. Full table:
+  [docs/phase4-p1-fixtures.md](docs/phase4-p1-fixtures.md).
+- **Successor commit (Staff Architect HOLD): sheet-panel datum labels.** On the
+  wide archetypes the centred panel left no left margin, so the horizontal
+  level datum labels fell back to the datum line start and covered drawn
+  geometry (school A101 section label x 253.69..280.84 over 17 polygons,
+  elevation x 19.93..47.08 over 18; school A201 panels 0/3; office A101
+  section/elevation and all four A201 panels). `panel_datum_gutter`
+  (`src/render.blood`) now measures the label boxes a panel would draw against
+  the bounding boxes of the polygons it draws and, only when a horizontal
+  level label box intersects a polygon box, reserves a left gutter: the
+  geometry shifts right by the least amount that keeps every horizontal level
+  label clear (right-aligned before the datum line start when it fits, else
+  flush at the left clip edge, 0.01 mm rounding slack; typed `Unsupported`
+  `sheet view scale` when no gutter fits). Zero shift when the centred
+  placement is already clear, so HAPCo A101/A201, ordinary-house A101, the
+  school A301 sheet and every diagnostic and schedule are byte-identical. Only
+  the four affected sheets were regenerated (school A101/A201, office
+  A101/A201); captions and scales unchanged. New test: "sheet panel datum
+  labels never overlap drawn geometry (successor fix for the Phase 4 HOLD)"
+  with old-box and intruding-polygon positive controls. Docs corrected in the
+  same commit (reviewer D1–D7 + notes): kitchen window, openings inventory,
+  WFR claims removed, office workspace count, BCO core wording, daylight face,
+  core-partition count, office JSON size 1.36 MB, HAPCo artifact count,
+  uniform Annex A asterisk rule, per-fixture timing tables (D7 p95/p99 to
+  follow). See [docs/phase4-p1-fixtures.md](docs/phase4-p1-fixtures.md) §8.
 
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.

@@ -232,7 +232,15 @@ an evaluable Scene (unsupported geometry keeps its typed error). On panels
 with datum labels, section/elevation datum labels are right-aligned just
 before the datum line's left end when the panel margin allows (outside the
 section geometry, in the left panel margin); the standalone diagnostic render
-reserves a left gutter for the same purpose. Neither path draws a mask or
+reserves a left gutter for the same purpose. **Phase 4 successor:** a panel
+whose centred placement would put a horizontal level datum label box over
+drawn geometry (long plants that fill the panel leave no left margin) now
+reserves a left gutter instead — the panel geometry shifts right by the least
+amount that keeps every horizontal level label clear of the polygon boxes
+(right-aligned before the line start when it fits, else flush at the left clip
+edge), and a gutter that cannot fit fails typed `Unsupported` (`sheet view
+scale`). Panels whose labels already sit clear are unchanged (zero shift), so
+the Phase 2/3 sheets keep their exact bytes. Neither path draws a mask or
 knockout rectangle over evaluated geometry (see [render.md](render.md)).
 
 ## 5. CLI

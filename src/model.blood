@@ -206,7 +206,12 @@ fn validate_source_facts(building: Building) -> () fails { ModelError } {
             fail .InvalidModel { detail: "source fact ${record.id} needs a description, a value and a source (the published citation for a fact, the estimate rule for an estimate)" }
         }
         match record.basis {
-            .PublishedFact => published += 1,
+            .PublishedFact => {
+                if record.source.starts_with("ESTIMATE:") {
+                    fail .InvalidModel { detail: "source fact ${record.id} is declared PublishedFact but its source begins with ESTIMATE:; a published fact needs a citation, not an estimate rule" }
+                }
+                published += 1
+            },
             .Estimate => {},
         }
     }

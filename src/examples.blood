@@ -697,19 +697,23 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
 }
 
 // ---------------------------------------------------------------------------
-// Phase 3 GP-01b: HAPCo House No. 26-4, 644 Lanai Avenue, Lanai City, Maui
-// (HABS HI-547 / LOC hi0934) — a DOCUMENTED RECONSTRUCTION from the printed
+// Phase 3 GP-01b: HAPCo House, 644 Lanai Avenue, Lanai City, Maui (HABS
+// HI-547 / LOC hi0934) — a DOCUMENTED RECONSTRUCTION from the printed
 // dimension strings of sheet 2 of 3 ("Floor Plan and Sections"), read at
 // full resolution by the Archivist on 2026-12-25 and cited in
-// docs/fixtures/hapco-house-26-4.md.
+// docs/fixtures/hapco-house-26-4.md. The record reads "Hawaiian Pineapple
+// Company (HAPCo) Ltd. House, 644 Lanai Avenue": "No. 26-4" is NOT on HI-547
+// (it is a different HAPCo house at 605 Lanai Avenue), so the building name
+// dropped it; `hapco-house-26-4` survives only as the file/command/ID slug.
 //
 // Every authored metric here is either a published FACT with its citation
 // (the source_facts ledger), DERIVED arithmetic from those facts, or a
 // clearly labelled ESTIMATE (wall/slab thicknesses and opening sizes are not
 // printed on sheet 2). It is NOT a survey and NOT the real building. Room
-// layout, the stair, posts and the lower garage storey wait on the 14 HABS
-// data pages and are not modelled. No site north is declared or interpreted:
-// elevations are named by world direction only (+X/-X/+Y/-Y).
+// layout, the stair, posts and the lower garage storey are not modelled: the
+// 14 HABS data pages carry no room dimensions or stair dimensions either.
+// No site north is declared or interpreted: elevations are named by world
+// direction only (+X/-X/+Y/-Y).
 // ---------------------------------------------------------------------------
 
 const HAPCO_LENGTH_UM: i64 = 11_137_900      // 36'-6 1/2" (438.5 in) FACT
@@ -737,7 +741,7 @@ const HAPCO_PANE_UM: i64 = 24_000             // clear-glass infill pane placeho
 
 fn hapco_provenance() -> scarpa.analysis.InputProvenance {
     scarpa.analysis.InputProvenance {
-        source: "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+        source: "Scarpa GP-01b HAPCo House, 644 Lanai Avenue, documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
         revision: "1",
         applicability: "reconstruction from published dimensions — not a survey; not the real building",
         uncertainty_fraction: .None,
@@ -1031,23 +1035,23 @@ fn hapco_source_facts() -> Vec<scarpa.model.SourceFact> {
         scarpa.model.SourceFact {
             id: "wall-cladding-note",
             description: "Wall cladding noted on longitudinal section A",
-            value: "wood boards cladding",
+            value: "1\" x 11 5/8\" WD. BOARDS",
             basis: .PublishedFact,
-            source: "HABS HI-547 sheet 2 of 3, longitudinal section A note",
+            source: "HABS HI-547 sheet 2 of 3, longitudinal section A cladding note (full-resolution read 2026-12-28; the 14 data pages give the same boards 7/8\" thick x 11 1/2\"-12\" wide, forming both wall framing and finish)",
         },
         scarpa.model.SourceFact {
             id: "floor-finish-note",
             description: "Floor finishes noted on the floor plan room labels",
-            value: "lanai, living room, kitchen and bedrooms: wood floor; garage: concrete",
+            value: "100 lanai: WOOD DECK; 101 living room, 102 kitchen, 103 and 104 bedrooms: WOOD FLOOR; 106 garage: CONCRETE",
             basis: .PublishedFact,
-            source: "HABS HI-547 sheet 2 of 3, floor plan room labels 100-106",
+            source: "HABS HI-547 sheet 2 of 3, floor plan room labels 100-106 (full-resolution re-crop read 2026-12-28; 105 BATHROOM carries no floor finish note)",
         },
         scarpa.model.SourceFact {
             id: "wall-thickness",
             description: "Wall thickness inside the overall outline",
             value: "0.1524 m (6 in nominal), single wood-cladding surface recipe; build-up not published",
             basis: .Estimate,
-            source: "ESTIMATE: wall thickness is not printed on HI-547 sheet 2; 6 in nominal assumed until the 14 HABS data pages are read",
+            source: "ESTIMATE: wall thickness is not printed on HI-547 sheet 2; 6 in nominal placeholder retained for the modelled walls. The 14 HABS data pages (read 2026-12-27) describe single-wall vertical T&G boards 7/8 in thick x 11 1/2-12 in wide, which contradicts this placeholder; the geometry is not changed in this milestone (v2 follow-up)",
         },
         scarpa.model.SourceFact {
             id: "raised-floor-structure",
@@ -1255,11 +1259,11 @@ pub fn hapco_house_26_4() -> scarpa.model.Building fails { scarpa.model.ModelErr
     let house = scarpa.model.Building {
         schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
         id: "hapco-house-26-4",
-        name: "HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from published dimensions, not a survey",
+        name: "HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey",  // id slug only: 'No. 26-4' is not on HI-547
         materials: materials,
         entities: store,
         site: scarpa.analysis.Site {
-            location: "644 Lanai Avenue, Lanai City, Maui County, HI (HABS HI-547); site coordinates and north are not declared — not a survey",
+            location: "644 Lanai Avenue, Lanai City, Maui County, Hawaii (HABS HI-547 data pages p.1-2, LOC hi0934); site coordinates and north are not declared — not a survey",
             latitude_microdegrees: 0,
             longitude_microdegrees: 0,
             north_azimuth_millidegrees: 0,
@@ -1273,4 +1277,784 @@ pub fn hapco_house_26_4() -> scarpa.model.Building fails { scarpa.model.ModelErr
     }
     house.validate()?
     house
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4 GP-02 / GP-03: authored archetypes (declared nominal model).
+//
+// Both examples below are AUTHORED ARCHETYPES: the authored programme brief
+// and the page-cited norms it cites are the oracle, and the model is a
+// declared nominal design — not a survey and not a real named building. A
+// nominal model may not declare a source_facts ledger, so every register line
+// reads `FACTS 0 / DERIVED n / ESTIMATES 0; derived from the declared nominal
+// model — not a survey and not the real building`, and the building names
+// themselves carry `authored ... not a real named building`.
+//
+// The geometry is bounded and exact: axis-aligned rectangular extrusions and
+// quarter-turn frames hosting declared door/window openings cut through the
+// wall thickness (each opening carries a 24 mm clear-glass infill placeholder
+// in its host's frame, flush at the declared local -Y datum). No rooms are
+// detected: every space is a declared footprint profile (rectangles, and one
+// L-shaped polygon in the office) whose floor area is closed form.
+// ---------------------------------------------------------------------------
+
+struct ApexRoomSpec {
+    id: str,
+    name: str,
+    width_um: i64,
+    door_um: i64,
+    window_um: i64,
+}
+
+struct ApexRoom {
+    id: str,
+    name: str,
+    x0: i64,
+    x1: i64,
+    door_um: i64,
+    window_um: i64,
+}
+
+/// Rectangular wall/partition/column element in the declared local frame
+/// hosting optional rectangular door/window openings cut through its local Y
+/// thickness. Declared openings are supported only on identity-frame hosts
+/// (typed Unsupported otherwise), which is why every opening in the two
+/// archetypes sits on an X-parallel wall. Each opening carries its own 24 mm
+/// clear-glass infill placeholder pane, flush at the declared local -Y host
+/// datum. FixedEnvelope semantics: the material stack is a declared projected
+/// surface field, not a coupled build-up; the element itself is a plain
+/// rectangular extrusion.
+fn apex_wall(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    kind: scarpa.model.BoundaryKind,
+    min_x_um: i64,
+    min_y_um: i64,
+    max_x_um: i64,
+    max_y_um: i64,
+    base_z_um: i64,
+    top_z_um: i64,
+    frame: scarpa.contracts.Frame,
+    material_ids: [str],
+    thicknesses: [i64],
+    openings: [HouseOpening],
+    level_id: str,
+) -> () fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x_um, min_y_um, max_x_um, max_y_um)?
+    let tree = scarpa.geometry.extrusion(rect, base_z_um, top_z_um - base_z_um)?
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind }, kernels: [.Geometry, .Quantities] })
+    for opening in openings {
+        let u0 = opening.min_u_um
+        let u1 = scarpa.geometry.checked_add_um(u0, opening.width_um)?
+        let cut_rect = scarpa.geometry.checked_rectangle(u0, min_y_um, u1, max_y_um)?
+        let cut_id = tree.nodes.len()
+        tree.nodes.push(scarpa.geometry.Node {
+            id: cut_id,
+            operation: .Extrusion { rectangle: cut_rect, base_z_um: opening.min_v_um, height_um: opening.height_um },
+        })
+        tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+        tree.root = cut_id + 1
+        store.entities.push(scarpa.ecs.Entity { id: opening.id.clone(), kind: .Opening, kernels: [.Openings] })
+        store.openings.push(scarpa.ecs.record(opening.id.clone(), scarpa.ecs.Opening {
+            host_entity_id: id.clone(),
+            kind: opening.kind,
+            placement_policy: .AbsoluteInHostFrame,
+            cut_node_id: .Some(cut_id),
+            min_u_um: opening.min_u_um,
+            min_v_um: opening.min_v_um,
+            width_um: opening.width_um,
+            height_um: opening.height_um,
+        }))
+        let pane_y1 = scarpa.geometry.checked_add_um(min_y_um, 24_000)?
+        let pane_rect = scarpa.geometry.checked_rectangle(u0, min_y_um, u1, pane_y1)?
+        let pane_tree = scarpa.geometry.extrusion(pane_rect, opening.min_v_um, opening.height_um)?
+        store.geometry.push(scarpa.ecs.record(opening.id.clone(), scarpa.geometry.Component {
+            source: scarpa.geometry.SourceRecipe { tree: pane_tree, frame: frame.clone(), datum: .NegativeY, representation: .Nominal },
+            surface: .Vertical,
+        }))
+        store.material_stacks.push(scarpa.ecs.record(opening.id.clone(), stack_of(["clear-glass"], [24_000])))
+        store.assemblies.push(scarpa.ecs.record(opening.id.clone(), assembly_for(opening.id, ["clear-glass"], .NegativeY, false)))
+    }
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: tree, frame: frame.clone(), datum: .NegativeY, representation: .Nominal },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_of(material_ids, thicknesses)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_for(id, material_ids, .NegativeY, false)))
+    store.level_refs.push(scarpa.ecs.record(id.clone(), level_id.clone()))
+    for opening in openings {
+        store.level_refs.push(scarpa.ecs.record(opening.id, level_id))
+    }
+}
+
+/// Declared space with an authored footprint profile (never an inferred room).
+fn apex_space(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    name: str,
+    level_id: str,
+    boundary_ids: Vec<str>,
+    footprint: scarpa.profile.Profile2D,
+) -> () {
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record(id.clone(), scarpa.contracts.Space {
+        id: id.clone(),
+        name: name.clone(),
+        boundary_ids: boundary_ids.clone(),
+        closure: .DeclaredBoundaries,
+        footprint: .Some(footprint.clone()),
+        level_id: .Some(level_id.clone()),
+    }))
+}
+
+/// Lay rooms out west to east along one band: each room starts at the cursor,
+/// rooms are separated by one partition thickness, and a spec with width 0
+/// absorbs the remainder up to `x_end_um`.
+fn apex_lay_out(specs: [ApexRoomSpec], x_start_um: i64, x_end_um: i64, partition_um: i64) -> Vec<ApexRoom> {
+    let rooms: Vec<ApexRoom> = []
+    let x = x_start_um
+    for i in 0..specs.len() {
+        let spec = specs[i]
+        let width = if spec.width_um == 0 { x_end_um - x } else { spec.width_um }
+        rooms.push(ApexRoom {
+            id: spec.id.clone(),
+            name: spec.name.clone(),
+            x0: x,
+            x1: x + width,
+            door_um: spec.door_um,
+            window_um: spec.window_um,
+        })
+        x = x + width + partition_um
+    }
+    rooms
+}
+
+fn apex_grid_axis(label: str, offset_um: i64) -> scarpa.datums.GridAxis {
+    scarpa.datums.GridAxis { label: label.clone(), offset_um: offset_um }
+}
+
+// ===========================================================================
+// GP-02 — authored UK primary school archetype (BB103-informed programme)
+//
+// A 210-pupil one-form-entry primary school (Reception + Years 1-6, 30 places
+// each), single storey, 89.6 x 15.0 m: a linear double-loaded plan with a
+// south classroom band (foyer, hall, 7 classrooms, shared practical area,
+// school kitchen), a 2.2 m clear central corridor, and a 3.9 m deep north
+// band (library/LRC, staff, admin, head, small group rooms, SEN/quiet,
+// medical and family rooms, shared study, pupil and staff WCs, plant, four
+// stores). Every room opens off the corridor; every working room has a facade
+// window, and the rooms without one are the entrance foyer (it has the
+// entrance double door), the kitchen, the plant room and the four stores —
+// service rooms, none of them a habitable teaching space. No columns
+// (load-bearing wall construction): the grid is the declared wall-centreline
+// setting-out grid. Norms and the area table are in
+// docs/fixtures/school-archetype.md.
+// ===========================================================================
+
+const SCHOOL_LENGTH_UM: i64 = 89_600_000    // outer length (authored)
+const SCHOOL_DEPTH_UM: i64 = 15_000_000     // outer depth (authored)
+const SCHOOL_WALL_T_UM: i64 = 300_000       // external wall thickness
+const SCHOOL_PART_T_UM: i64 = 150_000       // internal partition thickness
+const SCHOOL_WALL_H_UM: i64 = 3_900_000     // FFL to roof-slab soffit
+const SCHOOL_PART_H_UM: i64 = 3_000_000     // partitions: FFL to 3.0 m (ceiling void above)
+const SCHOOL_ROOF_BASE_UM: i64 = 3_900_000  // roof slab underside
+const SCHOOL_ROOF_Z_UM: i64 = 4_200_000     // top of roof slab = roof level
+const SCHOOL_SLAB_T_UM: i64 = 300_000       // floor slab thickness
+const SCHOOL_SILL_UM: i64 = 900_000         // window sill above FFL
+const SCHOOL_WIN_H_UM: i64 = 1_650_000     // classroom / room window height
+const SCHOOL_HALL_WIN_H_UM: i64 = 2_400_000 // hall window height
+const SCHOOL_DOOR_H_UM: i64 = 2_100_000     // internal door height
+const SCHOOL_ENTRY_H_UM: i64 = 2_400_000    // entrance door height
+const SCHOOL_BAND_S_Y0: i64 = 300_000       // south band rooms: y 0.3..8.3
+const SCHOOL_BAND_S_Y1: i64 = 8_300_000
+const SCHOOL_CORR_Y0: i64 = 8_450_000       // corridor: y 8.45..10.65 (2.2 m clear)
+const SCHOOL_CORR_Y1: i64 = 10_650_000
+const SCHOOL_BAND_N_Y0: i64 = 10_800_000    // north band rooms: y 10.8..14.7 (3.9 m deep)
+const SCHOOL_BAND_N_Y1: i64 = 14_700_000
+const SCHOOL_X0: i64 = 300_000              // inner face of the west wall
+const SCHOOL_X1: i64 = 89_300_000           // inner face of the east wall
+
+fn school_south_specs() -> Vec<ApexRoomSpec> {
+    [
+        ApexRoomSpec { id: "foyer", name: "Entrance foyer", width_um: 4_500_000, door_um: 1_800_000, window_um: 0 },
+        ApexRoomSpec { id: "hall", name: "Hall (dining and PE)", width_um: 20_500_000, door_um: 1_800_000, window_um: 0 },
+        ApexRoomSpec { id: "class-y5", name: "Class Y5 (juniors)", width_um: 6_875_000, door_um: 1_000_000, window_um: 5_400_000 },
+        ApexRoomSpec { id: "class-y3", name: "Class Y3 (juniors)", width_um: 6_875_000, door_um: 1_000_000, window_um: 5_400_000 },
+        ApexRoomSpec { id: "class-y1", name: "Class Y1 (infants)", width_um: 7_750_000, door_um: 1_000_000, window_um: 5_500_000 },
+        ApexRoomSpec { id: "class-r", name: "Class R (reception EYFS)", width_um: 8_625_000, door_um: 1_000_000, window_um: 6_000_000 },
+        ApexRoomSpec { id: "class-y2", name: "Class Y2 (infants)", width_um: 7_750_000, door_um: 1_000_000, window_um: 5_500_000 },
+        ApexRoomSpec { id: "class-y4", name: "Class Y4 (juniors)", width_um: 6_875_000, door_um: 1_000_000, window_um: 5_400_000 },
+        ApexRoomSpec { id: "class-y6", name: "Class Y6 (juniors)", width_um: 6_875_000, door_um: 1_000_000, window_um: 5_400_000 },
+        ApexRoomSpec { id: "practical-shared", name: "Shared practical area", width_um: 5_025_000, door_um: 1_000_000, window_um: 4_400_000 },
+        ApexRoomSpec { id: "kitchen", name: "School kitchen", width_um: 5_850_000, door_um: 1_200_000, window_um: 2_400_000 },
+    ]
+}
+
+fn school_north_specs() -> Vec<ApexRoomSpec> {
+    [
+        ApexRoomSpec { id: "library-lrc", name: "Library / LRC", width_um: 7_600_000, door_um: 1_000_000, window_um: 3_000_000 },
+        ApexRoomSpec { id: "staff-room", name: "Staff room", width_um: 7_850_000, door_um: 1_000_000, window_um: 2_800_000 },
+        ApexRoomSpec { id: "admin-office", name: "Admin office", width_um: 7_370_000, door_um: 1_000_000, window_um: 2_600_000 },
+        ApexRoomSpec { id: "head-office", name: "Head teacher office", width_um: 2_950_000, door_um: 900_000, window_um: 1_400_000 },
+        ApexRoomSpec { id: "small-group-1", name: "Small group room 1", width_um: 2_350_000, door_um: 900_000, window_um: 1_400_000 },
+        ApexRoomSpec { id: "small-group-2", name: "Small group room 2", width_um: 2_350_000, door_um: 900_000, window_um: 1_400_000 },
+        ApexRoomSpec { id: "sen-quiet", name: "SEN / quiet room", width_um: 3_120_000, door_um: 900_000, window_um: 1_600_000 },
+        ApexRoomSpec { id: "medical-room", name: "Medical room", width_um: 2_930_000, door_um: 900_000, window_um: 1_400_000 },
+        ApexRoomSpec { id: "family-room", name: "Family room", width_um: 2_930_000, door_um: 900_000, window_um: 1_400_000 },
+        ApexRoomSpec { id: "shared-study", name: "Shared study and breakout", width_um: 16_540_000, door_um: 1_800_000, window_um: 3_600_000 },
+        ApexRoomSpec { id: "wc-girls", name: "Pupil WCs (girls)", width_um: 4_400_000, door_um: 900_000, window_um: 1_400_000 },
+        ApexRoomSpec { id: "wc-boys", name: "Pupil WCs (boys)", width_um: 4_400_000, door_um: 900_000, window_um: 1_400_000 },
+        ApexRoomSpec { id: "wc-accessible", name: "Accessible WC", width_um: 2_930_000, door_um: 1_000_000, window_um: 1_200_000 },
+        ApexRoomSpec { id: "wc-staff", name: "Staff WC", width_um: 1_710_000, door_um: 800_000, window_um: 800_000 },
+        ApexRoomSpec { id: "plant-room", name: "Plant room", width_um: 3_660_000, door_um: 900_000, window_um: 0 },
+        ApexRoomSpec { id: "store-1", name: "Store 1", width_um: 3_300_000, door_um: 900_000, window_um: 0 },
+        ApexRoomSpec { id: "store-2", name: "Store 2", width_um: 3_300_000, door_um: 900_000, window_um: 0 },
+        ApexRoomSpec { id: "store-3", name: "Store 3", width_um: 3_300_000, door_um: 900_000, window_um: 0 },
+        ApexRoomSpec { id: "store-4", name: "Store 4", width_um: 0, door_um: 900_000, window_um: 0 },
+    ]
+}
+
+pub fn school_archetype() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let materials: Vec<scarpa.fields.Material> = [
+        material("brick", "Brick outer leaf", 0.77, 18.0, 4.8),
+        material("insulation-wool", "Mineral-wool insulation", 0.035, 9.5, 1.5),
+        material("gypsum", "Gypsum lining", 0.25, 6.0, 2.7),
+        material("clear-glass", "Clear glazing (24 mm infill placeholder)", 0.96, 42.0, 8.5),
+        material("concrete", "In-situ concrete", 1.6, 65.0, 22.0),
+        material("screed", "Floor screed", 0.9, 14.0, 5.0),
+        material("waterproofing", "Membrane waterproofing", 0.2, 20.0, 6.0),
+    ]
+    let store = scarpa.ecs.Store.empty()
+    let ext_layers: Vec<str> = ["brick", "insulation-wool", "gypsum"]
+    let ext_thick: Vec<i64> = [200_000, 75_000, 25_000]
+    let part_layers: Vec<str> = ["gypsum", "insulation-wool"]
+    let part_thick: Vec<i64> = [110_000, 40_000]
+    let slab_layers: Vec<str> = ["concrete", "insulation-wool", "screed"]
+    let slab_thick: Vec<i64> = [200_000, 60_000, 40_000]
+    let roof_layers: Vec<str> = ["concrete", "insulation-wool", "waterproofing"]
+    let roof_thick: Vec<i64> = [180_000, 100_000, 20_000]
+    let id_frame = scarpa.contracts.Frame.local_frame()
+
+    let south = apex_lay_out(school_south_specs(), SCHOOL_X0, SCHOOL_X1, SCHOOL_PART_T_UM)
+    let north = apex_lay_out(school_north_specs(), SCHOOL_X0, SCHOOL_X1, SCHOOL_PART_T_UM)
+
+    // ---- external walls (each frame puts local -Y on the outer face) ----
+    // South facade: identity frame, local x = world x. Entrance double door
+    // in the foyer bay, two hall windows, one centred window per classroom,
+    // the shared practical area and the kitchen.
+    let south_openings: Vec<HouseOpening> = []
+    let foyer = south[0]
+    let entrance_u = foyer.x0 + (foyer.x1 - foyer.x0 - 1_800_000) / 2
+    south_openings.push(house_opening("door-entrance", .Door, entrance_u, 0, 1_800_000, SCHOOL_ENTRY_H_UM))
+    let hall = south[1]
+    south_openings.push(house_opening("win-hall-1", .Window, hall.x0 + 3_000_000, SCHOOL_SILL_UM, 6_000_000, SCHOOL_HALL_WIN_H_UM))
+    south_openings.push(house_opening("win-hall-2", .Window, hall.x1 - 9_000_000, SCHOOL_SILL_UM, 6_000_000, SCHOOL_HALL_WIN_H_UM))
+    for i in 2..south.len() {
+        let room = south[i]
+        if room.window_um > 0 {
+            let room_id = room.id.clone()
+            let u = room.x0 + (room.x1 - room.x0 - room.window_um) / 2
+            south_openings.push(house_opening("win-${room_id}", .Window, u, SCHOOL_SILL_UM, room.window_um, SCHOOL_WIN_H_UM))
+        }
+    }
+    apex_wall(
+        mut store, "wall-south", .Wall, 0, 0, SCHOOL_LENGTH_UM, SCHOOL_WALL_T_UM, 0, SCHOOL_WALL_H_UM,
+        id_frame, ext_layers, ext_thick, south_openings, "ground",
+    )?
+
+    // North facade: identity frame (openings require an identity-frame host),
+    // wall rectangle y D - T .. D, opening u = world x. Its declared local -Y
+    // datum is the interior face, so the +Y elevation draws the non-datum
+    // outer faces neutral (the FixedEnvelope non-datum-face rule).
+    let north_openings: Vec<HouseOpening> = []
+    for i in 0..north.len() {
+        let room = north[i]
+        if room.window_um > 0 {
+            if room.id == "shared-study" {
+                let a1 = room.x0 + 1_200_000
+                let a2 = room.x1 - 1_200_000 - room.window_um
+                north_openings.push(house_opening("win-shared-study-1", .Window, a1, SCHOOL_SILL_UM, room.window_um, SCHOOL_WIN_H_UM))
+                north_openings.push(house_opening("win-shared-study-2", .Window, a2, SCHOOL_SILL_UM, room.window_um, SCHOOL_WIN_H_UM))
+            } else {
+                let room_id = room.id.clone()
+                let a = room.x0 + (room.x1 - room.x0 - room.window_um) / 2
+                north_openings.push(house_opening("win-${room_id}", .Window, a, SCHOOL_SILL_UM, room.window_um, SCHOOL_WIN_H_UM))
+            }
+        }
+    }
+    apex_wall(
+        mut store, "wall-north", .Wall, 0, SCHOOL_DEPTH_UM - SCHOOL_WALL_T_UM, SCHOOL_LENGTH_UM, SCHOOL_DEPTH_UM, 0, SCHOOL_WALL_H_UM,
+        id_frame, ext_layers, ext_thick, north_openings, "ground",
+    )?
+
+    // West and east facades: plain walls, no openings. Declared opening
+    // entities are only supported on identity-frame hosts whose length runs
+    // along local X (typed Unsupported: "opening on transformed host frame"),
+    // so every school opening sits on the X-parallel walls (the two facades,
+    // the two corridor walls). The end facades are solid gable walls.
+    apex_wall(
+        mut store, "wall-west", .Wall, 0, SCHOOL_WALL_T_UM, SCHOOL_WALL_T_UM, SCHOOL_DEPTH_UM - SCHOOL_WALL_T_UM, 0, SCHOOL_WALL_H_UM,
+        id_frame, ext_layers, ext_thick, [], "ground",
+    )?
+    apex_wall(
+        mut store, "wall-east", .Wall, SCHOOL_LENGTH_UM - SCHOOL_WALL_T_UM, SCHOOL_WALL_T_UM, SCHOOL_LENGTH_UM, SCHOOL_DEPTH_UM - SCHOOL_WALL_T_UM, 0, SCHOOL_WALL_H_UM,
+        id_frame, ext_layers, ext_thick, [], "ground",
+    )?
+
+    // ---- corridor walls (partitions, 3.0 m high, 2.0 m clear corridor) ----
+    let cs_openings: Vec<HouseOpening> = []
+    for i in 0..south.len() {
+        let room = south[i]
+        let room_id = room.id.clone()
+        let u = room.x0 + (room.x1 - room.x0 - room.door_um) / 2
+        cs_openings.push(house_opening("door-${room_id}", .Door, u, 0, room.door_um, SCHOOL_DOOR_H_UM))
+    }
+    apex_wall(
+        mut store, "part-corridor-south", .Partition, SCHOOL_X0, SCHOOL_BAND_S_Y1, SCHOOL_X1, SCHOOL_CORR_Y0, 0, SCHOOL_PART_H_UM,
+        id_frame, part_layers, part_thick, cs_openings, "ground",
+    )?
+    let cn_openings: Vec<HouseOpening> = []
+    for i in 0..north.len() {
+        let room = north[i]
+        let room_id = room.id.clone()
+        let u = room.x0 + (room.x1 - room.x0 - room.door_um) / 2
+        cn_openings.push(house_opening("door-${room_id}", .Door, u, 0, room.door_um, SCHOOL_DOOR_H_UM))
+    }
+    apex_wall(
+        mut store, "part-corridor-north", .Partition, SCHOOL_X0, SCHOOL_CORR_Y1, SCHOOL_X1, SCHOOL_BAND_N_Y0, 0, SCHOOL_PART_H_UM,
+        id_frame, part_layers, part_thick, cn_openings, "ground",
+    )?
+
+    // ---- room bay partitions (one per room except the first in each band) --
+    for i in 1..south.len() {
+        let room = south[i]
+        let room_id = room.id.clone()
+        apex_wall(
+            mut store, "part-${room_id}", .Partition, room.x0 - SCHOOL_PART_T_UM, SCHOOL_BAND_S_Y0, room.x0, SCHOOL_BAND_S_Y1, 0, SCHOOL_PART_H_UM,
+            id_frame, part_layers, part_thick, [], "ground",
+        )?
+    }
+    for i in 1..north.len() {
+        let room = north[i]
+        let room_id = room.id.clone()
+        apex_wall(
+            mut store, "part-${room_id}", .Partition, room.x0 - SCHOOL_PART_T_UM, SCHOOL_BAND_N_Y0, room.x0, SCHOOL_BAND_N_Y1, 0, SCHOOL_PART_H_UM,
+            id_frame, part_layers, part_thick, [], "ground",
+        )?
+    }
+
+    // ---- slabs: ground floor slab and flat roof slab with a 0.3 m overhang --
+    plain_slab(mut store, "slab-ground", .Slab, 0, 0, SCHOOL_LENGTH_UM, SCHOOL_DEPTH_UM, -SCHOOL_SLAB_T_UM, 0, slab_layers, slab_thick)?
+    store.level_refs.push(scarpa.ecs.record("slab-ground", "ground"))
+    plain_slab(mut store, "slab-roof", .Roof, -300_000, -300_000, SCHOOL_LENGTH_UM + 300_000, SCHOOL_DEPTH_UM + 300_000, SCHOOL_ROOF_BASE_UM, SCHOOL_ROOF_Z_UM, roof_layers, roof_thick)?
+    store.level_refs.push(scarpa.ecs.record("slab-roof", "roof"))
+
+    // ---- declared spaces: one per authored room plus the corridor ----------
+    let south_boundaries: Vec<str> = ["slab-ground", "wall-south", "part-corridor-south"]
+    for room in south {
+        let footprint = rect_footprint(room.x0, SCHOOL_BAND_S_Y0, room.x1, SCHOOL_BAND_S_Y1, [])?
+        apex_space(mut store, room.id, room.name, "ground", south_boundaries, footprint)
+    }
+    let north_boundaries: Vec<str> = ["slab-ground", "part-corridor-north", "wall-north"]
+    for room in north {
+        let footprint = rect_footprint(room.x0, SCHOOL_BAND_N_Y0, room.x1, SCHOOL_BAND_N_Y1, [])?
+        apex_space(mut store, room.id, room.name, "ground", north_boundaries, footprint)
+    }
+    let corridor_boundaries: Vec<str> = ["slab-ground", "part-corridor-south", "part-corridor-north"]
+    let corridor_footprint = rect_footprint(SCHOOL_X0, SCHOOL_CORR_Y0, SCHOOL_X1, SCHOOL_CORR_Y1, [])?
+    apex_space(mut store, "corridor", "Corridor", "ground", corridor_boundaries, corridor_footprint)
+
+    // ---- setting-out grid: wall centre lines (load-bearing walls, no columns)
+    let x_lines: Vec<i64> = [150_000]
+    for i in 1..south.len() { x_lines.push(south[i].x0 - 75_000) }
+    x_lines.push(SCHOOL_LENGTH_UM - 150_000)
+    let x_labels: Vec<str> = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"]
+    let x_axes: Vec<scarpa.datums.GridAxis> = []
+    for i in 0..x_lines.len() {
+        x_axes.push(apex_grid_axis(x_labels[i].clone(), x_lines[i]))
+    }
+    let y_axes: Vec<scarpa.datums.GridAxis> = [
+        apex_grid_axis("1", 150_000),
+        apex_grid_axis("2", SCHOOL_BAND_S_Y1 + 75_000),
+        apex_grid_axis("3", SCHOOL_CORR_Y1 + 75_000),
+        apex_grid_axis("4", SCHOOL_DEPTH_UM - 150_000),
+    ]
+    let grids: Vec<scarpa.datums.Grid> = [
+        scarpa.datums.Grid {
+            id: "x",
+            name: "Setting-out grid: wall centre lines parallel to Y (foyer, hall, 7 classroom bays, practical, kitchen)",
+            direction_millidegrees: 270_000,
+            origin_um: level_point(0, 0),
+            spacing_um: .None,
+            axes: x_axes,
+        },
+        scarpa.datums.Grid {
+            id: "y",
+            name: "Wall lines parallel to X: south facade, corridor south, corridor north, north facade",
+            direction_millidegrees: 0,
+            origin_um: level_point(0, 0),
+            spacing_um: .None,
+            axes: y_axes,
+        },
+    ]
+    let levels: Vec<scarpa.datums.Level> = [
+        scarpa.datums.Level { id: "ground", name: "Ground floor", elevation_um: 0, storey_height_um: .Some(SCHOOL_ROOF_Z_UM) },
+        scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: SCHOOL_ROOF_Z_UM, storey_height_um: .None },
+    ]
+    store.reindex()?
+    let building = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: "school-archetype",
+        name: "Primary school archetype (authored UK programme, not a real named building)",
+        materials: materials,
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: "Authored archetype site (UK jurisdiction, 210 pupil places); no coordinates and no site north are declared — not a survey",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+        levels: levels,
+        grids: grids,
+    }
+    building.validate()?
+    building
+}
+
+// ===========================================================================
+// GP-03 — authored UK mid-rise office archetype (RICS measurement / BCO 2019
+// efficiency-informed programme)
+//
+// Seven storeys above ground (ground + L1..L6), 38 x 38 m outer plate
+// (1444 m² gross per floor, GIA 1398.76 m² per floor), floor-to-floor 3.6 m,
+// regular 9.5 m column grid (4 bays each way, 5 x 5 lines), 8 interior
+// columns per floor, a 20 x 12 m central core (2 stairwells, 3 lift wells,
+// plant/riser, IT/comms, WCs, cleaner store, a T-shaped core circulation of
+// lift lobby + access passage + rear WC corridor) and open floor plates with
+// three meeting rooms. Every typical floor repeats the same plan; ground adds
+// the entrance. Declared spaces per floor: 4 open-office zones (the south one
+// is an L-shaped polygon profile), 3 meeting rooms and 10 core spaces whose
+// footprints plus the internal walls tile the core interior exactly. Norms
+// and the NIA/GIA table are in docs/fixtures/office-archetype.md.
+// ===========================================================================
+
+const OFFICE_SIZE_UM: i64 = 38_000_000       // outer square plate 38 x 38 m
+const OFFICE_WALL_T_UM: i64 = 300_000        // external wall thickness
+const OFFICE_FF_UM: i64 = 3_600_000          // floor-to-floor (storey height)
+const OFFICE_CLEAR_UM: i64 = 3_300_000       // FFL to slab soffit (0.3 m slab)
+const OFFICE_SLAB_T_UM: i64 = 300_000
+const OFFICE_PART_H_UM: i64 = 3_000_000      // partitions: FFL to 3.0 m (ceiling void above)
+const OFFICE_SILL_UM: i64 = 300_000          // ribbon window sill above FFL (plinth)
+const OFFICE_BAND_H_UM: i64 = 2_700_000      // ribbon window height (head 3.0 m of 3.3 m clear)
+const OFFICE_DOOR_H_UM: i64 = 2_100_000
+const OFFICE_ENTRY_H_UM: i64 = 2_400_000
+const OFFICE_STOREYS: u64 = 7                // ground + L1..L6
+const OFFICE_GRID_UM: i64 = 9_500_000        // column grid 9.5 m, 4 bays each way
+const OFFICE_COL_UM: i64 = 250_000           // column half-size (0.5 x 0.5 m columns)
+
+fn office_level_ids() -> Vec<str> { ["ground", "l1", "l2", "l3", "l4", "l5", "l6"] }
+fn office_level_names() -> Vec<str> { ["Ground floor", "Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6"] }
+fn office_level_labels() -> Vec<str> { ["G", "L1", "L2", "L3", "L4", "L5", "L6"] }
+fn office_column_keys() -> Vec<str> { ["a", "b", "c", "d", "e", "f", "g", "h"] }
+fn office_column_xs() -> Vec<i64> { [9_500_000, 19_000_000, 28_500_000, 9_500_000, 28_500_000, 9_500_000, 19_000_000, 28_500_000] }
+fn office_column_ys() -> Vec<i64> { [9_500_000, 9_500_000, 9_500_000, 19_000_000, 19_000_000, 28_500_000, 28_500_000, 28_500_000] }
+
+pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let materials: Vec<scarpa.fields.Material> = [
+        material("precast-concrete", "Precast concrete cladding", 1.4, 70.0, 22.0),
+        material("insulation-wool", "Mineral-wool insulation", 0.035, 9.5, 1.5),
+        material("gypsum", "Gypsum lining", 0.25, 6.0, 2.7),
+        material("clear-glass", "Clear glazing (24 mm infill placeholder)", 0.96, 42.0, 8.5),
+        material("concrete", "In-situ concrete", 1.6, 65.0, 22.0),
+        material("screed", "Floor screed", 0.9, 14.0, 5.0),
+        material("waterproofing", "Membrane waterproofing", 0.2, 20.0, 6.0),
+    ]
+    let store = scarpa.ecs.Store.empty()
+    let ext_layers: Vec<str> = ["precast-concrete", "insulation-wool", "gypsum"]
+    let ext_thick: Vec<i64> = [200_000, 75_000, 25_000]
+    let part_layers: Vec<str> = ["gypsum", "insulation-wool"]
+    let part_thick: Vec<i64> = [110_000, 40_000]
+    let core_layers: Vec<str> = ["concrete"]
+    let core_thick: Vec<i64> = [300_000]
+    let core_part_layers: Vec<str> = ["concrete"]
+    let core_part_thick: Vec<i64> = [200_000]
+    let col_layers: Vec<str> = ["concrete"]
+    let col_thick: Vec<i64> = [500_000]
+    let slab_layers: Vec<str> = ["concrete", "insulation-wool", "screed"]
+    let slab_thick: Vec<i64> = [200_000, 60_000, 40_000]
+    let roof_layers: Vec<str> = ["concrete", "insulation-wool", "waterproofing"]
+    let roof_thick: Vec<i64> = [180_000, 100_000, 20_000]
+    let id_frame = scarpa.contracts.Frame.local_frame()
+    let level_ids = office_level_ids()
+    let level_names = office_level_names()
+    let level_labels = office_level_labels()
+    let col_keys = office_column_keys()
+    let col_xs = office_column_xs()
+    let col_ys = office_column_ys()
+
+    // Declared space footprints (world XY, identical on every storey). The
+    // south open-office zone is an L-shaped polygon around the meeting rooms.
+    let open_south_points: Vec<scarpa.model.Point2> = [
+        level_point(300_000, 5_150_000),
+        level_point(18_750_000, 5_150_000),
+        level_point(18_750_000, 300_000),
+        level_point(37_700_000, 300_000),
+        level_point(37_700_000, 13_000_000),
+        level_point(300_000, 13_000_000),
+    ]
+    let fp_open_south = scarpa.profile.Profile2D { outer: world_ring_ccw(open_south_points), holes: [] }
+    let fp_open_west = rect_footprint(300_000, 13_000_000, 9_000_000, 25_000_000, [])?
+    let fp_open_east = rect_footprint(29_000_000, 13_000_000, 37_700_000, 25_000_000, [])?
+    let fp_open_north = rect_footprint(300_000, 25_000_000, 37_700_000, 37_700_000, [])?
+    let fp_meet_1 = rect_footprint(300_000, 300_000, 6_300_000, 5_000_000, [])?
+    let fp_meet_2 = rect_footprint(6_450_000, 300_000, 12_450_000, 5_000_000, [])?
+    let fp_meet_3 = rect_footprint(12_600_000, 300_000, 18_600_000, 5_000_000, [])?
+    let fp_stair_1 = rect_footprint(9_300_000, 15_900_000, 11_700_000, 24_700_000, [])?
+    let fp_stair_2 = rect_footprint(26_300_000, 15_900_000, 28_700_000, 24_700_000, [])?
+    let fp_lifts = rect_footprint(11_900_000, 15_900_000, 18_400_000, 19_700_000, [])?
+    let fp_plant = rect_footprint(20_800_000, 15_900_000, 23_400_000, 19_700_000, [])?
+    let fp_it = rect_footprint(23_600_000, 15_900_000, 26_100_000, 19_700_000, [])?
+    let fp_wc_male = rect_footprint(11_900_000, 21_600_000, 15_800_000, 24_700_000, [])?
+    let fp_wc_female = rect_footprint(16_000_000, 21_600_000, 19_900_000, 24_700_000, [])?
+    let fp_wc_access = rect_footprint(20_100_000, 21_600_000, 23_100_000, 24_700_000, [])?
+    let fp_cleaner = rect_footprint(23_300_000, 21_600_000, 26_100_000, 24_700_000, [])?
+    // Core circulation: lift lobby band (y 13.3..15.7) + a 2.0 m access
+    // passage (x 18.6..20.6, y 15.7..19.9) + a 1.5 m rear corridor
+    // (y 19.9..21.4) serving the WC row. One declared T-shaped footprint.
+    let core_circ_points: Vec<scarpa.model.Point2> = [
+        level_point(9_300_000, 13_300_000),
+        level_point(28_700_000, 13_300_000),
+        level_point(28_700_000, 15_700_000),
+        level_point(20_600_000, 15_700_000),
+        level_point(20_600_000, 19_900_000),
+        level_point(26_100_000, 19_900_000),
+        level_point(26_100_000, 21_400_000),
+        level_point(11_900_000, 21_400_000),
+        level_point(11_900_000, 19_900_000),
+        level_point(18_600_000, 19_900_000),
+        level_point(18_600_000, 15_700_000),
+        level_point(9_300_000, 15_700_000),
+    ]
+    let fp_core_circ = scarpa.profile.Profile2D { outer: world_ring_ccw(core_circ_points), holes: [] }
+
+    for k in 0..OFFICE_STOREYS {
+        let level_id = level_ids[k].clone()
+        let label = level_labels[k].clone()
+        let base = k.to_i64() * OFFICE_FF_UM
+        let top = base + OFFICE_CLEAR_UM
+        let part_top = base + OFFICE_PART_H_UM
+
+        // floor slab (top at the level elevation) hosted to this level
+        plain_slab(mut store, "slab-${level_id}", .Slab, 0, 0, OFFICE_SIZE_UM, OFFICE_SIZE_UM, base - OFFICE_SLAB_T_UM, base, slab_layers, slab_thick)?
+        store.level_refs.push(scarpa.ecs.record("slab-${level_id}", level_id.clone()))
+
+        // ---- external walls: a ribbon window band on the south and north
+        // facades. Declared opening entities are only supported on identity-
+        // frame hosts whose length runs along local X (typed Unsupported:
+        // "opening on transformed host frame"), so the east and west end walls
+        // are plain precast walls with no openings. Ground south facade: two
+        // bands flanking the entrance double door; every other storey: one
+        // 34 m band (sill 0.30 m, 2.70 m high, head 3.0 m).
+        let open_s: Vec<HouseOpening> = []
+        if k == 0 {
+            open_s.push(house_opening("win-band-sw", .Window, 2_000_000, base + OFFICE_SILL_UM, 12_000_000, OFFICE_BAND_H_UM))
+            open_s.push(house_opening("door-entrance", .Door, 16_500_000, base, 3_000_000, OFFICE_ENTRY_H_UM))
+            open_s.push(house_opening("win-band-se", .Window, 24_000_000, base + OFFICE_SILL_UM, 12_000_000, OFFICE_BAND_H_UM))
+        } else {
+            open_s.push(house_opening("win-band-s-${label}", .Window, 2_000_000, base + OFFICE_SILL_UM, 34_000_000, OFFICE_BAND_H_UM))
+        }
+        apex_wall(mut store, "wall-s-${level_id}", .Wall, 0, 0, OFFICE_SIZE_UM, OFFICE_WALL_T_UM, base, top, id_frame, ext_layers, ext_thick, open_s, level_id)?
+
+        let open_n: Vec<HouseOpening> = [
+            house_opening("win-band-n-${label}", .Window, 2_000_000, base + OFFICE_SILL_UM, 34_000_000, OFFICE_BAND_H_UM),
+        ]
+        apex_wall(
+            mut store, "wall-n-${level_id}", .Wall, 0, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, OFFICE_SIZE_UM, OFFICE_SIZE_UM, base, top,
+            id_frame, ext_layers, ext_thick, open_n, level_id,
+        )?
+        apex_wall(
+            mut store, "wall-w-${level_id}", .Wall, 0, OFFICE_WALL_T_UM, OFFICE_WALL_T_UM, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, base, top,
+            id_frame, ext_layers, ext_thick, [], level_id,
+        )?
+        apex_wall(
+            mut store, "wall-e-${level_id}", .Wall, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, OFFICE_WALL_T_UM, OFFICE_SIZE_UM, OFFICE_SIZE_UM - OFFICE_WALL_T_UM, base, top,
+            id_frame, ext_layers, ext_thick, [], level_id,
+        )?
+
+        // ---- core: 20 x 12 m outer, 0.3 m walls, 0.2 m partitions. Every core
+        // room opens off the core circulation through a door in an X-parallel
+        // partition: the lift lobby band serves the front row (stairs, lifts,
+        // plant, IT) and a 2.0 m passage leads to a rear corridor serving the
+        // WC row. The stairwells are declared rooms; stair flights, lift cars
+        // and sanitary fixtures are not modelled.
+        let core_s_openings: Vec<HouseOpening> = [
+            house_opening("door-core-${label}", .Door, 18_700_000, base, 1_200_000, OFFICE_DOOR_H_UM),
+        ]
+        apex_wall(mut store, "core-wall-s-${level_id}", .Wall, 9_000_000, 13_000_000, 29_000_000, 13_300_000, base, top, id_frame, core_layers, core_thick, core_s_openings, level_id)?
+        apex_wall(mut store, "core-wall-n-${level_id}", .Wall, 9_000_000, 24_700_000, 29_000_000, 25_000_000, base, top, id_frame, core_layers, core_thick, [], level_id)?
+        apex_wall(mut store, "core-wall-w-${level_id}", .Wall, 9_000_000, 13_300_000, 9_300_000, 24_700_000, base, top, id_frame, core_layers, core_thick, [], level_id)?
+        apex_wall(mut store, "core-wall-e-${level_id}", .Wall, 28_700_000, 13_300_000, 29_000_000, 24_700_000, base, top, id_frame, core_layers, core_thick, [], level_id)?
+
+        let lobby_w_openings: Vec<HouseOpening> = [
+            house_opening("door-stair1-${label}", .Door, 10_200_000, base, 900_000, OFFICE_DOOR_H_UM),
+            house_opening("door-lift1-${label}", .Door, 12_500_000, base, 1_500_000, OFFICE_DOOR_H_UM),
+            house_opening("door-lift2-${label}", .Door, 14_600_000, base, 1_500_000, OFFICE_DOOR_H_UM),
+            house_opening("door-lift3-${label}", .Door, 16_700_000, base, 1_500_000, OFFICE_DOOR_H_UM),
+        ]
+        apex_wall(mut store, "core-part-lobby-w-${level_id}", .Partition, 9_300_000, 15_700_000, 18_600_000, 15_900_000, base, part_top, id_frame, core_part_layers, core_part_thick, lobby_w_openings, level_id)?
+        let lobby_e_openings: Vec<HouseOpening> = [
+            house_opening("door-plant-${label}", .Door, 21_600_000, base, 900_000, OFFICE_DOOR_H_UM),
+            house_opening("door-it-${label}", .Door, 24_300_000, base, 900_000, OFFICE_DOOR_H_UM),
+            house_opening("door-stair2-${label}", .Door, 26_900_000, base, 900_000, OFFICE_DOOR_H_UM),
+        ]
+        apex_wall(mut store, "core-part-lobby-e-${level_id}", .Partition, 20_600_000, 15_700_000, 28_700_000, 15_900_000, base, part_top, id_frame, core_part_layers, core_part_thick, lobby_e_openings, level_id)?
+        apex_wall(mut store, "core-part-stair1-${level_id}", .Partition, 11_700_000, 15_900_000, 11_900_000, 24_700_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+        apex_wall(mut store, "core-part-stair2-${level_id}", .Partition, 26_100_000, 15_900_000, 26_300_000, 24_700_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+        apex_wall(mut store, "core-part-passage-w-${level_id}", .Partition, 18_400_000, 15_900_000, 18_600_000, 19_900_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+        apex_wall(mut store, "core-part-passage-e-${level_id}", .Partition, 20_600_000, 15_900_000, 20_800_000, 19_900_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+        apex_wall(mut store, "core-part-corr-s-w-${level_id}", .Partition, 11_900_000, 19_700_000, 18_400_000, 19_900_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+        apex_wall(mut store, "core-part-corr-s-e-${level_id}", .Partition, 20_800_000, 19_700_000, 26_100_000, 19_900_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+        apex_wall(mut store, "core-part-plant-it-${level_id}", .Partition, 23_400_000, 15_900_000, 23_600_000, 19_700_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+        let corr_n_openings: Vec<HouseOpening> = [
+            house_opening("door-wc-male-${label}", .Door, 13_300_000, base, 900_000, OFFICE_DOOR_H_UM),
+            house_opening("door-wc-female-${label}", .Door, 17_400_000, base, 900_000, OFFICE_DOOR_H_UM),
+            house_opening("door-wc-access-${label}", .Door, 21_000_000, base, 1_000_000, OFFICE_DOOR_H_UM),
+            house_opening("door-cleaner-${label}", .Door, 24_200_000, base, 900_000, OFFICE_DOOR_H_UM),
+        ]
+        apex_wall(mut store, "core-part-corr-n-${level_id}", .Partition, 11_900_000, 21_400_000, 26_100_000, 21_600_000, base, part_top, id_frame, core_part_layers, core_part_thick, corr_n_openings, level_id)?
+        apex_wall(mut store, "core-part-wc-mid-${level_id}", .Partition, 15_800_000, 21_600_000, 16_000_000, 24_700_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+        apex_wall(mut store, "core-part-wc-access-${level_id}", .Partition, 19_900_000, 21_600_000, 20_100_000, 24_700_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+        apex_wall(mut store, "core-part-cleaner-${level_id}", .Partition, 23_100_000, 21_600_000, 23_300_000, 24_700_000, base, part_top, id_frame, core_part_layers, core_part_thick, [], level_id)?
+
+        // ---- meeting rooms: three 6.0 x 4.7 m rooms on the south band ----
+        apex_wall(mut store, "meet-part-1-${level_id}", .Partition, 6_300_000, 300_000, 6_450_000, 5_000_000, base, part_top, id_frame, part_layers, part_thick, [], level_id)?
+        apex_wall(mut store, "meet-part-2-${level_id}", .Partition, 12_450_000, 300_000, 12_600_000, 5_000_000, base, part_top, id_frame, part_layers, part_thick, [], level_id)?
+        apex_wall(mut store, "meet-part-3-${level_id}", .Partition, 18_600_000, 300_000, 18_750_000, 5_000_000, base, part_top, id_frame, part_layers, part_thick, [], level_id)?
+        let meet_openings: Vec<HouseOpening> = [
+            house_opening("door-meet1-${label}", .Door, 2_800_000, base, 1_000_000, OFFICE_DOOR_H_UM),
+            house_opening("door-meet2-${label}", .Door, 8_950_000, base, 1_000_000, OFFICE_DOOR_H_UM),
+            house_opening("door-meet3-${label}", .Door, 15_100_000, base, 1_000_000, OFFICE_DOOR_H_UM),
+        ]
+        apex_wall(mut store, "meet-part-n-${level_id}", .Partition, 300_000, 5_000_000, 18_750_000, 5_150_000, base, part_top, id_frame, part_layers, part_thick, meet_openings, level_id)?
+
+        // ---- eight interior columns on the 9.5 m grid ----
+        for c in 0..col_keys.len() {
+            let key = col_keys[c].clone()
+            apex_wall(
+                mut store, "col-${key}-${level_id}", .Column, col_xs[c] - OFFICE_COL_UM, col_ys[c] - OFFICE_COL_UM, col_xs[c] + OFFICE_COL_UM, col_ys[c] + OFFICE_COL_UM,
+                base, top, id_frame, col_layers, col_thick, [], level_id,
+            )?
+        }
+
+        // ---- declared spaces for this storey ----
+        apex_space(mut store, "${level_id}-open-south", "Open office south (${label})", level_id,
+            ["slab-${level_id}", "wall-s-${level_id}", "wall-w-${level_id}", "wall-e-${level_id}", "core-wall-s-${level_id}", "meet-part-n-${level_id}"], fp_open_south)
+        apex_space(mut store, "${level_id}-open-west", "Open office west (${label})", level_id,
+            ["slab-${level_id}", "wall-w-${level_id}", "wall-s-${level_id}", "wall-n-${level_id}", "core-wall-w-${level_id}"], fp_open_west)
+        apex_space(mut store, "${level_id}-open-east", "Open office east (${label})", level_id,
+            ["slab-${level_id}", "wall-e-${level_id}", "wall-s-${level_id}", "wall-n-${level_id}", "core-wall-e-${level_id}"], fp_open_east)
+        apex_space(mut store, "${level_id}-open-north", "Open office north (${label})", level_id,
+            ["slab-${level_id}", "wall-n-${level_id}", "wall-w-${level_id}", "wall-e-${level_id}", "core-wall-n-${level_id}"], fp_open_north)
+        apex_space(mut store, "${level_id}-meet-1", "Meeting room 1 (${label})", level_id,
+            ["slab-${level_id}", "wall-s-${level_id}", "meet-part-n-${level_id}", "meet-part-1-${level_id}"], fp_meet_1)
+        apex_space(mut store, "${level_id}-meet-2", "Meeting room 2 (${label})", level_id,
+            ["slab-${level_id}", "wall-s-${level_id}", "meet-part-n-${level_id}", "meet-part-1-${level_id}", "meet-part-2-${level_id}"], fp_meet_2)
+        apex_space(mut store, "${level_id}-meet-3", "Meeting room 3 (${label})", level_id,
+            ["slab-${level_id}", "wall-s-${level_id}", "meet-part-n-${level_id}", "meet-part-2-${level_id}", "meet-part-3-${level_id}"], fp_meet_3)
+        apex_space(mut store, "${level_id}-core-circulation", "Core circulation: lift lobby, passage and WC corridor (${label})", level_id,
+            ["slab-${level_id}", "core-wall-s-${level_id}", "core-wall-w-${level_id}", "core-wall-e-${level_id}", "core-part-lobby-w-${level_id}", "core-part-corr-s-w-${level_id}", "core-part-corr-n-${level_id}"], fp_core_circ)
+        apex_space(mut store, "${level_id}-stair-1", "Stair 1 (${label})", level_id,
+            ["slab-${level_id}", "core-wall-w-${level_id}", "core-part-stair1-${level_id}", "core-part-lobby-w-${level_id}"], fp_stair_1)
+        apex_space(mut store, "${level_id}-stair-2", "Stair 2 (${label})", level_id,
+            ["slab-${level_id}", "core-wall-e-${level_id}", "core-part-stair2-${level_id}", "core-part-lobby-e-${level_id}"], fp_stair_2)
+        apex_space(mut store, "${level_id}-lifts", "Lift wells (${label})", level_id,
+            ["slab-${level_id}", "core-part-lobby-w-${level_id}", "core-part-passage-w-${level_id}", "core-part-stair1-${level_id}"], fp_lifts)
+        apex_space(mut store, "${level_id}-plant-riser", "Plant and riser (${label})", level_id,
+            ["slab-${level_id}", "core-part-lobby-e-${level_id}", "core-part-passage-e-${level_id}", "core-part-plant-it-${level_id}"], fp_plant)
+        apex_space(mut store, "${level_id}-it-comms", "IT / comms room (${label})", level_id,
+            ["slab-${level_id}", "core-part-lobby-e-${level_id}", "core-part-plant-it-${level_id}", "core-part-stair2-${level_id}"], fp_it)
+        apex_space(mut store, "${level_id}-wc-male", "Male WC (${label})", level_id,
+            ["slab-${level_id}", "core-part-corr-n-${level_id}", "core-part-wc-mid-${level_id}", "core-part-stair1-${level_id}"], fp_wc_male)
+        apex_space(mut store, "${level_id}-wc-female", "Female WC (${label})", level_id,
+            ["slab-${level_id}", "core-part-corr-n-${level_id}", "core-part-wc-mid-${level_id}", "core-part-wc-access-${level_id}"], fp_wc_female)
+        apex_space(mut store, "${level_id}-wc-accessible", "Accessible WC (${label})", level_id,
+            ["slab-${level_id}", "core-part-corr-n-${level_id}", "core-part-wc-access-${level_id}", "core-part-cleaner-${level_id}"], fp_wc_access)
+        apex_space(mut store, "${level_id}-cleaner-store", "Cleaner store (${label})", level_id,
+            ["slab-${level_id}", "core-part-corr-n-${level_id}", "core-part-cleaner-${level_id}", "core-part-stair2-${level_id}"], fp_cleaner)
+    }
+
+    // ---- roof slab (flat, flush with the outer plate) ----
+    let roof_z = OFFICE_STOREYS.to_i64() * OFFICE_FF_UM
+    plain_slab(mut store, "slab-roof", .Roof, 0, 0, OFFICE_SIZE_UM, OFFICE_SIZE_UM, roof_z - OFFICE_SLAB_T_UM, roof_z, roof_layers, roof_thick)?
+    store.level_refs.push(scarpa.ecs.record("slab-roof", "roof"))
+
+    // ---- levels: ground + L1..L6 at 3.6 m floor-to-floor, roof at 25.2 m ----
+    let levels: Vec<scarpa.datums.Level> = []
+    for k in 0..OFFICE_STOREYS {
+        levels.push(scarpa.datums.Level {
+            id: level_ids[k].clone(),
+            name: level_names[k].clone(),
+            elevation_um: k.to_i64() * OFFICE_FF_UM,
+            storey_height_um: .Some(OFFICE_FF_UM),
+        })
+    }
+    levels.push(scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: roof_z, storey_height_um: .None })
+
+    // ---- column grid: A-E and 1-5 at 9.5 m, 4 bays each way ----
+    let x_axes: Vec<scarpa.datums.GridAxis> = [
+        apex_grid_axis("A", 0),
+        apex_grid_axis("B", OFFICE_GRID_UM),
+        apex_grid_axis("C", 2 * OFFICE_GRID_UM),
+        apex_grid_axis("D", 3 * OFFICE_GRID_UM),
+        apex_grid_axis("E", 4 * OFFICE_GRID_UM),
+    ]
+    let y_axes: Vec<scarpa.datums.GridAxis> = [
+        apex_grid_axis("1", 0),
+        apex_grid_axis("2", OFFICE_GRID_UM),
+        apex_grid_axis("3", 2 * OFFICE_GRID_UM),
+        apex_grid_axis("4", 3 * OFFICE_GRID_UM),
+        apex_grid_axis("5", 4 * OFFICE_GRID_UM),
+    ]
+    let grids: Vec<scarpa.datums.Grid> = [
+        scarpa.datums.Grid {
+            id: "x",
+            name: "Column grid A-E parallel to Y: 4 regular bays of 9.5 m on the 38 m plate",
+            direction_millidegrees: 270_000,
+            origin_um: level_point(0, 0),
+            spacing_um: .Some(OFFICE_GRID_UM),
+            axes: x_axes,
+        },
+        scarpa.datums.Grid {
+            id: "y",
+            name: "Column grid 1-5 parallel to X: 4 regular bays of 9.5 m on the 38 m plate",
+            direction_millidegrees: 0,
+            origin_um: level_point(0, 0),
+            spacing_um: .Some(OFFICE_GRID_UM),
+            axes: y_axes,
+        },
+    ]
+    store.reindex()?
+    let building = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: "office-archetype",
+        name: "Mid-rise office archetype (authored UK programme, not a real named building)",
+        materials: materials,
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: "Authored archetype site (UK jurisdiction): declared site boundary 44 x 44 m (1936 m2) centred on the 38 x 38 m outer plate; site coverage 74.6 %, FAR 5.0575 (GIA 9791.32 m2 / declared site 1936 m2); no coordinates and no site north are declared — not a survey",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+        levels: levels,
+        grids: grids,
+    }
+    building.validate()?
+    building
 }

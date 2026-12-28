@@ -937,10 +937,15 @@ fn clip_segment_to_rect(ax: f64, ay: f64, bx: f64, by: f64, x0: f64, y0: f64, x1
 /// diagnostic left gutter and the sheet panel margin the label then sits
 /// clear of the geometry (the datum line starts slightly left of the drawn
 /// geometry, so the label ends left of both). Otherwise, and for vertical
-/// lines, the label is placed at the line start as before. No mask or
-/// knockout rectangle is ever drawn: a datum label never covers evaluated
-/// geometry with a fill, and the render never severs or erases the geometry
-/// it exists to show. Deterministic.
+/// lines, the label is placed at the line start as before — unless
+/// `clip_left_fallback` is set (a sheet panel whose datum labels would
+/// otherwise cover drawn geometry, resolved by `panel_datum_gutter`), in
+/// which case a horizontal label that cannot be right-aligned is placed
+/// flush at the left clip edge instead, where the reserved panel gutter
+/// keeps it clear of the geometry. No mask or knockout rectangle is ever
+/// drawn: a datum label never covers evaluated geometry with a fill, and the
+/// render never severs or erases the geometry it exists to show.
+/// Deterministic.
 fn annotation_label_position(
     label: str,
     seg: (f64, f64, f64, f64),
@@ -952,13 +957,18 @@ fn annotation_label_position(
     below_threshold: f64,
     below_offset: f64,
     above_offset: f64,
+    clip_left_fallback: bool,
 ) -> (f64, f64) {
     let text_w = scarpa.scene.text_width_em(label) * font_px
     let horizontal = std.f64.abs(seg.1 - seg.3) <= 0.000_001
     let label_x = if seg.0 < clip_x0 + left_margin { seg.0 + gap } else { seg.0 - gap }
     if horizontal {
         let candidate = seg.0 - gap - text_w
-        if candidate >= clip_x0 + gap * 0.25 { label_x = candidate }
+        if candidate >= clip_x0 + gap * 0.25 {
+            label_x = candidate
+        } else if clip_left_fallback {
+            label_x = clip_x0 + gap * 0.25
+        }
     }
     let label_y = if seg.1 < clip_y0 + below_threshold { seg.1 + below_offset } else { seg.1 - above_offset }
     (label_x, label_y)
@@ -1013,7 +1023,7 @@ fn annotation_svg_lines(annotations: [scarpa.scene.SceneAnnotation], projector: 
         let (bx, by) = project_point_m(ann.b.x_um.to_f64() / 1_000_000.0, ann.b.y_um.to_f64() / 1_000_000.0, ann.b.z_um.to_f64() / 1_000_000.0, projector)
         if clip_segment_to_rect(ax, ay, bx, by, x0, y0, x1, y1) is .Some(seg) {
             out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"#7B8590\" stroke-width=\"0.9\" stroke-dasharray=\"4 3\"/>")
-            let (label_x, label_y) = annotation_label_position(ann.label, seg, x0, y0, font, 4.0, 30.0, 16.0, 12.0, 4.0)
+            let (label_x, label_y) = annotation_label_position(ann.label, seg, x0, y0, font, 4.0, 30.0, 16.0, 12.0, 4.0, false)
             out.push("<text x=\"${fmt_fixed(label_x, 2)}\" y=\"${fmt_fixed(label_y, 2)}\" font-size=\"9.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
         }
     }
@@ -1380,15 +1390,131 @@ fn panel_screen_lines(poly: ScreenPoly) -> Vec<str> {
     out
 }
 
-fn panel_annotation_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<str> fails { scarpa.model.ModelError } {
+// Sheet panel annotation metrics (millimetres on the sheet): 2.5 mm label font,
+// 1.2 mm label gap, 12 mm start margin, 6 mm below threshold, 3.2 mm below
+// offset and 1.0 mm above offset. Shared by `panel_annotation_lines` and
+// `panel_datum_gutter` so the overlap check measures exactly what is drawn.
+const PANEL_LABEL_FONT_MM: f64 = 2.5
+const PANEL_LABEL_GAP_MM: f64 = 1.2
+const PANEL_LABEL_LEFT_MARGIN_MM: f64 = 12.0
+const PANEL_LABEL_BELOW_THRESHOLD_MM: f64 = 6.0
+const PANEL_LABEL_BELOW_OFFSET_MM: f64 = 3.2
+const PANEL_LABEL_ABOVE_OFFSET_MM: f64 = 1.0
+
+/// Result of the sheet panel datum-label gutter decision: the horizontal shift
+/// (mm, >= 0) applied to the panel's centred geometry and whether horizontal
+/// level labels fall back to the panel's left clip edge (`clip_left`) instead
+/// of the line-start fallback.
+@derive(Copy)
+struct PanelDatumGutter {
+    shift_mm: f64,
+    clip_left: bool,
+}
+
+/// Decide whether a sheet view panel needs a left datum-label gutter.
+///
+/// A sheet panel centres the drawing in its rectangle, so a long building that
+/// fills the panel leaves no left margin. A horizontal level datum label is
+/// right-aligned before the datum line's left end when the clip allows it;
+/// when it does not (the line overhang beyond the geometry is smaller than the
+/// label) the label fell back to the line start and covered drawn geometry.
+/// This check measures the *drawn* label boxes (the same placement rule and
+/// the same conservative font-height box the sheet emits) against the
+/// bounding box of every polygon the panel draws:
+///
+/// - no horizontal level label box overlaps any polygon box -> no change
+///   (`shift_mm = 0`, `clip_left = false`): the centred placement, and every
+///   existing sheet byte, is untouched;
+/// - otherwise the panel reserves a left gutter: the geometry shifts right by
+///   the least amount that lets every horizontal level label sit clear of the
+///   polygon boxes — right-aligned before the line start when that fits, else
+///   flush at the left clip edge (`clip_left = true`, label gap to the
+///   geometry); a gutter that cannot fit fails typed `Unsupported` (`sheet
+///   view scale`) instead of overlapping or spilling. No mask, no knockout:
+///   nothing is drawn over evaluated geometry.
+fn panel_datum_gutter(
+    annotations: [scarpa.scene.SceneAnnotation],
+    geometry_boxes: [(f64, f64, f64, f64)],
+    projector: Projector,
+    ox_centred: f64,
+    clip_x0: f64,
+    clip_y0: f64,
+    clip_x1: f64,
+    clip_y1: f64,
+    need_w: f64,
+    view_id: str,
+    scale_denominator: u64,
+    panel_w: f64,
+    panel_h: f64,
+) -> PanelDatumGutter fails { scarpa.model.ModelError } {
+    let font = PANEL_LABEL_FONT_MM
+    let gap = PANEL_LABEL_GAP_MM
+    let widest = 0.0
+    let raw_left = 0.0
+    let any_level = false
+    let overlap = false
+    for ann in annotations {
+        let level = match ann.kind {
+            .LevelDatum => true,
+            .GridAxis => false,
+        }
+        if level {
+            let (ax, ay) = project_point_m(ann.a.x_um.to_f64() / 1_000_000.0, ann.a.y_um.to_f64() / 1_000_000.0, ann.a.z_um.to_f64() / 1_000_000.0, projector)
+            let (bx, by) = project_point_m(ann.b.x_um.to_f64() / 1_000_000.0, ann.b.y_um.to_f64() / 1_000_000.0, ann.b.z_um.to_f64() / 1_000_000.0, projector)
+            if clip_segment_to_rect(ax, ay, bx, by, clip_x0, clip_y0, clip_x1, clip_y1) is .Some(seg) {
+                if std.f64.abs(seg.1 - seg.3) <= 0.000_001 {
+                    let w = scarpa.scene.text_width_em(ann.label) * font
+                    let left = if ax < bx { ax } else { bx }
+                    if !any_level || w > widest { widest = w }
+                    if !any_level || left < raw_left { raw_left = left }
+                    any_level = true
+                    // The box the centred placement actually draws (the default
+                    // fallback, not the clip-left one).
+                    let (label_x, label_y) = annotation_label_position(ann.label, seg, clip_x0, clip_y0, font, gap, PANEL_LABEL_LEFT_MARGIN_MM, PANEL_LABEL_BELOW_THRESHOLD_MM, PANEL_LABEL_BELOW_OFFSET_MM, PANEL_LABEL_ABOVE_OFFSET_MM, false)
+                    let box_x0 = label_x
+                    let box_x1 = label_x + w
+                    let box_y0 = label_y - font
+                    let box_y1 = label_y
+                    for box in geometry_boxes {
+                        if box_x0 < box.1 && box_x1 > box.0 && box_y0 < box.3 && box_y1 > box.2 { overlap = true }
+                    }
+                }
+            }
+        }
+    }
+    if !any_level || !overlap {
+        return PanelDatumGutter { shift_mm: 0.0, clip_left: false }
+    }
+    // The datum line starts `overhang` mm left of the drawn geometry (the
+    // declaration spans 1.12 x the projected bounds), so a right-aligned label
+    // ends `overhang + gap` mm left of the geometry. The 0.01 mm slack keeps
+    // the placed label strictly inside the clip margin after f64 subtraction
+    // and two-decimal rounding (the candidate lands on the margin by design).
+    let rounding_slack = 0.01
+    let overhang = ox_centred - raw_left
+    let ox_max = clip_x1 - need_w
+    let required_right = clip_x0 + gap * 0.25 + gap + widest + overhang + rounding_slack
+    if required_right <= ox_max {
+        let shift = required_right - ox_centred
+        return PanelDatumGutter { shift_mm: if shift > 0.0 { shift } else { 0.0 }, clip_left: false }
+    }
+    let required_left = clip_x0 + gap * 0.25 + widest + gap + rounding_slack
+    if required_left <= ox_max {
+        let shift = required_left - ox_centred
+        return PanelDatumGutter { shift_mm: if shift > 0.0 { shift } else { 0.0 }, clip_left: true }
+    }
+    fail .Unsupported { feature: "sheet view scale", detail: "view ${view_id} at 1:${scale_denominator} needs a ${fmt_fixed(required_left - clip_x0 + overhang, 1)} mm left gutter for its level datum labels and does not fit its ${fmt_fixed(panel_w, 1)} x ${fmt_fixed(panel_h, 1)} mm panel without covering the geometry; use a larger scale denominator or fewer panels" }
+}
+
+fn panel_annotation_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector, x0: f64, y0: f64, x1: f64, y1: f64, clip_left_fallback: bool) -> Vec<str> fails { scarpa.model.ModelError } {
     let out: Vec<str> = []
-    let font = 2.5
+    let font = PANEL_LABEL_FONT_MM
     for ann in annotations {
         let (ax, ay) = project_point_m(ann.a.x_um.to_f64() / 1_000_000.0, ann.a.y_um.to_f64() / 1_000_000.0, ann.a.z_um.to_f64() / 1_000_000.0, projector)
         let (bx, by) = project_point_m(ann.b.x_um.to_f64() / 1_000_000.0, ann.b.y_um.to_f64() / 1_000_000.0, ann.b.z_um.to_f64() / 1_000_000.0, projector)
         if clip_segment_to_rect(ax, ay, bx, by, x0, y0, x1, y1) is .Some(seg) {
             out.push("<line x1=\"${fmt_fixed(seg.0, 2)}\" y1=\"${fmt_fixed(seg.1, 2)}\" x2=\"${fmt_fixed(seg.2, 2)}\" y2=\"${fmt_fixed(seg.3, 2)}\" stroke=\"#7B8590\" stroke-width=\"0.22\" stroke-dasharray=\"1.4 1.1\"/>")
-            let (label_x, label_y) = annotation_label_position(ann.label, seg, x0, y0, font, 1.2, 12.0, 6.0, 3.2, 1.0)
+            let (label_x, label_y) = annotation_label_position(ann.label, seg, x0, y0, font, PANEL_LABEL_GAP_MM, PANEL_LABEL_LEFT_MARGIN_MM, PANEL_LABEL_BELOW_THRESHOLD_MM, PANEL_LABEL_BELOW_OFFSET_MM, PANEL_LABEL_ABOVE_OFFSET_MM, clip_left_fallback)
             out.push("<text x=\"${fmt_fixed(label_x, 2)}\" y=\"${fmt_fixed(label_y, 2)}\" font-size=\"2.5\" fill=\"${MUTED_INK}\">${xml_escape(ann.label)?}</text>")
         }
     }
@@ -1416,12 +1542,23 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
     let min_v = 0.0
     let max_v = 0.0
     let proj_init = false
+    // Bounding box of each drawn polygon in projected u/v metres, for the
+    // datum-label overlap check (in the same order the panel draws them).
+    let geo_uv: Vec<(f64, f64, f64, f64)> = []
     if general_path {
         if draw.polygons.len() == 0 { fail .InvalidModel { detail: "evaluated model has no visible faces for this view" } }
         for poly in draw.polygons {
+            let bu0 = 1.0e300
+            let bu1 = -1.0e300
+            let bv0 = 1.0e300
+            let bv1 = -1.0e300
             for p in poly.vertices {
                 let pu = (p.x_um.to_f64() * view.right.x + p.y_um.to_f64() * view.right.y + p.z_um.to_f64() * view.right.z) / 1_000_000.0
                 let pv = (p.x_um.to_f64() * view.up.x + p.y_um.to_f64() * view.up.y + p.z_um.to_f64() * view.up.z) / 1_000_000.0
+                if pu < bu0 { bu0 = pu }
+                if pu > bu1 { bu1 = pu }
+                if pv < bv0 { bv0 = pv }
+                if pv > bv1 { bv1 = pv }
                 if !proj_init {
                     min_u = pu
                     max_u = pu
@@ -1435,14 +1572,23 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
                     if pv > max_v { max_v = pv }
                 }
             }
+            geo_uv.push((bu0, bu1, bv0, bv1))
         }
     } else if draw.cut_active {
         if draw.quads.len() == 0 { fail .InvalidModel { detail: "cut plane leaves no visible geometry for this view" } }
         for q in draw.quads {
             let corners = rquad_corners(q.lo, q.hi, q.axis)
+            let bu0 = 1.0e300
+            let bu1 = -1.0e300
+            let bv0 = 1.0e300
+            let bv1 = -1.0e300
             for p in corners {
                 let pu = (p.x_um.to_f64() * view.right.x + p.y_um.to_f64() * view.right.y + p.z_um.to_f64() * view.right.z) / 1_000_000.0
                 let pv = (p.x_um.to_f64() * view.up.x + p.y_um.to_f64() * view.up.y + p.z_um.to_f64() * view.up.z) / 1_000_000.0
+                if pu < bu0 { bu0 = pu }
+                if pu > bu1 { bu1 = pu }
+                if pv < bv0 { bv0 = pv }
+                if pv > bv1 { bv1 = pv }
                 if !proj_init {
                     min_u = pu
                     max_u = pu
@@ -1456,6 +1602,7 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
                     if pv > max_v { max_v = pv }
                 }
             }
+            geo_uv.push((bu0, bu1, bv0, bv1))
         }
     } else {
         let visible_indices = scene.visible_face_indices(view)
@@ -1463,10 +1610,18 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
         for vi in 0..visible_indices.len() {
             let face = scene.faces[visible_indices[vi]]
             let corners = rquad_corners(face.lo, face.hi, face.axis)
+            let bu0 = 1.0e300
+            let bu1 = -1.0e300
+            let bv0 = 1.0e300
+            let bv1 = -1.0e300
             for k in 0..corners.len() {
                 let p = corners[k]
                 let pu = (p.x_um.to_f64() * view.right.x + p.y_um.to_f64() * view.right.y + p.z_um.to_f64() * view.right.z) / 1_000_000.0
                 let pv = (p.x_um.to_f64() * view.up.x + p.y_um.to_f64() * view.up.y + p.z_um.to_f64() * view.up.z) / 1_000_000.0
+                if pu < bu0 { bu0 = pu }
+                if pu > bu1 { bu1 = pu }
+                if pv < bv0 { bv0 = pv }
+                if pv > bv1 { bv1 = pv }
                 if !proj_init {
                     min_u = pu
                     max_u = pu
@@ -1480,6 +1635,7 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
                     if pv > max_v { max_v = pv }
                 }
             }
+            geo_uv.push((bu0, bu1, bv0, bv1))
         }
     }
     let span_u = max_u - min_u
@@ -1496,8 +1652,33 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
     // again: doing so shifted any panel whose projected u had a negative
     // minimum right by |min_u| * mm_per_m and pushed geometry past its panel
     // border. `render_scene`'s own `ox` has the same form.
-    let ox = rect_x + (rect_w - need_w) * 0.5
+    let ox_centred = rect_x + (rect_w - need_w) * 0.5
     let oy = rect_y + (rect_h - need_h) * 0.5
+    let clip_x0 = rect_x + 0.8
+    let clip_y0 = rect_y + 0.8
+    let clip_x1 = rect_x + rect_w - 0.8
+    let clip_y1 = rect_y + rect_h - 0.8
+    // Geometry polygon boxes in mm at the centred placement, for the datum
+    // label gutter decision.
+    let geo_boxes: Vec<(f64, f64, f64, f64)> = []
+    for box in geo_uv {
+        geo_boxes.push((
+            ox_centred + (box.0 - min_u) * mm_per_m,
+            ox_centred + (box.1 - min_u) * mm_per_m,
+            oy + (max_v - box.3) * mm_per_m,
+            oy + (max_v - box.2) * mm_per_m,
+        ))
+    }
+    let centred_projector = Projector {
+        rx: view.right.x, ry: view.right.y, rz: view.right.z,
+        ux: view.up.x, uy: view.up.y, uz: view.up.z,
+        min_u: min_u, max_v: max_v, scale: mm_per_m, ox: ox_centred, oy: oy,
+    }
+    // Reserve a left gutter for the horizontal level datum labels only when
+    // the centred placement would cover drawn geometry (built, existing sheets
+    // keep zero shift and their exact bytes).
+    let gutter = panel_datum_gutter(draw.annotations, geo_boxes, centred_projector, ox_centred, clip_x0, clip_y0, clip_x1, clip_y1, need_w, view.view_id, scale_denominator, rect_w, rect_h)?
+    let ox = ox_centred + gutter.shift_mm
     let projector = Projector {
         rx: view.right.x, ry: view.right.y, rz: view.right.z,
         ux: view.up.x, uy: view.up.y, uz: view.up.z,
@@ -1531,7 +1712,7 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
         neutral_used = legend.neutral_used
         for line in panel_axis_lines(ordered, projector) { lines.push(line.clone()) }
     }
-    let annotation_lines = panel_annotation_lines(draw.annotations, projector, rect_x + 0.8, rect_y + 0.8, rect_x + rect_w - 0.8, rect_y + rect_h - 0.8)?
+    let annotation_lines = panel_annotation_lines(draw.annotations, projector, clip_x0, clip_y0, clip_x1, clip_y1, gutter.clip_left)?
     for line in annotation_lines { lines.push(line.clone()) }
     ViewPanel {
         lines: lines,

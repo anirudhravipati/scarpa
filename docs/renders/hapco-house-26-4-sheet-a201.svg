@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="594mm" height="420mm" viewBox="0 0 594 420" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>A201 HAPCo House No. 26-4: four principal elevations — hapco-house-26-4 (model-derived documentation sheet)</title>
+<title>A201 HAPCo House, 644 Lanai Avenue: four principal elevations — hapco-house-26-4 (model-derived documentation sheet)</title>
 <desc>Deterministic Scarpa documentation sheet composed from the evaluated model: exact-scale views, schedules and titleblock. A model-derived drawing, not a surveyed drawing and not a photoreal render.</desc>
 <rect x="0" y="0" width="594" height="420" fill="#FBFAF7"/>
 <rect x="8" y="8" width="578" height="404" fill="none" stroke="#B9B3A6" stroke-width="0.5"/>
@@ -230,13 +230,13 @@
 <line x1="460.00" y1="27.20" x2="580.00" y2="27.20" stroke="#1B222A" stroke-width="0.45"/>
 <text x="460.00" y="31.60" font-size="2.0" fill="#4B5560">SHEET</text>
 <text x="460.00" y="40.20" font-size="9.0" font-weight="700" fill="#1B222A">A201</text>
-<text x="460.00" y="45.40" font-size="3.0" font-weight="700" fill="#1B222A">HAPCo House No. 26-4: four principal elevations</text>
+<text x="460.00" y="45.40" font-size="3.0" font-weight="700" fill="#1B222A">HAPCo House, 644 Lanai Avenue: four principal elevations</text>
 <line x1="460.00" y1="50.60" x2="580.00" y2="50.60" stroke="#B9B3A6" stroke-width="0.25"/>
 <text x="460.00" y="55.60" font-size="2.0" fill="#4B5560">Project / building</text>
-<text x="460.00" y="59.10" font-size="2.4" fill="#1B222A">hapco-house-26-4 — HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from</text>
-<text x="460.00" y="62.60" font-size="2.4" fill="#1B222A">published dimensions, not a survey</text>
+<text x="460.00" y="59.10" font-size="2.4" fill="#1B222A">hapco-house-26-4 — HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction</text>
+<text x="460.00" y="62.60" font-size="2.4" fill="#1B222A">from published dimensions, not a survey</text>
 <text x="460.00" y="67.70" font-size="2.0" fill="#4B5560">Model</text>
-<text x="460.00" y="71.20" font-size="2.4" fill="#1B222A">schema v5 | design 89db5298cc1c | units: m, m2, m3 | documented reconstruction from published</text>
+<text x="460.00" y="71.20" font-size="2.4" fill="#1B222A">schema v5 | design 5edc9313d1a6 | units: m, m2, m3 | documented reconstruction from published</text>
 <text x="460.00" y="74.70" font-size="2.4" fill="#1B222A">dimensions — not a survey; not the real building</text>
 <text x="460.00" y="79.80" font-size="2.0" fill="#4B5560">Scales</text>
 <text x="460.00" y="83.30" font-size="2.4" fill="#1B222A">exact scale 1:100 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>
