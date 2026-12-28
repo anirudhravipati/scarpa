@@ -1217,6 +1217,68 @@ fn svg_label_x(svg: str, label: str, font_size: str) -> f64 {
     0.0
 }
 
+/// Maximum x coordinate over all `<polygon points>` in an SVG document.
+fn svg_polygon_max_x(svg: str) -> f64 {
+    let best = -1.0e9
+    for line in svg.split("\n") {
+        if line.starts_with("<polygon points=\"") {
+            let start = find_after(line, "points=\"")
+            if start > 0 {
+                let rest = line[start + 8..line.len()].clone()
+                let end = find_after(rest, "\"")
+                if end > 0 {
+                    for pair in rest[0..end].clone().split(" ") {
+                        let comma = find_after(pair, ",")
+                        if comma > 0 {
+                            let x = std.num.parse_f64(pair[0..comma].clone()) ?? 0.0
+                            if x > best { best = x }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
+/// `<text>` content of the first SVG line containing `needle`; "" when absent.
+fn svg_line_containing(svg: str, needle: str) -> str {
+    for line in svg.split("\n") {
+        if line.contains(needle) { return line.clone() }
+    }
+    ""
+}
+
+/// Pixel length printed in the scale cue `scale: <n> m along <axis> (<px> px)`;
+/// 0.0 when absent.
+fn svg_scale_px(svg: str) -> f64 {
+    let line = svg_line_containing(svg, "scale: ")
+    if line.is_empty() { return 0.0 }
+    let open = find_after(line, "(")
+    if open == 0 { return 0.0 }
+    let rest = line[open..line.len()].clone()
+    let close = find_after(rest, " px)")
+    if close == 0 { return 0.0 }
+    std.num.parse_f64(rest[1..close].clone()) ?? 0.0
+}
+
+/// x coordinate of `needle`'s `<text>` start attribute (the scale cue).
+fn svg_text_x_of(svg: str, needle: str) -> f64 {
+    let line = svg_line_containing(svg, needle)
+    if line.is_empty() { return -1.0 }
+    svg_attr_number(line, "x=\"")
+}
+
+/// The ordinary-house example with its ground level renamed (still a valid
+/// building: `Level.validate` puts no length bound on a level name).
+fn house_with_level_name(name: str) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let house = scarpa.examples.ordinary_house()?
+    let edited = house.clone()
+    edited.levels[0].name = name.clone()
+    edited.validate()?
+    edited
+}
+
 /// True when a solid panel-fill `<rect>` (no stroke) is immediately followed by
 /// a muted annotation text line: the removed knockout pattern.
 fn svg_has_label_knockout(svg: str, fill: str) -> bool {
@@ -1293,6 +1355,95 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
     // Plan grid labels are single characters at the line ends, outside geometry.
     assert sheet.svg.contains("<text x=\"30.23\" y=\"60.38\" font-size=\"2.5\" fill=\"#4B5560\">A</text>")
     assert sheet.svg.contains("<text x=\"14.95\" y=\"138.30\" font-size=\"2.5\" fill=\"#4B5560\">1</text>")
+    // Positive controls: the knockout detector really detects the removed
+    // pattern in both fills, so the `!svg_has_label_knockout(...)` assertions
+    // above are not vacuous.
+    let fake_muted = "<svg>\n<rect x=\"32.00\" y=\"566.40\" width=\"50.00\" height=\"9.69\" fill=\"#FBFAF7\"/>\n<text x=\"34.00\" y=\"574.00\" font-size=\"9.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
+    assert svg_has_label_knockout(fake_muted, "#FBFAF7")
+    assert !svg_has_label_knockout(fake_muted, "#FFFFFF")
+    let fake_white = "<svg>\n<rect x=\"276.00\" y=\"132.00\" width=\"30.00\" height=\"4.00\" fill=\"#FFFFFF\"/>\n<text x=\"277.00\" y=\"135.40\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>\n</svg>"
+    assert svg_has_label_knockout(fake_white, "#FFFFFF")
+    assert !svg_has_label_knockout(fake_white, "#FBFAF7")
+    assert !svg_has_label_knockout(sheet.svg, "#FFFFFF")
+    // A stroke-carrying panel-cell rect is not a knockout fill.
+    let stroked = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"10.00\" height=\"10.00\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<text x=\"10.00\" y=\"14.00\" font-size=\"2.8\" fill=\"#4B5560\">caption</text>\n</svg>"
+    assert !svg_has_label_knockout(stroked, "#FFFFFF")
+}
+
+test "datum label gutter is bounded: over-wide level labels fail typed and the fit scale stays positive" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        // A level name wider than the gutter budget (needed gutter > 720 -
+        // 360 px) previously made fit_w negative, mirroring the geometry and
+        // emitting a 5e12 m scale bar. It now fails typed, deterministically,
+        // with no output file: 74/75 were an 11 px / 2.5 px sliver, 76 and
+        // above were corrupt exit-0 SVGs.
+        for count in [35u64, 74, 75, 76, 120, 150] {
+            let over = house_with_level_name(repeated("M", count))?
+            let section_attempt = try { scarpa.render.render_building(over, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })? }
+            match section_attempt {
+                .Err(error) => match error {
+                    .Unsupported { feature, detail } => {
+                        assert feature == "datum label gutter width"
+                        assert detail.contains("px of left gutter")
+                        assert detail.contains("leaving less than the 360 px minimum drawing width inside the 720 px fit width")
+                        assert detail.contains("shorten the level name")
+                    },
+                    _ => assert false,
+                },
+                .Ok(_) => assert false,
+            }
+            // The elevation view fails the same way (the level labels are shared).
+            let elevation_attempt = try { scarpa.render.render_building(over, .Elevation)? }
+            assert elevation_attempt is .Err(scarpa.model.ModelError.Unsupported { .. })
+        }
+        // CLI: exit failure, stderr names the feature and the path, no file.
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let over_path = "build/phase3-over-wide-level.json"
+        std.sys.write_text(over_path.clone(), house_with_level_name(repeated("M", 76))?.to_json()?)?
+        let out_path = "build/phase3-over-wide-level.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        let failed: Option<u8> = try { scarpa.cli.dispatch(["render", over_path.clone(), out_path.clone(), "section:x:6000:-x"])? }
+        assert failed.is_none()
+        let diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert diagnostic.contains("scarpa render for ${over_path}: unsupported datum label gutter width:")
+        assert diagnostic.contains("minimum drawing width inside the 720 px fit width")
+        assert !std.sys.Fs.exists(out_path)?
+        // Inside the cap the gutter grows and the drawing keeps the full
+        // remaining fit width (never a sliver): 30 uppercase M's = 30 x 0.92 em
+        // x 9.5 px = 262.2 px label + 16 px = 278.2 px gutter; fit width
+        // 720 - 278.2 = 441.8 px; geometry starts at 70 + 278.2 = 348.2 px
+        // (the projected polygon extent spans the fit width, min x 394.18).
+        let wide = scarpa.render.render_building(house_with_level_name(repeated("M", 30))?, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
+        let wide_min_x = svg_polygon_min_x(wide.svg)
+        assert close(wide_min_x, 394.18, 0.01)
+        let wide_max_x = svg_polygon_max_x(wide.svg)
+        assert wide_max_x <= 790.001
+        assert wide_max_x - wide_min_x > 390.0
+        // every datum label still ends left of the drawn geometry
+        for label in ["${repeated("M", 30)} +0.000 m", "Upper floor +3.000 m", "Roof +5.700 m"] {
+            let lx = svg_label_x(wide.svg, label, "9.5")
+            assert lx > 0.0
+            assert lx + scarpa.scene.text_width_em(label) * 9.5 <= wide_min_x - 0.5
+        }
+        // The fit scale stays positive and the scale cue sits on the canvas.
+        let wide_px = svg_scale_px(wide.svg)
+        assert wide_px > 0.0
+        assert wide_px <= 180.0
+        let wide_scale_x = svg_text_x_of(wide.svg, "scale: ")
+        assert wide_scale_x > 0.0 && wide_scale_x < 1120.0
+        assert wide.svg.contains("scale: 2 m along +Y (${scarpa.scene.fmt_fixed(wide_px, 1)} px)")
+        assert !svg_has_label_knockout(wide.svg, "#FBFAF7")
+        // Positive control: the committed ordinary-house section keeps its
+        // full geometry width and its verified scale cue.
+        let house = scarpa.examples.ordinary_house()?
+        let section = scarpa.render.render_building(house, .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis })?
+        assert close(svg_polygon_min_x(section.svg), 189.17, 0.000_001)
+        assert close(svg_scale_px(section.svg), 146.5, 0.000_001)
+        assert section.svg.contains(">scale: 2 m along +Y (146.5 px)</text>")
+        let elevation = scarpa.render.render_building(house, .Elevation)?
+        assert close(svg_scale_px(elevation.svg), 167.2, 0.000_001)
+        assert elevation.svg.contains(">scale: 5 m along +X (167.2 px)</text>")
+    }
 }
 
 test "takeoff deducts a declared opening from the face it cuts, not a larger perpendicular end face" {

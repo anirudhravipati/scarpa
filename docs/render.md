@@ -342,7 +342,7 @@ outputs — committed text/SVG schedules under
 document layout described above is unchanged and byte-frozen for the same
 building input.
 
-Datum label placement (Phase 2 review successor, final): dashed level-datum
+Datum label placement (Phase 2 review successors): dashed level-datum
 labels in sections and elevations are long strings and must never cover the
 evaluated geometry the diagnostic exists to show — no mask, knockout or
 background rectangle is ever drawn over geometry.
@@ -360,21 +360,39 @@ background rectangle is ever drawn over geometry.
   without level annotations (plans with grid labels, uncut axonometric/top
   views) keep gutter 0 and their exact previous fit, so the plan and uncut
   renders are byte-identical.
+- **The gutter is bounded, and the fit scale is guarded.** The gutter may
+  take at most 360 px of the 720 px fit width (`MIN_DATUM_FIT_WIDTH = 360`),
+  so the drawing always keeps at least 360 px. A level label so wide that the
+  gutter would exceed that budget (roughly 36 em, e.g. a 35-character
+  all-capital level name) fails typed `Unsupported` (feature `datum label
+  gutter width`) with the measured label width and the 360 px minimum in the
+  detail, exits non-zero and writes no output file — the fit never goes
+  negative, geometry is never squeezed to a sliver, mirrored or masked, and
+  the scale bar never goes negative. Inside the budget the gutter grows with
+  the label and the drawing keeps the full remaining fit width (a 30-character
+  all-capital level name gives a 278.2 px gutter and a 441.8 px drawing).
+  Independently, the view fit refuses a non-positive or non-finite scale
+  (`Unsupported`, feature `non-positive view fit scale`) so a negative-scale
+  fit can never emit mirrored geometry or a negative-pixel scale bar.
 - **Sheet panels.** The same `annotation_label_position` places a horizontal
   datum label right-aligned 1.2 mm before its datum line start; the sheet's
   panel margin is wide enough for the section labels, which therefore sit in
   the left margin, clear of the section geometry, with no mask rectangle.
   (If a panel margin were ever too narrow for a label, the label falls back to
   the datum line start; text may then sit over the drawing, but geometry is
-  never erased or masked.)
+  never erased or masked. A panel caption or table cell wider than its cell
+  fails typed `Unsupported` — `sheet panel caption fit`, `sheet table cell
+  fit` — and an over-wide level label reaches that path in the sheet before
+  any drawing is produced.)
 - **Plan grid labels** are single characters at the line ends and unchanged.
 
 The section and elevation renders and the A101 sheet were regenerated for
 this placement: `ordinary-house-section-x6m.svg` and
 `ordinary-house-elevation.svg` now show the gutter fit (geometry from x =
 189.17 px, labels at x = 45.95 / 51.46 / 81.67 px, datum lines from x = 153.12
-px) with the two former knockout rectangles removed; their geometry is drawn
-at the gutter-reduced scale rather than masked. The A101 sheet stays
+px, scale cue 2 m = 146.5 px and 5 m = 167.2 px) with the two former knockout
+rectangles removed; their geometry is drawn at the gutter-reduced scale
+rather than masked. The A101 sheet stays
 byte-identical (its section labels were already in the left margin).
 
 Phase 2 documentation sheet under [`docs/renders/`](renders/):

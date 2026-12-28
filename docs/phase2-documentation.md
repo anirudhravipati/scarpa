@@ -296,6 +296,15 @@ place or architect's name is claimed.
 
 ## 8. Honest limits (typed Unsupported / not claimed)
 
+- **Diagnostic datum labels are bounded and fail closed.** A section or
+  elevation in the standalone diagnostic reserves a left gutter for its level
+  labels (bounded to 360 px of the 720 px fit width). A level label too wide
+  for that budget (roughly 36 em, e.g. a 35-character all-capital level name)
+  fails typed `Unsupported` (feature `datum label gutter width`) with no
+  output file; the fit also refuses a non-positive scale (`non-positive view
+  fit scale`). The sheet path fails earlier on `sheet panel caption fit` for
+  the same labels.
+
 - **No emergent rooms or area inference.** A room must be declared (space ids
   and boundary references plus an authored footprint). There is no wall-loop
   tracing, flood fill, adjacency, thermal zone or zone detection.

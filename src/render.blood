@@ -950,14 +950,25 @@ fn annotation_label_position(
     (label_x, label_y)
 }
 
+/// Minimum drawing width (px) the diagnostic fit rectangle keeps when a left
+/// datum-label gutter is reserved for level labels. A datum label whose
+/// gutter would leave less than this fails typed (`datum label gutter
+/// width`) instead of squeezing the drawing to an unreadable sliver or
+/// producing a non-positive fit width; nothing is masked.
+const MIN_DATUM_FIT_WIDTH: f64 = 360.0
+
 /// Extra left margin the standalone diagnostic reserves for horizontal datum
 /// labels (declared level annotations): the widest label at the annotation
 /// font plus the label gap and a plot-edge margin. Shifting the drawing fit
 /// rectangle right by this gutter keeps every datum label left of the
 /// drawn geometry, so no label ever covers evaluated geometry. Zero when the
 /// view has no level annotations (plans keep their grid labels; uncut views
-/// carry no annotations).
-fn datum_label_gutter(annotations: [scarpa.scene.SceneAnnotation]) -> f64 {
+/// carry no annotations). The gutter is bounded: a label so wide that the
+/// gutter would leave less than `MIN_DATUM_FIT_WIDTH` of the 720 px fit width
+/// (roughly a 36 em label, e.g. a 36-character all-capital level name) fails
+/// typed `Unsupported` — the fit never goes negative, geometry is never
+/// squeezed to a sliver and no file is written.
+fn datum_label_gutter(annotations: [scarpa.scene.SceneAnnotation]) -> f64 fails { scarpa.model.ModelError } {
     let widest = 0.0
     for ann in annotations {
         match ann.kind {
@@ -969,7 +980,11 @@ fn datum_label_gutter(annotations: [scarpa.scene.SceneAnnotation]) -> f64 {
         }
     }
     if widest <= 0.0 { return 0.0 }
-    widest + 4.0 + 12.0
+    let needed = widest + 4.0 + 12.0
+    if needed > FIT_WIDTH - MIN_DATUM_FIT_WIDTH {
+        fail .Unsupported { feature: "datum label gutter width", detail: "the widest level datum label is ${fmt_fixed(widest, 1)} px at the 9.5 px annotation font and needs ${fmt_fixed(needed, 1)} px of left gutter, leaving less than the ${fmt_fixed(MIN_DATUM_FIT_WIDTH, 0)} px minimum drawing width inside the ${fmt_fixed(FIT_WIDTH, 0)} px fit width; shorten the level name so the label can sit clear of the geometry without masking it" }
+    }
+    needed
 }
 
 fn annotation_svg_lines(annotations: [scarpa.scene.SceneAnnotation], projector: Projector) -> Vec<str> fails { scarpa.model.ModelError } {
@@ -1084,12 +1099,19 @@ pub fn render_scene(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefinition
     // right of the widest label, so labels sit clear of the geometry and no
     // knockout or mask is ever needed. Views without level annotations (plan
     // grid labels, uncut views) keep gutter 0 and their exact previous fit.
-    let label_gutter = datum_label_gutter(draw.annotations)
+    // The gutter is bounded by `datum_label_gutter` (typed failure for an
+    // over-wide label), so `fit_w` is always at least MIN_DATUM_FIT_WIDTH px;
+    // the explicit positive-scale guard below makes a mirrored or degenerate
+    // fit impossible even if that bound ever changed.
+    let label_gutter = datum_label_gutter(draw.annotations)?
     let fit_x = FIT_X + label_gutter
     let fit_w = FIT_WIDTH - label_gutter
     let scale_u = fit_w / safe_u
     let scale_v = FIT_HEIGHT / safe_v
     let scale = if scale_u < scale_v { scale_u } else { scale_v }
+    if scale <= 0.0 || !scale.is_finite() {
+        fail .Unsupported { feature: "non-positive view fit scale", detail: "the view fit produced a non-positive or non-finite scale (fit width ${fmt_fixed(fit_w, 2)} px); the diagnostic refuses to emit mirrored or degenerate geometry" }
+    }
     let ox = fit_x + (fit_w - span_u * scale) * 0.5
     let oy = FIT_Y + (FIT_HEIGHT - span_v * scale) * 0.5
     let projector = Projector {

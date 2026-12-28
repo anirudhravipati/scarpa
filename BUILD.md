@@ -480,4 +480,61 @@ plan/axonometric/top renders and wall/wave renders are unchanged.
   highrise `eb6bdb1c8aa1` unchanged; wall run→replay byte-identical.
 
 
+### Phase 2 review-fix successor 3 — 2026-12-28 (bounded datum-label gutter, guarded fit scale)
+
+One narrow successor commit on top of `790c09c` (not an amend), fixing the
+reviewer's Medium finding that the unbounded datum-label gutter made the fit
+width negative for valid buildings with a long declared level name (76 `M`
+characters gave an exit-0 SVG with mirrored geometry, an off-canvas 5e12 m
+scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
+11 px / 2.5 px sliver).
+
+- **Bounded gutter with typed failure.** `datum_label_gutter` now refuses a
+  label whose gutter would leave less than `MIN_DATUM_FIT_WIDTH = 360` px of
+  the 720 px fit width: it fails typed `Unsupported` (feature `datum label
+  gutter width`) with the measured label width, the needed gutter and the
+  360 px minimum in the detail. `scarpa render` exits 1, prints
+  `scarpa render for <path>: unsupported datum label gutter width: …` and
+  writes no output file. `Level` names stay free text with no length bound;
+  only the diagnostic fit is bounded. Inside the budget the gutter grows with
+  the label and the drawing keeps the full remaining fit width (30 uppercase
+  `M` + ` +0.000 m` = 304.95 px label -> 320.95 px gutter -> 399.05 px fit;
+  a 34-character name still fits at a 360.86 px drawing width).
+- **Positive-scale guard.** After the fit scale is computed, `render_scene`
+  fails typed `Unsupported` (feature `non-positive view fit scale`) if the
+  scale is not positive and finite, so a negative or degenerate fit can never
+  emit mirrored geometry or a negative-pixel scale bar even if the gutter
+  bound ever changed. Deterministic; no file is written.
+- **Committed artifacts unchanged.** The ordinary-house gutter (119.17 px) is
+  inside the 360 px cap, so regeneration reproduces every committed artifact
+  byte-for-byte: the two regenerated standalone SVGs at `790c09c`
+  (`ordinary-house-section-x6m.svg`: geometry 189.17..790.00 px, labels
+  45.95 / 51.46 / 81.67 px, scale 2 m = 146.5 px; `ordinary-house-elevation.svg`:
+  scale 5 m = 167.2 px) stay exactly as the Staff Architect accepted them;
+  sheet A101, plan/top/axonometric renders, schedules, examples JSON and
+  wall/wave-field SVGs are byte-identical. No committed SVG changed in this
+  commit.
+- **Tests.** One new test in `tests/phase2_tests.blood` ("datum label gutter
+  is bounded: over-wide level labels fail typed and the fit scale stays
+  positive"): 35, 74, 75, 76, 120 and 150 `M` level names fail typed for
+  section and elevation through the library; the CLI render of the 76 `M`
+  fixture exits with failure, prints the diagnostic and writes no file; the
+  30 `M` case renders inside the cap with geometry 394.18..790.00 px (a
+  395.82 px drawing, not a sliver), every datum label ending left of the
+  geometry, a positive on-canvas scale cue (`2 m along +Y (96.5 px)`) and no
+  knockout; positive controls confirm the committed section/elevation scale
+  cues (146.5 px / 167.2 px) and geometry start (189.17 px); the existing
+  datum-label test gained positive controls proving `svg_has_label_knockout`
+  detects a real `#FBFAF7` / `#FFFFFF` knockout pattern (and ignores a
+  stroked panel-cell rect). **165 of 165 native tests pass.**
+- **Gate (successor 3 head).** `blood pkg fetch` -> `pkg: 2 verified
+  dependencies`; `blood check --all-errors` -> `ok: check`; `blood lint src
+  tests` -> `ok: 0 lint findings`; `blood build -o build/scarpa-phase2.exe`
+  -> `ok: built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test
+  --all-reaching --engine native --timeout 120` -> **165/165 passed**;
+  committed artifacts regenerate byte-identically; wall/wave design digests
+  unchanged (`6b222819a37c` / `7577213a4a30`), layered `12c091dbb8d0` and
+  highrise `eb6bdb1c8aa1` unchanged; wall run/replay byte-identical.
+
+
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.
