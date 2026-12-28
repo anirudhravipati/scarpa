@@ -1867,6 +1867,8 @@ def main():
         'waivers': [],
         'rerun': {
             'command': 'pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha>',
+            'command_with_sensitivity_probe': 'pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe',
+            'sensitivity_probe_enabled': bool(args.sensitivity_probe),
             'environment': 'Windows, Blood 0.0.23, Edge 159 headless, Python %s + Pillow %s, Segoe UI' % (
                 header['python'], header.get('pillow', '?')),
         },
@@ -1910,7 +1912,11 @@ def main():
     md.append('')
     md.append('```')
     md.append(report['rerun']['command'])
+    md.append(report['rerun']['command_with_sensitivity_probe'] + '   # adds the opt-in 23rd check P9-05-sensitivity (one deleted 0.13 mm hatch stroke + one deleted arc)')
     md.append('```')
+    md.append('')
+    md.append('This report was produced %s `-SensitivityProbe` (%d checks, %d passed).' % (
+        'with' if report['rerun']['sensitivity_probe_enabled'] else 'without', total, passed))
     md.append('')
     md.append('Environment: ' + report['rerun']['environment'])
     md.append('')
