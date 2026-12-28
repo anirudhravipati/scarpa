@@ -434,3 +434,63 @@ is in [docs/phase7-assemblies.md](phase7-assemblies.md); in short:
   mass, curtain-wall units, composite mechanics, variable-thickness layers,
   `set_material_property`, gated cost/carbon, and every capability listed in
   section 8.
+
+
+## 13. The persisted model file — SCMB v1 (schema v6, digests unchanged)
+
+The authored model file is **SCMB v1** (Scarpa Compact Model Binary, extension
+`.scarpa`): a flat, typed, Scarpa-owned binary envelope with one canonical
+byte form. [docs/scmb-format.md](scmb-format.md) is the byte-level
+specification. What this section fixes as contract:
+
+- **Header and layout.** A 32-byte little-endian header (`SCMB` magic,
+  `format_version 1`, `schema_version 6`, `flags 0`, `header_size 32`,
+  `payload_length`, a CRC-32C over the payload, `section_count 20`,
+  `file_length`), a 20 × 12-byte section table (ids 1..20 ascending,
+  contiguous absolute offsets, ending exactly at `file_length`), section 1 the
+  one deduplicated UTF-8 string table (count u32, n+1 u32 offsets, blob;
+  index 0 = `""`; first-use order), and one section per declared `Building`
+  field in declared order. Values are written with no keys and no field tags:
+  minimal LEB128 varints (zigzag for signed µm), finite IEEE-754 f64
+  little-endian only (`−0.0` written as `+0.0`, refused on read), a one-byte
+  presence tag for every `Option`, a one-byte variant tag for every enum
+  (unknown tags refused), and `Store.index` is derived — rebuilt on decode,
+  never written.
+- **Strictness.** Canonical ordering: the same `Building` encodes to the same
+  bytes and `encode(decode(x)) == x` is enforced on read. Trailing bytes, a
+  CRC mismatch, non-minimal varints, out-of-range indices, unknown tags,
+  non-monotone string offsets, an unsorted/overlapping section table, a
+  declared length beyond the file, an absurd count and a file above the
+  256 MiB maximum are typed refusals that never return a partial or defaulted
+  model; every error names the section and the absolute byte offset. Bad
+  magic is the typed `not a Scarpa model file`; `format_version > 1`,
+  `schema_version > 6`, unknown flags and unknown section ids are typed
+  `Unsupported`; a binary file with `schema_version` 2..5 runs the same typed
+  migration functions as the JSON reader (never through JSON).
+- **JSON stays as legacy import and debug export only.** `*.scarpa.json`
+  trees and fields keep loading through `Building.from_json` with the v1…v6
+  migration chain, and `scarpa export-json FILE OUT.json` writes a pretty JSON
+  debug export that re-reads to the same design digest. Every command that
+  authors or saves a model (`example`, `load … SAVED`, `import-ifc`,
+  `edit-layer`, `edit-type`, `run`/`replay` saved models) writes binary only
+  through the self-checked encoder (`encode_checked`: validate → encode →
+  decode again → compare the design digest and model) and an atomic
+  sibling-temp + rename write. The `run`/`replay` journals and the viewer
+  manifest/layout/picks files remain JSON audit/interchange artefacts.
+- **Invariance.** The design hash is blake3 over the typed model, never the
+  file bytes: all 13 design digests (`6b222819a37c` wall through
+  `c70e51e7cc26` edited detail) are unchanged from binary-loaded models, and
+  the evaluated geometry, quantities, schedules, journals and rendered bytes
+  are identical to the JSON-loaded models. `Building.to_scmb` /
+  `Building.from_scmb` / `Building.from_bytes` (leading-byte sniffing) live in
+  `src/model.blood`; `src/scmb.blood` and the generated `src/scmb_types.blood`
+  implement the format. 20 committed `.scarpa` binaries mirror the authored
+  fixtures, with the SHA-256 of every binary and its design digest pinned in
+  `tests/scmb_tests.blood`.
+- **Honest limits.** No compression in v1 (the reserved flags bit is refused
+  when set), no unknown forward-compatible sections, no binary schema 1 (the
+  legacy v1 shape is JSON-only), no random access, and the measured size
+  table including the two fixtures that sit below the ≥ 3× floor
+  (`insulated-wall` against its pre-migration v1 JSON, and the near-empty
+  `long-names-empty` stress fixture) is in
+  [docs/scmb-format.md](scmb-format.md) §10.
