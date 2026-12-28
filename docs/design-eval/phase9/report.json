@@ -1,6 +1,6 @@
 {
  "header": {
-  "commit": "b82b760016332d32d0e45e290b5e3b5307bdc978",
+  "commit": "8e91deaed974c9f813eb9710533decd5c4b3e9b5",
   "branch": "feature/scarpa-phase9-issuable-set",
   "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-phase9\\build\\scarpa-phase9.exe",
   "built_binary_sha256": "5461320ff987b3c1b790c413641ba480ece488b75d131f9f91c68ef03e9e60f9",
@@ -28,7 +28,7 @@
    "png": "captures/ordinary-house-sheet-a101.png",
    "sha256": "c6e5185930127cd3fa356e707ae4260d72d760bc966d47978db4462a8bf3a82f",
    "bytes": 159320,
-   "capture_ms": 842
+   "capture_ms": 923
   },
   {
    "id": "hapco-house-26-4-sheet-a101",
@@ -38,7 +38,7 @@
    "png": "captures/hapco-house-26-4-sheet-a101.png",
    "sha256": "3b494a2c23224503a86791d7f1d53d75c01810924625c1ec39766f69cce9a6c5",
    "bytes": 154494,
-   "capture_ms": 867
+   "capture_ms": 852
   },
   {
    "id": "hapco-house-26-4-sheet-a201",
@@ -48,7 +48,7 @@
    "png": "captures/hapco-house-26-4-sheet-a201.png",
    "sha256": "6f7060382cfa8cb9e31008d5c6d2e3baa4ece2bb1e3a4969f8283faceecb8f7f",
    "bytes": 143972,
-   "capture_ms": 819
+   "capture_ms": 833
   },
   {
    "id": "school-archetype-sheet-a101",
@@ -58,7 +58,7 @@
    "png": "captures/school-archetype-sheet-a101.png",
    "sha256": "42484302e66e27c0fe9eef4676096064d440944aad58901054a3b3314b984192",
    "bytes": 206673,
-   "capture_ms": 887
+   "capture_ms": 932
   },
   {
    "id": "school-archetype-sheet-a201",
@@ -68,7 +68,7 @@
    "png": "captures/school-archetype-sheet-a201.png",
    "sha256": "2408a31790d2845a06fe1f089ca2819cb2e8f3fa1b40d94e8b1f31e8a7461440",
    "bytes": 112395,
-   "capture_ms": 857
+   "capture_ms": 901
   },
   {
    "id": "school-archetype-sheet-a301",
@@ -78,7 +78,7 @@
    "png": "captures/school-archetype-sheet-a301.png",
    "sha256": "8c9a5b02447cd191ced3e2f94f6a8df2b12d3cb5f42172ef6cb649b76833b12b",
    "bytes": 254882,
-   "capture_ms": 856
+   "capture_ms": 857
   },
   {
    "id": "office-archetype-sheet-a101",
@@ -88,7 +88,7 @@
    "png": "captures/office-archetype-sheet-a101.png",
    "sha256": "e6718876119abe282afa4cbc557080f86af8c3e5c6ea8bdc9afa54fc718a1db7",
    "bytes": 255825,
-   "capture_ms": 942
+   "capture_ms": 911
   },
   {
    "id": "office-archetype-sheet-a201",
@@ -98,7 +98,7 @@
    "png": "captures/office-archetype-sheet-a201.png",
    "sha256": "3ad22ad5c8ef503d2c5f5297b064f317e12a7fbcab15fdb72f50aed1e8b9b345",
    "bytes": 277803,
-   "capture_ms": 1065
+   "capture_ms": 1055
   },
   {
    "id": "office-archetype-families-sheet-a101",
@@ -108,7 +108,7 @@
    "png": "captures/office-archetype-families-sheet-a101.png",
    "sha256": "3efadde5ecb09015cecd1d31a5f42e2a8d8ad1acb64b7d48156b96146e86ca95",
    "bytes": 294961,
-   "capture_ms": 985
+   "capture_ms": 1004
   },
   {
    "id": "office-archetype-families-sheet-a201",
@@ -118,7 +118,7 @@
    "png": "captures/office-archetype-families-sheet-a201.png",
    "sha256": "f92551d1ed33c9bad45f425d319cf888e5fedbe18ab3ceded92685ef8a9db3be",
    "bytes": 207517,
-   "capture_ms": 996
+   "capture_ms": 1047
   },
   {
    "id": "office-archetype-families-sheet-a301",
@@ -128,7 +128,7 @@
    "png": "captures/office-archetype-families-sheet-a301.png",
    "sha256": "8944efd4a1586fbdc25dc77298483ca0ae11743b7f48b9b95d0000298944334f",
    "bytes": 116146,
-   "capture_ms": 830
+   "capture_ms": 901
   },
   {
    "id": "office-archetype-families-materials-sheet-a101",
@@ -138,7 +138,7 @@
    "png": "captures/office-archetype-families-materials-sheet-a101.png",
    "sha256": "28372d6d2804f7cc3dddf6c03e26793f89ead5ef497d06d62dd7b3c3391a1e47",
    "bytes": 276145,
-   "capture_ms": 896
+   "capture_ms": 871
   },
   {
    "id": "office-archetype-families-materials-edited-sheet-a101",
@@ -148,7 +148,7 @@
    "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
    "sha256": "c20b75da106f9631d12e29d55d50879073639fbcc8448fe96c27869a3033c294",
    "bytes": 276954,
-   "capture_ms": 880
+   "capture_ms": 979
   }
  ],
  "checks": [

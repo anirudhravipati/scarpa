@@ -1,6 +1,6 @@
 # Scarpa Phase 9 design eval report
 
-- commit: `b82b760016332d32d0e45e290b5e3b5307bdc978` (branch `feature/scarpa-phase9-issuable-set`)
+- commit: `8e91deaed974c9f813eb9710533decd5c4b3e9b5` (branch `feature/scarpa-phase9-issuable-set`)
 - built binary: `C:\Users\ravip\River Pilot\scarpa-phase9\build\scarpa-phase9.exe` sha256 `5461320ff987b3c1b790c413641ba480ece488b75d131f9f91c68ef03e9e60f9`
 - blood: blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30); OS: Windows-11-10.0.26300-SP0; Edge: 159.0.4402.78; font: 'Segoe UI' (pinned stack first family; system font, no downloads); Python 3.14.5 + Pillow 12.3.0
 - overall: **INCOMPLETE (NOT IMPLEMENTED checks)** — 19 checks, 15 passed, 0 failed, 4 NOT IMPLEMENTED, 0 waived
@@ -33,19 +33,19 @@
 
 | id | input | viewport | dpr | png | sha256 | bytes | ms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `c6e5185930127cd3` | 159320 | 842 |
-| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `3b494a2c23224503` | 154494 | 867 |
-| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `6f7060382cfa8cb9` | 143972 | 819 |
-| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `42484302e66e27c0` | 206673 | 887 |
-| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `2408a31790d2845a` | 112395 | 857 |
-| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `8c9a5b02447cd191` | 254882 | 856 |
-| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `e6718876119abe28` | 255825 | 942 |
-| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `3ad22ad5c8ef503d` | 277803 | 1065 |
-| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a101.png | `3efadde5ecb09015` | 294961 | 985 |
-| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a201.png | `f92551d1ed33c9ba` | 207517 | 996 |
-| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a301.png | `8944efd4a1586fbd` | 116146 | 830 |
-| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-sheet-a101.png | `28372d6d2804f7cc` | 276145 | 896 |
-| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-edited-sheet-a101.png | `c20b75da106f9631` | 276954 | 880 |
+| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `c6e5185930127cd3` | 159320 | 923 |
+| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `3b494a2c23224503` | 154494 | 852 |
+| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `6f7060382cfa8cb9` | 143972 | 833 |
+| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `42484302e66e27c0` | 206673 | 932 |
+| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `2408a31790d2845a` | 112395 | 901 |
+| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `8c9a5b02447cd191` | 254882 | 857 |
+| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `e6718876119abe28` | 255825 | 911 |
+| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `3ad22ad5c8ef503d` | 277803 | 1055 |
+| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a101.png | `3efadde5ecb09015` | 294961 | 1004 |
+| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a201.png | `f92551d1ed33c9ba` | 207517 | 1047 |
+| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a301.png | `8944efd4a1586fbd` | 116146 | 901 |
+| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-sheet-a101.png | `28372d6d2804f7cc` | 276145 | 871 |
+| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-edited-sheet-a101.png | `c20b75da106f9631` | 276954 | 979 |
 
 ## Pixel diffs (goldens)
 
