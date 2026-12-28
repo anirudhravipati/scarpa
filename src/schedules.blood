@@ -1,6 +1,6 @@
 /// Documentation schedules as typed queries over the evaluated model.
 ///
-/// Three core-owned schedules are computed from the declared, evaluated
+/// Five core-owned schedules are computed from the declared, evaluated
 /// model — never from hard-coded values and never by inferring rooms:
 ///
 /// - `spaces`: declared spaces with their declared-footprint floor areas;
@@ -8,7 +8,11 @@
 ///   sill/head relative to the host's evaluated base z;
 /// - `takeoff`: per-element gross/net elevation area, openings deducted,
 ///   profile-cut area and exact volumes/plan area from `ElementReport`, with
-///   per-level totals.
+///   per-level totals;
+/// - `types`: declared element types with instance counts and closed-form
+///   total area/volume over their resolved instances (schema v6);
+/// - `instances`: the declared family instances grouped by type, with their
+///   placement, overrides and the same per-instance area/volume (schema v6).
 ///
 /// Every output is deterministic text or SVG (no wall clock, no randomness),
 /// carries the model design digest, units and the honesty register
@@ -19,6 +23,8 @@ namespace scarpa.schedules
 pub const SCHEDULE_SPACES: str = "spaces"
 pub const SCHEDULE_OPENINGS: str = "openings"
 pub const SCHEDULE_TAKEOFF: str = "takeoff"
+pub const SCHEDULE_TYPES: str = "types"
+pub const SCHEDULE_INSTANCES: str = "instances"
 
 
 /// Declared print precision for schedule values (metres, m2, m3).
@@ -29,6 +35,8 @@ pub enum ScheduleKind {
     Spaces,
     Openings,
     Takeoff,
+    Types,
+    Instances,
 }
 
 pub fn ScheduleKind.key(kind: ScheduleKind) -> str {
@@ -36,6 +44,8 @@ pub fn ScheduleKind.key(kind: ScheduleKind) -> str {
         .Spaces => SCHEDULE_SPACES,
         .Openings => SCHEDULE_OPENINGS,
         .Takeoff => SCHEDULE_TAKEOFF,
+        .Types => SCHEDULE_TYPES,
+        .Instances => SCHEDULE_INSTANCES,
     }
 }
 
@@ -43,6 +53,8 @@ pub fn parse_schedule_kind(name: str) -> Option<ScheduleKind> {
     if name == SCHEDULE_SPACES { .Some(.Spaces) }
     else if name == SCHEDULE_OPENINGS { .Some(.Openings) }
     else if name == SCHEDULE_TAKEOFF { .Some(.Takeoff) }
+    else if name == SCHEDULE_TYPES { .Some(.Types) }
+    else if name == SCHEDULE_INSTANCES { .Some(.Instances) }
     else { .None }
 }
 
@@ -51,6 +63,8 @@ pub fn ScheduleKind.title(kind: ScheduleKind) -> str {
         .Spaces => "declared spaces (floor areas)",
         .Openings => "door/window openings",
         .Takeoff => "element takeoff (elevation area and volumes)",
+        .Types => "element types (instances, total area and volume)",
+        .Instances => "family instances by type (placement, overrides, area and volume)",
     }
 }
 
@@ -587,11 +601,30 @@ pub fn takeoff_schedule_derived_count(schedule: TakeoffSchedule) -> u64 {
     n
 }
 
+/// DERIVED count for a types schedule: per row instance count, total area and
+/// total volume; plus the type-count and instance-count totals.
+pub fn type_schedule_derived_count(schedule: scarpa.families.TypeSchedule) -> u64 {
+    let n: u64 = 2
+    for row in schedule.rows { n += 3 }
+    n
+}
+
+/// DERIVED count for an instance list: per instance the three origin
+/// coordinates (m), yaw (millidegrees), area and volume; plus the instance
+/// count total.
+pub fn instance_list_derived_count(views: [scarpa.families.InstanceView]) -> u64 {
+    let n: u64 = 1
+    for view in views { n += 6 }
+    n
+}
+
 pub fn schedule_derived_count(building: scarpa.model.Building, kind: ScheduleKind) -> u64 fails { scarpa.model.ModelError } {
     match kind {
         .Spaces => space_schedule_derived_count(space_schedule(building)?),
         .Openings => opening_schedule_derived_count(opening_schedule(building)?),
         .Takeoff => takeoff_schedule_derived_count(takeoff_schedule(building)?),
+        .Types => type_schedule_derived_count(scarpa.families.type_schedule(building)?),
+        .Instances => instance_list_derived_count(scarpa.families.instance_list(building)?),
     }
 }
 
@@ -630,6 +663,14 @@ fn basis_lines(building: scarpa.model.Building, kind: ScheduleKind, source: scar
         .Takeoff => {
             sentences.push("Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts; volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.")
             sentences.push("Note: per-level totals sum the rows of each declared level; the unassigned bucket holds elements with no declared level.")
+        },
+        .Types => {
+            sentences.push("Basis: each declared element type in declaration order with its instance count and the closed-form totals over its resolved instances; the area and volume basis is stated on every row and differ by type kind, so no cross-kind sum is printed. Totals come from the same evaluated element reports, declared space footprints and opening cut volumes the other schedules use.")
+            sentences.push("Note: a type is a declared named parameter record — no formulas, no expressions, no constraints and no nested families in v6; an unsupported parameter combination fails typed and is never approximated.")
+        },
+        .Instances => {
+            sentences.push("Basis: declared family instances grouped by declared type order and listed in declaration order within each type; origin is the placement origin in metres (z is an offset from the level elevation), yaw is in millidegrees, and area/volume are the same closed-form per-instance values that sum into the type schedule row.")
+            sentences.push("Note: an absent override inherits the type value; the overrides column lists the populated override fields in fixed order (length_um, width_um, depth_um, height_um, thickness_um, sill_um, name, boundary_ids).")
         },
     }
     match source {
@@ -692,6 +733,40 @@ fn takeoff_level_total_line(total: LevelTotal) -> str {
     "Level ${level_text(total.level_id)}: ${elements} (${total.elevation_element_count} with elevation takeoff); gross elevation area ${f3(total.gross_elevation_area_m2)} m2; openings ${f3(total.opening_area_m2)} m2; net elevation area ${f3(total.net_elevation_area_m2)} m2; net volume ${f3(total.net_volume_m3)} m3; plan area ${f3(total.plan_area_m2)} m2"
 }
 
+fn type_row_line(row: scarpa.families.TypeScheduleRow) -> str {
+    "${row.type_id} | ${row.kind} | ${row.instance_count} | ${f3(row.total_area_m2)} | ${f3(row.total_volume_m3)} | ${row.area_basis} | ${row.volume_basis}"
+}
+
+fn types_totals_line(schedule: scarpa.families.TypeSchedule) -> str {
+    let types = count_word(schedule.type_count, "declared type", "declared types")
+    let instances = count_word(schedule.instance_count, "instance", "instances")
+    "Totals: ${types}; ${instances}; area and volume bases differ by type kind and are not summed across kinds"
+}
+
+fn origin_m(um: i64) -> str {
+    f3(um.to_f64() / 1_000_000.0)
+}
+
+fn instance_overrides_text(view: scarpa.families.InstanceView) -> str {
+    if view.override_fields.len() == 0 { "(none)" } else { std.text.join(view.override_fields, ", ") }
+}
+
+fn instance_host_text(view: scarpa.families.InstanceView) -> str {
+    match view.host_id {
+        .Some(host) => host.clone(),
+        .None => "(none)",
+    }
+}
+
+fn instance_row_line(view: scarpa.families.InstanceView) -> str {
+    "${view.instance_id} | ${view.type_id} | ${view.type_kind} | ${level_text(view.level_id)} | ${origin_m(view.origin_um.x_um)} | ${origin_m(view.origin_um.y_um)} | ${origin_m(view.origin_um.z_um)} | ${view.yaw_millidegrees} | ${instance_host_text(view)} | ${instance_overrides_text(view)} | ${f3(view.area_m2)} | ${f3(view.volume_m3)}"
+}
+
+fn instances_totals_line(views: [scarpa.families.InstanceView]) -> str {
+    let instances = count_word(views.len(), "declared instance", "declared instances")
+    "Totals: ${instances}; area and volume are the per-instance closed-form values that sum into the type schedule rows"
+}
+
 fn header_lines(building: scarpa.model.Building, kind: ScheduleKind, derived: u64) -> Vec<str> {
     let source = scarpa.model.model_source(building)
     let lines: Vec<str> = []
@@ -730,6 +805,22 @@ pub fn render_schedule_text(building: scarpa.model.Building, kind: ScheduleKind)
             for row in schedule.rows { lines.push(takeoff_row_line(row)) }
             if schedule.level_totals.len() > 0 { lines.push("Level totals:") }
             for total in schedule.level_totals { lines.push(takeoff_level_total_line(total)) }
+        },
+        .Types => {
+            let schedule = scarpa.families.type_schedule(building)?
+            let derived = type_schedule_derived_count(schedule)
+            for line in header_lines(building, kind, derived) { lines.push(line.clone()) }
+            lines.push("Columns: type_id | kind | instances | total_area_m2 | total_volume_m3 | area_basis | volume_basis")
+            for row in schedule.rows { lines.push(type_row_line(row)) }
+            lines.push(types_totals_line(schedule))
+        },
+        .Instances => {
+            let views = scarpa.families.instance_list(building)?
+            let derived = instance_list_derived_count(views)
+            for line in header_lines(building, kind, derived) { lines.push(line.clone()) }
+            lines.push("Columns: instance_id | type_id | kind | level | origin_x_m | origin_y_m | origin_z_m | yaw_mdeg | host | overrides | area_m2 | volume_m3")
+            for view in views { lines.push(instance_row_line(view)) }
+            lines.push(instances_totals_line(views))
         },
     }
     let text: str = ""
@@ -968,6 +1059,24 @@ fn schedule_table_layout(building: scarpa.model.Building, kind: ScheduleKind) ->
             }
             let legend = "Row basis: rectangular elevation outer leaf = gross elevation area is the outer face the declared openings are cut in when the element hosts openings, otherwise the largest vertical outer face; non-rectangular profile = no flat elevation face; non-wall element = no elevation takeoff."
             footer.push(footer_line(legend, SVG_SMALL_FONT_PX, false, true, 8.0, 14.0))
+        },
+        .Types => {
+            let schedule = scarpa.families.type_schedule(building)?
+            for h in ["type_id", "kind", "instances", "total_area_m2", "total_volume_m3", "area_basis", "volume_basis"] { headers.push(h.clone()) }
+            for row in schedule.rows {
+                rows.push(["${row.type_id}", "${row.kind}", "${row.instance_count}", "${f3(row.total_area_m2)}", "${f3(row.total_volume_m3)}", "${row.area_basis}", "${row.volume_basis}"])
+            }
+            footer.push(footer_line(types_totals_line(schedule), SVG_HEADER_FONT_PX, true, false, 6.0, 15.0))
+            footer.push(footer_line("Row basis: area and volume bases are stated per type kind and never summed across kinds; instances resolve into ordinary evaluated elements, so these totals equal the corresponding element-report, space-schedule and opening-schedule values.", SVG_SMALL_FONT_PX, false, true, 8.0, 14.0))
+        },
+        .Instances => {
+            let views = scarpa.families.instance_list(building)?
+            for h in ["instance_id", "type_id", "kind", "level", "origin_x_m", "origin_y_m", "origin_z_m", "yaw_mdeg", "host", "overrides", "area_m2", "volume_m3"] { headers.push(h.clone()) }
+            for view in views {
+                rows.push(["${view.instance_id}", "${view.type_id}", "${view.type_kind}", "${level_text(view.level_id)}", "${origin_m(view.origin_um.x_um)}", "${origin_m(view.origin_um.y_um)}", "${origin_m(view.origin_um.z_um)}", "${view.yaw_millidegrees}", "${instance_host_text(view)}", "${instance_overrides_text(view)}", "${f3(view.area_m2)}", "${f3(view.volume_m3)}"])
+            }
+            footer.push(footer_line(instances_totals_line(views), SVG_HEADER_FONT_PX, true, false, 6.0, 15.0))
+            footer.push(footer_line("Row basis: origin is the placement origin in metres with z relative to the level elevation; an absent override inherits the type value.", SVG_SMALL_FONT_PX, false, true, 8.0, 14.0))
         },
     }
     ScheduleTableLayout { headers: headers, rows: rows, footer: footer }

@@ -5,7 +5,7 @@
 <rect x="16" y="16" width="1133" height="673" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: ordinary-house — Two-storey house with garden room (authored synthetic example, not a surveyed building)</text>
-<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v5 | design 13be9e55ca69 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 13be9e55ca69 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="90.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 149 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="105.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="119.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>

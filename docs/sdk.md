@@ -73,7 +73,7 @@ the render CLI diagnostic) can unwrap it exactly.
 
 | `Query` | `QueryResult` variant | Notes |
 | --- | --- | --- |
-| `Building` | `Building { summary }` | `BuildingSummary`: id, name, schema version (current 5), design hash, entity/material/scenario counts |
+| `Building` | `Building { summary }` | `BuildingSummary`: id, name, schema version (current 6), design hash, entity/material/scenario counts |
 | `ListEntities` | `Entities { entities }` | typed `Entity` list in declared order |
 | `GetEntity { entity_id }` | `Entity { entity }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })` |
 | `GetGeometry { entity_id }` | `Geometry { entity_id, component }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry → `None` |
@@ -97,6 +97,8 @@ the render CLI diagnostic) can unwrap it exactly.
 | `OpeningSchedule` | `OpeningSchedule { schedule }` | declared door/window openings with host, size, area and sill/head (`scarpa.schedules.opening_schedule`) |
 | `TakeoffSchedule` | `TakeoffSchedule { schedule }` | per-element gross/net elevation takeoff and per-level totals (`scarpa.schedules.takeoff_schedule`) |
 | `Sheet { spec }` | `Sheet { summary }` | composed documentation sheet SVG (`scarpa.sheet.render_sheet`): exact-scale view panels, embedded schedules, titleblock and register line; unknown level / unsupported scale / panel-count / fit failures keep their typed model errors |
+| `TypeSchedule` | `TypeSchedule { schedule }` | declared element types in declaration order with instance counts and closed-form total area/volume over their resolved instances (`scarpa.families.type_schedule`); an empty declaration list returns an empty schedule |
+| `InstancesByType { type_id }` | `InstancesByType { type_id, instances }` | instances of one declared type in declaration order (`scarpa.families.instances_by_type`, `InstanceView` rows with origin/yaw/host/overrides and per-instance area/volume); an unknown type id fails `SdkError.Model(UnknownId { kind: "type", id })` |
 
 Entity-id rule: every query whose input names an entity id validates that the
 entity exists first. An unknown id fails with
@@ -126,6 +128,7 @@ Commands are typed, named and versioned:
 | --- | --- | --- | --- | --- |
 | `Command.EditAssembly { edit }` | `edit-assembly` | `1` | `EditAssembly { entity_id, nodes: Vec<NodeFormula>, layer_index, target, formula }` | `ChangeDetail.EditAssembly { entity_id, mesh_hash, volume_hash, policy, node_ids, layer_index, target, formula }` |
 | `Command.RenameBuilding { edit }` | `rename-building` | `1` | `RenameBuilding { new_name }` | `ChangeDetail.RenameBuilding { before_name, after_name }` |
+| `Command.EditType { edit }` | `edit-type` | `1` | `EditType { type_id, parameter: scarpa.families.TypeParameter, value_um }` | `ChangeDetail.EditType { type_id, parameter, before_value_um, after_value_um, affected_instances }` |
 
 `Command.name(command)` and `Command.version(command)` return these constants.
 `ChangeSummary` carries `command`, `command_version`, `target_id`,
@@ -150,6 +153,27 @@ Equivalent to the scripted inspector's `EditAssembly` transaction:
 
 Validation order and messages match `scarpa.agent.ProgramEdit.assembly`, so the
 existing journal v2 `EditAssembly` events and replay outputs are unchanged.
+An instance-derived element (marked `Entity.family_instance_id`) is not
+editable directly: the command fails typed `Unsupported { feature: "edit on
+an instance-derived element" }` — edit its family type through `edit-type`
+instead.
+
+### `edit-type` v1
+
+Edits one numeric parameter of one declared element type and re-resolves every
+instance, through `scarpa.families.set_type_parameter`:
+
+1. `type_id` must name a declared type (`UnknownId { kind: "type", id }`
+   otherwise); `parameter` is one of `length | width | depth | height | sill`
+   (`scarpa.families.TypeParameter`) and must be a parameter of that type kind
+   (`Unsupported { feature: "type parameter" }` otherwise — thickness is not
+   editable in v6 because the declared material stack sums to it);
+2. clones the building into a candidate, applies the edit, re-validates the
+   type record and re-resolves every instance (`scarpa.families.resolve`);
+3. validates the whole candidate and records `before_value_um`,
+   `after_value_um` and `affected_instances` (the number of declared instances
+   of that type) plus the before/after design hashes. One edit propagates
+   deterministically to every instance, report, schedule, sheet and render.
 
 ### `rename-building` v1
 
@@ -221,14 +245,17 @@ No dead API: the SDK is on real execution paths.
 - There is no privileged backdoor: the SDK composes the same public functions
   as every other caller and adds no hidden table writes.
 
-## Phase 2 limits
+## Phase 2–6 limits
 
-- Two commands only: `edit-assembly` and `rename-building`. Phase 1 added read
-  queries (levels, grids, element reports) and cut-view render requests;
-  Phase 2 adds read-only declared-space, schedule and sheet queries
-  (`SpaceReport`, `SpaceSchedule`, `OpeningSchedule`, `TakeoffSchedule`,
-  `Sheet`). No commands yet for spaces, footprints, schedules, sheets,
-  annotations, openings, scenarios or solver runs.
+- Commands: `edit-assembly`, `rename-building` and `edit-type` (Phase 6).
+  Phase 1 added read queries (levels, grids, element reports) and cut-view
+  render requests; Phase 2 adds read-only declared-space, schedule and sheet
+  queries (`SpaceReport`, `SpaceSchedule`, `OpeningSchedule`,
+  `TakeoffSchedule`, `Sheet`); Phase 6 adds `TypeSchedule`, `InstancesByType`
+  and the `edit-type` command. No commands yet for spaces, footprints,
+  schedules, sheets, annotations, openings, scenarios or solver runs, and
+  there is no command that creates or deletes a type or an instance (edit the
+  declarations and call `scarpa.families.resolve`).
 - A sheet is a query result (an SVG value plus typed summary), never a
   persisted document and never part of `design_hash`; the same holds for
   schedules and space reports. They recompute from the building each call.

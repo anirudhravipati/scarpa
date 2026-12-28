@@ -1,6 +1,6 @@
 Scarpa schedule — door/window openings [openings]
 Building: hapco-house-26-4 — HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey
-Model: schema v5 | design 5edc9313d1a6 | units: m, m2, m3 | values printed to 0.001
+Model: schema v6 | design 5edc9313d1a6 | units: m, m2, m3 | values printed to 0.001
 Register: FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building
 Basis: declared door/window openings on declared hosts; width and height are the declared host-frame cut rectangles; area = width x height; sill and
 head are measured from the host's evaluated base z. No frame, sill, head, jamb or reveal is modelled.

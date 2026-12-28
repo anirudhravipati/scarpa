@@ -1,0 +1,1393 @@
+/// Phase 6 — parametric families: typed element templates (types) and placed
+/// instances (schema v6).
+///
+/// A **type** is a named, bounded parameter record: a wall type (boundary
+/// kind, run length, thickness, height, ordered material stack, level-relative
+/// datum), a column type (square section, height, stack, datum), a slab type
+/// (floor/roof kind, thickness, plan width and depth, stack, datum), an
+/// opening type (door/window kind, width, height, sill, infill stack) or a
+/// room type (declared-space width, depth, declared room-envelope height,
+/// default name and an optional authored local footprint profile). Values are
+/// finite integer micrometres (or bounded coefficients) checked against the
+/// existing numeric limits. There are **no free-form formulas, no expressions,
+/// no constraints, no nested families and no type-parameter formulas** in v6:
+/// a parameter is a declared value or it is invalid.
+///
+/// An **instance** places one type on a declared level at an origin + yaw
+/// frame with a small documented override set (nullable per-instance fields;
+/// an absent field inherits the type value). Resolution materialises every
+/// instance into ordinary typed store entries (the same `Component`,
+/// `MaterialStack`, `Assembly`, `Opening` and declared `Space` tables authored
+/// elements use), marked by `Entity.family_instance_id`, so every existing
+/// consumer — element reports, quantities, schedules, the Scene, the renderer
+/// and sheets — evaluates an instance-derived element exactly like an authored
+/// one. In v6 every type kind resolves to exactly one element whose entity id
+/// is the instance id.
+///
+/// A `Building` value in memory is always resolved: `resolve` strips the
+/// instance-derived entries and rebuilds them from the declarations, which is
+/// the deterministic propagation step after a type or instance edit. The
+/// design fingerprint includes the resolved store and the declarations, so a
+/// type edit changes the design hash; an empty declaration list is omitted
+/// from the encoding, so every pre-v6 design hash is unchanged.
+namespace scarpa.families
+
+pub const MAX_TYPES: u64 = 1024
+pub const MAX_FAMILY_INSTANCES: u64 = 1_000_000
+
+fn invalid(detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+}
+
+fn unsupported(feature: str, detail: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+}
+
+fn unknown(kind: str, id: str) -> scarpa.model.ModelError {
+    scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
+}
+
+// ------------------------------------------------------------------- types ----
+
+/// One declared layer of a type's material stack: a material id and its
+/// positive thickness in integer micrometres. No expression: a constant layer.
+@derive(std.Json, std.Eq)
+pub struct TypeLayer {
+    pub material_id: str,
+    pub thickness_um: i64,
+}
+
+/// Datum of a wall/column/slab type relative to the instance's declared level
+/// elevation (plus the instance frame's z offset):
+/// - `LevelBase`: the element base sits at the level elevation and grows up;
+/// - `LevelTop`: the element top sits at the level elevation and hangs down.
+@derive(std.Json, std.Eq, Copy)
+pub enum TypeDatum {
+    LevelBase,
+    LevelTop,
+}
+
+/// Wall or partition type: a rectangular vertical panel. `kind` is the
+/// boundary kind (`Wall` or `Partition`); `length_um` is the nominal run
+/// (panel) length along the instance frame's local +X; the material stack
+/// must sum to `thickness_um`. `environment` is the declared exterior/interior
+/// designation carried to the resolved assembly (never inferred).
+@derive(std.Json, std.Eq)
+pub struct WallType {
+    pub id: str,
+    pub kind: scarpa.model.BoundaryKind,
+    pub length_um: i64,
+    pub thickness_um: i64,
+    pub height_um: i64,
+    pub layers: Vec<TypeLayer>,
+    pub datum: TypeDatum,
+    @std.Json(omit_empty) pub environment: Option<scarpa.contracts.Environment> = .None,
+}
+
+/// Column type: a square-section vertical element centred on its placement
+/// origin. `thickness_um` is the square section side; the material stack must
+/// sum to it.
+@derive(std.Json, std.Eq)
+pub struct ColumnType {
+    pub id: str,
+    pub thickness_um: i64,
+    pub height_um: i64,
+    pub layers: Vec<TypeLayer>,
+    pub datum: TypeDatum,
+    @std.Json(omit_empty) pub environment: Option<scarpa.contracts.Environment> = .None,
+}
+
+/// Slab type: a rectangular horizontal element (`Slab` or `Roof` boundary
+/// kind) with plan width (local X), plan depth (local Y) and thickness. The
+/// material stack must sum to `thickness_um`.
+@derive(std.Json, std.Eq)
+pub struct SlabType {
+    pub id: str,
+    pub kind: scarpa.model.BoundaryKind,
+    pub thickness_um: i64,
+    pub width_um: i64,
+    pub depth_um: i64,
+    pub layers: Vec<TypeLayer>,
+    pub datum: TypeDatum,
+    @std.Json(omit_empty) pub environment: Option<scarpa.contracts.Environment> = .None,
+}
+
+/// Door/window opening type: the cut rectangle (width x height) with its sill
+/// above the level datum and the infill material stack (for example a 24 mm
+/// clear-glass placeholder pane). An opening instance names its host wall
+/// instance; there are no frame, head, jamb or reveal parameters in v6.
+@derive(std.Json, std.Eq)
+pub struct OpeningType {
+    pub id: str,
+    pub kind: scarpa.model.OpeningKind,
+    pub width_um: i64,
+    pub height_um: i64,
+    pub sill_um: i64,
+    pub infill: Vec<TypeLayer>,
+}
+
+/// Declared-space (room) type: a rectangular footprint `width x depth`, or a
+/// non-rectangular footprint declared as a local polygon `profile` whose
+/// bounds must equal `(0,0)..(width,depth)`. `height_um` is the declared room
+/// envelope height used only for the type schedule volume column (footprint
+/// area x declared height — no ceiling is modelled). `name` is the default
+/// declared space name; an instance may override it.
+@derive(std.Json, std.Eq)
+pub struct RoomType {
+    pub id: str,
+    pub width_um: i64,
+    pub depth_um: i64,
+    pub height_um: i64,
+    pub name: str,
+    @std.Json(omit_empty) pub profile: Option<scarpa.profile.Profile2D> = .None,
+}
+
+/// Typed element type record. Every variant carries its named parameters; a
+/// type id is unique across the whole set (a wall type and an opening type can
+/// never share an id).
+@derive(std.Json, std.Eq)
+pub enum ElementType {
+    Wall { value: WallType },
+    Column { value: ColumnType },
+    Slab { value: SlabType },
+    Opening { value: OpeningType },
+    Room { value: RoomType },
+}
+
+pub fn ElementType.id(element_type: ElementType) -> str {
+    match element_type {
+        .Wall { value } => value.id.clone(),
+        .Column { value } => value.id.clone(),
+        .Slab { value } => value.id.clone(),
+        .Opening { value } => value.id.clone(),
+        .Room { value } => value.id.clone(),
+    }
+}
+
+pub fn ElementType.kind_label(element_type: ElementType) -> str {
+    match element_type {
+        .Wall { .. } => "wall",
+        .Column { .. } => "column",
+        .Slab { .. } => "slab",
+        .Opening { .. } => "opening",
+        .Room { .. } => "room",
+    }
+}
+
+// --------------------------------------------------------------- instances ----
+
+/// Placement of one instance relative to its declared level: the origin is in
+/// world XY with z as an offset from the level elevation, and the yaw rotates
+/// the type's local template counterclockwise about +Z (millidegrees;
+/// quarter turns use the exact integer transform, other angles the declared
+/// 1 um rotation rounding).
+@derive(std.Json, std.Eq, Copy)
+pub struct PlacementFrame {
+    pub origin_um: scarpa.model.Point3,
+    pub yaw_millidegrees: i64,
+}
+
+/// The documented per-instance override set: every field is nullable and an
+/// absent field inherits the type value. Which fields a type kind accepts is
+/// fixed and checked: an override the kind does not support fails typed
+/// `Unsupported`, never silently ignored. Values are bounded micrometres
+/// (length/width/depth/height/thickness/positive, sill nonnegative, name
+/// nonempty, boundary_ids nonempty); a room instance requires its
+/// `boundary_ids` override because declared space boundaries are never
+/// inferred.
+@derive(std.Json, std.Eq)
+pub struct InstanceOverrides {
+    @std.Json(omit_empty) pub length_um: Option<i64> = .None,
+    @std.Json(omit_empty) pub width_um: Option<i64> = .None,
+    @std.Json(omit_empty) pub depth_um: Option<i64> = .None,
+    @std.Json(omit_empty) pub height_um: Option<i64> = .None,
+    @std.Json(omit_empty) pub thickness_um: Option<i64> = .None,
+    @std.Json(omit_empty) pub sill_um: Option<i64> = .None,
+    @std.Json(omit_empty) pub name: Option<str> = .None,
+    @std.Json(omit_empty) pub boundary_ids: Option<Vec<str>> = .None,
+}
+
+/// One placed instance of one declared type. `host_id` is present only for
+/// opening instances and names the host wall instance (which must be declared
+/// earlier in the instance list). The instance id is the resolved element's
+/// entity id.
+@derive(std.Json, std.Eq)
+pub struct FamilyInstance {
+    pub id: str,
+    pub type_id: str,
+    pub level_id: str,
+    pub frame: PlacementFrame,
+    @std.Json(omit_empty) pub host_id: Option<str> = .None,
+    @std.Json(omit_empty) pub overrides: Option<InstanceOverrides> = .None,
+}
+
+/// The documented override field names of one override record, in fixed order.
+pub fn override_fields(overrides: Option<InstanceOverrides>) -> Vec<str> {
+    let fields: Vec<str> = []
+    match overrides {
+        .None => {},
+        .Some(value) => {
+            if value.length_um is .Some(_) { fields.push("length_um") }
+            if value.width_um is .Some(_) { fields.push("width_um") }
+            if value.depth_um is .Some(_) { fields.push("depth_um") }
+            if value.height_um is .Some(_) { fields.push("height_um") }
+            if value.thickness_um is .Some(_) { fields.push("thickness_um") }
+            if value.sill_um is .Some(_) { fields.push("sill_um") }
+            if value.name is .Some(_) { fields.push("name") }
+            if value.boundary_ids is .Some(_) { fields.push("boundary_ids") }
+        },
+    }
+    fields
+}
+
+fn empty_overrides() -> InstanceOverrides {
+    InstanceOverrides {}
+}
+
+fn instance_overrides(instance: FamilyInstance) -> InstanceOverrides {
+    match instance.overrides {
+        .Some(value) => value.clone(),
+        .None => empty_overrides(),
+    }
+}
+
+fn inherited_i64(value: Option<i64>, fallback: i64) -> i64 {
+    match value {
+        .Some(found) => found,
+        .None => fallback,
+    }
+}
+
+fn inherited_name(value: Option<str>, fallback: str) -> str {
+    match value {
+        .Some(found) => found.clone(),
+        .None => fallback.clone(),
+    }
+}
+
+/// Find a declared type by id (first match; ids are validated unique).
+pub fn find_type(types: [ElementType], id: str) -> Option<ElementType> {
+    for element_type in types {
+        if ElementType.id(element_type) == id { return .Some(element_type.clone()) }
+    }
+    .None
+}
+
+// ------------------------------------------------------ type validation ----
+
+fn coordinate_limit_um() -> i64 {
+    scarpa.geometry.COORDINATE_LIMIT_UM
+}
+
+fn check_positive_dimension(value: i64, label: str) -> () fails { scarpa.model.ModelError } {
+    if value <= 0 { fail invalid("${label} must be positive") }
+    if value > coordinate_limit_um() {
+        fail unsupported("type dimensions outside bounded micrometres", "${label} must be at most 1e15 micrometres")
+    }
+}
+
+fn check_nonnegative_dimension(value: i64, label: str) -> () fails { scarpa.model.ModelError } {
+    if value < 0 { fail invalid("${label} must be nonnegative") }
+    if value > coordinate_limit_um() {
+        fail unsupported("type dimensions outside bounded micrometres", "${label} must be at most 1e15 micrometres")
+    }
+}
+
+fn layer_total_um(layers: [TypeLayer], label: str) -> i64 fails { scarpa.model.ModelError } {
+    let total: i64 = 0
+    for i in 0..layers.len() {
+        let layer = layers[i]
+        if layer.thickness_um <= 0 { fail invalid("${label} layer ${i} thickness must be positive") }
+        if layer.thickness_um > coordinate_limit_um() {
+            fail unsupported("type dimensions outside bounded micrometres", "${label} layer ${i} thickness must be at most 1e15 micrometres")
+        }
+        total = scarpa.geometry.checked_add_um(total, layer.thickness_um)?
+    }
+    total
+}
+
+fn check_layers(layers: [TypeLayer], materials: [scarpa.fields.Material], label: str) -> () fails { scarpa.model.ModelError } {
+    if layers.len() == 0 { fail invalid("${label} needs at least one material layer") }
+    for i in 0..layers.len() {
+        let layer = layers[i]
+        if layer.material_id.trim().is_empty() { fail invalid("${label} layer ${i} needs a nonempty material id") }
+        let known = false
+        for material in materials { if material.id == layer.material_id { known = true } }
+        if !known { fail unknown("material", layer.material_id) }
+    }
+}
+
+fn check_tiled_stack(layers: [TypeLayer], materials: [scarpa.fields.Material], thickness_um: i64, label: str) -> () fails { scarpa.model.ModelError } {
+    check_layers(layers, materials, label)?
+    let total = layer_total_um(layers, label)?
+    if total != thickness_um {
+        fail invalid("${label} material stack thickness ${total} um disagrees with its declared thickness ${thickness_um} um; the declared stack must sum to the thickness (no restacking formula exists in v6)")
+    }
+}
+
+fn check_room_profile(element_type: RoomType, label: str) -> () fails { scarpa.model.ModelError } {
+    match element_type.profile {
+        .None => {},
+        .Some(profile) => {
+            profile.validate() catch {
+                scarpa.model.ModelError.InvalidModel { detail } => fail invalid("${label} profile: $detail"),
+                scarpa.model.ModelError.Unsupported { feature, detail } => fail unsupported(feature.clone(), "${label} profile: $detail"),
+                _ => ?,
+            }
+            let (min_x, min_y, max_x, max_y) = profile.bounds_um()?
+            if min_x != 0 || min_y != 0 || max_x != element_type.width_um || max_y != element_type.depth_um {
+                fail invalid("${label} profile bounds must be (0,0)..(${element_type.width_um},${element_type.depth_um}) um to match its declared width and depth")
+            }
+        },
+    }
+}
+
+/// Validate every declared type: unique nonempty ids, positive bounded
+/// dimensions, known materials, layer stacks that sum to the geometric
+/// thickness (wall/column/slab), a valid room polygon inside its declared
+/// width x depth. Everything invalid fails typed; nothing is clamped.
+pub fn validate_types(types: [ElementType], materials: [scarpa.fields.Material]) -> () fails { scarpa.model.ModelError } {
+    if types.len() > MAX_TYPES { fail invalid("building declares more than ${MAX_TYPES} element types") }
+    let ids = Set.new<str>()
+    for element_type in types {
+        let id = ElementType.id(element_type)
+        if id.trim().is_empty() || !ids.insert(id.clone()) {
+            fail invalid("element type ids must be nonempty and unique (${id} repeats or is empty)")
+        }
+        match element_type {
+            .Wall { value } => {
+                let label = "wall type ${id}"
+                if value.kind != .Wall && value.kind != .Partition {
+                    fail invalid("wall type ${id} boundary kind must be Wall or Partition")
+                }
+                check_positive_dimension(value.length_um, "${label} length")?
+                check_positive_dimension(value.thickness_um, "${label} thickness")?
+                check_positive_dimension(value.height_um, "${label} height")?
+                check_tiled_stack(value.layers, materials, value.thickness_um, label)?
+            },
+            .Column { value } => {
+                let label = "column type ${id}"
+                check_positive_dimension(value.thickness_um, "${label} section thickness")?
+                check_positive_dimension(value.height_um, "${label} height")?
+                check_tiled_stack(value.layers, materials, value.thickness_um, label)?
+            },
+            .Slab { value } => {
+                let label = "slab type ${id}"
+                if value.kind != .Slab && value.kind != .Roof {
+                    fail invalid("slab type ${id} boundary kind must be Slab or Roof")
+                }
+                check_positive_dimension(value.thickness_um, "${label} thickness")?
+                check_positive_dimension(value.width_um, "${label} width")?
+                check_positive_dimension(value.depth_um, "${label} depth")?
+                check_tiled_stack(value.layers, materials, value.thickness_um, label)?
+            },
+            .Opening { value } => {
+                let label = "opening type ${id}"
+                check_positive_dimension(value.width_um, "${label} width")?
+                check_positive_dimension(value.height_um, "${label} height")?
+                check_nonnegative_dimension(value.sill_um, "${label} sill")?
+                check_layers(value.infill, materials, "${label} infill")?
+                let _ = layer_total_um(value.infill, "${label} infill")?
+            },
+            .Room { value } => {
+                let label = "room type ${id}"
+                check_positive_dimension(value.width_um, "${label} width")?
+                check_positive_dimension(value.depth_um, "${label} depth")?
+                check_positive_dimension(value.height_um, "${label} height")?
+                if value.name.trim().is_empty() { fail invalid("room type ${id} needs a nonempty default name") }
+                check_room_profile(value, label)?
+            },
+        }
+    }
+}
+
+// -------------------------------------------------- instance validation ----
+
+fn override_value_checks(instance: FamilyInstance, overrides: InstanceOverrides) -> () fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    match overrides.length_um { .Some(v) => check_positive_dimension(v, "instance ${id} length_um override")?, .None => {} }
+    match overrides.width_um { .Some(v) => check_positive_dimension(v, "instance ${id} width_um override")?, .None => {} }
+    match overrides.depth_um { .Some(v) => check_positive_dimension(v, "instance ${id} depth_um override")?, .None => {} }
+    match overrides.height_um { .Some(v) => check_positive_dimension(v, "instance ${id} height_um override")?, .None => {} }
+    match overrides.thickness_um { .Some(v) => check_positive_dimension(v, "instance ${id} thickness_um override")?, .None => {} }
+    match overrides.sill_um { .Some(v) => check_nonnegative_dimension(v, "instance ${id} sill_um override")?, .None => {} }
+    match overrides.name {
+        .Some(value) => if value.trim().is_empty() { fail invalid("instance ${id} name override must be nonempty") },
+        .None => {},
+    }
+    match overrides.boundary_ids {
+        .Some(ids) => {
+            if ids.len() == 0 { fail invalid("instance ${id} boundary_ids override must declare at least one boundary") }
+            for boundary_id in ids {
+                if boundary_id.trim().is_empty() { fail invalid("instance ${id} boundary_ids override has an empty boundary id") }
+            }
+        },
+        .None => {},
+    }
+}
+
+fn reject_overrides(instance: FamilyInstance, overrides: InstanceOverrides, kind_label: str) -> () fails { scarpa.model.ModelError } {
+    let fields = override_fields(.Some(overrides.clone()))
+    for field in fields {
+        fail unsupported("instance override", "override ${field} is not supported for ${kind_label} type ${instance.type_id} (instance ${instance.id}); supported overrides are fixed per type kind and an unsupported override is never ignored")
+    }
+}
+
+fn reject_unsupported_override(instance: FamilyInstance, overrides: InstanceOverrides, supported: [str], kind_label: str) -> () fails { scarpa.model.ModelError } {
+    let fields = override_fields(.Some(overrides.clone()))
+    for field in fields {
+        let accepted = false
+        for candidate in supported { if candidate == field { accepted = true } }
+        if !accepted {
+            fail unsupported("instance override", "override ${field} is not supported for ${kind_label} type ${instance.type_id} (instance ${instance.id}); an unsupported override is never silently ignored")
+        }
+    }
+}
+
+/// Validate every declared instance against the declared types, levels and
+/// authored entities: unique nonempty ids that do not collide with authored
+/// entities, an existing type (`UnknownId { kind: "type" }`) and level
+/// (`UnknownId { kind: "level" }`), bounded frame origins, a host wall
+/// instance declared earlier for every opening instance, and the fixed
+/// per-kind override policy. Unsupported combinations (override fields a kind
+/// does not accept, an opening instance hosted on an authored element, a
+/// nonzero opening yaw) fail typed `Unsupported`.
+pub fn validate_instances(
+    types: [ElementType],
+    instances: [FamilyInstance],
+    levels: [scarpa.datums.Level],
+    entities: [scarpa.ecs.Entity],
+) -> () fails { scarpa.model.ModelError } {
+    if instances.len() > MAX_FAMILY_INSTANCES {
+        fail invalid("building declares more than ${MAX_FAMILY_INSTANCES} family instances")
+    }
+    let type_map = Map.new<str, u64>()
+    for i in 0..types.len() { type_map.insert(ElementType.id(types[i]), i) }
+    let authored_ids = Set.new<str>()
+    for entity in entities {
+        if entity.family_instance_id is .None { authored_ids.insert(entity.id.clone()) }
+    }
+    let instance_ids = Set.new<str>()
+    for i in 0..instances.len() {
+        let instance = instances[i]
+        let id = instance.id.clone()
+        if id.trim().is_empty() || !instance_ids.insert(id.clone()) {
+            fail invalid("family instance ids must be nonempty and unique (${id} repeats or is empty)")
+        }
+        if authored_ids.contains(id) {
+            fail invalid("family instance ${id} collides with an authored entity of the same id; an instance id must be its own resolved element id")
+        }
+        let .Some(type_index) = type_map.lookup(instance.type_id) else { fail unknown("type", instance.type_id) }
+        let element_type = types[type_index]
+        if scarpa.datums.find_level(levels, instance.level_id) is .None { fail unknown("level", instance.level_id) }
+        let origin = instance.frame.origin_um
+        if !scarpa.geometry.coordinate_in_range_um(origin.x_um) || !scarpa.geometry.coordinate_in_range_um(origin.y_um) || !scarpa.geometry.coordinate_in_range_um(origin.z_um) {
+            fail unsupported("instance frame outside bounded micrometres", "family instance ${id} origin must lie within +/-1e15 micrometres")
+        }
+        let overrides = instance_overrides(instance)
+        match element_type {
+            .Wall { .. } => {
+                reject_unsupported_override(instance, overrides, ["length_um", "height_um"], "wall")?
+                override_value_checks(instance, overrides)?
+                if instance.host_id is .Some(_) {
+                    fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+                }
+            },
+            .Column { .. } => {
+                reject_unsupported_override(instance, overrides, ["height_um"], "column")?
+                override_value_checks(instance, overrides)?
+                if instance.host_id is .Some(_) {
+                    fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+                }
+            },
+            .Slab { .. } => {
+                reject_unsupported_override(instance, overrides, ["width_um", "depth_um"], "slab")?
+                override_value_checks(instance, overrides)?
+                if instance.host_id is .Some(_) {
+                    fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+                }
+            },
+            .Room { .. } => {
+                reject_unsupported_override(instance, overrides, ["width_um", "depth_um", "height_um", "name", "boundary_ids"], "room")?
+                override_value_checks(instance, overrides)?
+                if overrides.boundary_ids is .None {
+                    fail invalid("room instance ${id} requires a boundary_ids override; declared space boundaries are never inferred")
+                }
+                if instance.host_id is .Some(_) {
+                    fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+                }
+            },
+            .Opening { .. } => {
+                reject_unsupported_override(instance, overrides, ["width_um", "height_um", "sill_um"], "opening")?
+                override_value_checks(instance, overrides)?
+                if instance.frame.yaw_millidegrees % 360_000 != 0 {
+                    fail unsupported("opening instance placement yaw", "opening instance ${id} yaw must be a full turn (0); openings are placed in their host frame, never rotated independently")
+                }
+                if origin.y_um != 0 {
+                    fail invalid("opening instance ${id} frame y_um must be 0; an opening is positioned by its host u (x_um) and a level-relative z_um offset")
+                }
+                let .Some(host_id) = instance.host_id else {
+                    fail invalid("opening instance ${id} requires host_id naming its host wall instance")
+                }
+                let host_index: u64 = i
+                let found_host = false
+                for j in 0..instances.len() {
+                    if instances[j].id == host_id {
+                        host_index = j
+                        found_host = true
+                    }
+                }
+                if found_host {
+                    if host_index >= i {
+                        fail invalid("opening instance ${id} must be declared after its host wall instance ${host_id}")
+                    }
+                    let host_type = instances[host_index].type_id
+                    let .Some(host_type_index) = type_map.lookup(host_type) else { fail unknown("type", host_type) }
+                    match types[host_type_index] {
+                        .Wall { .. } => {},
+                        _ => fail invalid("opening instance ${id} host ${host_id} is not a wall-family instance"),
+                    }
+                } else if authored_ids.contains(host_id) {
+                    fail unsupported("opening instance host", "opening instance ${id} would host on the authored element ${host_id}; in v6 an opening instance hosts only on a wall-family instance — author the opening directly on an authored host")
+                } else {
+                    fail unknown("opening host", host_id)
+                }
+            },
+        }
+    }
+}
+
+// -------------------------------------------------- derived-table rebuild ----
+
+/// Remove every instance-derived entity and its component entries (entities
+/// carrying `family_instance_id`) from a store, keeping only the declared
+/// tables. The returned store has an empty index; the caller reindexes it.
+fn strip_marked(store: scarpa.ecs.Store) -> scarpa.ecs.Store {
+    let marked = Set.new<str>()
+    let entities: Vec<scarpa.ecs.Entity> = []
+    for entity in store.entities {
+        if entity.family_instance_id is .Some(_) { marked.insert(entity.id.clone()) } else { entities.push(entity.clone()) }
+    }
+    if marked.len() == 0 { return store.clone() }
+    let out = scarpa.ecs.Store.empty()
+    out.entities = entities
+    for entry in store.geometry { if !marked.contains(entry.entity_id) { out.geometry.push(entry.clone()) } }
+    for entry in store.material_stacks { if !marked.contains(entry.entity_id) { out.material_stacks.push(entry.clone()) } }
+    for entry in store.optics { if !marked.contains(entry.entity_id) { out.optics.push(entry.clone()) } }
+    for entry in store.thermal { if !marked.contains(entry.entity_id) { out.thermal.push(entry.clone()) } }
+    for entry in store.structure { if !marked.contains(entry.entity_id) { out.structure.push(entry.clone()) } }
+    for entry in store.openings { if !marked.contains(entry.entity_id) { out.openings.push(entry.clone()) } }
+    for entry in store.agents { if !marked.contains(entry.entity_id) { out.agents.push(entry.clone()) } }
+    for entry in store.spaces { if !marked.contains(entry.entity_id) { out.spaces.push(entry.clone()) } }
+    for entry in store.assemblies { if !marked.contains(entry.entity_id) { out.assemblies.push(entry.clone()) } }
+    for entry in store.instances { if !marked.contains(entry.entity_id) { out.instances.push(entry.clone()) } }
+    for entry in store.custom { if !marked.contains(entry.entity_id) { out.custom.push(entry.clone()) } }
+    for entry in store.level_refs { if !marked.contains(entry.entity_id) { out.level_refs.push(entry.clone()) } }
+    for entry in store.grid_refs { if !marked.contains(entry.entity_id) { out.grid_refs.push(entry.clone()) } }
+    for port in store.ports { if !marked.contains(port.owner_id) { out.ports.push(port.clone()) } }
+    for relation in store.relations { out.relations.push(relation.clone()) }
+    out
+}
+
+fn stack_from_layers(layers: [TypeLayer]) -> scarpa.fields.MaterialStack {
+    let material_layers: Vec<scarpa.fields.MaterialLayer> = []
+    for layer in layers {
+        material_layers.push(scarpa.fields.MaterialLayer { material_id: layer.material_id.clone(), thickness_um: layer.thickness_um })
+    }
+    scarpa.fields.MaterialStack.constant(material_layers)
+}
+
+fn assembly_from_layers(id: str, layers: [TypeLayer], datum: scarpa.contracts.ReferenceFace, environment: Option<scarpa.contracts.Environment>) -> scarpa.contracts.Assembly {
+    let refs: Vec<scarpa.contracts.LayerReference> = []
+    for i in 0..layers.len() {
+        refs.push(scarpa.contracts.LayerReference {
+            layer_index: i,
+            material_id: layers[i].material_id.clone(),
+            attachment: if i == 0 { .Substrate } else { .Bonded },
+        })
+    }
+    scarpa.contracts.Assembly {
+        substrate_id: id.clone(),
+        layers: refs,
+        policy: scarpa.contracts.LayerPolicy { datum: datum, growth: .Inward, build_up: .FixedEnvelope },
+        environment: environment,
+    }
+}
+
+@derive(Copy)
+struct PlacedRect {
+    min_x_um: i64,
+    min_y_um: i64,
+    max_x_um: i64,
+    max_y_um: i64,
+}
+
+/// Rotate one local template corner by the placement yaw and translate it to
+/// world XY (checked arithmetic; quarter turns stay exact integers).
+fn placed_corner(x_um: i64, y_um: i64, frame: PlacementFrame) -> scarpa.model.Point2 fails { scarpa.model.ModelError } {
+    let rotated = scarpa.contracts.rotate_xy_um(x_um, y_um, frame.yaw_millidegrees)?
+    scarpa.model.Point2 {
+        x_um: scarpa.geometry.checked_add_um(rotated.x_um, frame.origin_um.x_um)?,
+        y_um: scarpa.geometry.checked_add_um(rotated.y_um, frame.origin_um.y_um)?,
+    }
+}
+
+fn placed_rect(x0: i64, y0: i64, x1: i64, y1: i64, frame: PlacementFrame) -> PlacedRect fails { scarpa.model.ModelError } {
+    let first = placed_corner(x0, y0, frame)?
+    let min_x = first.x_um
+    let min_y = first.y_um
+    let max_x = first.x_um
+    let max_y = first.y_um
+    for corner in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
+        let point = placed_corner(corner.0, corner.1, frame)?
+        if point.x_um < min_x { min_x = point.x_um }
+        if point.x_um > max_x { max_x = point.x_um }
+        if point.y_um < min_y { min_y = point.y_um }
+        if point.y_um > max_y { max_y = point.y_um }
+    }
+    PlacedRect { min_x_um: min_x, min_y_um: min_y, max_x_um: max_x, max_y_um: max_y }
+}
+
+fn placement_frame(instance_id: str, frame: PlacementFrame, base_z_um: i64) -> scarpa.contracts.Frame {
+    scarpa.contracts.Frame {
+        id: "instance:${instance_id}",
+        convention: .RightHandedZUp,
+        azimuth_convention: .CounterclockwiseFromLocalX,
+        yaw_millidegrees: frame.yaw_millidegrees,
+        origin_um: scarpa.model.Point3 { x_um: frame.origin_um.x_um, y_um: frame.origin_um.y_um, z_um: base_z_um },
+    }
+}
+
+fn push_derived_entity(mut store: scarpa.ecs.Store, id: str, kind: scarpa.ecs.EntityKind, kernels: [scarpa.ecs.Kernel]) -> () {
+    let registered: Vec<scarpa.ecs.Kernel> = []
+    for kernel in kernels { registered.push(kernel) }
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: kind, kernels: registered, family_instance_id: .Some(id.clone()) })
+}
+
+/// Base and top z of a wall/column/slab element from its level elevation, the
+/// instance frame z offset, its type datum and its vertical extent.
+fn vertical_span(elevation_um: i64, offset_z_um: i64, datum: TypeDatum, extent_um: i64) -> (i64, i64) fails { scarpa.model.ModelError } {
+    let anchor = scarpa.geometry.checked_add_um(elevation_um, offset_z_um)?
+    match datum {
+        .LevelBase => {
+            let top = scarpa.geometry.checked_add_um(anchor, extent_um)?
+            (anchor, top)
+        },
+        .LevelTop => {
+            let base = scarpa.geometry.checked_add_um(anchor, -extent_um)?
+            (base, anchor)
+        },
+    }
+}
+
+fn derive_wall(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: WallType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    let overrides = instance_overrides(instance)
+    let length = inherited_i64(overrides.length_um, value.length_um)
+    let height = inherited_i64(overrides.height_um, value.height_um)
+    let (base_z, top_z) = vertical_span(elevation_um, instance.frame.origin_um.z_um, value.datum, height)?
+    let baked = scarpa.contracts.yaw_is_quarter_turn(instance.frame.yaw_millidegrees)
+    let tree = if baked {
+        let rect = placed_rect(0, 0, length, value.thickness_um, instance.frame)?
+        if rect.max_x_um <= rect.min_x_um || rect.max_y_um <= rect.min_y_um {
+            fail invalid("wall instance ${id} placement produces a degenerate rectangle")
+        }
+        let placed = scarpa.geometry.checked_rectangle(rect.min_x_um, rect.min_y_um, rect.max_x_um, rect.max_y_um)?
+        scarpa.geometry.extrusion(placed, base_z, top_z - base_z)?
+    } else {
+        let local = scarpa.geometry.checked_rectangle(0, 0, length, value.thickness_um)?
+        let tree = scarpa.geometry.extrusion(local, 0, height)?
+        tree
+    }
+    let source_frame = if baked { scarpa.contracts.Frame.local_frame() } else { placement_frame(id, instance.frame, base_z) }
+    push_derived_entity(mut store, id, .Boundary { kind: value.kind }, [.Geometry, .Quantities])
+    geometry_idx.insert(id.clone(), store.geometry.len())
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: tree, frame: source_frame, datum: .NegativeY, representation: .Nominal },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_from_layers(value.layers)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_from_layers(id, value.layers, .NegativeY, value.environment)))
+    store.level_refs.push(scarpa.ecs.record(id, instance.level_id))
+}
+
+fn derive_column(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: ColumnType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    let overrides = instance_overrides(instance)
+    let section = value.thickness_um
+    let height = inherited_i64(overrides.height_um, value.height_um)
+    let (base_z, top_z) = vertical_span(elevation_um, instance.frame.origin_um.z_um, value.datum, height)?
+    let half = section / 2
+    let lo = -half
+    let hi = section - half
+    let baked = scarpa.contracts.yaw_is_quarter_turn(instance.frame.yaw_millidegrees)
+    let tree = if baked {
+        let rect = placed_rect(lo, lo, hi, hi, instance.frame)?
+        if rect.max_x_um <= rect.min_x_um || rect.max_y_um <= rect.min_y_um {
+            fail invalid("column instance ${id} placement produces a degenerate rectangle")
+        }
+        let placed = scarpa.geometry.checked_rectangle(rect.min_x_um, rect.min_y_um, rect.max_x_um, rect.max_y_um)?
+        scarpa.geometry.extrusion(placed, base_z, top_z - base_z)?
+    } else {
+        let local = scarpa.geometry.checked_rectangle(lo, lo, hi, hi)?
+        scarpa.geometry.extrusion(local, 0, height)?
+    }
+    let source_frame = if baked { scarpa.contracts.Frame.local_frame() } else { placement_frame(id, instance.frame, base_z) }
+    push_derived_entity(mut store, id, .Boundary { kind: .Column }, [.Geometry, .Quantities])
+    geometry_idx.insert(id.clone(), store.geometry.len())
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: tree, frame: source_frame, datum: .NegativeY, representation: .Nominal },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_from_layers(value.layers)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_from_layers(id, value.layers, .NegativeY, value.environment)))
+    store.level_refs.push(scarpa.ecs.record(id, instance.level_id))
+}
+
+fn derive_slab(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: SlabType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    let overrides = instance_overrides(instance)
+    let width = inherited_i64(overrides.width_um, value.width_um)
+    let depth = inherited_i64(overrides.depth_um, value.depth_um)
+    let (base_z, top_z) = vertical_span(elevation_um, instance.frame.origin_um.z_um, value.datum, value.thickness_um)?
+    let baked = scarpa.contracts.yaw_is_quarter_turn(instance.frame.yaw_millidegrees)
+    let tree = if baked {
+        let rect = placed_rect(0, 0, width, depth, instance.frame)?
+        if rect.max_x_um <= rect.min_x_um || rect.max_y_um <= rect.min_y_um {
+            fail invalid("slab instance ${id} placement produces a degenerate rectangle")
+        }
+        let placed = scarpa.geometry.checked_rectangle(rect.min_x_um, rect.min_y_um, rect.max_x_um, rect.max_y_um)?
+        scarpa.geometry.extrusion(placed, base_z, top_z - base_z)?
+    } else {
+        let local = scarpa.geometry.checked_rectangle(0, 0, width, depth)?
+        scarpa.geometry.extrusion(local, 0, value.thickness_um)?
+    }
+    let source_frame = if baked { scarpa.contracts.Frame.local_frame() } else { placement_frame(id, instance.frame, base_z) }
+    push_derived_entity(mut store, id, .Boundary { kind: value.kind }, [.Geometry, .Quantities])
+    geometry_idx.insert(id.clone(), store.geometry.len())
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: tree, frame: source_frame, datum: .PositiveZ, representation: .Nominal },
+        surface: .Plan,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_from_layers(value.layers)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_from_layers(id, value.layers, .PositiveZ, value.environment)))
+    store.level_refs.push(scarpa.ecs.record(id, instance.level_id))
+}
+
+fn derive_opening(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, instance: FamilyInstance, value: OpeningType, elevation_um: i64) -> () fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    let overrides = instance_overrides(instance)
+    let width = inherited_i64(overrides.width_um, value.width_um)
+    let height = inherited_i64(overrides.height_um, value.height_um)
+    let sill = inherited_i64(overrides.sill_um, value.sill_um)
+    let .Some(host_id) = instance.host_id else { fail invalid("opening instance ${id} requires host_id naming its host wall instance") }
+    let .Some(host_geometry_index) = geometry_idx.lookup(host_id) else {
+        fail unknown("opening host", host_id)
+    }
+    let host = store.geometry[host_geometry_index].value.clone()
+    if host.source.tree.has_profile_operation() {
+        fail unsupported("declared opening entities on profile-extrusion hosts", "opening instance ${id} hosts on profile-extrusion host ${host_id}; rectangular door/window openings with infill require rectangular Extrusion hosts")
+    }
+    let host_frame = host.source.frame
+    if host_frame.yaw_millidegrees % 360_000 != 0 || host_frame.origin_um.x_um != 0 || host_frame.origin_um.y_um != 0 || host_frame.origin_um.z_um != 0 {
+        fail unsupported("opening on transformed host frame", "opening instance ${id} hosts on ${host_id}, whose placement frame is not the identity local frame; opening coordinates are local — place the host with a quarter-turn yaw or author a transformed opening recipe")
+    }
+    let outer = scarpa.relations.outer_prism(host)?
+    let min_v = scarpa.geometry.checked_add_um(scarpa.geometry.checked_add_um(elevation_um, instance.frame.origin_um.z_um)?, sill)?
+    let opening_rect = scarpa.geometry.checked_opening_rectangle(instance.frame.origin_um.x_um, min_v, width, height)?
+    let top_v = scarpa.geometry.checked_add_um(min_v, height)?
+    if opening_rect.min.x_um < outer.rectangle.min.x_um || opening_rect.max.x_um > outer.rectangle.max.x_um
+        || min_v < outer.base_z_um || top_v > outer.top_z_um {
+        fail invalid("opening instance ${id} (u ${opening_rect.min.x_um}..${opening_rect.max.x_um} um, z ${min_v}..${top_v} um) exceeds its declared outer host prism ${host_id} (x ${outer.rectangle.min.x_um}..${outer.rectangle.max.x_um} um, z ${outer.base_z_um}..${outer.top_z_um} um)")
+    }
+    let cut_rect = scarpa.geometry.checked_rectangle(opening_rect.min.x_um, outer.rectangle.min.y_um, opening_rect.max.x_um, outer.rectangle.max.y_um)?
+    let tree = host.source.tree.clone()
+    let cut_id = tree.nodes.len()
+    tree.nodes.push(scarpa.geometry.Node {
+        id: cut_id,
+        operation: .Extrusion { rectangle: cut_rect, base_z_um: min_v, height_um: height },
+    })
+    tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+    tree.root = cut_id + 1
+    let updated_host = host.clone()
+    updated_host.source.tree = tree
+    let host_entry = store.geometry[host_geometry_index]
+    store.geometry[host_geometry_index] = scarpa.ecs.record(host_entry.entity_id.clone(), updated_host)
+    push_derived_entity(mut store, id, .Opening, [.Openings])
+    store.openings.push(scarpa.ecs.record(id.clone(), scarpa.ecs.Opening {
+        host_entity_id: host_id.clone(),
+        kind: value.kind,
+        placement_policy: .AbsoluteInHostFrame,
+        cut_node_id: .Some(cut_id),
+        min_u_um: opening_rect.min.x_um,
+        min_v_um: opening_rect.min.y_um,
+        width_um: width,
+        height_um: height,
+    }))
+    let infill_depth = layer_total_um(value.infill, "opening type ${value.id} infill")?
+    let pane_y1 = scarpa.geometry.checked_add_um(outer.rectangle.min.y_um, infill_depth)?
+    let pane_rect = scarpa.geometry.checked_rectangle(opening_rect.min.x_um, outer.rectangle.min.y_um, opening_rect.max.x_um, pane_y1)?
+    let pane_tree = scarpa.geometry.extrusion(pane_rect, min_v, height)?
+    geometry_idx.insert(id.clone(), store.geometry.len())
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe { tree: pane_tree, frame: scarpa.contracts.Frame.local_frame(), datum: .NegativeY, representation: .Nominal },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_from_layers(value.infill)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_from_layers(id, value.infill, .NegativeY, .None)))
+    store.level_refs.push(scarpa.ecs.record(id, instance.level_id))
+}
+
+fn transform_ring_point(x_um: i64, y_um: i64, frame: PlacementFrame) -> scarpa.model.Point2 fails { scarpa.model.ModelError } {
+    placed_corner(x_um, y_um, frame)?
+}
+
+fn transform_ring(ring: scarpa.profile.ProfileRing, frame: PlacementFrame) -> scarpa.profile.ProfileRing fails { scarpa.model.ModelError } {
+    let start = transform_ring_point(ring.start.x_um, ring.start.y_um, frame)?
+    let segments: Vec<scarpa.profile.RingSegment> = []
+    for segment in ring.segments {
+        match segment {
+            .Line { to } => {
+                let mapped = transform_ring_point(to.x_um, to.y_um, frame)?
+                segments.push(scarpa.profile.RingSegment.Line { to: mapped })
+            },
+            .Arc { to, sweep_millidegrees } => {
+                let mapped = transform_ring_point(to.x_um, to.y_um, frame)?
+                segments.push(scarpa.profile.RingSegment.Arc { to: mapped, sweep_millidegrees: sweep_millidegrees })
+            },
+        }
+    }
+    scarpa.profile.ProfileRing { start: start, segments: segments }
+}
+
+fn room_footprint(value: RoomType, instance: FamilyInstance) -> scarpa.profile.Profile2D fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    let frame = instance.frame
+    let overrides = instance_overrides(instance)
+    let width = inherited_i64(overrides.width_um, value.width_um)
+    let depth = inherited_i64(overrides.depth_um, value.depth_um)
+    // An authored local polygon is placed by the instance frame; a rectangular
+    // type is built from width x depth in the same frame.
+    let local = match value.profile {
+        .Some(profile) => profile.clone(),
+        .None => scarpa.profile.rect_profile(0, 0, width, depth)?,
+    }
+    if frame.origin_um.x_um == 0 && frame.origin_um.y_um == 0 && frame.yaw_millidegrees % 360_000 == 0 {
+        return local
+    }
+    if !scarpa.contracts.yaw_is_quarter_turn(frame.yaw_millidegrees) {
+        fail unsupported("rotated room footprint", "room instance ${id} yaw must be a quarter turn; a declared space footprint is placed by exact quarter-turn transforms only in v6")
+    }
+    let holes: Vec<scarpa.profile.ProfileRing> = []
+    for hole in local.holes { holes.push(transform_ring(hole, frame)?) }
+    scarpa.profile.Profile2D { outer: transform_ring(local.outer, frame)?, holes: holes }
+}
+
+fn derive_room(mut store: scarpa.ecs.Store, instance: FamilyInstance, value: RoomType) -> () fails { scarpa.model.ModelError } {
+    let id = instance.id.clone()
+    let overrides = instance_overrides(instance)
+    let footprint = room_footprint(value, instance)?
+    let .Some(boundary_ids) = overrides.boundary_ids else {
+        fail invalid("room instance ${id} requires a boundary_ids override; declared space boundaries are never inferred")
+    }
+    let name = inherited_name(overrides.name, value.name)
+    push_derived_entity(mut store, id, .Space, [])
+    store.spaces.push(scarpa.ecs.record(id.clone(), scarpa.contracts.Space {
+        id: id.clone(),
+        name: name,
+        boundary_ids: boundary_ids,
+        closure: .DeclaredBoundaries,
+        footprint: .Some(footprint),
+        level_id: .Some(instance.level_id.clone()),
+    }))
+}
+
+/// Derive every instance into a fresh store fragment, in declaration order.
+/// Preconditions (established by `validate_instances`): every type id, level
+/// id and opening host resolves; a host wall instance precedes its opening
+/// instances; every override field is supported and valid.
+fn derive_all(building: scarpa.model.Building) -> scarpa.ecs.Store fails { scarpa.model.ModelError } {
+    let derived = scarpa.ecs.Store.empty()
+    let type_map = Map.new<str, u64>()
+    for i in 0..building.types.len() { type_map.insert(ElementType.id(building.types[i]), i) }
+    let geometry_idx = Map.new<str, u64>()
+    for instance in building.instances {
+        let .Some(type_index) = type_map.lookup(instance.type_id) else { fail unknown("type", instance.type_id) }
+        let element_type = building.types[type_index]
+        match element_type {
+            .Opening { value } => {
+                let .Some(level) = scarpa.datums.find_level(building.levels, instance.level_id) else { fail unknown("level", instance.level_id) }
+                derive_opening(mut derived, mut geometry_idx, instance, value, level.elevation_um)?
+            },
+            .Room { value } => derive_room(mut derived, instance, value)?,
+            _ => {
+                let .Some(level) = scarpa.datums.find_level(building.levels, instance.level_id) else { fail unknown("level", instance.level_id) }
+                match element_type {
+                    .Wall { value } => derive_wall(mut derived, mut geometry_idx, instance, value, level.elevation_um)?,
+                    .Column { value } => derive_column(mut derived, mut geometry_idx, instance, value, level.elevation_um)?,
+                    .Slab { value } => derive_slab(mut derived, mut geometry_idx, instance, value, level.elevation_um)?,
+                    _ => fail invalid("family instance ${instance.id} has an unresolvable type"),
+                }
+            },
+        }
+    }
+    derived
+}
+
+fn merge_stores(declared: scarpa.ecs.Store, derived: scarpa.ecs.Store) -> scarpa.ecs.Store {
+    let out = declared.clone()
+    for entry in derived.entities { out.entities.push(entry.clone()) }
+    for entry in derived.geometry { out.geometry.push(entry.clone()) }
+    for entry in derived.material_stacks { out.material_stacks.push(entry.clone()) }
+    for entry in derived.optics { out.optics.push(entry.clone()) }
+    for entry in derived.thermal { out.thermal.push(entry.clone()) }
+    for entry in derived.structure { out.structure.push(entry.clone()) }
+    for entry in derived.openings { out.openings.push(entry.clone()) }
+    for entry in derived.agents { out.agents.push(entry.clone()) }
+    for entry in derived.spaces { out.spaces.push(entry.clone()) }
+    for entry in derived.assemblies { out.assemblies.push(entry.clone()) }
+    for entry in derived.instances { out.instances.push(entry.clone()) }
+    for entry in derived.custom { out.custom.push(entry.clone()) }
+    for port in derived.ports { out.ports.push(port.clone()) }
+    for relation in derived.relations { out.relations.push(relation.clone()) }
+    for entry in derived.level_refs { out.level_refs.push(entry.clone()) }
+    for entry in derived.grid_refs { out.grid_refs.push(entry.clone()) }
+    out
+}
+
+fn has_derived_entities(building: scarpa.model.Building) -> bool {
+    for entity in building.entities.entities {
+        if entity.family_instance_id is .Some(_) { return true }
+    }
+    false
+}
+
+fn rebuild_store(building: scarpa.model.Building) -> scarpa.ecs.Store fails { scarpa.model.ModelError } {
+    let declared = strip_marked(building.entities)
+    let derived = derive_all(building)?
+    let merged = merge_stores(declared, derived)
+    merged.reindex()?
+    merged
+}
+
+/// Resolve the declared types and instances into the building's ordinary store
+/// tables. Instance-derived entries are stripped and rebuilt from the
+/// declarations, so a type or instance edit followed by this call propagates
+/// deterministically to every derived element, report, schedule, sheet and
+/// render. A building with no declared types or instances is returned
+/// unchanged (the pre-v6 path is the identity).
+pub fn resolve(move building: scarpa.model.Building) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    if building.types.len() == 0 && building.instances.len() == 0 {
+        if !has_derived_entities(building) { return building }
+    }
+    validate_types(building.types, building.materials)?
+    validate_instances(building.types, building.instances, building.levels, building.entities.entities)?
+    let merged = rebuild_store(building)?
+    building.entities = merged
+    building
+}
+
+/// The version-independent family contract inside `Building.validate`: no
+/// instance-derived entries without declarations; every type and instance
+/// declaration is valid; every derived entity is marked for its own declared
+/// instance; and the marked derived tables equal a fresh derivation bit for
+/// bit. A stale derived table (a type or instance edited without
+/// `resolve`) fails typed instead of being reported silently with old values.
+pub fn validate_families(building: scarpa.model.Building) -> () fails { scarpa.model.ModelError } {
+    let marked = has_derived_entities(building)
+    if building.types.len() == 0 && building.instances.len() == 0 {
+        if marked {
+            fail invalid("instance-derived entities exist without declared types or instances; a declared model must not carry family_instance_id entries")
+        }
+        return
+    }
+    validate_types(building.types, building.materials)?
+    validate_instances(building.types, building.instances, building.levels, building.entities.entities)?
+    let instance_ids = Set.new<str>()
+    for instance in building.instances { instance_ids.insert(instance.id.clone()) }
+    for entity in building.entities.entities {
+        if entity.family_instance_id is .Some(owner) {
+            if owner != entity.id {
+                fail invalid("instance-derived entity ${entity.id} is marked for a different instance ${owner}; a family instance resolves to its own element id in v6")
+            }
+            if !instance_ids.contains(owner) {
+                fail invalid("instance-derived entity ${entity.id} has no declared instance ${owner}")
+            }
+        }
+    }
+    let expected = rebuild_store(building)?
+    if expected != building.entities {
+        fail invalid("instance-derived elements are stale: they do not match the declared types and instances; rebuild with scarpa.families.resolve after editing a type or instance")
+    }
+}
+
+/// The declared projection of a resolved building: the store without every
+/// instance-derived entry (the instance declarations are serialised beside the
+/// authored elements and re-resolved on load).
+pub fn declared_store(building: scarpa.model.Building) -> scarpa.ecs.Store {
+    strip_marked(building.entities)
+}
+
+// ----------------------------------------------------- type-parameter edits ----
+
+/// Numeric type parameters editable through the typed edit surface. Thickness
+/// is not editable in v6: a wall/column/slab type's declared material stack
+/// sums to its thickness and no formula restacks it.
+@derive(std.Json, std.Eq, Copy, std.Show)
+pub enum TypeParameter {
+    Length,
+    Width,
+    Depth,
+    Height,
+    Sill,
+}
+
+pub fn TypeParameter.key(parameter: TypeParameter) -> str {
+    match parameter {
+        .Length => "length",
+        .Width => "width",
+        .Depth => "depth",
+        .Height => "height",
+        .Sill => "sill",
+    }
+}
+
+pub fn parse_type_parameter(text: str) -> Option<TypeParameter> {
+    if text == "length" { .Some(.Length) }
+    else if text == "width" { .Some(.Width) }
+    else if text == "depth" { .Some(.Depth) }
+    else if text == "height" { .Some(.Height) }
+    else if text == "sill" { .Some(.Sill) }
+    else { .None }
+}
+
+fn unsupported_parameter(type_id: str, kind_label: str, parameter: TypeParameter) -> scarpa.model.ModelError {
+    unsupported("type parameter", "${parameter} is not a parameter of ${kind_label} type ${type_id} in v6; editable parameters are fixed per type kind")
+}
+
+fn edit_type_record(element_type: ElementType, parameter: TypeParameter, value_um: i64) -> ElementType fails { scarpa.model.ModelError } {
+    match element_type {
+        .Wall { value } => match parameter {
+            .Length => { let copy = value.clone(); copy.length_um = value_um; .Wall { value: copy } },
+            .Height => { let copy = value.clone(); copy.height_um = value_um; .Wall { value: copy } },
+            _ => fail unsupported_parameter(value.id, "wall", parameter),
+        },
+        .Column { value } => match parameter {
+            .Height => { let copy = value.clone(); copy.height_um = value_um; .Column { value: copy } },
+            _ => fail unsupported_parameter(value.id, "column", parameter),
+        },
+        .Slab { value } => match parameter {
+            .Width => { let copy = value.clone(); copy.width_um = value_um; .Slab { value: copy } },
+            .Depth => { let copy = value.clone(); copy.depth_um = value_um; .Slab { value: copy } },
+            _ => fail unsupported_parameter(value.id, "slab", parameter),
+        },
+        .Opening { value } => match parameter {
+            .Width => { let copy = value.clone(); copy.width_um = value_um; .Opening { value: copy } },
+            .Height => { let copy = value.clone(); copy.height_um = value_um; .Opening { value: copy } },
+            .Sill => { let copy = value.clone(); copy.sill_um = value_um; .Opening { value: copy } },
+            _ => fail unsupported_parameter(value.id, "opening", parameter),
+        },
+        .Room { value } => match parameter {
+            .Width => { let copy = value.clone(); copy.width_um = value_um; .Room { value: copy } },
+            .Depth => { let copy = value.clone(); copy.depth_um = value_um; .Room { value: copy } },
+            .Height => { let copy = value.clone(); copy.height_um = value_um; .Room { value: copy } },
+            _ => fail unsupported_parameter(value.id, "room", parameter),
+        },
+    }
+}
+
+/// Read the current value (micrometres) of an editable type parameter.
+pub fn type_parameter_value(element_type: ElementType, parameter: TypeParameter) -> i64 fails { scarpa.model.ModelError } {
+    match element_type {
+        .Wall { value } => match parameter {
+            .Length => value.length_um,
+            .Height => value.height_um,
+            _ => fail unsupported_parameter(value.id, "wall", parameter),
+        },
+        .Column { value } => match parameter {
+            .Height => value.height_um,
+            _ => fail unsupported_parameter(value.id, "column", parameter),
+        },
+        .Slab { value } => match parameter {
+            .Width => value.width_um,
+            .Depth => value.depth_um,
+            _ => fail unsupported_parameter(value.id, "slab", parameter),
+        },
+        .Opening { value } => match parameter {
+            .Width => value.width_um,
+            .Height => value.height_um,
+            .Sill => value.sill_um,
+            _ => fail unsupported_parameter(value.id, "opening", parameter),
+        },
+        .Room { value } => match parameter {
+            .Width => value.width_um,
+            .Depth => value.depth_um,
+            .Height => value.height_um,
+            _ => fail unsupported_parameter(value.id, "room", parameter),
+        },
+    }
+}
+
+/// Apply one typed numeric type-parameter edit: updates the declared type,
+/// validates the type record and re-resolves every instance so the change
+/// propagates deterministically. The input building is not mutated; a failed
+/// edit returns a typed error. Unknown type id -> `UnknownId { kind: "type" }`.
+pub fn set_type_parameter(building: scarpa.model.Building, type_id: str, parameter: TypeParameter, value_um: i64) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let found = false
+    let types: Vec<ElementType> = []
+    for element_type in building.types {
+        if ElementType.id(element_type) == type_id {
+            types.push(edit_type_record(element_type, parameter, value_um)?)
+            found = true
+        } else {
+            types.push(element_type.clone())
+        }
+    }
+    if !found { fail unknown("type", type_id) }
+    validate_types(types, building.materials)?
+    let candidate = building.clone()
+    candidate.types = types
+    resolve(move candidate)?
+}
+
+/// Number of declared instances of one type id (0 when the type exists with
+/// no instances).
+pub fn instance_count_of(building: scarpa.model.Building, type_id: str) -> u64 {
+    let count: u64 = 0
+    for instance in building.instances { if instance.type_id == type_id { count += 1 } }
+    count
+}
+
+// ------------------------------------------- type schedule and instances ----
+
+const AREA_BASIS_WALL: str = "gross elevation area of the outer face (length x height; same basis as the takeoff gross)"
+const VOLUME_BASIS_WALL: str = "net evaluated element volume after openings"
+const AREA_BASIS_COLUMN: str = "evaluated plan area (declared square section)"
+const VOLUME_BASIS_COLUMN: str = "net evaluated element volume"
+const AREA_BASIS_SLAB: str = "evaluated plan area (declared width x depth)"
+const VOLUME_BASIS_SLAB: str = "net evaluated element volume"
+const AREA_BASIS_OPENING: str = "declared opening area (width x height)"
+const VOLUME_BASIS_OPENING: str = "removed host volume of the cut opening"
+const AREA_BASIS_ROOM: str = "declared floor area (footprint, closed form)"
+const VOLUME_BASIS_ROOM: str = "declared room envelope volume (floor area x declared room height; no ceiling is modelled)"
+
+fn area_basis_of(element_type: ElementType) -> str {
+    match element_type {
+        .Wall { .. } => AREA_BASIS_WALL,
+        .Column { .. } => AREA_BASIS_COLUMN,
+        .Slab { .. } => AREA_BASIS_SLAB,
+        .Opening { .. } => AREA_BASIS_OPENING,
+        .Room { .. } => AREA_BASIS_ROOM,
+    }
+}
+
+fn volume_basis_of(element_type: ElementType) -> str {
+    match element_type {
+        .Wall { .. } => VOLUME_BASIS_WALL,
+        .Column { .. } => VOLUME_BASIS_COLUMN,
+        .Slab { .. } => VOLUME_BASIS_SLAB,
+        .Opening { .. } => VOLUME_BASIS_OPENING,
+        .Room { .. } => VOLUME_BASIS_ROOM,
+    }
+}
+
+/// One resolved instance view: its declaration, resolved element id and the
+/// closed-form area/volume that sum into the type schedule row.
+@derive(std.Json, std.Eq)
+pub struct InstanceView {
+    pub instance_id: str,
+    pub type_id: str,
+    pub type_kind: str,
+    pub level_id: str,
+    pub origin_um: scarpa.model.Point3,
+    pub yaw_millidegrees: i64,
+    pub host_id: Option<str>,
+    pub overrides: Option<InstanceOverrides>,
+    pub override_fields: Vec<str>,
+    pub resolved_entity_ids: Vec<str>,
+    pub area_m2: f64,
+    pub volume_m3: f64,
+}
+
+/// One type schedule row: a declared type, its instance count and the closed
+/// form totals over its resolved instances (the basis of each column is
+/// stated on the row; bases differ per kind and are never mixed into one sum).
+@derive(std.Json, std.Eq)
+pub struct TypeScheduleRow {
+    pub type_id: str,
+    pub kind: str,
+    pub instance_count: u64,
+    pub total_area_m2: f64,
+    pub total_volume_m3: f64,
+    pub area_basis: str,
+    pub volume_basis: str,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TypeSchedule {
+    pub rows: Vec<TypeScheduleRow>,
+    pub type_count: u64,
+    pub instance_count: u64,
+}
+
+@derive(Copy)
+struct Window2D {
+    width_um: i64,
+    height_um: i64,
+    sill_um: i64,
+}
+
+fn effective_opening_dims(value: OpeningType, overrides: InstanceOverrides) -> Window2D {
+    Window2D {
+        width_um: inherited_i64(overrides.width_um, value.width_um),
+        height_um: inherited_i64(overrides.height_um, value.height_um),
+        sill_um: inherited_i64(overrides.sill_um, value.sill_um),
+    }
+}
+
+fn square_metres(area_um2: i64) -> f64 {
+    area_um2.to_f64() / 1_000_000_000_000.0
+}
+
+fn element_report_of(reports: [scarpa.quantities.ElementReport], report_index: Map<str, u64>, entity_id: str) -> scarpa.quantities.ElementReport fails { scarpa.model.ModelError } {
+    let .Some(index) = report_index.lookup(entity_id) else {
+        fail invalid("type schedule: resolved element ${entity_id} has no evaluated element report")
+    }
+    reports[index].clone()
+}
+
+fn opening_removed_volume(reports: [scarpa.quantities.ElementReport], report_index: Map<str, u64>, instance_id: str, host_id: str) -> f64 fails { scarpa.model.ModelError } {
+    let host_report = element_report_of(reports, report_index, host_id)?
+    for opening in host_report.openings {
+        if opening.opening_id == instance_id { return opening.removed_volume_m3 }
+    }
+    fail invalid("type schedule: opening instance ${instance_id} is not attributed to its host ${host_id}")
+    0.0
+}
+
+/// Build every instance view in declaration order. All numbers come from the
+/// existing closed-form evaluation paths: `element_report` for walls, columns,
+/// slabs and opening cut volumes; `space_report` for declared room areas.
+pub fn instance_views(building: scarpa.model.Building) -> Vec<InstanceView> fails { scarpa.model.ModelError } {
+    let views: Vec<InstanceView> = []
+    if building.instances.len() == 0 { return views }
+    let type_map = Map.new<str, u64>()
+    for i in 0..building.types.len() { type_map.insert(ElementType.id(building.types[i]), i) }
+    let reports = scarpa.quantities.element_reports(building)?
+    let report_index = Map.new<str, u64>()
+    for i in 0..reports.len() { report_index.insert(reports[i].entity_id.clone(), i) }
+    let spaces = Set.new<str>()
+    for entry in building.entities.spaces { spaces.insert(entry.entity_id.clone()) }
+    for instance in building.instances {
+        let .Some(type_index) = type_map.lookup(instance.type_id) else { fail unknown("type", instance.type_id) }
+        let element_type = building.types[type_index]
+        let overrides = instance_overrides(instance)
+        let area_m2: f64 = 0.0
+        let volume_m3: f64 = 0.0
+        match element_type {
+            .Wall { value } => {
+                let length = inherited_i64(overrides.length_um, value.length_um)
+                let height = inherited_i64(overrides.height_um, value.height_um)
+                area_m2 = length.to_f64() * height.to_f64() / 1_000_000.0 / 1_000_000.0
+                let report = element_report_of(reports, report_index, instance.id)?
+                volume_m3 = report.net_volume_m3
+            },
+            .Column { .. } => {
+                let report = element_report_of(reports, report_index, instance.id)?
+                area_m2 = report.plan_area_m2
+                volume_m3 = report.net_volume_m3
+            },
+            .Slab { .. } => {
+                let report = element_report_of(reports, report_index, instance.id)?
+                area_m2 = report.plan_area_m2
+                volume_m3 = report.net_volume_m3
+            },
+            .Opening { value } => {
+                let dims = effective_opening_dims(value, overrides)
+                area_m2 = dims.width_um.to_f64() * dims.height_um.to_f64() / 1_000_000.0 / 1_000_000.0
+                let .Some(host_id) = instance.host_id else { fail invalid("opening instance ${instance.id} requires host_id") }
+                volume_m3 = opening_removed_volume(reports, report_index, instance.id, host_id)?
+            },
+            .Room { value } => {
+                let report = scarpa.spaces.space_report(building, instance.id)?
+                area_m2 = match report.floor_area_m2 { .Some(area) => area, .None => 0.0 }
+                let height = inherited_i64(overrides.height_um, value.height_um)
+                volume_m3 = area_m2 * height.to_f64() / 1_000_000.0
+            },
+        }
+        let resolved_ids: Vec<str> = []
+        if spaces.contains(instance.id) || building.entities.entity_index(instance.id) is .Some(_) {
+            resolved_ids.push(instance.id.clone())
+        }
+        views.push(InstanceView {
+            instance_id: instance.id.clone(),
+            type_id: instance.type_id.clone(),
+            type_kind: element_type.kind_label(),
+            level_id: instance.level_id.clone(),
+            origin_um: instance.frame.origin_um,
+            yaw_millidegrees: instance.frame.yaw_millidegrees,
+            host_id: instance.host_id,
+            override_fields: override_fields(instance.overrides),
+            overrides: instance.overrides,
+            resolved_entity_ids: resolved_ids,
+            area_m2: area_m2,
+            volume_m3: volume_m3,
+        })
+    }
+    views
+}
+
+/// The type schedule: every declared type in declaration order with its
+/// instance count and the closed-form area/volume totals over its resolved
+/// instances. Types with no instances are listed with count 0 and zero totals.
+pub fn type_schedule(building: scarpa.model.Building) -> TypeSchedule fails { scarpa.model.ModelError } {
+    let views = instance_views(building)?
+    let row_index = Map.new<str, u64>()
+    let rows: Vec<TypeScheduleRow> = []
+    for element_type in building.types {
+        let id = ElementType.id(element_type)
+        row_index.insert(id.clone(), rows.len())
+        rows.push(TypeScheduleRow {
+            type_id: id,
+            kind: element_type.kind_label(),
+            instance_count: 0,
+            total_area_m2: 0.0,
+            total_volume_m3: 0.0,
+            area_basis: area_basis_of(element_type),
+            volume_basis: volume_basis_of(element_type),
+        })
+    }
+    for view in views {
+        if row_index.lookup(view.type_id) is .Some(index) {
+            rows[index].instance_count += 1
+            rows[index].total_area_m2 += view.area_m2
+            rows[index].total_volume_m3 += view.volume_m3
+        }
+    }
+    TypeSchedule { rows: rows, type_count: building.types.len(), instance_count: building.instances.len() }
+}
+
+/// Instances of one declared type, in declaration order. Unknown type id ->
+/// `UnknownId { kind: "type" }`.
+pub fn instances_by_type(building: scarpa.model.Building, type_id: str) -> Vec<InstanceView> fails { scarpa.model.ModelError } {
+    if find_type(building.types, type_id) is .None { fail unknown("type", type_id) }
+    let views: Vec<InstanceView> = []
+    for view in instance_views(building)? {
+        if view.type_id == type_id { views.push(view.clone()) }
+    }
+    views
+}
+
+/// Every instance grouped by declared type order (types in declaration order,
+/// instances in declaration order within each type) — the instance list.
+pub fn instance_list(building: scarpa.model.Building) -> Vec<InstanceView> fails { scarpa.model.ModelError } {
+    let views = instance_views(building)?
+    let ordered: Vec<InstanceView> = []
+    for element_type in building.types {
+        let id = ElementType.id(element_type)
+        for view in views {
+            if view.type_id == id { ordered.push(view.clone()) }
+        }
+    }
+    ordered
+}

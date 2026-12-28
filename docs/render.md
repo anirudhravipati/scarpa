@@ -388,6 +388,24 @@ and legend note say so.
 differs from the Phase 4 sheets in that title line. Hatch patterns and PDF
 export are not implemented.
 
+## Phase 6 — instance-derived elements render like authored ones
+
+Family instances (schema v6, [docs/phase6-families.md](phase6-families.md))
+are resolved into ordinary store entries before the Scene is built, so the
+renderer needs no family-specific code: an instance-derived wall, column,
+slab, opening cut, infill pane or declared space appears in every diagnostic
+view, plan cut, section, elevation and sheet panel exactly as the equivalent
+authored element does, with the same evaluated faces, palette, roles,
+dimensions, door swings, reveals and space tags. The re-expressed office
+fixture renders the same 617 visible faces in its elevation as the authored
+office fixture (same evaluated geometry; the model title and design digest
+in the caption differ, and the draw order follows the store order); its own
+committed renders are `docs/renders/office-archetype-families-*.svg`,
+byte-checked against regeneration by `tests/phase6_tests.blood`. The type
+schedule and instance list are schedule outputs (`scarpa schedule …
+types|instances`, `schedule:types`/`schedule:instances` sheet panels), not
+rendered views.
+
 ## Examples
 
 Committed small SVGs live under [`docs/renders/`](renders/):

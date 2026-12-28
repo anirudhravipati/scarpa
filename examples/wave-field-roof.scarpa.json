@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "wave-field-roof-demo",
   "name": "Wave-field roof (sampled material-field demo)",
   "materials": [

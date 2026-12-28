@@ -395,7 +395,9 @@ Not modelled in this milestone, and stated as such:
   length; distributed thicknesses, single layers and non-tiling stacks stay a
   single poche band.
 - **Still not modelled** (unchanged from Phase 4): families/types/instances
-  (schema v6, the next milestone), emergent rooms, stairs/lifts/sanitary
+  at the time of this milestone (Phase 6, schema v6, delivers them — see
+  [docs/phase6-families.md](phase6-families.md); this record stays the Phase 5
+  state), emergent rooms, stairs/lifts/sanitary
   fixtures, ceiling and finish graphics, general geometry/curved solids/B-rep,
   physics kernels, IFC/DWG exchange, CI, a GPU viewer.
 

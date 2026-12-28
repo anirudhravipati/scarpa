@@ -90,7 +90,7 @@ fn school_sheet_a301_spec() -> scarpa.sheet.SheetSpec {
 test "GP-02 school archetype: authored nominal programme closes with the BB103 arithmetic" {
     provide { std.sys.SystemFs } {
         let school = load(SCHOOL_JSON)?
-        assert school.schema_version == 5
+        assert school.schema_version == 6
         assert school.id == "school-archetype"
         assert school.name == "Primary school archetype (authored UK programme, not a real named building)"
         assert school.name.contains("not a real named building")
@@ -266,7 +266,7 @@ fn office_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
 test "GP-03 office archetype: seven storeys, regular grid, core and NIA/GIA accounting" {
     provide { std.sys.SystemFs } {
         let office = load(OFFICE_JSON)?
-        assert office.schema_version == 5
+        assert office.schema_version == 6
         assert office.id == "office-archetype"
         assert office.name == "Mid-rise office archetype (authored UK programme, not a real named building)"
         assert scarpa.model.model_source(office) == .Nominal

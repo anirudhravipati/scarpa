@@ -300,7 +300,7 @@
 <text x="460.00" y="59.10" font-size="2.4" fill="#1B222A">hapco-house-26-4 — HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction</text>
 <text x="460.00" y="62.60" font-size="2.4" fill="#1B222A">from published dimensions, not a survey</text>
 <text x="460.00" y="67.70" font-size="2.0" fill="#4B5560">Model</text>
-<text x="460.00" y="71.20" font-size="2.4" fill="#1B222A">schema v5 | design 5edc9313d1a6 | units: m, m2, m3 | documented reconstruction from published</text>
+<text x="460.00" y="71.20" font-size="2.4" fill="#1B222A">schema v6 | design 5edc9313d1a6 | units: m, m2, m3 | documented reconstruction from published</text>
 <text x="460.00" y="74.70" font-size="2.4" fill="#1B222A">dimensions — not a survey; not the real building</text>
 <text x="460.00" y="79.80" font-size="2.0" fill="#4B5560">Scales</text>
 <text x="460.00" y="83.30" font-size="2.4" fill="#1B222A">exact scale 1:100 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>

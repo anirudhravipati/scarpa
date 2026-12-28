@@ -1,0 +1,198 @@
+# GP-03 families re-expression: authored UK mid-rise office archetype as types and instances — declared nominal model
+
+**Status:** an **authored archetype — not a real named building and not a
+survey** — re-expressed as parametric **element types and family instances**
+(schema v6). It is a **parallel fixture** to the committed authored office
+fixture ([office-archetype.md](office-archetype.md)); that model, its digest
+`d9cc30dad950` and its committed artifacts are unchanged. Nothing here is
+signed off: A7 review and Consultant D-scoring are outstanding.
+
+- Generator: `scarpa.examples.office_archetype_families()` (`src/examples.blood`),
+  emitted by `scarpa example office-archetype-families examples/office-archetype-families.scarpa.json`.
+- Committed model: [`examples/office-archetype-families.scarpa.json`](../../examples/office-archetype-families.scarpa.json),
+  schema version 6, design digest **`af1bf84b6a8b`**.
+- Representation: every geometry source is **Nominal** (resolution produces
+  `Nominal` geometry); no `source_facts` ledger is permitted on a nominal
+  model. Every register-carrying output prints `FACTS 0 / DERIVED n /
+  ESTIMATES 0; derived from the declared nominal model — not a survey and not
+  the real building`.
+- Declared content: **39 element types** and **479 family instances** (every
+  element in the resolved model is instance-derived; the declared store is
+  empty — no authored entity).
+- Committed outputs (byte-checked against regeneration by
+  `tests/phase6_tests.blood`):
+  - renders under [`docs/renders/`](../renders/):
+    `office-archetype-families-plan-ground.svg` (`plan:ground:1200`),
+    `-plan-l1.svg`, `-plan-l6.svg`, `-section-y19m.svg` (`section:y:19000:-y`),
+    `-section-x13m5.svg` (`section:x:13500:-x`),
+    `-elevation-minus-y.svg`, `-elevation-plus-y.svg`, `-elevation-plus-x.svg`,
+    `-elevation-minus-x.svg`, `-sheet-a101.svg` and `-sheet-a201.svg` (the same
+    panel specs as the authored office sheets);
+  - schedules under [`docs/schedules/`](../schedules/):
+    `office-archetype-families-spaces.{txt,svg}`, `-openings.{txt,svg}`,
+    `-takeoff.{txt,svg}`, `-types.{txt,svg}` and `-instances.{txt,svg}`.
+
+## 1. Types (39)
+
+Every type is a named parameter record of bounded integer micrometres (no
+formulas, no expressions, no constraints — see
+[docs/phase6-families.md](../phase6-families.md) §8).
+
+### Walls and partitions (15 types, 175 instances)
+
+All are `WallType { kind, length_um, thickness_um, height_um, layers, datum: LevelBase, environment }`
+with the listed constant stack (each stack sums to the type thickness).
+
+| Type id | Boundary kind | Length m | Thickness m | Height m | Material stack (mm) | Env | Instances |
+| --- | --- | ---: | ---: | ---: | --- | --- | ---: |
+| `external-wall` | Wall | 38.000 | 0.300 | 3.300 | precast-concrete 200 / insulation-wool 75 / gypsum 25 | Exterior | 14 |
+| `external-return-wall` | Wall | 37.400 | 0.300 | 3.300 | precast-concrete 200 / insulation-wool 75 / gypsum 25 | Exterior | 14 |
+| `core-wall` | Wall | 20.000 | 0.300 | 3.300 | concrete 300 | Interior | 14 |
+| `core-wall-return` | Wall | 11.400 | 0.300 | 3.300 | concrete 300 | Interior | 14 |
+| `meet-partition` | Partition | 4.700 | 0.150 | 3.000 | gypsum 110 / insulation-wool 40 | Interior | 21 |
+| `meet-front-partition` | Partition | 18.450 | 0.150 | 3.000 | gypsum 110 / insulation-wool 40 | Interior | 7 |
+| `core-partition-9300` | Partition | 9.300 | 0.200 | 3.000 | concrete 200 | Interior | 7 |
+| `core-partition-8100` | Partition | 8.100 | 0.200 | 3.000 | concrete 200 | Interior | 7 |
+| `core-partition-8800` | Partition | 8.800 | 0.200 | 3.000 | concrete 200 | Interior | 14 |
+| `core-partition-4000` | Partition | 4.000 | 0.200 | 3.000 | concrete 200 | Interior | 14 |
+| `core-partition-6500` | Partition | 6.500 | 0.200 | 3.000 | concrete 200 | Interior | 7 |
+| `core-partition-5300` | Partition | 5.300 | 0.200 | 3.000 | concrete 200 | Interior | 7 |
+| `core-partition-3800` | Partition | 3.800 | 0.200 | 3.000 | concrete 200 | Interior | 7 |
+| `core-partition-14200` | Partition | 14.200 | 0.200 | 3.000 | concrete 200 | Interior | 7 |
+| `core-partition-3100` | Partition | 3.100 | 0.200 | 3.000 | concrete 200 | Interior | 21 |
+
+The eight interior columns per storey are 56 instances of one column type:
+
+| Type id | Section m | Height m | Stack (mm) | Datum | Env | Instances |
+| --- | ---: | ---: | --- | --- | --- | ---: |
+| `interior-column` | 0.500 | 3.300 | concrete 500 | LevelBase | Interior | **56** (= 8 × 7) |
+
+### Slabs (3 types, 8 instances)
+
+`SlabType { kind, thickness_um, width_um, depth_um, layers, datum: LevelTop, environment }`,
+plan 38.000 × 38.000 m, thickness 0.300 m, top at the level elevation.
+
+| Type id | Boundary kind | Stack (mm) | Env | Instances |
+| --- | --- | --- | --- | ---: |
+| `ground-slab` | Slab | concrete 200 / insulation-wool 60 / screed 40 | Exterior | 1 |
+| `floor-slab` | Slab | concrete 200 / insulation-wool 60 / screed 40 | Interior | 6 |
+| `roof-slab` | Roof | concrete 180 / insulation-wool 100 / waterproofing 20 | Exterior | 1 |
+
+### Openings (6 types, 121 instances)
+
+`OpeningType { kind, width_um, height_um, sill_um, infill }`; every infill is
+the 24 mm `clear-glass` placeholder pane and every door has sill 0.
+
+| Type id | Kind | Width m | Height m | Sill m | Instances |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `ribbon-window` | Window | 34.000 | 2.700 | 0.300 | **15** (13 inherit; `win-band-sw` and `win-band-se` override `width_um` to 12.000) |
+| `door-900` | Door | 0.900 | 2.100 | 0.000 | 49 |
+| `door-1000` | Door | 1.000 | 2.100 | 0.000 | 28 |
+| `door-1200` | Door | 1.200 | 2.100 | 0.000 | 7 |
+| `door-1500` | Door | 1.500 | 2.100 | 0.000 | 21 |
+| `door-entrance` | Door | 3.000 | 2.400 | 0.000 | 1 |
+
+### Rooms (14 types, 119 declared-space instances)
+
+`RoomType { width_um, depth_um, height_um: 3.000 (declared room envelope,
+FFL to partition top — no ceiling modelled), name, optional local profile }`.
+Each instance overrides `name` (the authored space name) and `boundary_ids`
+(the authored boundary list — declared, never inferred).
+
+| Type id | Width m | Depth m | Footprint | Instances |
+| --- | ---: | ---: | --- | ---: |
+| `open-office-south` | 37.400 | 12.700 | authored local L polygon (6 vertices) | 7 |
+| `open-office-west` | 8.700 | 12.000 | rectangle | 7 |
+| `open-office-east` | 8.700 | 12.000 | rectangle | 7 |
+| `open-office-north` | 37.400 | 12.700 | rectangle | 7 |
+| `meeting-room` | 6.000 | 4.700 | rectangle | **21** (= 3 × 7) |
+| `core-circulation` | 19.400 | 8.100 | authored local T polygon (12 vertices) | 7 |
+| `stair-well` | 2.400 | 8.800 | rectangle | 14 |
+| `lift-well` | 6.500 | 3.800 | rectangle | 7 |
+| `plant-room` | 2.600 | 3.800 | rectangle | 7 |
+| `it-room` | 2.500 | 3.800 | rectangle | 7 |
+| `wc-male` | 3.900 | 3.100 | rectangle | 7 |
+| `wc-female` | 3.900 | 3.100 | rectangle | 7 |
+| `wc-accessible` | 3.000 | 3.100 | rectangle | 7 |
+| `cleaner-store` | 2.800 | 3.100 | rectangle | 7 |
+
+## 2. Instances (479) and how they reproduce the authored office
+
+Instance ids are the authored element ids (instance id = resolved element id).
+Instances are declared in authored element order: slab, south wall and its
+opening(s), north wall and its ribbon window, return walls, core walls and
+their doors, core partitions and their doors, meeting-room partitions and
+their doors, the eight columns, then the 17 declared spaces — per storey —
+and the roof slab last. Derivation appends to the ordinary store tables in
+declaration order, so the resolved **entities**, **openings**, **spaces**,
+**level_refs** and non-opening **geometry** orders match the authored office,
+and the views open exactly as authored.
+
+| Check | Authored office | Families re-expression |
+| --- | ---: | ---: |
+| Declared spaces | 119 | 119 (`meeting-room` 21 + 13 other room types) |
+| Total declared floor area | 9 510.3225 m² | 9 510.3225 m² (identical rows) |
+| Openings | 121 (15 windows, 106 doors) | 121 (15 window instances, 106 door instances) |
+| Columns | 56 | 56 `interior-column` instances |
+| GIA / NIA / NIA:GIA | 9 791.320 m² / 8 671.7225 m² / 88.57 % | same closed-form values |
+| Committed spaces/openings/takeoff schedules | — | **struct-equal** to the authored office schedules, row for row |
+
+Per element, `scarpa.quantities.element_report` on the families model equals
+the authored office element's report (volume, plan area, openings, hashes) for
+all 360 geometry component ids. The two ground windows (`win-band-sw`,
+`win-band-se`) are the only width overrides in the fixture; every other
+instance inherits its type value.
+
+## 3. Type schedule and instance list (committed outputs)
+
+`docs/schedules/office-archetype-families-types.txt` (register
+`FACTS 0 / DERIVED 119 / ESTIMATES 0`) lists 39 types, 479 instances:
+
+| Type | Kind | Instances | Total area m² | Total volume m³ | Basis (area / volume) |
+| --- | --- | ---: | ---: | ---: | --- |
+| `external-wall` | wall | 14 | 1 755.600 | 147.060 | gross elevation area / net evaluated volume |
+| `interior-column` | column | 56 | 14.000 | 46.200 | evaluated plan area / net evaluated volume |
+| `ribbon-window` | opening | 15 | 1 258.200 | 377.460 | opening area / removed host volume |
+| `door-900` | opening | 49 | 92.610 | 18.522 | opening area / removed host volume |
+| `door-1000` | opening | 28 | 58.800 | 9.555 | opening area / removed host volume |
+| `door-1200` | opening | 7 | 17.640 | 5.292 | opening area / removed host volume |
+| `door-1500` | opening | 21 | 66.150 | 13.230 | opening area / removed host volume |
+| `door-entrance` | opening | 1 | 7.200 | 2.160 | opening area / removed host volume |
+| `meeting-room` | room | 21 | 592.200 | 1 776.600 | declared floor area / declared envelope volume |
+
+The room rows sum to the 9 510.3225 m² declared floor area and the opening
+rows sum to the 1 500.6 m² opening area; bases differ by kind and are never
+summed across kinds.
+
+`docs/schedules/office-archetype-families-instances.txt` (register
+`FACTS 0 / DERIVED 2875 / ESTIMATES 0`) lists all 479 instances grouped by
+type with origin (metres, z relative to the level elevation), yaw
+(millidegrees), host, populated override fields and the per-instance
+area/volume that sum into the type rows.
+
+## 4. Honest limits
+
+The limits of the family layer are those of
+[docs/phase6-families.md](../phase6-families.md) §8: **no formulas, no
+expressions, no constraints, no nested families, no parameters driven by
+expressions**. In this fixture that means in particular:
+
+- the meeting-room width is a type parameter of `meeting-room` alone — a
+  width edit moves the 21 declared room footprints but does not restack or
+  resize the 4.7 m `meet-partition` instances (there is no constraint or
+  formula linking them);
+- thickness and material stacks are authored together (stack sums to the
+  thickness); thickness is not an editable parameter in v6;
+- openings host only on earlier wall-family instances (all doors/windows here
+  are opening instances on the wall instances listed above);
+- openings and room footprints use exact quarter-turn placements only;
+- no room detection, no inferred boundaries, no stair flights/lifts/sanitary
+  fixtures (unchanged from GP-03); the declared room envelope height (3.0 m)
+  is used only for the type schedule volume column.
+
+## 5. Measured timings
+
+The Phase 6 edit→recompute→render timing and the 1k/10k/100k instance scale
+sweep for this fixture are recorded in
+[docs/performance.md](../performance.md) § "Phase 6 — families edit-recompute
+and scale sweep" (one host's recording, not a benchmark claim).

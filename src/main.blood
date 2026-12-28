@@ -151,6 +151,8 @@ fn example_building(name: str) -> scarpa.model.Building needs { std.sys.Stdio } 
         try { scarpa.examples.school_archetype()? }
     } else if name == "office-archetype" {
         try { scarpa.examples.office_archetype()? }
+    } else if name == "office-archetype-families" {
+        try { scarpa.examples.office_archetype_families()? }
     } else {
         try { scarpa.examples.ordinary_house()? }
     }
@@ -165,14 +167,16 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
     emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
     emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
-    emit_line("  scarpa example wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype SAVED.json  generate a bounded example")?
+    emit_line("  scarpa example wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families SAVED.json  generate a bounded example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
     emit_line("  scarpa render BUILDING.json OUTPUT.svg [VIEW] deterministic orthographic SVG")?
     emit_line("    VIEW: axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>")?
-    emit_line("  scarpa schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff   model-derived schedule table")?
+    emit_line("  scarpa schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances   model-derived schedule table")?
     emit_line("  scarpa sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...   sheet with titleblock and register line")?
-    emit_line("    PANEL: VIEW[@<scale_denominator>] (default 100 = 1:100) or schedule:spaces|openings|takeoff")?
+    emit_line("    PANEL: VIEW[@<scale_denominator>] (default 100 = 1:100) or schedule:spaces|openings|takeoff|types|instances")?
+    emit_line("  scarpa edit-type BUILDING.json TYPE_ID PARAMETER VALUE_UM OUT.json  edit one family type parameter and re-resolve every instance")?
+    emit_line("    PARAMETER: length|width|depth|height|sill (integer micrometres; types/instances are schema v6)")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -523,6 +527,69 @@ fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>) -> (
     }
 }
 
+fn parse_i64_text(text: str) -> Option<i64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .None }
+    let negative = false
+    let digits = trimmed.clone()
+    if trimmed.starts_with("-") {
+        negative = true
+        digits = trimmed[1..trimmed.len()].clone()
+        if digits.is_empty() { return .None }
+    }
+    let value: i64 = 0
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+        if value > 100_000_000_000_000 { return .None }
+        value = value * 10 + (b - 48u8).to_i64()
+    }
+    if negative { .Some(-value) } else { .Some(value) }
+}
+
+fn hash12(hash: str) -> str {
+    if hash.len() >= 12 { hash[0..12].clone() } else { hash.clone() }
+}
+
+fn sdk_error_model(error: scarpa.sdk.SdkError) -> scarpa.model.ModelError {
+    match error {
+        .Model { error: cause } => cause.clone(),
+        _ => scarpa.model.ModelError.InvalidModel { detail: scarpa.sdk.SdkError.describe(error) },
+    }
+}
+
+/// `edit-type`: one typed type-parameter edit through the public SDK command
+/// (`edit-type` v1), re-resolving every instance of the type, then save the
+/// validated candidate building. Nothing is written on a typed failure.
+fn edit_type_command(arguments: Vec<str>, parameter: scarpa.families.TypeParameter, value_um: i64) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let out_path = arguments[5].clone()
+    let type_id = arguments[2].clone()
+    let building = document_input("edit-type", path)?
+    let caps = scarpa.sdk.Capabilities.committing(building.budget)
+    let command = scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: type_id.clone(), parameter: parameter, value_um: value_um } }
+    let attempt = try { scarpa.sdk.commit(caps, building, command)? }
+    match attempt {
+        .Ok(result) => {
+            let before_value: i64 = 0
+            let after_value: i64 = value_um
+            let affected: u64 = 0
+            match result.record.detail {
+                .EditType { before_value_um, after_value_um, affected_instances, .. } => {
+                    before_value = before_value_um
+                    after_value = after_value_um
+                    affected = affected_instances
+                },
+                _ => {},
+            }
+            let encoded = scarpa.model.Building.to_json(result.building)?
+            std.sys.write_text(out_path, encoded)?
+            emit_line("Edited ${result.building.id}: type ${type_id} ${parameter.key()} ${before_value} -> ${after_value} um; ${affected} affected instances; design ${hash12(result.record.before_design_hash)} -> ${hash12(result.record.after_design_hash)}; wrote ${out_path}")?
+        },
+        .Err(error) => fail_document("edit-type", path, sdk_error_model(error))?,
+    }
+}
+
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa.json")?)?; 0 }
     else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
@@ -531,8 +598,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         else { load_command(arguments)?; 0 }
     }
     else if arguments[0] == "example" {
-        if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house" && arguments[1] != "hapco-house-26-4" && arguments[1] != "school-archetype" && arguments[1] != "office-archetype") {
-            reject_input("example needs wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype SAVED.json")
+        if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house" && arguments[1] != "hapco-house-26-4" && arguments[1] != "school-archetype" && arguments[1] != "office-archetype" && arguments[1] != "office-archetype-families") {
+            reject_input("example needs wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families SAVED.json")
         } else {
             example_command(arguments)?
             0
@@ -561,19 +628,19 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
     }
     else if arguments[0] == "schedule" {
         if arguments.len() != 4 {
-            reject_input("schedule needs BUILDING.json, OUTPUT.(txt|svg) and spaces|openings|takeoff")
+            reject_input("schedule needs BUILDING.json, OUTPUT.(txt|svg) and spaces|openings|takeoff|types|instances")
         } else if !(arguments[2].ends_with(".txt") || arguments[2].ends_with(".svg")) {
             reject_input("schedule output must end with .txt (text table) or .svg (SVG table)")
         } else {
             match scarpa.schedules.parse_schedule_kind(arguments[3]) {
                 .Some(kind) => { schedule_command(arguments, kind)?; 0 },
-                .None => reject_input("schedule kind must be spaces, openings or takeoff"),
+                .None => reject_input("schedule kind must be spaces, openings, takeoff, types or instances"),
             }
         }
     }
     else if arguments[0] == "sheet" {
         if arguments.len() < 6 {
-            reject_input("sheet needs BUILDING.json, OUTPUT.svg, SHEET_ID, TITLE and 1..6 panels (VIEW[@<scale_denominator>] or schedule:spaces|openings|takeoff)")
+            reject_input("sheet needs BUILDING.json, OUTPUT.svg, SHEET_ID, TITLE and 1..6 panels (VIEW[@<scale_denominator>] or schedule:spaces|openings|takeoff|types|instances)")
         } else if !arguments[2].ends_with(".svg") {
             reject_input("sheet output must end with .svg (the sheet is written as SVG)")
         } else {
@@ -586,10 +653,23 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
                 }
             }
             if bad_panel {
-                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff")
+                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff|types|instances")
             } else {
                 sheet_command(arguments, panels)?
                 0
+            }
+        }
+    }
+    else if arguments[0] == "edit-type" {
+        if arguments.len() != 6 {
+            reject_input("edit-type needs BUILDING.json, TYPE_ID, PARAMETER, VALUE_UM and OUT.json")
+        } else {
+            match scarpa.families.parse_type_parameter(arguments[3]) {
+                .Some(parameter) => match parse_i64_text(arguments[4]) {
+                    .Some(value_um) => { edit_type_command(arguments, parameter, value_um)?; 0 },
+                    .None => reject_input("edit-type VALUE_UM must be an integer number of micrometres within +/-1e15"),
+                },
+                .None => reject_input("edit-type PARAMETER must be length, width, depth, height or sill"),
             }
         }
     }

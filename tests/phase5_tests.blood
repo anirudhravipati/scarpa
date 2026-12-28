@@ -1160,11 +1160,11 @@ test "data semantics: roof level kind, environments, sheet pages, unchanged dige
         assert load(HAPCO_JSON)?.design_hash()[0..12].clone() == "5edc9313d1a6"
         assert load(SCHOOL_JSON)?.design_hash()[0..12].clone() == "4f44c95cbe1a"
         assert load(OFFICE_JSON)?.design_hash()[0..12].clone() == "d9cc30dad950"
-        // ...and the committed JSON is the regenerated example, schema v5.
+        // ...and the committed JSON is the regenerated example, schema v6.
         let house = scarpa.examples.ordinary_house()?
-        assert house.schema_version == 5
+        assert house.schema_version == 6
         assert std.sys.Fs.read_text(HOUSE_JSON)? == house.to_json()?
-        assert house.to_json()?.contains("\"dimensions\"") && house.to_json()?.contains("\"schema_version\": 5")
+        assert house.to_json()?.contains("\"dimensions\"") && house.to_json()?.contains("\"schema_version\": 6")
 
         // ---- roof level kind (declared, never inferred) ----
         let ground = scarpa.datums.find_level(house.levels, "ground")

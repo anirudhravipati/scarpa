@@ -4826,7 +4826,7 @@
 <text x="460.00" y="55.60" font-size="2.0" fill="#4B5560">Project / building</text>
 <text x="460.00" y="59.10" font-size="2.4" fill="#1B222A">school-archetype — Primary school archetype (authored UK programme, not a real named building)</text>
 <text x="460.00" y="64.20" font-size="2.0" fill="#4B5560">Model</text>
-<text x="460.00" y="67.70" font-size="2.4" fill="#1B222A">schema v5 | design 4f44c95cbe1a | units: m, m2, m3 | nominal source, not a surveyed building</text>
+<text x="460.00" y="67.70" font-size="2.4" fill="#1B222A">schema v6 | design 4f44c95cbe1a | units: m, m2, m3 | nominal source, not a surveyed building</text>
 <text x="460.00" y="72.80" font-size="2.0" fill="#4B5560">Scales</text>
 <text x="460.00" y="76.30" font-size="2.4" fill="#1B222A">exact scale 1:500 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>
 <text x="460.00" y="81.40" font-size="2.0" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>

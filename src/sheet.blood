@@ -205,6 +205,8 @@ fn schedule_panel_caption(kind: scarpa.schedules.ScheduleKind) -> str {
         .Spaces => "Declared spaces — floor areas (declared spaces, not an inferred room)",
         .Openings => "Door/window schedule — declared openings",
         .Takeoff => "Element takeoff — elevation area and volumes",
+        .Types => "Element types — instances, total area and volume",
+        .Instances => "Family instances by type — placement, overrides, area and volume",
     }
 }
 
@@ -451,6 +453,62 @@ fn schedule_table_panel(building: scarpa.model.Building, kind: scarpa.schedules.
             let totals = "Totals: ${elements}; net volume ${f3(total_net_volume)} m3; plan area ${f3(total_plan)} m2 (per-level totals in the takeoff schedule)"
             for line in table_cell_lines(left, ty, table_w, totals, true, false, font)? { lines.push(line.clone()) }
             derived += 3
+            for line in note_lines(left, ty + 4.0, table_w, note_text)? { lines.push(line.clone()) }
+        },
+        .Types => {
+            let schedule = scarpa.families.type_schedule(building)?
+            let widths = weighted_widths(table_w, [0.31, 0.12, 0.11, 0.22, 0.24])
+            let right: [bool] = [false, false, true, true, true]
+            let header: [str] = ["type_id", "kind", "instances", "total_area_m2", "total_volume_m3"]
+            let note_text = "Closed-form totals over each type's resolved instances; area and volume bases differ by type kind (wall: gross elevation area / net volume; column and slab: plan area / net volume; opening: opening area / removed host volume; room: declared floor area / declared envelope volume) and are never summed across kinds. No formulas, constraints or nested families in v6."
+            let needed_h = row_h * (schedule.rows.len().to_f64() + 1.0) + 9.0 + note_line_count(table_w, note_text).to_f64() * 3.2
+            if needed_h > available_h {
+                fail .Unsupported { feature: "sheet schedule fit", detail: "schedule types has ${schedule.rows.len()} rows and does not fit its panel (${mm(w)} x ${mm(h)} mm); use the standalone schedule output or fewer panels" }
+            }
+            for line in emit_table_row(left, top, widths, header, right, true, font)? { lines.push(line.clone()) }
+            let y0 = top + row_h + 1.0
+            for i in 0..schedule.rows.len() {
+                let row = schedule.rows[i]
+                let cells: [str] = [row.type_id.clone(), row.kind.clone(), "${row.instance_count}", f3(row.total_area_m2), f3(row.total_volume_m3)]
+                let ry = y0 + row_h * i.to_f64()
+                for line in emit_table_row(left, ry, widths, cells, right, false, font)? { lines.push(line.clone()) }
+                lines.push("<line x1=\"${mm(left)}\" y1=\"${mm(ry + 1.2)}\" x2=\"${mm(left + table_w)}\" y2=\"${mm(ry + 1.2)}\" stroke=\"${HAIRLINE}\" stroke-width=\"0.1\"/>")
+            }
+            derived += 3 * schedule.rows.len()
+            let ty = y0 + row_h * schedule.rows.len().to_f64() + 4.6
+            let types = scarpa.schedules.count_word(schedule.type_count, "declared type", "declared types")
+            let instances = scarpa.schedules.count_word(schedule.instance_count, "instance", "instances")
+            let totals = "Totals: ${types}; ${instances}; bases are per type kind and not summed across kinds"
+            for line in table_cell_lines(left, ty, table_w, totals, true, false, font)? { lines.push(line.clone()) }
+            derived += 2
+            for line in note_lines(left, ty + 4.0, table_w, note_text)? { lines.push(line.clone()) }
+        },
+        .Instances => {
+            let views = scarpa.families.instance_list(building)?
+            let widths = weighted_widths(table_w, [0.34, 0.30, 0.10, 0.13, 0.13])
+            let right: [bool] = [false, false, false, true, true]
+            let header: [str] = ["instance_id", "type_id", "level", "area m2", "vol m3"]
+            let note_text = "Instances grouped by declared type order; area and volume are the per-instance closed-form values that sum into the type schedule rows. Placement origin, yaw, host and overrides are printed in the standalone instances schedule."
+            let needed_h = row_h * (views.len().to_f64() + 1.0) + 9.0 + note_line_count(table_w, note_text).to_f64() * 3.2
+            if needed_h > available_h {
+                fail .Unsupported { feature: "sheet schedule fit", detail: "schedule instances has ${views.len()} rows and does not fit its panel (${mm(w)} x ${mm(h)} mm); use the standalone schedule output or fewer panels" }
+            }
+            for line in emit_table_row(left, top, widths, header, right, true, font)? { lines.push(line.clone()) }
+            let y0 = top + row_h + 1.0
+            for i in 0..views.len() {
+                let view = views[i]
+                let level_text = if view.level_id.is_empty() { "(unassigned)" } else { view.level_id.clone() }
+                let cells: [str] = [view.instance_id.clone(), view.type_id.clone(), level_text, f3(view.area_m2), f3(view.volume_m3)]
+                let ry = y0 + row_h * i.to_f64()
+                for line in emit_table_row(left, ry, widths, cells, right, false, font)? { lines.push(line.clone()) }
+                lines.push("<line x1=\"${mm(left)}\" y1=\"${mm(ry + 1.2)}\" x2=\"${mm(left + table_w)}\" y2=\"${mm(ry + 1.2)}\" stroke=\"${HAIRLINE}\" stroke-width=\"0.1\"/>")
+            }
+            derived += 3 * views.len()
+            let ty = y0 + row_h * views.len().to_f64() + 4.6
+            let instances = scarpa.schedules.count_word(views.len(), "declared instance", "declared instances")
+            let totals = "Totals: ${instances}; bases are per type kind and not summed across kinds"
+            for line in table_cell_lines(left, ty, table_w, totals, true, false, font)? { lines.push(line.clone()) }
+            derived += 1
             for line in note_lines(left, ty + 4.0, table_w, note_text)? { lines.push(line.clone()) }
         },
     }
