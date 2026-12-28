@@ -1,6 +1,6 @@
 {
  "header": {
-  "commit": "4de4e98563f2abef846d2d2218d61614329168e1",
+  "commit": "e114dc3e2e5f3b049ce0f0a4013e0045101c02b2",
   "branch": "feature/scarpa-phase10-rust-viewer",
   "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10-rust\\build\\scarpa-phase10.exe",
   "built_binary_sha256": "30f755046295e34be99f2c898eb297714e11b56b4a127b1f95cf4e1426cb488e",
@@ -28,7 +28,7 @@
    "png": "captures/ordinary-house-sheet-a101.png",
    "sha256": "796ec434685135407ccb5d5cffcd5809a7d89930e085b77eeeb492103d6f72dc",
    "bytes": 163206,
-   "capture_ms": 1390
+   "capture_ms": 968
   },
   {
    "id": "hapco-house-26-4-sheet-a101",
@@ -38,7 +38,7 @@
    "png": "captures/hapco-house-26-4-sheet-a101.png",
    "sha256": "21418c320042653d2e6c8628aa2e5db40cbe34120ec392f45630c9dc793c6781",
    "bytes": 160969,
-   "capture_ms": 1523
+   "capture_ms": 996
   },
   {
    "id": "hapco-house-26-4-sheet-a201",
@@ -48,7 +48,7 @@
    "png": "captures/hapco-house-26-4-sheet-a201.png",
    "sha256": "96bd87b4eff250756afe48da0add39f834e5fc054cfbb85842b33c23f788012e",
    "bytes": 149945,
-   "capture_ms": 1461
+   "capture_ms": 955
   },
   {
    "id": "school-archetype-sheet-a101",
@@ -58,7 +58,7 @@
    "png": "captures/school-archetype-sheet-a101.png",
    "sha256": "fd0b5193b8bd7874cd78f8798478ad5918b7bb981259d1f4464315b051a4d15f",
    "bytes": 214606,
-   "capture_ms": 2288
+   "capture_ms": 1022
   },
   {
    "id": "school-archetype-sheet-a201",
@@ -68,7 +68,7 @@
    "png": "captures/school-archetype-sheet-a201.png",
    "sha256": "61c8e9a2f4b3fbd1e8d341b6e70bbe13256db24d717068f9984124a72e01a384",
    "bytes": 118160,
-   "capture_ms": 1497
+   "capture_ms": 1055
   },
   {
    "id": "school-archetype-sheet-a301",
@@ -78,7 +78,7 @@
    "png": "captures/school-archetype-sheet-a301.png",
    "sha256": "167dea686eb0ecd4ff5790808100e8c33188d34442a0f8b7524f86d1b3c7542b",
    "bytes": 261284,
-   "capture_ms": 1047
+   "capture_ms": 1021
   },
   {
    "id": "office-archetype-sheet-a101",
@@ -88,7 +88,7 @@
    "png": "captures/office-archetype-sheet-a101.png",
    "sha256": "9a0c33019804adf2601bda25d3f9d59ff0674d40496c6c0eddd338c496465981",
    "bytes": 262155,
-   "capture_ms": 1160
+   "capture_ms": 1089
   },
   {
    "id": "office-archetype-sheet-a201",
@@ -98,7 +98,7 @@
    "png": "captures/office-archetype-sheet-a201.png",
    "sha256": "df989701ccb1f30bb5282aee62d6a8c90cb52dbc972c3d38733dda4975d4acf6",
    "bytes": 279209,
-   "capture_ms": 1374
+   "capture_ms": 1264
   },
   {
    "id": "office-archetype-families-sheet-a101",
@@ -108,7 +108,7 @@
    "png": "captures/office-archetype-families-sheet-a101.png",
    "sha256": "b1cc1aab2af6b4421165f64c02ce82e691dee096279cdf25d371ed91d67acce5",
    "bytes": 299398,
-   "capture_ms": 1169
+   "capture_ms": 1210
   },
   {
    "id": "office-archetype-families-sheet-a201",
@@ -118,7 +118,7 @@
    "png": "captures/office-archetype-families-sheet-a201.png",
    "sha256": "34987eb0772918d06b29c9c3a6baa52b3cf6e4411dc1192d4899d3a5538dcc03",
    "bytes": 210016,
-   "capture_ms": 1357
+   "capture_ms": 1524
   },
   {
    "id": "office-archetype-families-sheet-a301",
@@ -128,7 +128,7 @@
    "png": "captures/office-archetype-families-sheet-a301.png",
    "sha256": "2e73e488af7356b3824cb97c86ab40a15d46e051c03a7c229161082e17bb58f3",
    "bytes": 121735,
-   "capture_ms": 1007
+   "capture_ms": 1014
   },
   {
    "id": "office-archetype-families-materials-sheet-a101",
@@ -138,7 +138,7 @@
    "png": "captures/office-archetype-families-materials-sheet-a101.png",
    "sha256": "f0fc882b0ec1a404d5231c5202b00fc00f22097650f53ea77d2f926baa812a10",
    "bytes": 280688,
-   "capture_ms": 1143
+   "capture_ms": 1173
   },
   {
    "id": "office-archetype-families-materials-edited-sheet-a101",
@@ -148,7 +148,7 @@
    "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
    "sha256": "e9ccabec7de8670aca7e957c0eeba6ea61e53ef78bdd179cea0b4644f3d7345f",
    "bytes": 281574,
-   "capture_ms": 1111
+   "capture_ms": 1189
   },
   {
    "id": "archdetail-detail-sheet-a501",
@@ -158,7 +158,7 @@
    "png": "captures/archdetail-detail-sheet-a501.png",
    "sha256": "b1023eeded35e6d7158745f283eced5bfbdc42dde80086997d609adb781c524f",
    "bytes": 138640,
-   "capture_ms": 964
+   "capture_ms": 940
   },
   {
    "id": "archdetail-detail-edited-sheet-a501",
@@ -168,7 +168,7 @@
    "png": "captures/archdetail-detail-edited-sheet-a501.png",
    "sha256": "712e038c846677e65ac758dccada37f9c8e04c7031135be619a6cf25e5974449",
    "bytes": 136247,
-   "capture_ms": 883
+   "capture_ms": 951
   }
  ],
  "checks": [
@@ -561,10 +561,10 @@
   },
   {
    "id": "P10-01",
-   "requirement": "P10-01 chrome layout: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors, weights, hit targets >= 24x24, 8 px grid, text >= 4.5:1, swatch 14x14 + keyline >= 3:1, rendered glyph ink inside every measured rect",
-   "observed": "19 layouts checked (0 layout problems, 0 with missing ink); measured boxes are renderer font metrics (fontdue Segoe UI); positive controls: text pushed out of its region + white keyline flagged=True, text rect moved off its ink flagged=True",
-   "expected": "zero layout problems and every non-empty text shows ink inside its measured rect; controls flagged",
-   "tolerance": "0 px overrun; 4.5:1 text, 3:1 keyline; 24x24 targets",
+   "requirement": "P10-01 chrome layout: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors, weights, hit targets >= 24x24, 8 px grid, text >= 4.5:1, swatch 14x14 + keyline >= 3:1, rendered glyph ink inside every measured rect, glyph_missing == 0 on every run (per-glyph fallback chain)",
+   "observed": "19 layouts checked (0 layout problems, 0 with missing ink or missing glyphs); measured boxes are renderer font metrics (fontdue Segoe UI + per-glyph fallback); positive controls: text pushed out of its region + white keyline flagged=True, text rect moved off its ink flagged=True, glyph_missing > 0 flagged=True",
+   "expected": "zero layout problems, every non-empty text shows ink inside its measured rect, and every code point resolved to a real glyph (0 missing); controls flagged",
+   "tolerance": "0 px overrun; 4.5:1 text, 3:1 keyline; 24x24 targets; 0 missing glyphs",
    "result": "PASS",
    "evidence": "metrics/viewer.json:P10-01"
   },
@@ -580,7 +580,7 @@
   {
    "id": "P10-03",
    "requirement": "P10-03 performance: --frames 120 (10 warm-up excluded), p95 <= 16.7 ms at 1600x1000 DPR 1 on S1/S4/S6, adapter recorded, big fixture p50/p95 reported, load_to_first_frame_ms recorded",
-   "observed": "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.471 / p95 0.948 ms, S4 p50 0.257 / p95 0.449 ms, S6 p50 0.445 / p95 0.657 ms; big fixture B1 p50 0.389 / p95 0.578 ms (reported); load_to_first_frame_ms S1 810.2 ms; control (p95 predicate on a synthetic list) flagged=True",
+   "observed": "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.453 / p95 0.695 ms, S4 p50 0.254 / p95 0.389 ms, S6 p50 0.455 / p95 0.611 ms; big fixture B1 p50 0.396 / p95 0.691 ms (reported); load_to_first_frame_ms S1 1464.1 ms; control (p95 predicate on a synthetic list) flagged=True",
    "expected": "S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter; big fixture p50/p95 reported truthfully; loads recorded; control flagged",
    "tolerance": "16.7 ms p95; 120 frames",
    "result": "PASS",
@@ -661,7 +661,7 @@
   {
    "id": "P10-12",
    "requirement": "P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %); declared culling threshold only < 1 px2 (nothing culled in this build); p50/p95 recorded on the big fixture (steady state --frames 120, 10 warm-up excluded, and the single-frame golden run reported separately as a cold first frame); controls: 0.9x fit and 10 % dropped samples flagged",
-   "observed": "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 4}; B1 steady state (--frames 120, 10 warm-up excluded, GPU NVIDIA GeForce RTX 4050 Laptop GPU) p50 0.389 / p95 0.578 ms; B1 cold first frame (single-frame golden run, pipeline warm-up included) p50 1038.746 ms; B2 ortho height 6.119213 m (= B1/10); cull threshold declared 1 px2, items culled 0; positive controls: 0.9x fit flagged=True, 10 % dropped agreement flagged=True",
+   "observed": "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 4}; B1 steady state (--frames 120, 10 warm-up excluded, GPU NVIDIA GeForce RTX 4050 Laptop GPU) p50 0.396 / p95 0.691 ms; B1 cold first frame (single-frame golden run, pipeline warm-up included) p50 1104.583 ms; B2 ortho height 6.119213 m (= B1/10); cull threshold declared 1 px2, items culled 0; positive controls: 0.9x fit flagged=True, 10 % dropped agreement flagged=True",
    "expected": "fit margins, zoom ratio, counts and >= 99 % GPU sample agreement pass; steady-state and cold-first-frame p50/p95 both recorded and labelled; controls flagged",
    "tolerance": "1.0 px margin; exact ratio; 99 % agreement",
    "result": "PASS",
@@ -804,9 +804,9 @@
    "png_sha256": "03e151ff5c2b9b3d81fe54652149659b0d37549ab053e23561bca2a92cf67513",
    "png_bytes": 50821,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2157,
-   "frame_p50_ms": 1119.629,
-   "frame_p95_ms": 1119.629
+   "capture_ms": 3045,
+   "frame_p50_ms": 1122.795,
+   "frame_p95_ms": 1122.795
   },
   {
    "id": "S2-idle-persp-house",
@@ -832,9 +832,9 @@
    "png_sha256": "aa0930b172631b901da27a0d915979d33df1b3cdc684c4588c8285b9c91b96ba",
    "png_bytes": 62658,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1753,
-   "frame_p50_ms": 871.321,
-   "frame_p95_ms": 871.321
+   "capture_ms": 2586,
+   "frame_p50_ms": 904.512,
+   "frame_p95_ms": 904.512
   },
   {
    "id": "S3-zoom-top-house",
@@ -860,9 +860,9 @@
    "png_sha256": "0861b0b4b4b61b388612c4278e757a57598ef07826f52048e453dda10cf97413",
    "png_bytes": 29364,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1570,
-   "frame_p50_ms": 714.278,
-   "frame_p95_ms": 714.278
+   "capture_ms": 2496,
+   "frame_p50_ms": 744.376,
+   "frame_p95_ms": 744.376
   },
   {
    "id": "S4-section-clip-house",
@@ -888,9 +888,9 @@
    "png_sha256": "b5924e235c628372fafd01374468ea71bfa45978ed767f5d74f50da20b423d55",
    "png_bytes": 54705,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1701,
-   "frame_p50_ms": 833.018,
-   "frame_p95_ms": 833.018
+   "capture_ms": 2601,
+   "frame_p50_ms": 839.767,
+   "frame_p95_ms": 839.767
   },
   {
    "id": "S5-hover-office",
@@ -916,9 +916,9 @@
    "png_sha256": "d162629bc781a88bbe402ed2b57d8288124adedffde4b72d3bc2001891d8f7c3",
    "png_bytes": 58645,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2128,
-   "frame_p50_ms": 1157.72,
-   "frame_p95_ms": 1157.72
+   "capture_ms": 2926,
+   "frame_p50_ms": 1065.642,
+   "frame_p95_ms": 1065.642
   },
   {
    "id": "S6-selected-single-office",
@@ -944,9 +944,9 @@
    "png_sha256": "988e7afc4c4fadd6bd7d96ddb1bca979ddbcc4145169698d835ca0f4ff9ddb46",
    "png_bytes": 59205,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2122,
-   "frame_p50_ms": 1150.323,
-   "frame_p95_ms": 1150.323
+   "capture_ms": 2688,
+   "frame_p50_ms": 907.031,
+   "frame_p95_ms": 907.031
   },
   {
    "id": "S7-multiselect-office",
@@ -972,9 +972,9 @@
    "png_sha256": "e98d8afb6bffff744215a1b5f1a8ba5931131ca9f32828c5c5b6a1e079cf28b3",
    "png_bytes": 61406,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2050,
-   "frame_p50_ms": 1131.962,
-   "frame_p95_ms": 1131.962
+   "capture_ms": 2849,
+   "frame_p50_ms": 975.9,
+   "frame_p95_ms": 975.9
   },
   {
    "id": "S8-legend-open-many-materials",
@@ -1000,9 +1000,9 @@
    "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
    "png_bytes": 35688,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1758,
-   "frame_p50_ms": 877.98,
-   "frame_p95_ms": 877.98
+   "capture_ms": 2811,
+   "frame_p50_ms": 872.055,
+   "frame_p95_ms": 872.055
   },
   {
    "id": "S9-legend-collapsed-many-materials",
@@ -1028,9 +1028,9 @@
    "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
    "png_bytes": 35688,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1814,
-   "frame_p50_ms": 900.36,
-   "frame_p95_ms": 900.36
+   "capture_ms": 2458,
+   "frame_p50_ms": 748.18,
+   "frame_p95_ms": 748.18
   },
   {
    "id": "S10-empty-building",
@@ -1056,9 +1056,9 @@
    "png_sha256": "916de005432b7e3dc770f3743a1378ca4b3b9e9dccfffc183761929684279b1e",
    "png_bytes": 26953,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1678,
-   "frame_p50_ms": 788.034,
-   "frame_p95_ms": 788.034
+   "capture_ms": 2450,
+   "frame_p50_ms": 678.98,
+   "frame_p95_ms": 678.98
   },
   {
    "id": "S11-error-state-house",
@@ -1084,9 +1084,9 @@
    "png_sha256": "a21c944751dcf5a27179f1b4df9d2b34ede8085e9d1ea2a69cb391d71ace0cea",
    "png_bytes": 25542,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1589,
-   "frame_p50_ms": 741.23,
-   "frame_p95_ms": 741.23
+   "capture_ms": 2525,
+   "frame_p50_ms": 838.318,
+   "frame_p95_ms": 838.318
   },
   {
    "id": "S12-motion-mid-long-names",
@@ -1112,9 +1112,9 @@
    "png_sha256": "66b809d286daee68b4f16ffd80df68fcd7168ac8d089110e0fd8ea54f2aec176",
    "png_bytes": 52975,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1709,
-   "frame_p50_ms": 831.386,
-   "frame_p95_ms": 831.386
+   "capture_ms": 2411,
+   "frame_p50_ms": 681.37,
+   "frame_p95_ms": 681.37
   },
   {
    "id": "S13-dpr2-s1-idle-ortho-office",
@@ -1140,9 +1140,9 @@
    "png_sha256": "0da74d60487a6692099636a695e6d429bb8244c39004dbbf1236ef854ac0509a",
    "png_bytes": 121464,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2320,
-   "frame_p50_ms": 1239.592,
-   "frame_p95_ms": 1239.592
+   "capture_ms": 3117,
+   "frame_p50_ms": 1204.454,
+   "frame_p95_ms": 1204.454
   },
   {
    "id": "S13-dpr2-s6-selected-single-office",
@@ -1168,9 +1168,9 @@
    "png_sha256": "c81c12a965320405b3f2c0855078b8b7ba8cebde93f4b204d3f3199cb8f164eb",
    "png_bytes": 143537,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2316,
-   "frame_p50_ms": 1261.658,
-   "frame_p95_ms": 1261.658
+   "capture_ms": 3028,
+   "frame_p50_ms": 1110.988,
+   "frame_p95_ms": 1110.988
   },
   {
    "id": "L1-loading-office",
@@ -1196,9 +1196,9 @@
    "png_sha256": "a44ab50995db7d255985e2998d9cad1ae2a46e43182dd9405f808e1efbe96356",
    "png_bytes": 53146,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2073,
-   "frame_p50_ms": 1132.563,
-   "frame_p95_ms": 1132.563
+   "capture_ms": 2736,
+   "frame_p50_ms": 979.107,
+   "frame_p95_ms": 979.107
   },
   {
    "id": "B1-fit-families",
@@ -1224,9 +1224,9 @@
    "png_sha256": "4d393b2f1683fadab3cdd671752619ab51dd809296dfaf3f32e84109aa40efd9",
    "png_bytes": 42922,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1969,
-   "frame_p50_ms": 1038.746,
-   "frame_p95_ms": 1038.746
+   "capture_ms": 2863,
+   "frame_p50_ms": 1104.583,
+   "frame_p95_ms": 1104.583
   },
   {
    "id": "B2-zoom10-families",
@@ -1252,9 +1252,9 @@
    "png_sha256": "f68c6799d367fd8af75d406cbff726b0b734cbde2d4cd211a4af6150f573acc7",
    "png_bytes": 26038,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 2086,
-   "frame_p50_ms": 1125.004,
-   "frame_p95_ms": 1125.004
+   "capture_ms": 2955,
+   "frame_p50_ms": 1198.185,
+   "frame_p95_ms": 1198.185
   },
   {
    "id": "E1-elevation-minus-x-office",
@@ -1280,9 +1280,9 @@
    "png_sha256": "6279f5837ff6d0fd850e88710c325d3b6d49492f1fda40e1b490cd4652d8137f",
    "png_bytes": 25693,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1903,
-   "frame_p50_ms": 949.762,
-   "frame_p95_ms": 949.762
+   "capture_ms": 2613,
+   "frame_p50_ms": 936.426,
+   "frame_p95_ms": 936.426
   },
   {
    "id": "E2-empty-long-names",
@@ -1305,12 +1305,12 @@
    "picks_agree": 640,
    "picks_non_edge": 640,
    "captured_png": true,
-   "png_sha256": "62da6486dba3cc34e995f230fab8c13a17d58e77ba581380c82e9dd64daae281",
-   "png_bytes": 30071,
+   "png_sha256": "f15a24541567fd626ecdb7bb9064f00b0ccaed81380778180496cb27548be94f",
+   "png_bytes": 33374,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 1742,
-   "frame_p50_ms": 846.542,
-   "frame_p95_ms": 846.542
+   "capture_ms": 2520,
+   "frame_p50_ms": 841.652,
+   "frame_p95_ms": 841.652
   }
  ],
  "viewer": {
@@ -1343,7 +1343,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 504
+    "ms": 559
    },
    {
     "case": "capture-s1-valid",
@@ -1372,7 +1372,7 @@
     ],
     "expect_files_present": true,
     "ok": true,
-    "ms": 1981
+    "ms": 2916
    },
    {
     "case": "positional-view-with-capture",
@@ -1393,7 +1393,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 23
+    "ms": 26
    },
    {
     "case": "capture-png-without-state",
@@ -1411,7 +1411,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 23
+    "ms": 22
    },
    {
     "case": "state-without-capture-png",
@@ -1451,7 +1451,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 24
+    "ms": 20
    },
    {
     "case": "dpr-out-of-range",
@@ -1473,7 +1473,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 23
+    "ms": 22
    },
    {
     "case": "adapter-unknown",
@@ -1495,7 +1495,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 23
+    "ms": 21
    },
    {
     "case": "frames-zero",
@@ -1539,7 +1539,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 21
    },
    {
     "case": "interactive-valid",
@@ -1555,7 +1555,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 69
+    "ms": 72
    },
    {
     "case": "interactive-unknown-view",
@@ -1592,7 +1592,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 37
+    "ms": 38
    },
    {
     "case": "state-selected-not-visible",
@@ -1612,7 +1612,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 85
+    "ms": 82
    },
    {
     "case": "state-hover-outside-viewport",
@@ -1632,7 +1632,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 86
+    "ms": 84
    },
    {
     "case": "state-missing-file",
@@ -1674,7 +1674,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 24
+    "ms": 25
    }
   ],
   "artefacts": {
@@ -1694,7 +1694,9 @@
     "ink_control_problems": [
      "text viewport.empty-reason has no rendered ink inside its measured rect"
     ],
-    "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)"
+    "glyph_missing_control_flagged": true,
+    "glyph_faces": "Segoe UI 400/600/700 \u2192 msyh.ttc Microsoft YaHei \u2192 seguisym.ttf Segoe UI Symbol \u2192 seguiemj.ttf Segoe UI Emoji (monochrome)",
+    "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei \u2192 seguisym.ttf Segoe UI Symbol \u2192 seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)"
    },
    "P10-02": {
     "problems": [],
@@ -2132,10 +2134,10 @@
      "agree": 530,
      "non_edge": 530
     },
-    "b1_cold_first_frame_p50_ms": 1038.746,
-    "b1_cold_first_frame_p95_ms": 1038.746,
-    "b1_steady_state_p50_ms": 0.389,
-    "b1_steady_state_p95_ms": 0.578,
+    "b1_cold_first_frame_p50_ms": 1104.583,
+    "b1_cold_first_frame_p95_ms": 1104.583,
+    "b1_steady_state_p50_ms": 0.396,
+    "b1_steady_state_p95_ms": 0.691,
     "b1_steady_state_adapter": {
      "kind": "gpu",
      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
@@ -2155,13 +2157,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.471,
-     "frame_time_p95_ms": 0.948,
-     "frame_time_p99_ms": 1.101,
-     "load_to_first_frame_ms": 810.162,
-     "capture_ms": 920.072,
+     "frame_time_p50_ms": 0.453,
+     "frame_time_p95_ms": 0.695,
+     "frame_time_p99_ms": 0.932,
+     "load_to_first_frame_ms": 1464.149,
+     "capture_ms": 1566.899,
      "frames": 120,
-     "p95": 0.948,
+     "p95": 0.695,
      "draw_calls": 4,
      "triangles": 4646
     },
@@ -2172,13 +2174,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.257,
-     "frame_time_p95_ms": 0.449,
-     "frame_time_p99_ms": 0.681,
-     "load_to_first_frame_ms": 746.045,
-     "capture_ms": 821.841,
+     "frame_time_p50_ms": 0.254,
+     "frame_time_p95_ms": 0.389,
+     "frame_time_p99_ms": 0.493,
+     "load_to_first_frame_ms": 1456.602,
+     "capture_ms": 1531.249,
      "frames": 120,
-     "p95": 0.449,
+     "p95": 0.389,
      "draw_calls": 4,
      "triangles": 196
     },
@@ -2189,13 +2191,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.445,
-     "frame_time_p95_ms": 0.657,
-     "frame_time_p99_ms": 0.888,
-     "load_to_first_frame_ms": 790.764,
-     "capture_ms": 892.076,
+     "frame_time_p50_ms": 0.455,
+     "frame_time_p95_ms": 0.611,
+     "frame_time_p99_ms": 0.667,
+     "load_to_first_frame_ms": 1445.48,
+     "capture_ms": 1546.77,
      "frames": 120,
-     "p95": 0.657,
+     "p95": 0.611,
      "draw_calls": 6,
      "triangles": 4646
     },
@@ -2206,13 +2208,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.389,
-     "frame_time_p95_ms": 0.578,
-     "frame_time_p99_ms": 0.641,
-     "load_to_first_frame_ms": 755.081,
-     "capture_ms": 846.989,
+     "frame_time_p50_ms": 0.396,
+     "frame_time_p95_ms": 0.691,
+     "frame_time_p99_ms": 0.969,
+     "load_to_first_frame_ms": 1463.318,
+     "capture_ms": 1559.259,
      "frames": 120,
-     "p95": 0.578,
+     "p95": 0.691,
      "draw_calls": 4,
      "triangles": 4548
     }
@@ -2320,7 +2322,7 @@
    }
   },
   "adapter_probe_exit": 0,
-  "capture_wall_ms": 72981,
+  "capture_wall_ms": 103621,
   "summary_rows": [
    {
     "id": "S1-idle-ortho-office",
@@ -2346,9 +2348,9 @@
     "png_sha256": "03e151ff5c2b9b3d81fe54652149659b0d37549ab053e23561bca2a92cf67513",
     "png_bytes": 50821,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2157,
-    "frame_p50_ms": 1119.629,
-    "frame_p95_ms": 1119.629
+    "capture_ms": 3045,
+    "frame_p50_ms": 1122.795,
+    "frame_p95_ms": 1122.795
    },
    {
     "id": "S2-idle-persp-house",
@@ -2374,9 +2376,9 @@
     "png_sha256": "aa0930b172631b901da27a0d915979d33df1b3cdc684c4588c8285b9c91b96ba",
     "png_bytes": 62658,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1753,
-    "frame_p50_ms": 871.321,
-    "frame_p95_ms": 871.321
+    "capture_ms": 2586,
+    "frame_p50_ms": 904.512,
+    "frame_p95_ms": 904.512
    },
    {
     "id": "S3-zoom-top-house",
@@ -2402,9 +2404,9 @@
     "png_sha256": "0861b0b4b4b61b388612c4278e757a57598ef07826f52048e453dda10cf97413",
     "png_bytes": 29364,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1570,
-    "frame_p50_ms": 714.278,
-    "frame_p95_ms": 714.278
+    "capture_ms": 2496,
+    "frame_p50_ms": 744.376,
+    "frame_p95_ms": 744.376
    },
    {
     "id": "S4-section-clip-house",
@@ -2430,9 +2432,9 @@
     "png_sha256": "b5924e235c628372fafd01374468ea71bfa45978ed767f5d74f50da20b423d55",
     "png_bytes": 54705,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1701,
-    "frame_p50_ms": 833.018,
-    "frame_p95_ms": 833.018
+    "capture_ms": 2601,
+    "frame_p50_ms": 839.767,
+    "frame_p95_ms": 839.767
    },
    {
     "id": "S5-hover-office",
@@ -2458,9 +2460,9 @@
     "png_sha256": "d162629bc781a88bbe402ed2b57d8288124adedffde4b72d3bc2001891d8f7c3",
     "png_bytes": 58645,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2128,
-    "frame_p50_ms": 1157.72,
-    "frame_p95_ms": 1157.72
+    "capture_ms": 2926,
+    "frame_p50_ms": 1065.642,
+    "frame_p95_ms": 1065.642
    },
    {
     "id": "S6-selected-single-office",
@@ -2486,9 +2488,9 @@
     "png_sha256": "988e7afc4c4fadd6bd7d96ddb1bca979ddbcc4145169698d835ca0f4ff9ddb46",
     "png_bytes": 59205,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2122,
-    "frame_p50_ms": 1150.323,
-    "frame_p95_ms": 1150.323
+    "capture_ms": 2688,
+    "frame_p50_ms": 907.031,
+    "frame_p95_ms": 907.031
    },
    {
     "id": "S7-multiselect-office",
@@ -2514,9 +2516,9 @@
     "png_sha256": "e98d8afb6bffff744215a1b5f1a8ba5931131ca9f32828c5c5b6a1e079cf28b3",
     "png_bytes": 61406,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2050,
-    "frame_p50_ms": 1131.962,
-    "frame_p95_ms": 1131.962
+    "capture_ms": 2849,
+    "frame_p50_ms": 975.9,
+    "frame_p95_ms": 975.9
    },
    {
     "id": "S8-legend-open-many-materials",
@@ -2542,9 +2544,9 @@
     "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
     "png_bytes": 35688,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1758,
-    "frame_p50_ms": 877.98,
-    "frame_p95_ms": 877.98
+    "capture_ms": 2811,
+    "frame_p50_ms": 872.055,
+    "frame_p95_ms": 872.055
    },
    {
     "id": "S9-legend-collapsed-many-materials",
@@ -2570,9 +2572,9 @@
     "png_sha256": "e91523469b9b3589b02fa0839fa42edd8d19cc5574a57e5a4d089b0f59375abf",
     "png_bytes": 35688,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1814,
-    "frame_p50_ms": 900.36,
-    "frame_p95_ms": 900.36
+    "capture_ms": 2458,
+    "frame_p50_ms": 748.18,
+    "frame_p95_ms": 748.18
    },
    {
     "id": "S10-empty-building",
@@ -2598,9 +2600,9 @@
     "png_sha256": "916de005432b7e3dc770f3743a1378ca4b3b9e9dccfffc183761929684279b1e",
     "png_bytes": 26953,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1678,
-    "frame_p50_ms": 788.034,
-    "frame_p95_ms": 788.034
+    "capture_ms": 2450,
+    "frame_p50_ms": 678.98,
+    "frame_p95_ms": 678.98
    },
    {
     "id": "S11-error-state-house",
@@ -2626,9 +2628,9 @@
     "png_sha256": "a21c944751dcf5a27179f1b4df9d2b34ede8085e9d1ea2a69cb391d71ace0cea",
     "png_bytes": 25542,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1589,
-    "frame_p50_ms": 741.23,
-    "frame_p95_ms": 741.23
+    "capture_ms": 2525,
+    "frame_p50_ms": 838.318,
+    "frame_p95_ms": 838.318
    },
    {
     "id": "S12-motion-mid-long-names",
@@ -2654,9 +2656,9 @@
     "png_sha256": "66b809d286daee68b4f16ffd80df68fcd7168ac8d089110e0fd8ea54f2aec176",
     "png_bytes": 52975,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1709,
-    "frame_p50_ms": 831.386,
-    "frame_p95_ms": 831.386
+    "capture_ms": 2411,
+    "frame_p50_ms": 681.37,
+    "frame_p95_ms": 681.37
    },
    {
     "id": "S13-dpr2-s1-idle-ortho-office",
@@ -2682,9 +2684,9 @@
     "png_sha256": "0da74d60487a6692099636a695e6d429bb8244c39004dbbf1236ef854ac0509a",
     "png_bytes": 121464,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2320,
-    "frame_p50_ms": 1239.592,
-    "frame_p95_ms": 1239.592
+    "capture_ms": 3117,
+    "frame_p50_ms": 1204.454,
+    "frame_p95_ms": 1204.454
    },
    {
     "id": "S13-dpr2-s6-selected-single-office",
@@ -2710,9 +2712,9 @@
     "png_sha256": "c81c12a965320405b3f2c0855078b8b7ba8cebde93f4b204d3f3199cb8f164eb",
     "png_bytes": 143537,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2316,
-    "frame_p50_ms": 1261.658,
-    "frame_p95_ms": 1261.658
+    "capture_ms": 3028,
+    "frame_p50_ms": 1110.988,
+    "frame_p95_ms": 1110.988
    },
    {
     "id": "L1-loading-office",
@@ -2738,9 +2740,9 @@
     "png_sha256": "a44ab50995db7d255985e2998d9cad1ae2a46e43182dd9405f808e1efbe96356",
     "png_bytes": 53146,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2073,
-    "frame_p50_ms": 1132.563,
-    "frame_p95_ms": 1132.563
+    "capture_ms": 2736,
+    "frame_p50_ms": 979.107,
+    "frame_p95_ms": 979.107
    },
    {
     "id": "B1-fit-families",
@@ -2766,9 +2768,9 @@
     "png_sha256": "4d393b2f1683fadab3cdd671752619ab51dd809296dfaf3f32e84109aa40efd9",
     "png_bytes": 42922,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1969,
-    "frame_p50_ms": 1038.746,
-    "frame_p95_ms": 1038.746
+    "capture_ms": 2863,
+    "frame_p50_ms": 1104.583,
+    "frame_p95_ms": 1104.583
    },
    {
     "id": "B2-zoom10-families",
@@ -2794,9 +2796,9 @@
     "png_sha256": "f68c6799d367fd8af75d406cbff726b0b734cbde2d4cd211a4af6150f573acc7",
     "png_bytes": 26038,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 2086,
-    "frame_p50_ms": 1125.004,
-    "frame_p95_ms": 1125.004
+    "capture_ms": 2955,
+    "frame_p50_ms": 1198.185,
+    "frame_p95_ms": 1198.185
    },
    {
     "id": "E1-elevation-minus-x-office",
@@ -2822,9 +2824,9 @@
     "png_sha256": "6279f5837ff6d0fd850e88710c325d3b6d49492f1fda40e1b490cd4652d8137f",
     "png_bytes": 25693,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1903,
-    "frame_p50_ms": 949.762,
-    "frame_p95_ms": 949.762
+    "capture_ms": 2613,
+    "frame_p50_ms": 936.426,
+    "frame_p95_ms": 936.426
    },
    {
     "id": "E2-empty-long-names",
@@ -2847,12 +2849,12 @@
     "picks_agree": 640,
     "picks_non_edge": 640,
     "captured_png": true,
-    "png_sha256": "62da6486dba3cc34e995f230fab8c13a17d58e77ba581380c82e9dd64daae281",
-    "png_bytes": 30071,
+    "png_sha256": "f15a24541567fd626ecdb7bb9064f00b0ccaed81380778180496cb27548be94f",
+    "png_bytes": 33374,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 1742,
-    "frame_p50_ms": 846.542,
-    "frame_p95_ms": 846.542
+    "capture_ms": 2520,
+    "frame_p50_ms": 841.652,
+    "frame_p95_ms": 841.652
    }
   ]
  },

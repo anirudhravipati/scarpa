@@ -550,10 +550,10 @@ RTX 4050, driver 32.0.16.1719):**
 
 | State | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| S1 idle ortho (office-archetype) | 0.471 | 0.948 | 1.101 | 810 | 920 | 4 |
-| S4 section clip x = 6 m (ordinary-house) | 0.257 | 0.449 | 0.681 | 746 | 822 | 4 |
-| S6 selected single (office-archetype) | 0.445 | 0.657 | 0.888 | 791 | 892 | 6 |
-| B1 fit-all (office-archetype-families) | 0.389 | 0.578 | 0.641 | 755 | 847 | 4 |
+| S1 idle ortho (office-archetype) | 0.453 | 0.695 | 0.932 | 1464 | 1567 | 4 |
+| S4 section clip x = 6 m (ordinary-house) | 0.254 | 0.389 | 0.493 | 1457 | 1531 | 4 |
+| S6 selected single (office-archetype) | 0.455 | 0.611 | 0.667 | 1445 | 1547 | 6 |
+| B1 fit-all (office-archetype-families) | 0.396 | 0.691 | 0.969 | 1463 | 1559 | 4 |
 
 **Capture wall ms per canonical state** (whole `scarpa view --capture-png`
 process on WARP, golden run; includes Blood load/validate/pack + DX12 device
@@ -561,15 +561,15 @@ creation + font rasterisation + render + readback + PNG):
 
 | State | wall ms | State | wall ms |
 | --- | ---: | --- | ---: |
-| S1 idle ortho | 2157 | S10 empty | 1678 |
-| S2 idle persp | 1753 | S11 error state | 1589 |
-| S3 zoom top | 1570 | S12 motion mid | 1709 |
-| S4 section clip | 1701 | S13 DPR 2 (S1) | 2320 |
-| S5 hover | 2128 | S13 DPR 2 (S6) | 2316 |
-| S6 selected | 2122 | L1 loading | 2073 |
-| S7 multi-select | 2050 | B1 fit-all | 1969 |
-| S8 many-materials | 1758 | B2 ×10 zoom | 2086 |
-| S9 many-materials | 1814 | | |
+| S1 idle ortho | 3045 | S10 empty | 2450 |
+| S2 idle persp | 2586 | S11 error state | 2525 |
+| S3 zoom top | 2496 | S12 motion mid | 2411 |
+| S4 section clip | 2601 | S13 DPR 2 (S1) | 3117 |
+| S5 hover | 2926 | S13 DPR 2 (S6) | 3028 |
+| S6 selected | 2688 | L1 loading | 2736 |
+| S7 multi-select | 2849 | B1 fit-all | 2863 |
+| S8 many-materials | 2811 | B2 ×10 zoom | 2955 |
+| S9 many-materials | 2458 | | |
 
 **Other measured facts:**
 
@@ -577,18 +577,20 @@ creation + font rasterisation + render + readback + PNG):
 | --- | ---: |
 | adapters enumerated (`--adapter-probe`) | AMD Radeon 780M Graphics (integrated, 32.0.31033.3) · NVIDIA GeForce RTX 4050 Laptop GPU (discrete, 32.0.16.1719) · Microsoft Basic Render Driver (cpu / WARP, 10.0.26100.10248) |
 | peak working set (S1, 120 frames) | 294 MB GPU · 175 MB WARP (first milestone measurement) |
-| `build/scarpa_viewer.dll` | one build's recording (the DLL is not byte-reproducible): sha256 `ed13e3ef8c9953e18f33b1421735aa122be528454d6a49dbbfd8015d66b1f106`, 5 655 552 B — identified by its source commit |
+| `build/scarpa_viewer.dll` | one build's recording (the DLL is not byte-reproducible): sha256 `dbaf1cc9375b859da098115cb42442c8b299d78e9f31ed1ad7ddb2610c8cfa8f`, 5 667 840 B — identified by its source commit (this build includes the [P10-V0-6] glyph fallback) |
 | `viewer/lib/scarpa_viewer.lib` | sha256 `fdc7e63f6c89791ccc915cf0d40702e7bf7c8e5790d0e2121e8c74d295e7be67`, 2 122 B |
 | GPU↔CPU pick agreement (non-edge samples, 19 states) | 10666 / 10666 |
 | WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %; S1/S2/S4/S6/E1) | S1 0.0378 %, S2 0.0291 %, S4 0.0000 %, S6 0.0378 %, E1 0.0000 % |
 | repeat-run determinism | WARP: PNG + stable manifest + layout + picks byte-identical for every state |
 
-**Reading it.** The 0.75–0.83 s `load_to_first_frame_ms` is DX12 device
-creation (cold), the same for every capture and state; the steady-state frame
-cost on the RTX 4050 is ~0.26–0.46 ms p50 and ~0.54–0.61 ms p95 for every
-canonical state (the 16.7 ms target is met by an order of magnitude). WARP
-(the golden reference) is ~1.5–2.3 s of capture wall per 1600×1000 state and
-is not a performance claim. One host, one recording with the machine otherwise
+**Reading it.** The ~1.45 s `load_to_first_frame_ms` is DX12 device
+creation plus loading the font faces (primary + the fallback chain) at
+startup (cold), the same for every capture and state; it was 0.75–0.83 s
+before the [P10-V0-6] fallback faces were loaded up front. The steady-state
+frame cost on the RTX 4050 is ~0.25–0.46 ms p50 and ~0.39–0.70 ms p95 for
+every canonical state (the 16.7 ms target is met by an order of magnitude). WARP
+(the golden reference) is ~2.4–3.1 s of capture wall per 1600×1000 state
+(includes the fallback-face load) and is not a performance claim. One host, one recording with the machine otherwise
 idle; re-run the harness on your own host for comparable numbers. The
 interactive window is not built, so there is no window frame-time figure.
 
