@@ -1,4 +1,4 @@
-﻿/// Phase 10 viewer capture contract: the pure-Blood half of `scarpa view`.
+/// Phase 10 viewer capture contract: the pure-Blood half of `scarpa view`.
 ///
 /// Given a validated building, a validated state and the capture options
 /// this module resolves the view token to a Scene view (plus the state's

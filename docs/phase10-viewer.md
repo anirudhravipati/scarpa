@@ -127,7 +127,7 @@ must be empty otherwise), `motion` (`null`), `ui_scale` (0.75..2.0, default
 | `camera.ortho_height_m` | **ortho only**: required, > 0; forbidden with perspective |
 | `camera.fov_deg` | **perspective only**: required, within 10..90; forbidden with ortho |
 | `clip` | `null` or exactly `{axis: x|y|z, position_m, keep: positive|negative}` |
-| `hover` | `null` or exactly `{x_px, y_px}` logical px, 0-based, inside the viewport |
+| `hover` | `null` or exactly `{x_px, y_px}` logical px, 0-based top-left origin, **viewport-relative** (from the viewport content region's top-left corner, not the window's; DC brief `ac847b40` rev 2), inside the viewport |
 | `selected` | array of Scene `item_id` strings, 0..64; each must exist in the Scene's visible item set for this view |
 | `legend` | `open` or `collapsed` |
 | `phase` | `ready`, `loading` or `error` (+`loading_progress` 0..1, +`error_message`) |
@@ -138,6 +138,17 @@ Unknown key, wrong type or invalid value → exit 2 with
 `scarpa view: state <file>: <field> <problem>` (`camera.yaw_deg must be a
 number`, `clip.axis must be x, y or z`, `mystery unknown key`, …) and nothing
 written. Numbers may be JSON integers or reals. Duplicate keys are refused.
+A leading UTF-8 byte-order mark (U+FEFF) on the state file is stripped before
+parsing, so a BOM-prefixed state file is read as the same document instead of
+failing `document must be an object`.
+
+**Hover is viewport-relative** (Design Consultant brief `ac847b40` rev 2):
+`hover.x_px` / `hover.y_px` are measured from the top-left corner of the
+viewport content region (`regions[id=viewport].rect_px`), y down, 0-based;
+the tooltip is anchored at `viewport.origin + hover` and the CPU pick ray is
+cast at the same viewport-relative pixel. The picks grid samples are
+viewport-relative too, so a hover coordinate and a grid sample at the same
+`(x_px, y_px)` see the same Scene point.
 
 The **canonical echo** (`scarpa.viewer_state.canonical_echo_json`) fixes key
 order, materialises defaults and rounds camera numbers to 1e-6. The echo is
@@ -171,7 +182,11 @@ hash/prefix/register/clause/bounds, viewport pixels, canonical state echo,
 effective camera, hover pick, `visible_items`, `triangles`); everything the
 renderer owns is `null`: `adapter`, `reproducibility`,
 `counts.draw_calls`, `measured`. The full manifest writer exists in the same
-module for the Rust path (`--capture-manifest`).
+module for the Rust path (`--capture-manifest`). `[P10-N5]` the preflight
+`binary_sha256` is the hash of the `scarpa-phase10-emit.exe` emitter binary
+that wrote the artefact; the Rust manifest must carry the hash of the
+`scarpa` binary that produced the capture (passing the CLI's own binary
+hash through the capture path).
 
 `counts.visible_items` = drawn Scene items (`ViewDraw.quads + polygons`,
 after the view and cut selection); `counts.triangles` = 2 per quad + n−2 per
@@ -237,28 +252,44 @@ Layout rules (all in `src/viewer_layout.blood`, deterministic, logical px,
   metrics (harness `P10-01` reports the pixel/glyph-box part NOT IMPLEMENTED).
 - **tokens**: ink `#1B222A`, muted `#4B5560`, field `#F1EEE7`, panel
   `#FFFFFF`, keyline `#857F72`; indicator outlines hover `#2F7FD1`, selected
-  `#8E2A1E`, clip `#7C3AED`, focus ring `#1B222A` (all ≥ 3:1 on field and panel;
-  hover, selected and clip differ in relative luminance 0.204 / 0.075 / 0.134,
-  not only hue,
-  panel; hover and selected differ in luminance, not only hue, and each state
-  is labelled in text: `hover:`, `selection:`, `clip:`); 8 px grid; weights
-  400/600/700; 12–13 px primary type, 11 px secondary; no gradients, shadows,
-  glass or ambient motion.
+  `#8E2A1E`, clip `#7C3AED`, focus ring `#1B222A` (all ≥ 3:1 on field and
+  panel; hover, selected and clip differ in relative luminance 0.204 / 0.075 /
+  0.134, not only hue, and each state is labelled in text: `hover:`,
+  `selection:`, `clip:`); 8 px grid; weights 400/600/700; 12–13 px primary
+  type, 11 px secondary; no gradients, shadows, glass or ambient motion.
 - text ids are namespaced by region: `top.*`, `status.*`, `clip.*`,
   `legend.*`, `tooltip.*`, `viewport.*`.
+- `[P10-N2]` **no capture state sets `focus`**: a state JSON has no focus
+  field, so `focus` is `null` in every fixture state. The focus-ring code
+  path (`LayoutInput.focus_id` → `focus {id, rect_px, ring_px: 2, colour}`)
+  is exercised by a synthetic focused layout in
+  `tests/viewer_contract_tests.blood` only; keyboard focus is a window
+  concept and a focus-state capture arrives with the Rust chrome.
 
 ## 7. Picks JSON (`--capture-picks`)
 
 Schema `scarpa.view.picks/1`: `grid [32, 20]`, `viewport {logical, dpr}`,
 `gpu` status, `agree`, `total` (640) and `samples` — the sample centres
 `x_px = (i + 0.5)·vw/32`, `y_px = (j + 0.5)·vh/20` over the viewport region,
-row-major, each `{x_px, y_px, edge, gpu, cpu}`.
+row-major, each `{x_px, y_px, edge, gpu, cpu}`. The `viewport.logical` here
+is the **content region** the grid covers — `[1600, 912]` for the canonical
+1600×1000 window at `ui_scale` 1 (the window minus the 56 px top strip and
+the 32 px status bar; `[1600, 896]` when the top strip wraps to two lines, as
+in S12), never the whole 1600×1000 window. Sample coordinates are
+viewport-relative, the same convention as `hover`.
 
 - `cpu` is the independent analytic ray cast (`scarpa.viewer_pick.ray_pick`)
   against the drawn Scene geometry: axis quads from `ViewDraw.quads` and
   convex polygons from `ViewDraw.polygons` (the evaluated model's faces after
   the view's visible-face selection and the section cut/clip), back faces
-  culled, nearest front-facing surface wins. A hit is
+  culled, nearest front-facing surface wins. **Face-set rule:** the drawn set
+  is the Scene's own `view_draw` selection for the view token's
+  `ViewDefinition` — the parallel view direction per frame, the same selection
+  the SVG diagnostic draws (axonometric for the canonical states) — and the
+  state's camera pose (yaw/pitch, ortho or perspective) only projects that
+  set; a perspective state or a motion-offset camera therefore draws the
+  token's face set, and the pick culls a face facing away from the per-pixel
+  ray (perspective) or from the camera's view direction (ortho). A hit is
   `{item_id, entity_id, face_group, material_id, world_m}` — the Scene's
   semantic identity, never a display or triangle index — with `world_m`
   rounded to 3 decimals. `material_id` is `not claimed` when the face carries
@@ -286,11 +317,19 @@ row-major, each `{x_px, y_px, edge, gpu, cpu}`.
   reset returns the declared home pose; ortho↔perspective keeps yaw, pitch,
   target and the target-depth pixel scale (view direction and pivot screen
   position preserved, fov 45° by default).
+- `view_home_camera` derives yaw and pitch from the Scene view direction; for
+  `top` (straight down) the pitch clamps to the documented ±89° limit rather
+  than an exact 90° — the one deliberate approximation in the home-pose
+  derivation (a straight-down `top` camera never looks exactly vertical).
 - `motion`: declared transition curve smoothstep `t' = t²(3 − 2t)` on the
   clamped progress, then field-by-field lerp; the declared transition cap is
   180 ms, reduced motion collapses transitions to 0 ms (no wall clock is read
   by any function here); interrupting at progress `p` restarts from
-  `apply_motion(from, to, p)` with no jump.
+  `apply_motion(from, to, p)` with no jump. `apply_motion` lerps `yaw_deg`
+  numerically as a real number (no shortest-arc wrap): a transition from 350°
+  to 10° swings through 180° (340° of travel) rather than the 20° short way;
+  the canonical states stay within one revolution — a shortest-arc wrap is a
+  later change.
 - The same unprojection (`screen_ray`) is the CPU picking ray.
 
 ## 9. Section clip (`clip`)
@@ -303,7 +342,9 @@ negative = look toward the negative axis, viewer on the positive side, keep
 `x <= plane`; keep positive = the mirror); `z` keep negative → a plan cut
 (`z <= plane`). **A `z` clip keeping the positive side has no Scene cut view
 (plan cuts look down) and fails typed `unsupported clip` (exit 1).** The
-state validator still accepts it as a valid state value.
+state validator still accepts it as a valid state value; `[P10-N4]` the
+window UI should not offer that combination (a z clip keeping the positive
+side) — it is a valid state that fails typed at view resolution.
 
 ## 10. Honest limits (from the contract, §4)
 

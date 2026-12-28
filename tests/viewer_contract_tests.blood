@@ -785,6 +785,20 @@ test "CLI view: state errors exit 2 with scarpa view: state <file>: <field> <pro
         assert code_missing == 2
         assert err_missing.contains("scarpa view: state build/no-such-state.json: cannot read state file")
         assert !std.sys.Fs.exists(out_png)?
+        // A leading UTF-8 BOM on the state file is stripped before parsing: the
+        // document is read as the same valid state (exit 1 backend refusal),
+        // never a misleading `document must be an object` state error.
+        let bom_state: str = ""
+        std.text.push_scalar(mut bom_state, 65279)
+        bom_state.push(base)
+        std.sys.write_text("build/viewer-bom-state.json", bom_state)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_bom = scarpa.cli.dispatch(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bom-state.json"])?
+        let err_bom = captured_stderr()
+        assert code_bom == 1
+        assert err_bom.contains("viewer backend not available")
+        assert !err_bom.contains("must be an object")
+        assert !std.sys.Fs.exists(out_png)?
     }
 }
 

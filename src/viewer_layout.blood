@@ -1,4 +1,4 @@
-﻿/// Phase 10 viewer chrome layout as data (`--capture-layout`).
+/// Phase 10 viewer chrome layout as data (`--capture-layout`).
 ///
 /// The chrome is laid out deterministically from the Scene facts, the
 /// validated state, the camera and the hover pick — the same layout feeds the

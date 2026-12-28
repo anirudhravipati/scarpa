@@ -1065,6 +1065,46 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log):
                 return reg
         return None
 
+    def legend_problems_for(rec):
+        """The P10-06 pass predicate for one state record: swatches == Scene
+        materials in canonical order, fill == palette, hatch signature, ink
+        keyline >= 3:1, 14x14 px, verbatim labels; collapsed legend shows the
+        count chip and no swatches. Returns the list of problems."""
+        out = []
+        layout = rec['layout']
+        if layout is None:
+            return ['%s: layout missing' % rec['id']]
+        mats = [m['id'] for m in rec['building_json'].get('materials', [])]
+        palette = viewer_palette_for(mats)
+        collapsed = rec['state_json'].get('legend', 'open') == 'collapsed'
+        if collapsed:
+            if layout['swatches']:
+                out.append('%s: collapsed legend still lists swatches' % rec['id'])
+            chip = find_text(layout, 'legend.chip')
+            if not chip or chip['text'] != 'Materials (%d)' % len(mats):
+                out.append('%s: collapsed chip %s != Materials (%d)' % (rec['id'], chip['text'] if chip else None, len(mats)))
+            return out
+        if len(layout['swatches']) != len(mats):
+            return ['%s: %d swatches for %d materials' % (rec['id'], len(layout['swatches']), len(mats))]
+        for i, sw in enumerate(layout['swatches']):
+            colour, slot = palette[i]
+            if sw['material_id'] != mats[i]:
+                out.append('%s: swatch %d is %s, canonical order wants %s' % (rec['id'], i, sw['material_id'], mats[i]))
+            if sw['fill'].upper() != colour.upper():
+                out.append('%s: swatch %s fill %s != Scene palette %s' % (rec['id'], sw['material_id'], sw['fill'], colour))
+            if sw['hatch'] != viewer_hatch_key(slot):
+                out.append('%s: swatch %s hatch %s != %s' % (rec['id'], sw['material_id'], sw['hatch'], viewer_hatch_key(slot)))
+            if sw['keyline']['colour'] != VIEWER_INK or sw['keyline']['width_px'] < 1.0:
+                out.append('%s: swatch %s keyline' % (rec['id'], sw['material_id']))
+            if contrast(sw['keyline']['colour'], VIEWER_PANEL) < 3.0:
+                out.append('%s: swatch %s keyline contrast' % (rec['id'], sw['material_id']))
+            label = find_text(layout, 'legend.name.' + mats[i])
+            if not label or label['text'] != mats[i]:
+                out.append('%s: legend label for %s missing or not verbatim' % (rec['id'], mats[i]))
+            if abs(sw['rect_px'][2] - 14.0) > 0.01 or abs(sw['rect_px'][3] - 14.0) > 0.01:
+                out.append('%s: swatch %s is not 14x14' % (rec['id'], mats[i]))
+        return out
+
     # ------------------------------------------------------------------ CLI --
     cli_rows = []
 
@@ -1365,40 +1405,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log):
     # -------------------------------------------------------------- P10-06 --
     legend_problems = []
     for r in viewer['states']:
-        layout = r['layout']
-        if layout is None:
-            legend_problems.append('%s: layout missing' % r['id'])
-            continue
-        mats = [m['id'] for m in r['building_json'].get('materials', [])]
-        palette = viewer_palette_for(mats)
-        collapsed = r['state_json'].get('legend', 'open') == 'collapsed'
-        if collapsed:
-            if layout['swatches']:
-                legend_problems.append('%s: collapsed legend still lists swatches' % r['id'])
-            chip = find_text(layout, 'legend.chip')
-            if not chip or chip['text'] != 'Materials (%d)' % len(mats):
-                legend_problems.append('%s: collapsed chip %s != Materials (%d)' % (r['id'], chip['text'] if chip else None, len(mats)))
-            continue
-        if len(layout['swatches']) != len(mats):
-            legend_problems.append('%s: %d swatches for %d materials' % (r['id'], len(layout['swatches']), len(mats)))
-            continue
-        for i, sw in enumerate(layout['swatches']):
-            colour, slot = palette[i]
-            if sw['material_id'] != mats[i]:
-                legend_problems.append('%s: swatch %d is %s, canonical order wants %s' % (r['id'], i, sw['material_id'], mats[i]))
-            if sw['fill'].upper() != colour.upper():
-                legend_problems.append('%s: swatch %s fill %s != Scene palette %s' % (r['id'], sw['material_id'], sw['fill'], colour))
-            if sw['hatch'] != viewer_hatch_key(slot):
-                legend_problems.append('%s: swatch %s hatch %s != %s' % (r['id'], sw['material_id'], sw['hatch'], viewer_hatch_key(slot)))
-            if sw['keyline']['colour'] != VIEWER_INK or sw['keyline']['width_px'] < 1.0:
-                legend_problems.append('%s: swatch %s keyline' % (r['id'], sw['material_id']))
-            if contrast(sw['keyline']['colour'], VIEWER_PANEL) < 3.0:
-                legend_problems.append('%s: swatch %s keyline contrast' % (r['id'], sw['material_id']))
-            label = find_text(layout, 'legend.name.' + mats[i])
-            if not label or label['text'] != mats[i]:
-                legend_problems.append('%s: legend label for %s missing or not verbatim' % (r['id'], mats[i]))
-            if abs(sw['rect_px'][2] - 14.0) > 0.01 or abs(sw['rect_px'][3] - 14.0) > 0.01:
-                legend_problems.append('%s: swatch %s is not 14x14' % (r['id'], mats[i]))
+        for problem in legend_problems_for(r):
+            legend_problems.append(problem)
     s8 = state_by_id('S8-legend-open-many-materials')
     s9 = state_by_id('S9-legend-collapsed-many-materials')
     if not s8 or not s8['layout'] or len(s8['layout']['swatches']) != 18:
@@ -1411,18 +1419,22 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log):
         for t in s12['layout']['texts']:
             if t['id'].startswith('legend.name.') and legend_reg and not viewer_rect_inside(t['rect_px'], legend_reg['rect_px']):
                 long_fit = False
-    legend_control = False
+    # Positive control: the same pass predicate run on a copy of the S1 state
+    # with one swatch fill changed to #000000 must report that swatch's fill.
+    legend_control_problems = []
     if s1 and s1['layout'] and s1['layout']['swatches']:
-        tampered = json.loads(json.dumps(s1['layout']))
-        tampered['swatches'][0]['fill'] = '#000000'
-        pal = viewer_palette_for([m['id'] for m in s1['building_json'].get('materials', [])])
-        legend_control = tampered['swatches'][0]['fill'].upper() != pal[0][0].upper()
+        tampered = json.loads(json.dumps(s1))
+        tampered['layout']['swatches'][0]['fill'] = '#000000'
+        legend_control_problems = legend_problems_for(tampered)
+    legend_control = any('fill #000000 != Scene palette' in problem for problem in legend_control_problems)
     legend_ok = emit_ok and not legend_problems and legend_control and long_fit
-    viewer['artefacts']['P10-06'] = {'problems': legend_problems, 'control_flagged': legend_control, 'S8_swatches': len(s8['layout']['swatches']) if s8 and s8['layout'] else 0}
+    viewer['artefacts']['P10-06'] = {'problems': legend_problems, 'control_flagged': legend_control,
+                                     'control_problems': legend_control_problems,
+                                     'S8_swatches': len(s8['layout']['swatches']) if s8 and s8['layout'] else 0}
     counts_check(checks, 'P10-06', 'P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count',
-                 '%d material swatch sets compared with the independent palette reimplementation; S8 shows %d of 18; S9 chip "Materials (18)"; positive control (fill #000000) flagged=%s' % (
-                     len(viewer['states']), len(s8['layout']['swatches']) if s8 and s8['layout'] else 0, legend_control),
-                 'every swatch matches the Scene palette exactly in canonical order; names verbatim; collapsed chip shows the count; control flagged',
+                 '%d material swatch sets compared with the independent palette reimplementation; S8 shows %d of 18; S9 chip "Materials (18)"; positive control (S1 swatch fill tampered to #000000, same pass predicate re-run) flagged %d problem(s) = %s' % (
+                     len(viewer['states']), len(s8['layout']['swatches']) if s8 and s8['layout'] else 0, len(legend_control_problems), legend_control),
+                 'every swatch matches the Scene palette exactly in canonical order; names verbatim; collapsed chip shows the count; control flagged by the same predicate',
                  'exact hex; 3:1 keyline', legend_ok, 'metrics/viewer.json:P10-06')
 
     # -------------------------------------------------------------- P10-07 --

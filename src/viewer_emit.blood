@@ -1,4 +1,4 @@
-﻿/// Pre-Rust viewer artefact emitter — a development entry, not part of the
+/// Pre-Rust viewer artefact emitter — a development entry, not part of the
 /// product CLI (`scarpa view --capture-png` still refuses typed
 /// `viewer backend not available` until the Rust/wgpu backend exists).
 ///

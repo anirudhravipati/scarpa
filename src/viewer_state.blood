@@ -1,4 +1,4 @@
-﻿/// Phase 10 viewer capture state (`--state STATE.json`) — the only
+/// Phase 10 viewer capture state (`--state STATE.json`) — the only
 /// parameterisation of a capture. Fail-closed: an unknown key, a wrong type
 /// or an invalid value is a typed `ParseError { field, problem }` that the
 /// CLI reports as `scarpa view: state <file>: <field> <problem>` with exit 2
@@ -365,10 +365,24 @@ fn parse_motion(mut p: std.json.Pull, field: str, projection: scarpa.viewer_came
 
 // --------------------------------------------------------------- state parse --
 
+/// Strip a leading UTF-8 byte-order mark (U+FEFF) from a text document: a
+/// state file saved with a BOM is otherwise valid JSON. Any other text is
+/// returned unchanged.
+fn strip_leading_bom(text: str) -> str {
+    if text.len() >= 3 {
+        let decoded = std.text.decode_char(text, 0)
+        if decoded.c == 65279 { return text[decoded.len..text.len].clone() }
+    }
+    text.clone()
+}
+
 /// Parse and validate a state JSON document. Every key must be known and
-/// every value must be of the declared type and range.
+/// every value must be of the declared type and range. A leading UTF-8 BOM is
+/// stripped before parsing, so a BOM-prefixed state file is read as the same
+/// document instead of failing `document must be an object`.
 pub fn parse_state(text: str) -> ViewState fails { ParseError } {
-    let p = std.json.Pull.new(text)
+    let source = strip_leading_bom(text)
+    let p = std.json.Pull.new(source)
     enter_object(mut p, "document")?
     let seen = Set.new<str>()
     let has_id = false

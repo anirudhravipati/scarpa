@@ -39,6 +39,13 @@ fn state_problem(text: str) -> (str, str) {
     }
 }
 
+fn bom_text(text: str) -> str {
+    let out: str = ""
+    std.text.push_scalar(mut out, 65279)
+    out.push(text)
+    out
+}
+
 fn px_of(camera: scarpa.viewer_camera.Camera, w: f64, h: f64, world: scarpa.viewer_camera.Vec3) -> (f64, f64) {
     match scarpa.viewer_camera.project(camera, w, h, world) {
         .Some(p) => (p.x_px, p.y_px),
@@ -522,6 +529,27 @@ test "state: clip, hover, selected, motion and phase rules" {
         assert echo_error.contains("broken")
         // Positive control: the ready state echo says ready.
         assert scarpa.viewer_state.canonical_echo_json(parse_state_ok(base)).contains("\"phase\": \"ready\"")
+    }
+}
+
+test "state: a leading UTF-8 BOM is stripped before parsing" {
+    provide { std.sys.SystemFs } {
+        let plain = state_text("S1-idle-ortho-office")?
+        let with_bom = bom_text(plain)
+        assert with_bom.len() == plain.len() + 3
+        let parsed_plain = parse_state_ok(plain)
+        let parsed_bom = parse_state_ok(with_bom)
+        assert parsed_bom.id == parsed_plain.id
+        assert parsed_bom.view == parsed_plain.view
+        assert parsed_bom.camera == parsed_plain.camera
+        assert parsed_bom.selected.len() == 0
+        assert scarpa.viewer_state.canonical_echo_json(parsed_bom) == scarpa.viewer_state.canonical_echo_json(parsed_plain)
+        // Positive control: the plain document has no BOM and parses the same;
+        // a BOM before invalid JSON is still the typed document error.
+        assert plain.byte(0) != 239u8
+        assert with_bom.byte(0) == 239u8
+        let (fld, _prob) = state_problem(bom_text("{ not json"))
+        assert fld == "document"
     }
 }
 
