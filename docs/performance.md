@@ -401,3 +401,75 @@ and STEP scanning rather than by any evaluation kernel. **Caveats.** One
 host, one executable, one 21-run recording; p95/p99 are a coarse upper bound
 on 21 samples (p99 is the maximum sample); process start-up is included in
 every number; re-run the harness on your own host for comparable numbers.
+
+## Phase 9 — vector PDF export (one host's recording, not a benchmark claim)
+
+The Phase 9 D7 ride-along: how long one **vector PDF** write takes against the
+same document written as SVG. **One host's recording, not a benchmark claim**:
+the same host as above (Windows 11, AMD Ryzen 7 8845HS, 15.31 GiB RAM), the
+same busy-poll methodology (process start-up included, ~25–32 ms floor), one
+warm-up run (not recorded) then **21 timed runs** per workload, nearest-rank
+percentiles (p99 = the maximum sample for 21 runs).
+
+- **Executable:** `blood build -o build\scarpa-phase9.exe` from the branch
+  `feature/scarpa-phase9-issuable-set`.
+- **Harness:** [`scripts/performance-phase9.ps1`](../scripts/performance-phase9.ps1).
+  Every run writes to the scratch directory (`build\perf-phase9\`) only; the
+  committed repo is never modified. Output sanity after the timed runs: the
+  18-page instances PDF has 18 pages and a 594 × 420 mm page box (587 278
+  bytes); the ordinary-house A101 PDF is 335 186 bytes against 388 745 bytes
+  for its SVG. **All 4 × 21 = 84 runs exited 0.**
+- **Reproduce:** from the branch checkout root
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\performance-phase9.ps1 -Exe build\scarpa-phase9.exe -Label phase9 -Runs 21 -OutCsv build\perf-phase9.csv
+  ```
+
+- **Workloads.** `oh-a101-svg` = `scarpa sheet examples\ordinary-house.scarpa.json
+  <out>.svg A101 "General arrangement: plan, section and door/window schedule"
+  plan:ground@100 section:x:6000:-x@100 schedule:openings`; `oh-a101-pdf` = the
+  same command with `<out>.pdf`; `instances-svg` = `scarpa schedule
+  examples\office-archetype-families.scarpa.json <out>.svg instances` (the
+  479-instance, 18-page schedule); `instances-pdf` = the same with `<out>.pdf`
+  (one PDF page per schedule page). Each run is one complete process: load,
+  validate, compose the document, serialise it (SVG text or PDF content
+  stream) and write it.
+
+| Workload | p50 ms | p95 ms | p99 ms | min–max ms | peak WS MB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `oh-a101-svg` (A101 sheet as SVG, 388 745 B) | 168.8 | 201.3 | 231.9 | 149.6–231.9 | 4.66 |
+| `oh-a101-pdf` (same sheet as vector PDF, 335 186 B) | 195.8 | 233.8 | 262.7 | 163.7–262.7 | 4.08 |
+| `instances-svg` (18-page instances schedule as SVG, 578 705 B) | 286.7 | 337.5 | 347.9 | 231.7–347.9 | 4.18 |
+| `instances-pdf` (same 18 pages as vector PDF, 587 278 B) | 513.9 | 623.5 | 633.2 | 456.1–633.2 | 4.24 |
+
+**Reading it.** Writing the PDF costs about **+27 ms p50** over writing the SVG
+for the A101 sheet (195.8 vs 168.8 ms p50 — the PDF is smaller in bytes, the
+extra time is the PDF content-stream serialisation plus the WinAnsi text and
+advance-width pass) and about **+227 ms p50** for the 18-page instances
+schedule (513.9 vs 286.7 ms — 18 PDF pages, each with their own page object
+and text runs; the SVG stacks the same pages in one document). Both are single
+processes dominated by the shared load + resolve + compose path (~0.17 s /
+~0.29 s floor), so the PDF writer itself is a fraction of each number. Peak
+working set stays in the same ~4–4.7 MB band throughout.
+
+**Cross-check on another host.** The Design Consultant's independent
+single-host medians (same workloads, its own host): ordinary-house A101 PDF
+245.5 ms (231–257), 18-page instances PDF 539.1 ms (493–597), same schedule
+SVG 333.4 ms (322–337). Different absolute numbers (different host), same
+shape: the 18-page PDF is ~1.6–1.8× its SVG, the A101 sheet PDF ~1.15–1.2×.
+
+**Design-eval harness wall time.** The full harness
+(`scripts/design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe`,
+`-SkipBuild`) — regenerating 141 committed artifacts plus 3 A3 sheets, the DOM
+text metrics in Edge, contrast, layer bands, hatch, witness lines, storey
+column, titleblock, P9-15, PDF page/text checks, vector equality, raster
+parity (WinRT at 300 dpi + Edge captures), pagination, state matrix,
+cross-output sweep, 13 goldens, DPR 2 and greyscale — takes **89.3 s**
+wall clock on this host (one run; the build step adds ~20–30 s when it is not
+skipped).
+
+**Caveats.** One host, one executable, one 21-run recording; p95/p99 are a
+coarse upper bound on 21 samples (p99 is the maximum sample); process
+start-up is included in every number; the timings are not a comparison
+across models or releases — compare rows within this table. Re-run the
+harness on your own host for comparable numbers.

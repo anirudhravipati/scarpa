@@ -1141,20 +1141,30 @@ and schedules (`src/pdf.blood`, P9-05), **paginated schedule sheets**
 fragment-fidelity fixes** — no stroked facet or clip seams, fill seams at face
 weight (P9-15 A/B/C) — the greyscale proof (P9-11), committed sheet goldens
 (P9-12) and the deterministic design-eval harness (`scripts/design-eval.ps1` +
-`scripts/design-eval.py`, report under `docs/design-eval/phase9/`; 20 of 20
-checks PASS, 0 NOT IMPLEMENTED). Full write-up:
+`scripts/design-eval.py`, report under `docs/design-eval/phase9/`; 23 of 23
+checks PASS with `-SensitivityProbe`, 0 NOT IMPLEMENTED). Full write-up:
 [docs/phase9-issuable-set.md](docs/phase9-issuable-set.md).
+
+**Successor (arc-sweep fix + coverage):** `src/pdf.blood` `arc_ops` now does
+the SVG-spec endpoint-to-centre conversion (the centre sign comes from the
+large-arc and sweep flags, the signed sweep follows the sweep flag) — the
+earlier code produced 270° loops for 48 quarter arcs on 6 sheet PDFs; the 6
+sheet PDFs were re-issued and the harness now asserts **PDF vector-content
+equality with the SVG** (P9-05-vector: 128 arcs matched, constant radius,
+exact sweep ≤ 7.5°, element counts equal) plus an **A3 capture** check
+(P9-02-a3, `scarpa sheet … page:A3`). The three committed schedule PDFs with
+no SVG twin are in the regeneration manifest (P9-14 covers 141 artifacts).
 
 **Digests:** unchanged. Hatch is a Scene-owned render convention keyed by
 palette slot, outside the design fingerprint; no model field changed and no
 committed example JSON changed. Every committed render, sheet, schedule and
 the `wall-after` render regenerates byte-identically from the unchanged
-models, and the 32 committed PDFs (13 sheets + 19 schedule PDFs, plus the
-three materials schedule PDFs) regenerate byte-identically from the same
-sheet/schedule documents (`blood check --all-errors` ok; `blood lint src
-tests` 0 findings; `blood test --all-reaching --engine native --timeout 300`:
-249 / 249 passed; `blood build -o build\scarpa-phase9.exe` ok). The exact
-head SHA, gate table and design-eval summary are in the PR body.
+models, and the 35 committed PDFs (13 sheets + 22 schedule PDFs) regenerate
+byte-identically from the same sheet/schedule documents (`blood check
+--all-errors` ok; `blood lint src tests` 0 findings; `blood test
+--all-reaching --engine native --timeout 300`: 249 / 249 passed; `blood build
+-o build\scarpa-phase9.exe` ok). The exact head SHA, gate table and
+design-eval summary are in the PR body.
 
 **Honest limits:** the PDF text is standard-14 Helvetica / Helvetica-Bold with
 WinAnsi encoding — not embedded, no PDF/A claim, and a code point outside

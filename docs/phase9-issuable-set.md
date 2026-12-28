@@ -47,6 +47,50 @@ are unchanged (`insulated-wall 6b222819a37c`, `wave-field 7577213a4a30`,
 | PDF line caps follow the SVG (`stroke-linecap`: round → `1 J`, otherwise `0 J`); fill-only circles emit no stroke in the PDF | P9-05 | `src/pdf.blood` |
 | Fixture-doc A7 sync: Consultant D-scoring recorded (materials 3.00, office 2.63, families 2.89, pack 2.56) | ride | `docs/fixtures/*.md`, `docs/phase8b-n1-datum-fix.md`, `BUILD.md` |
 
+**Artifact delta declarations (honest record).**
+
+- **PDFs regenerated in `6341bda` — 32 of 35 for the declared reason only.**
+  The declared change was line caps (`stroke-linecap` → `1 J` / `0 J` on the
+  SVG's own cap) and fill-only circles losing a spurious black ring. **One
+  committed PDF did not change for those reasons alone:**
+  `docs/schedules/office-archetype-families-materials-edited-takeoff.pdf`
+  had been stale since `514708d` — it was missed then because the materials
+  takeoff/types schedules with no SVG twin are outside the harness manifest.
+  At `514708d` the schedule PDF page width was re-laid from 1120 px to the
+  measured 1216 px table canvas; regenerating the edited takeoff PDF in
+  `6341bda` applied that relayout: stroke widths scaled
+  0.376 / 1.503 / 1.203 → 0.346 / 1.385 / 1.108 pt, frame inset
+  24.054 → 22.155 pt, and every text position moved. The file is correct and
+  byte-identical to regeneration, but the `6341bda` commit message
+  under-declared this one file. The three no-SVG-twin PDFs
+  (`office-archetype-families-materials-takeoff.pdf`,
+  `office-archetype-families-materials-types.pdf`,
+  `office-archetype-families-materials-edited-takeoff.pdf`) are now in the
+  harness regeneration manifest (`ORPHAN_SCHEDULE_PDFS`), so P9-14 byte
+  identity covers **141** committed artifacts (138 + 3).
+- **Goldens re-captured in `514708d`.** The 13 sheet goldens were first
+  committed in `8e91dea`; after the renderer fault fixes (`3fece3f`) they were
+  re-captured in `514708d`, and **11 of the 13 changed** —
+  `hapco-house-26-4-sheet-a101`, `hapco-house-26-4-sheet-a201`,
+  `office-archetype-families-materials-edited-sheet-a101`,
+  `office-archetype-families-materials-sheet-a101`,
+  `office-archetype-families-sheet-a101`,
+  `office-archetype-families-sheet-a201`, `office-archetype-sheet-a101`,
+  `office-archetype-sheet-a201`, `ordinary-house-sheet-a101`,
+  `school-archetype-sheet-a101`, `school-archetype-sheet-a201` (unchanged:
+  `office-archetype-families-sheet-a301`, `school-archetype-sheet-a301`). The
+  `3fece3f` fill-seam / facet-seam / clip-seam stroke fixes changed the
+  rendered pixels slightly; no later commit changed a golden. The harness
+  `report.json` field `goldens_changed` is now computed from the run (goldens
+  written by `-UpdateGoldens` or created when missing, with previous and new
+  sha256); on a normal run it is `[]` because no golden is rewritten — the
+  field is no longer hard-coded.
+- **`.blood` file encoding:** `tests/renderer_tests.blood` and
+  `src/sheet.blood` had a UTF-8 BOM added in `3fece3f`; `tests/phase9_tests.blood`
+  and `src/pdf.blood` were created with one. All four BOMs are removed in the
+  successor commit so every `.blood` file matches its base encoding (no base
+  `.blood` file in `b82b760` had a BOM).
+
 ## 2. Typography and header fit (P9-01, P9-02, TY-1, TY-3)
 
 - **Diagnostic**: minimum text 10 px (`diag_style`: datum, dimension, marker
@@ -73,8 +117,11 @@ Sheet strokes are exactly {0.13, 0.18, 0.25, 0.35, 0.50} mm: cut outline 0.35,
 visible face 0.25, layer-band boundary/annotation/table rule/hatch
 0.18/0.13, beyond-cut 0.13, panel frame 0.25, titleblock border 0.35, sheet
 border 0.50. Diagnostic strokes are {0.5, 0.6, 0.8, 1.2} px: cut 1.2, face
-0.9, annotation 0.6–0.8, beyond-cut 0.5, fill-seam 0.5 (the polygon's own
-fill colour). No 0.10, 0.12, 0.14, 0.20, 0.22, 0.24, 0.28, 0.30, 0.34 or
+0.9, annotation 0.6–0.8, beyond-cut 0.5; polygon fill-seam strokes sit at
+the face weight — 0.9 px diagnostic / 0.25 mm sheet (the polygon's own fill
+colour), confirmed on every committed polygon (ordinary-house-plan-ground
+1 698 polygons at 0.9 px; ordinary-house-sheet-a101 1 716 polygons at
+0.25 mm). No 0.10, 0.12, 0.14, 0.20, 0.22, 0.24, 0.28, 0.30, 0.34 or
 0.45 mm stroke remains.
 
 ## 4. Contrast (CO-2, CO-4)
@@ -140,9 +187,11 @@ bottom 410.00 mm on every sheet with a legend.
   wall-end cut cap — instead of neutral. `EnvelopeCoupled` stacks keep their
   own coupled band path. Family-resolved elements anchor their bands on the
   **instance placement frame datum** (N1 §2.2): a wall type datum is local
-  −Y, so yaw 180 (`wall-n`) puts the datum on the world +Y (north exterior)
-  face growing −Y, yaw 90 (`wall-e`) on world +X (east exterior) growing −X,
-  yaw 0 on −Y and yaw 270 on +Y; a slab datum is +Z. The resolved component's
+  −Y, so yaw 0 puts the datum on world −Y (south), yaw 90 (`wall-e`) on world
+  +X (east) growing −X, yaw 180 (`wall-n`) on world +Y (north exterior) growing
+  −Y, and yaw 270 on world −X (west) — the `rotate_xy_um` quarter-turn mapping
+  local −Y → −Y / +X / +Y / −X for yaw 0 / 90 / 180 / 270 (matching
+  `family_placement_datum` and `wall-w` at x = 0); a slab datum is +Z. The resolved component's
   baked datum still drives the datum-face projected patch unchanged. A face
   perpendicular to the layer axis prints the one declared layer crossing its
   plane (the coupled single-band cap convention). A stack that is not
@@ -199,30 +248,80 @@ typed `pdf text encoding`; nothing is dropped or substituted silently.
 - `/Title` and `/Subject` are hex strings; no dates, no random ids, no
   `/Image` XObjects (vector only); object order is fixed, so a re-run is
   byte-identical.
-- The harness checks every sheet and schedule PDF (`metrics/pdf.json`): 13
-  sheet PDFs and 19 schedule PDFs — page box = paper ±0.1 mm, page count =
+- The harness checks the 13 sheet PDFs and the 19 schedule PDFs that have an
+  SVG twin (`metrics/pdf.json`): page box = paper ±0.1 mm, page count =
   schedule pages, the extracted WinAnsi text word multiset equals the SVG text
   set, Title/Subject present, no timestamps, no /Image, byte-identical re-run.
+  The remaining 3 committed schedule PDFs have no SVG twin
+  (`office-archetype-families-materials-takeoff.pdf`,
+  `office-archetype-families-materials-types.pdf`,
+  `office-archetype-families-materials-edited-takeoff.pdf`); they are checked
+  by the P9-14 byte-identity regeneration (141 committed artifacts), not by
+  the PDF page-box/text rows.
 - Raster parity (`metrics/pdf-parity.json`): the PDF is rasterised with WinRT
   `Windows.Data.Pdf` and compared with Edge's capture of the same SVG on the
   150 dpi grid (3508 × 2480), text boxes masked (the declared
   Helvetica-vs-Segoe-UI substitution), per-channel tolerance 48/255, budget
-  0.5 % of the page outside the mask. Measured: ordinary-house 0.006 %,
-  school 0.016 %, families 0.018 %.
+  0.5 % of the page outside the mask. Measured (after the arc-sweep fix): all
+  three sheets **0.000 %** — 21 / 17 / 16 differing pixels of 8 698 880
+  outside the mask on ordinary-house / school / families (the pre-fix
+  figures 0.006 % / 0.016 % / 0.019 % were dominated by the wrong-sweep
+  arcs).
   - Measurement note: WinRT snaps every axis-aligned stroke or fill edge to a
     whole device pixel while Edge anti-aliases the same geometry — on an
     identical-geometry probe page a 0.25 mm horizontal stroke renders coverage
     1.00 on one pixel in WinRT and 0.15 / 1.00 / 0.03 in Edge, and `re`,
     closed-path and open-line forms behave alike. A 1:1 comparison therefore
     measures that rasteriser quantisation, not the document (it reads
-    0.348 % / 0.371 % / 0.631 % at the 96 dpi CSS size, recorded as
+    0.342 % / 0.355 % / 0.613 % at the 96 dpi CSS size, recorded as
     `native_1x_outside_text_pct`). The check takes both rasters at a
     supersampled size (WinRT requested at 300 dpi → 8770 px for 594 mm; the
     SVG captured at the matching device scale) and box-filters both onto the
     150 dpi grid before applying the unchanged mask, tolerance and budget. The
     box filter removes the ±0.5 px edge quantisation; it does not hide
-    content (a missing 0.13 mm hairline still exceeds the tolerance after
-    filtering).
+    content — see the sensitivity control below.
+  - Sensitivity control (opt-in, `design-eval.ps1 -SensitivityProbe`): the
+    harness deletes one long 0.13 mm butt-capped stroke from a copy of the
+    families sheet PDF and re-measures the same box-filtered parity (unchanged
+    grid, mask, tolerance). Measured: deleting one 152 mm hatch stroke raises
+    the outside-mask differing pixels from 16 to 905 (+889 px = +0.0102 % of
+    the page); the committed control asserts a rise ≥ 0.005 % (≥ ~435 px of
+    the 8.7 M-pixel grid). The same mode also deletes one arc stroke polyline
+    from a copy of the PDF and confirms the vector-equality check (below)
+    reports it: 31 matched / 0 missing → 30 matched / 1 missing.
+    **Honest limit:** a single missing 0.13 mm hairline (and in fact every
+    hairline on a sheet) is far below the 0.5 % page budget — on the harness's
+    own ordinary-house rasters the reviewer's measurements are: drop one hatch
+    stroke 524 → 526 px (0.006 %), one polygon's 48 hatch strokes → 975 px
+    (0.011 %), all 659 hatch lines → 4 583 px (0.053 %), the 0.5 mm sheet
+    border → 34 313 px (0.394 %); none reaches 0.5 %. The area parity is a
+    coarse whole-page smoke test; the **vector-equality check** (next bullet)
+    is what catches a missing or differently swept element.
+- **Vector-content equality with the SVG (DC brief rev 3 [P9-05],
+  `metrics/pdf-vector-equality.json`).** Every SVG path arc
+  (`path … A r r 0 large sweep ox oy`) must have a matching PDF stroked
+  polyline with the same endpoints (0.05 pt), constant radius (≤ 0.02 mm from
+  the SVG-spec centre) and the exact signed sweep (≤ 7.5°), and the PDF
+  element counts must equal the SVG element counts (rect / line / polygon /
+  circle / path). Measured on the 13 committed sheet PDFs: 128 SVG arcs,
+  128 matched, 0 missing, 0 wrong sweep, 0 wrong radius, max |sweep error|
+  0.01°, radius error 0.0002 mm, element counts equal on every sheet. The
+  check would have caught the `arc_ops` defect fixed in this successor (see
+  below) — run against the pre-fix PDFs it flags the 48 wrong-sweep arcs on
+  the 6 affected sheets (ordinary-house 1 of 2, school 17 of 31, office
+  10 of 31, families 10 of 31, materials 5 of 16, materials-edited 5 of 16;
+  hapco 0 of 1; the 6 no-arc sheets 0).
+- **Arc sweep fix (successor to `6341bda`).** `src/pdf.blood` `arc_ops` took
+  `delta = s1 - s0` from wrapped `atan2` values with a centre chosen only by
+  the sweep sign, so an arc whose start/end angles straddled the ±π branch
+  cut came out as a 270° loop instead of a 90° quarter arc (48 arcs across 6
+  committed sheet PDFs; the SVG arcs were correct). `arc_ops` now does the
+  SVG spec endpoint-to-centre conversion: the centre sign comes from the
+  large-arc and sweep flags and the signed sweep is normalised to follow the
+  sweep flag, so |sweep| > π iff large-arc is set. The 6 affected sheet PDFs
+  (ordinary-house, school, office, families, materials, materials-edited
+  a101) were re-issued; the other 7 sheet PDFs and all schedule PDFs (no
+  arcs) are byte-identical.
 
 ## 10. Paginated schedule sheets (P9-07)
 
@@ -276,6 +375,26 @@ The three addendum faults raised in review of PR #15 are fixed and asserted
   polygons at face weight, minimum ink-vs-fill contrast 3.03:1 (positive
   control: a lighter seam is flagged).
 
+**Scope note (honesty).** The three [P9-15] checks are *targeted* checks in
+`scripts/design-eval.py` (§4b): they read the committed ordinary-house
+elevation, axonometric and A101 sheet and count (A) stroked segments inside
+the round timber column, (B) ink lines at the clip-seam x, (C) fill-seam
+stroke weights and contrast, each with a synthetic positive control. An
+earlier generic `scan_fragment_fidelity` scanner (zero interior strokes over
+10 artifacts) is **not** present at HEAD — it was replaced by these three
+targeted checks. Two fixture screen coordinates are **hard-coded** in the
+harness and must be re-derived if the fixture layout, panel scale or view
+size changes: the ordinary-house elevation round timber column
+`x 487.46–494.88` (y 399.6–473.81) for (A), and the ordinary-house
+axonometric clip-seam regression `x = 226.37` (the 8.47 px source extent,
+y 375.13–406.60) for (B).
+
+**Future refinement (recorded, not implemented):** the renderer re-derives
+edge provenance geometrically (silhouette vs interior facet chord, clip seam
+vs source edge) at emission time; propagating edge provenance IDs through the
+clipper instead would make those decisions structural rather than geometric
+re-derivation.
+
 ## 13. Tests
 
 `tests/phase9_tests.blood` (11 tests, positive and negative controls):
@@ -305,21 +424,28 @@ phrasing through wrapped titleblock text).
 `scripts/design-eval.ps1` (one command, builds the CLI, calls
 `scripts/design-eval.py`) writes `design-eval-out/report.md`,
 `report.json`, `captures/*.png`, `metrics/*.json`, `diff/*.png`. It
-regenerates every committed render, sheet and schedule — including the 13
-sheet PDFs and 19 schedule PDFs — and compares bytes (P9-14, EV-H), measures
+regenerates every committed render, sheet and schedule — 141 committed
+artifacts including the 13 sheet PDFs, the 19 schedule PDFs and the 3
+no-SVG-twin schedule PDFs — and compares bytes (P9-14, EV-H), measures
 real text boxes of every regenerated SVG in Edge 159 via a localhost
 `getBBox()` page (EV-B, P9-01, P9-02, TY-1, TY-3), checks contrast tokens
 (EV-C, CO-2), layer bands (P9-03), hatch (P9-04), witness lines (P9-06),
-storey column (P9-08), titleblock composition (P9-09), the fragment-fidelity
-counts (P9-15), the PDF page box / text / determinism / the 150 dpi raster
-parity (P9-05), schedule pagination (P9-07), the stress state matrix (P9-10)
-and the cross-output sweep (P9-13), captures the 13 committed sheets at
-intrinsic A2 size DPR 1 with Edge `--screenshot` and diffs them against
-committed goldens under `docs/design-eval/goldens/` (EV-E, P9-12), writes DPR
-2 evidence and the greyscale proof
-(`docs/design-eval/phase9/greyscale-ordinary-house-a101.png`, P9-11). The PR
-head report is committed at `docs/design-eval/phase9/report.md` +
-`report.json`.
+storey column (P9-08), titleblock composition (P9-09), an **A3 capture**
+check (P9-02-a3: three A3 sheets via the CLI `page:A3` token, measured and
+captured at 1587 × 1122 px — min font 2.50 mm, titleblock largest gap
+26.4 / 27.9 / 27.2 mm against the 42.4 mm cap, legend bottom 287.0 mm on
+all three), the fragment-fidelity counts (P9-15), the PDF page box / text /
+determinism / the 150 dpi raster parity and the **vector-content equality**
+with the SVG (P9-05, P9-05-vector: 128 arcs matched, element counts equal),
+the opt-in sensitivity controls (`-SensitivityProbe`: P9-05-sensitivity),
+schedule pagination (P9-07), the stress state matrix (P9-10) and the
+cross-output sweep (P9-13), captures the 13 committed sheets at intrinsic A2
+size DPR 1 with Edge `--screenshot` and diffs them against committed goldens
+under `docs/design-eval/goldens/` (EV-E, P9-12), writes DPR 2 evidence and
+the greyscale proof (`docs/design-eval/phase9/greyscale-ordinary-house-a101.png`,
+P9-11). The PR head report is committed at `docs/design-eval/phase9/report.md`
++ `report.json` (23 of 23 checks PASS with `-SensitivityProbe`, 0 NOT
+IMPLEMENTED).
 
 ## 15. Verification and honest limits
 
@@ -354,3 +480,27 @@ build, artifact byte identity, digests, design-eval summary). Honest limits:
 - Titleblock composition: A1/A0 use a 20 % page-height gap cap (a single-panel
   sheet on oversized paper has far less content than the page); A3 uses
   60 × 297/420 = 42.4 mm.
+- **Titleblock fields (AD-S9, partial — carried as Phase 9b):** the titleblock
+  prints neither the paper size, nor a revision, nor the word `undated`.
+  Adding those fields would regenerate every committed sheet and golden, so
+  they are recorded here as an open AD-S9 gap, not changed in this PR.
+- **Greyscale proof (P9-11) — do not over-read:** the minimum relative
+  luminance separation between neighbouring plan fills is **0.0129** against
+  the 0.01 threshold (marginal); in the greyscale proof the layer bands read
+  mainly through their **hatch patterns** rather than through tone. The
+  distinct hatch signatures, not luminance alone, are what keep the bands
+  distinguishable.
+- **Storey column naming (P9-08):** `storey` is the *host* level by the
+  declared rule (`host_level`'s display name + signed elevation), so an
+  opening named `south-window-upper` whose sill sits 3.9–5.3 m above the
+  ground host reads `Ground floor +0.000 m`. That is correct for the rule but
+  the name invites reading it as the opening's own storey; the column is a
+  host-level statement, not an opening elevation.
+- **ArchDetail benchmark status (FreeCAD ArchDetail as minimum-viability
+  benchmark, brief f4255b8d / a42e20d1) — honest, not claimed as met:**
+  met: AD-S1, AD-S3, AD-S4, AD-S5, AD-S8, AD-S10, AD-S11. Not met: AD-S6 (two
+  overall dimensions per view only, no layer-thickness strings); AD-S7 (no
+  leader notes — the Scene has no leader annotation kind); AD-S9 partial (see
+  the titleblock-fields note above). Not yet exercised: AD-S2 (all committed
+  sheets are 1:100 / 1:250 / 1:500 — no 1:10 detail fixture exists). AD-M1 …
+  AD-M5 have no fixture yet. These are recorded as Phase 9b scope.

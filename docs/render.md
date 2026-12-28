@@ -388,9 +388,12 @@ and table rules 0.18 mm, `BeyondCut` hairlines and hatch lines 0.13 mm,
 panel frames 0.25 mm, titleblock border 0.35 mm, sheet border 0.50 mm.
 Diagnostic pixel weights: cut 1.2 px (dark edge `#20262C`), evaluated face
 0.9 px, annotation 0.6–0.8 px, `BeyondCut` 0.5 px; polygon fill-seam strokes
-0.5 px diagnostic / 0.18 mm sheet (the polygon's own fill colour) and
-un-cut polygon fill seam 0.5 px. The former 0.10 / 0.12 / 0.14 / 0.20 / 0.22
-/ 0.24 / 0.28 / 0.30 / 0.34 / 0.45 mm widths are gone.
+at the face weight — 0.9 px diagnostic / 0.25 mm sheet (the polygon's own
+fill colour), confirmed on every committed polygon (`src/render.blood` emits
+face weight for the fill seam; ordinary-house-plan-ground 1 698 polygons at
+0.9 px, ordinary-house-sheet-a101 1 716 polygons at 0.25 mm). The former
+0.10 / 0.12 / 0.14 / 0.20 / 0.22 / 0.24 / 0.28 / 0.30 / 0.34 / 0.45 mm
+widths are gone.
 
 **BeyondCut.** In a section view, solids wholly on the kept side draw with the
 `BeyondCut` role in their evaluated colour faded 55 % toward white; the caption
