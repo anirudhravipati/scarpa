@@ -4,15 +4,15 @@
 
 ## The idea
 
-A building exists twice: on paper (free, inexact, the architect's) and in the model (exact, closed, the machine's). Scarpa's job is to be the **two-way translator between the two**.
+A building is one thing in the world, described twice: on paper, in the architect's drawings and conventions, at a chosen precision; and in the model, which holds what was declared and computes it exactly. Both belong to the architect. Scarpa's job is to be the **two-way translator between the two**.
 
 - Paper comes in — a sketch, a dimension string, a note, a published sheet. The model answers with what it can derive, what it must refuse, and numbers the architect can draw back onto the paper.
 - The model comes out — a drawing the architect can mark up again.
 - **The agent is the translator; the architect is the controller.** The machine proposes; the architect confirms.
-- The **honesty register is the coupling**: every statement says whether it is a fact read, a value derived, an estimate, or `not claimed`. A guess never becomes a fact.
+- The **honesty register is the coupling**: every statement says whether it is a fact read from a named source, a value derived, an estimate, or `not claimed`; and every output names which kind of model it describes (nominal, documented reconstruction, as-built). A guess never becomes a fact.
 - **Nothing appears unless it is declared.** No inferred room, no guessed thickness, no implied fact, no ornament the model did not declare.
-- Critique is many-dimensional — structure, heat, air, light, sound, fire, cost, carbon, buildability, regulation, people, heritage, time, consistency, risk — and **beauty is never routed to the machine**: it is the architect's.
-- Over time the translator grows a shared vocabulary of plan elements (wall, opening, column, level, grid, court, archivolt …) and, from it, a custom interface for the drawing in hand.
+- Critique is many-dimensional — structure, heat, air, light, sound, fire, cost, carbon, buildability, regulation, people, heritage, time, consistency, risk. Some of these the machine can compute and check; some it can only describe or flag. **Beauty is never scored by the machine**: it is the architect's to judge.
+- Over time the translator grows a shared vocabulary of building elements and setting-out (wall, opening, column, level, grid, court, archivolt …) and, from it, a custom interface for the drawing in hand.
 
 ## What this document is not
 
@@ -24,11 +24,11 @@ A building exists twice: on paper (free, inexact, the architect's) and in the mo
 
 Consult this document **only when the task does not decide the choice**, and the choice is about:
 
-1. **What an output claims** — the wording of a caption, a titleblock line, an error message, a register line (`FACTS / DERIVED / ESTIMATES / not claimed`), or what to print when a value is missing.
-2. **A default that could overstate knowledge** — infer or refuse; declare or assume; print a number or `not claimed`.
+1. **What an output claims** — the wording of a caption, a titleblock line, an error message, a register line (`FACTS / DERIVED / ESTIMATES / not claimed`), the register kind (nominal, documented reconstruction, as-built), or what to print when a value is missing.
+2. **A default that could overstate knowledge** — infer or refuse; declare or assume; print a number or `not claimed`; what a printed precision or rounding claims; whether a printed number is a claim or `Unchecked`.
 3. **What an interface offers and how it reads** — a new command, option, panel, label or caption; whether a capability is exposed as a general tool or as a bounded honest limit with a typed refusal.
-4. **Words for user-visible concepts** — prefer the vocabulary of the architect's drawing (wall, layer, level, grid, opening, archivolt) over the vocabulary of the code.
-5. **A capability boundary** — implement a general thing, or a bounded thing that refuses outside its domain; what an `Unsupported` message names.
+4. **Words for user-visible concepts** — prefer the vocabulary of the architect's drawing (wall, layer, level, grid, opening, archivolt) over the vocabulary of the code. For example, an elevation is named by the side it looks at, and compass words need a declared north.
+5. **A capability boundary** — implement a general thing, or a bounded thing that refuses outside its domain; an `Unsupported` message names the refused thing in the architect's words and what would be needed instead.
 6. **Whether something earns its place** — declared, derived, or nothing at all.
 7. **A tie between two valid engineering options** of similar cost and risk.
 
@@ -47,7 +47,7 @@ If the task settles the choice — a test, the brief's acceptance criteria, a ty
   - `North-star: consulted — <the decision> (<which bullet of “When to consult it”>).` or
   - `North-star: not consulted — every choice was forced by the task.`
 - In code: nothing is required. Where a non-obvious choice was made for a north-star reason, a short `north-star: <reason>` comment is welcome.
-- Reviewers may ask “what would the north star say?” about a borderline choice; they may not block on taste.
+- Reviewers may ask “what would the north star say?” about a borderline choice; they may not block on preference alone. The design bar and the drawing conventions are still blocking under the Design Consultant and the drawing-convention review.
 
 ## Source briefs (provenance, not requirements)
 
