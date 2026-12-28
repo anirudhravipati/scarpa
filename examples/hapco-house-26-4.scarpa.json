@@ -1585,7 +1585,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -1623,7 +1624,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -1642,7 +1644,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -1661,7 +1664,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -1680,7 +1684,8 @@
             "datum": "PositiveZ",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -1699,7 +1704,8 @@
             "datum": "PositiveZ",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -1718,7 +1724,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -1737,7 +1744,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -1756,7 +1764,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       }
     ],
@@ -2188,6 +2197,118 @@
       "value": "roof band 0.100 m vertical thickness; gable-end walls 0.1524 m thick; single corrugated-metal surface recipe",
       "basis": "Estimate",
       "source": "ESTIMATE: roof structure thickness and gable-end wall thickness are not printed on HI-547 sheet 2; placeholder under the published roof planes"
+    }
+  ],
+  "dimensions": [
+    {
+      "id": "dim-hapco-length-x",
+      "from": {
+        "Grid": {
+          "grid_id": "x",
+          "axis_label": "A"
+        }
+      },
+      "to": {
+        "Grid": {
+          "grid_id": "x",
+          "axis_label": "D"
+        }
+      },
+      "direction": 0,
+      "offset_um": -4394000
+    },
+    {
+      "id": "dim-hapco-depth-y",
+      "from": {
+        "Grid": {
+          "grid_id": "y",
+          "axis_label": "1"
+        }
+      },
+      "to": {
+        "Grid": {
+          "grid_id": "y",
+          "axis_label": "4"
+        }
+      },
+      "direction": 1,
+      "offset_um": 7669050
+    },
+    {
+      "id": "dim-hapco-plate-z",
+      "from": {
+        "LevelDatum": {
+          "level_id": "garage"
+        }
+      },
+      "to": {
+        "LevelDatum": {
+          "level_id": "plate"
+        }
+      },
+      "direction": 2,
+      "offset_um": 1000000
+    }
+  ],
+  "view_markers": [
+    {
+      "id": "mk-section-x4450",
+      "view": {
+        "Section": {
+          "axis": 0,
+          "position_um": 4450000,
+          "look": "TowardNegativeAxis"
+        }
+      }
+    },
+    {
+      "id": "mk-section-y1000",
+      "view": {
+        "Section": {
+          "axis": 1,
+          "position_um": 1000000,
+          "look": "TowardNegativeAxis"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-minus-y",
+      "view": {
+        "Elevation": {
+          "side": "NegativeY"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-plus-y",
+      "view": {
+        "Elevation": {
+          "side": "PositiveY"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-plus-x",
+      "view": {
+        "Elevation": {
+          "side": "PositiveX"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-minus-x",
+      "view": {
+        "Elevation": {
+          "side": "NegativeX"
+        }
+      }
+    }
+  ],
+  "door_swings": [
+    {
+      "opening_id": "door-lanai",
+      "hinge_at_max_u": false,
+      "toward_positive_y": true
     }
   ]
 }

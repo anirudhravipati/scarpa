@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="594mm" height="420mm" viewBox="0 0 594 420" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-<title>A201 Primary school archetype: four principal elevations — school-archetype (model-derived documentation sheet)</title>
+<title>A201 Primary school archetype: four principal elevations — school-archetype (model-derived documentation sheet, A2)</title>
 <desc>Deterministic Scarpa documentation sheet composed from the evaluated model: exact-scale views, schedules and titleblock. A model-derived drawing, not a surveyed drawing and not a photoreal render.</desc>
 <rect x="0" y="0" width="594" height="420" fill="#FBFAF7"/>
 <rect x="8" y="8" width="578" height="404" fill="none" stroke="#B9B3A6" stroke-width="0.5"/>
@@ -1173,7 +1173,47 @@
 <line x1="30.64" y1="112.55" x2="226.70" y2="112.55" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
 <text x="13.10" y="111.55" font-size="2.5" fill="#4B5560">Ground floor +0.000 m</text>
 <line x1="30.64" y1="104.15" x2="226.70" y2="104.15" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="13.10" y="103.15" font-size="2.5" fill="#4B5560">Roof +4.200 m</text>
+<text x="13.10" y="103.15" font-size="2.5" fill="#4B5560">Roof (TOS) +4.200 m</text>
+<line x1="220.96" y1="113.69" x2="220.96" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="220.96" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="220.17" y="102.38" font-size="2.2" fill="#1B222A">A</text>
+<line x1="211.51" y1="113.69" x2="211.51" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="211.51" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="210.72" y="102.38" font-size="2.2" fill="#1B222A">B</text>
+<line x1="170.21" y1="113.69" x2="170.21" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="170.21" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="169.42" y="102.38" font-size="2.2" fill="#1B222A">C</text>
+<line x1="156.16" y1="113.69" x2="156.16" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="156.16" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="155.37" y="102.38" font-size="2.2" fill="#1B222A">D</text>
+<line x1="142.11" y1="113.69" x2="142.11" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="142.11" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="141.32" y="102.38" font-size="2.2" fill="#1B222A">E</text>
+<line x1="126.31" y1="113.69" x2="126.31" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="126.31" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="125.52" y="102.38" font-size="2.2" fill="#1B222A">F</text>
+<line x1="108.76" y1="113.69" x2="108.76" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="108.76" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="107.97" y="102.38" font-size="2.2" fill="#1B222A">G</text>
+<line x1="92.96" y1="113.69" x2="92.96" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="92.96" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="92.17" y="102.38" font-size="2.2" fill="#1B222A">H</text>
+<line x1="78.91" y1="113.69" x2="78.91" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="78.91" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="78.49" y="102.38" font-size="2.2" fill="#1B222A">I</text>
+<line x1="64.86" y1="113.69" x2="64.86" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="64.86" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="64.07" y="102.38" font-size="2.2" fill="#1B222A">J</text>
+<line x1="54.51" y1="113.69" x2="54.51" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="54.51" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="53.72" y="102.38" font-size="2.2" fill="#1B222A">K</text>
+<line x1="42.36" y1="113.69" x2="42.36" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="42.36" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="41.57" y="102.38" font-size="2.2" fill="#1B222A">L</text>
+<line x1="39.46" y1="112.55" x2="39.46" y2="104.15" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="38.66" y1="112.55" x2="40.26" y2="112.55" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="38.66" y1="104.15" x2="40.26" y2="104.15" stroke="#1B222A" stroke-width="0.28"/>
+<text class="ann-dim" x="29.20" y="102.95" font-size="2.3" fill="#4B5560">4.200 m</text>
 <line x1="13.40" y1="205.50" x2="53.40" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="13.40" y1="204.70" x2="13.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="53.40" y1="204.70" x2="53.40" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
@@ -2348,7 +2388,23 @@
 <line x1="324.78" y1="112.55" x2="359.72" y2="112.55" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
 <text x="296.43" y="111.55" font-size="2.5" fill="#4B5560">Ground floor +0.000 m</text>
 <line x1="324.78" y1="104.15" x2="359.72" y2="104.15" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="305.83" y="103.15" font-size="2.5" fill="#4B5560">Roof +4.200 m</text>
+<text x="297.78" y="103.15" font-size="2.5" fill="#4B5560">Roof (TOS) +4.200 m</text>
+<line x1="327.55" y1="113.69" x2="327.55" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="327.55" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="326.89" y="102.38" font-size="2.2" fill="#1B222A">1</text>
+<line x1="344.00" y1="113.69" x2="344.00" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="344.00" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="343.34" y="102.38" font-size="2.2" fill="#1B222A">2</text>
+<line x1="348.70" y1="113.69" x2="348.70" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="348.70" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="348.04" y="102.38" font-size="2.2" fill="#1B222A">3</text>
+<line x1="356.95" y1="113.69" x2="356.95" y2="103.61" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="356.95" cy="101.61" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="356.29" y="102.38" font-size="2.2" fill="#1B222A">4</text>
+<line x1="324.65" y1="112.55" x2="324.65" y2="104.15" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="323.85" y1="112.55" x2="325.45" y2="112.55" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="323.85" y1="104.15" x2="325.45" y2="104.15" stroke="#1B222A" stroke-width="0.28"/>
+<text class="ann-dim" x="314.39" y="102.95" font-size="2.3" fill="#4B5560">4.200 m</text>
 <line x1="235.90" y1="205.50" x2="275.90" y2="205.50" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="235.90" y1="204.70" x2="235.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="275.90" y1="204.70" x2="275.90" y2="206.30" stroke="#1B222A" stroke-width="0.3"/>
@@ -3523,7 +3579,23 @@
 <line x1="102.28" y1="314.05" x2="137.22" y2="314.05" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
 <text x="73.93" y="313.05" font-size="2.5" fill="#4B5560">Ground floor +0.000 m</text>
 <line x1="102.28" y1="305.65" x2="137.22" y2="305.65" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="83.33" y="304.65" font-size="2.5" fill="#4B5560">Roof +4.200 m</text>
+<text x="75.28" y="304.65" font-size="2.5" fill="#4B5560">Roof (TOS) +4.200 m</text>
+<line x1="134.45" y1="315.19" x2="134.45" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="134.45" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="133.79" y="303.88" font-size="2.2" fill="#1B222A">1</text>
+<line x1="118.00" y1="315.19" x2="118.00" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="118.00" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="117.34" y="303.88" font-size="2.2" fill="#1B222A">2</text>
+<line x1="113.30" y1="315.19" x2="113.30" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="113.30" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="112.64" y="303.88" font-size="2.2" fill="#1B222A">3</text>
+<line x1="105.05" y1="315.19" x2="105.05" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="105.05" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="104.39" y="303.88" font-size="2.2" fill="#1B222A">4</text>
+<line x1="102.15" y1="314.05" x2="102.15" y2="305.65" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="101.35" y1="314.05" x2="102.95" y2="314.05" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="101.35" y1="305.65" x2="102.95" y2="305.65" stroke="#1B222A" stroke-width="0.28"/>
+<text class="ann-dim" x="91.89" y="304.45" font-size="2.3" fill="#4B5560">4.200 m</text>
 <line x1="13.40" y1="407.00" x2="53.40" y2="407.00" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="13.40" y1="406.20" x2="13.40" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="53.40" y1="406.20" x2="53.40" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
@@ -4698,7 +4770,47 @@
 <line x1="253.14" y1="314.05" x2="449.20" y2="314.05" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
 <text x="235.60" y="313.05" font-size="2.5" fill="#4B5560">Ground floor +0.000 m</text>
 <line x1="253.14" y1="305.65" x2="449.20" y2="305.65" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
-<text x="235.60" y="304.65" font-size="2.5" fill="#4B5560">Roof +4.200 m</text>
+<text x="235.60" y="304.65" font-size="2.5" fill="#4B5560">Roof (TOS) +4.200 m</text>
+<line x1="264.86" y1="315.19" x2="264.86" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="264.86" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="264.07" y="303.88" font-size="2.2" fill="#1B222A">A</text>
+<line x1="274.31" y1="315.19" x2="274.31" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="274.31" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="273.52" y="303.88" font-size="2.2" fill="#1B222A">B</text>
+<line x1="315.61" y1="315.19" x2="315.61" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="315.61" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="314.82" y="303.88" font-size="2.2" fill="#1B222A">C</text>
+<line x1="329.66" y1="315.19" x2="329.66" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="329.66" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="328.87" y="303.88" font-size="2.2" fill="#1B222A">D</text>
+<line x1="343.71" y1="315.19" x2="343.71" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="343.71" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="342.92" y="303.88" font-size="2.2" fill="#1B222A">E</text>
+<line x1="359.51" y1="315.19" x2="359.51" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="359.51" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="358.72" y="303.88" font-size="2.2" fill="#1B222A">F</text>
+<line x1="377.06" y1="315.19" x2="377.06" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="377.06" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="376.27" y="303.88" font-size="2.2" fill="#1B222A">G</text>
+<line x1="392.86" y1="315.19" x2="392.86" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="392.86" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="392.07" y="303.88" font-size="2.2" fill="#1B222A">H</text>
+<line x1="406.91" y1="315.19" x2="406.91" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="406.91" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="406.49" y="303.88" font-size="2.2" fill="#1B222A">I</text>
+<line x1="420.96" y1="315.19" x2="420.96" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="420.96" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="420.17" y="303.88" font-size="2.2" fill="#1B222A">J</text>
+<line x1="431.31" y1="315.19" x2="431.31" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="431.31" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="430.52" y="303.88" font-size="2.2" fill="#1B222A">K</text>
+<line x1="443.46" y1="315.19" x2="443.46" y2="305.11" stroke="#7B8590" stroke-width="0.22" stroke-dasharray="1.4 1.1"/>
+<circle cx="443.46" cy="303.11" r="2" fill="#FFFFFF" stroke="#1B222A" stroke-width="0.22"/>
+<text class="ann-bubble" x="442.67" y="303.88" font-size="2.2" fill="#1B222A">L</text>
+<line x1="261.96" y1="314.05" x2="261.96" y2="305.65" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="261.16" y1="314.05" x2="262.76" y2="314.05" stroke="#1B222A" stroke-width="0.28"/>
+<line x1="261.16" y1="305.65" x2="262.76" y2="305.65" stroke="#1B222A" stroke-width="0.28"/>
+<text class="ann-dim" x="251.70" y="304.45" font-size="2.3" fill="#4B5560">4.200 m</text>
 <line x1="235.90" y1="407.00" x2="275.90" y2="407.00" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="235.90" y1="406.20" x2="235.90" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
 <line x1="275.90" y1="406.20" x2="275.90" y2="407.80" stroke="#1B222A" stroke-width="0.3"/>
@@ -4718,7 +4830,7 @@
 <text x="460.00" y="72.80" font-size="2.0" fill="#4B5560">Scales</text>
 <text x="460.00" y="76.30" font-size="2.4" fill="#1B222A">exact scale 1:500 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>
 <text x="460.00" y="81.40" font-size="2.0" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
-<text x="460.00" y="84.90" font-size="2.4" fill="#1B222A">Ground floor +0.000 m; Roof +4.200 m</text>
+<text x="460.00" y="84.90" font-size="2.4" fill="#1B222A">Ground floor +0.000 m; Roof (TOS) +4.200 m</text>
 <text x="460.00" y="90.00" font-size="2.0" fill="#4B5560">Panels</text>
 <text x="460.00" y="93.50" font-size="2.4" fill="#1B222A">Elevation — looking toward -Y from +Y (direction +Y) — 1:500 | Elevation — looking toward -X from</text>
 <text x="460.00" y="97.00" font-size="2.4" fill="#1B222A">+X (direction +X) — 1:500 | Elevation — looking toward +X from -X (direction -X) — 1:500 | Elevation</text>
@@ -4729,14 +4841,14 @@
 <text x="460.00" y="117.70" font-size="2.0" fill="#4B5560">Notes</text>
 <text x="460.00" y="121.20" font-size="2.4" fill="#1B222A">Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are diagnostic</text>
 <text x="460.00" y="124.70" font-size="2.4" fill="#1B222A">evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill.</text>
-<line x1="460.00" y1="383.20" x2="580.00" y2="383.20" stroke="#B9B3A6" stroke-width="0.25"/>
-<text x="460.00" y="387.00" font-size="2.1" fill="#4B5560">Materials — flat diagnostic colour key</text>
-<rect x="460.00" y="388.30" width="3.40" height="2.20" fill="#8E7CC3" stroke="#1B222A" stroke-width="0.12"/>
-<text x="465.00" y="390.20" font-size="2.25" fill="#1B222A">brick</text>
-<rect x="460.00" y="391.60" width="3.40" height="2.20" fill="#59A14F" stroke="#1B222A" stroke-width="0.12"/>
-<text x="465.00" y="393.50" font-size="2.25" fill="#1B222A">gypsum</text>
-<rect x="460.00" y="394.90" width="3.40" height="2.20" fill="#9C755F" stroke="#1B222A" stroke-width="0.12"/>
-<text x="465.00" y="396.80" font-size="2.25" fill="#1B222A">clear-glass</text>
-<rect x="460.00" y="398.20" width="3.40" height="2.20" fill="#B9C0C7" stroke="#1B222A" stroke-width="0.12"/>
-<text x="465.00" y="400.10" font-size="2.25" fill="#1B222A">neutral / cut poche (unmapped)</text>
+<line x1="460.00" y1="387.20" x2="580.00" y2="387.20" stroke="#B9B3A6" stroke-width="0.25"/>
+<text x="460.00" y="391.00" font-size="2.1" fill="#4B5560">Materials — flat diagnostic colour key</text>
+<rect x="460.00" y="392.30" width="3.40" height="2.20" fill="#8E7CC3" stroke="#1B222A" stroke-width="0.12"/>
+<text x="465.00" y="394.20" font-size="2.25" fill="#1B222A">brick</text>
+<rect x="460.00" y="395.60" width="3.40" height="2.20" fill="#59A14F" stroke="#1B222A" stroke-width="0.12"/>
+<text x="465.00" y="397.50" font-size="2.25" fill="#1B222A">gypsum</text>
+<rect x="460.00" y="398.90" width="3.40" height="2.20" fill="#9C755F" stroke="#1B222A" stroke-width="0.12"/>
+<text x="465.00" y="400.80" font-size="2.25" fill="#1B222A">clear-glass</text>
+<rect x="460.00" y="402.20" width="3.40" height="2.20" fill="#B9C0C7" stroke="#1B222A" stroke-width="0.12"/>
+<text x="465.00" y="404.10" font-size="2.25" fill="#1B222A">neutral / cut poche (unmapped)</text>
 </svg>

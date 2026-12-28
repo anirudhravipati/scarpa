@@ -444,6 +444,208 @@ fn curved_screen_profile() -> scarpa.profile.Profile2D {
     }
 }
 
+// ------------------------------------------------- Phase 5 declarations ----
+//
+// Author-declared drawing annotations for the examples: exterior/interior
+// assembly designations, section/elevation view markers, linear dimensions
+// anchored to stable IDs and door swings anchored to declared Door openings.
+// They are drawing metadata: excluded from the design fingerprint, so every
+// pre-Phase-5 digest is unchanged; values are computed from the evaluated
+// geometry, never hard-coded.
+
+fn id_in_list(ids: [str], id: str) -> bool {
+    for candidate in ids { if candidate == id { return true } }
+    false
+}
+
+fn designate_environments(mut store: scarpa.ecs.Store, exterior_ids: [str], interior_ids: [str]) -> () {
+    let updated: Vec<scarpa.ecs.Entry<scarpa.contracts.Assembly>> = []
+    for entry in store.assemblies {
+        let value = entry.value.clone()
+        if id_in_list(exterior_ids, entry.entity_id) { value.environment = .Some(.Exterior) }
+        else if id_in_list(interior_ids, entry.entity_id) { value.environment = .Some(.Interior) }
+        updated.push(scarpa.ecs.Entry { entity_id: entry.entity_id.clone(), value: value })
+    }
+    store.assemblies = updated
+}
+
+/// Declare every non-opening assembly as Exterior (when its id is listed) or
+/// Interior (otherwise); opening infill panes stay undeclared.
+fn designate_environment_by_role(mut store: scarpa.ecs.Store, exterior_ids: [str]) -> () {
+    let updated: Vec<scarpa.ecs.Entry<scarpa.contracts.Assembly>> = []
+    for entry in store.assemblies {
+        let value = entry.value.clone()
+        if store.index.openings.contains(entry.entity_id) {
+            // Opening infill pane: left undeclared.
+        } else if id_in_list(exterior_ids, entry.entity_id) {
+            value.environment = .Some(.Exterior)
+        } else {
+            value.environment = .Some(.Interior)
+        }
+        updated.push(scarpa.ecs.Entry { entity_id: entry.entity_id.clone(), value: value })
+    }
+    store.assemblies = updated
+}
+
+/// Host outer extrusion rectangle of an aperture host (walks the subtract
+/// chain to the root extrusion); `None` for a profile host.
+fn host_local_rect(component: scarpa.geometry.Component) -> Option<scarpa.geometry.Rect2> {
+    let tree = component.source.tree
+    let node_id = tree.root
+    let steps: u64 = 0
+    while steps < 64 {
+        if node_id >= tree.nodes.len() { return .None }
+        match tree.nodes[node_id].operation.clone() {
+            .Subtract { left, .. } => { node_id = left },
+            .Extrusion { rectangle, .. } => { return .Some(rectangle) },
+            _ => { return .None },
+        }
+        steps += 1
+    }
+    .None
+}
+
+/// Declared swing rule for one generated archetype: every Door opening hinges
+/// at its min-u jamb and swings toward the building's horizontal centre line
+/// in Y (the host face on the centre side). An authored declaration, not a
+/// room inference; the result is an explicit per-opening declaration list.
+fn door_swings_toward_centre(store: scarpa.ecs.Store, centre_y_um: i64) -> Vec<scarpa.annotations.DoorSwingSpec> {
+    let swings: Vec<scarpa.annotations.DoorSwingSpec> = []
+    for entry in store.openings {
+        let opening = entry.value
+        if opening.kind != .Door { continue }
+        match store.optional_geometry(opening.host_entity_id) {
+            .Some(component) => match host_local_rect(component) {
+                .Some(rect) => {
+                    let host_centre_y = (rect.min.y_um + rect.max.y_um) / 2
+                    swings.push(scarpa.annotations.DoorSwingSpec {
+                        opening_id: entry.entity_id.clone(),
+                        hinge_at_max_u: false,
+                        toward_positive_y: host_centre_y < centre_y_um,
+                    })
+                },
+                .None => {},
+            },
+            .None => {},
+        }
+    }
+    swings
+}
+
+fn face_anchor(entity_id: str, face: scarpa.contracts.ReferenceFace) -> scarpa.annotations.DimensionAnchor {
+    scarpa.annotations.DimensionAnchor.EntityFace { entity_id: entity_id.clone(), face: face }
+}
+
+fn grid_anchor(grid_id: str, axis_label: str) -> scarpa.annotations.DimensionAnchor {
+    scarpa.annotations.DimensionAnchor.Grid { grid_id: grid_id.clone(), axis_label: axis_label.clone() }
+}
+
+fn level_anchor(level_id: str) -> scarpa.annotations.DimensionAnchor {
+    scarpa.annotations.DimensionAnchor.LevelDatum { level_id: level_id.clone() }
+}
+
+fn dim_spec(id: str, from: scarpa.annotations.DimensionAnchor, to: scarpa.annotations.DimensionAnchor, direction: u8, offset_um: i64) -> scarpa.annotations.DimensionSpec {
+    scarpa.annotations.DimensionSpec { id: id.clone(), from: from.clone(), to: to.clone(), direction: direction, offset_um: offset_um }
+}
+
+fn elevation_marker(id: str, side: scarpa.scene.ElevationSide) -> scarpa.annotations.ViewMarkerSpec {
+    scarpa.annotations.ViewMarkerSpec { id: id.clone(), view: scarpa.annotations.MarkerView.Elevation { side: side } }
+}
+
+fn section_marker(id: str, axis: u8, position_um: i64, look: scarpa.scene.CutLook) -> scarpa.annotations.ViewMarkerSpec {
+    scarpa.annotations.ViewMarkerSpec { id: id.clone(), view: scarpa.annotations.MarkerView.Section { axis: axis, position_um: position_um, look: look } }
+}
+
+fn four_elevation_markers() -> Vec<scarpa.annotations.ViewMarkerSpec> {
+    [
+        elevation_marker("mk-elevation-minus-y", .NegativeY),
+        elevation_marker("mk-elevation-plus-y", .PositiveY),
+        elevation_marker("mk-elevation-plus-x", .PositiveX),
+        elevation_marker("mk-elevation-minus-x", .NegativeX),
+    ]
+}
+
+fn ordinary_house_dimensions() -> Vec<scarpa.annotations.DimensionSpec> {
+    [
+        // Overall length between the west wall's outer (-X) face and the
+        // east wall's outer (+X) face: 12.000 m.
+        dim_spec("dim-house-length-x", face_anchor("west-wall", .NegativeX), face_anchor("east-wall", .PositiveX), 0, -4_706_250),
+        // Overall depth between the south wall's outer (-Y) face and the
+        // north wall's outer (+Y) face: 7.000 m.
+        dim_spec("dim-house-depth-y", face_anchor("south-wall", .NegativeY), face_anchor("north-wall", .PositiveY), 1, 6_300_000),
+        // Ground slab top to roof slab top: 5.700 m.
+        dim_spec("dim-house-height-z", face_anchor("slab-ground", .PositiveZ), face_anchor("slab-roof", .PositiveZ), 2, 1_000_000),
+    ]
+}
+
+fn ordinary_house_markers() -> Vec<scarpa.annotations.ViewMarkerSpec> {
+    let markers: Vec<scarpa.annotations.ViewMarkerSpec> = [
+        section_marker("mk-section-x6", 0, 6_000_000, .TowardNegativeAxis),
+    ]
+    for marker in four_elevation_markers() { markers.push(marker.clone()) }
+    markers
+}
+
+fn hapco_dimensions() -> Vec<scarpa.annotations.DimensionSpec> {
+    [
+        // Length chain total between grid A (0) and grid D (36'-6 1/2"): 11.1379 m.
+        dim_spec("dim-hapco-length-x", grid_anchor("x", "A"), grid_anchor("x", "D"), 0, -4_394_000),
+        // Depth chain total between grid 1 (0) and grid 4 (18'-4"): 5.588 m.
+        dim_spec("dim-hapco-depth-y", grid_anchor("y", "1"), grid_anchor("y", "4"), 1, 7_669_050),
+        // Wall plate above the garage datum: 3.5687 m (derived from the fact stack).
+        dim_spec("dim-hapco-plate-z", level_anchor("garage"), level_anchor("plate"), 2, 1_000_000),
+    ]
+}
+
+fn hapco_markers() -> Vec<scarpa.annotations.ViewMarkerSpec> {
+    let markers: Vec<scarpa.annotations.ViewMarkerSpec> = [
+        section_marker("mk-section-x4450", 0, 4_450_000, .TowardNegativeAxis),
+        section_marker("mk-section-y1000", 1, 1_000_000, .TowardNegativeAxis),
+    ]
+    for marker in four_elevation_markers() { markers.push(marker.clone()) }
+    markers
+}
+
+fn school_dimensions() -> Vec<scarpa.annotations.DimensionSpec> {
+    [
+        // Overall length between the west and east outer wall faces: 89.600 m.
+        dim_spec("dim-school-length-x", face_anchor("wall-west", .NegativeX), face_anchor("wall-east", .PositiveX), 0, -9_000_000),
+        // Overall depth between the south and north outer wall faces: 15.000 m.
+        dim_spec("dim-school-depth-y", face_anchor("wall-south", .NegativeY), face_anchor("wall-north", .PositiveY), 1, 47_200_000),
+        // Roof level above the ground floor datum: 4.200 m.
+        dim_spec("dim-school-height-z", level_anchor("ground"), level_anchor("roof"), 2, 1_000_000),
+    ]
+}
+
+fn school_markers() -> Vec<scarpa.annotations.ViewMarkerSpec> {
+    let markers: Vec<scarpa.annotations.ViewMarkerSpec> = [
+        section_marker("mk-section-x44500", 0, 44_500_000, .TowardNegativeAxis),
+        section_marker("mk-section-y5000", 1, 5_000_000, .TowardNegativeAxis),
+    ]
+    for marker in four_elevation_markers() { markers.push(marker.clone()) }
+    markers
+}
+
+fn office_dimensions() -> Vec<scarpa.annotations.DimensionSpec> {
+    [
+        // Overall plate length between the west and east outer wall faces: 38.000 m.
+        dim_spec("dim-office-length-x", face_anchor("wall-w-ground", .NegativeX), face_anchor("wall-e-ground", .PositiveX), 0, -20_500_000),
+        // Overall plate depth between the south and north outer wall faces: 38.000 m.
+        dim_spec("dim-office-depth-y", face_anchor("wall-s-ground", .NegativeY), face_anchor("wall-n-ground", .PositiveY), 1, 20_500_000),
+        // Roof level above the ground floor datum: 25.200 m.
+        dim_spec("dim-office-height-z", level_anchor("ground"), level_anchor("roof"), 2, 1_000_000),
+    ]
+}
+
+fn office_markers() -> Vec<scarpa.annotations.ViewMarkerSpec> {
+    let markers: Vec<scarpa.annotations.ViewMarkerSpec> = [
+        section_marker("mk-section-y19000", 1, 19_000_000, .TowardNegativeAxis),
+        section_marker("mk-section-x13500", 0, 13_500_000, .TowardNegativeAxis),
+    ]
+    for marker in four_elevation_markers() { markers.push(marker.clone()) }
+    markers
+}
+
 pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError } {
     let materials: Vec<scarpa.fields.Material> = [
         material("brick", "Brick outer leaf", 0.77, 18.0, 4.8),
@@ -640,11 +842,17 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
     ]
     for entry in grid_refs { store.grid_refs.push(entry.clone()) }
     store.reindex()?
+    designate_environment_by_role(mut store, [
+        "south-wall", "north-wall", "east-wall", "west-wall",
+        "slab-ground", "slab-roof",
+        "column-b", "column-c", "porch-beam",
+        "garden-wall-south", "garden-wall-north", "garden-wall-west", "garden-wall-east",
+    ])
 
     let levels: Vec<scarpa.datums.Level> = [
         scarpa.datums.Level { id: "ground", name: "Ground floor", elevation_um: 0, storey_height_um: .Some(3_000_000) },
         scarpa.datums.Level { id: "upper", name: "Upper floor", elevation_um: 3_000_000, storey_height_um: .Some(2_700_000) },
-        scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: 5_700_000, storey_height_um: .None },
+        scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: 5_700_000, storey_height_um: .None, kind: .Some(.RoofTopOfStructure) },
     ]
     let grids: Vec<scarpa.datums.Grid> = [
         scarpa.datums.Grid {
@@ -691,6 +899,12 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
         budget: scarpa.analysis.ResourceBudget {},
         levels: levels,
         grids: grids,
+        dimensions: ordinary_house_dimensions(),
+        view_markers: ordinary_house_markers(),
+        door_swings: [
+            scarpa.annotations.DoorSwingSpec { opening_id: "south-door", hinge_at_max_u: false, toward_positive_y: true },
+            scarpa.annotations.DoorSwingSpec { opening_id: "partition-door-ground", hinge_at_max_u: false, toward_positive_y: true },
+        ],
     }
     house.validate()?
     house
@@ -1216,6 +1430,10 @@ pub fn hapco_house_26_4() -> scarpa.model.Building fails { scarpa.model.ModelErr
     ]
     for entry in grid_refs { store.grid_refs.push(entry.clone()) }
     store.reindex()?
+    designate_environment_by_role(mut store, [
+        "wall-minus-y", "wall-plus-y", "wall-minus-x", "wall-plus-x",
+        "roof-gable", "gable-minus-x", "gable-plus-x", "floor-raised",
+    ])
 
     // Datum stack from the printed heights: the lower (garage/basement) datum
     // 0.000, the derived raised living floor (+1.1811 m), the derived wall
@@ -1274,6 +1492,11 @@ pub fn hapco_house_26_4() -> scarpa.model.Building fails { scarpa.model.ModelErr
         levels: levels,
         grids: grids,
         source_facts: hapco_source_facts(),
+        dimensions: hapco_dimensions(),
+        view_markers: hapco_markers(),
+        door_swings: [
+            scarpa.annotations.DoorSwingSpec { opening_id: "door-lanai", hinge_at_max_u: false, toward_positive_y: true },
+        ],
     }
     house.validate()?
     house
@@ -1699,9 +1922,11 @@ pub fn school_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
     ]
     let levels: Vec<scarpa.datums.Level> = [
         scarpa.datums.Level { id: "ground", name: "Ground floor", elevation_um: 0, storey_height_um: .Some(SCHOOL_ROOF_Z_UM) },
-        scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: SCHOOL_ROOF_Z_UM, storey_height_um: .None },
+        scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: SCHOOL_ROOF_Z_UM, storey_height_um: .None, kind: .Some(.RoofTopOfStructure) },
     ]
     store.reindex()?
+    designate_environment_by_role(mut store, ["wall-south", "wall-north", "wall-west", "wall-east", "slab-ground", "slab-roof"])
+    let door_swings = door_swings_toward_centre(store, SCHOOL_DEPTH_UM / 2)
     let building = scarpa.model.Building {
         schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
         id: "school-archetype",
@@ -1719,6 +1944,9 @@ pub fn school_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
         budget: scarpa.analysis.ResourceBudget {},
         levels: levels,
         grids: grids,
+        dimensions: school_dimensions(),
+        view_markers: school_markers(),
+        door_swings: door_swings,
     }
     building.validate()?
     building
@@ -2001,7 +2229,7 @@ pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
             storey_height_um: .Some(OFFICE_FF_UM),
         })
     }
-    levels.push(scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: roof_z, storey_height_um: .None })
+    levels.push(scarpa.datums.Level { id: "roof", name: "Roof", elevation_um: roof_z, storey_height_um: .None, kind: .Some(.RoofTopOfStructure) })
 
     // ---- column grid: A-E and 1-5 at 9.5 m, 4 bays each way ----
     let x_axes: Vec<scarpa.datums.GridAxis> = [
@@ -2037,6 +2265,16 @@ pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
         },
     ]
     store.reindex()?
+    let exterior_ids: Vec<str> = ["slab-roof"]
+    for lid in office_level_ids() {
+        exterior_ids.push("wall-s-${lid}")
+        exterior_ids.push("wall-n-${lid}")
+        exterior_ids.push("wall-w-${lid}")
+        exterior_ids.push("wall-e-${lid}")
+        exterior_ids.push("slab-${lid}")
+    }
+    designate_environment_by_role(mut store, exterior_ids)
+    let door_swings = door_swings_toward_centre(store, OFFICE_SIZE_UM / 2)
     let building = scarpa.model.Building {
         schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
         id: "office-archetype",
@@ -2054,6 +2292,9 @@ pub fn office_archetype() -> scarpa.model.Building fails { scarpa.model.ModelErr
         budget: scarpa.analysis.ResourceBudget {},
         levels: levels,
         grids: grids,
+        dimensions: office_dimensions(),
+        view_markers: office_markers(),
+        door_swings: door_swings,
     }
     building.validate()?
     building

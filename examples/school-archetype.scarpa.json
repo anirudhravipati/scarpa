@@ -11995,7 +11995,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -12309,7 +12310,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -12338,7 +12340,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -12367,7 +12370,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -12600,7 +12604,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -12985,7 +12990,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13009,7 +13015,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13033,7 +13040,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13057,7 +13065,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13081,7 +13090,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13105,7 +13115,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13129,7 +13140,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13153,7 +13165,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13177,7 +13190,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13201,7 +13215,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13225,7 +13240,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13249,7 +13265,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13273,7 +13290,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13297,7 +13315,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13321,7 +13340,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13345,7 +13365,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13369,7 +13390,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13393,7 +13415,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13417,7 +13440,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13441,7 +13465,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13465,7 +13490,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13489,7 +13515,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13513,7 +13540,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13537,7 +13565,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13561,7 +13590,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13585,7 +13615,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13609,7 +13640,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13633,7 +13665,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13657,7 +13690,8 @@
             "datum": "NegativeY",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Interior"
         }
       },
       {
@@ -13686,7 +13720,8 @@
             "datum": "PositiveZ",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       },
       {
@@ -13715,7 +13750,8 @@
             "datum": "PositiveZ",
             "growth": "Inward",
             "build_up": "FixedEnvelope"
-          }
+          },
+          "environment": "Exterior"
         }
       }
     ],
@@ -14706,7 +14742,8 @@
       "id": "roof",
       "name": "Roof",
       "elevation_um": 4200000,
-      "storey_height_um": null
+      "storey_height_um": null,
+      "kind": "RoofTopOfStructure"
     }
   ],
   "grids": [
@@ -14797,6 +14834,268 @@
           "offset_um": 14850000
         }
       ]
+    }
+  ],
+  "dimensions": [
+    {
+      "id": "dim-school-length-x",
+      "from": {
+        "EntityFace": {
+          "entity_id": "wall-west",
+          "face": "NegativeX"
+        }
+      },
+      "to": {
+        "EntityFace": {
+          "entity_id": "wall-east",
+          "face": "PositiveX"
+        }
+      },
+      "direction": 0,
+      "offset_um": -9000000
+    },
+    {
+      "id": "dim-school-depth-y",
+      "from": {
+        "EntityFace": {
+          "entity_id": "wall-south",
+          "face": "NegativeY"
+        }
+      },
+      "to": {
+        "EntityFace": {
+          "entity_id": "wall-north",
+          "face": "PositiveY"
+        }
+      },
+      "direction": 1,
+      "offset_um": 47200000
+    },
+    {
+      "id": "dim-school-height-z",
+      "from": {
+        "LevelDatum": {
+          "level_id": "ground"
+        }
+      },
+      "to": {
+        "LevelDatum": {
+          "level_id": "roof"
+        }
+      },
+      "direction": 2,
+      "offset_um": 1000000
+    }
+  ],
+  "view_markers": [
+    {
+      "id": "mk-section-x44500",
+      "view": {
+        "Section": {
+          "axis": 0,
+          "position_um": 44500000,
+          "look": "TowardNegativeAxis"
+        }
+      }
+    },
+    {
+      "id": "mk-section-y5000",
+      "view": {
+        "Section": {
+          "axis": 1,
+          "position_um": 5000000,
+          "look": "TowardNegativeAxis"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-minus-y",
+      "view": {
+        "Elevation": {
+          "side": "NegativeY"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-plus-y",
+      "view": {
+        "Elevation": {
+          "side": "PositiveY"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-plus-x",
+      "view": {
+        "Elevation": {
+          "side": "PositiveX"
+        }
+      }
+    },
+    {
+      "id": "mk-elevation-minus-x",
+      "view": {
+        "Elevation": {
+          "side": "NegativeX"
+        }
+      }
+    }
+  ],
+  "door_swings": [
+    {
+      "opening_id": "door-entrance",
+      "hinge_at_max_u": false,
+      "toward_positive_y": true
+    },
+    {
+      "opening_id": "door-foyer",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-hall",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-class-y5",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-class-y3",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-class-y1",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-class-r",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-class-y2",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-class-y4",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-class-y6",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-practical-shared",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-kitchen",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-library-lrc",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-staff-room",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-admin-office",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-head-office",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-small-group-1",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-small-group-2",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-sen-quiet",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-medical-room",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-family-room",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-shared-study",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-wc-girls",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-wc-boys",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-wc-accessible",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-wc-staff",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-plant-room",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-store-1",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-store-2",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-store-3",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
+    },
+    {
+      "opening_id": "door-store-4",
+      "hinge_at_max_u": false,
+      "toward_positive_y": false
     }
   ]
 }
