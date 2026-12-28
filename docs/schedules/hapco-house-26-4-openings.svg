@@ -1,74 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="323" viewBox="0 0 1120 323" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="791.919" viewBox="0 0 1120 791.919" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
 <title>Scarpa schedule — door/window openings — hapco-house-26-4</title>
-<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
-<rect x="0" y="0" width="1120" height="323" fill="#F1EEE7"/>
-<rect x="16" y="16" width="1088" height="291" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
-<text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — door/window openings [openings]</text>
-<text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: hapco-house-26-4 — HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey</text>
-<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5edc9313d1a6 | units: m, m2, m3 | values printed to 0.001</text>
-<text x="28" y="90.0" font-size="11.5" fill="#4B5560">FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building</text>
-<text x="28" y="105.0" font-size="11" fill="#4B5560">Basis: declared door/window openings on declared hosts; width and height are the declared host-frame cut rectangles; area = width x height; sill and head are measured from the host&apos;s evaluated</text>
-<text x="28" y="119.0" font-size="11" fill="#4B5560">base z. No frame, sill, head, jamb or reveal is modelled.</text>
-<text x="28" y="133.0" font-size="11" fill="#4B5560">Note: an opening whose cut is not attributed in the host subtract chain is marked cut=no; it is still scheduled as a declared opening.</text>
-<text x="28" y="147.0" font-size="11" fill="#4B5560">Register note: FACTS counts the published-fact entries declared in the model provenance ledger (each cited to its published source); ESTIMATES counts ledger entries declared as estimates;</text>
-<text x="28" y="161.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule.</text>
-<text x="28" y="175.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
-<line x1="28.0" y1="186.0" x2="1092.0" y2="186.0" stroke="#857F72" stroke-width="0.8"/>
-<text x="28.0" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">opening_id</text>
-<text x="127.6" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">kind</text>
-<text x="181.1" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">host</text>
-<text x="262.9" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">host_kind</text>
-<text x="348.6" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">host_level</text>
-<text x="424.2" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">storey</text>
-<text x="583.6" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">width_m</text>
-<text x="648.8" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">height_m</text>
-<text x="716.9" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">area_m2</text>
-<text x="780.5" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">sill_m</text>
-<text x="832.0" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">head_m</text>
-<text x="890.8" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">cut</text>
-<text x="921.6" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">layers</text>
-<text x="971.2" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">infill_materials</text>
-<text x="28.0" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">door-lanai</text>
-<text x="127.6" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">door</text>
-<text x="181.1" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-minus-y</text>
-<text x="262.9" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
-<text x="348.6" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">living</text>
-<text x="424.2" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">Raised living floor +1.181 m</text>
-<text x="583.6" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
-<text x="648.8" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">2.050</text>
-<text x="716.9" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">1.845</text>
-<text x="780.5" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
-<text x="832.0" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">2.050</text>
-<text x="890.8" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">yes</text>
-<text x="921.6" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
-<text x="971.2" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">clear-glass</text>
-<text x="28.0" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">window-minus-y</text>
-<text x="127.6" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">window</text>
-<text x="181.1" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-minus-y</text>
-<text x="262.9" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
-<text x="348.6" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">living</text>
-<text x="424.2" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">Raised living floor +1.181 m</text>
-<text x="583.6" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
-<text x="648.8" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
-<text x="716.9" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">1.080</text>
-<text x="780.5" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
-<text x="832.0" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">2.100</text>
-<text x="890.8" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">yes</text>
-<text x="921.6" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
-<text x="971.2" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">clear-glass</text>
-<text x="28.0" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">window-plus-y</text>
-<text x="127.6" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">window</text>
-<text x="181.1" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-plus-y</text>
-<text x="262.9" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
-<text x="348.6" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">living</text>
-<text x="424.2" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">Raised living floor +1.181 m</text>
-<text x="583.6" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
-<text x="648.8" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
-<text x="716.9" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">1.080</text>
-<text x="780.5" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
-<text x="832.0" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">2.100</text>
-<text x="890.8" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">yes</text>
-<text x="921.6" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
-<text x="971.2" y="268.0" font-size="10.5" font-weight="400" fill="#1B222A">clear-glass</text>
-<text x="28.0" y="295.0" font-size="11.5" font-weight="700" fill="#1B222A">Totals: 1 door; 2 windows; total opening area 4.005 m2</text>
+<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey. Paginated: 1 page(s), each 1120 x 791.919 px.</desc>
+<g transform="translate(0,0)">
+<rect x="0" y="0" width="1120" height="791.919" fill="#F1EEE7"/>
+<rect x="16" y="16" width="1088" height="759.919" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
+<text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — door/window openings [openings]</text>
+<text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: hapco-house-26-4 — HAPCo House, 644 Lanai Avenue (HABS HI-547): documented reconstruction from published dimensions, not a survey — page 1 of 1</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5edc9313d1a6 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building</text>
+<text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: declared door/window openings on declared hosts; width and height are the declared host-frame cut rectangles; area = width x height; sill and head are measured from the host&apos;s evaluated</text>
+<text x="28" y="122.0" font-size="11" fill="#4B5560">base z. No frame, sill, head, jamb or reveal is modelled.</text>
+<text x="28" y="136.0" font-size="11" fill="#4B5560">Note: an opening whose cut is not attributed in the host subtract chain is marked cut=no; it is still scheduled as a declared opening.</text>
+<text x="28" y="150.0" font-size="11" fill="#4B5560">Register note: FACTS counts the published-fact entries declared in the model provenance ledger (each cited to its published source); ESTIMATES counts ledger entries declared as estimates;</text>
+<text x="28" y="164.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule.</text>
+<text x="28" y="178.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
+<line x1="28.0" y1="189.0" x2="1092.0" y2="189.0" stroke="#857F72" stroke-width="0.8"/>
+<text x="28.0" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">opening_id</text>
+<text x="127.6" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">kind</text>
+<text x="181.1" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">host</text>
+<text x="262.9" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">host_kind</text>
+<text x="348.6" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">host_level</text>
+<text x="424.2" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">storey</text>
+<text x="583.6" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">width_m</text>
+<text x="648.8" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">height_m</text>
+<text x="716.9" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">area_m2</text>
+<text x="780.5" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">sill_m</text>
+<text x="832.0" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">head_m</text>
+<text x="890.8" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">cut</text>
+<text x="921.6" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">layers</text>
+<text x="971.2" y="204.0" font-size="11.5" font-weight="700" fill="#1B222A">infill_materials</text>
+<text x="28.0" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">door-lanai</text>
+<text x="127.6" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">door</text>
+<text x="181.1" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-minus-y</text>
+<text x="262.9" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
+<text x="348.6" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">living</text>
+<text x="424.2" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">Raised living floor +1.181 m</text>
+<text x="583.6" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
+<text x="648.8" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">2.050</text>
+<text x="716.9" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">1.845</text>
+<text x="780.5" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">0.000</text>
+<text x="832.0" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">2.050</text>
+<text x="890.8" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">yes</text>
+<text x="921.6" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
+<text x="971.2" y="229.0" font-size="10.5" font-weight="400" fill="#1B222A">clear-glass</text>
+<text x="28.0" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">window-minus-y</text>
+<text x="127.6" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">window</text>
+<text x="181.1" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-minus-y</text>
+<text x="262.9" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
+<text x="348.6" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">living</text>
+<text x="424.2" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">Raised living floor +1.181 m</text>
+<text x="583.6" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
+<text x="648.8" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="716.9" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">1.080</text>
+<text x="780.5" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
+<text x="832.0" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">2.100</text>
+<text x="890.8" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">yes</text>
+<text x="921.6" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
+<text x="971.2" y="250.0" font-size="10.5" font-weight="400" fill="#1B222A">clear-glass</text>
+<text x="28.0" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">window-plus-y</text>
+<text x="127.6" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">window</text>
+<text x="181.1" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">wall-plus-y</text>
+<text x="262.9" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">boundary:wall</text>
+<text x="348.6" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">living</text>
+<text x="424.2" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">Raised living floor +1.181 m</text>
+<text x="583.6" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
+<text x="648.8" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">1.200</text>
+<text x="716.9" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">1.080</text>
+<text x="780.5" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">0.900</text>
+<text x="832.0" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">2.100</text>
+<text x="890.8" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">yes</text>
+<text x="921.6" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">1</text>
+<text x="971.2" y="271.0" font-size="10.5" font-weight="400" fill="#1B222A">clear-glass</text>
+<text x="28.0" y="298.0" font-size="11.5" font-weight="700" fill="#1B222A">Totals: 1 door; 2 windows; total opening area 4.005 m2</text>
+</g>
 </svg>
