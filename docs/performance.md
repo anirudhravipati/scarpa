@@ -417,8 +417,10 @@ percentiles (p99 = the maximum sample for 21 runs).
   Every run writes to the scratch directory (`build\perf-phase9\`) only; the
   committed repo is never modified. Output sanity after the timed runs: the
   18-page instances PDF has 18 pages and a 594 × 420 mm page box (587 278
-  bytes); the ordinary-house A101 PDF is 335 186 bytes against 388 745 bytes
-  for its SVG. **All 4 × 21 = 84 runs exited 0.**
+  bytes); the ordinary-house A101 PDF is **334 772 bytes** (the committed file
+  at HEAD, after the arc-sweep re-issue; the timed run wrote the pre-fix PDF,
+  335 186 bytes) against 388 745 bytes for its SVG. **All 4 × 21 = 84 runs
+  exited 0.**
 - **Reproduce:** from the branch checkout root
 
   ```powershell
@@ -438,7 +440,7 @@ percentiles (p99 = the maximum sample for 21 runs).
 | Workload | p50 ms | p95 ms | p99 ms | min–max ms | peak WS MB |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `oh-a101-svg` (A101 sheet as SVG, 388 745 B) | 168.8 | 201.3 | 231.9 | 149.6–231.9 | 4.66 |
-| `oh-a101-pdf` (same sheet as vector PDF, 335 186 B) | 195.8 | 233.8 | 262.7 | 163.7–262.7 | 4.08 |
+| `oh-a101-pdf` (same sheet as vector PDF, 334 772 B) | 195.8 | 233.8 | 262.7 | 163.7–262.7 | 4.08 |
 | `instances-svg` (18-page instances schedule as SVG, 578 705 B) | 286.7 | 337.5 | 347.9 | 231.7–347.9 | 4.18 |
 | `instances-pdf` (same 18 pages as vector PDF, 587 278 B) | 513.9 | 623.5 | 633.2 | 456.1–633.2 | 4.24 |
 
