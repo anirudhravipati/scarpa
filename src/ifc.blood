@@ -1,0 +1,3083 @@
+/// Phase 8: bounded read-only IFC import (IFC2X3 / IFC4 subset, ISO 10303-21 STEP).
+///
+/// This module is a STEP tokenizer plus a deliberately small IFC subset that
+/// emits an ordinary schema-v6 `scarpa.model.Building`. It never approximates
+/// or silently drops an entity: every in-scope product is either imported or
+/// carries a typed `Unsupported(reason)` disposition, and every recognised
+/// out-of-scope product type is counted as `Skipped(out of scope)`. There is
+/// no IFC export, no B-rep/NURBS/boolean/mapped geometry, no MEP and no
+/// conductivity/density claim read from IFC.
+namespace scarpa.ifc
+
+// ------------------------------------------------------------------ SHA-256
+
+@overflow(wrap)
+fn rotr32(value: u32, shift: u32) -> u32 {
+    (value >> shift) | (value << (32 - shift))
+}
+
+fn sha256_k(index: u64) -> u32 {
+    // First 32 bits of the fractional parts of the cube roots of the first
+    // 64 primes.
+    let table: [u32] = [
+        0x428a2f98u32, 0x71374491u32, 0xb5c0fbcfu32, 0xe9b5dba5u32, 0x3956c25bu32, 0x59f111f1u32, 0x923f82a4u32, 0xab1c5ed5u32,
+        0xd807aa98u32, 0x12835b01u32, 0x243185beu32, 0x550c7dc3u32, 0x72be5d74u32, 0x80deb1feu32, 0x9bdc06a7u32, 0xc19bf174u32,
+        0xe49b69c1u32, 0xefbe4786u32, 0x0fc19dc6u32, 0x240ca1ccu32, 0x2de92c6fu32, 0x4a7484aau32, 0x5cb0a9dcu32, 0x76f988dau32,
+        0x983e5152u32, 0xa831c66du32, 0xb00327c8u32, 0xbf597fc7u32, 0xc6e00bf3u32, 0xd5a79147u32, 0x06ca6351u32, 0x14292967u32,
+        0x27b70a85u32, 0x2e1b2138u32, 0x4d2c6dfcu32, 0x53380d13u32, 0x650a7354u32, 0x766a0abbu32, 0x81c2c92eu32, 0x92722c85u32,
+        0xa2bfe8a1u32, 0xa81a664bu32, 0xc24b8b70u32, 0xc76c51a3u32, 0xd192e819u32, 0xd6990624u32, 0xf40e3585u32, 0x106aa070u32,
+        0x19a4c116u32, 0x1e376c08u32, 0x2748774cu32, 0x34b0bcb5u32, 0x391c0cb3u32, 0x4ed8aa4au32, 0x5b9cca4fu32, 0x682e6ff3u32,
+        0x748f82eeu32, 0x78a5636fu32, 0x84c87814u32, 0x8cc70208u32, 0x90befffau32, 0xa4506cebu32, 0xbef9a3f7u32, 0xc67178f2u32,
+    ]
+    table[index]
+}
+
+@overflow(wrap)
+fn sha256_compress(mut state: Vec<u32>, block: [u8]) -> () {
+    let w: Vec<u32> = Vec.filled(64, 0u32)
+    for i in 0..16 {
+        let base = i * 4
+        w[i] = (block[base].to_u32() << 24) | (block[base + 1].to_u32() << 16) | (block[base + 2].to_u32() << 8) | block[base + 3].to_u32()
+    }
+    for i in 16..64 {
+        let s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3)
+        let s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10)
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1
+    }
+    let a = state[0]
+    let b = state[1]
+    let c = state[2]
+    let d = state[3]
+    let e = state[4]
+    let f = state[5]
+    let g = state[6]
+    let h = state[7]
+    for i in 0..64 {
+        let s1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
+        let ch = (e & f) ^ ((e ^ 4_294_967_295u32) & g)
+        let temp1 = h + s1 + ch + sha256_k(i) + w[i]
+        let s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
+        let maj = (a & b) ^ (a & c) ^ (b & c)
+        let temp2 = s0 + maj
+        h = g
+        g = f
+        f = e
+        e = d + temp1
+        d = c
+        c = b
+        b = a
+        a = temp1 + temp2
+    }
+    state[0] = state[0] + a
+    state[1] = state[1] + b
+    state[2] = state[2] + c
+    state[3] = state[3] + d
+    state[4] = state[4] + e
+    state[5] = state[5] + f
+    state[6] = state[6] + g
+    state[7] = state[7] + h
+}
+
+fn hex_byte(byte: u8) -> str {
+    let out: str = ""
+    out.push(hex_nibble(byte >> 4u8))
+    out.push(hex_nibble(byte & 15u8))
+    out
+}
+
+fn hex_nibble(nibble: u8) -> str {
+    match nibble {
+        0 => "0", 1 => "1", 2 => "2", 3 => "3", 4 => "4", 5 => "5", 6 => "6", 7 => "7",
+        8 => "8", 9 => "9", 10 => "a", 11 => "b", 12 => "c", 13 => "d", 14 => "e", _ => "f",
+    }
+}
+
+/// Standard SHA-256 over UTF-8/ASCII text bytes, lowercase hex. Used for
+/// corpus SHA-256 verification and the `import_source.sha256` provenance.
+pub fn sha256_hex(text: str) -> str {
+    let state: Vec<u32> = [0x6a09e667u32, 0xbb67ae85u32, 0x3c6ef372u32, 0xa54ff53au32, 0x510e527fu32, 0x9b05688cu32, 0x1f83d9abu32, 0x5be0cd19u32]
+    let len = text.len()
+    let full_blocks = len / 64
+    for block_index in 0..full_blocks {
+        let block: Vec<u8> = Vec.with_capacity(64)
+        let start = block_index * 64
+        for i in 0..64 { block.push(text.byte(start + i)) }
+        sha256_compress(mut state, block)
+    }
+    let rest_len = len - full_blocks * 64
+    let tail: Vec<u8> = Vec.with_capacity(128)
+    for i in 0..rest_len { tail.push(text.byte(full_blocks * 64 + i)) }
+    tail.push(0x80u8)
+    while tail.len() % 64 != 56 { tail.push(0u8) }
+    let bit_len: u64 = len * 8
+    for shift in [56u64, 48u64, 40u64, 32u64, 24u64, 16u64, 8u64, 0u64] {
+        tail.push(((bit_len >> shift) & 255u64).to_u8())
+    }
+    let tail_blocks = tail.len() / 64
+    for block_index in 0..tail_blocks {
+        let block: Vec<u8> = Vec.with_capacity(64)
+        let start = block_index * 64
+        for i in 0..64 { block.push(tail[start + i]) }
+        sha256_compress(mut state, block)
+    }
+    let out: str = ""
+    for word in state {
+        out.push(hex_byte(((word >> 24) & 255u32).to_u8()))
+        out.push(hex_byte(((word >> 16) & 255u32).to_u8()))
+        out.push(hex_byte(((word >> 8) & 255u32).to_u8()))
+        out.push(hex_byte((word & 255u32).to_u8()))
+    }
+    out
+}
+
+// ------------------------------------------------------------------- STEP
+
+@derive(std.Eq, std.Show)
+pub struct StepParseError {
+    pub line: u64,
+    pub entity_id: u64,
+    pub detail: str,
+}
+
+/// One decoded ISO 10303-21 parameter value.
+@derive(std.Eq)
+pub enum StepValue {
+    Ref { id: u64 },
+    Text { value: str },
+    Number { value: f64 },
+    Enum { name: str },
+    List { items: Vec<StepValue> },
+    Typed { name: str, items: Vec<StepValue> },
+    Null,
+    Derived,
+}
+
+@derive(std.Eq)
+pub struct StepEntity {
+    pub id: u64,
+    pub line: u64,
+    pub kind: str,
+    pub args: Vec<StepValue>,
+}
+
+@derive(std.Eq)
+pub struct StepFile {
+    pub schema: str,
+    pub file_name: Vec<str>,
+    pub entities: Vec<StepEntity>,
+    pub index: Map<u64, u64>,
+    pub total_entities: u64,
+}
+
+fn parse_error(line: u64, entity_id: u64, detail: str) -> StepParseError {
+    StepParseError { line: line, entity_id: entity_id, detail: detail.clone() }
+}
+
+fn is_digit(byte: u8) -> bool {
+    byte >= 48u8 && byte <= 57u8
+}
+
+fn is_hex(byte: u8) -> bool {
+    (byte >= 48u8 && byte <= 57u8) || (byte >= 65u8 && byte <= 70u8) || (byte >= 97u8 && byte <= 102u8)
+}
+
+fn hex_value(byte: u8) -> u32 {
+    if byte >= 48u8 && byte <= 57u8 { return (byte - 48u8).to_u32() }
+    if byte >= 65u8 && byte <= 70u8 { return (byte - 55u8).to_u32() }
+    (byte - 87u8).to_u32()
+}
+
+fn is_ident_byte(byte: u8) -> bool {
+    (byte >= 65u8 && byte <= 90u8) || (byte >= 48u8 && byte <= 57u8) || byte == 95u8 || (byte >= 97u8 && byte <= 122u8) || byte == 45u8
+}
+
+/// Skip whitespace and `/* ... */` comments; returns (pos, line).
+fn skip_trivia(text: str, start_pos: u64, start_line: u64) -> (u64, u64) fails { StepParseError } {
+    let pos = start_pos
+    let line = start_line
+    let going = true
+    while going {
+        if pos >= text.len() { going = false; continue }
+        let b = text.byte(pos)
+        if b == ' ' || b == '\t' || b == '\r' { pos += 1 }
+        else if b == '\n' { pos += 1; line += 1 }
+        else if b == '/' && pos + 1 < text.len() && text.byte(pos + 1) == '*' {
+            pos += 2
+            let closed = false
+            while pos < text.len() && !closed {
+                if text.byte(pos) == '\n' { line += 1 }
+                if text.byte(pos) == '*' && pos + 1 < text.len() && text.byte(pos + 1) == '/' {
+                    pos += 2
+                    closed = true
+                } else { pos += 1 }
+            }
+            if !closed { fail parse_error(line, 0, "unterminated /* comment") }
+        } else { going = false }
+    }
+    (pos, line)
+}
+
+fn expect_byte(text: str, pos: u64, line: u64, expected: u8, entity_id: u64, what: str) -> u64 fails { StepParseError } {
+    if pos >= text.len() || text.byte(pos) != expected {
+        fail parse_error(line, entity_id, "expected ${what}")
+    }
+    pos + 1
+}
+
+fn expect_literal(text: str, pos: u64, line: u64, literal: str, entity_id: u64, what: str) -> u64 fails { StepParseError } {
+    if pos + literal.len() > text.len() { fail parse_error(line, entity_id, "expected ${what}") }
+    for i in 0..literal.len() {
+        if text.byte(pos + i) != literal.byte(i) { fail parse_error(line, entity_id, "expected ${what}") }
+    }
+    pos + literal.len()
+}
+
+fn starts_with_at(text: str, pos: u64, literal: str) -> bool {
+    if pos + literal.len() > text.len() { return false }
+    for i in 0..literal.len() {
+        if text.byte(pos + i) != literal.byte(i) { return false }
+    }
+    true
+}
+
+fn push_utf8(mut out: std.bytes.Bytes, code_point: u32) {
+    if code_point < 128u32 {
+        out.push_byte(code_point.to_u8())
+    } else if code_point < 2048u32 {
+        out.push_byte((192u32 | (code_point >> 6)).to_u8())
+        out.push_byte((128u32 | (code_point & 63u32)).to_u8())
+    } else if code_point < 65536u32 {
+        out.push_byte((224u32 | (code_point >> 12)).to_u8())
+        out.push_byte((128u32 | ((code_point >> 6) & 63u32)).to_u8())
+        out.push_byte((128u32 | (code_point & 63u32)).to_u8())
+    } else {
+        out.push_byte((240u32 | (code_point >> 18)).to_u8())
+        out.push_byte((128u32 | ((code_point >> 12) & 63u32)).to_u8())
+        out.push_byte((128u32 | ((code_point >> 6) & 63u32)).to_u8())
+        out.push_byte((128u32 | (code_point & 63u32)).to_u8())
+    }
+}
+
+fn hex4(text: str, pos: u64, line: u64, entity_id: u64) -> (u32, u64) fails { StepParseError } {
+    if pos + 4 > text.len() { fail parse_error(line, entity_id, "truncated \\X2\\ escape") }
+    let value: u32 = 0
+    for i in 0..4 {
+        let b = text.byte(pos + i)
+        if !is_hex(b) { fail parse_error(line, entity_id, "invalid hex digit in \\X2\\ escape") }
+        value = (value << 4) | hex_value(b)
+    }
+    (value, pos + 4)
+}
+
+/// Decode one ISO 10303-21 string literal starting at the opening quote.
+/// Handles doubled-quote escapes, `\X2\...\X0\`, `\X4\...\X0\`, `\X\HH`,
+/// `\S\c`, `\P...\` and unknown backslash escapes, producing UTF-8 text.
+fn parse_string(text: str, start_pos: u64, start_line: u64, entity_id: u64) -> (str, u64, u64) fails { StepParseError } {
+    let pos = start_pos + 1
+    let line = start_line
+    let out = std.bytes.Bytes.new()
+    let closed = false
+    while pos < text.len() && !closed {
+        let b = text.byte(pos)
+        if b == 39u8 {
+            if pos + 1 < text.len() && text.byte(pos + 1) == 39u8 {
+                out.push_byte(39u8)
+                pos += 2
+            } else {
+                pos += 1
+                closed = true
+            }
+        } else if b == 92u8 {
+            // backslash escape
+            let next = if pos + 1 < text.len() { text.byte(pos + 1) } else { 0u8 }
+            if next == 88u8 && pos + 2 < text.len() && text.byte(pos + 2) == 92u8 {
+                // \X\HH : one hex byte mapped as a code point
+                if pos + 5 > text.len() { fail parse_error(line, entity_id, "truncated \\X\\ escape") }
+                if !is_hex(text.byte(pos + 3)) || !is_hex(text.byte(pos + 4)) {
+                    fail parse_error(line, entity_id, "invalid hex digit in \\X\\ escape")
+                }
+                let code_point = (hex_value(text.byte(pos + 3)) << 4) | hex_value(text.byte(pos + 4))
+                push_utf8(mut out, code_point)
+                pos += 5
+            } else if next == 88u8 && pos + 3 < text.len() && text.byte(pos + 2) == 50u8 && text.byte(pos + 3) == 92u8 {
+                // \X2\hhhh...\X0\ (UTF-16 code units)
+                pos += 4
+                let done = false
+                while pos < text.len() && !done {
+                    if starts_with_at(text, pos, "\\X0\\") { pos += 4; done = true }
+                    else {
+                        let (unit, after) = hex4(text, pos, line, entity_id)?
+                        pos = after
+                        if unit >= 0xD800u32 && unit <= 0xDBFFu32 {
+                            let (low, after_low) = hex4(text, pos, line, entity_id)?
+                            if low >= 0xDC00u32 && low <= 0xDFFFu32 {
+                                let combined = 0x10000u32 + ((unit - 0xD800u32) << 10) + (low - 0xDC00u32)
+                                push_utf8(mut out, combined)
+                                pos = after_low
+                            } else {
+                                push_utf8(mut out, unit)
+                            }
+                        } else {
+                            push_utf8(mut out, unit)
+                        }
+                    }
+                }
+                if !done { fail parse_error(line, entity_id, "unterminated \\X2\\ escape") }
+            } else if next == 88u8 && pos + 3 < text.len() && text.byte(pos + 2) == 52u8 && text.byte(pos + 3) == 92u8 {
+                // \X4\hhhhhhhh...\X0\
+                pos += 4
+                let done = false
+                while pos < text.len() && !done {
+                    if starts_with_at(text, pos, "\\X0\\") { pos += 4; done = true }
+                    else {
+                        if pos + 8 > text.len() { fail parse_error(line, entity_id, "truncated \\X4\\ escape") }
+                        let code_point: u32 = 0
+                        for i in 0..8 {
+                            let hb = text.byte(pos + i)
+                            if !is_hex(hb) { fail parse_error(line, entity_id, "invalid hex digit in \\X4\\ escape") }
+                            code_point = (code_point << 4) | hex_value(hb)
+                        }
+                        push_utf8(mut out, code_point)
+                        pos += 8
+                    }
+                }
+                if !done { fail parse_error(line, entity_id, "unterminated \\X4\\ escape") }
+            } else if next == 83u8 && pos + 3 < text.len() && text.byte(pos + 2) == 92u8 {
+                // \S\c : c is the lower half of an ISO 8859-1 code point
+                let c = text.byte(pos + 3)
+                push_utf8(mut out, c.to_u32() + 128u32)
+                pos += 4
+            } else if next == 80u8 {
+                // \P...\ page directive: skip to the next backslash
+                pos += 2
+                let done = false
+                while pos < text.len() && !done {
+                    if text.byte(pos) == 92u8 { pos += 1; done = true } else { pos += 1 }
+                }
+                if !done { fail parse_error(line, entity_id, "unterminated \\P escape") }
+            } else {
+                // Literal backslash or unknown escape: keep the next byte.
+                if pos + 1 < text.len() {
+                    out.push_byte(text.byte(pos + 1))
+                    pos += 2
+                } else {
+                    out.push_byte(92u8)
+                    pos += 1
+                }
+            }
+        } else {
+            if b == '\n' { line += 1 }
+            out.push_byte(b)
+            pos += 1
+        }
+    }
+    if !closed { fail parse_error(line, entity_id, "unterminated string literal") }
+    let decoded = try { out.to_str()? }
+    match decoded {
+        .Ok(value) => (value, pos, line),
+        .Err(_error) => fail parse_error(line, entity_id, "string escapes produced invalid UTF-8"),
+    }
+}
+
+fn parse_number_token(text: str, start_pos: u64, line: u64, entity_id: u64) -> (StepValue, u64, u64) fails { StepParseError } {
+    let pos = start_pos
+    while pos < text.len() {
+        let b = text.byte(pos)
+        if is_digit(b) || b == 46u8 || b == 69u8 || b == 101u8 || b == 43u8 || b == 45u8 { pos += 1 }
+        else { break }
+    }
+    let piece = text[start_pos..pos].clone()
+    let attempt = try { std.num.parse_f64(piece)? }
+    match attempt {
+        .Ok(value) => {
+            if !value.is_finite() { fail parse_error(line, entity_id, "non-finite number '${piece}'") }
+            (.Number { value: value }, pos, line)
+        },
+        .Err(_) => fail parse_error(line, entity_id, "malformed number '${piece}'"),
+    }
+}
+
+fn parse_value(text: str, start_pos: u64, start_line: u64, entity_id: u64) -> (StepValue, u64, u64) fails { StepParseError } {
+    let (pos, line) = skip_trivia(text, start_pos, start_line)?
+    if pos >= text.len() { fail parse_error(line, entity_id, "unexpected end of file in entity arguments") }
+    let b = text.byte(pos)
+    if b == 35u8 {
+        // #id reference
+        let p = pos + 1
+        let digits: u64 = 0
+        let id: u64 = 0
+        while p < text.len() && is_digit(text.byte(p)) {
+            if digits > 18u64 { fail parse_error(line, entity_id, "entity reference is too large") }
+            id = id * 10 + (text.byte(p) - 48u8).to_u64()
+            digits += 1
+            p += 1
+        }
+        if digits == 0 { fail parse_error(line, entity_id, "expected digits after '#'") }
+        (StepValue.Ref { id: id }, p, line)
+    } else if b == 39u8 {
+        let (value, p, l) = parse_string(text, pos, line, entity_id)?
+        (StepValue.Text { value: value }, p, l)
+    } else if b == 40u8 {
+        let (items, p, l) = parse_list(text, pos + 1, line, entity_id)?
+        (StepValue.List { items: items }, p, l)
+    } else if b == 36u8 {
+        (StepValue.Null, pos + 1, line)
+    } else if b == 42u8 {
+        (StepValue.Derived, pos + 1, line)
+    } else if b == 46u8 {
+        // '.ENUM.' or a leading-dot real (rare); decide by the next byte
+        if pos + 1 < text.len() && (is_digit(text.byte(pos + 1)) || text.byte(pos + 1) == 46u8) {
+            parse_number_token(text, pos, line, entity_id)?
+        } else {
+            let p = pos + 1
+            while p < text.len() && text.byte(p) != 46u8 {
+                if text.byte(p) == '\n' { fail parse_error(line, entity_id, "unterminated enumeration value") }
+                p += 1
+            }
+            if p >= text.len() { fail parse_error(line, entity_id, "unterminated enumeration value") }
+            let name = text[pos + 1..p].clone()
+            if name.is_empty() { fail parse_error(line, entity_id, "empty enumeration value") }
+            (StepValue.Enum { name: name }, p + 1, line)
+        }
+    } else if is_digit(b) || b == 43u8 || b == 45u8 {
+        parse_number_token(text, pos, line, entity_id)?
+    } else if (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8 {
+        let start = pos
+        let end = start
+        let q = start
+        while q < text.len() && is_ident_byte(text.byte(q)) && text.byte(q) != 45u8 { end = q + 1; q += 1 }
+        let name = text[start..end].clone()
+        let (after, l) = skip_trivia(text, end, line)?
+        if after < text.len() && text.byte(after) == 40u8 {
+            let (items, after_list, l2) = parse_list(text, after + 1, l, entity_id)?
+            (StepValue.Typed { name: name, items: items }, after_list, l2)
+        } else {
+            fail parse_error(line, entity_id, "unexpected token '${name}' in entity arguments")
+        }
+    } else {
+        fail parse_error(line, entity_id, "unexpected byte ${b} in entity arguments")
+    }
+}
+
+fn parse_list(text: str, start_pos: u64, start_line: u64, entity_id: u64) -> (Vec<StepValue>, u64, u64) fails { StepParseError } {
+    let items: Vec<StepValue> = []
+    let pos = start_pos
+    let line = start_line
+    let (p0, l0) = skip_trivia(text, pos, line)?
+    pos = p0
+    line = l0
+    if pos < text.len() && text.byte(pos) == 41u8 { return (items, pos + 1, line) }
+    let done = false
+    while !done {
+        let (value, p, l) = parse_value(text, pos, line, entity_id)?
+        items.push(value)
+        pos = p
+        line = l
+        let (p2, l2) = skip_trivia(text, pos, line)?
+        pos = p2
+        line = l2
+        if pos >= text.len() { fail parse_error(line, entity_id, "unterminated argument list") }
+        let b = text.byte(pos)
+        if b == 44u8 { pos += 1 }
+        else if b == 41u8 { pos += 1; done = true }
+        else { fail parse_error(line, entity_id, "expected ',' or ')' in argument list, found byte ${b}") }
+    }
+    (items, pos, line)
+}
+
+/// Skip one entity argument list from just after '(' to just after ')',
+/// respecting nested parentheses, strings and comments.
+fn skip_entity_value(text: str, start_pos: u64, start_line: u64) -> (u64, u64) fails { StepParseError } {
+    let pos = start_pos
+    let line = start_line
+    let depth: u64 = 1
+    let in_string = false
+    while pos < text.len() {
+        let b = text.byte(pos)
+        if in_string {
+            if b == '\n' { line += 1 }
+            if b == 39u8 {
+                if pos + 1 < text.len() && text.byte(pos + 1) == 39u8 { pos += 2 }
+                else { pos += 1; in_string = false }
+            } else if b == 92u8 && pos + 1 < text.len() {
+                // keep backslash escapes inside strings opaque; a doubled quote
+                // is still handled above because the next loop sees it.
+                pos += 1
+            } else { pos += 1 }
+        } else if b == 39u8 {
+            in_string = true
+            pos += 1
+        } else if b == 47u8 && pos + 1 < text.len() && text.byte(pos + 1) == 42u8 {
+            pos += 2
+            let closed = false
+            while pos < text.len() && !closed {
+                if text.byte(pos) == '\n' { line += 1 }
+                if text.byte(pos) == 42u8 && pos + 1 < text.len() && text.byte(pos + 1) == 47u8 { pos += 2; closed = true }
+                else { pos += 1 }
+            }
+            if !closed { fail parse_error(line, 0, "unterminated /* comment") }
+        } else if b == 40u8 {
+            depth += 1
+            pos += 1
+        } else if b == 41u8 {
+            depth -= 1
+            pos += 1
+            if depth == 0 { return (pos, line) }
+        } else {
+            if b == '\n' { line += 1 }
+            pos += 1
+        }
+    }
+    fail parse_error(line, 0, "unterminated entity argument list")
+}
+
+fn is_tracked_kind(kind: str) -> bool {
+    // Retained subset entities (parsed arguments) plus out-of-scope product
+    // types that are counted and reported as Skipped(out of scope).
+    if kind == "IFCPROJECT" || kind == "IFCSITE" || kind == "IFCBUILDING" || kind == "IFCBUILDINGSTOREY" || kind == "IFCSPACE" { return true }
+    if kind == "IFCRELAGGREGATES" || kind == "IFCRELCONTAINEDINSPATIALSTRUCTURE" { return true }
+    if kind == "IFCWALL" || kind == "IFCWALLSTANDARDCASE" || kind == "IFCSLAB" || kind == "IFCROOF" || kind == "IFCCOLUMN" { return true }
+    if kind == "IFCDOOR" || kind == "IFCWINDOW" || kind == "IFCOPENINGELEMENT" { return true }
+    if kind == "IFCRELVOIDSELEMENT" || kind == "IFCRELFILLSELEMENT" || kind == "IFCRELDEFINESBYPROPERTIES" { return true }
+    if kind == "IFCELEMENTQUANTITY" || kind == "IFCQUANTITYAREA" { return true }
+    if kind == "IFCLOCALPLACEMENT" || kind == "IFCAXIS2PLACEMENT3D" || kind == "IFCAXIS2PLACEMENT2D" { return true }
+    if kind == "IFCCARTESIANPOINT" || kind == "IFCDIRECTION" { return true }
+    if kind == "IFCPRODUCTDEFINITIONSHAPE" || kind == "IFCSHAPEREPRESENTATION" { return true }
+    if kind == "IFCEXTRUDEDAREASOLID" || kind == "IFCRECTANGLEPROFILEDEF" || kind == "IFCARBITRARYCLOSEDPROFILEDEF" { return true }
+    if kind == "IFCPOLYLINE" || kind == "IFCGEOMETRICCURVESET" || kind == "IFCCOMPOSITECURVE" || kind == "IFCCOMPOSITECURVESEGMENT" { return true }
+    if kind == "IFCUNITASSIGNMENT" || kind == "IFCSIUNIT" { return true }
+    // Unsupported geometry leaf types are retained so typed reasons name them.
+    if kind == "IFCCIRCLEPROFILEDEF" || kind == "IFCCIRCLE" || kind == "IFCELLIPSEPROFILEDEF" { return true }
+    if kind == "IFCARBITRARYPROFILEDEFWITHVOIDS" || kind == "IFCRECTANGLEHOLLOWPROFILEDEF" || kind == "IFCCIRCLEHOLLOWPROFILEDEF" { return true }
+    if kind == "IFCISHAPEPROFILEDEF" || kind == "IFCFACETEDBREP" || kind == "IFCMAPPEDITEM" { return true }
+    if kind == "IFCSWEPTDISKSOLID" || kind == "IFCBOOLEANRESULT" || kind == "IFCBOOLEANCLIPPINGRESULT" { return true }
+    if kind == "IFCPOLYGONALBOUNDEDHALFSPACE" || kind == "IFCHALFSPACESOLID" || kind == "IFCBSPLINE" { return true }
+    if kind == "IFCTRIANGULATEDFACESET" || kind == "IFCPOLYGONALFACESET" || kind == "IFCFACEBASEDSURFACEMODEL" { return true }
+    if kind == "IFCSHELLBASEDSURFACEMODEL" || kind == "IFCINDEXEDPOLYCURVE" || kind == "IFCCOMPOSITECURVEONSURFACE" { return true }
+    if kind == "IFCGEOMETRICSET" || kind == "IFCREPRESENTATIONMAP" { return true }
+    skipped_kind_label(kind) != ""
+}
+
+/// Out-of-scope recognised product types, counted and reported as
+/// Skipped(out of scope). Returns the category label or "".
+pub fn skipped_kind_label(kind: str) -> str {
+    if kind == "IFCBEAM" { return "beam" }
+    if kind == "IFCSTAIR" || kind == "IFCSTAIRFLIGHT" { return "stair" }
+    if kind == "IFCRAILING" { return "railing" }
+    if kind == "IFCFURNISHINGELEMENT" || kind == "IFCFURNITURE" { return "furnishing" }
+    if kind == "IFCCOVERING" { return "covering" }
+    if kind == "IFCMEMBER" { return "member" }
+    if kind == "IFCFOOTING" || kind == "IFCPILE" { return "foundation" }
+    if kind == "IFCPLATE" { return "plate" }
+    if kind == "IFCCURTAINWALL" { return "curtain wall" }
+    if kind == "IFCBUILDINGELEMENTPROXY" || kind == "IFCBUILDINGELEMENTPART" { return "building element proxy/part" }
+    if kind == "IFCRAMP" || kind == "IFCRAMPFLIGHT" { return "ramp" }
+    if kind == "IFCTRANSPORTELEMENT" { return "transport element" }
+    if kind == "IFCENERGYCONVERSIONDEVICE" || kind == "IFCFLOWTERMINAL" || kind == "IFCFLOWSEGMENT" || kind == "IFCFLOWFITTING" { return "MEP" }
+    if kind == "IFCFLOWCONTROLLER" || kind == "IFCDISTRIBUTIONCONTROLELEMENT" || kind == "IFCFLOWMOVINGDEVICE" { return "MEP" }
+    if kind == "IFCFLOWSTORAGEDEVICE" || kind == "IFCFLOWTREATMENTDEVICE" || kind == "IFCSANITARYTERMINAL" { return "MEP" }
+    if kind == "IFCLAMP" || kind == "IFCPIPESEGMENT" || kind == "IFCDUCTSEGMENT" || kind == "IFCCABLESEGMENT" { return "MEP" }
+    if kind == "IFCSPACEHEATER" || kind == "IFCVALVE" || kind == "IFCPUMP" || kind == "IFCCOIL" || kind == "IFCFAN" { return "MEP" }
+    if kind == "IFCBOILER" || kind == "IFCCHILLER" || kind == "IFCFLOWMETER" || kind == "IFCDAMPER" || kind == "IFCFILTER" { return "MEP" }
+    if kind == "IFCJUNCTIONBOX" || kind == "IFCLIGHTFIXTURE" || kind == "IFCELECTRICAPPLIANCE" || kind == "IFCOUTLET" { return "MEP" }
+    if kind == "IFCSWITCHINGDEVICE" || kind == "IFCPROTECTIVEDEVICE" || kind == "IFCDISTRIBUTIONELEMENT" { return "MEP" }
+    ""
+}
+
+/// Parse an ISO 10303-21 STEP file. Only the bounded subset entity records
+/// are retained; every `#id` is still checked so a dangling reference is a
+/// typed parse error naming the entity id and line.
+pub fn parse_step(text: str) -> StepFile fails { StepParseError } {
+    let (pos, line) = skip_trivia(text, 0, 1)?
+    let p = expect_literal(text, pos, line, "ISO-10303-21", 0, "ISO-10303-21; header")?
+    let p2 = expect_byte(text, p, line, 59u8, 0, "';' after ISO-10303-21")?
+    let (p3, l3) = skip_trivia(text, p2, line)?
+    let p4 = expect_literal(text, p3, l3, "HEADER", 0, "HEADER; section")?
+    let p5 = expect_byte(text, p4, l3, 59u8, 0, "';' after HEADER")?
+    let pos = p5
+    let line = l3
+    let schema = ""
+    let file_name: Vec<str> = []
+    // HEADER entities
+    let header_done = false
+    while !header_done {
+        let (hp, hl) = skip_trivia(text, pos, line)?
+        pos = hp
+        line = hl
+        if starts_with_at(text, pos, "ENDSEC") {
+            pos += 6
+            let (ep, el) = skip_trivia(text, pos, line)?
+            pos = expect_byte(text, ep, el, 59u8, 0, "';' after ENDSEC")?
+            header_done = true
+        } else if starts_with_at(text, pos, "DATA") {
+            // some files omit ENDSEC before DATA? accept only correct form
+            fail parse_error(line, 0, "HEADER section is not terminated by ENDSEC; before DATA")
+        } else {
+            // keyword(args);
+            let start = pos
+            while pos < text.len() && is_ident_byte(text.byte(pos)) { pos += 1 }
+            if pos == start { fail parse_error(line, 0, "expected a HEADER entity keyword") }
+            let keyword = text[start..pos].clone()
+            let (kp, kl) = skip_trivia(text, pos, line)?
+            pos = expect_byte(text, kp, kl, 40u8, 0, "'(' after ${keyword}")?
+            let (args, after, after_line) = parse_list(text, pos, kl, 0)?
+            pos = after
+            line = after_line
+            let (sp, sl) = skip_trivia(text, pos, line)?
+            pos = expect_byte(text, sp, sl, 59u8, 0, "';' after ${keyword}")?
+            line = sl
+            if keyword == "FILE_SCHEMA" {
+                if args.len() > 0 {
+                    match args[0] {
+                        .List { items } => if items.len() > 0 {
+                            match items[0] {
+                                .Text { value } => schema = value.clone(),
+                                _ => {},
+                            }
+                        },
+                        .Text { value } => schema = value.clone(),
+                        _ => {},
+                    }
+                }
+            } else if keyword == "FILE_NAME" {
+                for i in 0..args.len() {
+                    match args[i] {
+                        .Text { value } => file_name.push(value.clone()),
+                        _ => file_name.push(""),
+                    }
+                }
+            }
+        }
+    }
+    // DATA section
+    let (dp, dl) = skip_trivia(text, pos, line)?
+    let d1 = expect_literal(text, dp, dl, "DATA", 0, "DATA; section")?
+    let d2 = expect_byte(text, d1, dl, 59u8, 0, "';' after DATA")?
+    pos = d2
+    line = dl
+    let entities: Vec<StepEntity> = []
+    let index: Map<u64, u64> = Map.new()
+    let all_ids = Set.new<u64>()
+    let total_entities: u64 = 0
+    let data_done = false
+    while !data_done {
+        let (ep, el) = skip_trivia(text, pos, line)?
+        pos = ep
+        line = el
+        if pos >= text.len() { fail parse_error(line, 0, "unexpected end of file before ENDSEC") }
+        if starts_with_at(text, pos, "ENDSEC") {
+            pos += 6
+            let (after, al) = skip_trivia(text, pos, line)?
+            pos = expect_byte(text, after, al, 59u8, 0, "';' after ENDSEC")?
+            line = al
+            data_done = true
+        } else {
+            let entity_line = line
+            let start = expect_byte(text, pos, line, 35u8, 0, "'#' entity instance name")?
+            let p = start
+            let id: u64 = 0
+            let digit_count: u64 = 0
+            while p < text.len() && is_digit(text.byte(p)) {
+                if digit_count > 18u64 { fail parse_error(entity_line, id, "entity instance id is too large") }
+                id = id * 10 + (text.byte(p) - 48u8).to_u64()
+                digit_count += 1
+                p += 1
+            }
+            if digit_count == 0 { fail parse_error(entity_line, 0, "expected digits after '#'") }
+            let (ap, al) = skip_trivia(text, p, line)?
+            let eq = expect_byte(text, ap, al, 61u8, id, "'=' after entity instance name")?
+            let (tp, tl) = skip_trivia(text, eq, al)?
+            let kind_start = tp
+            let kp = tp
+            while kp < text.len() && (is_ident_byte(text.byte(kp)) && text.byte(kp) != 45u8) { kp += 1 }
+            if kp == kind_start { fail parse_error(tl, id, "expected an entity type name") }
+            let kind = text[kind_start..kp].clone()
+            let (lp, ll) = skip_trivia(text, kp, tl)?
+            let lp2 = expect_byte(text, lp, ll, 40u8, id, "'(' after ${kind}")?
+            if !all_ids.insert(id) { fail parse_error(entity_line, id, "duplicate entity instance id #${id}") }
+            total_entities += 1
+            if is_tracked_kind(kind) {
+                let (args, after_list, al2) = parse_list(text, lp2, ll, id)?
+                let (sp, sl) = skip_trivia(text, after_list, al2)?
+                let after_semi = expect_byte(text, sp, sl, 59u8, id, "';' after entity #${id}")?
+                if !index.contains(id) {
+                    index.insert(id, entities.len())
+                    entities.push(StepEntity { id: id, line: entity_line, kind: kind, args: args })
+                }
+                pos = after_semi
+                line = sl
+            } else {
+                let (after_close, al2) = skip_entity_value(text, lp2, ll)?
+                let (sp, sl) = skip_trivia(text, after_close, al2)?
+                let after_semi = expect_byte(text, sp, sl, 59u8, id, "';' after entity #${id}")?
+                pos = after_semi
+                line = sl
+            }
+        }
+    }
+    // Trailer: END-ISO-10303-21;
+    let (tail_pos, tail_line) = skip_trivia(text, pos, line)?
+    if tail_pos < text.len() {
+        let after = expect_literal(text, tail_pos, tail_line, "END-ISO-10303-21", 0, "END-ISO-10303-21; trailer")?
+        let (tp2, tl2) = skip_trivia(text, after, tail_line)?
+        let after_semi = expect_byte(text, tp2, tl2, 59u8, 0, "';' after END-ISO-10303-21")?
+        let (final_pos, final_line) = skip_trivia(text, after_semi, tl2)?
+        if final_pos < text.len() { fail parse_error(final_line, 0, "unexpected trailing content after END-ISO-10303-21") }
+    }
+    // Every reference in a retained entity must name an existing instance.
+    for entity in entities {
+        validate_entity_refs(entity, all_ids)?
+    }
+    StepFile {
+        schema: schema,
+        file_name: file_name,
+        entities: entities,
+        index: index,
+        total_entities: total_entities,
+    }
+}
+
+fn validate_entity_refs(entity: StepEntity, all_ids: Set<u64>) -> () fails { StepParseError } {
+    for value in entity.args {
+        validate_value_refs(value, all_ids, entity.line, entity.id)?
+    }
+}
+
+fn validate_value_refs(value: StepValue, all_ids: Set<u64>, line: u64, entity_id: u64) -> () fails { StepParseError } {
+    match value {
+        .Ref { id } => if !all_ids.contains(id) {
+            fail parse_error(line, entity_id, "reference #${id} does not name any entity instance")
+        },
+        .List { items } => for item in items { validate_value_refs(item, all_ids, line, entity_id)? },
+        .Typed { items, .. } => for item in items { validate_value_refs(item, all_ids, line, entity_id)? },
+        _ => {},
+    }
+}
+// ---------------------------------------------------------- entity access
+
+fn invalid(detail: str) -> scarpa.model.ModelError {
+    .InvalidModel { detail: detail.clone() }
+}
+
+fn unsupported(feature: str, detail: str) -> scarpa.model.ModelError {
+    .Unsupported { feature: feature.clone(), detail: detail.clone() }
+}
+
+fn describe(error: scarpa.model.ModelError) -> str {
+    match error {
+        .InvalidModel { detail } => detail.clone(),
+        .Unsupported { feature, detail } => "${feature}: ${detail}",
+        .UnknownId { kind, id } => "unknown $kind: $id",
+        _ => "model error",
+    }
+}
+
+fn entity_at(file: StepFile, id: u64) -> Option<u64> {
+    file.index.lookup(id)
+}
+
+fn kind_of(file: StepFile, id: u64) -> str {
+    match entity_at(file, id) {
+        .Some(index) => if index < file.entities.len() { file.entities[index].kind.clone() } else { "" },
+        .None => "",
+    }
+}
+
+fn arg_ref(file: StepFile, id: u64, arg_index: u64) -> Option<u64> {
+    match entity_at(file, id) {
+        .Some(index) => {
+            if index >= file.entities.len() { return .None }
+            let args = file.entities[index].args
+            if arg_index >= args.len() { return .None }
+            match args[arg_index] {
+                .Ref { id: target } => .Some(target),
+                _ => .None,
+            }
+        },
+        .None => .None,
+    }
+}
+
+fn value_number(value: StepValue) -> Option<f64> {
+    match value {
+        .Number { value: n } => .Some(n),
+        .Typed { items, .. } => if items.len() > 0 {
+            match items[0] {
+                .Number { value: n } => .Some(n),
+                _ => .None,
+            }
+        } else { .None },
+        _ => .None,
+    }
+}
+
+fn arg_num(file: StepFile, id: u64, arg_index: u64) -> Option<f64> {
+    match entity_at(file, id) {
+        .Some(index) => {
+            if index >= file.entities.len() { return .None }
+            let args = file.entities[index].args
+            if arg_index >= args.len() { return .None }
+            value_number(args[arg_index])
+        },
+        .None => .None,
+    }
+}
+
+fn arg_text(file: StepFile, id: u64, arg_index: u64) -> Option<str> {
+    match entity_at(file, id) {
+        .Some(index) => {
+            if index >= file.entities.len() { return .None }
+            let args = file.entities[index].args
+            if arg_index >= args.len() { return .None }
+            match args[arg_index] {
+                .Text { value } => .Some(value.clone()),
+                .Typed { items, .. } => if items.len() > 0 {
+                    match items[0] {
+                        .Text { value } => .Some(value.clone()),
+                        _ => .None,
+                    }
+                } else { .None },
+                _ => .None,
+            }
+        },
+        .None => .None,
+    }
+}
+
+fn arg_enum(file: StepFile, id: u64, arg_index: u64) -> Option<str> {
+    match entity_at(file, id) {
+        .Some(index) => {
+            if index >= file.entities.len() { return .None }
+            let args = file.entities[index].args
+            if arg_index >= args.len() { return .None }
+            match args[arg_index] {
+                .Enum { name } => .Some(name.clone()),
+                _ => .None,
+            }
+        },
+        .None => .None,
+    }
+}
+
+fn arg_refs(file: StepFile, id: u64, arg_index: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    match entity_at(file, id) {
+        .Some(index) => {
+            if index >= file.entities.len() { return out }
+            let args = file.entities[index].args
+            if arg_index >= args.len() { return out }
+            match args[arg_index] {
+                .List { items } => {
+                    for item in items {
+                        match item {
+                            .Ref { id: target } => out.push(target),
+                            _ => {},
+                        }
+                    }
+                },
+                .Ref { id: target } => out.push(target),
+                _ => {},
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
+fn arg_numbers(file: StepFile, id: u64, arg_index: u64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    match entity_at(file, id) {
+        .Some(index) => {
+            if index >= file.entities.len() { return out }
+            let args = file.entities[index].args
+            if arg_index >= args.len() { return out }
+            match args[arg_index] {
+                .List { items } => {
+                    for item in items {
+                        match value_number(item) {
+                            .Some(value) => out.push(value),
+                            .None => {},
+                        }
+                    }
+                },
+                _ => {},
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
+fn arg_texts(file: StepFile, id: u64, arg_index: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    match entity_at(file, id) {
+        .Some(index) => {
+            if index >= file.entities.len() { return out }
+            let args = file.entities[index].args
+            if arg_index >= args.len() { return out }
+            match args[arg_index] {
+                .List { items } => {
+                    for item in items {
+                        match item {
+                            .Text { value } => out.push(value.clone()),
+                            _ => {},
+                        }
+                    }
+                },
+                _ => {},
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
+fn arg_string_list(file: StepFile, id: u64, arg_index: u64) -> Vec<str> {
+    arg_texts(file, id, arg_index)
+}
+
+// --------------------------------------------------------------- geometry
+
+@derive(std.Copy)
+struct Vec3 { x: f64, y: f64, z: f64 }
+
+struct Mat3 { x: Vec3, y: Vec3, z: Vec3 }
+
+struct Pose { r: Mat3, t: Vec3 }
+
+@derive(std.Copy)
+struct PointF { x: f64, y: f64 }
+
+@derive(std.Copy)
+struct RectI { x0: i64, x1: i64, y0: i64, y1: i64 }
+
+@derive(std.Copy)
+struct BoxI { x0: i64, x1: i64, y0: i64, y1: i64, z0: i64, z1: i64 }
+
+fn v3(x: f64, y: f64, z: f64) -> Vec3 { Vec3 { x: x, y: y, z: z } }
+
+fn identity_mat() -> Mat3 {
+    Mat3 { x: v3(1.0, 0.0, 0.0), y: v3(0.0, 1.0, 0.0), z: v3(0.0, 0.0, 1.0) }
+}
+
+fn identity_pose() -> Pose {
+    Pose { r: identity_mat(), t: v3(0.0, 0.0, 0.0) }
+}
+
+fn add3(a: Vec3, b: Vec3) -> Vec3 { v3(a.x + b.x, a.y + b.y, a.z + b.z) }
+fn sub3(a: Vec3, b: Vec3) -> Vec3 { v3(a.x - b.x, a.y - b.y, a.z - b.z) }
+fn scale3(a: Vec3, s: f64) -> Vec3 { v3(a.x * s, a.y * s, a.z * s) }
+fn dot3(a: Vec3, b: Vec3) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+fn cross3(a: Vec3, b: Vec3) -> Vec3 {
+    v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+fn norm3(a: Vec3) -> Vec3 fails { scarpa.model.ModelError } {
+    let length = std.f64.sqrt(dot3(a, a))
+    if !length.is_finite() || length <= 1.0e-12 {
+        fail unsupported("IFC direction", "a zero-length direction vector is invalid")
+    }
+    scale3(a, 1.0 / length)
+}
+fn mat_vec(m: Mat3, v: Vec3) -> Vec3 {
+    v3(m.x.x * v.x + m.y.x * v.y + m.z.x * v.z, m.x.y * v.x + m.y.y * v.y + m.z.y * v.z, m.x.z * v.x + m.y.z * v.y + m.z.z * v.z)
+}
+fn mat_mul(a: Mat3, b: Mat3) -> Mat3 {
+    Mat3 { x: mat_vec(a, b.x), y: mat_vec(a, b.y), z: mat_vec(a, b.z) }
+}
+fn pose_compose(parent: Pose, child: Pose) -> Pose {
+    Pose { r: mat_mul(parent.r, child.r), t: add3(mat_vec(parent.r, child.t), parent.t) }
+}
+fn pose_point(pose: Pose, point: Vec3) -> Vec3 {
+    add3(mat_vec(pose.r, point), pose.t)
+}
+
+fn point3_of(file: StepFile, id: u64) -> Vec3 fails { scarpa.model.ModelError } {
+    let kind = kind_of(file, id)
+    if kind != "IFCCARTESIANPOINT" { fail invalid("entity #${id} is ${kind}, expected IfcCartesianPoint") }
+    let nums = arg_numbers(file, id, 0)
+    if nums.len() < 2 { fail invalid("IfcCartesianPoint #${id} has fewer than two coordinates") }
+    let x = nums[0]
+    let y = nums[1]
+    let z = if nums.len() > 2 { nums[2] } else { 0.0 }
+    v3(x, y, z)
+}
+
+fn direction_of(file: StepFile, id: u64) -> Vec3 fails { scarpa.model.ModelError } {
+    let kind = kind_of(file, id)
+    if kind != "IFCDIRECTION" { fail invalid("entity #${id} is ${kind}, expected IfcDirection") }
+    let nums = arg_numbers(file, id, 0)
+    if nums.len() < 2 { fail invalid("IfcDirection #${id} has fewer than two ratios") }
+    let x = nums[0]
+    let y = nums[1]
+    let z = if nums.len() > 2 { nums[2] } else { 0.0 }
+    norm3(v3(x, y, z))?
+}
+
+fn axis_pose_of(file: StepFile, id: u64) -> Pose fails { scarpa.model.ModelError } {
+    let kind = kind_of(file, id)
+    if kind != "IFCAXIS2PLACEMENT3D" { fail invalid("entity #${id} is ${kind}, expected IfcAxis2Placement3D") }
+    let loc_id = match arg_ref(file, id, 0) {
+        .Some(value) => value,
+        .None => fail invalid("IfcAxis2Placement3D #${id} has no Location"),
+    }
+    let origin = point3_of(file, loc_id)?
+    let z = match arg_ref(file, id, 1) {
+        .Some(dir_id) => direction_of(file, dir_id)?,
+        .None => v3(0.0, 0.0, 1.0),
+    }
+    let x_raw = match arg_ref(file, id, 2) {
+        .Some(dir_id) => direction_of(file, dir_id)?,
+        .None => v3(1.0, 0.0, 0.0),
+    }
+    // Orthogonalise RefDirection against Axis.
+    let projected = sub3(x_raw, scale3(z, dot3(x_raw, z)))
+    let x = match try { norm3(projected)? } {
+        .Ok(value) => value,
+        .Err(_) => if std.f64.abs(z.x) < 0.9 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 1.0, 0.0) },
+    }
+    let y = norm3(cross3(z, x))?
+    Pose { r: Mat3 { x: x, y: y, z: z }, t: origin }
+}
+
+fn local_placement_pose(file: StepFile, id: u64) -> Pose fails { scarpa.model.ModelError } {
+    let chain: Vec<u64> = []
+    let current: Option<u64> = .Some(id)
+    let guard: u64 = 0
+    while current is .Some(pid) {
+        let kind = kind_of(file, pid)
+        if kind != "IFCLOCALPLACEMENT" {
+            fail invalid("entity #${pid} is ${kind}, expected IfcLocalPlacement")
+        }
+        chain.push(pid)
+        guard += 1
+        if guard > 512 { fail invalid("IfcLocalPlacement chain exceeds 512 levels") }
+        current = arg_ref(file, pid, 0)
+    }
+    let pose = identity_pose()
+    for offset in 0..chain.len() {
+        let idx = chain.len() - 1 - offset
+        let pid = chain[idx]
+        let rel_id = match arg_ref(file, pid, 1) {
+            .Some(value) => value,
+            .None => fail invalid("IfcLocalPlacement #${pid} has no RelativePlacement"),
+        }
+        let rel = axis_pose_of(file, rel_id)?
+        pose = pose_compose(pose, rel)
+    }
+    pose
+}
+
+/// Placement frame of one product (IfcProduct.ObjectPlacement arg 5).
+fn product_pose(file: StepFile, product_id: u64) -> Pose fails { scarpa.model.ModelError } {
+    let placement_id = match arg_ref(file, product_id, 5) {
+        .Some(value) => value,
+        .None => fail unsupported("IFC placement", "product #${product_id} has no ObjectPlacement"),
+    }
+    local_placement_pose(file, placement_id)?
+}
+
+@derive(std.Copy)
+struct Pose2 { ox: f64, oy: f64, xx: f64, xy: f64, yx: f64, yy: f64 }
+
+fn identity_pose2() -> Pose2 {
+    Pose2 { ox: 0.0, oy: 0.0, xx: 1.0, xy: 0.0, yx: 0.0, yy: 1.0 }
+}
+
+fn axis_pose2_of(file: StepFile, id: u64) -> Pose2 fails { scarpa.model.ModelError } {
+    let kind = kind_of(file, id)
+    if kind != "IFCAXIS2PLACEMENT2D" { fail invalid("entity #${id} is ${kind}, expected IfcAxis2Placement2D") }
+    let loc_id = match arg_ref(file, id, 0) {
+        .Some(value) => value,
+        .None => fail invalid("IfcAxis2Placement2D #${id} has no Location"),
+    }
+    let loc_kind = kind_of(file, loc_id)
+    if loc_kind != "IFCCARTESIANPOINT" { fail invalid("entity #${loc_id} is ${loc_kind}, expected IfcCartesianPoint") }
+    let loc = arg_numbers(file, loc_id, 0)
+    if loc.len() < 2 { fail invalid("IfcAxis2Placement2D #${id} Location has fewer than two coordinates") }
+    let ox = loc[0]
+    let oy = loc[1]
+    let x: (f64, f64) = match arg_ref(file, id, 1) {
+        .Some(dir_id) => {
+            let dir_kind = kind_of(file, dir_id)
+            if dir_kind != "IFCDIRECTION" { fail invalid("entity #${dir_id} is ${dir_kind}, expected IfcDirection") }
+            let ratios = arg_numbers(file, dir_id, 0)
+            if ratios.len() < 2 { fail invalid("IfcDirection #${dir_id} has fewer than two ratios") }
+            let norm = std.f64.hypot(ratios[0], ratios[1])
+            if !norm.is_finite() || norm <= 1.0e-12 { fail invalid("IfcDirection #${dir_id} is zero length") }
+            (ratios[0] / norm, ratios[1] / norm)
+        },
+        .None => (1.0f64, 0.0f64),
+    }
+    Pose2 { ox: ox, oy: oy, xx: x.0, xy: x.1, yx: -x.1, yy: x.0 }
+}
+
+/// Curve points (profile or footprint space): IfcPolyline and a composite
+/// curve of IfcPolyline segments; any other curve is typed unsupported.
+fn curve_points(file: StepFile, curve_id: u64) -> Vec<PointF> fails { scarpa.model.ModelError } {
+    let kind = kind_of(file, curve_id)
+    if kind == "IFCPOLYLINE" {
+        let out: Vec<PointF> = []
+        for point_id in arg_refs(file, curve_id, 0) {
+            let point_kind = kind_of(file, point_id)
+            if point_kind != "IFCCARTESIANPOINT" { fail invalid("entity #${point_id} is ${point_kind}, expected IfcCartesianPoint") }
+            let nums = arg_numbers(file, point_id, 0)
+            if nums.len() < 2 { fail invalid("IfcCartesianPoint #${point_id} has fewer than two coordinates") }
+            out.push(PointF { x: nums[0], y: nums[1] })
+        }
+        return out
+    }
+    if kind == "IFCCOMPOSITECURVE" {
+        let out: Vec<PointF> = []
+        for seg_id in arg_refs(file, curve_id, 0) {
+            let seg_kind = kind_of(file, seg_id)
+            if seg_kind != "IFCCOMPOSITECURVESEGMENT" { fail invalid("entity #${seg_id} is ${seg_kind}, expected IfcCompositeCurveSegment") }
+            let parent_id = match arg_ref(file, seg_id, 2) {
+                .Some(value) => value,
+                .None => fail invalid("IfcCompositeCurveSegment #${seg_id} has no ParentCurve"),
+            }
+            let part = curve_points(file, parent_id)?
+            for i in 0..part.len() {
+                if out.len() > 0 && i == 0 { continue }
+                out.push(part[i])
+            }
+        }
+        return out
+    }
+    fail unsupported("IFC curve", "curve #${curve_id} of type ${kind} is not an IfcPolyline (or composite of polylines)")
+}
+
+/// Profile polygon points in profile coordinates (file length unit).
+fn profile_points(file: StepFile, profile_id: u64) -> Vec<PointF> fails { scarpa.model.ModelError } {
+    let kind = kind_of(file, profile_id)
+    if kind == "IFCRECTANGLEPROFILEDEF" {
+        let xdim = match arg_num(file, profile_id, 3) {
+            .Some(value) => value,
+            .None => fail invalid("IfcRectangleProfileDef #${profile_id} has no XDim"),
+        }
+        let ydim = match arg_num(file, profile_id, 4) {
+            .Some(value) => value,
+            .None => fail invalid("IfcRectangleProfileDef #${profile_id} has no YDim"),
+        }
+        if !xdim.is_finite() || !ydim.is_finite() || xdim <= 0.0 || ydim <= 0.0 {
+            fail invalid("IfcRectangleProfileDef #${profile_id} dimensions must be positive and finite")
+        }
+        let pose = match arg_ref(file, profile_id, 2) {
+            .Some(axis_id) => axis_pose2_of(file, axis_id)?,
+            .None => identity_pose2(),
+        }
+        let out: Vec<PointF> = []
+        let signs: [(f64, f64)] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        for (sx, sy) in signs {
+            let u = sx * xdim * 0.5
+            let v = sy * ydim * 0.5
+            out.push(PointF { x: pose.ox + u * pose.xx + v * pose.yx, y: pose.oy + u * pose.xy + v * pose.yy })
+        }
+        return out
+    }
+    if kind == "IFCARBITRARYCLOSEDPROFILEDEF" {
+        let curve_id = match arg_ref(file, profile_id, 2) {
+            .Some(value) => value,
+            .None => fail invalid("IfcArbitraryClosedProfileDef #${profile_id} has no OuterCurve"),
+        }
+        let curve_kind = kind_of(file, curve_id)
+        if curve_kind != "IFCPOLYLINE" && curve_kind != "IFCCOMPOSITECURVE" {
+            fail unsupported("IFC profile", "profile #${profile_id} OuterCurve #${curve_id} of type ${curve_kind} is not an IfcPolyline")
+        }
+        return curve_points(file, curve_id)?
+    }
+    fail unsupported("IFC profile", "profile #${profile_id} of type ${kind} is not IfcRectangleProfileDef or IfcArbitraryClosedProfileDef(IfcPolyline)")
+}
+
+fn unit_to_um(value: f64, unit_um: f64) -> i64 fails { scarpa.model.ModelError } {
+    if !value.is_finite() { fail invalid("non-finite length value in IFC geometry") }
+    let scaled = value * unit_um
+    if !scaled.is_finite() || scaled < -1.0e15 || scaled > 1.0e15 {
+        fail unsupported("IFC coordinates", "a length lies outside the bounded +/-1e15 micrometre domain")
+    }
+    std.f64.round(scaled).to_i64()
+}
+
+fn checked_add_um(a: i64, b: i64) -> i64 fails { scarpa.model.ModelError } {
+    scarpa.geometry.checked_add_um(a, b)?
+}
+
+/// Axis-aligned rectangle test on an integer-micrometre closed polyline:
+/// every vertex lies on the bounding box boundary and the polygon area equals
+/// the box area. Non-axis-aligned or skewed profiles (for example trapezoid
+/// wall ends) are refused, never approximated by their bounding box.
+fn rectangle_of_closed_polyline(points: [scarpa.model.Point2]) -> Option<RectI> {
+    if points.len() < 3 { return .None }
+    let ring: Vec<scarpa.model.Point2> = []
+    for point in points {
+        if ring.len() == 0 || ring[ring.len() - 1] != point { ring.push(point) }
+    }
+    if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
+    if ring.len() < 3 { return .None }
+    let mut_x0 = ring[0].x_um
+    let mut_x1 = ring[0].x_um
+    let mut_y0 = ring[0].y_um
+    let mut_y1 = ring[0].y_um
+    for point in ring {
+        if point.x_um < mut_x0 { mut_x0 = point.x_um }
+        if point.x_um > mut_x1 { mut_x1 = point.x_um }
+        if point.y_um < mut_y0 { mut_y0 = point.y_um }
+        if point.y_um > mut_y1 { mut_y1 = point.y_um }
+    }
+    if mut_x1 <= mut_x0 || mut_y1 <= mut_y0 { return .None }
+    let mut_area2 = 0.0
+    for i in 0..ring.len() {
+        let a = ring[i]
+        let b = ring[(if i + 1 == ring.len() { 0 } else { i + 1 })]
+        mut_area2 = mut_area2 + a.x_um.to_f64() * b.y_um.to_f64() - b.x_um.to_f64() * a.y_um.to_f64()
+    }
+    let poly_area = std.f64.abs(mut_area2) * 0.5
+    let box_area = (mut_x1 - mut_x0).to_f64() * (mut_y1 - mut_y0).to_f64()
+    if std.f64.abs(poly_area - box_area) > box_area * 1.0e-9 + 1.0 { return .None }
+    for point in ring {
+        let within_x = point.x_um >= mut_x0 && point.x_um <= mut_x1
+        let within_y = point.y_um >= mut_y0 && point.y_um <= mut_y1
+        let on_x = point.x_um == mut_x0 || point.x_um == mut_x1
+        let on_y = point.y_um == mut_y0 || point.y_um == mut_y1
+        if !((on_x && within_y) || (on_y && within_x)) { return .None }
+    }
+    .Some(RectI { x0: mut_x0, x1: mut_x1, y0: mut_y0, y1: mut_y1 })
+}
+
+@derive(std.Copy)
+struct PrismSpec {
+    rect: RectI,
+    base_z_um: i64,
+    height_um: i64,
+}
+
+/// Extract one vertical rectangular prism from an IfcExtrudedAreaSolid in
+/// the product's local frame (local coordinates in micrometres).
+fn vertical_prism_of(file: StepFile, solid_id: u64, unit_um: f64) -> PrismSpec fails { scarpa.model.ModelError } {
+    let kind = kind_of(file, solid_id)
+    if kind != "IFCEXTRUDEDAREASOLID" {
+        fail unsupported("IFC geometry", "solid #${solid_id} of type ${kind} is not a supported IfcExtrudedAreaSolid")
+    }
+    let profile_id = match arg_ref(file, solid_id, 0) {
+        .Some(value) => value,
+        .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no SweptArea"),
+    }
+    let position_id = match arg_ref(file, solid_id, 1) {
+        .Some(value) => value,
+        .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no Position"),
+    }
+    let direction_id = match arg_ref(file, solid_id, 2) {
+        .Some(value) => value,
+        .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no ExtrudedDirection"),
+    }
+    let depth = match arg_num(file, solid_id, 3) {
+        .Some(value) => value,
+        .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no Depth"),
+    }
+    if !depth.is_finite() || depth <= 0.0 {
+        fail unsupported("IFC geometry", "IfcExtrudedAreaSolid #${solid_id} depth must be positive and finite")
+    }
+    let profile_id_kind = kind_of(file, profile_id)
+    let profile_pts = profile_points(file, profile_id)?
+    let position = axis_pose_of(file, position_id)?
+    // Profile plane horizontal in the product-local frame.
+    if std.f64.abs(position.r.x.z) > 1.0e-7 || std.f64.abs(position.r.y.z) > 1.0e-7
+        || std.f64.abs(position.r.z.x) > 1.0e-7 || std.f64.abs(position.r.z.y) > 1.0e-7
+        || std.f64.abs(std.f64.abs(position.r.z.z) - 1.0) > 1.0e-7 {
+        fail unsupported("IFC geometry", "profile #${profile_id} (${profile_id_kind}) is not horizontal in the product frame (sloped or non-vertical extrusion)")
+    }
+    let direction = direction_of(file, direction_id)?
+    let e_local = scale3(mat_vec(position.r, direction), depth)
+    if std.f64.abs(e_local.x) > 1.0e-6 || std.f64.abs(e_local.y) > 1.0e-6 || std.f64.abs(e_local.z) < 1.0e-12 {
+        fail unsupported("IFC geometry", "extrusion #${solid_id} does not run along the product vertical axis")
+    }
+    let um_pts: Vec<scarpa.model.Point2> = []
+    for point in profile_pts {
+        let q = add3(position.t, add3(scale3(position.r.x, point.x), scale3(position.r.y, point.y)))
+        let x_um = unit_to_um(q.x, unit_um)?
+        let y_um = unit_to_um(q.y, unit_um)?
+        um_pts.push(scarpa.model.Point2 { x_um: x_um, y_um: y_um })
+    }
+    if um_pts.len() > 0 && um_pts[0] != um_pts[um_pts.len() - 1] { um_pts.push(um_pts[0]) }
+    let rect = match rectangle_of_closed_polyline(um_pts) {
+        .Some(value) => value,
+        .None => fail unsupported("IFC geometry", "profile #${profile_id} (${profile_id_kind}) is not an axis-aligned rectangle in the product frame"),
+    }
+    let base_z_file = position.t.z + (if e_local.z < 0.0 { e_local.z } else { 0.0 })
+    let base_z_um = unit_to_um(base_z_file, unit_um)?
+    let height_um = unit_to_um(std.f64.abs(e_local.z), unit_um)?
+    if height_um <= 0 { fail invalid("IfcExtrudedAreaSolid #${solid_id} has zero height") }
+    PrismSpec { rect: rect, base_z_um: base_z_um, height_um: height_um }
+}
+
+struct BodyShape { rep_type: str, items: Vec<u64>, found: bool, foot_print: bool, foot_items: Vec<u64> }
+
+fn body_shape_of(file: StepFile, product_id: u64) -> BodyShape fails { scarpa.model.ModelError } {
+    let shape_id = match arg_ref(file, product_id, 6) {
+        .Some(value) => value,
+        .None => fail unsupported("IFC geometry", "product #${product_id} has no shape representation"),
+    }
+    let shape_kind = kind_of(file, shape_id)
+    if shape_kind != "IFCPRODUCTDEFINITIONSHAPE" {
+        fail invalid("entity #${shape_id} is ${shape_kind}, expected IfcProductDefinitionShape")
+    }
+    let result = BodyShape { rep_type: "", items: [], found: false, foot_print: false, foot_items: [] }
+    for rep_id in arg_refs(file, shape_id, 2) {
+        let rep_kind = kind_of(file, rep_id)
+        if rep_kind != "IFCSHAPEREPRESENTATION" { continue }
+        let identifier = arg_text(file, rep_id, 1) ?? ""
+        if identifier == "Body" && !result.found {
+            result.found = true
+            result.rep_type = arg_text(file, rep_id, 2) ?? ""
+            result.items = arg_refs(file, rep_id, 3)
+        } else if identifier == "FootPrint" && !result.foot_print {
+            result.foot_print = true
+            result.foot_items = arg_refs(file, rep_id, 3)
+        }
+    }
+    result
+}
+// ------------------------------------------------------- import plans
+
+fn ascii_lower(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+fn slug(text: str) -> str {
+    let out: str = ""
+    let pending_dash = false
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let keep = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8)
+        if keep {
+            if pending_dash && out.len() > 0 { out.push("-") }
+            pending_dash = false
+            let c = ascii_lower(b)
+            if c >= 48u8 && c <= 57u8 { out.push(digit_str(c)) }
+            else if c >= 97u8 && c <= 122u8 { out.push(letter_str(c)) }
+        } else {
+            pending_dash = true
+        }
+    }
+    out
+}
+
+fn digit_str(b: u8) -> str {
+    match b {
+        48u8 => "0", 49u8 => "1", 50u8 => "2", 51u8 => "3", 52u8 => "4",
+        53u8 => "5", 54u8 => "6", 55u8 => "7", 56u8 => "8", _ => "9",
+    }
+}
+
+fn letter_str(b: u8) -> str {
+    match b {
+        97u8 => "a", 98u8 => "b", 99u8 => "c", 100u8 => "d", 101u8 => "e", 102u8 => "f", 103u8 => "g",
+        104u8 => "h", 105u8 => "i", 106u8 => "j", 107u8 => "k", 108u8 => "l", 109u8 => "m", 110u8 => "n",
+        111u8 => "o", 112u8 => "p", 113u8 => "q", 114u8 => "r", 115u8 => "s", 116u8 => "t", 117u8 => "u",
+        118u8 => "v", 119u8 => "w", 120u8 => "x", 121u8 => "y", _ => "z",
+    }
+}
+
+fn char_lower(b: u8) -> str {
+    if b >= 65u8 && b <= 90u8 { return letter_str(b + 32u8) }
+    if b >= 97u8 && b <= 122u8 { return letter_str(b) }
+    if b >= 48u8 && b <= 57u8 { return digit_str(b) }
+    "?"
+}
+
+fn lower_ascii(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() { out.push(char_lower(text.byte(i))) }
+    out
+}
+
+fn kind_tail(kind: str) -> str {
+    let out: str = ""
+    if kind.len() <= 3 { return out }
+    for i in 3..kind.len() { out.push(char_lower(kind.byte(i))) }
+    out
+}
+
+fn display_type(kind: str) -> str {
+    if kind == "IFCWALL" { return "IfcWall" }
+    if kind == "IFCWALLSTANDARDCASE" { return "IfcWallStandardCase" }
+    if kind == "IFCSLAB" { return "IfcSlab" }
+    if kind == "IFCROOF" { return "IfcRoof" }
+    if kind == "IFCCOLUMN" { return "IfcColumn" }
+    if kind == "IFCDOOR" { return "IfcDoor" }
+    if kind == "IFCWINDOW" { return "IfcWindow" }
+    if kind == "IFCOPENINGELEMENT" { return "IfcOpeningElement" }
+    if kind == "IFCSPACE" { return "IfcSpace" }
+    if kind == "IFCBEAM" { return "IfcBeam" }
+    if kind == "IFCSTAIR" { return "IfcStair" }
+    if kind == "IFCSTAIRFLIGHT" { return "IfcStairFlight" }
+    if kind == "IFCRAILING" { return "IfcRailing" }
+    if kind == "IFCFURNISHINGELEMENT" { return "IfcFurnishingElement" }
+    if kind == "IFCFURNITURE" { return "IfcFurniture" }
+    if kind == "IFCCOVERING" { return "IfcCovering" }
+    if kind == "IFCMEMBER" { return "IfcMember" }
+    if kind == "IFCFOOTING" { return "IfcFooting" }
+    if kind == "IFCPILE" { return "IfcPile" }
+    if kind == "IFCPLATE" { return "IfcPlate" }
+    if kind == "IFCCURTAINWALL" { return "IfcCurtainWall" }
+    if kind == "IFCBUILDINGELEMENTPROXY" { return "IfcBuildingElementProxy" }
+    if kind == "IFCBUILDINGELEMENTPART" { return "IfcBuildingElementPart" }
+    if kind == "IFCRAMP" { return "IfcRamp" }
+    if kind == "IFCRAMPFLIGHT" { return "IfcRampFlight" }
+    if kind == "IFCTRANSPORTELEMENT" { return "IfcTransportElement" }
+    if kind == "IFCENERGYCONVERSIONDEVICE" { return "IfcEnergyConversionDevice" }
+    if kind == "IFCFLOWTERMINAL" { return "IfcFlowTerminal" }
+    if kind == "IFCFLOWSEGMENT" { return "IfcFlowSegment" }
+    if kind == "IFCFLOWFITTING" { return "IfcFlowFitting" }
+    if kind == "IFCFLOWCONTROLLER" { return "IfcFlowController" }
+    if kind == "IFCDISTRIBUTIONCONTROLELEMENT" { return "IfcDistributionControlElement" }
+    if kind == "IFCFLOWMOVINGDEVICE" { return "IfcFlowMovingDevice" }
+    if kind == "IFCFLOWSTORAGEDEVICE" { return "IfcFlowStorageDevice" }
+    if kind == "IFCFLOWTREATMENTDEVICE" { return "IfcFlowTreatmentDevice" }
+    if kind == "IFCSANITARYTERMINAL" { return "IfcSanitaryTerminal" }
+    if kind == "IFCLAMP" { return "IfcLamp" }
+    if kind == "IFCPIPESEGMENT" { return "IfcPipeSegment" }
+    if kind == "IFCDUCTSEGMENT" { return "IfcDuctSegment" }
+    if kind == "IFCCABLESEGMENT" { return "IfcCableSegment" }
+    if kind == "IFCSPACEHEATER" { return "IfcSpaceHeater" }
+    if kind == "IFCVALVE" { return "IfcValve" }
+    if kind == "IFCPUMP" { return "IfcPump" }
+    if kind == "IFCCOIL" { return "IfcCoil" }
+    if kind == "IFCFAN" { return "IfcFan" }
+    if kind == "IFCBOILER" { return "IfcBoiler" }
+    if kind == "IFCCHILLER" { return "IfcChiller" }
+    if kind == "IFCFLOWMETER" { return "IfcFlowMeter" }
+    if kind == "IFCDAMPER" { return "IfcDamper" }
+    if kind == "IFCFILTER" { return "IfcFilter" }
+    if kind == "IFCJUNCTIONBOX" { return "IfcJunctionBox" }
+    if kind == "IFCLIGHTFIXTURE" { return "IfcLightFixture" }
+    if kind == "IFCELECTRICAPPLIANCE" { return "IfcElectricAppliance" }
+    if kind == "IFCOUTLET" { return "IfcOutlet" }
+    if kind == "IFCSWITCHINGDEVICE" { return "IfcSwitchingDevice" }
+    if kind == "IFCPROTECTIVEDEVICE" { return "IfcProtectiveDevice" }
+    if kind == "IFCDISTRIBUTIONELEMENT" { return "IfcDistributionElement" }
+    kind.clone()
+}
+
+fn entity_id_for(kind: str, step_id: u64) -> str {
+    "ifc-${kind_tail(kind)}-${step_id}"
+}
+
+@derive(std.Copy)
+struct CutSpec {
+    x0: i64,
+    x1: i64,
+    z0: i64,
+    z1: i64,
+}
+
+struct ElementPlan {
+    step_id: u64,
+    ifc_kind: str,
+    ifc_name: str,
+    global_id: str,
+    entity_id: str,
+    boundary_kind: scarpa.model.BoundaryKind,
+    is_wall: bool,
+    rect_x0: i64,
+    rect_x1: i64,
+    rect_y0: i64,
+    rect_y1: i64,
+    base_z: i64,
+    height: i64,
+    frame_origin_x: i64,
+    frame_origin_y: i64,
+    frame_origin_z: i64,
+    frame_yaw: i64,
+    rotated: bool,
+    world: BoxI,
+    storey_step: Option<u64>,
+    level_id: Option<str>,
+    cuts: Vec<CutSpec>,
+}
+
+struct OpeningPlan {
+    step_id: u64,
+    ifc_name: str,
+    global_id: str,
+    entity_id: str,
+    host_plan_index: u64,
+    host_step_id: u64,
+    host_entity_id: str,
+    cut_index: u64,
+    kind: scarpa.model.OpeningKind,
+    min_u_um: i64,
+    min_v_um: i64,
+    width_um: i64,
+    height_um: i64,
+    host_thickness_um: i64,
+    fill_step_id: u64,
+    level_id: Option<str>,
+}
+
+struct SpacePlan {
+    step_id: u64,
+    ifc_name: str,
+    long_name: str,
+    display_name: str,
+    global_id: str,
+    entity_id: str,
+    storey_step: Option<u64>,
+    level_id: Option<str>,
+    storey_name: str,
+    boundary_ids: Vec<str>,
+    footprint: Option<scarpa.profile.Profile2D>,
+    footprint_area_m2: Option<f64>,
+    footprint_bounds: Option<(i64, i64, i64, i64)>,
+    net: Option<f64>,
+    gross: Option<f64>,
+    note: str,
+}
+
+struct LevelPlan {
+    step_id: u64,
+    id: str,
+    name: str,
+    elevation_um: i64,
+    storey_height_um: Option<i64>,
+}
+
+@derive(std.Copy)
+struct YawInfo {
+    yaw_millidegrees: i64,
+    identity: bool,
+    rotated: bool,
+}
+
+fn yaw_of_pose(pose: Pose) -> YawInfo fails { scarpa.model.ModelError } {
+    let r = pose.r.clone()
+    if std.f64.abs(r.z.x) > 1.0e-6 || std.f64.abs(r.z.y) > 1.0e-6 || std.f64.abs(r.z.z - 1.0) > 1.0e-6
+        || std.f64.abs(r.x.z) > 1.0e-6 || std.f64.abs(r.y.z) > 1.0e-6 {
+        fail unsupported("IFC placement", "the product placement is tilted or flipped; only Z-up yaw frames are representable")
+    }
+    let cosv = r.x.x
+    let sinv = r.x.y
+    if std.f64.abs(r.y.x + sinv) > 1.0e-5 || std.f64.abs(r.y.y - cosv) > 1.0e-5 {
+        fail unsupported("IFC placement", "the product placement is not a pure rotation about the Z axis")
+    }
+    let len = std.f64.hypot(cosv, sinv)
+    if std.f64.abs(len - 1.0) > 1.0e-5 {
+        fail unsupported("IFC placement", "the product placement rotation is not orthonormal")
+    }
+    if std.f64.abs(sinv) < 1.0e-7 && std.f64.abs(cosv - 1.0) < 1.0e-7 {
+        return YawInfo { yaw_millidegrees: 0, identity: true, rotated: false }
+    }
+    if std.f64.abs(cosv) < 1.0e-7 && sinv > 0.0 {
+        return YawInfo { yaw_millidegrees: 90_000, identity: false, rotated: true }
+    }
+    if std.f64.abs(sinv) < 1.0e-7 && cosv < 0.0 {
+        return YawInfo { yaw_millidegrees: 180_000, identity: false, rotated: true }
+    }
+    if std.f64.abs(cosv) < 1.0e-7 && sinv < 0.0 {
+        return YawInfo { yaw_millidegrees: 270_000, identity: false, rotated: true }
+    }
+    let angle = std.f64.atan2(sinv, cosv)
+    let millidegrees = std.f64.round(angle * 180_000.0 / std.f64.PI).to_i64()
+    let normalized = ((millidegrees % 360_000) + 360_000) % 360_000
+    YawInfo { yaw_millidegrees: normalized, identity: false, rotated: normalized != 0 }
+}
+
+fn rotated_world_box(rect: RectI, base_z: i64, height: i64, yaw: i64, ox: i64, oy: i64, oz: i64) -> BoxI fails { scarpa.model.ModelError } {
+    let min_x = 0
+    let max_x = 0
+    let min_y = 0
+    let max_y = 0
+    let first = true
+    for (x, y) in [(rect.x0, rect.y0), (rect.x1, rect.y0), (rect.x1, rect.y1), (rect.x0, rect.y1)] {
+        let rotated = scarpa.contracts.rotate_xy_um(x, y, yaw)?
+        let wx = checked_add_um(rotated.x_um, ox)?
+        let wy = checked_add_um(rotated.y_um, oy)?
+        if first {
+            min_x = wx
+            max_x = wx
+            min_y = wy
+            max_y = wy
+            first = false
+        } else {
+            if wx < min_x { min_x = wx }
+            if wx > max_x { max_x = wx }
+            if wy < min_y { min_y = wy }
+            if wy > max_y { max_y = wy }
+        }
+    }
+    let z0 = checked_add_um(base_z, oz)?
+    let z1 = checked_add_um(z0, height)?
+    BoxI { x0: min_x, x1: max_x, y0: min_y, y1: max_y, z0: z0, z1: z1 }
+}
+
+fn entity_name(file: StepFile, id: u64) -> str {
+    arg_text(file, id, 2) ?? ""
+}
+
+fn classify_boundary(
+    file: StepFile,
+    step: u64,
+    unit_um: f64,
+    storey_step: Option<u64>,
+    level_id: Option<str>,
+    kind_word: str,
+) -> ElementPlan fails { scarpa.model.ModelError } {
+    let pose = product_pose(file, step)?
+    let yaw = yaw_of_pose(pose)?
+    let body = body_shape_of(file, step)?
+    if !body.found { fail unsupported("IFC geometry", "no Body representation") }
+    if body.rep_type != "SweptSolid" {
+        fail unsupported("IFC geometry", "geometry representation ${body.rep_type} is not a supported SweptSolid solid")
+    }
+    if body.items.len() != 1 {
+        fail unsupported("IFC geometry", "SweptSolid has ${body.items.len()} items (expected one solid)")
+    }
+    let prism = vertical_prism_of(file, body.items[0], unit_um)?
+    let boundary_kind = if kind_word == "WALL" { scarpa.model.BoundaryKind.Wall }
+        else if kind_word == "SLAB" {
+            let predefined = arg_enum(file, step, 8) ?? ""
+            if predefined == "ROOF" { scarpa.model.BoundaryKind.Roof } else { scarpa.model.BoundaryKind.Slab }
+        }
+        else if kind_word == "ROOF" { scarpa.model.BoundaryKind.Roof }
+        else if kind_word == "COLUMN" { scarpa.model.BoundaryKind.Column }
+        else { scarpa.model.BoundaryKind.Wall }
+    let plan = ElementPlan {
+        step_id: step,
+        ifc_kind: kind_of(file, step),
+        ifc_name: entity_name(file, step),
+        global_id: arg_text(file, step, 0) ?? "",
+        entity_id: entity_id_for(kind_of(file, step), step),
+        boundary_kind: boundary_kind,
+        is_wall: kind_word == "WALL",
+        rect_x0: prism.rect.x0,
+        rect_x1: prism.rect.x1,
+        rect_y0: prism.rect.y0,
+        rect_y1: prism.rect.y1,
+        base_z: prism.base_z_um,
+        height: prism.height_um,
+        frame_origin_x: 0,
+        frame_origin_y: 0,
+        frame_origin_z: 0,
+        frame_yaw: 0,
+        rotated: false,
+        world: BoxI { x0: 0, x1: 0, y0: 0, y1: 0, z0: 0, z1: 0 },
+        storey_step: storey_step,
+        level_id: level_id.clone(),
+        cuts: [],
+    }
+    if !yaw.rotated {
+        let ox = unit_to_um(pose.t.x, unit_um)?
+        let oy = unit_to_um(pose.t.y, unit_um)?
+        let oz = unit_to_um(pose.t.z, unit_um)?
+        plan.rect_x0 = checked_add_um(plan.rect_x0, ox)?
+        plan.rect_x1 = checked_add_um(plan.rect_x1, ox)?
+        plan.rect_y0 = checked_add_um(plan.rect_y0, oy)?
+        plan.rect_y1 = checked_add_um(plan.rect_y1, oy)?
+        plan.base_z = checked_add_um(plan.base_z, oz)?
+        plan.world = BoxI {
+            x0: plan.rect_x0, x1: plan.rect_x1, y0: plan.rect_y0, y1: plan.rect_y1,
+            z0: plan.base_z, z1: checked_add_um(plan.base_z, plan.height)?,
+        }
+    } else {
+        let ox = unit_to_um(pose.t.x, unit_um)?
+        let oy = unit_to_um(pose.t.y, unit_um)?
+        let oz = unit_to_um(pose.t.z, unit_um)?
+        plan.frame_origin_x = ox
+        plan.frame_origin_y = oy
+        plan.frame_origin_z = oz
+        plan.frame_yaw = yaw.yaw_millidegrees
+        plan.rotated = true
+        plan.world = rotated_world_box(RectI { x0: plan.rect_x0, x1: plan.rect_x1, y0: plan.rect_y0, y1: plan.rect_y1 }, plan.base_z, plan.height, plan.frame_yaw, ox, oy, oz)?
+    }
+    plan
+}
+
+fn door_window_geometry_reason(file: StepFile, step: u64) -> str {
+    let attempt = try { body_shape_of(file, step)? }
+    match attempt {
+        .Ok(body) => {
+            if !body.found { return "no Body representation" }
+            if body.rep_type != "SweptSolid" {
+                return "geometry representation ${body.rep_type} is not a supported SweptSolid solid"
+            }
+            "door/window solids are outside the supported element subset; the filling opening carries the Door/Window kind"
+        },
+        .Err(error) => describe(error),
+    }
+}
+
+fn opening_solid_box(file: StepFile, solid_id: u64, unit_um: f64, product: Pose) -> BoxI fails { scarpa.model.ModelError } {
+    let kind = kind_of(file, solid_id)
+    if kind != "IFCEXTRUDEDAREASOLID" {
+        fail unsupported("IFC opening geometry", "solid #${solid_id} of type ${kind} is not a supported IfcExtrudedAreaSolid")
+    }
+    let profile_id = match arg_ref(file, solid_id, 0) {
+        .Some(value) => value,
+        .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no SweptArea"),
+    }
+    let position_id = match arg_ref(file, solid_id, 1) {
+        .Some(value) => value,
+        .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no Position"),
+    }
+    let direction_id = match arg_ref(file, solid_id, 2) {
+        .Some(value) => value,
+        .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no ExtrudedDirection"),
+    }
+    let depth = match arg_num(file, solid_id, 3) {
+        .Some(value) => value,
+        .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no Depth"),
+    }
+    if !depth.is_finite() || depth <= 0.0 {
+        fail unsupported("IFC opening geometry", "IfcExtrudedAreaSolid #${solid_id} depth must be positive and finite")
+    }
+    let profile_pts = profile_points(file, profile_id)?
+    let position = axis_pose_of(file, position_id)?
+    let direction = direction_of(file, direction_id)?
+    let e_local = scale3(mat_vec(position.r, direction), depth)
+    let points: Vec<Vec3> = []
+    for pt in profile_pts {
+        let q = add3(position.t, add3(scale3(position.r.x, pt.x), scale3(position.r.y, pt.y)))
+        points.push(pose_point(product, q))
+        points.push(pose_point(product, add3(q, e_local)))
+    }
+    if points.len() == 0 { fail unsupported("IFC opening geometry", "profile #${profile_id} has no points") }
+    let transformed: Vec<Vec3> = []
+    for p in points {
+        transformed.push(v3(unit_to_um(p.x, unit_um)?.to_f64(), unit_to_um(p.y, unit_um)?.to_f64(), unit_to_um(p.z, unit_um)?.to_f64()))
+    }
+    let x0 = transformed[0].x
+    let x1 = transformed[0].x
+    let y0 = transformed[0].y
+    let y1 = transformed[0].y
+    let z0 = transformed[0].z
+    let z1 = transformed[0].z
+    let mut_x0 = x0
+    let mut_x1 = x1
+    let mut_y0 = y0
+    let mut_y1 = y1
+    let mut_z0 = z0
+    let mut_z1 = z1
+    for p in transformed {
+        if p.x < mut_x0 { mut_x0 = p.x }
+        if p.x > mut_x1 { mut_x1 = p.x }
+        if p.y < mut_y0 { mut_y0 = p.y }
+        if p.y > mut_y1 { mut_y1 = p.y }
+        if p.z < mut_z0 { mut_z0 = p.z }
+        if p.z > mut_z1 { mut_z1 = p.z }
+    }
+    // An axis-aligned box: every point lies on the bounding box surface and
+    // all eight bounding corners are present among the transformed vertices.
+    for p in transformed {
+        let on = p.x == mut_x0 || p.x == mut_x1 || p.y == mut_y0 || p.y == mut_y1 || p.z == mut_z0 || p.z == mut_z1
+        if !on { fail unsupported("IFC opening geometry", "solid #${solid_id} is not an axis-aligned box") }
+    }
+    let xi0 = mut_x0.to_i64()
+    let xi1 = mut_x1.to_i64()
+    let yi0 = mut_y0.to_i64()
+    let yi1 = mut_y1.to_i64()
+    let zi0 = mut_z0.to_i64()
+    let zi1 = mut_z1.to_i64()
+    for (cx, cy, cz) in [
+        (xi0, yi0, zi0), (xi0, yi0, zi1), (xi0, yi1, zi0), (xi0, yi1, zi1),
+        (xi1, yi0, zi0), (xi1, yi0, zi1), (xi1, yi1, zi0), (xi1, yi1, zi1),
+    ] {
+        let found = false
+        for p in transformed {
+            if p.x == cx.to_f64() && p.y == cy.to_f64() && p.z == cz.to_f64() { found = true }
+        }
+        if !found { fail unsupported("IFC opening geometry", "solid #${solid_id} is not an axis-aligned box (missing bounding corner)") }
+    }
+    BoxI { x0: xi0, x1: xi1, y0: yi0, y1: yi1, z0: zi0, z1: zi1 }
+}
+
+fn storey_from_placement(file: StepFile, product_id: u64, placement_to_storey: Map<u64, u64>, contained_to_storey: Map<u64, u64>) -> Option<u64> {
+    let placement_id = arg_ref(file, product_id, 5)
+    if placement_id is .Some(pid) {
+        let current: Option<u64> = .Some(pid)
+        let guard: u64 = 0
+        while current is .Some(local_id) {
+            if placement_to_storey.lookup(local_id) is .Some(storey) { return .Some(storey) }
+            guard += 1
+            if guard > 512 { return .None }
+            if kind_of(file, local_id) != "IFCLOCALPLACEMENT" { return .None }
+            current = arg_ref(file, local_id, 0)
+        }
+    }
+    contained_to_storey.lookup(product_id)
+}
+// ----------------------------------------------------- report structures
+
+@derive(std.Eq)
+pub struct DispositionRow {
+    pub step_id: u64,
+    pub ifc_type: str,
+    pub ifc_name: str,
+    pub status: str,
+    pub reason: str,
+    pub entity_id: str,
+}
+
+@derive(std.Eq)
+pub struct StoreySummary {
+    pub level_id: str,
+    pub name: str,
+    pub elevation_um: i64,
+    pub space_count: u64,
+    pub footprint_total_m2: f64,
+    pub net_total_m2: f64,
+    pub gross_total_m2: f64,
+    pub net_quantity_count: u64,
+}
+
+@derive(std.Eq)
+pub struct SpaceQaRow {
+    pub step_id: u64,
+    pub entity_id: str,
+    pub ifc_name: str,
+    pub long_name: str,
+    pub display_name: str,
+    pub level_id: str,
+    pub storey_name: str,
+    pub footprint_area_m2: Option<f64>,
+    pub net_floor_area_m2: Option<f64>,
+    pub gross_floor_area_m2: Option<f64>,
+    pub net_delta_m2: Option<f64>,
+    pub gross_delta_m2: Option<f64>,
+    pub note: str,
+}
+
+@derive(std.Eq)
+pub struct DoorWidthRow {
+    pub step_id: u64,
+    pub name: str,
+    pub width_m: Option<f64>,
+}
+
+@derive(std.Eq)
+pub struct ImportReport {
+    pub file: str,
+    pub sha256: str,
+    pub schema: str,
+    pub exporter: str,
+    pub length_unit: str,
+    pub unit_um: f64,
+    pub entity_records: u64,
+    pub retained_records: u64,
+    pub levels: Vec<StoreySummary>,
+    pub spaces: Vec<SpaceQaRow>,
+    pub dispositions: Vec<DispositionRow>,
+    pub door_widths: Vec<DoorWidthRow>,
+    pub imported_count: u64,
+    pub unsupported_count: u64,
+    pub skipped_count: u64,
+    pub space_count: u64,
+    pub footprint_count: u64,
+    pub net_quantity_count: u64,
+    pub gross_quantity_count: u64,
+    pub total_footprint_m2: f64,
+    pub total_net_floor_area_m2: f64,
+    pub total_gross_floor_area_m2: f64,
+    pub design_digest: str,
+}
+
+@derive(std.Eq)
+pub struct ImportOutcome {
+    pub building: scarpa.model.Building,
+    pub report: ImportReport,
+}
+
+fn format_fixed(value: f64, decimals: u64) -> str {
+    if !value.is_finite() { return "not finite" }
+    let negative = value < 0.0
+    let abs_value = std.f64.abs(value)
+    let scale: i64 = if decimals == 0 { 1 } else if decimals == 1 { 10 } else if decimals == 2 { 100 } else if decimals == 3 { 1_000 } else if decimals == 4 { 10_000 } else { 1_000_000 }
+    let scaled = std.f64.round(abs_value * scale.to_f64())
+    if !scaled.is_finite() || scaled >= 9.0e15 { return "$value" }
+    let units = scaled.to_i64()
+    let whole = units / scale
+    let frac = units % scale
+    let out: str = ""
+    if negative { out.push("-") }
+    out.push("${whole}")
+    if decimals > 0 {
+        out.push(".")
+        let frac_text = "${frac}"
+        let pad: u64 = if frac_text.len() < decimals { decimals - frac_text.len() } else { 0 }
+        for i in 0..pad { out.push("0") }
+        out.push(frac_text)
+    }
+    out
+}
+
+fn format_area(value: Option<f64>) -> str {
+    match value {
+        .Some(area) => "${format_fixed(area, 4)} m2",
+        .None => "not claimed",
+    }
+}
+
+fn format_delta(value: Option<f64>) -> str {
+    match value {
+        .Some(delta) => format_fixed(delta, 4),
+        .None => "n/a",
+    }
+}
+
+fn is_numeric_name(text: str) -> bool {
+    if text.len() == 0 { return false }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if !((b >= 48u8 && b <= 57u8) || b == 46u8 || b == 45u8 || b == 44u8 || b == 32u8) { return false }
+    }
+    true
+}
+
+fn space_display_name(ifc_name: str, long_name: str) -> str {
+    if is_numeric_name(ifc_name) && !long_name.trim().is_empty() { return long_name.trim().clone() }
+    if !ifc_name.trim().is_empty() { return ifc_name.trim().clone() }
+    long_name.trim().clone()
+}
+
+fn dedupe_ring(points: Vec<scarpa.model.Point2>) -> Vec<scarpa.model.Point2> {
+    let ring: Vec<scarpa.model.Point2> = []
+    for p in points {
+        if ring.len() == 0 || ring[ring.len() - 1] != p { ring.push(p) }
+    }
+    if ring.len() > 1 && ring[0] == ring[ring.len() - 1] { ring.truncate(ring.len() - 1) }
+    ring
+}
+
+fn simplify_collinear(ring: Vec<scarpa.model.Point2>) -> Vec<scarpa.model.Point2> {
+    let current: Vec<scarpa.model.Point2> = ring.clone()
+    let passes: u64 = 0
+    while passes < 4 && current.len() >= 3 {
+        let n = current.len()
+        let next: Vec<scarpa.model.Point2> = []
+        for i in 0..n {
+            let prev = current[(if i == 0 { n - 1 } else { i - 1 })]
+            let cur = current[i]
+            let after = current[(if i + 1 == n { 0 } else { i + 1 })]
+            let cross = (cur.x_um - prev.x_um).to_f64() * (after.y_um - cur.y_um).to_f64()
+                - (cur.y_um - prev.y_um).to_f64() * (after.x_um - cur.x_um).to_f64()
+            let between = (cur.x_um >= prev.x_um && cur.x_um <= after.x_um || cur.x_um <= prev.x_um && cur.x_um >= after.x_um)
+                && (cur.y_um >= prev.y_um && cur.y_um <= after.y_um || cur.y_um <= prev.y_um && cur.y_um >= after.y_um)
+            if cross == 0.0 && between { continue }
+            next.push(cur)
+        }
+        if next.len() == current.len() { break }
+        if next.len() < 3 { break }
+        current = next
+        passes += 1
+    }
+    current
+}
+
+fn reverse_points(points: Vec<scarpa.model.Point2>) -> Vec<scarpa.model.Point2> {
+    let out: Vec<scarpa.model.Point2> = []
+    for i in 0..points.len() { out.push(points[points.len() - 1 - i]) }
+    out
+}
+
+fn ring_signed_area(points: Vec<scarpa.model.Point2>) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..points.len() {
+        let a = points[i]
+        let b = points[(if i + 1 == points.len() { 0 } else { i + 1 })]
+        sum = sum + (a.x_um.to_f64() * b.y_um.to_f64() - b.x_um.to_f64() * a.y_um.to_f64()) * 0.5
+    }
+    sum
+}
+
+fn profile_from_ring(points: Vec<scarpa.model.Point2>) -> scarpa.profile.Profile2D fails { scarpa.model.ModelError } {
+    let segments: Vec<scarpa.profile.RingSegment> = []
+    for i in 1..points.len() {
+        segments.push(scarpa.profile.RingSegment.Line { to: points[i] })
+    }
+    segments.push(scarpa.profile.RingSegment.Line { to: points[0] })
+    let profile = scarpa.profile.Profile2D {
+        outer: scarpa.profile.ProfileRing { start: points[0], segments: segments },
+        holes: [],
+    }
+    profile.validate()?
+    profile
+}
+
+@derive(std.Copy)
+struct FootprintData {
+    has_profile: bool,
+    area_m2: f64,
+    x0: i64,
+    x1: i64,
+    y0: i64,
+    y1: i64,
+}
+
+struct SpaceFootprintResult {
+    profile: Option<scarpa.profile.Profile2D>,
+    area_m2: Option<f64>,
+    bounds: Option<(i64, i64, i64, i64)>,
+    note: str,
+}
+
+fn footprint_points_from_space(file: StepFile, step: u64, unit_um: f64) -> (Vec<PointF>, str) fails { scarpa.model.ModelError } {
+    let pose = product_pose(file, step)?
+    let body = body_shape_of(file, step)?
+    if body.foot_print && body.foot_items.len() > 0 {
+        let item_id = body.foot_items[0]
+        let kind = kind_of(file, item_id)
+        let curve_id = if kind == "IFCGEOMETRICCURVESET" {
+            let elements = arg_refs(file, item_id, 0)
+            if elements.len() == 0 { fail unsupported("IFC space footprint", "FootPrint curve set has no curve") }
+            elements[0]
+        } else { item_id }
+        let local = curve_points(file, curve_id)?
+        let world: Vec<PointF> = []
+        for p in local {
+            let w = pose_point(pose, v3(p.x, p.y, 0.0))
+            world.push(PointF { x: w.x, y: w.y })
+        }
+        return (world, "FootPrint GeometricCurveSet")
+    }
+    if body.found && body.rep_type == "SweptSolid" && body.items.len() > 0 && kind_of(file, body.items[0]) == "IFCEXTRUDEDAREASOLID" {
+        let solid_id = body.items[0]
+        let profile_id = match arg_ref(file, solid_id, 0) {
+            .Some(value) => value,
+            .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no SweptArea"),
+        }
+        let position_id = match arg_ref(file, solid_id, 1) {
+            .Some(value) => value,
+            .None => fail invalid("IfcExtrudedAreaSolid #${solid_id} has no Position"),
+        }
+        let solid_position = axis_pose_of(file, position_id)?
+        let world_normal = mat_vec(pose.r, solid_position.r.z)
+        if std.f64.abs(world_normal.x) > 1.0e-6 || std.f64.abs(world_normal.y) > 1.0e-6 || std.f64.abs(std.f64.abs(world_normal.z) - 1.0) > 1.0e-6 {
+            fail unsupported("IFC space footprint", "body extrusion profile is not horizontal; no footprint claimed")
+        }
+        let local = profile_points(file, profile_id)?
+        let world: Vec<PointF> = []
+        for p in local {
+            let q = add3(solid_position.t, add3(scale3(solid_position.r.x, p.x), scale3(solid_position.r.y, p.y)))
+            let w = pose_point(pose, q)
+            world.push(PointF { x: w.x, y: w.y })
+        }
+        return (world, "Body SweptSolid profile")
+    }
+    if !body.found { fail unsupported("IFC space footprint", "no FootPrint curve or SweptSolid body extrusion") }
+    fail unsupported("IFC space footprint", "Body representation ${body.rep_type} carries no FootPrint curve or SweptSolid extrusion")
+}
+
+fn extract_space_footprint(file: StepFile, step: u64, unit_um: f64) -> SpaceFootprintResult {
+    let attempt = try { footprint_points_from_space(file, step, unit_um)? }
+    let (world_points, source_note) = match attempt {
+        .Ok(value) => value,
+        .Err(error) => {
+            return SpaceFootprintResult { profile: .None, area_m2: .None, bounds: .None, note: describe(error) }
+        },
+    }
+    if world_points.len() < 4 {
+        return SpaceFootprintResult { profile: .None, area_m2: .None, bounds: .None, note: "footprint curve has fewer than four points" }
+    }
+    let pts: Vec<scarpa.model.Point2> = []
+    for p in world_points {
+        let x_um = match try { unit_to_um(p.x, unit_um)? } { .Ok(value) => value, .Err(error) => { return SpaceFootprintResult { profile: .None, area_m2: .None, bounds: .None, note: describe(error) } } }
+        let y_um = match try { unit_to_um(p.y, unit_um)? } { .Ok(value) => value, .Err(error) => { return SpaceFootprintResult { profile: .None, area_m2: .None, bounds: .None, note: describe(error) } } }
+        pts.push(scarpa.model.Point2 { x_um: x_um, y_um: y_um })
+    }
+    if pts[0] != pts[pts.len() - 1] { pts.push(pts[0]) }
+    let deduped = dedupe_ring(pts)
+    let ring = simplify_collinear(deduped)
+    if ring.len() < 3 {
+        return SpaceFootprintResult { profile: .None, area_m2: .None, bounds: .None, note: "footprint ring has fewer than three distinct vertices" }
+    }
+    let area = ring_signed_area(ring)
+    if area == 0.0 {
+        return SpaceFootprintResult { profile: .None, area_m2: .None, bounds: .None, note: "footprint ring has zero area" }
+    }
+    let oriented = if area < 0.0 { reverse_points(ring) } else { ring }
+    let mut_x0 = oriented[0].x_um
+    let mut_x1 = oriented[0].x_um
+    let mut_y0 = oriented[0].y_um
+    let mut_y1 = oriented[0].y_um
+    for p in oriented {
+        if p.x_um < mut_x0 { mut_x0 = p.x_um }
+        if p.x_um > mut_x1 { mut_x1 = p.x_um }
+        if p.y_um < mut_y0 { mut_y0 = p.y_um }
+        if p.y_um > mut_y1 { mut_y1 = p.y_um }
+    }
+    let bounds = (mut_x0, mut_x1, mut_y0, mut_y1)
+    let profile_attempt = try { profile_from_ring(oriented)? }
+    match profile_attempt {
+        .Ok(profile) => {
+            let area_attempt = try { profile.area_m2()? }
+            match area_attempt {
+                .Ok(area_m2) => SpaceFootprintResult {
+                    profile: .Some(profile),
+                    area_m2: .Some(area_m2),
+                    bounds: .Some(bounds),
+                    note: "footprint from ${source_note}",
+                },
+                .Err(error) => SpaceFootprintResult { profile: .None, area_m2: .None, bounds: .None, note: describe(error) },
+            }
+        },
+        .Err(error) => SpaceFootprintResult { profile: .None, area_m2: .None, bounds: .None, note: describe(error) },
+    }
+}
+
+fn parse_units(file: StepFile) -> (f64, str) fails { scarpa.model.ModelError } {
+    let project_id = 0
+    let found_project = false
+    for entity in file.entities {
+        if !found_project && entity.kind == "IFCPROJECT" {
+            project_id = entity.id
+            found_project = true
+        }
+    }
+    if !found_project { fail unsupported("IFC project", "the file declares no IfcProject") }
+    let units_id = match arg_ref(file, project_id, 8) {
+        .Some(value) => value,
+        .None => fail unsupported("IFC units", "IfcProject #${project_id} has no UnitsInContext"),
+    }
+    let units_kind = kind_of(file, units_id)
+    if units_kind != "IFCUNITASSIGNMENT" { fail invalid("entity #${units_id} is ${units_kind}, expected IfcUnitAssignment") }
+    for unit_id in arg_refs(file, units_id, 0) {
+        if kind_of(file, unit_id) != "IFCSIUNIT" { continue }
+        let unit_type = arg_enum(file, unit_id, 1) ?? ""
+        if unit_type != "LENGTHUNIT" { continue }
+        let unit_name = arg_enum(file, unit_id, 3) ?? ""
+        if unit_name != "METRE" {
+            fail unsupported("IFC units", "SI length unit ${unit_name} is not METRE (only metre, MILLI or CENTI prefixes are supported)")
+        }
+        let prefix = arg_enum(file, unit_id, 2) ?? ""
+        if prefix == "MILLI" { return (1_000.0, "millimetre") }
+        if prefix == "CENTI" { return (10_000.0, "centimetre") }
+        if prefix.is_empty() { return (1_000_000.0, "metre") }
+        fail unsupported("IFC units", "SI length unit prefix ${prefix} is not supported (metre, MILLI or CENTI only)")
+    }
+    fail unsupported("IFC units", "IfcUnitAssignment #${units_id} declares no SI LENGTHUNIT")
+}
+
+// -------------------------------------------------------------- import
+
+@derive(std.Copy)
+enum RowStatus { Imported, Unsupported, Skipped }
+
+fn status_text(status: RowStatus) -> str {
+    match status {
+        .Imported => "Imported",
+        .Unsupported => "Unsupported",
+        .Skipped => "Skipped",
+    }
+}
+
+fn make_row(step: u64, kind: str, name: str, entity_id: str, status: RowStatus, reason: str) -> DispositionRow {
+    DispositionRow {
+        step_id: step,
+        ifc_type: display_type(kind),
+        ifc_name: name.clone(),
+        status: status_text(status).clone(),
+        reason: reason.clone(),
+        entity_id: entity_id.clone(),
+    }
+}
+
+fn bounds_cover(plans: Vec<ElementPlan>, indices: Vec<u64>, bounds: (i64, i64, i64, i64)) -> bool {
+    if indices.len() == 0 { return false }
+    let first = plans[indices[0]].world
+    let mut_x0 = first.x0
+    let mut_x1 = first.x1
+    let mut_y0 = first.y0
+    let mut_y1 = first.y1
+    for idx in indices {
+        let box_i = plans[idx].world
+        if box_i.x0 < mut_x0 { mut_x0 = box_i.x0 }
+        if box_i.x1 > mut_x1 { mut_x1 = box_i.x1 }
+        if box_i.y0 < mut_y0 { mut_y0 = box_i.y0 }
+        if box_i.y1 > mut_y1 { mut_y1 = box_i.y1 }
+    }
+    bounds.0 >= mut_x0 && bounds.1 <= mut_x1 && bounds.2 >= mut_y0 && bounds.3 <= mut_y1
+}
+
+fn add_custom(mut custom: Vec<scarpa.ecs.Entry<scarpa.ecs.Custom>>, entity_id: str, name: str, value: scarpa.ecs.CustomValue) {
+    custom.push(scarpa.ecs.record(entity_id, scarpa.ecs.Custom {
+        r#namespace: "scarpa.ifc",
+        name: name.clone(),
+        value: value.clone(),
+    }))
+}
+
+/// Read-only IFC import: STEP tokenizer + the bounded IFC2X3/IFC4 subset.
+/// Emits an ordinary validated schema-v6 building plus a deterministic report.
+pub fn import_ifc(text: str, file_label: str) -> ImportOutcome fails { scarpa.model.ModelError } {
+    let parsed = try { parse_step(text)? }
+    let file = match parsed {
+        .Ok(value) => value,
+        .Err(error) => {
+            let where = if error.entity_id == 0 { "line ${error.line}" } else { "line ${error.line}, entity #${error.entity_id}" }
+            fail .InvalidModel { detail: "STEP parse error at ${where}: ${error.detail}" }
+        },
+    }
+    let schema = file.schema.trim().clone()
+    if schema != "IFC2X3" && schema != "IFC4" {
+        fail unsupported("IFC schema", "FILE_SCHEMA '${schema}' is not IFC2X3 or IFC4")
+    }
+    let (unit_um, length_unit) = parse_units(file)?
+    let sha256 = sha256_hex(text)
+    let exporter = if file.file_name.len() > 4 && !file.file_name[4].trim().is_empty() {
+        file.file_name[4].trim().clone()
+    } else if file.file_name.len() > 5 && !file.file_name[5].trim().is_empty() {
+        file.file_name[5].trim().clone()
+    } else {
+        "unknown"
+    }
+
+    // Building / project names.
+    let project_id: u64 = 0
+    let building_step_id: u64 = 0
+    let project_name: str = ""
+    let building_name_raw: str = ""
+    for entity in file.entities {
+        if entity.kind == "IFCPROJECT" && project_id == 0 {
+            project_id = entity.id
+            let long_name = arg_text(file, entity.id, 5) ?? ""
+            let short_name = arg_text(file, entity.id, 2) ?? ""
+            project_name = if !long_name.trim().is_empty() { long_name.trim().clone() } else { short_name.trim().clone() }
+        }
+        if entity.kind == "IFCBUILDING" && building_step_id == 0 {
+            building_step_id = entity.id
+            building_name_raw = (arg_text(file, entity.id, 2) ?? "").trim().clone()
+        }
+    }
+    let fallback_name = if project_name.is_empty() { file_label.trim().clone() } else { project_name.clone() }
+    let building_name = if !building_name_raw.is_empty() { building_name_raw.clone() } else if !fallback_name.is_empty() { fallback_name.clone() } else { "IFC import" }
+    let building_slug = slug(building_name)
+    let building_id = if building_slug.is_empty() { "ifc-import" } else { "ifc-${building_slug}" }
+
+    // Levels from IfcBuildingStorey, ascending elevation.
+    let levels: Vec<LevelPlan> = []
+    for entity in file.entities {
+        if entity.kind == "IFCBUILDINGSTOREY" {
+            let step = entity.id
+            let name_raw = arg_text(file, step, 2) ?? ""
+            let storey_name = if name_raw.trim().is_empty() { "Storey ${step}" } else { name_raw.trim().clone() }
+            let elevation_value = match arg_num(file, step, 9) {
+                .Some(value) => value,
+                .None => product_pose(file, step)?.t.z,
+            }
+            let elevation_um = unit_to_um(elevation_value, unit_um)?
+            levels.push(LevelPlan { step_id: step, id: "", name: storey_name, elevation_um: elevation_um, storey_height_um: .None })
+        }
+    }
+    if levels.len() == 0 { fail unsupported("IFC storeys", "the file declares no IfcBuildingStorey") }
+    for i in 0..levels.len() {
+        let best = i
+        for j in i + 1..levels.len() {
+            if levels[j].elevation_um < levels[best].elevation_um { best = j }
+        }
+        if best != i {
+            let tmp = levels[i].clone()
+            levels[i] = levels[best].clone()
+            levels[best] = tmp
+        }
+    }
+    let level_ids_used: Set<str> = Set.new()
+    for i in 0..levels.len() {
+        let base_slug = slug(levels[i].name)
+        let base_id = if base_slug.is_empty() { "ifc-level-${levels[i].step_id}" } else { base_slug.clone() }
+        let candidate = base_id.clone()
+        let suffix: u64 = 2
+        while level_ids_used.contains(candidate) {
+            candidate = "${base_id}-${suffix}"
+            suffix += 1
+        }
+        level_ids_used.insert(candidate.clone())
+        levels[i].id = candidate
+        if i + 1 < levels.len() {
+            let diff = levels[i + 1].elevation_um - levels[i].elevation_um
+            if diff <= 0 {
+                fail invalid("IFC building storeys must have strictly increasing elevations: ${levels[i].name} (${levels[i].elevation_um} um) then ${levels[i + 1].name} (${levels[i + 1].elevation_um} um)")
+            }
+            levels[i].storey_height_um = .Some(diff)
+        } else {
+            levels[i].storey_height_um = .None
+        }
+    }
+    let storey_level_index: Map<u64, u64> = Map.new()
+    let placement_to_storey: Map<u64, u64> = Map.new()
+    for i in 0..levels.len() {
+        storey_level_index.insert(levels[i].step_id, i)
+        if arg_ref(file, levels[i].step_id, 5) is .Some(pid) {
+            placement_to_storey.insert(pid, levels[i].step_id)
+        }
+    }
+    let contained_to_storey: Map<u64, u64> = Map.new()
+    for entity in file.entities {
+        if entity.kind == "IFCRELCONTAINEDINSPATIALSTRUCTURE" {
+            match arg_ref(file, entity.id, 5) {
+                .Some(structure) => if storey_level_index.contains(structure) {
+                    for rel in arg_refs(file, entity.id, 4) {
+                        if !contained_to_storey.contains(rel) { contained_to_storey.insert(rel, structure) }
+                    }
+                },
+                .None => {},
+            }
+        }
+    }
+
+    // In-scope and recognised out-of-scope products, in file order.
+    let plans: Vec<ElementPlan> = []
+    let wall_hosts: Map<u64, u64> = Map.new()
+    let failure_reasons: Map<u64, str> = Map.new()
+    let dispositions: Vec<DispositionRow> = []
+    let door_widths: Vec<DoorWidthRow> = []
+    let opening_steps: Vec<u64> = []
+    let space_steps: Vec<u64> = []
+    for entity in file.entities {
+        let step = entity.id
+        let kind = entity.kind.clone()
+        let name = entity_name(file, step)
+        if kind == "IFCWALL" || kind == "IFCWALLSTANDARDCASE" || kind == "IFCSLAB" || kind == "IFCROOF" || kind == "IFCCOLUMN" {
+            let kind_word = if kind == "IFCSLAB" { "SLAB" } else if kind == "IFCROOF" { "ROOF" } else if kind == "IFCCOLUMN" { "COLUMN" } else { "WALL" }
+            let storey_step = storey_from_placement(file, step, placement_to_storey, contained_to_storey)
+            let level_id: Option<str> = match storey_step {
+                .Some(storey) => match storey_level_index.lookup(storey) {
+                    .Some(index) => .Some(levels[index].id.clone()),
+                    .None => .None,
+                },
+                .None => .None,
+            }
+            let attempt = try { classify_boundary(file, step, unit_um, storey_step, level_id, kind_word)? }
+            match attempt {
+                .Ok(plan) => {
+                    if plan.is_wall { wall_hosts.insert(step, plans.len()) }
+                    let entity_id = plan.entity_id.clone()
+                    plans.push(plan)
+                    dispositions.push(make_row(step, kind, name, entity_id, .Imported, "imported boundary element"))
+                },
+                .Err(error) => {
+                    let reason = describe(error)
+                    failure_reasons.insert(step, reason.clone())
+                    dispositions.push(make_row(step, kind, name, "", .Unsupported, reason))
+                },
+            }
+        } else if kind == "IFCDOOR" || kind == "IFCWINDOW" {
+            let reason = door_window_geometry_reason(file, step)
+            dispositions.push(make_row(step, kind, name, "", .Unsupported, reason))
+            if kind == "IFCDOOR" {
+                let width_m: Option<f64> = match arg_num(file, step, 9) {
+                    .Some(value) => if value.is_finite() && value > 0.0 { .Some(value) } else { .None },
+                    .None => .None,
+                }
+                door_widths.push(DoorWidthRow { step_id: step, name: name.clone(), width_m: width_m })
+            }
+        } else if kind == "IFCOPENINGELEMENT" {
+            opening_steps.push(step)
+        } else if kind == "IFCSPACE" {
+            space_steps.push(step)
+        } else {
+            let skip_label = skipped_kind_label(kind)
+            if !skip_label.is_empty() {
+                dispositions.push(make_row(step, kind, name, "", .Skipped, "out of scope: ${skip_label} (IFC type not imported)"))
+            }
+        }
+    }
+
+    // Space BaseQuantities (NetFloorArea / GrossFloorArea).
+    let net_areas: Map<u64, f64> = Map.new()
+    let gross_areas: Map<u64, f64> = Map.new()
+    for entity in file.entities {
+        if entity.kind == "IFCRELDEFINESBYPROPERTIES" {
+            match arg_ref(file, entity.id, 5) {
+                .Some(def_id) => {
+                    if kind_of(file, def_id) == "IFCELEMENTQUANTITY" {
+                        let set_name = arg_text(file, def_id, 2) ?? ""
+                        if set_name.contains("BaseQuantities") {
+                            for rel in arg_refs(file, entity.id, 4) {
+                                if kind_of(file, rel) != "IFCSPACE" { continue }
+                                for qid in arg_refs(file, def_id, 5) {
+                                    if kind_of(file, qid) != "IFCQUANTITYAREA" { continue }
+                                    let qname = arg_text(file, qid, 0) ?? ""
+                                    if qname == "NetFloorArea" {
+                                        if !net_areas.contains(rel) {
+                                            match arg_num(file, qid, 3) {
+                                                .Some(value) => net_areas.insert(rel, value),
+                                                .None => {},
+                                            }
+                                        }
+                                    } else if qname == "GrossFloorArea" {
+                                        if !gross_areas.contains(rel) {
+                                            match arg_num(file, qid, 3) {
+                                                .Some(value) => gross_areas.insert(rel, value),
+                                                .None => {},
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                .None => {},
+            }
+        }
+    }
+
+    // Spaces with optional authored footprints from FootPrint or Body extrusion.
+    let space_plans: Vec<SpacePlan> = []
+    for step in space_steps {
+        let ifc_name = arg_text(file, step, 2) ?? ""
+        let long_name = arg_text(file, step, 7) ?? ""
+        let display_name = space_display_name(ifc_name, long_name)
+        let footprint = extract_space_footprint(file, step, unit_um)
+        let storey_step = storey_from_placement(file, step, placement_to_storey, contained_to_storey)
+        let level_id: Option<str> = match storey_step {
+            .Some(storey) => match storey_level_index.lookup(storey) {
+                .Some(index) => .Some(levels[index].id.clone()),
+                .None => .None,
+            },
+            .None => .None,
+        }
+        let storey_name = match storey_step {
+            .Some(storey) => match storey_level_index.lookup(storey) {
+                .Some(index) => levels[index].name.clone(),
+                .None => "",
+            },
+            .None => "",
+        }
+        let has_footprint = footprint.area_m2.is_some()
+        let note = if has_footprint { "" } else { footprint.note.clone() }
+        space_plans.push(SpacePlan {
+            step_id: step,
+            ifc_name: ifc_name,
+            long_name: long_name,
+            display_name: display_name,
+            global_id: arg_text(file, step, 0) ?? "",
+            entity_id: entity_id_for("IFCSPACE", step),
+            storey_step: storey_step,
+            level_id: level_id,
+            storey_name: storey_name,
+            boundary_ids: [],
+            footprint: footprint.profile,
+            footprint_area_m2: footprint.area_m2,
+            footprint_bounds: footprint.bounds,
+            net: net_areas.lookup(step),
+            gross: gross_areas.lookup(step),
+            note: note,
+        })
+    }
+    // Declared boundary list for each footprint: imported boundary elements of
+    // the same storey whose combined XY bounds contain the footprint (falling
+    // back to all imported boundaries); otherwise no footprint is claimed.
+    for si in 0..space_plans.len() {
+        match space_plans[si].footprint_bounds {
+            .Some(bounds) => {
+                let same: Vec<u64> = []
+                for pi in 0..plans.len() {
+                    if plans[pi].storey_step == space_plans[si].storey_step { same.push(pi) }
+                }
+                let all: Vec<u64> = []
+                for pi in 0..plans.len() { all.push(pi) }
+                if bounds_cover(plans, same, bounds) {
+                    let ids: Vec<str> = []
+                    for idx in same { ids.push(plans[idx].entity_id.clone()) }
+                    space_plans[si].boundary_ids = ids
+                } else if bounds_cover(plans, all, bounds) {
+                    let ids: Vec<str> = []
+                    for idx in all { ids.push(plans[idx].entity_id.clone()) }
+                    space_plans[si].boundary_ids = ids
+                } else {
+                    space_plans[si].footprint = .None
+                    space_plans[si].footprint_area_m2 = .None
+                    space_plans[si].footprint_bounds = .None
+                    space_plans[si].note = "footprint omitted: no imported boundary geometry bounds contain it"
+                }
+            },
+            .None => {},
+        }
+    }
+    for sp in space_plans {
+        let reason = if sp.footprint_area_m2.is_some() {
+            "space imported; footprint declared"
+        } else {
+            "space imported without footprint: ${sp.note}"
+        }
+        dispositions.push(make_row(sp.step_id, "IFCSPACE", sp.ifc_name, sp.entity_id, .Imported, reason))
+    }
+
+    // Openings: IfcRelVoidsElement host + IfcRelFillsElement kind.
+    let void_host: Map<u64, u64> = Map.new()
+    let fill_element: Map<u64, u64> = Map.new()
+    for entity in file.entities {
+        if entity.kind == "IFCRELVOIDSELEMENT" {
+            match arg_ref(file, entity.id, 4) {
+                .Some(host) => match arg_ref(file, entity.id, 5) {
+                    .Some(opening) => if !void_host.contains(opening) { void_host.insert(opening, host) },
+                    .None => {},
+                },
+                .None => {},
+            }
+        }
+        if entity.kind == "IFCRELFILLSELEMENT" {
+            match arg_ref(file, entity.id, 4) {
+                .Some(opening) => match arg_ref(file, entity.id, 5) {
+                    .Some(element) => if !fill_element.contains(opening) { fill_element.insert(opening, element) },
+                    .None => {},
+                },
+                .None => {},
+            }
+        }
+    }
+    let opening_plans: Vec<OpeningPlan> = []
+    for step in opening_steps {
+        let name = entity_name(file, step)
+        let global_id = arg_text(file, step, 0) ?? ""
+        let entity_id = entity_id_for("IFCOPENINGELEMENT", step)
+        let host_id: u64 = match void_host.lookup(step) {
+            .Some(value) => value,
+            .None => {
+                dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "opening has no IfcRelVoidsElement host"))
+                continue
+            },
+        }
+        let host_kind = kind_of(file, host_id)
+        let host_skip_label = skipped_kind_label(host_kind)
+        if !host_skip_label.is_empty() {
+            let host_display = display_type(host_kind)
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Skipped, "out of scope: host #${host_id} is ${host_display}"))
+            continue
+        }
+        if host_kind != "IFCWALL" && host_kind != "IFCWALLSTANDARDCASE" {
+            let host_display = display_type(host_kind)
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "opening host #${host_id} is ${host_display}, not a wall"))
+            continue
+        }
+        let host_index: u64 = match wall_hosts.lookup(host_id) {
+            .Some(value) => value,
+            .None => {
+                let host_reason = match failure_reasons.lookup(host_id) {
+                    .Some(reason) => "host wall #${host_id} is not imported (${reason})",
+                    .None => "host wall #${host_id} is not imported",
+                }
+                dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, host_reason))
+                continue
+            },
+        }
+        if plans[host_index].rotated {
+            let host_yaw = plans[host_index].frame_yaw
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "opening on rotated host frame (host wall #${host_id} yaw ${host_yaw} millidegrees)"))
+            continue
+        }
+        let host_width = plans[host_index].rect_x1 - plans[host_index].rect_x0
+        let host_depth = plans[host_index].rect_y1 - plans[host_index].rect_y0
+        if host_width <= host_depth {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "opening on rotated host frame (host wall #${host_id} runs along Y)"))
+            continue
+        }
+        let body_attempt = try { body_shape_of(file, step)? }
+        let body = match body_attempt {
+            .Ok(value) => value,
+            .Err(error) => {
+                dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, describe(error)))
+                continue
+            },
+        }
+        if !body.found {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "no Body representation"))
+            continue
+        }
+        if body.rep_type != "SweptSolid" {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "geometry representation ${body.rep_type} is not a supported SweptSolid solid"))
+            continue
+        }
+        if body.items.len() == 0 {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "SweptSolid has no items"))
+            continue
+        }
+        let pose_attempt = try { product_pose(file, step)? }
+        let pose = match pose_attempt {
+            .Ok(value) => value,
+            .Err(error) => {
+                dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, describe(error)))
+                continue
+            },
+        }
+        let boxes: Vec<BoxI> = []
+        let geometry_error = ""
+        for item in body.items {
+            let box_attempt = try { opening_solid_box(file, item, unit_um, pose)? }
+            match box_attempt {
+                .Ok(value) => boxes.push(value),
+                .Err(error) => geometry_error = describe(error),
+            }
+            if !geometry_error.is_empty() { break }
+        }
+        if !geometry_error.is_empty() {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, geometry_error))
+            continue
+        }
+        if boxes.len() == 0 {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "opening has no supported solids"))
+            continue
+        }
+        let bx0 = boxes[0].x0
+        let bx1 = boxes[0].x1
+        let by0 = boxes[0].y0
+        let by1 = boxes[0].y1
+        let bz0 = boxes[0].z0
+        let bz1 = boxes[0].z1
+        let mut_bx0 = bx0
+        let mut_bx1 = bx1
+        let mut_by0 = by0
+        let mut_by1 = by1
+        let mut_bz0 = bz0
+        let mut_bz1 = bz1
+        for b in boxes {
+            if b.x0 < mut_bx0 { mut_bx0 = b.x0 }
+            if b.x1 > mut_bx1 { mut_bx1 = b.x1 }
+            if b.y0 < mut_by0 { mut_by0 = b.y0 }
+            if b.y1 > mut_by1 { mut_by1 = b.y1 }
+            if b.z0 < mut_bz0 { mut_bz0 = b.z0 }
+            if b.z1 > mut_bz1 { mut_bz1 = b.z1 }
+        }
+        let hx0 = plans[host_index].rect_x0
+        let hx1 = plans[host_index].rect_x1
+        let hy0 = plans[host_index].rect_y0
+        let hy1 = plans[host_index].rect_y1
+        let hz0 = plans[host_index].base_z
+        let hz1 = plans[host_index].base_z + plans[host_index].height
+        if mut_bx0 < hx0 || mut_bx1 > hx1 || mut_bz0 < hz0 || mut_bz1 > hz1 || mut_bx1 <= mut_bx0 || mut_bz1 <= mut_bz0 {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "opening rectangle lies outside the host wall outer prism"))
+            continue
+        }
+        if mut_by0 > hy0 || mut_by1 < hy1 {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "opening volume does not span the host wall thickness"))
+            continue
+        }
+        let fill_step: u64 = match fill_element.lookup(step) {
+            .Some(value) => value,
+            .None => 0,
+        }
+        let fill_kind = if fill_step == 0 { "" } else { kind_of(file, fill_step) }
+        if fill_kind != "IFCDOOR" && fill_kind != "IFCWINDOW" {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "opening has no IfcDoor/IfcWindow filling element (found '${fill_kind}')"))
+            continue
+        }
+        let opening_kind: scarpa.model.OpeningKind = if fill_kind == "IFCDOOR" { scarpa.model.OpeningKind.Door } else { scarpa.model.OpeningKind.Window }
+        let overlapped = false
+        for c in plans[host_index].cuts {
+            if mut_bx0 < c.x1 && mut_bx1 > c.x0 && mut_bz0 < c.z1 && mut_bz1 > c.z0 { overlapped = true }
+        }
+        if overlapped {
+            dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, "", .Unsupported, "opening overlaps another accepted opening on host wall #${host_id}"))
+            continue
+        }
+        let cut_index = plans[host_index].cuts.len()
+        plans[host_index].cuts.push(CutSpec { x0: mut_bx0, x1: mut_bx1, z0: mut_bz0, z1: mut_bz1 })
+        let host_entity_id = plans[host_index].entity_id.clone()
+        let host_level = plans[host_index].level_id.clone()
+        let host_thickness = if host_depth > 0 { host_depth } else { 1 }
+        opening_plans.push(OpeningPlan {
+            step_id: step,
+            ifc_name: name.clone(),
+            global_id: global_id,
+            entity_id: entity_id.clone(),
+            host_plan_index: host_index,
+            host_step_id: host_id,
+            host_entity_id: host_entity_id,
+            cut_index: cut_index,
+            kind: opening_kind,
+            min_u_um: mut_bx0,
+            min_v_um: mut_bz0,
+            width_um: mut_bx1 - mut_bx0,
+            height_um: mut_bz1 - mut_bz0,
+            host_thickness_um: host_thickness,
+            fill_step_id: fill_step,
+            level_id: host_level,
+        })
+        dispositions.push(make_row(step, "IFCOPENINGELEMENT", name, entity_id, .Imported, "opening cut on host wall #${host_id}"))
+    }
+
+    // Build the ordinary schema-v6 store.
+    let entities: Vec<scarpa.ecs.Entity> = []
+    let geometry_entries: Vec<scarpa.ecs.Entry<scarpa.geometry.Component>> = []
+    let stack_entries: Vec<scarpa.ecs.Entry<scarpa.fields.MaterialStack>> = []
+    let opening_entries: Vec<scarpa.ecs.Entry<scarpa.ecs.Opening>> = []
+    let space_entries: Vec<scarpa.ecs.Entry<scarpa.contracts.Space>> = []
+    let custom_entries: Vec<scarpa.ecs.Entry<scarpa.ecs.Custom>> = []
+    let level_refs: Vec<scarpa.ecs.Entry<str>> = []
+    for plan in plans {
+        entities.push(scarpa.ecs.Entity {
+            id: plan.entity_id.clone(),
+            kind: scarpa.ecs.EntityKind.Boundary { kind: plan.boundary_kind },
+            kernels: [scarpa.ecs.Kernel.Geometry],
+        })
+        let nodes: Vec<scarpa.geometry.Node> = []
+        let outer_rect = scarpa.geometry.Rect2 {
+            min: scarpa.model.Point2 { x_um: plan.rect_x0, y_um: plan.rect_y0 },
+            max: scarpa.model.Point2 { x_um: plan.rect_x1, y_um: plan.rect_y1 },
+        }
+        nodes.push(scarpa.geometry.Node { id: 0, operation: scarpa.geometry.Operation.Extrusion { rectangle: outer_rect, base_z_um: plan.base_z, height_um: plan.height } })
+        let root: u64 = 0
+        for c in 0..plan.cuts.len() {
+            let cut = plan.cuts[c]
+            let cut_node_id = 1 + 2 * c
+            let sub_node_id = cut_node_id + 1
+            let cut_rect = scarpa.geometry.Rect2 {
+                min: scarpa.model.Point2 { x_um: cut.x0, y_um: plan.rect_y0 },
+                max: scarpa.model.Point2 { x_um: cut.x1, y_um: plan.rect_y1 },
+            }
+            nodes.push(scarpa.geometry.Node { id: cut_node_id, operation: scarpa.geometry.Operation.Extrusion { rectangle: cut_rect, base_z_um: cut.z0, height_um: cut.z1 - cut.z0 } })
+            nodes.push(scarpa.geometry.Node { id: sub_node_id, operation: scarpa.geometry.Operation.Subtract { left: root, right: cut_node_id } })
+            root = sub_node_id
+        }
+        let tree = scarpa.geometry.Tree { program_version: 1, nodes: nodes, root: root }
+        let frame = if plan.rotated {
+            scarpa.contracts.Frame {
+                id: "ifc-placement-${plan.step_id}",
+                convention: scarpa.contracts.WorldConvention.RightHandedZUp,
+                azimuth_convention: scarpa.contracts.AzimuthConvention.CounterclockwiseFromLocalX,
+                yaw_millidegrees: plan.frame_yaw,
+                origin_um: scarpa.model.Point3 { x_um: plan.frame_origin_x, y_um: plan.frame_origin_y, z_um: plan.frame_origin_z },
+            }
+        } else {
+            scarpa.contracts.Frame.local_frame()
+        }
+        let (surface, datum): (scarpa.geometry.Surface, scarpa.contracts.ReferenceFace) = match plan.boundary_kind {
+            .Slab => (scarpa.geometry.Surface.Plan, scarpa.contracts.ReferenceFace.PositiveZ),
+            .Roof => (scarpa.geometry.Surface.Plan, scarpa.contracts.ReferenceFace.PositiveZ),
+            _ => (scarpa.geometry.Surface.Vertical, scarpa.contracts.ReferenceFace.NegativeY),
+        }
+        let component = scarpa.geometry.Component {
+            source: scarpa.geometry.SourceRecipe { tree: tree, frame: frame, datum: datum, representation: scarpa.geometry.Representation.Nominal },
+            surface: surface,
+        }
+        geometry_entries.push(scarpa.ecs.record(plan.entity_id.clone(), component))
+        add_custom(mut custom_entries, plan.entity_id, "step_id", scarpa.ecs.CustomValue.Int { value: plan.step_id.to_i64() })
+        add_custom(mut custom_entries, plan.entity_id, "ifc_type", scarpa.ecs.CustomValue.Text { value: display_type(plan.ifc_kind) })
+        if !plan.ifc_name.is_empty() {
+            add_custom(mut custom_entries, plan.entity_id, "ifc_name", scarpa.ecs.CustomValue.Text { value: plan.ifc_name.clone() })
+        }
+        if !plan.global_id.is_empty() {
+            add_custom(mut custom_entries, plan.entity_id, "global_id", scarpa.ecs.CustomValue.Text { value: plan.global_id.clone() })
+        }
+        match plan.level_id {
+            .Some(level_id) => level_refs.push(scarpa.ecs.record(plan.entity_id.clone(), level_id)),
+            .None => {},
+        }
+    }
+    for op in opening_plans {
+        entities.push(scarpa.ecs.Entity {
+            id: op.entity_id.clone(),
+            kind: scarpa.ecs.EntityKind.Opening,
+            kernels: [scarpa.ecs.Kernel.Openings],
+        })
+        let cut_node_id = 1 + 2 * op.cut_index
+        opening_entries.push(scarpa.ecs.record(op.entity_id.clone(), scarpa.ecs.Opening {
+            host_entity_id: op.host_entity_id.clone(),
+            kind: op.kind,
+            placement_policy: scarpa.ecs.OpeningPlacement.AbsoluteInHostFrame,
+            cut_node_id: .Some(cut_node_id),
+            min_u_um: op.min_u_um,
+            min_v_um: op.min_v_um,
+            width_um: op.width_um,
+            height_um: op.height_um,
+        }))
+        let stack = scarpa.fields.MaterialStack.constant([scarpa.fields.MaterialLayer { material_id: "ifc-unassigned", thickness_um: op.host_thickness_um }])
+        stack_entries.push(scarpa.ecs.record(op.entity_id.clone(), stack))
+        add_custom(mut custom_entries, op.entity_id, "step_id", scarpa.ecs.CustomValue.Int { value: op.step_id.to_i64() })
+        add_custom(mut custom_entries, op.entity_id, "ifc_type", scarpa.ecs.CustomValue.Text { value: "IfcOpeningElement" })
+        if !op.ifc_name.is_empty() {
+            add_custom(mut custom_entries, op.entity_id, "ifc_name", scarpa.ecs.CustomValue.Text { value: op.ifc_name.clone() })
+        }
+        if !op.global_id.is_empty() {
+            add_custom(mut custom_entries, op.entity_id, "global_id", scarpa.ecs.CustomValue.Text { value: op.global_id.clone() })
+        }
+        add_custom(mut custom_entries, op.entity_id, "fill_type", scarpa.ecs.CustomValue.Text { value: display_type(kind_of(file, op.fill_step_id)) })
+        match op.level_id {
+            .Some(level_id) => level_refs.push(scarpa.ecs.record(op.entity_id.clone(), level_id)),
+            .None => {},
+        }
+    }
+    for sp in space_plans {
+        entities.push(scarpa.ecs.Entity {
+            id: sp.entity_id.clone(),
+            kind: scarpa.ecs.EntityKind.Space,
+            kernels: [],
+        })
+        space_entries.push(scarpa.ecs.record(sp.entity_id.clone(), scarpa.contracts.Space {
+            id: sp.entity_id.clone(),
+            name: sp.display_name.clone(),
+            boundary_ids: sp.boundary_ids.clone(),
+            closure: scarpa.contracts.SpaceClosure.DeclaredBoundaries,
+            footprint: sp.footprint.clone(),
+            level_id: sp.level_id.clone(),
+        }))
+        add_custom(mut custom_entries, sp.entity_id, "step_id", scarpa.ecs.CustomValue.Int { value: sp.step_id.to_i64() })
+        add_custom(mut custom_entries, sp.entity_id, "ifc_type", scarpa.ecs.CustomValue.Text { value: "IfcSpace" })
+        if !sp.ifc_name.is_empty() {
+            add_custom(mut custom_entries, sp.entity_id, "ifc_name", scarpa.ecs.CustomValue.Text { value: sp.ifc_name.clone() })
+        }
+        if !sp.long_name.is_empty() {
+            add_custom(mut custom_entries, sp.entity_id, "long_name", scarpa.ecs.CustomValue.Text { value: sp.long_name.clone() })
+        }
+        if !sp.global_id.is_empty() {
+            add_custom(mut custom_entries, sp.entity_id, "global_id", scarpa.ecs.CustomValue.Text { value: sp.global_id.clone() })
+        }
+        match sp.net {
+            .Some(value) => add_custom(mut custom_entries, sp.entity_id, "net_floor_area", scarpa.ecs.CustomValue.Unit { value: value, unit: "m2" }),
+            .None => {},
+        }
+        match sp.gross {
+            .Some(value) => add_custom(mut custom_entries, sp.entity_id, "gross_floor_area", scarpa.ecs.CustomValue.Unit { value: value, unit: "m2" }),
+            .None => {},
+        }
+        match sp.level_id {
+            .Some(level_id) => level_refs.push(scarpa.ecs.record(sp.entity_id.clone(), level_id)),
+            .None => {},
+        }
+    }
+
+    let provenance = scarpa.analysis.InputProvenance {
+        source: "IFC import placeholder - not a declared material property",
+        revision: "1",
+        applicability: "schema placeholder only; IFC carries no Scarpa thermal, cost, carbon or density property for this opening layer",
+        uncertainty_fraction: .None,
+    }
+    let material = scarpa.fields.Material {
+        id: "ifc-unassigned",
+        name: "IFC unassigned material (placeholder; no conductivity or density claimed)",
+        conductivity_w_mk: 1.0,
+        cost_per_m2: 0.0,
+        embodied_carbon_kg_co2e_per_m2: 0.0,
+        density_kg_m3: .None,
+        classification: .Some("placeholder-not-a-declared-property"),
+        schema_version: 1,
+        properties: [
+            scarpa.fields.PropertyMetadata { schema_version: 1, property: scarpa.fields.MaterialProperty.Conductivity, units: "W/(m.K)", provenance: provenance.clone() },
+            scarpa.fields.PropertyMetadata { schema_version: 1, property: scarpa.fields.MaterialProperty.Cost, units: "example-cost/m2", provenance: provenance.clone() },
+            scarpa.fields.PropertyMetadata { schema_version: 1, property: scarpa.fields.MaterialProperty.EmbodiedCarbon, units: "kg CO2e/m2", provenance: provenance.clone() },
+        ],
+    }
+    let site = scarpa.analysis.Site {
+        location: "IFC import: site coordinates as given; georeferencing not applied",
+        latitude_microdegrees: 0,
+        longitude_microdegrees: 0,
+        north_azimuth_millidegrees: 0,
+        azimuth_convention: scarpa.contracts.AzimuthConvention.ClockwiseFromNorth,
+    }
+    let store = scarpa.ecs.Store {
+        entities: entities,
+        geometry: geometry_entries,
+        material_stacks: stack_entries,
+        optics: [],
+        thermal: [],
+        structure: [],
+        openings: opening_entries,
+        agents: [],
+        spaces: space_entries,
+        assemblies: [],
+        ports: [],
+        relations: [],
+        instances: [],
+        custom: custom_entries,
+        index: scarpa.ecs.StoreIndex.empty(),
+        level_refs: level_refs,
+        grid_refs: [],
+    }
+    store.reindex()?
+    let level_structs: Vec<scarpa.datums.Level> = []
+    for l in levels {
+        level_structs.push(scarpa.datums.Level { id: l.id.clone(), name: l.name.clone(), elevation_um: l.elevation_um, storey_height_um: l.storey_height_um, kind: .None })
+    }
+    let source = scarpa.model.ImportSource { file: file_label.clone(), sha256: sha256.clone(), schema: schema.clone(), exporter: exporter.clone() }
+    let building = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: building_id.clone(),
+        name: building_name.clone(),
+        materials: [material],
+        entities: store,
+        site: site,
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+        levels: level_structs,
+        import_source: .Some(source),
+    }
+    building.validate()?
+    let design_digest = building.design_hash()
+
+    // Report rows and totals.
+    let space_rows: Vec<SpaceQaRow> = []
+    let footprint_count: u64 = 0
+    let net_count: u64 = 0
+    let gross_count: u64 = 0
+    let total_footprint: f64 = 0.0
+    let total_net: f64 = 0.0
+    let total_gross: f64 = 0.0
+    for sp in space_plans {
+        let level_text = match sp.level_id { .Some(value) => value.clone(), .None => "" }
+        match sp.footprint_area_m2 { .Some(value) => { footprint_count += 1; total_footprint += value }, .None => {} }
+        match sp.net { .Some(value) => { net_count += 1; total_net += value }, .None => {} }
+        match sp.gross { .Some(value) => { gross_count += 1; total_gross += value }, .None => {} }
+        let net_delta: Option<f64> = match sp.net {
+            .Some(net) => match sp.footprint_area_m2 { .Some(area) => .Some(net - area), .None => .None },
+            .None => .None,
+        }
+        let gross_delta: Option<f64> = match sp.gross {
+            .Some(gross) => match sp.footprint_area_m2 { .Some(area) => .Some(gross - area), .None => .None },
+            .None => .None,
+        }
+        space_rows.push(SpaceQaRow {
+            step_id: sp.step_id,
+            entity_id: sp.entity_id.clone(),
+            ifc_name: sp.ifc_name.clone(),
+            long_name: sp.long_name.clone(),
+            display_name: sp.display_name.clone(),
+            level_id: level_text,
+            storey_name: sp.storey_name.clone(),
+            footprint_area_m2: sp.footprint_area_m2,
+            net_floor_area_m2: sp.net,
+            gross_floor_area_m2: sp.gross,
+            net_delta_m2: net_delta,
+            gross_delta_m2: gross_delta,
+            note: sp.note.clone(),
+        })
+    }
+    let storey_rows: Vec<StoreySummary> = []
+    for l in levels {
+        let count: u64 = 0
+        let fp_sum: f64 = 0.0
+        let net_sum: f64 = 0.0
+        let gross_sum: f64 = 0.0
+        let net_q_count: u64 = 0
+        for row in space_rows {
+            if row.level_id == l.id {
+                count += 1
+                match row.footprint_area_m2 { .Some(v) => fp_sum += v, .None => {} }
+                match row.net_floor_area_m2 { .Some(v) => { net_sum += v; net_q_count += 1 }, .None => {} }
+                match row.gross_floor_area_m2 { .Some(v) => gross_sum += v, .None => {} }
+            }
+        }
+        storey_rows.push(StoreySummary { level_id: l.id.clone(), name: l.name.clone(), elevation_um: l.elevation_um, space_count: count, footprint_total_m2: fp_sum, net_total_m2: net_sum, gross_total_m2: gross_sum, net_quantity_count: net_q_count })
+    }
+    let imported_count: u64 = 0
+    let unsupported_count: u64 = 0
+    let skipped_count: u64 = 0
+    for row in dispositions {
+        if row.status == "Imported" { imported_count += 1 }
+        else if row.status == "Unsupported" { unsupported_count += 1 }
+        else if row.status == "Skipped" { skipped_count += 1 }
+    }
+    let report = ImportReport {
+        file: file_label.clone(),
+        sha256: sha256.clone(),
+        schema: schema.clone(),
+        exporter: exporter.clone(),
+        length_unit: length_unit.clone(),
+        unit_um: unit_um,
+        entity_records: file.total_entities,
+        retained_records: file.entities.len(),
+        levels: storey_rows,
+        spaces: space_rows,
+        dispositions: dispositions,
+        door_widths: door_widths,
+        imported_count: imported_count,
+        unsupported_count: unsupported_count,
+        skipped_count: skipped_count,
+        space_count: space_plans.len(),
+        footprint_count: footprint_count,
+        net_quantity_count: net_count,
+        gross_quantity_count: gross_count,
+        total_footprint_m2: total_footprint,
+        total_net_floor_area_m2: total_net,
+        total_gross_floor_area_m2: total_gross,
+        design_digest: design_digest,
+    }
+    ImportOutcome { building: building, report: report }
+}
+
+// ------------------------------------------------------- report text
+
+fn is_boundary_type(type_name: str) -> bool {
+    type_name == "IfcWall" || type_name == "IfcWallStandardCase" || type_name == "IfcSlab"
+        || type_name == "IfcRoof" || type_name == "IfcColumn"
+}
+
+/// Deterministic disposition report text: no clock, no host details, only the
+/// imported content and its typed outcomes. Re-importing the same file yields
+/// byte-identical text.
+pub fn render_report(report: ImportReport) -> str {
+    let out: str = ""
+    out.push("Scarpa IFC import disposition report (read-only; schema v6; no IFC export)\n")
+    out.push("source: ${report.file}\n")
+    out.push("sha256: ${report.sha256}\n")
+    out.push("schema: ${report.schema}\n")
+    out.push("exporter: ${report.exporter}\n")
+    out.push("length unit: ${report.length_unit} (${format_fixed(report.unit_um, 0)} micrometres per unit)\n")
+    out.push("STEP entity records: ${report.entity_records}; retained subset records: ${report.retained_records}\n")
+    let imported_boundaries: u64 = 0
+    let imported_openings: u64 = 0
+    for row in report.dispositions {
+        if row.status == "Imported" {
+            if is_boundary_type(row.ifc_type) { imported_boundaries += 1 }
+            if row.ifc_type == "IfcOpeningElement" { imported_openings += 1 }
+        }
+    }
+    out.push("levels: ${report.levels.len()}; imported boundary elements: ${imported_boundaries}; imported openings: ${imported_openings}; spaces: ${report.space_count} (with declared footprint: ${report.footprint_count})\n")
+    out.push("\nStoreys (ascending elevation; areas m2):\n")
+    for level in report.levels {
+        out.push("  ${level.level_id} '${level.name}' elevation ${level.elevation_um} um: ${level.space_count} spaces; footprint ${format_fixed(level.footprint_total_m2, 4)}; NetFloorArea ${format_fixed(level.net_total_m2, 4)} (${level.net_quantity_count} quantities); GrossFloorArea ${format_fixed(level.gross_total_m2, 4)}\n")
+    }
+    out.push("\nSpaces (declared footprint vs IFC BaseQuantities NetFloorArea / GrossFloorArea; areas m2):\n")
+    for s in report.spaces {
+        out.push("  #${s.step_id} '${s.display_name}' [${s.level_id}] ifc_name='${s.ifc_name}' long_name='${s.long_name}': footprint ${format_area(s.footprint_area_m2)}; NetFloorArea ${format_area(s.net_floor_area_m2)}; GrossFloorArea ${format_area(s.gross_floor_area_m2)}; net-vs-footprint ${format_delta(s.net_delta_m2)}")
+        if !s.note.is_empty() { out.push("; ${s.note}") }
+        out.push("\n")
+    }
+    out.push("\nTotals: ${report.space_count} spaces (${report.net_quantity_count} NetFloorArea quantities); footprint ${format_fixed(report.total_footprint_m2, 4)} m2; NetFloorArea ${format_fixed(report.total_net_floor_area_m2, 4)} m2; GrossFloorArea ${format_fixed(report.total_gross_floor_area_m2, 4)} m2\n")
+    out.push("\nDoor widths (IfcDoor OverallWidth attribute, metres):\n")
+    for row in report.door_widths {
+        let width_text = match row.width_m { .Some(value) => "${format_fixed(value, 3)} m", .None => "not declared" }
+        out.push("  #${row.step_id} '${row.name}': ${width_text}\n")
+    }
+    out.push("\nDisposition by IFC type (Imported / Unsupported(reason) / Skipped(reason)):\n")
+    let type_order: [str] = [
+        "IfcWall", "IfcWallStandardCase", "IfcSlab", "IfcRoof", "IfcColumn",
+        "IfcOpeningElement", "IfcDoor", "IfcWindow", "IfcSpace",
+        "IfcBeam", "IfcStair", "IfcStairFlight", "IfcRailing", "IfcFurnishingElement", "IfcFurniture",
+        "IfcCovering", "IfcMember", "IfcFooting", "IfcPile", "IfcPlate", "IfcCurtainWall",
+        "IfcBuildingElementProxy", "IfcBuildingElementPart", "IfcRamp", "IfcRampFlight", "IfcTransportElement",
+        "IfcEnergyConversionDevice", "IfcFlowTerminal", "IfcFlowSegment", "IfcFlowFitting", "IfcFlowController",
+        "IfcDistributionControlElement", "IfcFlowMovingDevice", "IfcFlowStorageDevice", "IfcFlowTreatmentDevice",
+        "IfcSanitaryTerminal", "IfcLamp", "IfcPipeSegment", "IfcDuctSegment", "IfcCableSegment",
+        "IfcSpaceHeater", "IfcValve", "IfcPump", "IfcCoil", "IfcFan", "IfcBoiler", "IfcChiller",
+        "IfcFlowMeter", "IfcDamper", "IfcFilter", "IfcJunctionBox", "IfcLightFixture",
+        "IfcElectricAppliance", "IfcOutlet", "IfcSwitchingDevice", "IfcProtectiveDevice", "IfcDistributionElement",
+    ]
+    for type_name in type_order {
+        let total: u64 = 0
+        let imported: u64 = 0
+        let unsupported: u64 = 0
+        let skipped: u64 = 0
+        for row in report.dispositions {
+            if row.ifc_type == type_name {
+                total += 1
+                if row.status == "Imported" { imported += 1 }
+                else if row.status == "Unsupported" { unsupported += 1 }
+                else if row.status == "Skipped" { skipped += 1 }
+            }
+        }
+        if total == 0 { continue }
+        out.push("  ${type_name}: ${total} total; ${imported} imported; ${unsupported} unsupported; ${skipped} skipped\n")
+        for row in report.dispositions {
+            if row.ifc_type == type_name {
+                if row.status == "Imported" {
+                    out.push("    #${row.step_id} '${row.ifc_name}': Imported -> ${row.entity_id}\n")
+                } else {
+                    out.push("    #${row.step_id} '${row.ifc_name}': ${row.status} (${row.reason})\n")
+                }
+            }
+        }
+    }
+    out.push("\nSummary: ${report.dispositions.len()} tracked entities: ${report.imported_count} imported, ${report.unsupported_count} unsupported, ${report.skipped_count} skipped (out of scope)\n")
+    out.push("Limits: read-only import; IFC2X3/IFC4 subset only; no IFC export; no B-rep, mapped, boolean, NURBS, tessellated, swept-disk, MEP, colours, property sets beyond BaseQuantities, or georeferencing; no conductivity or density is claimed from IFC; IFC carries no sheets or views.\n")
+    out.push("Design digest: ${report.design_digest}\n")
+    out
+}

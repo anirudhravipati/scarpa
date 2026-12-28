@@ -185,6 +185,8 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("  scarpa edit-layer BUILDING.json TARGET_ID LAYER_INDEX thickness VALUE_UM OUT.json   set one coupled layer thickness (micrometres) and move its geometry")?
     emit_line("  scarpa edit-layer BUILDING.json TARGET_ID LAYER_INDEX material MATERIAL_ID OUT.json   swap one coupled layer material")?
     emit_line("    TARGET_ID: a wall/column/slab type id (every instance re-resolves) or an authored EnvelopeCoupled element id")?
+    emit_line("  scarpa import-ifc FILE.ifc SAVED.json [REPORT.txt]  read-only IFC2X3/IFC4 subset import to a schema v6 building + disposition report")?
+    emit_line("    subset: IfcProject/IfcSite/IfcBuilding/IfcBuildingStorey/IfcSpace, walls, slabs, roofs, columns, doors, windows, openings; no IFC export")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
@@ -652,6 +654,34 @@ fn edit_layer_command(arguments: Vec<str>, field: str, command: scarpa.sdk.Comma
     }
 }
 
+/// `import-ifc`: read-only IFC2X3/IFC4 subset import. Computes the building
+/// and the disposition report before writing anything; a typed failure writes
+/// no output file. Usage errors exit 2 through dispatch.
+fn import_ifc_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let out_path = arguments[2].clone()
+    let text = std.sys.Fs.read_text(path)?
+    let attempt = try { scarpa.ifc.import_ifc(text, path)? }
+    match attempt {
+        .Ok(outcome) => {
+            let encoded_attempt = try { scarpa.model.Building.to_json(outcome.building)? }
+            match encoded_attempt {
+                .Ok(encoded) => {
+                    let report_text = scarpa.ifc.render_report(outcome.report.clone())
+                    std.sys.write_text(out_path, encoded)?
+                    let report_part = if arguments.len() == 4 {
+                        std.sys.write_text(arguments[3], report_text)?
+                        " and report ${arguments[3]}"
+                    } else { "" }
+                    emit_line("Imported ${outcome.report.schema} ${path} -> ${outcome.building.id}: ${outcome.report.levels.len()} levels, ${outcome.report.space_count} spaces, ${outcome.report.imported_count} imported, ${outcome.report.unsupported_count} unsupported, ${outcome.report.skipped_count} skipped; design ${hash12(outcome.report.design_digest)}; wrote ${out_path}${report_part}")?
+                },
+                .Err(error) => fail_document("import-ifc", path, error)?,
+            }
+        },
+        .Err(error) => fail_document("import-ifc", path, error)?,
+    }
+}
+
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa.json")?)?; 0 }
     else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
@@ -764,6 +794,14 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
                 },
                 .None => reject_input("edit-layer LAYER_INDEX must be a nonnegative integer layer index"),
             }
+        }
+    }
+    else if arguments[0] == "import-ifc" {
+        if arguments.len() < 3 || arguments.len() > 4 {
+            reject_input("import-ifc needs FILE.ifc, SAVED.json and optional REPORT.txt")
+        } else {
+            import_ifc_command(arguments)?
+            0
         }
     }
     else if arguments.len() == 1 { report(load_diagnostic(arguments[0])?)?; 0 }

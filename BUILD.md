@@ -1,6 +1,6 @@
 # Building and verifying Scarpa Core v2
 
-This is the build guide for `feature/scarpa-phase7-material-assembly` (the Phase 1–6 checkpoint sections below are historical records of those milestones). It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md), for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md) for types, instances and parametric families (schema v6) [docs/phase6-families.md](docs/phase6-families.md), and for assemblies and materials depth (declared density and mass, the materials schedule, coupled layer edits) [docs/phase7-assemblies.md](docs/phase7-assemblies.md).
+This is the build guide for `feature/scarpa-phase8-ifc-import` (the Phase 1–7 checkpoint sections below are historical records of those milestones). It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md), for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md) for types, instances and parametric families (schema v6) [docs/phase6-families.md](docs/phase6-families.md), for assemblies and materials depth (declared density and mass, the materials schedule, coupled layer edits) [docs/phase7-assemblies.md](docs/phase7-assemblies.md), and for read-only IFC2X3/IFC4 subset import (STEP reader, disposition report, corpus QA gates, loss map and limits) [docs/phase8-ifc-import.md](docs/phase8-ifc-import.md).
 
 ## Toolchain
 
@@ -53,7 +53,7 @@ blood lint src tests
 
 # Native CLI.
 New-Item -ItemType Directory -Force build
-blood build -o build/scarpa-phase7.exe
+blood build -o build/scarpa-phase8.exe
 ```
 
 Do not substitute the VM test engine for the native suite: this branch uses host-backed shared world state and deterministic native effects. WebAssembly and other compiler/toolchain versions are not part of the validation claim.
@@ -108,6 +108,11 @@ blood run -- examples/insulated-wall.scarpa.json
 .\build\scarpa-phase7.exe edit-layer examples\insulated-wall.scarpa.json wall-south 1 thickness 200000 build\wall-edited.json
 .\build\scarpa-phase7.exe edit-layer examples\insulated-wall.scarpa.json wall-south 1 material brick build\wall-brick.json
 
+# Phase 8 read-only IFC import: synthetic IFC4 fixture to a schema-v6 building
+# plus a deterministic disposition report (no IFC export).
+.\build\scarpa-phase8.exe import-ifc examples\ifc\synthetic-ifc4.ifc build\g1.json build\g1-report.txt
+.\build\scarpa-phase8.exe import-ifc examples\ifc\synthetic-ifc4-mm.ifc build\g1-mm.json build\g1-mm-report.txt
+
 # Deterministic orthographic SVG diagnostic of the evaluated model on the core Scene.
 .\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
 .\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
@@ -115,6 +120,8 @@ blood run -- examples/insulated-wall.scarpa.json
 .\build\scarpa-phase2.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
 .\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
+
+`import-ifc FILE.ifc SAVED.json [REPORT.txt]` is a read-only IFC2X3/IFC4 subset import: an ISO 10303-21 STEP tokenizer plus the bounded entity/geometry subset emits an ordinary validated schema-v6 building saved to `SAVED.json` and a deterministic text disposition report saved to `REPORT.txt` when given. It imports `IfcProject`/`IfcSite`/`IfcBuilding`/`IfcBuildingStorey` levels, `IfcSpace` declarations with optional footprints from FootPrint curves or horizontal SweptSolid profiles, space `NetFloorArea`/`GrossFloorArea` quantities from `BaseQuantities`-named quantity sets, axis-aligned rectangular vertical `IfcExtrudedAreaSolid` walls/slabs/roofs/columns, and `IfcDoor`/`IfcWindow`-filled `IfcOpeningElement` cuts on unrotated X-running wall hosts; every other in-scope entity is a typed `Unsupported(reason)` disposition, recognised out-of-scope product types (beams, stairs, railings, furnishings, coverings, members, footings, MEP, …) are counted `Skipped(out of scope)`, and units are metre / millimetre / centimetre to exact micrometres. There is no IFC export; arbitrary yaws are frames and openings on rotated hosts are Unsupported; no conductivity or density is claimed from IFC (one labelled placeholder opening material only). Non-IFC2X3/IFC4 schemas and malformed STEP fail typed (`scarpa import-ifc for <path>: …`, exit 1, no output file); usage errors exit 2. See [docs/phase8-ifc-import.md](docs/phase8-ifc-import.md) for the readonly/import-export boundary, loss map, QA gates and corpus NOTICE.
 
 `load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `elevation:<+x|-x|+y|-y>`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `elevation:+y`, `elevation:+x` and `elevation:-x` are the other three principal elevations, named by the side seen (its outward normal is the direction; `elevation:-y` resolves to the same core view as bare `elevation`), with no interpreted site north so no compass names; unknown or malformed elevation directions (`elevation:+z`, `elevation:up`, `elevation:`) return usage error 2. `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances|materials` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals; types: every declared element type in declaration order with its instance count and closed-form total area/volume on a stated per-kind basis — no cross-kind sum; instances: the declared family instances grouped by declared type order with origin, yaw, host, populated override fields and the per-instance area/volume that sum into the type rows; materials: every declared material in declaration order with declared conductivity and density, closed-form total volume of the uniform constant layer stacks (opening infill panes included, rooms excluded), mass from declared density, cost and embodied carbon — a missing declared density or non-uniform stack prints `not claimed` and is never silently summed). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff|types|instances|materials`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. `edit-type BUILDING.json TYPE_ID PARAMETER VALUE_UM SAVED.json` edits one numeric family type parameter (`length|width|depth|height|sill`, integer micrometres) through the SDK `edit-type` v1 command: it validates the type, re-resolves every instance of that type, validates the candidate, writes the declared projection to `SAVED.json` and prints one line naming the type, the parameter change, the affected instance count and the before/after design digest; a typed failure prints `scarpa edit-type for <path>: …` and writes no file, and an unknown parameter or non-integer value is usage error 2. `edit-layer BUILDING.json TARGET_ID LAYER_INDEX thickness VALUE_UM SAVED.json` or `edit-layer BUILDING.json TARGET_ID LAYER_INDEX material MATERIAL_ID SAVED.json` edits one layer of a coupled build-up through the SDK `edit-layer` v1 command: a wall/column/slab type id (the type thickness becomes the layer sum; every instance re-resolves) or an authored EnvelopeCoupled element id (outer prism and declared opening cuts move by the stack delta on the inward side, datum face fixed); it prints the target kind, layer, before/after value, affected instance count and before/after design digest, a typed failure prints `scarpa edit-layer for <path>: …` and writes no file, and bad arity, field, layer index or value are usage error 2. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules, and [Phase 3 P1-exit gaps](docs/phase3-p1-exit.md) for the four principal elevations, the schema-v5 documented-reconstruction provenance channel and the GP-01b HAPCo House, 644 Lanai Avenue fixture (with its register at [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md)). Also the GP-01b source-fact corrections of 2026-12-28 re-pinned that fixture's digest to `5edc9313d1a6` (see the fixture doc's HABS-internal source conflict register).
 
@@ -1019,3 +1026,81 @@ build\scarpa-phase7.exe` ok, `BLOOD_NO_VERDICT_CACHE=1 blood test
 pre-existing + 16 Phase 7 tests; one existing CLI example usage-message
 assertion gained the new example name, nothing else in the existing tests
 changed).
+## Phase 8 — read-only IFC import (IFC2X3 + IFC4 subset, STEP)
+
+Full detail: [docs/phase8-ifc-import.md](docs/phase8-ifc-import.md) (reader
+layers, subset table, disposition format, G1–G4 QA gates, loss map, corpus
+NOTICE and honest limits). Schema stays **v6**: the only addition is the
+optional `Building.import_source { file, sha256, schema, exporter }`
+provenance record, omitted from JSON when absent and excluded from the design
+fingerprint, so all eleven existing design digests are unchanged and no
+existing committed artifact is modified.
+
+- **Module and CLI**: new `src/ifc.blood` (`scarpa.ifc.parse_step`,
+  `sha256_hex`, `import_ifc`, `render_report`) and `scarpa import-ifc
+  FILE.ifc SAVED.json [REPORT.txt]`. Read-only: **no IFC export**, so D8 is
+  capped at 2 (restricted working).
+- **Reader**: ISO 10303-21 tokenizer with header (`FILE_SCHEMA`,
+  `FILE_NAME`), `#id=TYPE(args);`, strings/escapes, `.ENUM.`, lists,
+  `$`/`*`, comments; every `#id` is checked so a dangling `#ref` is a typed
+  parse error naming the entity id and line. IFC2X3 and IFC4 only; any other
+  schema is refused typed.
+- **Subset**: spatial structure (`IfcProject → IfcSite → IfcBuilding →
+  IfcBuildingStorey`, aggregates/containment/placement chains), `IfcSpace`
+  (names, optional footprints, `NetFloorArea`/`GrossFloorArea` from
+  `BaseQuantities`-named sets), `IfcWall`/`IfcWallStandardCase`, `IfcSlab`
+  FLOOR/ROOF/BASESLAB, `IfcRoof`, `IfcColumn`, `IfcDoor`, `IfcWindow`,
+  `IfcOpeningElement` + voids/fills relations, `IfcLocalPlacement`,
+  `IfcAxis2Placement2D/3D`, SI length units metre / MILLI / CENTI → exact
+  micrometres.
+- **Geometry subset only**: `IfcExtrudedAreaSolid` with
+  `IfcRectangleProfileDef` or `IfcArbitraryClosedProfileDef(IfcPolyline)`
+  axis-aligned rectangular profile and vertical extrusion. Skewed profiles,
+  sloped slabs, Clipping/boolean results, mapped, B-rep, surface, curved,
+  tessellated or NURBS geometry are typed `Unsupported(reason)` per entity in
+  the disposition report, never approximated. Arbitrary yaws are `Frame`s;
+  openings on rotated hosts (or non-X-running hosts / non-spanning volumes)
+  are `Unsupported`. Stairs/railings/furnishings/coverings/beams (and other
+  recognised out-of-scope product types) are counted `Skipped(out of scope)`.
+- **Fixtures**: committed synthetic `examples/ifc/synthetic-ifc4.ifc`
+  (2 levels, 2 spaces, wall + opening/door + slab + 1 skipped beam, digest
+  `88b0649070c6 …`), `synthetic-ifc4-mm.ifc` (3000 mm × 200 mm wall →
+  3 000 000 × 200 000 µm), `synthetic-ifc4-cm.ifc`, and the malformed
+  variants `malformed-bad-ref.ifc`, `malformed-schema.ifc`,
+  `malformed-curved-profile.ifc`, `malformed-opened-rotated.ifc`. Corpus
+  files stay outside the repo in `..\scarpa-corpus-cache\ifc` (or
+  `SCARPA_IFC_CORPUS_DIR`); the real-file tests verify SHA-256 and print an
+  explicit `asset unavailable` skip when absent/mismatched.
+- **QA gates**: G1 synthetic exact import + digest + mm/cm + typed malformed
+  refusals; G2 FZK Haus (2 levels, 7 spaces with names, ground-floor
+  101.3856 / 98.8332 m² against oracle 101.3851 / 98.8271 ±0.05, Galerie
+  107.16 / 74.5092, totals 208.5456 / 173.3424, 7 NetFloorArea comparisons,
+  counts 13 walls / 5 doors / 11 windows / 4 slabs / 17 openings
+  imported-or-disposed); G3 Duplex (4 levels, 21 spaces A101–R301 exact,
+  57 walls / 14 doors / 24 windows / 1 roof / 21 slabs / 50 openings, 8
+  beams + 2 stairs + 4 railings + 61 furnishing + 13 coverings skipped);
+  G4 stretch counters in the Phase 8 doc.
+- **D7**: `scripts/performance-ifc.ps1` (`import-fzk`, `import-duplex`, 1
+  warm-up + 21 runs, nearest-rank p50/p95/p99, peak WS, hash-checked inputs,
+  "one host's recording, not a benchmark claim") and rows in
+  [docs/performance.md](docs/performance.md) § Phase 8.
+- **Honest limits added in Phase 8**: read-only with no IFC export
+  (round-trip deferred; D8 capped at 2); IFC2X3/IFC4 only (not IFC4x3 or
+  IFC2X2); listed entities and the axis-aligned rectangle geometry subset
+  only; no `IfcMappedItem`, boolean results, B-rep, NURBS, swept-disk,
+  tessellated, `IfcBooleanClippingResult`, zones/groups/type objects, MEP,
+  colours, property sets beyond space area quantities, or georeferencing
+  (site coordinates used as given); no conductivity/density claim from IFC
+  (layers are not read; a single labelled placeholder opening material fills
+  the schema slot) so D5 stays thin on imported files; IFC carries no sheets
+  or views (D4 on imported files is Scarpa-generated only); units metre/mm/cm
+  only.
+
+Validation: `blood pkg fetch` (2 verified dependencies; unchanged),
+`blood check --all-errors` ok, `blood lint src tests` 0 findings, `blood
+build -o build\scarpa-phase8.exe` ok, `BLOOD_NO_VERDICT_CACHE=1 blood test
+--all-reaching --engine native --timeout 300` → **234 of 234 passed** (224
+pre-existing + 10 Phase 8 tests). All eleven existing digests unchanged and
+no existing committed artifact modified; D7 rows and D8 evidence are in
+[docs/phase8-ifc-import.md](docs/phase8-ifc-import.md) and
+[docs/performance.md](docs/performance.md).

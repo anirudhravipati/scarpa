@@ -1,0 +1,660 @@
+/// Phase 8: read-only IFC import (IFC2X3 / IFC4 subset, STEP).
+///
+/// Synthetic G1 fixture and malformed variants are committed; real-file gates
+/// (FZK Haus, Duplex) read the pinned corpus from the sibling cache directory
+/// `../scarpa-corpus-cache/ifc` (or SCARPA_IFC_CORPUS_DIR), verify SHA-256 and
+/// report an explicit `asset unavailable` skip when the cache or a matching
+/// file is absent — never a silent pass. Corpus files are never committed.
+namespace scarpa.phase8_tests
+
+const SYNTHETIC: str = "examples/ifc/synthetic-ifc4.ifc"
+const SYNTHETIC_MM: str = "examples/ifc/synthetic-ifc4-mm.ifc"
+const SYNTHETIC_CM: str = "examples/ifc/synthetic-ifc4-cm.ifc"
+const SYNTHETIC_SHA: str = "76d75967fb549b5d3000ec65ff7ab02b6067be533f99cc079e2b2037180bd21a"
+const SYNTHETIC_DIGEST: str = "88b0649070c69f01baef4f6d2b277a4d3e45ec43ff5724c7369d7f0c7be532de"
+const FZK_SHA: str = "70cc8ff245fc0894201d96496c031005a5cbd7a96b22d8a1b87c5a883fb77994"
+const DUPLEX_SHA: str = "707a032566dee8e969a44d95509be46d646440e2443624709f8d3ae2b45f4656"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn validate_outcome(building: scarpa.model.Building) -> str {
+    let attempt = try { building.validate()? }
+    match attempt {
+        .Ok(_) => "ok",
+        .Err(error) => model_error_label(error),
+    }
+}
+
+fn model_error_label(error: scarpa.model.ModelError) -> str {
+    match error {
+        scarpa.model.ModelError.InvalidModel { detail } => "InvalidModel :: ${detail}",
+        scarpa.model.ModelError.Unsupported { feature, detail } => "Unsupported :: ${feature} :: ${detail}",
+        scarpa.model.ModelError.UnknownId { kind, id } => "UnknownId :: ${kind} :: ${id}",
+        scarpa.model.ModelError.InvalidSequence { expected, found } => "sequence :: ${expected} :: ${found}",
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => "tick :: ${previous} :: ${found}",
+    }
+}
+
+fn import_attempt(text: str, label: str) -> Result<scarpa.ifc.ImportOutcome, scarpa.model.ModelError> {
+    try { scarpa.ifc.import_ifc(text, label)? }
+}
+
+fn parse_attempt(text: str) -> Result<scarpa.ifc.StepFile, scarpa.ifc.StepParseError> {
+    try { scarpa.ifc.parse_step(text)? }
+}
+
+fn count_type(rows: [scarpa.ifc.DispositionRow], type_name: str) -> u64 {
+    let count: u64 = 0
+    for row in rows { if row.ifc_type == type_name { count += 1 } }
+    count
+}
+
+fn count_status(rows: [scarpa.ifc.DispositionRow], type_name: str, status: str) -> u64 {
+    let count: u64 = 0
+    for row in rows { if row.ifc_type == type_name && row.status == status { count += 1 } }
+    count
+}
+
+fn first_reason(rows: [scarpa.ifc.DispositionRow], type_name: str, status: str) -> str {
+    for row in rows {
+        if row.ifc_type == type_name && row.status == status { return row.reason.clone() }
+    }
+    ""
+}
+
+fn corpus_dir() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("SCARPA_IFC_CORPUS_DIR") {
+        .Some(value) => if !value.trim().is_empty() { value.trim().clone() } else { "../scarpa-corpus-cache/ifc" },
+        .None => "../scarpa-corpus-cache/ifc",
+    }
+}
+
+fn corpus_text(name: str, expected_sha: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let path = std.path.join(corpus_dir(), name)
+    let exists = match try { std.sys.Fs.exists(path)? } {
+        .Ok(value) => value,
+        .Err(_) => false,
+    }
+    if !exists {
+        std.sys.Stdio.eprintln("asset unavailable: ${path} (IFC corpus cache absent; SHA-256 gate skipped, not passed)")
+        return .None
+    }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("asset unavailable: ${path} (file unreadable; SHA-256 gate skipped, not passed)")
+            return .None
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("asset unavailable: ${path} (file not UTF-8 text; SHA-256 gate skipped, not passed)")
+            return .None
+        },
+    }
+    let actual = scarpa.ifc.sha256_hex(text)
+    if actual != expected_sha {
+        std.sys.Stdio.eprintln("asset unavailable: ${path} (SHA-256 mismatch; got ${actual}, expected ${expected_sha}; gate skipped, not passed)")
+        return .None
+    }
+    .Some(text)
+}
+
+fn space_row(rows: [scarpa.ifc.SpaceQaRow], display_name: str) -> Option<scarpa.ifc.SpaceQaRow> {
+    for row in rows {
+        if row.display_name == display_name { return .Some(row.clone()) }
+    }
+    .None
+}
+
+fn create_build_dir() -> () needs { std.sys.Fs } {
+    std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+}
+
+// ------------------------------------------------------------------ tests
+
+test "STEP tokenizer: header, entities, escapes, enums, lists, null/derived, comments and typed errors" {
+    assert scarpa.ifc.sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    assert scarpa.ifc.sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    let text = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');\nFILE_NAME('f.ifc','2026-01-01',('A'),('B'),'origin system','preprocessor','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n/* comment with #999 and ); inside */\n#1=IFCCARTESIANPOINT((1.,2.,3.));\n#2=IFCDIRECTION((0.,0.,1.));\n#3=IFCLOCALPLACEMENT($,#4);\n#4=IFCAXIS2PLACEMENT3D(#1,$,#2);\n#5=IFCWALL('g1',#7,'K\\X2\\00FC\\X0\\che','o''clock',$,#3,$,$,$);\n#6=IFCSLAB('g2',#7,.FLOOR.,IFCLABEL('typed'),.T.);\n#7=IFCOWNERHISTORY($,$,$,$,$,$,$,0);\nENDSEC;\nEND-ISO-10303-21;\n"
+    let file = scarpa.ifc.parse_step(text)?
+    assert file.schema == "IFC4"
+    assert file.total_entities == 7
+    assert file.entities.len() == 6
+    assert file.file_name.len() > 4
+    assert file.file_name[4] == "origin system"
+    let wall_found = false
+    let slab_found = false
+    let placement_found = false
+    let axis_found = false
+    for entity in file.entities {
+        if entity.kind == "IFCWALL" {
+            wall_found = true
+            assert entity.id == 5
+            assert entity.line > 0
+            match entity.args[2] {
+                .Text { value } => assert value == "Küche",
+                _ => assert false,
+            }
+            match entity.args[3] {
+                .Text { value } => assert value == "o'clock",
+                _ => assert false,
+            }
+            match entity.args[4] { .Null => {}, _ => assert false }
+        }
+        if entity.kind == "IFCSLAB" {
+            slab_found = true
+            match entity.args[2] { .Enum { name } => assert name == "FLOOR", _ => assert false }
+            match entity.args[3] {
+                .Typed { name, items } => {
+                    assert name == "IFCLABEL"
+                    assert items.len() == 1
+                    match items[0] { .Text { value } => assert value == "typed", _ => assert false }
+                },
+                _ => assert false,
+            }
+            match entity.args[4] { .Enum { name } => assert name == "T", _ => assert false }
+        }
+        if entity.kind == "IFCLOCALPLACEMENT" {
+            placement_found = true
+            match entity.args[0] { .Null => {}, _ => assert false }
+            match entity.args[1] { .Ref { id } => assert id == 4, _ => assert false }
+        }
+        if entity.kind == "IFCAXIS2PLACEMENT3D" {
+            axis_found = true
+            match entity.args[1] { .Null => {}, _ => assert false }
+            match entity.args[2] { .Ref { id } => assert id == 2, _ => assert false }
+        }
+    }
+    assert wall_found && slab_found && placement_found && axis_found
+    // Negative controls: dangling reference, malformed number, duplicate id.
+    let bad_ref = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCCARTESIANPOINT((1.,2.,3.));\n#2=IFCLOCALPLACEMENT($,#99);\nENDSEC;\nEND-ISO-10303-21;\n"
+    match parse_attempt(bad_ref) {
+        .Ok(_) => assert false,
+        .Err(error) => {
+            assert error.entity_id == 2
+            assert error.line > 0
+            assert error.detail.contains("reference #99")
+        },
+    }
+    let bad_number = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCCARTESIANPOINT((1.2.3));\nENDSEC;\nEND-ISO-10303-21;\n"
+    match parse_attempt(bad_number) {
+        .Ok(_) => assert false,
+        .Err(error) => {
+            assert error.entity_id == 1
+            assert error.line > 0
+            assert error.detail.contains("malformed number")
+        },
+    }
+    let duplicate = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCCARTESIANPOINT((1.,2.));\n#1=IFCCARTESIANPOINT((3.,4.));\nENDSEC;\nEND-ISO-10303-21;\n"
+    match parse_attempt(duplicate) {
+        .Ok(_) => assert false,
+        .Err(error) => {
+            assert error.entity_id == 1
+            assert error.detail.contains("duplicate")
+        },
+    }
+}
+
+test "synthetic IFC4 fixture imports exactly: 2 levels, 2 spaces, wall+opening+door+slab, exact areas and digest" {
+    provide { std.sys.SystemFs } {
+        let path = SYNTHETIC.clone()
+        let text = read(path)?
+        let outcome = scarpa.ifc.import_ifc(text, path)?
+        let building = outcome.building
+        let report = outcome.report
+        assert report.schema == "IFC4"
+        assert report.sha256 == SYNTHETIC_SHA
+        assert report.sha256 == scarpa.ifc.sha256_hex(text)
+        assert report.length_unit == "metre"
+        assert report.unit_um == 1_000_000.0
+        assert report.design_digest == SYNTHETIC_DIGEST
+        assert building.design_hash() == SYNTHETIC_DIGEST
+        match building.import_source {
+            .Some(source) => {
+                assert source.file == path
+                assert source.sha256 == SYNTHETIC_SHA
+                assert source.schema == "IFC4"
+                assert source.exporter == "Scarpa synthetic IFC fixture"
+            },
+            .None => assert false,
+        }
+        // Two storeys with exact elevations and heights.
+        assert building.levels.len() == 2
+        assert building.levels[0].id == "ground-floor" && building.levels[0].name == "Ground floor"
+        assert building.levels[0].elevation_um == 0
+        assert (building.levels[0].storey_height_um ?? -1) == 3_000_000
+        assert building.levels[1].id == "upper-floor" && building.levels[1].name == "Upper floor"
+        assert building.levels[1].elevation_um == 3_000_000
+        assert building.levels[1].storey_height_um.is_none()
+        // Two spaces with exact areas and quantity comparison rows.
+        assert report.space_count == 2
+        assert report.footprint_count == 2
+        assert report.net_quantity_count == 2 && report.gross_quantity_count == 2
+        assert close(report.total_footprint_m2, 44.0, 1.0e-9)
+        assert close(report.total_net_floor_area_m2, 41.75, 1.0e-9)
+        assert close(report.total_gross_floor_area_m2, 44.0, 1.0e-9)
+        let living = space_row(report.spaces, "Living")
+        assert living.is_some()
+        let living_row = living ?? report.spaces[0].clone()
+        assert living_row.ifc_name == "Living" && living_row.long_name == "Living room"
+        assert living_row.level_id == "ground-floor"
+        assert close(living_row.footprint_area_m2 ?? 0.0, 24.0, 1.0e-9)
+        assert close(living_row.net_floor_area_m2 ?? 0.0, 22.5, 1.0e-9)
+        assert close(living_row.gross_floor_area_m2 ?? 0.0, 24.0, 1.0e-9)
+        assert close(living_row.net_delta_m2 ?? 0.0, -1.5, 1.0e-9)
+        let study = space_row(report.spaces, "Study")
+        assert study.is_some()
+        let study_row = study ?? report.spaces[1].clone()
+        assert study_row.level_id == "upper-floor"
+        assert close(study_row.footprint_area_m2 ?? 0.0, 20.0, 1.0e-9)
+        assert close(study_row.net_floor_area_m2 ?? 0.0, 19.25, 1.0e-9)
+        assert close(study_row.net_delta_m2 ?? 0.0, -0.75, 1.0e-9)
+        let living_report = scarpa.spaces.space_report(building, living_row.entity_id)?
+        assert living_report.declared_footprint
+        assert close(living_report.floor_area_m2 ?? 0.0, 24.0, 1.0e-9)
+        assert living_report.boundary_count > 0
+        let study_report = scarpa.spaces.space_report(building, study_row.entity_id)?
+        assert study_report.declared_footprint
+        assert close(study_report.floor_area_m2 ?? 0.0, 20.0, 1.0e-9)
+        // Exact disposition counts by IFC type and status.
+        assert count_type(report.dispositions, "IfcWallStandardCase") == 1
+        assert count_status(report.dispositions, "IfcWallStandardCase", "Imported") == 1
+        assert count_status(report.dispositions, "IfcSlab", "Imported") == 1
+        assert count_status(report.dispositions, "IfcOpeningElement", "Imported") == 1
+        assert count_status(report.dispositions, "IfcDoor", "Unsupported") == 1
+        assert count_status(report.dispositions, "IfcSpace", "Imported") == 2
+        assert count_status(report.dispositions, "IfcBeam", "Skipped") == 1
+        assert report.imported_count == 5 && report.unsupported_count == 1 && report.skipped_count == 1
+        // The wall carries one Door opening cut and the exact evaluated volumes.
+        assert building.entities.openings.len() == 1
+        let opening = building.entities.openings[0].value
+        assert opening.kind == .Door
+        assert opening.host_entity_id == "ifc-wallstandardcase-140"
+        assert (opening.cut_node_id ?? 99) == 1
+        assert opening.min_u_um == 3_000_000 && opening.min_v_um == 0
+        assert opening.width_um == 1_000_000 && opening.height_um == 2_100_000
+        let wall_report = scarpa.quantities.element_report(building, "ifc-wallstandardcase-140")?
+        assert close(wall_report.gross_volume_m3, 3.6, 1.0e-9)
+        assert close(wall_report.net_volume_m3, 3.18, 1.0e-9)
+        assert close(wall_report.removed_volume_m3, 0.42, 1.0e-9)
+        assert close(wall_report.opening_area_m2, 2.1, 1.0e-9)
+        assert wall_report.openings.len() == 1
+        let slab_report = scarpa.quantities.element_report(building, "ifc-slab-120")?
+        assert close(slab_report.net_volume_m3, 16.0, 1.0e-9)
+        assert close(slab_report.plan_area_m2, 80.0, 1.0e-9)
+        // Door width parsed from IfcDoor OverallWidth.
+        assert report.door_widths.len() == 1
+        assert close(report.door_widths[0].width_m ?? 0.0, 1.0, 1.0e-9)
+    }
+}
+
+test "unit conversion: millimetre and centimetre fixtures give exact micrometre geometry" {
+    provide { std.sys.SystemFs } {
+        let mm_text = read(SYNTHETIC_MM.clone())?
+        let mm = scarpa.ifc.import_ifc(mm_text, SYNTHETIC_MM.clone())?
+        assert mm.report.length_unit == "millimetre"
+        assert mm.report.unit_um == 1_000.0
+        assert mm.building.levels[1].elevation_um == 3_000_000
+        assert mm.building.entities.geometry.len() == 1
+        let component = mm.building.entities.geometry[0].value
+        match component.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                assert rectangle.min.x_um == 0 && rectangle.min.y_um == 0
+                assert rectangle.max.x_um == 3_000_000 && rectangle.max.y_um == 200_000
+                assert base_z_um == 0 && height_um == 2_500_000
+            },
+            _ => assert false,
+        }
+        let cm_text = read(SYNTHETIC_CM.clone())?
+        let cm = scarpa.ifc.import_ifc(cm_text, SYNTHETIC_CM.clone())?
+        assert cm.report.length_unit == "centimetre"
+        assert cm.report.unit_um == 10_000.0
+        assert cm.building.levels[1].elevation_um == 3_000_000
+        assert cm.building.entities.geometry.len() == 1
+        match cm.building.entities.geometry[0].value.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                assert rectangle.max.x_um == 3_000_000 && rectangle.max.y_um == 200_000
+                assert base_z_um == 0 && height_um == 2_500_000
+            },
+            _ => assert false,
+        }
+    }
+}
+
+test "malformed variants are typed refused: bad #ref, non-IFC schema, curved profile Unsupported, opening on rotated host Unsupported" {
+    provide { std.sys.SystemFs } {
+        // Bad reference: a hard typed STEP parse error naming the entity id and line.
+        let bad_ref = read("examples/ifc/malformed-bad-ref.ifc")?
+        match import_attempt(bad_ref, "malformed-bad-ref.ifc") {
+            .Ok(_) => assert false,
+            .Err(error) => match error {
+                .InvalidModel { detail } => {
+                    assert detail.contains("STEP parse error at line ")
+                    assert detail.contains("entity #130")
+                    assert detail.contains("#999999")
+                },
+                _ => assert false,
+            },
+        }
+        // Non-IFC2X3/IFC4 schema: a hard typed Unsupported refusal.
+        let bad_schema = read("examples/ifc/malformed-schema.ifc")?
+        match import_attempt(bad_schema, "malformed-schema.ifc") {
+            .Ok(_) => assert false,
+            .Err(error) => match error {
+                .Unsupported { feature, detail } => {
+                    assert feature == "IFC schema"
+                    assert detail.contains("IFC4X3")
+                },
+                _ => assert false,
+            },
+        }
+        // Curved profile: the file imports, the one wall is typed Unsupported (not approximated).
+        let curved = read("examples/ifc/malformed-curved-profile.ifc")?
+        let curved_outcome = scarpa.ifc.import_ifc(curved, "malformed-curved-profile.ifc")?
+        assert curved_outcome.building.entities.geometry.len() == 0
+        assert count_status(curved_outcome.report.dispositions, "IfcWallStandardCase", "Unsupported") == 1
+        let curved_reason = first_reason(curved_outcome.report.dispositions, "IfcWallStandardCase", "Unsupported")
+        assert curved_reason.contains("IFCCIRCLEPROFILEDEF")
+        assert curved_outcome.report.imported_count == 0
+        // Positive control: the valid fixture has one imported wall.
+        let valid = scarpa.ifc.import_ifc(read(SYNTHETIC.clone())?, SYNTHETIC.clone())?
+        assert count_status(valid.report.dispositions, "IfcWallStandardCase", "Imported") == 1
+        // Opening on a rotated host: the wall imports with a 90 degree frame; the opening is typed Unsupported.
+        let rotated = read("examples/ifc/malformed-opened-rotated.ifc")?
+        let rotated_outcome = scarpa.ifc.import_ifc(rotated, "malformed-opened-rotated.ifc")?
+        assert count_status(rotated_outcome.report.dispositions, "IfcWallStandardCase", "Imported") == 1
+        assert count_status(rotated_outcome.report.dispositions, "IfcOpeningElement", "Unsupported") == 1
+        let rotated_reason = first_reason(rotated_outcome.report.dispositions, "IfcOpeningElement", "Unsupported")
+        assert rotated_reason.contains("rotated host")
+        assert rotated_outcome.building.entities.openings.len() == 0
+        assert rotated_outcome.building.entities.geometry.len() == 1
+        let wall_component = rotated_outcome.building.entities.geometry[0].value
+        assert wall_component.source.frame.yaw_millidegrees == 90_000
+        assert wall_component.source.tree.root == 0
+    }
+}
+
+test "FZK Haus IFC4 gate: 2 levels, 7 spaces, exact areas and counts, 7 NetFloorArea comparisons" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let maybe_text = corpus_text("fzk_house_arc.ifc", FZK_SHA.clone())
+        match maybe_text {
+            .Some(text) => {
+                let outcome = scarpa.ifc.import_ifc(text, "fzk_house_arc.ifc")?
+                let building = outcome.building
+                let report = outcome.report
+                assert report.schema == "IFC4"
+                assert report.sha256 == FZK_SHA
+                assert building.levels.len() == 2
+                assert building.levels[0].name == "Erdgeschoss" && building.levels[0].elevation_um == 0
+                assert building.levels[1].name == "Dachgeschoss" && building.levels[1].elevation_um == 2_700_000
+                assert (building.levels[0].storey_height_um ?? -1) == 2_700_000
+                assert report.space_count == 7
+                assert report.spaces.len() == 7
+                assert report.footprint_count == 7
+                assert report.net_quantity_count == 7 && report.gross_quantity_count == 7
+                // All seven expected room names (ArchiCAD room Number in IfcSpace.Name, LongName display).
+                assert space_row(report.spaces, "Schlafzimmer") is .Some(_)
+                assert space_row(report.spaces, "Bad") is .Some(_)
+                assert space_row(report.spaces, "Buero") is .Some(_)
+                assert space_row(report.spaces, "Wohnen") is .Some(_)
+                assert space_row(report.spaces, "Flur") is .Some(_)
+                assert space_row(report.spaces, "Küche") is .Some(_)
+                assert space_row(report.spaces, "Galerie") is .Some(_)
+                // Ground-floor sums and the Galerie, against the oracle tolerances.
+                let ground = report.levels[0]
+                assert ground.name == "Erdgeschoss"
+                assert ground.space_count == 6
+                assert close(ground.footprint_total_m2, 101.3851, 0.05)
+                assert close(ground.net_total_m2, 98.8271, 0.05)
+                assert close(ground.gross_total_m2, 101.3851, 0.05)
+                let galerie = space_row(report.spaces, "Galerie")
+                assert galerie.is_some()
+                let galerie_row = galerie ?? report.spaces[0].clone()
+                assert close(galerie_row.footprint_area_m2 ?? 0.0, 107.16, 0.05)
+                assert close(galerie_row.net_floor_area_m2 ?? 0.0, 74.5092, 0.05)
+                assert close(report.total_net_floor_area_m2, 173.34, 0.05)
+                assert close(report.total_footprint_m2, 208.55, 0.05)
+                assert close(report.total_gross_floor_area_m2, 208.55, 0.05)
+                // Every space's declared footprint matches the closed-form space report.
+                let footprint_spaces: u64 = 0
+                for row in report.spaces {
+                    if row.footprint_area_m2 is .Some(area) {
+                        footprint_spaces += 1
+                        assert row.net_floor_area_m2.is_some()
+                        assert row.net_delta_m2.is_some()
+                        let declaration = scarpa.spaces.space_report(building, row.entity_id)?
+                        assert declaration.declared_footprint
+                        assert close(declaration.floor_area_m2 ?? -1.0, area, 1.0e-9)
+                    }
+                }
+                assert footprint_spaces == 7
+                // Counts by in-scope category (imported-or-disposed).
+                assert count_type(report.dispositions, "IfcWallStandardCase") == 13
+                assert count_type(report.dispositions, "IfcDoor") == 5
+                assert count_type(report.dispositions, "IfcWindow") == 11
+                assert count_type(report.dispositions, "IfcSlab") == 4
+                assert count_type(report.dispositions, "IfcOpeningElement") == 17
+                assert count_type(report.dispositions, "IfcSpace") == 7
+                let wall_total = count_status(report.dispositions, "IfcWallStandardCase", "Imported") + count_status(report.dispositions, "IfcWallStandardCase", "Unsupported") + count_status(report.dispositions, "IfcWallStandardCase", "Skipped")
+                assert wall_total == 13
+                assert count_status(report.dispositions, "IfcOpeningElement", "Imported") == 2
+                assert count_status(report.dispositions, "IfcOpeningElement", "Unsupported") == 15
+                assert count_status(report.dispositions, "IfcDoor", "Unsupported") == 5
+                assert count_status(report.dispositions, "IfcWindow", "Unsupported") == 11
+                // Parsed door widths (all five, from the IfcDoor OverallWidth attribute).
+                assert report.door_widths.len() == 5
+                let widths_ok = true
+                for row in report.door_widths {
+                    if !row.width_m.is_some() { widths_ok = false }
+                }
+                assert widths_ok
+                let rendered = scarpa.ifc.render_report(report)
+                assert rendered.contains("Galerie")
+                assert rendered.contains("IfcWallStandardCase: 13 total; 3 imported; 10 unsupported; 0 skipped")
+                assert rendered.contains("IfcOpeningElement: 17 total; 2 imported; 15 unsupported; 0 skipped")
+            },
+            .None => assert maybe_text.is_none(),
+        }
+    }
+}
+
+test "Duplex IFC2X3 gate: 4 levels, 21 spaces names A101-R301 exact, in-scope counts and out-of-scope skips" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let maybe_text = corpus_text("duplex_arc.ifc", DUPLEX_SHA.clone())
+        match maybe_text {
+            .Some(text) => {
+                let outcome = scarpa.ifc.import_ifc(text, "duplex_arc.ifc")?
+                let building = outcome.building
+                let report = outcome.report
+                assert report.schema == "IFC2X3"
+                assert report.sha256 == DUPLEX_SHA
+                // Four storeys ordered by elevation: T/FDN (-1.25), Level 1 (0), Level 2 (3.1), Roof (6.0).
+                assert building.levels.len() == 4
+                assert building.levels[0].name == "T/FDN" && building.levels[0].elevation_um == -1_250_000
+                assert building.levels[1].name == "Level 1" && building.levels[1].elevation_um == 0
+                assert building.levels[2].name == "Level 2" && building.levels[2].elevation_um == 3_100_000
+                assert building.levels[3].name == "Roof" && building.levels[3].elevation_um == 6_000_000
+                // 21 spaces with the exact IFC room names A101-R301.
+                assert report.space_count == 21
+                assert report.spaces.len() == 21
+                let expected_names: [str] = [
+                    "A101", "A102", "A103", "A104", "A105", "A201", "A202", "A203", "A204", "A205",
+                    "B101", "B102", "B103", "B104", "B105", "B201", "B202", "B203", "B204", "B205", "R301",
+                ]
+                for expected in expected_names {
+                    assert space_row(report.spaces, expected).is_some()
+                }
+                // In-scope category counts (imported-or-disposed): walls 1 + 56 = 57.
+                assert count_type(report.dispositions, "IfcWall") + count_type(report.dispositions, "IfcWallStandardCase") == 57
+                assert count_type(report.dispositions, "IfcDoor") == 14
+                assert count_type(report.dispositions, "IfcWindow") == 24
+                assert count_type(report.dispositions, "IfcRoof") == 1
+                assert count_type(report.dispositions, "IfcSlab") == 21
+                assert count_type(report.dispositions, "IfcOpeningElement") == 50
+                assert count_type(report.dispositions, "IfcSpace") == 21
+                for type_name in ["IfcWallStandardCase", "IfcDoor", "IfcWindow", "IfcSlab", "IfcOpeningElement", "IfcSpace"] {
+                    let total = count_type(report.dispositions, type_name)
+                    let status_sum = count_status(report.dispositions, type_name, "Imported") + count_status(report.dispositions, type_name, "Unsupported") + count_status(report.dispositions, type_name, "Skipped")
+                    assert status_sum == total
+                }
+                // Out-of-scope categories skipped and counted, never silently dropped.
+                assert count_status(report.dispositions, "IfcBeam", "Skipped") == 8
+                assert count_status(report.dispositions, "IfcStair", "Skipped") == 2
+                assert count_status(report.dispositions, "IfcRailing", "Skipped") == 4
+                assert count_status(report.dispositions, "IfcFurnishingElement", "Skipped") == 61
+                assert count_status(report.dispositions, "IfcCovering", "Skipped") == 13
+                // Also counted in the disposition (not gated): stair flights 2, members 4, footings 7.
+                assert count_status(report.dispositions, "IfcStairFlight", "Skipped") == 2
+                assert count_status(report.dispositions, "IfcMember", "Skipped") == 4
+                assert count_status(report.dispositions, "IfcFooting", "Skipped") == 7
+                // Parsed door widths reported (14 doors; the 1.25 m parse is reported in the evidence, not gated here).
+                assert report.door_widths.len() == 14
+                let declared_widths: u64 = 0
+                for row in report.door_widths {
+                    if row.width_m.is_some() { declared_widths += 1 }
+                }
+                assert declared_widths == 14
+                let rendered = scarpa.ifc.render_report(report)
+                assert rendered.contains("Door widths (IfcDoor OverallWidth attribute, metres):")
+                assert rendered.contains("#349 'R301' [roof]")
+            },
+            .None => assert maybe_text.is_none(),
+        }
+    }
+}
+
+test "determinism: re-import is byte-identical, digest stable, import_source excluded from design hash" {
+    provide { std.sys.SystemFs } {
+        let text = read(SYNTHETIC.clone())?
+        let first = scarpa.ifc.import_ifc(text, SYNTHETIC.clone())?
+        let second = scarpa.ifc.import_ifc(text, SYNTHETIC.clone())?
+        let first_json = scarpa.model.Building.to_json(first.building)?
+        let second_json = scarpa.model.Building.to_json(second.building)?
+        assert first_json == second_json
+        assert first.report.design_digest == second.report.design_digest
+        assert first.report.design_digest == SYNTHETIC_DIGEST
+        assert scarpa.ifc.render_report(first.report) == scarpa.ifc.render_report(second.report)
+        assert first_json.contains("\"import_source\"")
+        // import_source is file provenance, excluded from the design fingerprint.
+        let stripped = first.building.clone()
+        stripped.import_source = .None
+        assert stripped.design_hash() == first.building.design_hash()
+        let stripped_json = scarpa.model.Building.to_json(stripped)?
+        assert !stripped_json.contains("import_source")
+        assert validate_outcome(stripped) == "ok"
+    }
+}
+
+test "digest guard: all eleven existing design digests unchanged and import_source is additive" {
+    provide { std.sys.SystemFs } {
+        let wall = load("examples/insulated-wall.scarpa.json")?
+        let wave = load("examples/wave-field-roof.scarpa.json")?
+        let layered = load("examples/core-v2-fixtures/layered-wall.v2.json")?
+        let highrise = load("examples/core-v2-fixtures/highrise-topology.v2.json")?
+        let house = load("examples/ordinary-house.scarpa.json")?
+        let hapco = load("examples/hapco-house-26-4.scarpa.json")?
+        let school = load("examples/school-archetype.scarpa.json")?
+        let office = load("examples/office-archetype.scarpa.json")?
+        let families = load("examples/office-archetype-families.scarpa.json")?
+        let materials = load("examples/office-archetype-families-materials.scarpa.json")?
+        let edited = load("examples/office-archetype-families-materials-edited.scarpa.json")?
+        assert wall.design_hash()[0..12].clone() == "6b222819a37c"
+        assert wave.design_hash()[0..12].clone() == "7577213a4a30"
+        assert layered.design_hash()[0..12].clone() == "12c091dbb8d0"
+        assert highrise.design_hash()[0..12].clone() == "eb6bdb1c8aa1"
+        assert house.design_hash()[0..12].clone() == "13be9e55ca69"
+        assert hapco.design_hash()[0..12].clone() == "5edc9313d1a6"
+        assert school.design_hash()[0..12].clone() == "4f44c95cbe1a"
+        assert office.design_hash()[0..12].clone() == "d9cc30dad950"
+        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        assert materials.design_hash()[0..12].clone() == "8e51b9dae22a"
+        assert edited.design_hash()[0..12].clone() == "76b900dadaa8"
+        assert wall.import_source.is_none()
+        assert material_none(materials) && material_none(edited)
+        assert !read("examples/insulated-wall.scarpa.json")?.contains("import_source")
+        assert !read("examples/office-archetype-families-materials.scarpa.json")?.contains("import_source")
+        // Malformed import_source metadata is refused typed; clearing it restores nothing else.
+        let bad_sha = wall.clone()
+        bad_sha.import_source = .Some(scarpa.model.ImportSource { file: "x.ifc", sha256: "short", schema: "IFC4", exporter: "x" })
+        assert validate_outcome(bad_sha).contains("InvalidModel :: import_source sha256")
+        let bad_schema = wall.clone()
+        bad_schema.import_source = .Some(scarpa.model.ImportSource { file: "x.ifc", sha256: SYNTHETIC_SHA.clone(), schema: "IFC4X3", exporter: "x" })
+        assert validate_outcome(bad_schema).contains("InvalidModel :: import_source schema")
+    }
+}
+
+fn material_none(building: scarpa.model.Building) -> bool {
+    match building.import_source {
+        .None => true,
+        .Some(_) => false,
+    }
+}
+
+test "disposition report format: deterministic by-type table with Imported, Unsupported(reason) and Skipped(reason)" {
+    provide { std.sys.SystemFs } {
+        let outcome = scarpa.ifc.import_ifc(read(SYNTHETIC.clone())?, SYNTHETIC.clone())?
+        let text = scarpa.ifc.render_report(outcome.report)
+        assert text.starts_with("Scarpa IFC import disposition report (read-only; schema v6; no IFC export)\n")
+        assert text.contains("source: examples/ifc/synthetic-ifc4.ifc\n")
+        assert text.contains("sha256: ${SYNTHETIC_SHA}\n")
+        assert text.contains("schema: IFC4\n")
+        assert text.contains("length unit: metre (1000000 micrometres per unit)\n")
+        assert text.contains("levels: 2; imported boundary elements: 2; imported openings: 1; spaces: 2 (with declared footprint: 2)\n")
+        assert text.contains("Disposition by IFC type (Imported / Unsupported(reason) / Skipped(reason)):\n")
+        assert text.contains("  IfcWallStandardCase: 1 total; 1 imported; 0 unsupported; 0 skipped\n")
+        assert text.contains("    #140 'Wall-1': Imported -> ifc-wallstandardcase-140\n")
+        assert text.contains("  IfcSlab: 1 total; 1 imported; 0 unsupported; 0 skipped\n")
+        assert text.contains("  IfcOpeningElement: 1 total; 1 imported; 0 unsupported; 0 skipped\n")
+        assert text.contains("  IfcDoor: 1 total; 0 imported; 1 unsupported; 0 skipped\n")
+        assert text.contains("    #180 'Door-1': Unsupported (geometry representation Brep is not a supported SweptSolid solid)\n")
+        assert text.contains("  IfcSpace: 2 total; 2 imported; 0 unsupported; 0 skipped\n")
+        assert text.contains("  IfcBeam: 1 total; 0 imported; 0 unsupported; 1 skipped\n")
+        assert text.contains("    #200 'Beam-1': Skipped (out of scope: beam (IFC type not imported))\n")
+        assert text.contains("Summary: 7 tracked entities: 5 imported, 1 unsupported, 1 skipped (out of scope)\n")
+        assert text.contains("Limits: read-only import; IFC2X3/IFC4 subset only; no IFC export;")
+        assert text.contains("Design digest: ${SYNTHETIC_DIGEST}\n")
+        assert text.contains("Totals: 2 spaces (2 NetFloorArea quantities); footprint 44.0000 m2; NetFloorArea 41.7500 m2; GrossFloorArea 44.0000 m2\n")
+    }
+}
+
+test "CLI import-ifc: success writes validated files, usage exits 2, typed failure exits 1 without output" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Stdio.Capture } {
+        create_build_dir()
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_a = scarpa.cli.dispatch(["import-ifc", SYNTHETIC.clone(), "build/phase8-g1-a.json", "build/phase8-g1-a.txt"])?
+        assert code_a == 0
+        let code_b = scarpa.cli.dispatch(["import-ifc", SYNTHETIC.clone(), "build/phase8-g1-b.json", "build/phase8-g1-b.txt"])?
+        assert code_b == 0
+        let line = std.sys.Stdio.Capture.stdout_text()?
+        assert line.contains("Imported IFC4 examples/ifc/synthetic-ifc4.ifc -> ifc-synthetic-ifc4-house: 2 levels, 2 spaces, 5 imported, 1 unsupported, 1 skipped; design 88b0649070c6; wrote build/phase8-g1-b.json and report build/phase8-g1-b.txt")
+        let json_a = read("build/phase8-g1-a.json")?
+        let json_b = read("build/phase8-g1-b.json")?
+        assert json_a == json_b
+        assert read("build/phase8-g1-a.txt")? == read("build/phase8-g1-b.txt")?
+        let reloaded = scarpa.model.Building.from_json(json_a)?
+        assert reloaded.design_hash() == SYNTHETIC_DIGEST
+        assert reloaded.import_source.is_some()
+        // Usage error: wrong arity returns 2.
+        std.sys.Stdio.Capture.clear_stderr()
+        let usage = scarpa.cli.dispatch(["import-ifc", SYNTHETIC.clone()])?
+        assert usage == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("import-ifc needs FILE.ifc, SAVED.json and optional REPORT.txt")
+        // Typed failure: exit 1 path with `scarpa import-ifc for <path>` and no output file.
+        std.sys.Stdio.Capture.clear_stderr()
+        let failed: Option<u8> = try { scarpa.cli.dispatch(["import-ifc", "examples/ifc/malformed-schema.ifc", "build/phase8-should-not-exist.json"])? }
+        assert failed.is_none()
+        let stderr = std.sys.Stdio.Capture.stderr_text()?
+        assert stderr.contains("scarpa import-ifc for examples/ifc/malformed-schema.ifc: unsupported IFC schema")
+        let unexpected_exists = std.sys.Fs.exists("build/phase8-should-not-exist.json")?
+        assert !unexpected_exists
+    }
+}

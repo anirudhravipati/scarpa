@@ -306,3 +306,16 @@ No dead API: the SDK is on real execution paths.
 - Capabilities are coarse (read/commit) with one shared budget; no identity,
   authentication, audit log or per-entity restriction.
 - Queries are read-only snapshots; there are no incremental caches yet.
+
+## Phase 8 IFC-imported models
+
+Read-only IFC import (`scarpa import-ifc`, `scarpa.ifc.import_ifc`) emits an
+ordinary validated schema-v6 `scarpa.model.Building`, so every existing SDK
+read query applies to it unchanged: `GeometryReport`, `QuantityReport`,
+`SpaceReport` (declared footprints read from IFC FootPrint curves or
+horizontal SweptSolid profiles), `OpeningSchedule`/`TakeoffSchedule`,
+`Scene`/render and the schedules/sheets. There is **no IFC import command in
+`scarpa.sdk.Command`** and no IFC export command; the import is a CLI/module
+boundary outside the preview/commit transaction model. `import_source
+{ file, sha256, schema, exporter }` is provenance metadata excluded from
+`design_hash`, exactly like other optional metadata.

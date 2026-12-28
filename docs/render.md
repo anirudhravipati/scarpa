@@ -622,3 +622,14 @@ Temporary renders from tests/builds stay under the ignored `build/` directory
   and does not draw schedules, titleblocks or sheet layout. A sheet view
   panel uses the same Scene selection through
   `scarpa.render.render_view_panel` at an exact scale 1:N in millimetres.
+
+## Phase 8 imported IFC models
+
+An imported IFC file is saved as an ordinary schema-v6 building JSON, so the
+diagnostic renderer and sheets draw it unchanged (walls/slabs/roofs/columns
+with their frames and opening cuts, declared space footprints, placeholder
+opening material). IFC itself carries no Scarpa views or sheets: D4 on
+imported files is Scarpa-generated only (IFC presentation styles, colours,
+annotations and views are not imported). Rendering an element whose IFC
+geometry was typed `Unsupported` simply omits it — the disposition report,
+not the SVG, is where the loss is recorded.
