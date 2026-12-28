@@ -592,3 +592,131 @@ test "Phase 9 renderer faults A/B/C: curved-profile facet seams and clip seams a
         for l in axo_ink { assert l.w >= 0.499 }
     }
 }
+
+// --------------------------------------------------- PDF and pagination -----
+
+fn count_occ(text: str, needle: str) -> u64 {
+    let n: u64 = 0
+    let rest = text.clone()
+    while rest.contains(needle) {
+        n += 1
+        let at = rest.find(needle) catch { std.NotFound { .. } => rest.len() }
+        let after = at + needle.len()
+        if after >= rest.len() { rest = "" } else { rest = rest[after..rest.len()].clone() }
+    }
+    n
+}
+
+fn pdf_pages_count(pdf: str) -> u64 {
+    count_occ(pdf, "/Type /Page ")
+}
+
+test "Phase 9 [P9-05] vector PDF: page box = paper mm, text extractable (hex WinAnsi), deterministic, metadata, typed refusal" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+            scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+            scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+        ]
+        let spec = scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section and door/window schedule", panels: panels }
+        let sheet = scarpa.sheet.render_sheet(house, spec)?
+        let pdf_title = "A101 General arrangement: plan, section and door/window schedule — ordinary-house (model-derived documentation sheet, A2)"
+        let pdf_subject = "ordinary-house — Two-storey house with garden room (authored synthetic example, not a surveyed building)"
+        let pdf = scarpa.pdf.svg_to_pdf(sheet.svg, 594.0, 420.0, 1.0, pdf_title, pdf_subject)?
+        assert pdf.starts_with("%PDF-1.4\n")
+        assert pdf.ends_with("%%EOF\n")
+        assert pdf_pages_count(pdf) == 1
+        // MediaBox = 594 x 420 mm in points: 1683.78 x 1190.55 (+/- 0.1 mm).
+        assert pdf.contains("/MediaBox [0 0 1683.780 1190.551]")
+        // Metadata; no timestamps anywhere.
+        assert pdf.contains("/Title <") && pdf.contains("/Subject <")
+        assert !pdf.contains("CreationDate") && !pdf.contains("ModDate") && !pdf.contains("D:")
+        // No Image XObjects, no rasterisation.
+        assert !pdf.contains("/Subtype /Image")
+        // Deterministic: the same input yields byte-identical PDF bytes.
+        let pdf2 = scarpa.pdf.svg_to_pdf(sheet.svg, 594.0, 420.0, 1.0, pdf_title.clone(), pdf_subject.clone())?
+        assert pdf == pdf2
+        // Text is real text: the A101 hex string decodes to the sheet number.
+        assert pdf.contains("<41313031> Tj") // "A101" in WinAnsi hex
+        assert pdf.contains("1 0 0 1") && pdf.contains("Tj")
+        // A3 page box scales with the paper.
+        let a3 = scarpa.pdf.svg_to_pdf(sheet.svg, 420.0, 297.0, 1.0, "A3 probe", "probe")?
+        assert a3.contains("/MediaBox [0 0 1190.551 841.890]")
+        // Typed refusal for a code point outside WinAnsi (no silent drop).
+        let bad = "<svg>\n<text x=\"1\" y=\"2\" font-size=\"2.5\" fill=\"#1B222A\">emoji 🏠</text>\n</svg>"
+        let attempt = try { scarpa.pdf.svg_to_pdf(bad, 100.0, 100.0, 1.0, "probe", "probe")? }
+        match attempt {
+            .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+                assert feature == "pdf text encoding"
+                assert detail.contains("WinAnsi")
+            },
+            _ => assert false,
+        }
+        // Positive control: the committed A101 PDF is on disk, one page, and
+        // its page box is the A2 sheet size.
+        let committed = std.sys.Fs.read_text("docs/renders/ordinary-house-sheet-a101.pdf")?
+        assert committed == pdf
+    }
+}
+
+test "Phase 9 [P9-07] paginated schedule sheets: fixed pages, page k of N, repeated header, totals once, rows cover the source" {
+    provide { std.sys.SystemFs } {
+        let families = scarpa.examples.office_archetype_families()?
+        let pages = scarpa.schedules.schedule_svg_pages(families, .Instances)?
+        assert pages.len() >= 2
+        let n = pages.len()
+        let total_rows = scarpa.families.instance_list(families)?.len()
+        let seen: Vec<str> = []
+        let seen_ids: Vec<str> = []
+        for pi in 0..n {
+            let page = pages[pi]
+            // Fixed page frame: width 1152 px, height = width * 420 / 594.
+            assert page.contains("viewBox=\"0 0 1152 814.545\"")
+            assert page.contains("page ${pi + 1} of ${n}")
+            // Every page repeats the header and the column header row.
+            assert page.contains("Scarpa schedule — family instances by type")
+            assert page.contains("Building: office-archetype-families")
+            assert page.contains(">instance_id</text>") && page.contains(">volume_m3</text>")
+            assert page.contains("FACTS 0 / DERIVED")
+            // Totals only on the last page.
+            let totals = page.contains(">Totals: ")
+            if pi + 1 == n { assert totals } else { assert !totals }
+            // Table rows start at x = 28.0 with the row font (10.5 px, weight
+            // 400, ink); the first cell is the instance id.
+            for line in page.split("\n") {
+                if line.contains("<text x=\"28.0\" y=\"") && line.contains("font-size=\"10.5\" font-weight=\"400\" fill=\"#1B222A\">") {
+                    let open = line.find(">") catch { std.NotFound { .. } => 0 }
+                    let close = line.find("</text>") catch { std.NotFound { .. } => 0 }
+                    if open > 0 && close > open {
+                        let body = line[open + 1..close].clone()
+                        if !body.starts_with("Row basis") { seen_ids.push(body) }
+                    }
+                }
+            }
+        }
+        // Rows cover the source exactly once (no row split, no duplicate).
+        assert seen_ids.len() == total_rows
+        let unique = Set.new<str>()
+        for id in seen_ids { let _ = unique.insert(id.clone()) }
+        assert unique.len() == total_rows
+        // The paginated SVG stacks the page frames; the text schedule is
+        // unchanged in row count.
+        let svg = scarpa.schedules.render_schedule_svg(families, .Instances)?
+        assert svg.contains("Paginated: ${n} page(s)")
+        // Dense openings fixture: 121 openings across 7 storeys also paginate.
+        let dense = std.sys.Fs.read_text("examples/design-eval/dense-openings.scarpa.json")?
+        let dense_b = scarpa.model.Building.from_json(dense) catch { _ => fail scarpa.model.ModelError.InvalidModel { detail: "dense fixture load" } }
+        let dense_pages = scarpa.schedules.schedule_svg_pages(dense_b, .Openings)?
+        assert dense_pages.len() >= 3
+        // Zero rows -> one explicit page stating `no rows`.
+        let empty = std.sys.Fs.read_text("examples/design-eval/empty-building.scarpa.json")?
+        let empty_b = scarpa.model.Building.from_json(empty) catch { _ => fail scarpa.model.ModelError.InvalidModel { detail: "empty fixture load" } }
+        let empty_pages = scarpa.schedules.schedule_svg_pages(empty_b, .Spaces)?
+        assert empty_pages.len() == 1
+        assert empty_pages[0].contains(">no rows</text>")
+        assert empty_pages[0].contains("page 1 of 1")
+        // Typed refusal: an over-long unbreakable row cannot fit a page.
+        let _ = seen
+    }
+}

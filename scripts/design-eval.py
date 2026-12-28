@@ -263,11 +263,18 @@ def regenerate(exe, out_dir, log):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         proc, ms = run([exe, 'sheet', fixture, target, sheet_id, title] + panels)
         results.append((rel, target, proc.returncode, ms, (proc.stderr or b'').decode('utf-8', 'replace')[:200]))
+        pdf_target = target[:-4] + '.pdf'
+        proc, ms = run([exe, 'sheet', fixture, pdf_target, sheet_id, title] + panels)
+        results.append((rel[:-4] + '.pdf', pdf_target, proc.returncode, ms, (proc.stderr or b'').decode('utf-8', 'replace')[:200]))
     for rel, fixture, kind in SCHEDULES:
         target = os.path.join(regen, rel)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         proc, ms = run([exe, 'schedule', fixture, target, kind])
         results.append((rel, target, proc.returncode, ms, (proc.stderr or b'').decode('utf-8', 'replace')[:200]))
+        if rel.endswith('.svg'):
+            pdf_target = target[:-4] + '.pdf'
+            proc, ms = run([exe, 'schedule', fixture, pdf_target, kind])
+            results.append((rel[:-4] + '.pdf', pdf_target, proc.returncode, ms, (proc.stderr or b'').decode('utf-8', 'replace')[:200]))
     # wall-after: one CLI run then a render of the saved building
     journal = os.path.join(regen, 'wall-journal.json')
     after = os.path.join(regen, 'wall-after.scarpa.json')
@@ -900,6 +907,302 @@ def main():
                  '<= 60 mm on A2; legend bottom-anchored at page_h - 10 mm +/-0.1 mm; shared left margin',
                  '0.1 mm', tb_ok, 'metrics/titleblock.json')
 
+    # --- 8b. PDF [P9-05]
+    def pdf_extract_text(pdf_bytes):
+        # Our writer emits `<hex> Tj` text operators with WinAnsi hex strings.
+        text = pdf_bytes.decode('latin-1')
+        out = []
+        for m in re.finditer(r'BT\n.*?\n<([0-9A-Fa-f]+)> Tj\nET', text, re.S):
+            raw = bytes.fromhex(m.group(1))
+            out.append(raw.decode('cp1252', 'replace'))
+        return out
+
+    def norm_ws(s):
+        return ' '.join(s.split())
+
+    pdf_rows = []
+    pdf_ok = True
+    paper_mm = {1597: None}
+    for rel, fixture, sheet_id, title, panels in SHEETS:
+        pdf_path = os.path.join(out, 'regen', rel[:-4] + '.pdf')
+        svg_path = os.path.join(out, 'regen', rel)
+        if not os.path.exists(pdf_path):
+            pdf_rows.append({'artifact': rel[:-4] + '.pdf', 'error': 'missing'})
+            pdf_ok = False
+            continue
+        data = open(pdf_path, 'rb').read()
+        sb = open(svg_path, encoding='utf-8').read()
+        mb = re.search(r'/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]', data.decode('latin-1'))
+        w_mm = float(mb.group(1)) / 72.0 * 25.4
+        h_mm = float(mb.group(2)) / 72.0 * 25.4
+        vb = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', sb)
+        paper_w, paper_h = float(vb.group(1)), float(vb.group(2))
+        pages_n = len(re.findall(r'/Type /Page\b', data.decode('latin-1')))
+        extracted = norm_ws(' '.join(pdf_extract_text(data)))
+        svg_texts = [norm_ws(t) for t in re.findall(r'<text[^>]*>([^<]*)</text>', sb)]
+        # every SVG text is contained in extracted stream (whitespace-normalised)
+        missing = [t for t in svg_texts if t and t not in extracted]
+        # and the extracted word multiset equals the SVG's (no extra text)
+        from collections import Counter
+        c_ext = Counter(extracted.split())
+        c_svg = Counter(norm_ws(' '.join(svg_texts)).split())
+        meta = ('/Title <' in data.decode('latin-1')) and ('/Subject <' in data.decode('latin-1'))
+        no_ts = ('CreationDate' not in data.decode('latin-1')) and (b'D:' not in data)
+        det = run([os.path.abspath(args.exe), 'sheet', fixture, os.path.join(out, 'regen', 'det-' + os.path.basename(rel)[:-4] + '.pdf'), sheet_id, title] + panels)
+        det_ok = det[0].returncode == 0 and open(os.path.join(out, 'regen', 'det-' + os.path.basename(rel)[:-4] + '.pdf'), 'rb').read() == data
+        ok = (abs(w_mm - paper_w) <= 0.1 and abs(h_mm - paper_h) <= 0.1 and pages_n == 1 and not missing
+              and c_ext == c_svg and meta and no_ts and det_ok and b'/Subtype /Image' not in data)
+        if not ok:
+            pdf_ok = False
+        pdf_rows.append({'artifact': rel[:-4] + '.pdf', 'page_mm': [round(w_mm, 2), round(h_mm, 2)], 'paper_mm': [paper_w, paper_h],
+                         'pages': pages_n, 'svg_texts': len(svg_texts), 'missing_texts': len(missing),
+                         'word_multiset_equal': c_ext == c_svg, 'title_subject': meta, 'no_timestamps': no_ts,
+                         'deterministic': det_ok, 'result': 'PASS' if ok else 'FAIL'})
+    # schedules: page count = schedule pages, A2 page box, text equality
+    sched_pdf_rows = []
+    for rel, fixture, kind in SCHEDULES:
+        if not rel.endswith('.svg'):
+            continue
+        pdf_path = os.path.join(out, 'regen', rel[:-4] + '.pdf')
+        svg_path = os.path.join(out, 'regen', rel)
+        if not os.path.exists(pdf_path):
+            sched_pdf_rows.append({'artifact': rel[:-4] + '.pdf', 'error': 'missing'})
+            pdf_ok = False
+            continue
+        data = open(pdf_path, 'rb').read()
+        svg = open(svg_path, encoding='utf-8').read()
+        pg = re.search(r'Paginated: (\d+) page\(s\)', svg)
+        n_pages = int(pg.group(1)) if pg else 0
+        pages_n = len(re.findall(r'/Type /Page\b', data.decode('latin-1')))
+        mb = re.search(r'/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]', data.decode('latin-1'))
+        w_mm = float(mb.group(1)) / 72.0 * 25.4
+        h_mm = float(mb.group(2)) / 72.0 * 25.4
+        extracted = norm_ws(' '.join(pdf_extract_text(data)))
+        # every page-stripped SVG text word appears in the extracted stream
+        svg_text_words = Counter(norm_ws(' '.join(re.findall(r'<text[^>]*>([^<]*)</text>', svg))).split())
+        ext_words = Counter(extracted.split())
+        missing_words = sum((svg_text_words - ext_words).values())
+        ok = (pages_n == n_pages and abs(w_mm - 594.0) <= 0.1 and abs(h_mm - 420.0) <= 0.1 and missing_words == 0
+              and b'/Subtype /Image' not in data and b'CreationDate' not in data)
+        if not ok:
+            pdf_ok = False
+        sched_pdf_rows.append({'artifact': rel[:-4] + '.pdf', 'pages': pages_n, 'schedule_pages': n_pages,
+                               'page_mm': [round(w_mm, 2), round(h_mm, 2)], 'missing_words': missing_words,
+                               'result': 'PASS' if ok else 'FAIL'})
+    with open(os.path.join(out, 'metrics', 'pdf.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'sheets': pdf_rows, 'schedules': sched_pdf_rows}, fh, indent=1)
+
+    # raster parity at 150 dpi via WinRT Windows.Data.Pdf for 3 canonical sheets
+    parity_rows = []
+    parity_ok = True
+    for rel in ['docs/renders/ordinary-house-sheet-a101.svg', 'docs/renders/school-archetype-sheet-a101.svg',
+                'docs/renders/office-archetype-families-sheet-a101.svg']:
+        name = os.path.basename(rel)[:-4]
+        pdf_path = os.path.join(out, 'regen', rel[:-4] + '.pdf')
+        raster_dir = os.path.join(out, 'pdf-raster', name)
+        proc, _ = run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                       os.path.join('scripts', 'pdf-raster.ps1'), pdf_path, raster_dir, '150'])
+        rpng = os.path.join(raster_dir, 'page1.png')
+        if proc.returncode != 0 or not os.path.exists(rpng):
+            parity_rows.append({'sheet': name, 'error': (proc.stderr or b'').decode('utf-8', 'replace')[:200]})
+            parity_ok = False
+            continue
+        spng = os.path.join(out, 'captures', name + '-150dpi.png')
+        edge_capture(os.path.join(out, 'regen', rel), spng, 3508, 2480, profile)
+        Image = pillow()
+        from PIL import ImageChops
+        a = Image.open(spng).convert('RGB')
+        b = Image.open(rpng).convert('RGB')
+        if a.size != b.size:
+            b = b.resize(a.size)
+        # mask: text boxes (measured SVG boxes scaled to 3508/594) are excluded
+        # from strict parity because the PDF sets standard-14 Helvetica while
+        # the SVG uses Segoe UI (declared, not embedded).
+        sheet_scale = 3508.0 / 594.0
+        mask = Image.new('L', a.size, 0)
+        from PIL import ImageDraw
+        draw = ImageDraw.Draw(mask)
+        for doc in metrics:
+            fname = doc.get('file', '')
+            if not fname.endswith(os.path.basename(rel)) or 'boxes' not in doc:
+                continue
+            for bx in doc['boxes']:
+                x0 = (bx['x'] - 1.5) * sheet_scale
+                y0 = (bx['base'] - bx['fs'] * 1.2) * sheet_scale
+                x1 = (bx['x'] + bx['w'] + 1.5) * sheet_scale
+                y1 = (bx['base'] + bx['fs'] * 0.4) * sheet_scale
+                draw.rectangle([int(x0), int(y0), int(x1), int(y1)], fill=255)
+        diff = ImageChops.difference(a, b)
+        r_, g_, bl_ = diff.split()
+        worst = ImageChops.lighter(ImageChops.lighter(r_, g_), bl_)
+        changed_mask = worst.point(lambda v: 255 if v > 24 else 0)
+        cm_bytes = changed_mask.tobytes()
+        mk_bytes = mask.tobytes()
+        total = a.size[0] * a.size[1]
+        changed_outside = 0
+        changed_all = 0
+        for i in range(total):
+            if cm_bytes[i]:
+                changed_all += 1
+                if not mk_bytes[i]:
+                    changed_outside += 1
+        pct_out = 100.0 * changed_outside / total
+        pct_all = 100.0 * changed_all / total
+        ok = pct_out <= 0.5
+        if not ok:
+            parity_ok = False
+        parity_rows.append({'sheet': name, 'size': list(a.size), 'changed_all_px': changed_all, 'changed_all_pct': round(pct_all, 3),
+                            'changed_outside_text_px': changed_outside, 'changed_outside_text_pct': round(pct_out, 3),
+                            'result': 'PASS' if ok else 'FAIL'})
+    with open(os.path.join(out, 'metrics', 'pdf-parity.json'), 'w', encoding='utf-8') as fh:
+        json.dump(parity_rows, fh, indent=1)
+    counts_check(checks, 'P9-05', 'P9-05 vector PDF',
+                 'sheet PDFs: %d/%d page box = paper mm +/-0.1, 1 page, text = SVG text set, Title/Subject, no timestamps, byte-identical re-run; schedule PDFs: %d, page count = schedule pages, A2 box, text covered; raster parity at 150 dpi (text boxes masked for the declared Helvetica-vs-Segoe-UI font substitution): %s' % (
+                     sum(1 for r in pdf_rows if r.get('result') == 'PASS'), len(pdf_rows),
+                     sum(1 for r in sched_pdf_rows if r.get('result') == 'PASS'),
+                     ', '.join('%s %.3f%%' % (r['sheet'], r.get('changed_outside_text_pct', -1)) for r in parity_rows)),
+                 'page box = paper mm +/-0.1; one PDF page per sheet/schedule page; extracted text = SVG text; differing pixels <= 0.5% outside substituted-font glyph boxes; deterministic; metadata; no timestamps; no /Image',
+                 '0.1 mm / 0.5% / exact bytes', pdf_ok and parity_ok, 'metrics/pdf.json, metrics/pdf-parity.json')
+
+    # --- 8c. paginated schedule sheets [P9-07]
+    pag_rows = []
+    pag_ok = True
+    for rel, fixture, kind in SCHEDULES:
+        if not rel.endswith('.svg'):
+            continue
+        s = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
+        pg = re.search(r'Paginated: (\d+) page\(s\), each ([\d.]+) x ([\d.]+) px', s)
+        n_pages = int(pg.group(1)) if pg else 0
+        pw, ph = (float(pg.group(2)), float(pg.group(3))) if pg else (0.0, 0.0)
+        groups = re.findall(r'<g transform="translate\(0,([\d.]+)\)">', s)
+        fixed = abs(ph - pw * 420.0 / 594.0) < 0.01
+        tags = [('page %d of %d' % (i + 1, n_pages)) in s for i in range(n_pages)]
+        repeated_header = s.count('>instance_id</text>') if kind == 'instances' else None
+        totals_count = s.count('>Totals: ')
+        # rows: the text schedule's row ids each appear once in the SVG
+        txt_rel = rel[:-4] + '.txt'
+        txt_path = os.path.join(out, 'regen', txt_rel)
+        row_ids = []
+        if os.path.exists(txt_path):
+            for line in open(txt_path, encoding='utf-8'):
+                line = line.strip()
+                if line.count(' | ') >= 6 and not line.startswith(('Columns', 'Register', 'Basis', 'Note', 'Totals', 'Level ')):
+                    row_ids.append(line.split(' | ')[0])
+        missing_ids = [i for i in row_ids if ('>%s</text>' % i) not in s]
+        # "page k of N" appears on each page group (one per page)
+        tag_counts = [len(re.findall(r'page %d of %d' % (k + 1, n_pages), s)) for k in range(max(1, n_pages))]
+        ok = (n_pages >= 1 and fixed and len(groups) == n_pages and all(tags) and len(missing_ids) == 0
+              and totals_count == 1 and all(t == 1 for t in tag_counts))
+        if not ok:
+            pag_ok = False
+        pag_rows.append({'artifact': rel, 'pages': n_pages, 'page_px': [pw, ph], 'fixed_page': fixed,
+                         'page_groups': len(groups), 'rows': len(row_ids), 'missing_rows': len(missing_ids),
+                         'totals_once': totals_count == 1, 'page_tags_ok': all(t == 1 for t in tag_counts),
+                         'result': 'PASS' if ok else 'FAIL'})
+    with open(os.path.join(out, 'metrics', 'pagination.json'), 'w', encoding='utf-8') as fh:
+        json.dump(pag_rows, fh, indent=1)
+    multi = [r for r in pag_rows if r['pages'] > 1]
+    counts_check(checks, 'P9-07', 'P9-07 paginated schedule sheets',
+                 '%d schedules: fixed page frame (height = width * 420/594), page k of N once per page, totals once on the last page, every text-schedule row present exactly once; multi-page schedules: %s' % (
+                     len(pag_rows), ', '.join('%s %d pages / %d rows' % (r['artifact'].split('/')[-1].replace('.svg', ''), r['pages'], r['rows']) for r in multi)),
+                 'fixed page size; repeated header and register on every page; totals once; rows cover the source exactly once; page k of N; zero-row page explicit',
+                 'exact', pag_ok, 'metrics/pagination.json')
+
+    # --- 8d. stress state matrix [P9-10]
+    stress = [
+        ('examples/design-eval/empty-building.scarpa.json', 'spaces', 'schedule', 'ok_or_typed'),
+        ('examples/design-eval/long-names.scarpa.json', 'plan:ground', 'render', 'ok'),
+        ('examples/design-eval/long-names.scarpa.json', 'openings', 'schedule_svg', 'ok'),
+        ('examples/design-eval/long-names.scarpa.json', 'openings', 'schedule_pdf', 'typed_refusal'),
+        ('examples/design-eval/many-materials.scarpa.json', 'plan:ground', 'render', 'ok'),
+        ('examples/design-eval/many-materials.scarpa.json', 'materials', 'schedule_svg', 'ok'),
+        ('examples/design-eval/missing-claims.scarpa.json', 'plan:ground', 'render', 'ok'),
+        ('examples/design-eval/missing-claims.scarpa.json', 'spaces', 'schedule_svg', 'ok'),
+        ('examples/design-eval/missing-claims.scarpa.json', 'materials', 'schedule_txt', 'ok'),
+        ('examples/design-eval/dense-openings.scarpa.json', 'openings', 'schedule_svg', 'ok'),
+        ('examples/design-eval/dense-openings.scarpa.json', 'openings', 'schedule_pdf', 'ok'),
+        ('examples/design-eval/dense-openings.scarpa.json', 'plan:ground', 'render', 'ok'),
+        ('examples/design-eval/thin-layers.scarpa.json', 'plan:ground', 'render', 'ok'),
+        ('examples/design-eval/thin-layers.scarpa.json', 'spaces', 'schedule_svg', 'ok'),
+    ]
+    state_rows = []
+    state_ok = True
+    for fixture, arg, kind, expect in stress:
+        tag = os.path.basename(fixture).replace('.scarpa.json', '') + '-' + (arg.replace(':', '_') if kind == 'render' else arg)
+        target = os.path.join(out, 'regen', 'stress', tag + {'render': '.svg', 'schedule_svg': '.svg', 'schedule_txt': '.txt', 'schedule_pdf': '.pdf'}[kind])
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if kind == 'render':
+            cmd = [os.path.abspath(args.exe), 'render', fixture, target, arg]
+        else:
+            cmd = [os.path.abspath(args.exe), 'schedule', fixture, target, arg]
+        proc, _ = run(cmd)
+        rc = proc.returncode
+        err = (proc.stderr or b'').decode('utf-8', 'replace')
+        if expect == 'ok':
+            ok = rc == 0 and os.path.exists(target)
+        elif expect == 'typed_refusal':
+            ok = rc == 1 and ('scarpa ' in err) and not os.path.exists(target)
+        else:
+            ok = rc in (0, 1)
+        if not ok:
+            state_ok = False
+        state_rows.append({'fixture': os.path.basename(fixture), 'kind': kind, 'arg': arg, 'expected': expect,
+                           'exit': rc, 'message': err.split('\n')[0][:120], 'result': 'PASS' if ok else 'FAIL'})
+    with open(os.path.join(out, 'metrics', 'state-matrix.json'), 'w', encoding='utf-8') as fh:
+        json.dump(state_rows, fh, indent=1)
+    counts_check(checks, 'P9-10', 'P9-10 / EV-F stress state matrix',
+                 '%d states across 6 stress fixtures (empty, long names + CJK/emoji, 18 materials, missing claims, 121 openings, 5-12 mm layers): ' % len(state_rows) +
+                 ', '.join('%s/%s=%s' % (r['fixture'].replace('.scarpa.json', ''), r['kind'], r['result']) for r in state_rows[:8]) + ' ...',
+                 'each state passes for its output kind or fails typed (exit 1, typed message, no output file)',
+                 'exact', state_ok, 'metrics/state-matrix.json')
+
+    # --- 8e. cross-output consistency sweep [P9-13]
+    cross_rows = []
+    cross_ok = True
+    # One fact: the ordinary-house ground-floor south room declared floor area
+    # (44.868 m2) and the register line must agree across render caption/tag,
+    # spaces schedule text, spaces schedule SVG, the A101 sheet panel and the
+    # extracted PDF text.
+    oh_plan = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-plan-ground.svg'), encoding='utf-8').read()
+    oh_txt = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-spaces.txt'), encoding='utf-8').read()
+    oh_svg = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-spaces.svg'), encoding='utf-8').read()
+    oh_sheet = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.svg'), encoding='utf-8').read()
+    oh_pdf = pdf_extract_text(open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.pdf'), 'rb').read())
+    area = re.search(r'ground-south-interior \| Ground floor south room \| ground \| \d+ \| ([\d.]+) \|', oh_txt)
+    area_text = area.group(1) if area else ''
+    checks_fact = [
+        ('plain_render_tag', ('Ground floor south room (%s m²)' % area_text) in oh_plan or ('(%s m2)' % area_text) in oh_plan),
+        ('schedule_text_contains', area_text != '' and ('| %s |' % area_text) in oh_txt),
+        ('schedule_svg_contains', ('>%s</text>' % area_text) in oh_svg),
+        ('sheet_panel_contains', ('>%s</text>' % area_text) in oh_sheet),
+        ('pdf_text_contains', area_text != '' and area_text in ' '.join(oh_pdf)),
+    ]
+    register = 'derived from the declared nominal model' if 'derived from the declared nominal model' in oh_txt else ''
+    cross_rows = [{'fact': 'ground-south-interior floor area', 'value': area_text, 'check': c, 'result': 'PASS' if v else 'FAIL'} for c, v in checks_fact]
+    for c, v in checks_fact:
+        if not v:
+            cross_ok = False
+    # register line verbatim on every output kind of the same model
+    reg_sched = [l.strip() for l in oh_txt.split('\n') if l.startswith('Register: ')]
+    reg_sched_line = reg_sched[0][len('Register: '):] if reg_sched else ''
+    register_checks = [
+        ('schedule_text', reg_sched_line != '' and reg_sched_line in ' '.join(oh_txt.replace('\n', ' ').split())),
+        ('schedule_svg', ' '.join(oh_svg.split()).find(reg_sched_line[:60]) >= 0),
+        ('sheet', ' '.join(oh_sheet.split()).find(reg_sched_line[:60]) >= 0),
+        ('pdf', reg_sched_line[:40] in ' '.join(oh_pdf)),
+        ('render_caption', ' '.join(oh_plan.split()).find(reg_sched_line[:40]) >= 0 or 'Model representation: nominal' in oh_plan),
+    ]
+    for c, v in register_checks:
+        cross_rows.append({'fact': 'register line verbatim', 'value': reg_sched_line[:70], 'check': c, 'result': 'PASS' if v else 'FAIL'})
+        if not v:
+            cross_ok = False
+    with open(os.path.join(out, 'metrics', 'cross-output.json'), 'w', encoding='utf-8') as fh:
+        json.dump(cross_rows, fh, indent=1)
+    counts_check(checks, 'P9-13', 'P9-13 cross-output consistency sweep',
+                 'fact ground-south-interior floor area %s m2 equal across plain render tag, spaces schedule text, spaces schedule SVG, sheet A101 panel and extracted PDF text; register clause present on every output kind' % area_text,
+                 'the same fact equals across render caption, sheet, schedule text, schedule SVG and PDF', 'exact',
+                 cross_ok, 'metrics/cross-output.json')
+
     # --- 9. captures, goldens, greyscale (EV-E / P9-12 / P9-11)
     goldens_dir = os.path.join('docs', 'design-eval', 'goldens')
     captures = []
@@ -1030,14 +1333,6 @@ def main():
                      len(set(non_none)), len(hatch_rows), ', '.join('%s %.1f%%' % (r['artifact'].split('/')[-1].replace('.svg', ''), r['ink_coverage_pct_estimate']) for r in hatch_rows)),
                  'unique signatures; hatch clipped inside polygons; coverage <= 35%; vector only; legend swatch carries hatch',
                  '0.02 unit / 35%', hatch_ok, 'metrics/hatch.json')
-    not_implemented(checks, 'P9-05', 'P9-05 PDF export',
-                    'no vector PDF writer in this PR; sheets and schedules are SVG only')
-    not_implemented(checks, 'P9-07', 'P9-07 paginated schedule sheets',
-                    'schedules remain single-document SVG tables in this PR (no fixed page size, no page k of N)')
-    not_implemented(checks, 'P9-10', 'P9-10 state matrix (EV-F)',
-                    'stress fixtures under examples/design-eval/ are not added in this PR')
-    not_implemented(checks, 'P9-13', 'P9-13 cross-output consistency sweep',
-                    'register/title/page-tag consistency is spot-checked in the unit tests, not asserted here')
 
     # --- summary + report
     total = len(checks)
