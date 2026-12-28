@@ -1,0 +1,15 @@
+{
+  "id": "S2-idle-persp-house",
+  "view": "axonometric",
+  "projection": "perspective",
+  "camera": { "target_m": [8.98205, 4.1, 2.925], "yaw_deg": 45.0, "pitch_deg": 22.0, "distance_m": 28.0, "fov_deg": 45.0 },
+  "clip": null,
+  "hover": null,
+  "selected": [],
+  "legend": "open",
+  "phase": "ready",
+  "loading_progress": 0.0,
+  "error_message": "",
+  "motion": null,
+  "ui_scale": 1.0
+}

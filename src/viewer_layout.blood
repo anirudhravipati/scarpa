@@ -1,0 +1,651 @@
+﻿/// Phase 10 viewer chrome layout as data (`--capture-layout`).
+///
+/// The chrome is laid out deterministically from the Scene facts, the
+/// validated state, the camera and the hover pick — the same layout feeds the
+/// window paint and the headless capture (one layout, one paint function).
+/// Every visible chrome element is recorded: regions (top strip, status bar,
+/// legend, tooltip, clip control, viewport), text runs with their rendered
+/// boxes, material swatches, hit targets, the optional focus ring and the
+/// state summary.
+///
+/// Conventions:
+/// - Logical pixels, 0-based, top-left origin; regions sit on the 8 px grid
+///   (chrome scaled by `ui_scale`, never geometry; the window edge itself is
+///   whatever `--size` says).
+/// - Text boxes: width = pinned advance-table width x font px (the same
+///   deterministic table the diagnostic renderer uses), height = 4/3 line
+///   box (11 px -> 15, 12 px -> 16, 13 px -> 18). The layout records
+///   `text_metrics` so the box source is declared, never assumed: pre-Rust
+///   this is the pinned table; the Rust backend reports real font metrics
+///   through the same layout.
+/// - Chrome tokens: ink #1B222A, muted #4B5560, field #F1EEE7, panel #FFFFFF
+///   with keyline #857F72; hover #2F7FD1, selection #8E2A1E and clip #7C3AED
+///   outlines are distinct non-hue indicators (each >= 3:1 on the field and
+///   panel, with distinct luminances 0.204 / 0.075 / 0.134, and the tooltip
+///   and status bar carry the text `hover:` / `selection:` / `clip:` labels so
+///   state is never colour-only).
+/// - Text ids are namespaced by region: `top.*`, `status.*`, `clip.*`,
+///   `legend.*`, `tooltip.*`, `viewport.*`.
+namespace scarpa.viewer_layout
+
+pub fn ink_colour() -> str { "#1B222A" }
+pub fn muted_colour() -> str { "#4B5560" }
+pub fn field_colour() -> str { "#F1EEE7" }
+pub fn panel_colour() -> str { "#FFFFFF" }
+pub fn keyline_colour() -> str { "#857F72" }
+pub fn hover_outline_colour() -> str { "#2F7FD1" }
+pub fn selected_outline_colour() -> str { "#8E2A1E" }
+pub fn clip_outline_colour() -> str { "#7C3AED" }
+pub fn focus_colour() -> str { "#1B222A" }
+
+pub fn text_metrics_note() -> str {
+    "pinned-advance-table (pre-Rust; the Rust backend reports renderer font metrics through this layout)"
+}
+
+pub fn swatch_size_px() -> f64 {
+    14.0
+}
+
+pub fn keyline_width_px() -> f64 {
+    1.0
+}
+
+@derive(std.Eq, Copy)
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+@derive(std.Eq)
+pub struct Region {
+    pub id: str,
+    pub rect: Rect,
+    pub role: str,
+}
+
+@derive(std.Eq)
+pub struct TextRun {
+    pub id: str,
+    pub text: str,
+    pub rect: Rect,
+    pub font_px: f64,
+    pub weight: u64,
+    pub colour: str,
+    pub role: str,
+}
+
+@derive(std.Eq)
+pub struct Swatch {
+    pub material_id: str,
+    pub fill: str,
+    pub hatch: str,
+    pub rect: Rect,
+    pub keyline_colour: str,
+    pub keyline_width_px: f64,
+}
+
+@derive(std.Eq)
+pub struct HitTarget {
+    pub id: str,
+    pub rect: Rect,
+}
+
+@derive(std.Eq)
+pub struct FocusRing {
+    pub id: str,
+    pub rect: Rect,
+    pub ring_px: f64,
+    pub colour: str,
+}
+
+@derive(std.Eq)
+pub struct Layout {
+    pub logical_w: u64,
+    pub logical_h: u64,
+    pub dpr: u64,
+    pub regions: Vec<Region>,
+    pub texts: Vec<TextRun>,
+    pub swatches: Vec<Swatch>,
+    pub focus: Option<FocusRing>,
+    pub hit_targets: Vec<HitTarget>,
+    pub hover_id: Option<str>,
+    pub selected_count: u64,
+    pub legend: str,
+    pub clip_active: bool,
+    pub phase: str,
+    pub viewport: Rect,
+    pub ui_scale: f64,
+}
+
+@derive(std.Eq)
+pub struct LayoutInput {
+    pub window_w: u64,
+    pub window_h: u64,
+    pub dpr: u64,
+    pub state: scarpa.viewer_state.ViewState,
+    pub building_id: str,
+    pub building_name: str,
+    pub design_prefix: str,
+    pub register_clause: str,
+    pub palette: Vec<scarpa.scene.MaterialSwatch>,
+    pub hover_pick: Option<scarpa.viewer_pick.PickHit>,
+    pub hover_entity_level: str,
+    pub draw_item_count: u64,
+    pub cut_active: bool,
+    /// "" for no focus; otherwise the hit-target id carrying the focus ring.
+    pub focus_id: str,
+}
+
+// ------------------------------------------------------------- text metrics --
+
+fn round2(value: f64) -> f64 {
+    std.f64.round(value * 100.0) / 100.0
+}
+
+fn round_half(value: f64) -> f64 {
+    std.f64.round(value * 2.0) / 2.0
+}
+
+fn snap8(value: f64) -> f64 {
+    std.f64.round(value / 8.0) * 8.0
+}
+
+fn floor8(value: f64) -> f64 {
+    std.f64.floor(value / 8.0) * 8.0
+}
+
+fn ceil8(value: f64) -> f64 {
+    std.f64.ceil(value / 8.0) * 8.0
+}
+
+/// Rendered line height of one text run in logical px (declared 4/3 box).
+pub fn line_height(font_px: f64) -> f64 {
+    std.f64.ceil(font_px * 4.0 / 3.0)
+}
+
+/// Width of one text run in logical px from the pinned advance table.
+pub fn text_width(text: str, font_px: f64) -> f64 {
+    round2(scarpa.scene.text_width_em(text) * font_px)
+}
+
+/// Wrap a text run to lines that fit `max_width_px` at `font_px` (breaks at
+/// spaces, hard-breaks long tokens by code point; never truncates).
+pub fn wrap_px(text: str, font_px: f64, max_width_px: f64) -> Vec<str> {
+    let out: Vec<str> = []
+    if text.is_empty() { return out }
+    if max_width_px <= 0.0 { out.push(text.clone()); return out }
+    let max_em = max_width_px / font_px
+    let lines = scarpa.scene.wrap_em(text, max_em)
+    if lines.len() == 0 { out.push(text.clone()); return out }
+    for line in lines { out.push(line.clone()) }
+    out
+}
+
+fn max_line_width(lines: [str], font_px: f64) -> f64 {
+    let best: f64 = 0.0
+    for line in lines {
+        let w = text_width(line, font_px)
+        if w > best { best = w }
+    }
+    best
+}
+
+// --------------------------------------------------------------- builders ---
+
+struct Builder {
+    regions: Vec<Region>,
+    texts: Vec<TextRun>,
+    swatches: Vec<Swatch>,
+    hit_targets: Vec<HitTarget>,
+}
+
+fn push_text(mut texts: Vec<TextRun>, id: str, body: str, x: f64, y: f64, font_px: f64, weight: u64, colour: str, role: str) -> () {
+    let w = text_width(body, font_px)
+    let h = line_height(font_px)
+    texts.push(TextRun {
+        id: id.clone(),
+        text: body.clone(),
+        rect: Rect { x: x, y: y, w: w, h: h },
+        font_px: font_px,
+        weight: weight,
+        colour: colour.clone(),
+        role: role.clone(),
+    })
+}
+
+fn hatch_key(colour: str) -> str {
+    let family = scarpa.scene.hatch_family_for_colour(colour)
+    if family == .None { return "none" }
+    let family_name = match family {
+        .None => "none",
+        .Horizontal => "horizontal",
+        .Vertical => "vertical",
+        .Diagonal45 => "diagonal45",
+        .Diagonal135 => "diagonal135",
+        .Cross => "cross",
+    }
+    let class = scarpa.scene.hatch_class_for_colour(colour)
+    "${family_name}:${class}"
+}
+
+fn axis_text(axis: u8) -> str {
+    if axis == 0 { "x" } else if axis == 1 { "y" } else { "z" }
+}
+
+fn axis_colour(axis: u8, keep_positive: bool) -> str {
+    "axis ${axis}"
+}
+
+// ----------------------------------------------------------------- layout ---
+
+/// Build the chrome layout. Pure and deterministic: the same inputs always
+/// produce the same regions, text boxes, swatches and hit targets.
+pub fn build_layout(input: LayoutInput) -> Layout {
+    let w = input.window_w.to_f64();
+    let h = input.window_h.to_f64();
+    let s = input.state.ui_scale;
+    let p8 = snap8(8.0 * s);
+    let p16 = snap8(16.0 * s);
+    let f_title = round_half(13.0 * s);
+    let f_primary = round_half(12.0 * s);
+    let f_secondary = round_half(11.0 * s);
+    let lh_title = line_height(f_title);
+    let lh_primary = line_height(f_primary);
+    let lh_secondary = line_height(f_secondary);
+    let ink = ink_colour();
+    let muted = muted_colour();
+    let regions: Vec<Region> = []
+    let texts: Vec<TextRun> = []
+    let swatches: Vec<Swatch> = []
+    let hit_targets: Vec<HitTarget> = []
+
+    // ---- top strip ---------------------------------------------------------
+    let row_y = p8;
+    let row_h = lh_title;
+    let mut_x = p16;
+    let view_text = input.state.view.clone()
+    let view_w = text_width(view_text, f_title)
+    push_text(mut texts, "top.view", view_text, mut_x, row_y, f_title, 700, ink, "title")
+    mut_x += view_w + p16
+    let projection_text = if input.state.camera.projection == .Ortho { "ortho" } else { "persp" }
+    let projection_w = text_width(projection_text, f_primary)
+    if mut_x + projection_w > w - p16 && mut_x > p16 { mut_x = p16; row_y += row_h }
+    push_text(mut texts, "top.projection", projection_text, mut_x, row_y, f_primary, 600, muted, "label")
+    mut_x += projection_w + p16
+    let id_text = input.building_id.clone()
+    let id_w = text_width(id_text, f_primary)
+    if mut_x + id_w > w - p16 && mut_x > p16 { mut_x = p16; row_y += row_h }
+    push_text(mut texts, "top.model-id", id_text, mut_x, row_y, f_primary, 600, ink, "title")
+    mut_x += id_w + p16
+    let prefix_text = "design ${input.design_prefix}"
+    let prefix_w = text_width(prefix_text, f_primary)
+    if mut_x + prefix_w > w - p16 && mut_x > p16 { mut_x = p16; row_y += row_h }
+    push_text(mut texts, "top.design-prefix", prefix_text, mut_x, row_y, f_primary, 600, ink, "label")
+    let row2_y = row_y + row_h + round_half(4.0 * s)
+
+    // Model name (left) and register clause (right), wrapped; the strip grows
+    // deterministically when either needs more than one line.
+    let avail = std.f64.max(w - p16 - p16, 80.0)
+    let reg_w1 = text_width(input.register_clause, f_secondary)
+    let reg_lines: Vec<str> = []
+    let mut_reg_w: f64 = 0.0
+    if reg_w1 <= avail * 0.5 {
+        reg_lines.push(input.register_clause.clone())
+        mut_reg_w = reg_w1
+    } else {
+        for line in wrap_px(input.register_clause, f_secondary, avail * 0.5) { reg_lines.push(line.clone()) }
+        mut_reg_w = max_line_width(reg_lines, f_secondary)
+    }
+    let mut_name_avail = avail - mut_reg_w - p16
+    let stacked = mut_name_avail < 80.0
+    if stacked { mut_name_avail = avail }
+    let name_lines = wrap_px(input.building_name, f_primary, mut_name_avail)
+    let mut_row2_bottom = row2_y
+    for k in 0..name_lines.len() {
+        let line_id = if name_lines.len() == 1 { "top.model-name" } else { "top.model-name[${k}]" }
+        let line_y = row2_y + k.to_f64() * lh_primary
+        push_text(mut texts, line_id, name_lines[k].clone(), p16, line_y, f_primary, 400, ink, "body")
+        if line_y + lh_primary > mut_row2_bottom { mut_row2_bottom = line_y + lh_primary }
+    }
+    let mut_reg_start = row2_y
+    if stacked {
+        let name_bottom = row2_y + (if name_lines.len() == 0 { 1 } else { name_lines.len() }).to_f64() * lh_primary
+        mut_reg_start = name_bottom
+    }
+    for k in 0..reg_lines.len() {
+        let line_id = if reg_lines.len() == 1 { "top.register" } else { "top.register[${k}]" }
+        let line_w = text_width(reg_lines[k], f_secondary)
+        let line_x = if stacked { p16 } else { w - p16 - line_w }
+        let line_y = mut_reg_start + k.to_f64() * lh_secondary
+        push_text(mut texts, line_id, reg_lines[k].clone(), line_x, line_y, f_secondary, 400, muted, "body")
+        if line_y + lh_secondary > mut_row2_bottom { mut_row2_bottom = line_y + lh_secondary }
+    }
+    let mut_row2_bottom = std.f64.max(mut_row2_bottom, row2_y + lh_primary)
+    let top_h = snap8(mut_row2_bottom + p8)
+    regions.push(Region { id: "top-strip", rect: Rect { x: 0.0, y: 0.0, w: w, h: top_h }, role: "chrome" })
+
+    // ---- legend panel (its height decides the viewport only through the
+    //      fixed strips, so it can be laid out before the status bar) --------
+    let legend_collapsed = input.state.legend_collapsed
+    let mut_legend_h: f64 = 0.0
+    if legend_collapsed {
+        let chip_text = "${scarpa.scene.legend_title()} (${input.palette.len()})"
+        let chip_tw = text_width(chip_text, f_primary)
+        let chip_w = std.f64.max(ceil8(chip_tw + 24.0 * s), 24.0)
+        let chip_h = std.f64.max(snap8(32.0 * s), 24.0)
+        let chip_x = snap8(w - p8 - chip_w)
+        let chip_y = top_h + p8
+        mut_legend_h = chip_h
+        regions.push(Region { id: "legend", rect: Rect { x: chip_x, y: chip_y, w: chip_w, h: chip_h }, role: "chrome" })
+        push_text(mut texts, "legend.chip", chip_text, chip_x + 12.0 * s, chip_y + (chip_h - lh_primary) * 0.5, f_primary, 600, ink, "label")
+        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: chip_x, y: chip_y, w: chip_w, h: chip_h } })
+    } else {
+        let legend_w = snap8(264.0 * s)
+        let legend_x = snap8(w - p8 - legend_w)
+        let legend_y = top_h + p8
+        let inner_left = legend_x + p16
+        let mut_cursor_y = legend_y + p8
+        push_text(mut texts, "legend.title", scarpa.scene.legend_title(), inner_left, mut_cursor_y, f_primary, 700, ink, "title")
+        let toggle_text = "Hide (L)"
+        let toggle_tw = text_width(toggle_text, f_primary)
+        let btn_w = std.f64.max(ceil8(toggle_tw + 16.0 * s), 24.0)
+        let btn_h = std.f64.max(snap8(24.0 * s), 24.0)
+        let btn_x = legend_x + legend_w - p16 - btn_w
+        let btn_y = legend_y + p8
+        push_text(mut texts, "legend.toggle", toggle_text, btn_x + (btn_w - toggle_tw) * 0.5, btn_y + (btn_h - lh_primary) * 0.5, f_primary, 600, ink, "label")
+        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: btn_x, y: btn_y, w: btn_w, h: btn_h } })
+        mut_cursor_y = legend_y + p8 + btn_h + p8
+        let swatch_px = round2(swatch_size_px() * s)
+        let name_x = inner_left + swatch_px + p8
+        let name_avail = std.f64.max(legend_w - p16 - swatch_px - p8 - p16, 40.0)
+        // Greedy fit: rows are emitted in canonical material order until the
+        // panel would cross the status bar; anything left over is counted in
+        // an explicit "N more" run (never silently dropped).
+        let max_bottom = h - p8
+        let mut_emitted = 0u64
+        let mut_stop = false
+        for i in 0..input.palette.len() {
+            let sw = input.palette[i]
+            let lines = wrap_px(sw.id, f_primary, name_avail)
+            let line_count = if lines.len() == 0 { 1 } else { lines.len() }
+            let row_h = if line_count == 1 { round2(24.0 * s) } else { round2(8.0 * s + line_count.to_f64() * lh_primary) }
+            if mut_stop || mut_cursor_y + row_h + p8 > max_bottom {
+                mut_stop = true
+                continue
+            }
+            let swatch_rect = Rect { x: inner_left, y: round2(mut_cursor_y + (row_h - swatch_px) * 0.5), w: swatch_px, h: swatch_px }
+            swatches.push(Swatch {
+                material_id: sw.id.clone(),
+                fill: sw.colour.clone(),
+                hatch: hatch_key(sw.colour),
+                rect: swatch_rect,
+                keyline_colour: ink.clone(),
+                keyline_width_px: keyline_width_px(),
+            })
+            let text_y0 = mut_cursor_y + (row_h - line_count.to_f64() * lh_primary) * 0.5
+            for k in 0..line_count {
+                let body: str = if lines.len() == 0 { sw.id } else { lines[k] }
+                let line_id = if line_count == 1 { "legend.name.${sw.id}".clone() } else { "legend.name.${sw.id}[${k}]" }
+                push_text(mut texts, line_id, body, name_x, text_y0 + k.to_f64() * lh_primary, f_primary, 400, ink, "body")
+            }
+            mut_cursor_y += row_h
+            mut_emitted += 1
+        }
+        if mut_emitted < input.palette.len() {
+            let omitted = input.palette.len() - mut_emitted
+            push_text(mut texts, "legend.more", "${omitted} more — enlarge the window or collapse the legend", inner_left, mut_cursor_y, f_secondary, 400, ink, "status")
+            mut_cursor_y += lh_secondary
+        }
+        let legend_h = snap8(mut_cursor_y - legend_y + p8)
+        mut_legend_h = legend_h
+        regions.push(Region { id: "legend", rect: Rect { x: legend_x, y: legend_y, w: legend_w, h: legend_h }, role: "chrome" })
+    }
+    let _ = mut_legend_h
+
+    // ---- status bar --------------------------------------------------------
+    let units_text = "units: m"
+    let cursor_text = match input.hover_pick {
+        .Some(hit) => "cursor: ${scarpa.viewer_json.metres3(hit.world_x_m)}, ${scarpa.viewer_json.metres3(hit.world_y_m)}, ${scarpa.viewer_json.metres3(hit.world_z_m)} m",
+        .None => "cursor: not claimed",
+    }
+    let mut_selection = "selection: none"
+    if input.state.selected.len() == 1 {
+        mut_selection = "selection: 1 — ${input.state.selected[0]}"
+    } else if input.state.selected.len() > 1 {
+        let joined: str = ""
+        for i in 0..input.state.selected.len() {
+            if i > 0 { joined.push(", ") }
+            joined.push(input.state.selected[i])
+        }
+        mut_selection = "selection: ${input.state.selected.len()} — ${joined}"
+    }
+    let w_units = text_width(units_text, f_secondary)
+    let w_cursor = text_width(cursor_text, f_secondary)
+    let mut_clip_text = ""
+    let mut_clip_region_w: f64 = 0.0
+    match input.state.clip {
+        .Some(clip) => {
+            let keep_text = if clip.keep_positive { "positive" } else { "negative" }
+            mut_clip_text = "clip: ${axis_text(clip.axis)} = ${scarpa.viewer_json.metres3(clip.position_m)} m, keep ${keep_text}"
+            mut_clip_region_w = snap8(text_width(mut_clip_text, f_secondary) + 16.0 * s)
+        },
+        .None => {},
+    }
+    let right_reserve = if mut_clip_region_w > 0.0 { mut_clip_region_w + p16 } else { 0.0 }
+    let sel_x = p16 + w_units + p16 + w_cursor + p16
+    let mut_sel_avail = w - p16 - sel_x - right_reserve
+    if mut_sel_avail < 60.0 { mut_sel_avail = 60.0 }
+    let sel_lines = wrap_px(mut_selection, f_secondary, mut_sel_avail)
+    let sel_line_count = if sel_lines.len() == 0 { 1 } else { sel_lines.len() }
+    let status_h = snap8(p8 + sel_line_count.to_f64() * lh_secondary + p8)
+    let status_y = h - status_h
+    push_text(mut texts, "status.units", units_text, p16, status_y + p8, f_secondary, 400, muted, "status")
+    push_text(mut texts, "status.cursor", cursor_text, p16 + w_units + p16, status_y + p8, f_secondary, 400, ink, "status")
+    for k in 0..sel_line_count {
+        let body = if sel_lines.len() == 0 { mut_selection.clone() } else { sel_lines[k].clone() }
+        let line_id = if sel_line_count == 1 { "status.selection" } else { "status.selection[${k}]" }
+        push_text(mut texts, line_id, body, sel_x, status_y + p8 + k.to_f64() * lh_secondary, f_secondary, 400, ink, "status")
+    }
+    regions.push(Region { id: "status-bar", rect: Rect { x: 0.0, y: status_y, w: w, h: status_h }, role: "chrome" })
+    if mut_clip_region_w > 0.0 {
+        let clip_x = snap8(w - p8 - mut_clip_region_w)
+        regions.push(Region { id: "clip-control", rect: Rect { x: clip_x, y: status_y, w: mut_clip_region_w, h: status_h }, role: "chrome" })
+        push_text(mut texts, "clip.plane", mut_clip_text, clip_x + p8, status_y + p8, f_secondary, 400, ink, "status")
+    }
+
+    // ---- viewport (content): between the strips ----------------------------
+    let mut_vp_h = h - top_h - status_h
+    if mut_vp_h < 0.0 { mut_vp_h = 0.0 }
+    let viewport = Rect { x: 0.0, y: top_h, w: w, h: mut_vp_h }
+    regions.push(Region { id: "viewport", rect: viewport, role: "content" })
+
+    // ---- viewport state messages (error / loading / empty) ------------------
+    let vp_text_avail = std.f64.max(w - p16 - p16, 80.0)
+    let mut_vp_text_y = top_h + p16
+    if input.state.phase == .Error {
+        let lines = wrap_px(input.state.error_message, f_title, vp_text_avail)
+        for k in 0..lines.len() {
+            let line_id = if lines.len() == 1 { "viewport.error" } else { "viewport.error[${k}]" }
+            push_text(mut texts, line_id, lines[k].clone(), p16, mut_vp_text_y + k.to_f64() * lh_title, f_title, 600, ink, "error")
+        }
+    } else if input.state.phase == .Loading {
+        let percent = std.f64.round(input.state.loading_progress * 100.0).to_i64()
+        let body = "Loading model… ${percent} %"
+        push_text(mut texts, "viewport.loading", body, p16, mut_vp_text_y, f_title, 600, ink, "status")
+    } else if input.draw_item_count == 0 {
+        if input.cut_active {
+            push_text(mut texts, "viewport.empty-title", "No visible geometry", p16, mut_vp_text_y, f_title, 600, ink, "title")
+            push_text(mut texts, "viewport.empty-reason", "cut plane leaves no visible geometry for this view", p16, mut_vp_text_y + lh_title + 4.0, f_primary, 400, ink, "body")
+        } else {
+            let identity = "${input.building_id} — ${input.building_name}"
+            let id_lines = wrap_px(identity, f_title, vp_text_avail)
+            let mut_y = mut_vp_text_y
+            for k in 0..id_lines.len() {
+                let line_id = if id_lines.len() == 1 { "viewport.empty-title" } else { "viewport.empty-title[${k}]" }
+                push_text(mut texts, line_id, id_lines[k].clone(), p16, mut_y + k.to_f64() * lh_title, f_title, 600, ink, "title")
+            }
+            mut_y += id_lines.len().to_f64() * lh_title + 4.0
+            let reason = "Empty scene: the model declares no geometry, spaces or materials — nothing to draw."
+            let reason_lines = wrap_px(reason, f_primary, vp_text_avail)
+            for k in 0..reason_lines.len() {
+                let line_id = if reason_lines.len() == 1 { "viewport.empty-reason" } else { "viewport.empty-reason[${k}]" }
+                push_text(mut texts, line_id, reason_lines[k].clone(), p16, mut_y + k.to_f64() * lh_primary, f_primary, 400, ink, "body")
+            }
+        }
+    }
+
+    // ---- hover tooltip -----------------------------------------------------
+    match input.state.hover {
+        .Some(hover) => match input.hover_pick {
+            .Some(hit) => {
+                let tip_lines: Vec<str> = []
+                let tip_ids: Vec<str> = []
+                let tip_roles: Vec<str> = []
+                let tip_colours: Vec<str> = []
+                let tip_text_avail = std.f64.min(360.0 * s, std.f64.max(w - p16 - p16 - p16, 80.0))
+                let material_text = if hit.material_id.is_empty() { "material: not claimed" } else { "material: ${hit.material_id}" }
+                let level_text = if input.hover_entity_level.is_empty() { "level: not claimed" } else { "level: ${input.hover_entity_level}" }
+                let entity_lines = wrap_px("hover: ${hit.entity_id}", f_primary, tip_text_avail)
+                for k in 0..entity_lines.len() {
+                    tip_ids.push(if entity_lines.len() == 1 { "tooltip.entity" } else { "tooltip.entity[${k}]" })
+                    tip_lines.push(entity_lines[k].clone())
+                    tip_roles.push("tooltip")
+                    tip_colours.push(ink.clone())
+                }
+                let face_text = "face: ${scarpa.viewer_pick.face_group_name(hit.face_group)}"
+                tip_ids.push("tooltip.face")
+                tip_lines.push(face_text)
+                tip_roles.push("tooltip")
+                tip_colours.push(ink.clone())
+                tip_ids.push("tooltip.material")
+                tip_lines.push(material_text)
+                tip_roles.push("tooltip")
+                tip_colours.push(ink.clone())
+                tip_ids.push("tooltip.level")
+                tip_lines.push(level_text)
+                tip_roles.push("tooltip")
+                tip_colours.push(muted.clone())
+                let mut_tip_w: f64 = 0.0
+                for line in tip_lines {
+                    let lw = text_width(line, f_primary)
+                    if lw > mut_tip_w { mut_tip_w = lw }
+                }
+                let tip_w = ceil8(mut_tip_w + 16.0 * s)
+                let tip_h = snap8(8.0 * s + tip_lines.len().to_f64() * lh_primary + 8.0 * s)
+                let cursor_x = viewport.x + hover.x_px
+                let cursor_y = viewport.y + hover.y_px
+                let offset = p16
+                let mut_ax = cursor_x + offset
+                let mut_ay = cursor_y + offset
+                if mut_ax + tip_w > w - p8 { mut_ax = cursor_x - offset - tip_w }
+                if mut_ax < p8 { mut_ax = p8 }
+                mut_ax = floor8(mut_ax)
+                if mut_ax + tip_w > w { mut_ax = std.f64.max(0.0, floor8(w - tip_w)) }
+                if mut_ax < 0.0 { mut_ax = 0.0 }
+                if mut_ay + tip_h > h - p8 { mut_ay = cursor_y - offset - tip_h }
+                if mut_ay < p8 { mut_ay = p8 }
+                mut_ay = floor8(mut_ay)
+                if mut_ay + tip_h > h { mut_ay = std.f64.max(0.0, floor8(h - tip_h)) }
+                if mut_ay < 0.0 { mut_ay = 0.0 }
+                let tip_x = mut_ax
+                let tip_y = mut_ay
+                let tip_rect = Rect { x: tip_x, y: tip_y, w: tip_w, h: tip_h }
+                regions.push(Region { id: "tooltip", rect: tip_rect, role: "chrome" })
+                for k in 0..tip_lines.len() {
+                    let line_id = if tip_ids[k].ends_with("]") { tip_ids[k].clone() } else { tip_ids[k].clone() }
+                    push_text(mut texts, line_id, tip_lines[k].clone(), tip_x + p8, tip_y + p8 + k.to_f64() * lh_primary, f_primary, if k == 0 { 600 } else { 400 }, tip_colours[k].clone(), tip_roles[k].clone())
+                }
+            },
+            .None => {},
+        },
+        .None => {},
+    }
+
+    // ---- focus ring --------------------------------------------------------
+    let mut_focus: Option<FocusRing> = .None
+    if !input.focus_id.is_empty() {
+        for target in hit_targets {
+            if target.id == input.focus_id {
+                mut_focus = .Some(FocusRing { id: target.id.clone(), rect: target.rect, ring_px: 2.0, colour: focus_colour() })
+            }
+        }
+    }
+
+    let mut_hover_id: Option<str> = .None
+    match input.hover_pick {
+        .Some(hit) => { mut_hover_id = .Some(hit.item_id.clone()) },
+        .None => {},
+    }
+    Layout {
+        logical_w: input.window_w,
+        logical_h: input.window_h,
+        dpr: input.dpr,
+        regions: regions,
+        texts: texts,
+        swatches: swatches,
+        focus: mut_focus,
+        hit_targets: hit_targets,
+        hover_id: mut_hover_id,
+        selected_count: input.state.selected.len(),
+        legend: if legend_collapsed { "collapsed" } else { "open" },
+        clip_active: input.state.clip is .Some(_),
+        phase: input.state.phase.key(),
+        viewport: viewport,
+        ui_scale: s,
+    }
+}
+
+// -------------------------------------------------------------- JSON output --
+
+fn rect_json(rect: Rect) -> str {
+    "[${scarpa.viewer_json.number(rect.x)}, ${scarpa.viewer_json.number(rect.y)}, ${scarpa.viewer_json.number(rect.w)}, ${scarpa.viewer_json.number(rect.h)}]"
+}
+
+pub fn layout_json(layout: Layout) -> str {
+    let out = "{\n"
+    out.push("  \"schema\": \"scarpa.view.layout/1\",\n")
+    out.push("  \"viewport\": { \"logical\": [${layout.logical_w}, ${layout.logical_h}], \"dpr\": ${layout.dpr} },\n")
+    out.push("  \"text_metrics\": ${scarpa.viewer_json.quote(text_metrics_note())},\n")
+    out.push("  \"regions\": [\n")
+    for i in 0..layout.regions.len() {
+        let r = layout.regions[i]
+        out.push("    { \"id\": ${scarpa.viewer_json.quote(r.id)}, \"rect_px\": ${rect_json(r.rect)}, \"role\": ${scarpa.viewer_json.quote(r.role)} }")
+        out.push(if i + 1 < layout.regions.len() { ",\n" } else { "\n" })
+    }
+    out.push("  ],\n")
+    out.push("  \"texts\": [\n")
+    for i in 0..layout.texts.len() {
+        let t = layout.texts[i]
+        out.push("    { \"id\": ${scarpa.viewer_json.quote(t.id)}, \"text\": ${scarpa.viewer_json.quote(t.text)}, \"rect_px\": ${rect_json(t.rect)}, \"font_px\": ${scarpa.viewer_json.number(t.font_px)}, \"weight\": ${t.weight}, \"colour\": ${scarpa.viewer_json.quote(t.colour)}, \"role\": ${scarpa.viewer_json.quote(t.role)} }")
+        out.push(if i + 1 < layout.texts.len() { ",\n" } else { "\n" })
+    }
+    out.push("  ],\n")
+    out.push("  \"swatches\": [\n")
+    for i in 0..layout.swatches.len() {
+        let sw = layout.swatches[i]
+        out.push("    { \"material_id\": ${scarpa.viewer_json.quote(sw.material_id)}, \"fill\": ${scarpa.viewer_json.quote(sw.fill)}, \"hatch\": ${scarpa.viewer_json.quote(sw.hatch)}, \"rect_px\": ${rect_json(sw.rect)}, \"keyline\": { \"colour\": ${scarpa.viewer_json.quote(sw.keyline_colour)}, \"width_px\": ${scarpa.viewer_json.number(sw.keyline_width_px)} } }")
+        out.push(if i + 1 < layout.swatches.len() { ",\n" } else { "\n" })
+    }
+    out.push("  ],\n")
+    match layout.focus {
+        .Some(focus) => out.push("  \"focus\": { \"id\": ${scarpa.viewer_json.quote(focus.id)}, \"rect_px\": ${rect_json(focus.rect)}, \"ring_px\": ${scarpa.viewer_json.number(focus.ring_px)}, \"colour\": ${scarpa.viewer_json.quote(focus.colour)} },\n"),
+        .None => out.push("  \"focus\": null,\n"),
+    }
+    out.push("  \"hit_targets\": [\n")
+    for i in 0..layout.hit_targets.len() {
+        let target = layout.hit_targets[i]
+        out.push("    { \"id\": ${scarpa.viewer_json.quote(target.id)}, \"rect_px\": ${rect_json(target.rect)} }")
+        out.push(if i + 1 < layout.hit_targets.len() { ",\n" } else { "\n" })
+    }
+    out.push("  ],\n")
+    out.push("  \"state\": { \"hover_id\": ")
+    match layout.hover_id {
+        .Some(id) => out.push(scarpa.viewer_json.quote(id)),
+        .None => out.push("null"),
+    }
+    out.push(", \"selected_count\": ${layout.selected_count}, \"legend\": ${scarpa.viewer_json.quote(layout.legend)}, \"clip_active\": ${if layout.clip_active { "true" } else { "false" }}, \"phase\": ${scarpa.viewer_json.quote(layout.phase)} }\n")
+    out.push("}")
+    out
+}

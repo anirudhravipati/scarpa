@@ -1,0 +1,481 @@
+﻿/// Phase 10 viewer capture contract: the pure-Blood half of `scarpa view`.
+///
+/// Given a validated building, a validated state and the capture options
+/// this module resolves the view token to a Scene view (plus the state's
+/// section clip), selects the drawn geometry, computes the effective camera
+/// (with the deterministic motion lerp), builds the chrome layout, casts the
+/// CPU picking truth and writes the capture artefacts (manifest, layout,
+/// picks JSON). The Rust/wgpu backend that rasterises the PNG and reads the
+/// GPU id buffer consumes exactly these inputs; pre-Rust the capture CLI path
+/// fails typed with `viewer backend not available` after validation.
+namespace scarpa.viewer
+
+@derive(std.Eq)
+pub enum ViewerFailure {
+    /// A state problem found after the Scene is known (hover outside the
+    /// viewport, a selected item id not in the visible item set): exit 2.
+    State { field: str, problem: str },
+    /// A model-level typed rejection (unknown level, unsupported clip view):
+    /// exit 1.
+    Model { error: scarpa.model.ModelError },
+    /// The renderer backend could not run: exit 1.
+    Backend { reason: str },
+}
+
+pub fn backend_unavailable_reason() -> str {
+    "viewer backend not available (Rust/wgpu backend not built)"
+}
+
+@derive(std.Eq, Copy)
+pub enum AdapterKind {
+    Auto,
+    Cpu,
+    Gpu,
+}
+
+pub fn AdapterKind.key(kind: AdapterKind) -> str {
+    match kind {
+        .Auto => "auto",
+        .Cpu => "cpu",
+        .Gpu => "gpu",
+    }
+}
+
+pub fn parse_adapter(text: str) -> Option<AdapterKind> {
+    if text == "auto" { .Some(.Auto) }
+    else if text == "cpu" { .Some(.Cpu) }
+    else if text == "gpu" { .Some(.Gpu) }
+    else { .None }
+}
+
+/// Output paths of one capture: the PNG and its three sidecars. An explicit
+/// `--capture-*` path wins; an omitted path is the default beside the PNG.
+@derive(std.Eq)
+pub struct CapturePaths {
+    pub png: str,
+    pub manifest: str,
+    pub layout: str,
+    pub picks: str,
+}
+
+/// Resolve the sidecar paths of one capture from the PNG path and the
+/// optional `--capture-manifest` / `--capture-layout` / `--capture-picks`
+/// overrides.
+pub fn capture_paths(png_path: str, manifest_path: Option<str>, layout_path: Option<str>, picks_path: Option<str>) -> CapturePaths {
+    let manifest = match manifest_path {
+        .Some(path) => path.clone(),
+        .None => default_manifest_path(png_path),
+    }
+    let layout = match layout_path {
+        .Some(path) => path.clone(),
+        .None => default_layout_path(png_path),
+    }
+    let picks = match picks_path {
+        .Some(path) => path.clone(),
+        .None => default_picks_path(png_path),
+    }
+    CapturePaths { png: png_path.clone(), manifest: manifest, layout: layout, picks: picks }
+}
+
+@derive(std.Eq)
+pub struct CaptureOptions {
+    pub window_w: u64,
+    pub window_h: u64,
+    pub dpr: u64,
+    pub frames: u64,
+    pub adapter: AdapterKind,
+    pub paths: CapturePaths,
+}
+
+pub fn default_size_w() -> u64 { 1600 }
+pub fn default_size_h() -> u64 { 1000 }
+pub fn min_size_w() -> u64 { 320 }
+pub fn min_size_h() -> u64 { 200 }
+pub fn max_size_w() -> u64 { 4096 }
+pub fn max_size_h() -> u64 { 2560 }
+
+/// Default sidecar paths beside the PNG when a `--capture-*` path is omitted.
+pub fn default_manifest_path(png_path: str) -> str {
+    "${png_path}.manifest.json"
+}
+
+pub fn default_layout_path(png_path: str) -> str {
+    "${png_path}.layout.json"
+}
+
+pub fn default_picks_path(png_path: str) -> str {
+    "${png_path}.picks.json"
+}
+
+/// Name of a Scene provenance register in the manifest (`nominal`,
+/// `as_built`, `documented_reconstruction`).
+pub fn register_key(register: scarpa.scene.GeometryRegister) -> str {
+    match register {
+        .Nominal => "nominal",
+        .AsBuilt => "as_built",
+        .DocumentedReconstruction => "documented_reconstruction",
+    }
+}
+
+/// The declared level of an entity from the model's element-to-level hosting
+/// references; "" when the entity declares no level (never inferred).
+pub fn declared_level(building: scarpa.model.Building, entity_id: str) -> str {
+    for entry in building.entities.level_refs {
+        if entry.entity_id == entity_id { return entry.value.clone() }
+    }
+    ""
+}
+
+fn position_um(position_m: f64) -> Option<i64> {
+    let scaled = std.f64.round(position_m * 1_000_000.0)
+    if !scaled.is_finite() || scaled < -1.0e15 || scaled > 1.0e15 { return .None }
+    .Some(scaled.to_i64())
+}
+
+/// Resolve the state's `view` token to the Scene view definition, then apply
+/// the state's section `clip` when present (same cut semantics as `section:`
+/// views: kept side retained, cut cap drawn, beyond-cut ghosted). A z clip
+/// keeping the positive side has no Scene cut view and fails typed.
+pub fn effective_view(building: scarpa.model.Building, state: scarpa.viewer_state.ViewState) -> scarpa.scene.ViewDefinition fails { ViewerFailure } {
+    let .Some(view) = scarpa.render.parse_view_spec(state.view) else {
+        fail .Model { error: .Unsupported { feature: "view token", detail: "unknown view token ${state.view}" } }
+    }
+    let resolved = try { scarpa.render.View.resolve(view, building)? }
+    let mut_definition = match resolved {
+        .Ok(definition) => definition,
+        .Err(error) => fail .Model { error: error },
+    }
+    match state.clip {
+        .Some(clip) => {
+            match position_um(clip.position_m) {
+                .Some(um) => {
+                    if clip.axis == 0 {
+                        let look = if clip.keep_positive { scarpa.scene.CutLook.TowardPositiveAxis } else { scarpa.scene.CutLook.TowardNegativeAxis }
+                        return scarpa.scene.view_section_cut_x(um, look)
+                    } else if clip.axis == 1 {
+                        let look = if clip.keep_positive { scarpa.scene.CutLook.TowardPositiveAxis } else { scarpa.scene.CutLook.TowardNegativeAxis }
+                        return scarpa.scene.view_section_cut_y(um, look)
+                    } else if !clip.keep_positive {
+                        let plan_attempt = try { scarpa.scene.view_plan_cut("viewer-clip", 0, um)? }
+                        match plan_attempt {
+                            .Ok(definition) => return definition,
+                            .Err(error) => fail .Model { error: error },
+                        }
+                    } else {
+                        fail .Model { error: .Unsupported { feature: "clip", detail: "a z clip keeping the positive side is not implemented: Scene cut views keep z <= plane (a plan cut looking down); use keep negative for a z clip" } }
+                    }
+                },
+                .None => fail .Model { error: .Unsupported { feature: "clip", detail: "clip position_m is outside the bounded micrometre domain" } },
+            }
+        },
+        .None => mut_definition = mut_definition,
+    }
+    mut_definition
+}
+
+@derive(std.Eq)
+pub struct PreparedCapture {
+    pub state: scarpa.viewer_state.ViewState,
+    pub effective_camera: scarpa.viewer_camera.Camera,
+    pub view_definition: scarpa.scene.ViewDefinition,
+    pub draw: scarpa.scene.ViewDraw,
+    pub layout: scarpa.viewer_layout.Layout,
+    pub hover_pick: Option<scarpa.viewer_pick.PickHit>,
+    pub visible_items: u64,
+    pub triangles: u64,
+    pub design_hash: str,
+    pub design_prefix: str,
+    pub register_key: str,
+    pub register_clause: str,
+    pub bounds_has_geometry: bool,
+    pub bounds_min: scarpa.viewer_camera.Vec3,
+    pub bounds_max: scarpa.viewer_camera.Vec3,
+    pub cut_active: bool,
+}
+
+fn declared_level_or_empty(building: scarpa.model.Building, pick: Option<scarpa.viewer_pick.PickHit>) -> str {
+    match pick {
+        .Some(hit) => declared_level(building, hit.entity_id),
+        .None => "",
+    }
+}
+
+/// Validate a state against the Scene and compute everything the capture
+/// needs, in the contract's order: view resolution (model, exit 1), camera +
+/// motion, layout, hover-in-viewport (state, exit 2), hover pick, selected
+/// ids in the visible item set (state, exit 2).
+/// Validate a state against the Scene and compute everything the capture
+/// needs, in the contract's order: view resolution (model, exit 1), camera +
+/// motion, layout, hover-in-viewport (state, exit 2), hover pick, selected
+/// ids in the visible item set (state, exit 2). A building with no geometry
+/// components is a valid empty Scene (the why-empty state, never an error);
+/// `build_scene` rejects it as a model error, so the viewer builds the empty
+/// draw list and reads identity, provenance and palette from the model.
+pub fn prepare(building: scarpa.model.Building, state: scarpa.viewer_state.ViewState, options: CaptureOptions) -> PreparedCapture fails { ViewerFailure } {
+    let definition = effective_view(building, state)?
+    let mut_draw = scarpa.scene.ViewDraw { quads: [], polygons: [], annotations: [], general_path: false, cut_active: false, visible_face_count: 0 }
+    let mut_palette: Vec<scarpa.scene.MaterialSwatch> = []
+    let mut_building_id = building.id.clone()
+    let mut_building_name = building.name.clone()
+    let mut_design_hash = building.design_hash()
+    let mut_design_prefix = mut_design_hash[0..12].clone()
+    let mut_register = register_from_source(scarpa.model.model_source(building))
+    let (fact_count, estimate_count) = scarpa.model.source_fact_counts(building)
+    let mut_register_clause = scarpa.scene.register_clause_for(mut_register, fact_count, estimate_count)
+    let mut_has_bounds = false
+    let mut_bounds_min = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    let mut_bounds_max = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    let has_geometry = building.entities.geometry.len() > 0
+    if has_geometry {
+        let scene_attempt = try { scarpa.scene.build_scene(building)? }
+        let scene = match scene_attempt {
+            .Ok(value) => value,
+            .Err(error) => fail .Model { error: error },
+        }
+        let draw_attempt = try { scarpa.scene.view_draw(scene, definition)? }
+        mut_draw = match draw_attempt {
+            .Ok(value) => value,
+            .Err(error) => fail .Model { error: error },
+        }
+        let facts = scene.facts.clone()
+        mut_palette = scene.palette.clone()
+        mut_building_id = facts.building_id.clone()
+        mut_building_name = facts.building_name.clone()
+        mut_design_hash = building.design_hash()
+        mut_design_prefix = facts.design_digest.clone()
+        mut_register = facts.register
+        mut_register_clause = scarpa.scene.register_clause(facts)
+        let bounds = scene.bounds
+        mut_has_bounds = bounds.has_geometry
+        mut_bounds_min = scarpa.viewer_camera.v3(bounds.min_x_um.to_f64() / 1_000_000.0, bounds.min_y_um.to_f64() / 1_000_000.0, bounds.min_z_um.to_f64() / 1_000_000.0)
+        mut_bounds_max = scarpa.viewer_camera.v3(bounds.max_x_um.to_f64() / 1_000_000.0, bounds.max_y_um.to_f64() / 1_000_000.0, bounds.max_z_um.to_f64() / 1_000_000.0)
+    } else {
+        mut_palette = scarpa.scene.material_palette(building.materials)
+    }
+    let mut_camera = scarpa.viewer_camera.normalised(state.camera)
+    match state.motion {
+        .Some(motion) => { mut_camera = scarpa.viewer_camera.apply_motion(motion.from, state.camera, motion.progress) },
+        .None => {},
+    }
+    // Pass 1: layout without a hover pick. The viewport rect never depends on
+    // the hover pick (the status bar reserves a fixed cursor slot), so this is
+    // the viewport the hover coordinates and the pick grid refer to.
+    let pass1 = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+        window_w: options.window_w,
+        window_h: options.window_h,
+        dpr: options.dpr,
+        state: state.clone(),
+        building_id: mut_building_id.clone(),
+        building_name: mut_building_name.clone(),
+        design_prefix: mut_design_prefix.clone(),
+        register_clause: mut_register_clause.clone(),
+        palette: mut_palette.clone(),
+        hover_pick: .None,
+        hover_entity_level: "",
+        draw_item_count: scarpa.viewer_pick.visible_item_count(mut_draw),
+        cut_active: definition.cut is .Some(_),
+        focus_id: "",
+    })
+    let vp = pass1.viewport
+    let mut_hover_pick: Option<scarpa.viewer_pick.PickHit> = .None
+    match state.hover {
+        .Some(hover) => {
+            if hover.x_px < 0.0 || hover.x_px >= vp.w || hover.y_px < 0.0 || hover.y_px >= vp.h {
+                fail .State { field: "hover", problem: "x_px/y_px must lie inside the viewport (0 <= x_px < ${scarpa.viewer_json.number(vp.w)}, 0 <= y_px < ${scarpa.viewer_json.number(vp.h)})" }
+            }
+            mut_hover_pick = scarpa.viewer_pick.ray_pick(mut_draw, mut_camera, vp.w, vp.h, hover.x_px, hover.y_px)
+        },
+        .None => {},
+    }
+    let hover_level = declared_level_or_empty(building, mut_hover_pick)
+    let layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+        window_w: options.window_w,
+        window_h: options.window_h,
+        dpr: options.dpr,
+        state: state.clone(),
+        building_id: mut_building_id.clone(),
+        building_name: mut_building_name.clone(),
+        design_prefix: mut_design_prefix.clone(),
+        register_clause: mut_register_clause.clone(),
+        palette: mut_palette.clone(),
+        hover_pick: mut_hover_pick.clone(),
+        hover_entity_level: hover_level,
+        draw_item_count: scarpa.viewer_pick.visible_item_count(mut_draw),
+        cut_active: definition.cut is .Some(_),
+        focus_id: "",
+    })
+    for i in 0..state.selected.len() {
+        let wanted = state.selected[i].clone()
+        if !scarpa.viewer_pick.item_is_visible(mut_draw, wanted) {
+            fail .State { field: "selected[${i}]".clone(), problem: "${wanted} is not in the Scene's visible item set for view ${state.view}" }
+        }
+    }
+    PreparedCapture {
+        state: state.clone(),
+        effective_camera: mut_camera,
+        view_definition: definition.clone(),
+        draw: mut_draw.clone(),
+        layout: layout.clone(),
+        hover_pick: mut_hover_pick.clone(),
+        visible_items: scarpa.viewer_pick.visible_item_count(mut_draw),
+        triangles: scarpa.viewer_pick.triangle_count(mut_draw),
+        design_hash: mut_design_hash.clone(),
+        design_prefix: mut_design_prefix.clone(),
+        register_key: register_key(mut_register),
+        register_clause: mut_register_clause.clone(),
+        bounds_has_geometry: mut_has_bounds,
+        bounds_min: mut_bounds_min,
+        bounds_max: mut_bounds_max,
+        cut_active: definition.cut is .Some(_),
+    }
+}
+
+/// ModelSource (declared geometry provenance) mapped to the Scene register
+/// keyword; a model with no geometry still carries its declared register.
+fn register_from_source(source: scarpa.model.ModelSource) -> scarpa.scene.GeometryRegister {
+    match source {
+        .Nominal => .Nominal,
+        .DocumentedReconstruction => .DocumentedReconstruction,
+        .AsBuilt => .AsBuilt,
+    }
+}
+
+
+/// Open the v1 interactive session for a resolved view (the window's initial
+/// state): home camera + fit-all over the evaluated Scene bounds (or the
+/// empty-scene default), default 1600 x 1000 viewport. Pre-Rust the
+/// interactive `scarpa view` path computes this and then refuses typed
+/// `viewer backend not available`; the Rust/winit loop consumes the same
+/// session and routes input through `scarpa.viewer_session.apply_input`.
+pub fn open_interactive(building: scarpa.model.Building, definition: scarpa.scene.ViewDefinition, viewport_w: f64, viewport_h: f64) -> scarpa.viewer_session.Session fails { ViewerFailure } {
+    let mut_has_bounds = false
+    let mut_lo = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    let mut_hi = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    if building.entities.geometry.len() > 0 {
+        let scene_attempt = try { scarpa.scene.build_scene(building)? }
+        let scene = match scene_attempt {
+            .Ok(value) => value,
+            .Err(error) => fail .Model { error: error },
+        }
+        let bounds = scene.bounds
+        mut_has_bounds = bounds.has_geometry
+        mut_lo = scarpa.viewer_camera.v3(bounds.min_x_um.to_f64() / 1_000_000.0, bounds.min_y_um.to_f64() / 1_000_000.0, bounds.min_z_um.to_f64() / 1_000_000.0)
+        mut_hi = scarpa.viewer_camera.v3(bounds.max_x_um.to_f64() / 1_000_000.0, bounds.max_y_um.to_f64() / 1_000_000.0, bounds.max_z_um.to_f64() / 1_000_000.0)
+    }
+    let direction = definition.direction
+    let bounds = scarpa.viewer_session.BoundsRef { has_geometry: mut_has_bounds, lo: mut_lo, hi: mut_hi }
+    scarpa.viewer_session.open(direction.x, direction.y, direction.z, bounds, viewport_w, viewport_h, .Full)
+}
+
+// ------------------------------------------------------------------ picking --
+
+pub fn grid_columns() -> u64 { 32 }
+pub fn grid_rows() -> u64 { 20 }
+
+@derive(std.Eq)
+pub struct PickSample {
+    pub x_px: f64,
+    pub y_px: f64,
+    pub hit: Option<scarpa.viewer_pick.PickHit>,
+}
+
+/// The fixed 32 x 20 interior sample grid over the viewport (sample centres),
+/// row-major (y then x); each sample carries the analytic CPU pick.
+pub fn sample_grid(prepared: PreparedCapture) -> Vec<PickSample> {
+    let out: Vec<PickSample> = []
+    let vp = prepared.layout.viewport
+    let cols = grid_columns()
+    let rows = grid_rows()
+    for gy in 0..rows {
+        for gx in 0..cols {
+            let x_px = (gx.to_f64() + 0.5) * vp.w / cols.to_f64()
+            let y_px = (gy.to_f64() + 0.5) * vp.h / rows.to_f64()
+            let hit = scarpa.viewer_pick.ray_pick(prepared.draw, prepared.effective_camera, vp.w, vp.h, x_px, y_px)
+            out.push(PickSample { x_px: x_px, y_px: y_px, hit: hit })
+        }
+    }
+    out
+}
+
+/// One hit as the artefact object: `{item_id, entity_id, face_group,
+/// material_id, world_m}`. world_m is rounded to 3 decimals (metres).
+pub fn hit_json(hit: scarpa.viewer_pick.PickHit) -> str {
+    let group = scarpa.viewer_pick.face_group_name(hit.face_group)
+    let material = if hit.material_id.is_empty() { "not claimed" } else { hit.material_id.clone() }
+    "{ \"item_id\": ${scarpa.viewer_json.quote(hit.item_id)}, \"entity_id\": ${scarpa.viewer_json.quote(hit.entity_id)}, \"face_group\": ${scarpa.viewer_json.quote(group)}, \"material_id\": ${scarpa.viewer_json.quote(material)}, \"world_m\": [${scarpa.viewer_json.metres3(hit.world_x_m)}, ${scarpa.viewer_json.metres3(hit.world_y_m)}, ${scarpa.viewer_json.metres3(hit.world_z_m)}] }"
+}
+
+fn edge_text(sample: PickSample) -> str {
+    match sample.hit {
+        .Some(hit) => if hit.edge { "true" } else { "false" },
+        .None => "false",
+    }
+}
+
+/// Picks JSON (`scarpa.view.picks/1`): the 32 x 20 CPU ray-cast truth. Pre-Rust
+/// every `gpu` readback is `null` (not claimed — no id buffer is read) and
+/// `agree` is 0: the GPU side is never invented.
+pub fn picks_json(prepared: PreparedCapture, samples: [PickSample]) -> str {
+    let vp = prepared.layout.viewport
+    let out = "{\n"
+    out.push("  \"schema\": \"scarpa.view.picks/1\",\n")
+    out.push("  \"grid\": [${grid_columns()}, ${grid_rows()}],\n")
+    out.push("  \"viewport\": { \"logical\": [${scarpa.viewer_json.number(vp.w)}, ${scarpa.viewer_json.number(vp.h)}], \"dpr\": ${prepared.layout.dpr} },\n")
+    out.push("  \"gpu\": \"not claimed (pre-Rust: viewer backend not built)\",\n")
+    out.push("  \"agree\": 0,\n")
+    out.push("  \"total\": ${samples.len()},\n")
+    out.push("  \"samples\": [\n")
+    for i in 0..samples.len() {
+        let sample = samples[i]
+        out.push("    { \"x_px\": ${scarpa.viewer_json.fixed(sample.x_px, 3)}, \"y_px\": ${scarpa.viewer_json.fixed(sample.y_px, 3)}, \"edge\": ${edge_text(sample)}, \"gpu\": null, \"cpu\": ")
+        match sample.hit {
+            .Some(hit) => out.push(hit_json(hit)),
+            .None => out.push("null"),
+        }
+        out.push(" }")
+        out.push(if i + 1 < samples.len() { ",\n" } else { "\n" })
+    }
+    out.push("  ]\n")
+    out.push("}")
+    out
+}
+
+// ----------------------------------------------------------------- manifest --
+
+/// Pre-Rust preflight manifest (`scarpa.view.manifest/1` before the renderer
+/// exists): the computable stable fields are real (binary hash, blood
+/// version, Scene design hash/prefix/register, viewport pixels, canonical
+/// state echo, effective camera, bounds, hover pick, visible item/triangle
+/// counts). Everything the renderer owns — adapter, reproducibility,
+/// draw_calls, frame timings — is `null` (not claimed): nothing is invented.
+pub fn preflight_manifest_json(prepared: PreparedCapture, options: CaptureOptions, binary_sha256: str, blood_version: str) -> str {
+    let out = "{\n"
+    out.push("  \"schema\": \"scarpa.view.manifest/1\",\n")
+    out.push("  \"preflight\": \"not claimed — pre-Rust: the Rust/wgpu viewer backend is not built (adapter, reproducibility, draw_calls and measured timings are null)\",\n")
+    out.push("  \"binary_sha256\": ${scarpa.viewer_json.quote(binary_sha256)},\n")
+    out.push("  \"blood_version\": ${scarpa.viewer_json.quote(blood_version)},\n")
+    out.push("  \"scene\": {\n")
+    out.push("    \"design_hash\": ${scarpa.viewer_json.quote(prepared.design_hash)},\n")
+    out.push("    \"design_prefix\": ${scarpa.viewer_json.quote(prepared.design_prefix)},\n")
+    out.push("    \"register\": ${scarpa.viewer_json.quote(prepared.register_key)},\n")
+    out.push("    \"register_clause\": ${scarpa.viewer_json.quote(prepared.register_clause)},\n")
+    out.push("    \"bounds_m\": { \"has_geometry\": ${if prepared.bounds_has_geometry { "true" } else { "false" }}, \"min\": [${scarpa.viewer_json.rounded6(prepared.bounds_min.x)}, ${scarpa.viewer_json.rounded6(prepared.bounds_min.y)}, ${scarpa.viewer_json.rounded6(prepared.bounds_min.z)}], \"max\": [${scarpa.viewer_json.rounded6(prepared.bounds_max.x)}, ${scarpa.viewer_json.rounded6(prepared.bounds_max.y)}, ${scarpa.viewer_json.rounded6(prepared.bounds_max.z)}] }\n")
+    out.push("  },\n")
+    let pixels_w = (options.window_w * options.dpr)
+    let pixels_h = (options.window_h * options.dpr)
+    out.push("  \"viewport\": { \"logical\": [${options.window_w}, ${options.window_h}], \"dpr\": ${options.dpr}, \"pixels\": [${pixels_w}, ${pixels_h}] },\n")
+    out.push("  \"state\": ${scarpa.viewer_state.canonical_echo_json(prepared.state)},\n")
+    out.push("  \"effective_camera\": ${scarpa.viewer_state.camera_echo(prepared.effective_camera, "  ")},\n")
+    out.push("  \"adapter\": null,\n")
+    out.push("  \"reproducibility\": null,\n")
+    out.push("  \"pick\": ")
+    match prepared.hover_pick {
+        .Some(hit) => out.push(hit_json(hit)),
+        .None => out.push("null"),
+    }
+    out.push(",\n")
+    out.push("  \"counts\": { \"visible_items\": ${prepared.visible_items}, \"triangles\": ${prepared.triangles}, \"draw_calls\": null },\n")
+    out.push("  \"measured\": null\n")
+    out.push("}")
+    out
+}

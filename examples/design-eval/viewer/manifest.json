@@ -1,0 +1,209 @@
+{
+  "schema": "scarpa.viewer-fixtures/1",
+  "states": [
+    {
+      "id": "S1-idle-ortho-office",
+      "building": "examples/office-archetype.scarpa.json",
+      "state": "examples/design-eval/viewer/S1-idle-ortho-office.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S1"
+    },
+    {
+      "id": "S2-idle-persp-house",
+      "building": "examples/ordinary-house.scarpa.json",
+      "state": "examples/design-eval/viewer/S2-idle-persp-house.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S2"
+    },
+    {
+      "id": "S3-zoom-top-house",
+      "building": "examples/ordinary-house.scarpa.json",
+      "state": "examples/design-eval/viewer/S3-zoom-top-house.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S3"
+    },
+    {
+      "id": "S4-section-clip-house",
+      "building": "examples/ordinary-house.scarpa.json",
+      "state": "examples/design-eval/viewer/S4-section-clip-house.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S4"
+    },
+    {
+      "id": "S5-hover-office",
+      "building": "examples/office-archetype.scarpa.json",
+      "state": "examples/design-eval/viewer/S5-hover-office.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S5"
+    },
+    {
+      "id": "S6-selected-single-office",
+      "building": "examples/office-archetype.scarpa.json",
+      "state": "examples/design-eval/viewer/S6-selected-single-office.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S6"
+    },
+    {
+      "id": "S7-multiselect-office",
+      "building": "examples/office-archetype.scarpa.json",
+      "state": "examples/design-eval/viewer/S7-multiselect-office.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S7"
+    },
+    {
+      "id": "S8-legend-open-many-materials",
+      "building": "examples/design-eval/many-materials.scarpa.json",
+      "state": "examples/design-eval/viewer/S8-legend-open-many-materials.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S8"
+    },
+    {
+      "id": "S9-legend-collapsed-many-materials",
+      "building": "examples/design-eval/many-materials.scarpa.json",
+      "state": "examples/design-eval/viewer/S9-legend-collapsed-many-materials.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S9"
+    },
+    {
+      "id": "S10-empty-building",
+      "building": "examples/design-eval/empty-building.scarpa.json",
+      "state": "examples/design-eval/viewer/S10-empty-building.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S10"
+    },
+    {
+      "id": "S11-error-state-house",
+      "building": "examples/ordinary-house.scarpa.json",
+      "state": "examples/design-eval/viewer/S11-error-state-house.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S11"
+    },
+    {
+      "id": "S12-motion-mid-long-names",
+      "building": "examples/design-eval/long-names.scarpa.json",
+      "state": "examples/design-eval/viewer/S12-motion-mid-long-names.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S12"
+    },
+    {
+      "id": "S13-dpr2-s1-idle-ortho-office",
+      "building": "examples/office-archetype.scarpa.json",
+      "state": "examples/design-eval/viewer/S13-dpr2-s1-idle-ortho-office.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 2,
+      "frames": 1,
+      "role": "S13"
+    },
+    {
+      "id": "S13-dpr2-s6-selected-single-office",
+      "building": "examples/office-archetype.scarpa.json",
+      "state": "examples/design-eval/viewer/S13-dpr2-s6-selected-single-office.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 2,
+      "frames": 1,
+      "role": "S13"
+    },
+    {
+      "id": "L1-loading-office",
+      "building": "examples/office-archetype.scarpa.json",
+      "state": "examples/design-eval/viewer/L1-loading-office.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "preflight-extra"
+    },
+    {
+      "id": "B1-fit-families",
+      "building": "examples/office-archetype-families.scarpa.json",
+      "state": "examples/design-eval/viewer/B1-fit-families.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "preflight-extra"
+    },
+    {
+      "id": "B2-zoom10-families",
+      "building": "examples/office-archetype-families.scarpa.json",
+      "state": "examples/design-eval/viewer/B2-zoom10-families.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "preflight-extra"
+    }
+  ]
+}

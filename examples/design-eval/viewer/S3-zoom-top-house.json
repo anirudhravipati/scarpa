@@ -1,0 +1,15 @@
+{
+  "id": "S3-zoom-top-house",
+  "view": "top",
+  "projection": "ortho",
+  "camera": { "target_m": [8.98205, 4.1, 2.925], "yaw_deg": 0.0, "pitch_deg": 89.0, "distance_m": 40.0, "ortho_height_m": 8.0 },
+  "clip": null,
+  "hover": null,
+  "selected": [],
+  "legend": "open",
+  "phase": "ready",
+  "loading_progress": 0.0,
+  "error_message": "",
+  "motion": null,
+  "ui_scale": 1.0
+}

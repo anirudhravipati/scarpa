@@ -1,0 +1,593 @@
+/// Phase 10 viewer tests: camera math (with positive controls), the fail-closed
+/// state validator, the CPU picking truth, the chrome layout, the manifest /
+/// layout / picks writers, the `scarpa view` CLI exit-code contract and the
+/// S1-S13 fixture states.
+namespace scarpa.phase10_tests
+
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn state_text(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("examples/design-eval/viewer/${name}.json")?
+}
+
+fn load_building(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn parse_state_ok(text: str) -> scarpa.viewer_state.ViewState {
+    let attempt = try { scarpa.viewer_state.parse_state(text)? }
+    match attempt {
+        .Ok(state) => state,
+        .Err(problem) => {
+            let fallback = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 0.0, 0.0, 1.0, 1.0)
+            scarpa.viewer_state.ViewState {
+                id: "", view: "axonometric", camera: fallback, clip: .None, hover: .None, selected: [],
+                legend_collapsed: false, phase: .Ready, loading_progress: 0.0, error_message: "", motion: .None, ui_scale: 1.0,
+            }
+        },
+    }
+}
+
+fn state_problem(text: str) -> (str, str) {
+    let attempt = try { scarpa.viewer_state.parse_state(text)? }
+    match attempt {
+        .Ok(_) => ("", ""),
+        .Err(problem) => (problem.field.clone(), problem.problem.clone()),
+    }
+}
+
+fn px_of(camera: scarpa.viewer_camera.Camera, w: f64, h: f64, world: scarpa.viewer_camera.Vec3) -> (f64, f64) {
+    match scarpa.viewer_camera.project(camera, w, h, world) {
+        .Some(p) => (p.x_px, p.y_px),
+        .None => (-99999.0, -99999.0),
+    }
+}
+
+// ------------------------------------------------------------------ camera --
+
+test "camera: a known point projects to a known logical pixel (orthographic)" {
+    let cam = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(10.0, 20.0, 5.0), 0.0, 0.0, 30.0, 10.0)
+    let (cx, cy) = px_of(cam, 1600.0, 1000.0, scarpa.viewer_camera.v3(10.0, 20.0, 5.0))
+    assert close(cx, 800.0, 0.000_000_001)
+    assert close(cy, 500.0, 0.000_000_001)
+    // 1000 px / 10 m = 100 px per metre on both axes.
+    let (rx, _ry) = px_of(cam, 1600.0, 1000.0, scarpa.viewer_camera.v3(11.0, 20.0, 5.0))
+    assert close(rx, 900.0, 0.000_000_001)
+    let (_ux, uy) = px_of(cam, 1600.0, 1000.0, scarpa.viewer_camera.v3(10.0, 20.0, 6.0))
+    assert close(uy, 400.0, 0.000_000_001)
+    // Positive control: the left/lower neighbour lands on the other side.
+    let (lx, ly) = px_of(cam, 1600.0, 1000.0, scarpa.viewer_camera.v3(9.0, 20.0, 4.0))
+    assert close(lx, 700.0, 0.000_000_001)
+    assert close(ly, 600.0, 0.000_000_001)
+}
+
+test "camera: axonometric yaw 45 pitch 30 looks from (+X, -Y, +Z)" {
+    let cam = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 45.0, 30.0, 10.0, 10.0)
+    let b = scarpa.viewer_camera.basis(cam)
+    let expected = scarpa.viewer_camera.v3(-0.612_372_435_695_794_5, 0.612_372_435_695_794_5, -0.5)
+    assert close(b.forward.x, expected.x, 0.000_000_001)
+    assert close(b.forward.y, expected.y, 0.000_000_001)
+    assert close(b.forward.z, expected.z, 0.000_000_001)
+    // right x up = -forward keeps a right-handed basis.
+    let handed = b.right.cross(b.up)
+    assert close(handed.x, -b.forward.x, 0.000_000_001)
+    assert close(handed.y, -b.forward.y, 0.000_000_001)
+    assert close(handed.z, -b.forward.z, 0.000_000_001)
+    let eye = scarpa.viewer_camera.eye(cam)
+    assert close(eye.x, 10.0 * 0.612_372_435_695_794_5, 0.000_000_001)
+    assert close(eye.y, -10.0 * 0.612_372_435_695_794_5, 0.000_000_001)
+    assert close(eye.z, 5.0, 0.000_000_001)
+}
+
+test "camera: perspective focal projection (fov 45) matches the declared formula" {
+    let cam = scarpa.viewer_camera.perspective_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 0.0, 0.0, 10.0, 45.0)
+    let focal = 500.0 / std.f64.tan(std.f64.PI / 8.0)
+    let (cx, cy) = px_of(cam, 1600.0, 1000.0, scarpa.viewer_camera.v3(0.0, 0.0, 0.0))
+    assert close(cx, 800.0, 0.000_000_001)
+    assert close(cy, 500.0, 0.000_000_001)
+    let (rx, _ry) = px_of(cam, 1600.0, 1000.0, scarpa.viewer_camera.v3(1.0, 0.0, 0.0))
+    assert close(rx, 800.0 + focal / 10.0, 0.000_001)
+    let (px2, py2) = px_of(cam, 1600.0, 1000.0, scarpa.viewer_camera.v3(0.0, 0.0, 1.0))
+    assert close(px2, 800.0, 0.000_001)
+    assert close(py2, 500.0 - focal / 10.0, 0.000_001)
+    // A point farther away shrinks toward the centre.
+    let (fx, fy) = px_of(cam, 1600.0, 1000.0, scarpa.viewer_camera.v3(1.0, 10.0, 0.0))
+    assert close(fx, 800.0 + focal / 20.0, 0.000_001)
+    assert close(fy, 500.0, 0.000_001)
+    // Positive control: a point behind the eye does not project.
+    assert scarpa.viewer_camera.project(cam, 1600.0, 1000.0, scarpa.viewer_camera.v3(0.0, -10.5, 0.0)).is_none()
+}
+
+test "camera: pitch clamps at +/-89 deg with no discontinuity" {
+    assert close(scarpa.viewer_camera.clamp_pitch(120.0), 89.0, 0.0)
+    assert close(scarpa.viewer_camera.clamp_pitch(-120.0), -89.0, 0.0)
+    assert close(scarpa.viewer_camera.clamp_pitch(88.5), 88.5, 0.0)
+    let cam = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 0.0, 120.0, 10.0, 10.0)
+    assert close(cam.pitch_deg, 89.0, 0.0)
+    let orbited = scarpa.viewer_camera.orbit(cam, 0.0, 100000.0)
+    assert close(orbited.pitch_deg, 89.0, 0.0)
+    let orbited_down = scarpa.viewer_camera.orbit(cam, 0.0, -100000.0)
+    assert close(orbited_down.pitch_deg, -89.0, 0.0)
+    // Positive control: a pitch inside the range is unchanged by the clamp.
+    assert close(scarpa.viewer_camera.clamp_pitch(30.0), 30.0, 0.0)
+}
+
+test "camera: orbit is 0.25 deg per pixel on yaw and pitch" {
+    let cam = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 10.0, 20.0, 10.0, 10.0)
+    let moved = scarpa.viewer_camera.orbit(cam, 4.0, 8.0)
+    assert close(moved.yaw_deg, 11.0, 0.000_000_001)
+    assert close(moved.pitch_deg, 22.0, 0.000_000_001)
+    let back = scarpa.viewer_camera.orbit(moved, -4.0, -8.0)
+    assert close(back.yaw_deg, 10.0, 0.000_000_001)
+    assert close(back.pitch_deg, 20.0, 0.000_000_001)
+}
+
+test "camera: zoom anchored at the cursor keeps the world point under the cursor" {
+    let cam = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(1.0, 2.0, 3.0), 30.0, 20.0, 25.0, 12.0)
+    let x_px = 321.5
+    let y_px = 654.25
+    let ray = scarpa.viewer_camera.screen_ray(cam, 1600.0, 1000.0, x_px, y_px)
+    // The world point on the target plane under the cursor.
+    let anchor = ray.origin.add(ray.direction.scale(1000.0))
+    let (before_x, before_y) = px_of(cam, 1600.0, 1000.0, anchor)
+    assert close(before_x, x_px, 0.000_001)
+    assert close(before_y, y_px, 0.000_001)
+    let mut_zoomed = cam
+    for _ in 0..10 { mut_zoomed = scarpa.viewer_camera.zoom_at(mut_zoomed, 1.0, x_px, y_px, 1600.0, 1000.0) }
+    let (after_x, after_y) = px_of(mut_zoomed, 1600.0, 1000.0, anchor)
+    assert close(after_x, x_px, 0.000_001)
+    assert close(after_y, y_px, 0.000_001)
+    assert close(mut_zoomed.ortho_height_m, 12.0 * std.f64.pow(0.9, 10.0), 0.000_001)
+    // Positive control: zooming with the anchor disabled (at the viewport
+    // centre) moves the same world point away from the cursor.
+    let mut_unanchored = cam
+    for _ in 0..10 { mut_unanchored = scarpa.viewer_camera.zoom_at(mut_unanchored, 1.0, 800.0, 500.0, 1600.0, 1000.0) }
+    let (drift_x, drift_y) = px_of(mut_unanchored, 1600.0, 1000.0, anchor)
+    let drift = std.f64.hypot(drift_x - x_px, drift_y - y_px)
+    assert drift > 1.0
+}
+
+test "camera: perspective zoom anchored at the cursor drifts at most 1 px" {
+    let cam = scarpa.viewer_camera.perspective_camera(scarpa.viewer_camera.v3(1.0, 2.0, 3.0), 30.0, 20.0, 25.0, 45.0)
+    let x_px = 400.0
+    let y_px = 300.0
+    // World point on the target plane under the cursor: target + R*sx + U*sy
+    let b = scarpa.viewer_camera.basis(cam)
+    let scale = scarpa.viewer_camera.px_per_metre_at_target(cam, 1000.0)
+    let anchor = cam.target.add(b.right.scale((x_px - 800.0) / scale)).add(b.up.scale((500.0 - y_px) / scale))
+    let mut_zoomed = cam
+    for _ in 0..10 { mut_zoomed = scarpa.viewer_camera.zoom_at(mut_zoomed, 1.0, x_px, y_px, 1600.0, 1000.0) }
+    let (after_x, after_y) = px_of(mut_zoomed, 1600.0, 1000.0, anchor)
+    assert std.f64.hypot(after_x - x_px, after_y - y_px) <= 1.0
+    assert close(mut_zoomed.distance_m, 25.0 * std.f64.pow(0.9, 10.0), 0.000_001)
+}
+
+test "camera: pan is 1:1 with the pointer" {
+    let cam = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(10.0, 20.0, 5.0), 30.0, 20.0, 25.0, 12.0)
+    let moved = scarpa.viewer_camera.pan(cam, 37.0, -19.0, 1000.0)
+    let (px, py) = px_of(moved, 1600.0, 1000.0, cam.target)
+    assert close(px, 800.0 + 37.0, 0.000_001)
+    assert close(py, 500.0 - 19.0, 0.000_001)
+    // Positive control: the unpanned camera projects the target at the centre.
+    let (cx, cy) = px_of(cam, 1600.0, 1000.0, cam.target)
+    assert close(cx, 800.0, 0.000_001)
+    assert close(cy, 500.0, 0.000_001)
+}
+
+fn corners_inside_margins(camera: scarpa.viewer_camera.Camera, lo: scarpa.viewer_camera.Vec3, hi: scarpa.viewer_camera.Vec3, w: f64, h: f64) -> bool {
+    let xs = [lo.x, hi.x]
+    let ys = [lo.y, hi.y]
+    let zs = [lo.z, hi.z]
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                let corner = scarpa.viewer_camera.v3(xs[ix], ys[iy], zs[iz])
+                match scarpa.viewer_camera.project(camera, w, h, corner) {
+                    .Some(p) => {
+                        if p.x_px < 0.1 * w - 0.000_001 || p.x_px > 0.9 * w + 0.000_001 { return false }
+                        if p.y_px < 0.1 * h - 0.000_001 || p.y_px > 0.9 * h + 0.000_001 { return false }
+                    },
+                    .None => return false,
+                }
+            }
+        }
+    }
+    true
+}
+
+test "camera: fit-all leaves a 10 percent margin on every corner" {
+    let lo = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    let hi = scarpa.viewer_camera.v3(38.0, 38.0, 25.5)
+    let cam = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 45.0, 30.0, 60.0, 40.0)
+    let fitted = scarpa.viewer_camera.fit_all(cam, lo, hi, 1600.0, 1000.0)
+    assert corners_inside_margins(fitted, lo, hi, 1600.0, 1000.0)
+    // One corner touches a margin edge (the fit is tight, not loose).
+    let mut_closest: f64 = 1.0e9
+    let xs = [lo.x, hi.x]
+    let ys = [lo.y, hi.y]
+    let zs = [lo.z, hi.z]
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                match scarpa.viewer_camera.project(fitted, 1600.0, 1000.0, scarpa.viewer_camera.v3(xs[ix], ys[iy], zs[iz])) {
+                    .Some(p) => {
+                        let d1 = std.f64.abs(p.x_px - 160.0)
+                        let d2 = std.f64.abs(p.x_px - 1440.0)
+                        let d3 = std.f64.abs(p.y_px - 100.0)
+                        let d4 = std.f64.abs(p.y_px - 900.0)
+                        for d in [d1, d2, d3, d4] { if d < mut_closest { mut_closest = d } }
+                    },
+                    .None => {},
+                }
+            }
+        }
+    }
+    assert mut_closest <= 0.01
+    assert close(fitted.target.x, 19.0, 0.000_001)
+    assert close(fitted.target.z, 12.75, 0.000_001)
+    // Positive control: the unfitted camera puts corners outside the margins.
+    assert !corners_inside_margins(cam, lo, hi, 1600.0, 1000.0)
+    // Perspective fit keeps every corner inside the margins too.
+    let pcam = scarpa.viewer_camera.perspective_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 45.0, 22.0, 5.0, 45.0)
+    let pfit = scarpa.viewer_camera.fit_all(pcam, lo, hi, 1600.0, 1000.0)
+    assert corners_inside_margins(pfit, lo, hi, 1600.0, 1000.0)
+    assert !corners_inside_margins(pcam, lo, hi, 1600.0, 1000.0)
+}
+
+test "camera: reset returns the home pose; ortho/perspective toggle preserves direction and pivot" {
+    let home = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(19.0, 19.0, 12.0), 45.0, 30.0, 60.0, 40.0)
+    let moved = scarpa.viewer_camera.zoom_at(scarpa.viewer_camera.orbit(home, 40.0, 20.0), 3.0, 100.0, 120.0, 1600.0, 1000.0)
+    let reset = scarpa.viewer_camera.reset_to(home)
+    assert reset == home
+    assert moved != home
+    // Toggle: same direction, same pivot pixel, same target-depth scale.
+    let persp = scarpa.viewer_camera.toggle_projection(home, 1600.0, 1000.0)
+    assert persp.projection == .Perspective
+    assert close(persp.yaw_deg, home.yaw_deg, 0.0)
+    assert close(persp.pitch_deg, home.pitch_deg, 0.0)
+    assert persp.target == home.target
+    let (px, py) = px_of(persp, 1600.0, 1000.0, home.target)
+    assert close(px, 800.0, 0.000_001)
+    assert close(py, 500.0, 0.000_001)
+    let b = scarpa.viewer_camera.basis(home)
+    let probe = home.target.add(b.right.scale(1.0))
+    let (ox, oy) = px_of(home, 1600.0, 1000.0, probe)
+    let (nx, ny) = px_of(persp, 1600.0, 1000.0, probe)
+    assert close(ox, nx, 0.000_001)
+    assert close(oy, ny, 0.000_001)
+    let back = scarpa.viewer_camera.toggle_projection(persp, 1600.0, 1000.0)
+    assert back.projection == .Ortho
+    assert close(back.ortho_height_m, home.ortho_height_m, 0.000_001)
+    let (bx, by) = px_of(back, 1600.0, 1000.0, probe)
+    assert close(bx, ox, 0.000_001)
+    assert close(by, oy, 0.000_001)
+    // Positive control: moving the camera by one degree moves a point 5 m
+    // from the pivot by more than 1 px on screen.
+    let far_probe = home.target.add(b.right.scale(5.0))
+    let (fox, foy) = px_of(home, 1600.0, 1000.0, far_probe)
+    let nudged = scarpa.viewer_camera.ortho_camera(home.target, 46.0, 30.0, 60.0, 40.0)
+    let (gx, gy) = px_of(nudged, 1600.0, 1000.0, far_probe)
+    assert std.f64.hypot(gx - fox, gy - foy) > 1.0
+}
+
+test "camera: motion lerps through the declared smoothstep curve and interrupts without a jump" {
+    let from = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 10.0, 10.0, 20.0, 12.0)
+    let to = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(2.0, 4.0, 6.0), 50.0, 40.0, 40.0, 20.0)
+    assert scarpa.viewer_camera.transition_curve(0.0) == 0.0
+    assert scarpa.viewer_camera.transition_curve(0.5) == 0.5
+    assert scarpa.viewer_camera.transition_curve(1.0) == 1.0
+    assert close(scarpa.viewer_camera.transition_curve(0.25), 0.15625, 0.000_000_001)
+    assert scarpa.viewer_camera.apply_motion(from, to, 0.0) == from
+    assert scarpa.viewer_camera.apply_motion(from, to, 1.0) == to
+    let mid = scarpa.viewer_camera.apply_motion(from, to, 0.5)
+    assert close(mid.target.x, 1.0, 0.000_000_001)
+    assert close(mid.target.y, 2.0, 0.000_000_001)
+    assert close(mid.target.z, 3.0, 0.000_000_001)
+    assert close(mid.yaw_deg, 30.0, 0.000_000_001)
+    assert close(mid.pitch_deg, 25.0, 0.000_000_001)
+    assert close(mid.distance_m, 30.0, 0.000_000_001)
+    assert close(mid.ortho_height_m, 16.0, 0.000_000_001)
+    let quarter = scarpa.viewer_camera.apply_motion(from, to, 0.25)
+    assert close(quarter.yaw_deg, 10.0 + 40.0 * 0.15625, 0.000_000_001)
+    // Interrupt at 0.5: the restarted transition starts exactly at the mid pose.
+    let restarted = scarpa.viewer_camera.apply_motion(from, to, 0.5)
+    assert restarted == mid
+    let to_other = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(9.0, 9.0, 9.0), 90.0, 60.0, 50.0, 30.0)
+    assert scarpa.viewer_camera.apply_motion(restarted, to_other, 0.0) == mid
+    // Declared transition cap and reduced motion.
+    assert scarpa.viewer_camera.transition_ms(false) == 180.0
+    assert scarpa.viewer_camera.transition_ms(true) == 0.0
+}
+
+test "camera: screen ray round-trips through project for ortho and perspective" {
+    let ocam = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(3.0, 4.0, 5.0), 25.0, 15.0, 30.0, 14.0)
+    let world = scarpa.viewer_camera.v3(5.5, 6.25, 2.0)
+    let (px, py) = px_of(ocam, 1600.0, 1000.0, world)
+    let oray = scarpa.viewer_camera.screen_ray(ocam, 1600.0, 1000.0, px, py)
+    let b = scarpa.viewer_camera.basis(ocam)
+    let rel = world.sub(oray.origin)
+    let along = rel.dot(oray.direction)
+    let miss = rel.sub(oray.direction.scale(along)).length()
+    assert miss <= 0.000_001
+    assert close(oray.direction.x, b.forward.x, 0.000_000_001)
+    let pcam = scarpa.viewer_camera.perspective_camera(scarpa.viewer_camera.v3(3.0, 4.0, 5.0), 25.0, 15.0, 30.0, 45.0)
+    let (qx, qy) = px_of(pcam, 1600.0, 1000.0, world)
+    let pray = scarpa.viewer_camera.screen_ray(pcam, 1600.0, 1000.0, qx, qy)
+    let prel = world.sub(pray.origin)
+    let palong = prel.dot(pray.direction)
+    assert palong > 0.0
+    let pmiss = prel.sub(pray.direction.scale(palong)).length()
+    assert pmiss <= 0.000_001
+}
+
+test "camera: home camera derives yaw/pitch from the Scene view direction" {
+    let ax_dir = scarpa.scene.view_axonometric().direction
+        let ax = scarpa.viewer_camera.view_home_camera(ax_dir.x, ax_dir.y, ax_dir.z, true, scarpa.viewer_camera.v3(0.0, 0.0, 0.0), scarpa.viewer_camera.v3(38.0, 38.0, 25.5), 1600.0, 1000.0)
+    assert close(ax.yaw_deg, 45.0, 0.000_001)
+    assert close(ax.pitch_deg, 35.264_389_682_313_76, 0.000_001)
+    let top_dir = scarpa.scene.view_top_projection().direction
+        let top = scarpa.viewer_camera.view_home_camera(top_dir.x, top_dir.y, top_dir.z, true, scarpa.viewer_camera.v3(0.0, 0.0, 0.0), scarpa.viewer_camera.v3(10.0, 8.0, 4.0), 1600.0, 1000.0)
+    assert close(top.pitch_deg, 89.0, 0.0)
+    let elev_dir = scarpa.scene.view_directional_elevation_negative_y().direction
+        let elev = scarpa.viewer_camera.view_home_camera(elev_dir.x, elev_dir.y, elev_dir.z, true, scarpa.viewer_camera.v3(0.0, 0.0, 0.0), scarpa.viewer_camera.v3(18.0, 8.2, 5.85), 1600.0, 1000.0)
+    assert close(elev.yaw_deg, 0.0, 0.000_001)
+    assert close(elev.pitch_deg, 0.0, 0.000_001)
+}
+
+// ------------------------------------------------------------------- state --
+
+test "state: S1 fixture parses with every default and field" {
+    provide { std.sys.SystemFs } {
+        let state = parse_state_ok(state_text("S1-idle-ortho-office")?)
+        assert state.id == "S1-idle-ortho-office"
+        assert state.view == "axonometric"
+        assert state.camera.projection == .Ortho
+        assert close(state.camera.target.x, 19.0, 0.0)
+        assert close(state.camera.target.y, 19.0, 0.0)
+        assert close(state.camera.target.z, 12.0, 0.0)
+        assert close(state.camera.yaw_deg, 45.0, 0.0)
+        assert close(state.camera.pitch_deg, 30.0, 0.0)
+        assert close(state.camera.distance_m, 60.0, 0.0)
+        assert close(state.camera.ortho_height_m, 40.0, 0.0)
+        assert state.clip.is_none()
+        assert state.hover.is_none()
+        assert state.selected.len() == 0
+        assert !state.legend_collapsed
+        assert state.phase == .Ready
+        assert close(state.ui_scale, 1.0, 0.0)
+        let echo = scarpa.viewer_state.canonical_echo_json(state)
+        assert echo.contains("\"schema\"") == false
+        assert echo.contains("\"camera\"")
+        assert echo.contains("\"ortho_height_m\": 40")
+        assert echo.contains("\"legend\": \"open\"")
+    }
+}
+
+test "state: omitted optional fields take the declared defaults" {
+    let text = "{\"id\": \"minimal\", \"view\": \"top\", \"camera\": { \"target_m\": [0, 0, 0], \"yaw_deg\": 0, \"pitch_deg\": 89, \"distance_m\": 10, \"ortho_height_m\": 5 } }"
+    let state = parse_state_ok(text)
+    assert state.id == "minimal"
+    assert !state.legend_collapsed
+    assert state.phase == .Ready
+    assert close(state.ui_scale, 1.0, 0.0)
+    assert close(state.loading_progress, 0.0, 0.0)
+    assert state.error_message.is_empty()
+    // Integer JSON numbers are accepted for f64 fields.
+    assert close(state.camera.distance_m, 10.0, 0.0)
+    assert close(state.camera.ortho_height_m, 5.0, 0.0)
+}
+
+test "state: unknown keys, wrong types and invalid values fail with field and problem" {
+    provide { std.sys.SystemFs } {
+        let base = state_text("S1-idle-ortho-office")?
+        let (f1, p1) = state_problem(base.replace("\"phase\": \"ready\"", "\"mystery\": 1, \"phase\": \"ready\""))
+        assert f1 == "mystery"
+        assert p1 == "unknown key"
+        let (f2, p2) = state_problem(base.replace("\"yaw_deg\": 45.0", "\"yaw_deg\": \"north\""))
+        assert f2 == "camera.yaw_deg"
+        assert p2 == "must be a number"
+        let (f3, p3) = state_problem(base.replace("\"distance_m\": 60.0", "\"distance_m\": 0.0"))
+        assert f3 == "camera.distance_m"
+        assert p3 == "must be greater than 0"
+        let (f4, p4) = state_problem(base.replace("\"ortho_height_m\": 40.0", "\"fov_deg\": 45.0"))
+        assert f4 == "camera.fov_deg"
+        assert p4.contains("ortho projection")
+        let (f5, p5) = state_problem(base.replace("\"camera\": { \"target_m\": [19.0, 19.0, 12.0], \"yaw_deg\": 45.0, \"pitch_deg\": 30.0, \"distance_m\": 60.0, \"ortho_height_m\": 40.0 }", "\"camera\": { \"target_m\": [19.0, 19.0, 12.0], \"yaw_deg\": 45.0, \"pitch_deg\": 30.0, \"distance_m\": 60.0, \"ortho_height_m\": 40.0, \"fov_deg\": 45.0 }"))
+        assert f5 == "camera.fov_deg"
+        let (f6, p6) = state_problem(base.replace("\"camera\": { \"target_m\": [19.0, 19.0, 12.0], \"yaw_deg\": 45.0, \"pitch_deg\": 30.0, \"distance_m\": 60.0, \"ortho_height_m\": 40.0 }", "\"camera\": { \"target_m\": [19.0, 19.0, 12.0], \"yaw_deg\": 45.0, \"pitch_deg\": 30.0, \"distance_m\": 60.0 }"))
+        assert f6 == "camera.ortho_height_m"
+        assert p6.contains("required with ortho")
+        let (f7, p7) = state_problem(base.replace("\"legend\": \"open\"", "\"legend\": \"hidden\""))
+        assert f7 == "legend"
+        assert p7 == "must be open or collapsed"
+        let (f8, p8) = state_problem(base.replace("\"ui_scale\": 1.0", "\"ui_scale\": 0.5"))
+        assert f8 == "ui_scale"
+        assert p8.contains("0.75..2.0")
+        let (f9, p9) = state_problem(base.replace("\"loading_progress\": 0.0", "\"loading_progress\": 1.5"))
+        assert f9 == "loading_progress"
+        let _ = p9
+        let (f10, p10) = state_problem(base.replace("\"view\": \"axonometric\"", "\"view\": \"front\""))
+        assert f10 == "view"
+        assert p10.contains("axonometric")
+        let (f11, p11) = state_problem(base.replace("\"phase\": \"ready\"", "\"phase\": \"error\""))
+        assert f11 == "error_message"
+        assert p11.contains("phase error")
+        let (f12, p12) = state_problem(base.replace("\"id\": \"S1-idle-ortho-office\"", "\"id\": \"\""))
+        assert f12 == "id"
+        let _ = p12
+        let (f13, p13) = state_problem(base.replace("\"target_m\": [19.0, 19.0, 12.0]", "\"target_m\": [19.0, 19.0]"))
+        assert f13 == "camera.target_m"
+        assert p13 == "must be an array of 3 numbers"
+        let (f14, p14) = state_problem("{ not json")
+        assert f14 == "document"
+        let _ = p14
+    }
+}
+
+test "state: perspective requires fov in 10..90 and forbids ortho_height_m; pitch clamps" {
+    provide { std.sys.SystemFs } {
+        let persp = state_text("S2-idle-persp-house")?
+        let state = parse_state_ok(persp)
+        assert state.camera.projection == .Perspective
+        assert close(state.camera.fov_deg, 45.0, 0.0)
+        assert close(state.camera.ortho_height_m, 0.0, 0.0)
+        let (f1, p1) = state_problem(persp.replace("\"fov_deg\": 45.0", "\"fov_deg\": 5.0"))
+        assert f1 == "camera.fov_deg"
+        assert p1.contains("10..90")
+        let (f2, p2) = state_problem(persp.replace("\"fov_deg\": 45.0", "\"fov_deg\": 95.0"))
+        assert f2 == "camera.fov_deg"
+        let _ = p2
+        let (f3, p3) = state_problem(persp.replace("\"fov_deg\": 45.0", "\"ortho_height_m\": 10.0"))
+        assert f3 == "camera.ortho_height_m"
+        assert p3.contains("perspective projection")
+        let (f4, p4) = state_problem(persp.replace(", \"fov_deg\": 45.0", ""))
+        assert f4 == "camera.fov_deg"
+        assert p4.contains("required with perspective")
+        // Pitch beyond the clamp is accepted and stored clamped (not an error).
+        let (f5, _p5) = state_problem(persp.replace("\"pitch_deg\": 22.0", "\"pitch_deg\": 120.0"))
+        assert f5.is_empty()
+        let clamped = parse_state_ok(persp.replace("\"pitch_deg\": 22.0", "\"pitch_deg\": 120.0"))
+        assert close(clamped.camera.pitch_deg, 89.0, 0.0)
+        let clamped_down = parse_state_ok(persp.replace("\"pitch_deg\": 22.0", "\"pitch_deg\": -200.0"))
+        assert close(clamped_down.camera.pitch_deg, -89.0, 0.0)
+    }
+}
+
+test "state: clip, hover, selected, motion and phase rules" {
+    provide { std.sys.SystemFs } {
+        let base = state_text("S1-idle-ortho-office")?
+        let clipped = parse_state_ok(base.replace("\"clip\": null", "\"clip\": { \"axis\": \"x\", \"position_m\": 6.0, \"keep\": \"negative\" }"))
+        match clipped.clip {
+            .Some(clip) => {
+                assert clip.axis == 0
+                assert close(clip.position_m, 6.0, 0.0)
+                assert !clip.keep_positive
+            },
+            .None => assert false,
+        }
+        let (f1, p1) = state_problem(base.replace("\"clip\": null", "\"clip\": { \"axis\": \"w\", \"position_m\": 6.0, \"keep\": \"negative\" }"))
+        assert f1 == "clip.axis"
+        assert p1 == "must be x, y or z"
+        let (f2, p2) = state_problem(base.replace("\"clip\": null", "\"clip\": { \"axis\": \"x\", \"position_m\": 6.0, \"keep\": \"both\" }"))
+        assert f2 == "clip.keep"
+        let (f3, p3) = state_problem(base.replace("\"clip\": null", "\"clip\": { \"axis\": \"x\", \"position_m\": 6.0, \"keep\": \"negative\", \"extra\": 1 }"))
+        assert f3 == "clip.extra"
+        assert p3 == "unknown key"
+        let hovered = parse_state_ok(base.replace("\"hover\": null", "\"hover\": { \"x_px\": 10.0, \"y_px\": 20.0 }"))
+        match hovered.hover {
+            .Some(hover) => {
+                assert close(hover.x_px, 10.0, 0.0)
+                assert close(hover.y_px, 20.0, 0.0)
+            },
+            .None => assert false,
+        }
+        let (f4, p4) = state_problem(base.replace("\"hover\": null", "\"hover\": { \"x_px\": \"left\", \"y_px\": 20.0 }"))
+        assert f4 == "hover.x_px"
+        assert p4 == "must be a number"
+        let selected = parse_state_ok(base.replace("\"selected\": []", "\"selected\": [\"a/b\", \"c/d\"]"))
+        assert selected.selected.len() == 2
+        let many_items: str = ""
+        for i in 0..65 {
+            if i > 0 { many_items.push(", ") }
+            many_items.push("\"a\"")
+        }
+        let many = base.replace("\"selected\": []", "\"selected\": [${many_items}]")
+        let (f5, p5) = state_problem(many)
+        assert f5 == "selected"
+        assert p5.contains("64")
+        let motion_text = state_text("S12-motion-mid-long-names")?
+        let motion_state = parse_state_ok(motion_text)
+        match motion_state.motion {
+            .Some(motion) => {
+                assert close(motion.progress, 0.5, 0.0)
+                assert close(motion.from.yaw_deg, 20.0, 0.0)
+                assert close(motion.from.pitch_deg, 15.0, 0.0)
+                assert close(motion.from.ortho_height_m, 24.0, 0.0)
+            },
+            .None => assert false,
+        }
+        let (f6, p6) = state_problem(motion_text.replace("\"progress\": 0.5", "\"progress\": 1.5"))
+        assert f6 == "motion.progress"
+        assert p6.contains("0..1")
+        let loading = parse_state_ok(state_text("L1-loading-office")?)
+        assert loading.phase == .Loading
+        assert close(loading.loading_progress, 0.4, 0.000_000_001)
+        let err = parse_state_ok(base.replace("\"phase\": \"ready\"", "\"phase\": \"error\"").replace("\"error_message\": \"\"", "\"error_message\": \"scarpa view for x: broken\""))
+        assert err.phase == .Error
+        let echo_error = scarpa.viewer_state.canonical_echo_json(err)
+        assert echo_error.contains("\"phase\": \"error\"")
+        assert echo_error.contains("broken")
+        // Positive control: the ready state echo says ready.
+        assert scarpa.viewer_state.canonical_echo_json(parse_state_ok(base)).contains("\"phase\": \"ready\"")
+    }
+}
+
+// ------------------------------------------------------------------ session --
+
+test "session: the v1 input map orbits, pans, zooms, fits, resets, toggles and interrupts without a jump" {
+    let lo = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    let hi = scarpa.viewer_camera.v3(18.0, 8.2, 5.85)
+    let ax = scarpa.scene.view_axonometric().direction
+    let bounds = scarpa.viewer_session.BoundsRef { has_geometry: true, lo: lo, hi: hi }
+    let session = scarpa.viewer_session.open(ax.x, ax.y, ax.z, bounds, 1600.0, 912.0, .Full)
+    assert session.camera.projection == .Ortho
+    assert close(session.camera.yaw_deg, 45.0, 0.000_001)
+    assert close(session.camera.pitch_deg, 35.264_389_682_313_76, 0.000_001)
+    assert session.transition_ms == 180.0
+    // Open applies Fit: every bounding-box corner is inside the 10 % margins.
+    for ix in 0..2 {
+        for iy in 0..2 {
+            for iz in 0..2 {
+                let corner = scarpa.viewer_camera.v3(if ix == 0 { lo.x } else { hi.x }, if iy == 0 { lo.y } else { hi.y }, if iz == 0 { lo.z } else { hi.z })
+                match scarpa.viewer_camera.project(session.camera, 1600.0, 912.0, corner) {
+                    .Some(p) => {
+                        assert p.x_px >= 160.0 - 0.000_001 && p.x_px <= 1440.0 + 0.000_001
+                        assert p.y_px >= 91.2 - 0.000_001 && p.y_px <= 820.8 + 0.000_001
+                    },
+                    .None => assert false,
+                }
+            }
+        }
+    }
+    let orbited = scarpa.viewer_session.apply_input(session, .Orbit { dx_px: 4.0, dy_px: -8.0 })
+    assert close(orbited.camera.yaw_deg, session.camera.yaw_deg + 1.0, 0.000_000_001)
+    assert close(orbited.camera.pitch_deg, session.camera.pitch_deg - 2.0, 0.000_000_001)
+    let panned = scarpa.viewer_session.apply_input(session, .Pan { dx_px: 12.0, dy_px: -6.0 })
+    assert panned.camera.target != session.camera.target
+    let zoomed = scarpa.viewer_session.apply_input(session, .Zoom { notches: 2.0, x_px: 400.0, y_px: 300.0 })
+    assert close(zoomed.camera.ortho_height_m, session.camera.ortho_height_m * 0.81, 0.000_001)
+    let toggled = scarpa.viewer_session.apply_input(session, .ToggleProjection)
+    assert toggled.camera.projection == .Perspective
+    assert close(toggled.camera.fov_deg, 45.0, 0.0)
+    let reset = scarpa.viewer_session.apply_input(orbited, .Reset)
+    assert reset.camera == session.home
+    // Deterministic transition: progress 0.5 is the midpoint pose; an
+    // interrupt restarts from the current pose with no jump.
+    let target = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(9.0, 9.0, 9.0), 80.0, 40.0, 50.0, 30.0)
+    let started = scarpa.viewer_session.apply_input(session, .StartTransition { to: target })
+    let mid = scarpa.viewer_session.apply_input(started, .Progress { progress: 0.5 })
+    assert close(mid.camera.yaw_deg, 62.5, 0.000_001)
+    assert close(mid.camera.ortho_height_m, (session.home.ortho_height_m + 30.0) * 0.5, 0.000_001)
+    let other = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(2.0, 2.0, 2.0), 120.0, 10.0, 20.0, 9.0)
+    let interrupted = scarpa.viewer_session.apply_input(mid, .Interrupt { to: other })
+    assert interrupted.camera == mid.camera
+    let at_zero = scarpa.viewer_session.apply_input(interrupted, .Progress { progress: 0.0 })
+    assert at_zero.camera == mid.camera
+    // Positive control: the target camera (progress 1) is a different pose.
+    let at_one = scarpa.viewer_session.apply_input(started, .Progress { progress: 1.0 })
+    assert at_one.camera != mid.camera
+    assert close(at_one.camera.yaw_deg, 80.0, 0.000_001)
+    // Reduced motion collapses transitions to 0 ms.
+    let reduced = scarpa.viewer_session.open(ax.x, ax.y, ax.z, bounds, 1600.0, 912.0, .Reduced)
+    assert reduced.transition_ms == 0.0
+    assert session.transition_ms != reduced.transition_ms
+}
+
+fn repeat_text(text: str, count: u64) -> str {
+    let out: str = ""
+    for _ in 0..count { out.push(text) }
+    out
+}

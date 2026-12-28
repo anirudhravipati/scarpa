@@ -1,0 +1,15 @@
+{
+  "id": "S12-motion-mid-long-names",
+  "view": "axonometric",
+  "projection": "ortho",
+  "camera": { "target_m": [8.98205, 4.1, 2.925], "yaw_deg": 60.0, "pitch_deg": 30.0, "distance_m": 40.0, "ortho_height_m": 18.0 },
+  "clip": null,
+  "hover": null,
+  "selected": [],
+  "legend": "open",
+  "phase": "ready",
+  "loading_progress": 0.0,
+  "error_message": "",
+  "motion": { "from": { "target_m": [8.98205, 4.1, 2.925], "yaw_deg": 20.0, "pitch_deg": 15.0, "distance_m": 40.0, "ortho_height_m": 24.0 }, "progress": 0.5 },
+  "ui_scale": 1.0
+}

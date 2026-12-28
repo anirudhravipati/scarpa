@@ -1,0 +1,593 @@
+﻿/// Phase 10 viewer capture state (`--state STATE.json`) — the only
+/// parameterisation of a capture. Fail-closed: an unknown key, a wrong type
+/// or an invalid value is a typed `ParseError { field, problem }` that the
+/// CLI reports as `scarpa view: state <file>: <field> <problem>` with exit 2
+/// and writes nothing.
+namespace scarpa.viewer_state
+
+@derive(std.Eq)
+pub struct ParseError {
+    pub field: str,
+    pub problem: str,
+}
+
+@derive(std.Eq, Copy)
+pub struct ClipSpec {
+    /// 0 = x, 1 = y, 2 = z.
+    pub axis: u8,
+    pub position_m: f64,
+    /// True keeps the positive side of the plane (the side the plane's
+    /// outward normal points to); false keeps the negative side.
+    pub keep_positive: bool,
+}
+
+@derive(std.Eq, Copy)
+pub struct HoverSpec {
+    pub x_px: f64,
+    pub y_px: f64,
+}
+
+@derive(std.Eq)
+pub struct MotionSpec {
+    pub from: scarpa.viewer_camera.Camera,
+    pub progress: f64,
+}
+
+@derive(std.Eq, Copy)
+pub enum Phase {
+    Ready,
+    Loading,
+    Error,
+}
+
+pub fn Phase.key(phase: Phase) -> str {
+    match phase {
+        .Ready => "ready",
+        .Loading => "loading",
+        .Error => "error",
+    }
+}
+
+@derive(std.Eq)
+pub struct ViewState {
+    pub id: str,
+    pub view: str,
+    pub camera: scarpa.viewer_camera.Camera,
+    pub clip: Option<ClipSpec>,
+    pub hover: Option<HoverSpec>,
+    pub selected: Vec<str>,
+    pub legend_collapsed: bool,
+    pub phase: Phase,
+    pub loading_progress: f64,
+    pub error_message: str,
+    pub motion: Option<MotionSpec>,
+    pub ui_scale: f64,
+}
+
+pub fn max_selected() -> u64 {
+    64
+}
+
+pub fn error(field: str, problem: str) -> ParseError {
+    ParseError { field: field.clone(), problem: problem.clone() }
+}
+
+// ------------------------------------------------------------- pull helpers --
+
+fn enter_object(mut p: std.json.Pull, field: str) -> () fails { ParseError } {
+    let attempt = try { p.enter_object()? }
+    match attempt {
+        .Ok(_) => {},
+        .Err(_) => fail error(field, "must be an object"),
+    }
+}
+
+fn enter_array(mut p: std.json.Pull, field: str) -> () fails { ParseError } {
+    let attempt = try { p.enter_array()? }
+    match attempt {
+        .Ok(_) => {},
+        .Err(_) => fail error(field, "must be an array"),
+    }
+}
+
+fn next_key(mut p: std.json.Pull, field: str) -> Option<str> fails { ParseError } {
+    let attempt = try { p.next_field_key()? }
+    match attempt {
+        .Ok(raw) => match raw {
+            .Some(bytes) => {
+                let key_attempt = try { std.json.key_str(bytes)? }
+                match key_attempt {
+                    .Ok(key) => { let owned: str = ""; owned.push(key); .Some(owned) },
+                    .Err(_) => fail error(field, "invalid JSON key"),
+                }
+            },
+            .None => .None,
+        },
+        .Err(_) => fail error(field, "is not valid JSON"),
+    }
+}
+
+fn next_elem_kind(mut p: std.json.Pull, field: str) -> Option<std.json.Kind> fails { ParseError } {
+    let attempt = try { p.next_elem_kind()? }
+    match attempt {
+        .Ok(kind) => kind,
+        .Err(_) => fail error(field, "is not valid JSON"),
+    }
+}
+
+fn peek_kind(mut p: std.json.Pull, field: str) -> std.json.Kind fails { ParseError } {
+    let attempt = try { p.peek_kind()? }
+    match attempt {
+        .Ok(kind) => kind,
+        .Err(_) => fail error(field, "is not valid JSON"),
+    }
+}
+
+fn read_number(mut p: std.json.Pull, field: str) -> f64 fails { ParseError } {
+    let attempt = try { p.read_f64()? }
+    match attempt {
+        .Ok(value) => {
+            if !std.f64.is_finite(value) { fail error(field, "must be a finite number") }
+            value
+        },
+        .Err(_) => fail error(field, "must be a number"),
+    }
+}
+
+fn read_text(mut p: std.json.Pull, field: str) -> str fails { ParseError } {
+    let attempt = try { p.read_str()? }
+    match attempt {
+        .Ok(value) => { let owned: str = ""; owned.push(value); owned },
+        .Err(_) => fail error(field, "must be a string"),
+    }
+}
+
+fn read_null_value(mut p: std.json.Pull, field: str) -> () fails { ParseError } {
+    let attempt = try { p.read_null()? }
+    match attempt {
+        .Ok(_) => {},
+        .Err(_) => fail error(field, "must be null"),
+    }
+}
+
+// -------------------------------------------------------------- camera parse --
+
+/// Parse one camera object against the state's projection: ortho requires
+/// `ortho_height_m` (> 0) and forbids `fov_deg`; perspective requires
+/// `fov_deg` in 10..90 and forbids `ortho_height_m`. Both or neither is a
+/// state error. `pitch_deg` is clamped to +/-89 (not an error).
+pub fn parse_camera(mut p: std.json.Pull, prefix: str, projection: scarpa.viewer_camera.Projection) -> scarpa.viewer_camera.Camera fails { ParseError } {
+    enter_object(mut p, prefix)?
+    let seen = Set.new<str>()
+    let has_target = false
+    let mut_x: f64 = 0.0
+    let mut_y: f64 = 0.0
+    let mut_z: f64 = 0.0
+    let has_yaw = false
+    let mut_yaw: f64 = 0.0
+    let has_pitch = false
+    let mut_pitch: f64 = 0.0
+    let has_distance = false
+    let mut_distance: f64 = 0.0
+    let has_ortho = false
+    let mut_ortho: f64 = 0.0
+    let has_fov = false
+    let mut_fov: f64 = 0.0
+    let done = false
+    while !done {
+        match next_key(mut p, prefix)? {
+            .Some(key) => {
+                if !seen.insert(key.clone()) { fail error("${prefix}.${key}", "duplicate key") }
+                if key == "target_m" {
+                    has_target = true
+                    let target_field = "${prefix}.target_m"
+                    enter_array(mut p, target_field)?
+                    let count: u64 = 0
+                    let values: Vec<f64> = []
+                    while true {
+                        let fld_1 = "${prefix}.target_m"
+                        match next_elem_kind(mut p, fld_1)? {
+                            .Some(_) => {
+                                let component = if count < 3 { "${prefix}.target_m[${count}]" } else { "${prefix}.target_m" }
+                                let value = read_number(mut p, component)?
+                                values.push(value)
+                                count += 1
+                            },
+                            .None => break,
+                        }
+                    }
+                    if values.len() != 3 { fail error("${prefix}.target_m", "must be an array of 3 numbers") }
+                    mut_x = values[0]
+                    mut_y = values[1]
+                    mut_z = values[2]
+                } else if key == "yaw_deg" {
+                    has_yaw = true
+                    let fld_2 = "${prefix}.yaw_deg"
+                    mut_yaw = read_number(mut p, fld_2)?
+                } else if key == "pitch_deg" {
+                    has_pitch = true
+                    let fld_3 = "${prefix}.pitch_deg"
+                    mut_pitch = read_number(mut p, fld_3)?
+                } else if key == "distance_m" {
+                    has_distance = true
+                    let fld_4 = "${prefix}.distance_m"
+                    mut_distance = read_number(mut p, fld_4)?
+                } else if key == "ortho_height_m" {
+                    has_ortho = true
+                    let fld_5 = "${prefix}.ortho_height_m"
+                    mut_ortho = read_number(mut p, fld_5)?
+                } else if key == "fov_deg" {
+                    has_fov = true
+                    let fld_6 = "${prefix}.fov_deg"
+                    mut_fov = read_number(mut p, fld_6)?
+                } else {
+                    fail error("${prefix}.${key}", "unknown key")
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    if !has_target { fail error("${prefix}.target_m", "is required") }
+    if !has_yaw { fail error("${prefix}.yaw_deg", "is required") }
+    if !has_pitch { fail error("${prefix}.pitch_deg", "is required") }
+    if !has_distance { fail error("${prefix}.distance_m", "is required") }
+    if mut_distance <= 0.0 { fail error("${prefix}.distance_m", "must be greater than 0") }
+    let target = scarpa.viewer_camera.v3(mut_x, mut_y, mut_z)
+    if projection == .Ortho {
+        if has_fov { fail error("${prefix}.fov_deg", "must not be set with ortho projection (ortho takes ortho_height_m, perspective takes fov_deg)") }
+        if !has_ortho { fail error("${prefix}.ortho_height_m", "is required with ortho projection (ortho takes ortho_height_m, perspective takes fov_deg)") }
+        if mut_ortho <= 0.0 { fail error("${prefix}.ortho_height_m", "must be greater than 0") }
+        scarpa.viewer_camera.ortho_camera(target, mut_yaw, mut_pitch, mut_distance, mut_ortho)
+    } else {
+        if has_ortho { fail error("${prefix}.ortho_height_m", "must not be set with perspective projection (ortho takes ortho_height_m, perspective takes fov_deg)") }
+        if !has_fov { fail error("${prefix}.fov_deg", "is required with perspective projection (ortho takes ortho_height_m, perspective takes fov_deg)") }
+        if mut_fov < 10.0 || mut_fov > 90.0 { fail error("${prefix}.fov_deg", "must be within 10..90") }
+        scarpa.viewer_camera.perspective_camera(target, mut_yaw, mut_pitch, mut_distance, mut_fov)
+    }
+}
+
+fn parse_projection(text: str, field: str) -> scarpa.viewer_camera.Projection fails { ParseError } {
+    if text == "ortho" { .Ortho }
+    else if text == "perspective" { .Perspective }
+    else { fail error(field, "must be ortho or perspective") }
+}
+
+fn parse_clip(mut p: std.json.Pull, field: str) -> ClipSpec fails { ParseError } {
+    enter_object(mut p, field)?
+    let seen = Set.new<str>()
+    let has_axis = false
+    let mut_axis: u8 = 0
+    let has_position = false
+    let mut_position: f64 = 0.0
+    let has_keep = false
+    let mut_keep_positive = false
+    let done = false
+    while !done {
+        match next_key(mut p, field)? {
+            .Some(key) => {
+                if !seen.insert(key.clone()) { fail error("${field}.${key}", "duplicate key") }
+                if key == "axis" {
+                    has_axis = true
+                    let axis_field = "${field}.axis"
+                    let text = read_text(mut p, axis_field)?
+                    if text == "x" { mut_axis = 0 }
+                    else if text == "y" { mut_axis = 1 }
+                    else if text == "z" { mut_axis = 2 }
+                    else { fail error("${field}.axis", "must be x, y or z") }
+                } else if key == "position_m" {
+                    has_position = true
+                    let fld_7 = "${field}.position_m"
+                    mut_position = read_number(mut p, fld_7)?
+                } else if key == "keep" {
+                    has_keep = true
+                    let fld_8 = "${field}.keep"
+                    let text = read_text(mut p, fld_8)?
+                    if text == "positive" { mut_keep_positive = true }
+                    else if text == "negative" { mut_keep_positive = false }
+                    else { fail error("${field}.keep", "must be positive or negative") }
+                } else {
+                    fail error("${field}.${key}", "unknown key")
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    if !has_axis { fail error("${field}.axis", "is required") }
+    if !has_position { fail error("${field}.position_m", "is required") }
+    if !has_keep { fail error("${field}.keep", "is required") }
+    ClipSpec { axis: mut_axis, position_m: mut_position, keep_positive: mut_keep_positive }
+}
+
+fn parse_hover(mut p: std.json.Pull, field: str) -> HoverSpec fails { ParseError } {
+    enter_object(mut p, field)?
+    let seen = Set.new<str>()
+    let has_x = false
+    let mut_x: f64 = 0.0
+    let has_y = false
+    let mut_y: f64 = 0.0
+    let done = false
+    while !done {
+        match next_key(mut p, field)? {
+            .Some(key) => {
+                if !seen.insert(key.clone()) { fail error("${field}.${key}", "duplicate key") }
+                if key == "x_px" {
+                    has_x = true
+                    let x_field = "${field}.x_px"
+                    mut_x = read_number(mut p, x_field)?
+                } else if key == "y_px" {
+                    has_y = true
+                    let fld_9 = "${field}.y_px"
+                    mut_y = read_number(mut p, fld_9)?
+                } else {
+                    fail error("${field}.${key}", "unknown key")
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    if !has_x { fail error("${field}.x_px", "is required") }
+    if !has_y { fail error("${field}.y_px", "is required") }
+    HoverSpec { x_px: mut_x, y_px: mut_y }
+}
+
+fn parse_motion(mut p: std.json.Pull, field: str, projection: scarpa.viewer_camera.Projection) -> MotionSpec fails { ParseError } {
+    enter_object(mut p, field)?
+    let seen = Set.new<str>()
+    let has_from = false
+    let mut_from = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 0.0, 0.0, 1.0, 1.0)
+    let has_progress = false
+    let mut_progress: f64 = 0.0
+    let done = false
+    while !done {
+        match next_key(mut p, field)? {
+            .Some(key) => {
+                if !seen.insert(key.clone()) { fail error("${field}.${key}", "duplicate key") }
+                if key == "from" {
+                    has_from = true
+                    let fld_10 = "${field}.from"
+                    mut_from = parse_camera(mut p, fld_10, projection)?
+                } else if key == "progress" {
+                    has_progress = true
+                    let fld_11 = "${field}.progress"
+                    mut_progress = read_number(mut p, fld_11)?
+                } else {
+                    fail error("${field}.${key}", "unknown key")
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    if !has_from { fail error("${field}.from", "is required") }
+    if !has_progress { fail error("${field}.progress", "is required") }
+    if mut_progress < 0.0 || mut_progress > 1.0 { fail error("${field}.progress", "must be within 0..1") }
+    MotionSpec { from: mut_from, progress: mut_progress }
+}
+
+// --------------------------------------------------------------- state parse --
+
+/// Parse and validate a state JSON document. Every key must be known and
+/// every value must be of the declared type and range.
+pub fn parse_state(text: str) -> ViewState fails { ParseError } {
+    let p = std.json.Pull.new(text)
+    enter_object(mut p, "document")?
+    let seen = Set.new<str>()
+    let has_id = false
+    let mut_id: str = ""
+    let has_view = false
+    let mut_view: str = ""
+    let mut_projection = scarpa.viewer_camera.Projection.Ortho
+    let mut_camera = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 0.0, 0.0, 1.0, 1.0)
+    let has_camera = false
+    let mut_clip: Option<ClipSpec> = .None
+    let mut_hover: Option<HoverSpec> = .None
+    let mut_selected: Vec<str> = []
+    let mut_legend_collapsed = false
+    let mut_phase = Phase.Ready
+    let mut_loading_progress: f64 = 0.0
+    let mut_error_message: str = ""
+    let mut_motion: Option<MotionSpec> = .None
+    let mut_ui_scale: f64 = 1.0
+    // The camera and motion shapes depend on the projection, which may appear
+    // before or after the camera in the object. The camera value is therefore
+    // read into a raw pull copy first and parsed once the projection is known.
+    let mut_camera_raw: Option<Vec<u8>> = .None
+    let mut_motion_raw: Option<Vec<u8>> = .None
+    let done = false
+    while !done {
+        match next_key(mut p, "document")? {
+            .Some(key) => {
+                if !seen.insert(key.clone()) { fail error(key, "duplicate key") }
+                if key == "id" {
+                    has_id = true
+                    mut_id = read_text(mut p, "id")?
+                } else if key == "view" {
+                    has_view = true
+                    mut_view = read_text(mut p, "view")?
+                } else if key == "projection" {
+                    let projection_text = read_text(mut p, "projection")?
+                    mut_projection = parse_projection(projection_text, "projection")?
+                } else if key == "camera" {
+                    has_camera = true
+                    let attempt = try { p.read_raw()? }
+                    match attempt {
+                        .Ok(raw) => {
+                        let owned: Vec<u8> = []
+                        for b in raw { owned.push(b) }
+                        mut_camera_raw = .Some(owned)
+                    },
+                        .Err(_) => fail error("camera", "must be an object"),
+                    }
+                } else if key == "clip" {
+                    if peek_kind(mut p, "clip")? == .Null {
+                        read_null_value(mut p, "clip")?
+                    } else {
+                        mut_clip = .Some(parse_clip(mut p, "clip")?)
+                    }
+                } else if key == "hover" {
+                    if peek_kind(mut p, "hover")? == .Null {
+                        read_null_value(mut p, "hover")?
+                    } else {
+                        mut_hover = .Some(parse_hover(mut p, "hover")?)
+                    }
+                } else if key == "selected" {
+                    enter_array(mut p, "selected")?
+                    let count: u64 = 0
+                    while true {
+                        match next_elem_kind(mut p, "selected")? {
+                            .Some(_) => {
+                                let fld_12 = "selected[${count}]"
+                                let value = read_text(mut p, fld_12)?
+                                mut_selected.push(value)
+                                count += 1
+                            },
+                            .None => break,
+                        }
+                    }
+                    if mut_selected.len() > max_selected() { fail error("selected", "must hold at most 64 item ids") }
+                } else if key == "legend" {
+                    let legend_text = read_text(mut p, "legend")?
+                    if legend_text == "open" { mut_legend_collapsed = false }
+                    else if legend_text == "collapsed" { mut_legend_collapsed = true }
+                    else { fail error("legend", "must be open or collapsed") }
+                } else if key == "phase" {
+                    let phase_text = read_text(mut p, "phase")?
+                    if phase_text == "ready" { mut_phase = .Ready }
+                    else if phase_text == "loading" { mut_phase = .Loading }
+                    else if phase_text == "error" { mut_phase = .Error }
+                    else { fail error("phase", "must be ready, loading or error") }
+                } else if key == "loading_progress" {
+                    mut_loading_progress = read_number(mut p, "loading_progress")?
+                } else if key == "error_message" {
+                    mut_error_message = read_text(mut p, "error_message")?
+                } else if key == "motion" {
+                    if peek_kind(mut p, "motion")? == .Null {
+                        read_null_value(mut p, "motion")?
+                    } else {
+                        let attempt = try { p.read_raw()? }
+                        match attempt {
+                            .Ok(raw) => {
+                                let owned: Vec<u8> = []
+                                for b in raw { owned.push(b) }
+                                mut_motion_raw = .Some(owned)
+                            },
+                            .Err(_) => fail error("motion", "must be an object or null"),
+                        }
+                    }
+                } else if key == "ui_scale" {
+                    mut_ui_scale = read_number(mut p, "ui_scale")?
+                } else {
+                    fail error(key, "unknown key")
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    if !std.json.Pull.at_end(p) { fail error("document", "has trailing content after the state object") }
+    if !has_id { fail error("id", "is required") }
+    if mut_id.is_empty() { fail error("id", "must be a non-empty string") }
+    if !has_view { fail error("view", "is required") }
+    match scarpa.render.parse_view_spec(mut_view) {
+        .Some(_) => {},
+        .None => fail error("view", "must be one of axonometric, top, elevation[:<+x|-x|+y|-y>], plan:<level_id>[:<cut_height_mm>], section:<x|y>:<offset_mm>:<+x|-x|+y|-y>"),
+    }
+    if !has_camera { fail error("camera", "is required") }
+    if mut_ui_scale < 0.75 || mut_ui_scale > 2.0 { fail error("ui_scale", "must be within 0.75..2.0") }
+    if mut_loading_progress < 0.0 || mut_loading_progress > 1.0 { fail error("loading_progress", "must be within 0..1") }
+    if mut_phase == .Error {
+        if mut_error_message.is_empty() { fail error("error_message", "is required with phase error and must be non-empty") }
+    } else if !mut_error_message.is_empty() {
+        fail error("error_message", "must be empty unless phase is error")
+    }
+    match mut_camera_raw {
+        .Some(raw) => {
+            let cp = std.json.Pull.new(raw)
+            mut_camera = parse_camera(mut cp, "camera", mut_projection)?
+        },
+        .None => fail error("camera", "is required"),
+    }
+    match mut_motion_raw {
+        .Some(raw) => {
+            let mp = std.json.Pull.new(raw)
+            mut_motion = .Some(parse_motion(mut mp, "motion", mut_projection)?)
+        },
+        .None => {},
+    }
+    ViewState {
+        id: mut_id,
+        view: mut_view,
+        camera: mut_camera,
+        clip: mut_clip,
+        hover: mut_hover,
+        selected: mut_selected,
+        legend_collapsed: mut_legend_collapsed,
+        phase: mut_phase,
+        loading_progress: mut_loading_progress,
+        error_message: mut_error_message,
+        motion: mut_motion,
+        ui_scale: mut_ui_scale,
+    }
+}
+
+// -------------------------------------------------------------- canonical echo --
+
+pub fn camera_echo(camera: scarpa.viewer_camera.Camera, indent: str) -> str {
+    let inner = "${indent}  "
+    let out = "${indent}{\n"
+    out.push("${inner}\"target_m\": [${scarpa.viewer_json.rounded6(camera.target.x)}, ${scarpa.viewer_json.rounded6(camera.target.y)}, ${scarpa.viewer_json.rounded6(camera.target.z)}],\n")
+    out.push("${inner}\"yaw_deg\": ${scarpa.viewer_json.rounded6(camera.yaw_deg)},\n")
+    out.push("${inner}\"pitch_deg\": ${scarpa.viewer_json.rounded6(camera.pitch_deg)},\n")
+    out.push("${inner}\"distance_m\": ${scarpa.viewer_json.rounded6(camera.distance_m)},\n")
+    if camera.projection == .Ortho {
+        out.push("${inner}\"ortho_height_m\": ${scarpa.viewer_json.rounded6(camera.ortho_height_m)}\n")
+    } else {
+        out.push("${inner}\"fov_deg\": ${scarpa.viewer_json.rounded6(camera.fov_deg)}\n")
+    }
+    out.push("${indent}}")
+    out
+}
+
+/// Canonical echo of a validated state: every key in a fixed order, defaults
+/// materialised, camera numbers rounded to 1e-6. The echo is the camera as
+/// given; `motion` carries `from` and `progress`, and the captured pose is
+/// `apply_motion(from, camera, progress)`.
+pub fn canonical_echo_json(state: ViewState) -> str {
+    let out = "{\n"
+    out.push("  \"id\": ${scarpa.viewer_json.quote(state.id)},\n")
+    out.push("  \"view\": ${scarpa.viewer_json.quote(state.view)},\n")
+    out.push("  \"projection\": ${scarpa.viewer_json.quote(state.camera.projection.key())},\n")
+    out.push("  \"camera\": ${camera_echo(state.camera, "  ")},\n")
+    match state.clip {
+        .Some(clip) => {
+            let axis_text = if clip.axis == 0 { "x" } else if clip.axis == 1 { "y" } else { "z" }
+            let keep_text = if clip.keep_positive { "positive" } else { "negative" }
+            out.push("  \"clip\": { \"axis\": \"${axis_text}\", \"position_m\": ${scarpa.viewer_json.rounded6(clip.position_m)}, \"keep\": \"${keep_text}\" },\n")
+        },
+        .None => out.push("  \"clip\": null,\n"),
+    }
+    match state.hover {
+        .Some(hover) => out.push("  \"hover\": { \"x_px\": ${scarpa.viewer_json.rounded6(hover.x_px)}, \"y_px\": ${scarpa.viewer_json.rounded6(hover.y_px)} },\n"),
+        .None => out.push("  \"hover\": null,\n"),
+    }
+    out.push("  \"selected\": [")
+    for i in 0..state.selected.len() {
+        if i > 0 { out.push(", ") }
+        out.push(scarpa.viewer_json.quote(state.selected[i]))
+    }
+    out.push("],\n")
+    out.push("  \"legend\": \"${if state.legend_collapsed { "collapsed" } else { "open" }}\",\n")
+    out.push("  \"phase\": \"${state.phase.key()}\",\n")
+    out.push("  \"loading_progress\": ${scarpa.viewer_json.rounded6(state.loading_progress)},\n")
+    out.push("  \"error_message\": ${scarpa.viewer_json.quote(state.error_message)},\n")
+    match state.motion {
+        .Some(motion) => {
+            out.push("  \"motion\": {\n")
+            out.push("    \"from\": ${camera_echo(motion.from, "    ")},\n")
+            out.push("    \"progress\": ${scarpa.viewer_json.rounded6(motion.progress)}\n")
+            out.push("  },\n")
+        },
+        .None => out.push("  \"motion\": null,\n"),
+    }
+    out.push("  \"ui_scale\": ${scarpa.viewer_json.rounded6(state.ui_scale)}\n")
+    out.push("}")
+    out
+}

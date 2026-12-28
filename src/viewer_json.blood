@@ -1,0 +1,80 @@
+/// Deterministic JSON text helpers for the Phase 10 viewer artefacts
+/// (manifest, layout, picks). No clock, no randomness, locale-free number
+/// formatting; the same values always produce the same bytes.
+namespace scarpa.viewer_json
+
+/// JSON string escaping for one UTF-8 text run: quote, backslash and C0
+/// control code points are escaped; valid UTF-8 (accents, CJK, emoji) passes
+/// through as whole code points.
+pub fn escape(text: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let decoded = std.text.decode_char(text, at)
+        let c = decoded.c
+        if c == 34 { out.push("\\\"") }
+        else if c == 92 { out.push("\\\\") }
+        else if c == 10 { out.push("\\n") }
+        else if c == 13 { out.push("\\r") }
+        else if c == 9 { out.push("\\t") }
+        else if c < 32 { out.push("\\u00${hex_two(c)}") }
+        else { out.push(text[at..at + decoded.len].clone()) }
+        at += decoded.len
+    }
+    out
+}
+
+fn hex_two(c: u32) -> str {
+    let digits = "0123456789abcdef"
+    let hi = c / 16
+    let lo = c % 16
+    let out: str = ""
+    out.push(byte_slice(digits, hi))
+    out.push(byte_slice(digits, lo))
+    out
+}
+
+fn byte_slice(text: str, index: u32) -> str {
+    text[index.to_u64()..index.to_u64() + 1].clone()
+}
+
+/// A quoted JSON string.
+pub fn quote(text: str) -> str {
+    "\"${escape(text)}\""
+}
+
+/// Normalise a fixed-decimal formatting result: no negative zero.
+fn normalise_fixed(text: str) -> str {
+    let out = text.clone()
+    if out.starts_with("-") {
+        let rest = out[1..out.len()].clone()
+        let all_zero = rest.is_empty() && rest.starts_with("0")
+        if all_zero && !(rest.contains("1") || rest.contains("2") || rest.contains("3") || rest.contains("4") || rest.contains("5") || rest.contains("6") || rest.contains("7") || rest.contains("8") || rest.contains("9")) {
+            out = rest
+        }
+    }
+    out
+}
+
+/// Fixed-decimal JSON number (half-away rounding, no negative zero).
+pub fn fixed(value: f64, decimals: u64) -> str {
+    normalise_fixed(scarpa.scene.fmt_fixed(value, decimals))
+}
+
+/// Trimmed JSON number with at most 6 decimals (no trailing zeros, no
+/// negative zero; an integral value prints without a decimal point).
+pub fn number(value: f64) -> str {
+    let text = normalise_fixed(scarpa.scene.fmt_trimmed(value, 6))
+    if text.is_empty() { "0" } else { text }
+}
+
+/// Fixed 3-decimal world coordinate (metres, 3 dp).
+pub fn metres3(value: f64) -> str {
+    fixed(value, 3)
+}
+
+/// A number rounded to 1e-6 and trimmed (the manifest state echo).
+pub fn rounded6(value: f64) -> str {
+    let text = normalise_fixed(scarpa.scene.fmt_trimmed(value, 6))
+    if text.is_empty() { "0" } else { text }
+}

@@ -1,0 +1,932 @@
+/// Phase 10 viewer contract tests: CPU picking truth, chrome layout, the
+/// manifest / layout / picks writers, the `scarpa view` CLI exit-code
+/// contract and every S1-S13 fixture state.
+namespace scarpa.viewer_contract_tests
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn load_building(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn parse_state_ok(text: str) -> scarpa.viewer_state.ViewState {
+    let attempt = try { scarpa.viewer_state.parse_state(text)? }
+    match attempt {
+        .Ok(state) => state,
+        .Err(problem) => {
+            let fallback = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 0.0, 0.0, 1.0, 1.0)
+            scarpa.viewer_state.ViewState {
+                id: "", view: "axonometric", camera: fallback, clip: .None, hover: .None, selected: [],
+                legend_collapsed: false, phase: .Ready, loading_progress: 0.0, error_message: "", motion: .None, ui_scale: 1.0,
+            }
+        },
+    }
+}
+
+fn options(w: u64, h: u64, dpr: u64) -> scarpa.viewer.CaptureOptions {
+    scarpa.viewer.CaptureOptions {
+        window_w: w, window_h: h, dpr: dpr, frames: 1, adapter: .Auto,
+        paths: scarpa.viewer.CapturePaths { png: "out.png", manifest: "out.png.manifest.json", layout: "out.png.layout.json", picks: "out.png.picks.json" },
+    }
+}
+
+fn prepare_fixture(state_name: str, building_path: str) -> scarpa.viewer.PreparedCapture needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let text = std.sys.Fs.read_text("examples/design-eval/viewer/${state_name}.json")?
+    let state = parse_state_ok(text)
+    let building = load_building(building_path)?
+    let dpr: u64 = if state_name.starts_with("S13") { 2 } else { 1 }
+    let attempt = try { scarpa.viewer.prepare(building, state, options(1600, 1000, dpr))? }
+    match attempt {
+        .Ok(prepared) => prepared,
+        .Err(failure) => {
+            let fallback_cam = scarpa.viewer_camera.ortho_camera(scarpa.viewer_camera.v3(0.0, 0.0, 0.0), 0.0, 0.0, 1.0, 1.0)
+            let empty_layout = scarpa.viewer_layout.Layout {
+                logical_w: 1, logical_h: 1, dpr: 1, regions: [], texts: [], swatches: [], focus: .None, hit_targets: [],
+                hover_id: .None, selected_count: 0, legend: "open", clip_active: false, phase: "ready",
+                viewport: scarpa.viewer_layout.Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, ui_scale: 1.0,
+            }
+            let empty_draw = scarpa.scene.ViewDraw { quads: [], polygons: [], annotations: [], general_path: false, cut_active: false, visible_face_count: 0 }
+            let _ = failure
+            scarpa.viewer.PreparedCapture {
+                state: state, effective_camera: fallback_cam, view_definition: scarpa.scene.view_axonometric(), draw: empty_draw,
+                layout: empty_layout, hover_pick: .None, visible_items: 0, triangles: 0, design_hash: "", design_prefix: "",
+                register_key: "", register_clause: "", bounds_has_geometry: false,
+                bounds_min: scarpa.viewer_camera.v3(0.0, 0.0, 0.0), bounds_max: scarpa.viewer_camera.v3(0.0, 0.0, 0.0), cut_active: false,
+            }
+        },
+    }
+}
+
+fn find_text(layout: scarpa.viewer_layout.Layout, id: str) -> Option<scarpa.viewer_layout.TextRun> {
+    for t in layout.texts {
+        if t.id == id { return .Some(t.clone()) }
+    }
+    .None
+}
+
+fn find_region(layout: scarpa.viewer_layout.Layout, id: str) -> Option<scarpa.viewer_layout.Region> {
+    for r in layout.regions {
+        if r.id == id { return .Some(r.clone()) }
+    }
+    .None
+}
+
+fn rect_inside(inner: scarpa.viewer_layout.Rect, outer: scarpa.viewer_layout.Rect) -> bool {
+    inner.x >= outer.x - 0.0001 && inner.y >= outer.y - 0.0001 && inner.x + inner.w <= outer.x + outer.w + 0.0001 && inner.y + inner.h <= outer.y + outer.h + 0.0001
+}
+
+fn region_of_text(layout: scarpa.viewer_layout.Layout, id: str) -> Option<scarpa.viewer_layout.Region> {
+    if id.starts_with("top.") { return find_region(layout, "top-strip") }
+    if id.starts_with("status.") { return find_region(layout, "status-bar") }
+    if id.starts_with("clip.") { return find_region(layout, "clip-control") }
+    if id.starts_with("legend.") { return find_region(layout, "legend") }
+    if id.starts_with("tooltip.") { return find_region(layout, "tooltip") }
+    if id.starts_with("viewport.") { return find_region(layout, "viewport") }
+    .None
+}
+
+fn all_texts_inside_their_regions(layout: scarpa.viewer_layout.Layout) -> bool {
+    for t in layout.texts {
+        match region_of_text(layout, t.id) {
+            .Some(reg) => {
+                if !rect_inside(t.rect, reg.rect) { return false }
+            },
+            .None => return false,
+        }
+    }
+    true
+}
+
+fn count_text_with_prefix(layout: scarpa.viewer_layout.Layout, prefix: str) -> u64 {
+    let count: u64 = 0
+    for t in layout.texts {
+        if t.id.starts_with(prefix) { count += 1 }
+    }
+    count
+}
+
+// ----------------------------------------------------------------- picking --
+
+test "picks: a ray through a known pixel hits the expected face and the world point projects back" {
+    provide { std.sys.SystemFs } {
+        let prepared = prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
+        let vp = prepared.layout.viewport
+        assert prepared.visible_items > 0
+        assert prepared.triangles > prepared.visible_items
+        let centre_x = vp.w * 0.5
+        let centre_y = vp.h * 0.5
+        let hit_attempt = scarpa.viewer_pick.ray_pick(prepared.draw, prepared.effective_camera, vp.w, vp.h, centre_x, centre_y)
+        match hit_attempt {
+            .Some(hit) => {
+                assert !hit.entity_id.is_empty()
+                assert hit.item_id.starts_with(hit.entity_id)
+                let world = scarpa.viewer_camera.v3(hit.world_x_m, hit.world_y_m, hit.world_z_m)
+                match scarpa.viewer_camera.project(prepared.effective_camera, vp.w, vp.h, world) {
+                    .Some(p) => {
+                        assert close(p.x_px, centre_x, 0.001)
+                        assert close(p.y_px, centre_y, 0.001)
+                    },
+                    .None => assert false,
+                }
+                // The hit item is one of the drawn Scene items.
+                assert scarpa.viewer_pick.item_is_visible(prepared.draw, hit.item_id)
+            },
+            .None => assert false,
+        }
+        // Positive control: the top-left corner pixel sees no drawn geometry
+        // (the 40 m ortho window is taller than the 25.5 m model).
+        assert scarpa.viewer_pick.ray_pick(prepared.draw, prepared.effective_camera, vp.w, vp.h, 1.0, 1.0).is_none()
+    }
+}
+
+test "picks: the 32x20 grid carries CPU truth only and never invents a GPU pick" {
+    provide { std.sys.SystemFs } {
+        let prepared = prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
+        let samples = scarpa.viewer.sample_grid(prepared)
+        assert samples.len() == 640
+        let hits: u64 = 0
+        for sample in samples {
+            if sample.hit is .Some(_) { hits += 1 }
+        }
+        assert hits > 150
+        assert hits < 640
+        let json = scarpa.viewer.picks_json(prepared, samples)
+        assert json.contains("\"schema\": \"scarpa.view.picks/1\"")
+        assert json.contains("\"grid\": [32, 20]")
+        assert json.contains("\"agree\": 0")
+        assert json.contains("\"total\": 640")
+        assert json.contains("\"gpu\": \"not claimed (pre-Rust: viewer backend not built)\"")
+        assert json.contains("\"gpu\": null")
+        assert json.contains("\"cpu\": { \"item_id\": \"")
+        assert json.contains("\"cpu\": null")
+        // Deterministic: the same prepared capture writes the same bytes.
+        let again = scarpa.viewer.picks_json(prepared, scarpa.viewer.sample_grid(prepared))
+        assert json == again
+    }
+}
+
+test "picks: clip x = 6 m keeps x <= 6, draws cut caps and ghosts beyond-cut" {
+    provide { std.sys.SystemFs } {
+        let prepared = prepare_fixture("S4-section-clip-house", "examples/ordinary-house.scarpa.json")?
+        assert prepared.cut_active
+        assert prepared.layout.clip_active
+        let vp = prepared.layout.viewport
+        let samples = scarpa.viewer.sample_grid(prepared)
+        let cut_hits: u64 = 0
+        let hits: u64 = 0
+        let outside_kept: u64 = 0
+        for sample in samples {
+            match sample.hit {
+                .Some(hit) => {
+                    hits += 1
+                    if hit.world_x_m > 6.000_001 { outside_kept += 1 }
+                    if hit.face_group == .Cut && close(hit.world_x_m, 6.0, 0.000_001) { cut_hits += 1 }
+                },
+                .None => {},
+            }
+        }
+        assert hits > 20
+        assert outside_kept == 0
+        assert cut_hits > 0
+        let _ = vp
+        // Positive control: the unclipped ordinary-house axonometric (S2 is that
+        // model) draws geometry beyond x = 6 m.
+        let unclipped = prepare_fixture("S2-idle-persp-house", "examples/ordinary-house.scarpa.json")?
+        let mut_beyond: u64 = 0
+        for sample in scarpa.viewer.sample_grid(unclipped) {
+            match sample.hit {
+                .Some(hit) => { if hit.world_x_m > 6.000_001 { mut_beyond += 1 } },
+                .None => {},
+            }
+        }
+        assert mut_beyond > 0
+    }
+}
+
+// ------------------------------------------------------------------ layout --
+
+fn squares(text: str) -> u64 {
+    // A cheap content fingerprint: count characters.
+    text.len()
+}
+
+test "layout: S1 carries the top strip identity, register clause, status bar, legend and viewport" {
+    provide { std.sys.SystemFs } {
+        let prepared = prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
+        let layout = prepared.layout
+        assert layout.logical_w == 1600
+        assert layout.logical_h == 1000
+        assert layout.dpr == 1
+        assert layout.legend == "open"
+        assert !layout.clip_active
+        assert layout.phase == "ready"
+        assert layout.selected_count == 0
+        assert layout.hover_id is .None
+        assert all_texts_inside_their_regions(layout)
+        let top = find_region(layout, "top-strip")
+        assert top is .Some(_)
+        let viewport = find_region(layout, "viewport")
+        match viewport {
+            .Some(v) => {
+                assert v.role == "content"
+                assert v.rect.x == 0.0
+                assert v.rect.y == 56.0
+                assert v.rect.w == 1600.0
+                assert v.rect.h == 1000.0 - 56.0 - 32.0
+                assert close(layout.viewport.h, v.rect.h, 0.0)
+            },
+            .None => assert false,
+        }
+        assert find_region(layout, "status-bar") is .Some(_)
+        assert find_region(layout, "legend") is .Some(_)
+        assert find_region(layout, "clip-control") is .None
+        assert find_region(layout, "tooltip") is .None
+        match find_text(layout, "top.view") {
+            .Some(t) => {
+                assert t.text == "axonometric"
+                assert t.weight == 700
+                assert t.font_px == 13.0
+                assert t.colour == "#1B222A"
+                assert t.role == "title"
+            },
+            .None => assert false,
+        }
+        match find_text(layout, "top.projection") {
+            .Some(t) => {
+                assert t.text == "ortho"
+                assert t.font_px == 12.0
+                assert t.weight == 600
+            },
+            .None => assert false,
+        }
+        match find_text(layout, "top.model-id") {
+            .Some(t) => assert t.text == "office-archetype",
+            .None => assert false,
+        }
+        match find_text(layout, "top.design-prefix") {
+            .Some(t) => assert t.text == "design 5fe6c2ea5e38",
+            .None => assert false,
+        }
+        match find_text(layout, "top.register") {
+            .Some(t) => {
+                assert t.text == "nominal — not a surveyed building"
+                assert t.font_px == 11.0
+                assert t.weight == 400
+            },
+            .None => assert false,
+        }
+        match find_text(layout, "top.model-name") {
+            .Some(t) => assert t.text == "Mid-rise office archetype (authored UK programme, not a real named building)",
+            .None => assert false,
+        }
+        match find_text(layout, "status.units") { .Some(t) => assert t.text == "units: m", .None => assert false }
+        match find_text(layout, "status.cursor") { .Some(t) => assert t.text == "cursor: not claimed", .None => assert false }
+        match find_text(layout, "status.selection") { .Some(t) => assert t.text == "selection: none", .None => assert false }
+        // Hit target >= 24 x 24 px.
+        assert layout.hit_targets.len() == 1
+        for target in layout.hit_targets {
+            assert target.id == "legend-toggle"
+            assert target.rect.w >= 24.0
+            assert target.rect.h >= 24.0
+        }
+        assert layout.focus is .None
+        // Swatches equal the Scene palette in canonical order, 14 x 14 px with an
+        // ink keyline and a hatch signature per colour.
+        assert layout.swatches.len() == 7
+        let palette = [("#4E79A7", "brick"), ("#F28E2B", "insulation-wool")]
+        let first = layout.swatches[0]
+        assert first.material_id == "precast-concrete"
+        assert first.fill == "#76B7B2"
+        assert first.hatch == "cross:0"
+        assert first.rect.w == 14.0
+        assert first.rect.h == 14.0
+        assert first.keyline_colour == "#1B222A"
+        assert first.keyline_width_px == 1.0
+        let second = layout.swatches[1]
+        assert second.material_id == "insulation-wool"
+        assert second.fill == "#2F8E8E"
+        assert second.hatch == "horizontal:2"
+        let _ = palette
+        // Every material name appears verbatim.
+        for swatch in layout.swatches {
+            let mut_found = false
+            for t in layout.texts {
+                if t.id == "legend.name.${swatch.material_id}" && t.text == swatch.material_id { mut_found = true }
+            }
+            assert mut_found
+        }
+    }
+}
+
+test "layout: legend collapsed chip shows the material count and keeps a 24 px hit target" {
+    provide { std.sys.SystemFs } {
+        let prepared = prepare_fixture("S9-legend-collapsed-many-materials", "examples/design-eval/many-materials.scarpa.json")?
+        let layout = prepared.layout
+        assert layout.legend == "collapsed"
+        assert layout.swatches.len() == 0
+        match find_text(layout, "legend.chip") {
+            .Some(t) => assert t.text == "Materials (18)",
+            .None => assert false,
+        }
+        assert layout.hit_targets.len() == 1
+        let target = layout.hit_targets[0]
+        assert target.rect.w >= 24.0 && target.rect.h >= 24.0
+        assert all_texts_inside_their_regions(layout)
+    }
+}
+
+test "layout: 18-material fixture lists all 18 in canonical order (never omitted)" {
+    provide { std.sys.SystemFs } {
+        let prepared = prepare_fixture("S8-legend-open-many-materials", "examples/design-eval/many-materials.scarpa.json")?
+        let layout = prepared.layout
+        assert layout.swatches.len() == 18
+        let names = ["brick", "insulation-wool", "gypsum", "clear-glass", "concrete", "screed", "timber", "plaster", "waterproofing", "extra-material-01", "extra-material-02", "extra-material-03", "extra-material-04", "extra-material-05", "extra-material-06", "extra-material-07", "extra-material-08", "extra-material-09"]
+        for i in 0..18 {
+            assert layout.swatches[i].material_id == names[i]
+            assert layout.swatches[i].rect.w == 14.0
+            assert layout.swatches[i].rect.h == 14.0
+        }
+        let legend = find_region(layout, "legend")
+        match legend {
+            .Some(reg) => {
+                assert reg.rect.y > 56.0
+                assert reg.rect.y + reg.rect.h <= 1000.0 - 32.0
+                for swatch in layout.swatches {
+                    assert rect_inside(swatch.rect, reg.rect)
+                }
+            },
+            .None => assert false,
+        }
+        assert all_texts_inside_their_regions(layout)
+        assert find_text(layout, "legend.more") is .None
+    }
+}
+
+test "layout: S10 empty, S11 error and L1 loading show the declared viewport messages" {
+    provide { std.sys.SystemFs } {
+        let empty = prepare_fixture("S10-empty-building", "examples/design-eval/empty-building.scarpa.json")?
+        assert empty.visible_items == 0
+        assert empty.triangles == 0
+        assert empty.layout.phase == "ready"
+        match find_text(empty.layout, "viewport.empty-title") {
+            .Some(t) => {
+                assert t.text.contains("design-eval-empty-building")
+                assert t.rect.y >= empty.layout.viewport.y
+            },
+            .None => assert false,
+        }
+        match find_text(empty.layout, "viewport.empty-reason") {
+            .Some(t) => assert t.text.contains("Empty scene"),
+            .None => assert false,
+        }
+        let error = prepare_fixture("S11-error-state-house", "examples/ordinary-house.scarpa.json")?
+        assert error.layout.phase == "error"
+        let mut_error_found = false
+        for t in error.layout.texts {
+            if t.id.starts_with("viewport.error") {
+                assert t.role == "error"
+                assert t.text.contains("scarpa view for examples/ordinary-house.scarpa.json")
+                assert t.text.contains("re-run scarpa view")
+                mut_error_found = true
+            }
+        }
+        assert mut_error_found
+        assert all_texts_inside_their_regions(error.layout)
+        let loading = prepare_fixture("L1-loading-office", "examples/office-archetype.scarpa.json")?
+        assert loading.layout.phase == "loading"
+        match find_text(loading.layout, "viewport.loading") {
+            .Some(t) => {
+                assert t.text == "Loading model… 40 %"
+                assert t.role == "status"
+            },
+            .None => assert false,
+        }
+        // Positive control: the ready S1 layout carries no viewport state text.
+        let ready = prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
+        assert count_text_with_prefix(ready.layout, "viewport.") == 0
+    }
+}
+
+test "layout: hover tooltip carries entity, face, material and level and never leaves the window" {
+    provide { std.sys.SystemFs } {
+        let state_text = std.sys.Fs.read_text("examples/design-eval/viewer/S5-hover-office.json")?
+        let state = parse_state_ok(state_text)
+        let building = load_building("examples/office-archetype.scarpa.json")?
+        let prepared_attempt = try { scarpa.viewer.prepare(building, state, options(1600, 1000, 1))? }
+        let prepared = match prepared_attempt {
+            .Ok(value) => value,
+            .Err(_) => {
+                    prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
+            },
+        }
+        match prepared.hover_pick {
+            .Some(hit) => {
+                let layout = prepared.layout
+                let vp = layout.viewport
+                assert layout.hover_id is .Some(_)
+                match layout.hover_id {
+                    .Some(hover_id) => assert hover_id == hit.item_id,
+                    .None => assert false,
+                }
+                let tooltip = find_region(layout, "tooltip")
+                match tooltip {
+                    .Some(reg) => {
+                        assert reg.rect.x >= 0.0
+                        assert reg.rect.y >= 0.0
+                        assert reg.rect.x + reg.rect.w <= layout.logical_w.to_f64()
+                        assert reg.rect.y + reg.rect.h <= layout.logical_h.to_f64()
+                        // anchored to the cursor: the box starts snapped from the
+                        // cursor offset (or flipped when it would leave the window)
+                    },
+                    .None => assert false,
+                }
+                match find_text(layout, "tooltip.entity") {
+                    .Some(t) => {
+                        assert t.text == "hover: ${hit.entity_id}"
+                        assert t.role == "tooltip"
+                        assert t.weight == 600
+                    },
+                    .None => assert false,
+                }
+                match find_text(layout, "tooltip.face") {
+                    .Some(t) => assert t.text == "face: ${scarpa.viewer_pick.face_group_name(hit.face_group)}",
+                    .None => assert false,
+                }
+                match find_text(layout, "tooltip.material") {
+                    .Some(t) => assert t.text.starts_with("material: "),
+                    .None => assert false,
+                }
+                assert find_text(layout, "tooltip.level") is .Some(_)
+                match find_text(layout, "status.cursor") {
+                    .Some(t) => {
+                        assert t.text.starts_with("cursor: ")
+                        assert t.text.ends_with(" m")
+                        assert t.text.contains("${scarpa.viewer_json.metres3(hit.world_x_m)}")
+                        assert t.text.contains("${scarpa.viewer_json.metres3(hit.world_y_m)}")
+                        assert t.text.contains("${scarpa.viewer_json.metres3(hit.world_z_m)}")
+                    },
+                    .None => assert false,
+                }
+                assert all_texts_inside_their_regions(layout)
+                let _ = (vp, prepared.effective_camera)
+            },
+            .None => assert false,
+        }
+        // Positive control: a synthetic pick anchored at the bottom-right corner
+        // flips the tooltip inside the window (never off-screen).
+        let synthetic = scarpa.viewer_pick.PickHit {
+            item_id: "wall-n/s0/datum/a1+1/surface-face/brick/-/0",
+            entity_id: "wall-n",
+            face_group: .Datum,
+            material_id: "brick",
+            role: .SurfaceFace,
+            world_x_m: 1.0, world_y_m: 2.0, world_z_m: 3.0, depth_m: 5.0, edge: false,
+        }
+        let s1 = parse_state_ok(std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?)
+        let corner_state = s1.clone()
+        corner_state.hover = .Some(scarpa.viewer_state.HoverSpec { x_px: 1500.0, y_px: 900.0 })
+        let corner_layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 1600, window_h: 1000, dpr: 1, state: corner_state,
+            building_id: "office-archetype",
+            building_name: "Mid-rise office archetype",
+            design_prefix: "5fe6c2ea5e38",
+            register_clause: "nominal — not a surveyed building",
+            palette: [], hover_pick: .Some(synthetic), hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        match find_region(corner_layout, "tooltip") {
+            .Some(reg) => {
+                assert reg.rect.x + reg.rect.w <= 1600.0
+                assert reg.rect.y + reg.rect.h <= 1000.0
+                assert reg.rect.x >= 0.0 && reg.rect.y >= 0.0
+                // Flipped to the left of / above the cursor, not past the edge.
+                assert reg.rect.x < 1400.0
+            },
+            .None => assert false,
+        }
+        assert all_texts_inside_their_regions(corner_layout)
+    }
+}
+
+test "layout: focus ring, ui_scale and long names follow the declared rules" {
+    provide { std.sys.SystemFs } {
+        let s1 = parse_state_ok(std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?)
+        let focused = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 1600, window_h: 1000, dpr: 1, state: s1.clone(),
+            building_id: "office-archetype", building_name: "Office", design_prefix: "5fe6c2ea5e38",
+            register_clause: "nominal — not a surveyed building", palette: [], hover_pick: .None, hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "legend-toggle",
+        })
+        match focused.focus {
+            .Some(ring) => {
+                assert ring.id == "legend-toggle"
+                assert ring.ring_px == 2.0
+                assert ring.colour == "#1B222A"
+            },
+            .None => assert false,
+        }
+        // ui_scale scales the chrome (strip heights, fonts, swatches) but never
+        // the geometry viewport width or the camera.
+        let scaled_state = s1.clone()
+        scaled_state.ui_scale = 1.5
+        let palette: Vec<scarpa.scene.MaterialSwatch> = []
+        palette.push(scarpa.scene.MaterialSwatch { id: "brick", colour: "#9C755F" })
+        let scaled = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 1600, window_h: 1000, dpr: 1, state: scaled_state,
+            building_id: "office-archetype", building_name: "Office", design_prefix: "5fe6c2ea5e38",
+            register_clause: "nominal — not a surveyed building", palette: palette.clone(), hover_pick: .None, hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        let base = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 1600, window_h: 1000, dpr: 1, state: s1.clone(),
+            building_id: "office-archetype", building_name: "Office", design_prefix: "5fe6c2ea5e38",
+            register_clause: "nominal — not a surveyed building", palette: palette, hover_pick: .None, hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        match (find_region(scaled, "top-strip"), find_region(base, "top-strip")) {
+            (.Some(s), .Some(b)) => assert s.rect.h > b.rect.h,
+            _ => assert false,
+        }
+        match (find_text(scaled, "top.view"), find_text(base, "top.view")) {
+            (.Some(s), .Some(b)) => {
+                assert close(s.font_px, 19.5, 0.0)
+                assert close(b.font_px, 13.0, 0.0)
+            },
+            _ => assert false,
+        }
+        // Long names wrap inside the top strip (never overrun) and the strip grows.
+        let long_name = "Ordinary house stress fixture — 长名称用于测试换行 and a deliberately very long building name that must wrap inside every header, titleblock and schedule page without truncation or emoji loss 🏠🏗️ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        let long_state = s1.clone()
+        let long = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 1600, window_h: 1000, dpr: 1, state: long_state,
+            building_id: "ordinary-house", building_name: long_name, design_prefix: "13be9e55ca69",
+            register_clause: "nominal — not a surveyed building", palette: [], hover_pick: .None, hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        let lines = count_text_with_prefix(long, "top.model-name")
+        assert lines >= 2
+        assert lines <= 3
+        assert all_texts_inside_their_regions(long)
+        match find_region(long, "top-strip") {
+            .Some(top) => assert top.rect.h == 56.0 + 16.0 * (lines - 1).to_f64(),
+            .None => assert false,
+        }
+        // Positive control: the same checks flag a text rect pushed out of its region.
+        let base_top = find_region(base, "top-strip")
+        match (find_text(base, "status.units"), base_top) {
+            (.Some(t), .Some(top)) => assert !rect_inside(t.rect, top.rect),
+            _ => assert false,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- manifest --
+
+test "manifest: preflight carries Scene provenance, viewport pixels and canonical state; renderer fields are null" {
+    provide { std.sys.SystemFs } {
+        let building = load_building("examples/office-archetype.scarpa.json")?
+        let state = parse_state_ok(std.sys.Fs.read_text("examples/design-eval/viewer/S13-dpr2-s1-idle-ortho-office.json")?)
+        let opts = options(1600, 1000, 2)
+        let prepared_attempt = try { scarpa.viewer.prepare(building, state, opts)? }
+        let prepared = match prepared_attempt {
+            .Ok(value) => value,
+            .Err(_) => { assert false; prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")? },
+        }
+        let manifest = scarpa.viewer.preflight_manifest_json(prepared, opts, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "blood 0.0.23 (test)")
+        assert manifest.contains("\"schema\": \"scarpa.view.manifest/1\"")
+        assert manifest.contains("\"binary_sha256\": \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"")
+        assert manifest.contains("\"blood_version\": \"blood 0.0.23 (test)\"")
+        assert manifest.contains("\"design_hash\": \"${building.design_hash()}\"")
+        assert manifest.contains("\"design_prefix\": \"5fe6c2ea5e38\"")
+        assert manifest.contains("\"register\": \"nominal\"")
+        assert manifest.contains("\"register_clause\": \"nominal — not a surveyed building\"")
+        let full_hash = building.design_hash()
+        assert full_hash.starts_with("5fe6c2ea5e38")
+        assert manifest.contains("\"pixels\": [3200, 2000]")
+        assert manifest.contains("\"logical\": [1600, 1000]")
+        assert manifest.contains("\"dpr\": 2")
+        assert manifest.contains("\"adapter\": null")
+        assert manifest.contains("\"reproducibility\": null")
+        assert manifest.contains("\"draw_calls\": null")
+        assert manifest.contains("\"measured\": null")
+        assert manifest.contains("\"preflight\":")
+        assert manifest.contains("\"phase\": \"ready\"")
+        assert manifest.contains("\"ortho_height_m\": 40")
+        assert manifest.contains("\"visible_items\": ${prepared.visible_items}")
+        assert manifest.contains("\"triangles\": ${prepared.triangles}")
+        // Deterministic bytes for the same inputs.
+        let again = scarpa.viewer.preflight_manifest_json(prepared, opts, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "blood 0.0.23 (test)")
+        assert manifest == again
+    }
+}
+
+test "manifest: hover pick echoes the same hit object as the picks JSON" {
+    provide { std.sys.SystemFs } {
+        let state_text = std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?
+        let state = parse_state_ok(state_text)
+        state.hover = .Some(scarpa.viewer_state.HoverSpec { x_px: 800.0, y_px: 456.0 })
+        let building = load_building("examples/office-archetype.scarpa.json")?
+        let opts = options(1600, 1000, 1)
+        let attempt = try { scarpa.viewer.prepare(building, state, opts)? }
+        match attempt {
+            .Ok(prepared) => {
+                let manifest = scarpa.viewer.preflight_manifest_json(prepared, opts, "sha", "blood")
+                match prepared.hover_pick {
+                    .Some(hit) => {
+                        let hit_text = scarpa.viewer.hit_json(hit)
+                        assert manifest.contains(hit_text)
+                        assert manifest.contains("\"world_m\": [")
+                    },
+                    .None => assert false,
+                }
+            },
+            .Err(_) => assert false,
+        }
+    }
+}
+
+fn captured_stderr() -> str needs { std.sys.Stdio.CaptureControl } {
+    let attempt = try { std.sys.Stdio.Capture.stderr_text()? }
+    match attempt {
+        .Ok(value) => value,
+        .Err(_problem) => "",
+    }
+}
+
+fn dispatch_tolerant(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    scarpa.cli.dispatch(args) catch {
+        std.sys.IoError { .. } => 99,
+        std.Malformed { .. } => 99,
+        std.json.Bad { .. } => 99,
+        scarpa.model.ModelError.InvalidModel { .. } => 99,
+        scarpa.model.ModelError.UnknownId { .. } => 99,
+        scarpa.model.ModelError.InvalidSequence { .. } => 99,
+        scarpa.model.ModelError.NonMonotonicTick { .. } => 99,
+        scarpa.model.ModelError.Unsupported { .. } => 99,
+    }
+}
+
+test "viewer: default sidecar paths sit beside the PNG and explicit paths win" {
+    let paths = scarpa.viewer.capture_paths("out/house.png", .None, .None, .None)
+    assert paths.png == "out/house.png"
+    assert paths.manifest == "out/house.png.manifest.json"
+    assert paths.layout == "out/house.png.layout.json"
+    assert paths.picks == "out/house.png.picks.json"
+    let custom = scarpa.viewer.capture_paths("out/house.png", .Some("a.json"), .None, .Some("c.json"))
+    assert custom.manifest == "a.json"
+    assert custom.layout == "out/house.png.layout.json"
+    assert custom.picks == "c.json"
+    // Positive control: the default differs from an explicit path.
+    assert custom.manifest != paths.manifest
+}
+
+// -------------------------------------------------------------- CLI surface --
+
+test "CLI view: usage errors exit 2, write nothing, and name the problem" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let out_png = "build/viewer-cli-probe.png"
+        let s1 = "examples/design-eval/viewer/S1-idle-ortho-office.json"
+        let b = "examples/office-archetype.scarpa.json"
+        let usage_cases: Vec<Vec<str>> = []
+        let c1: Vec<str> = []
+        c1.push("view"); c1.push(b.clone()); c1.push("axonometric"); c1.push("--capture-png"); c1.push(out_png.clone()); c1.push("--state"); c1.push(s1.clone())
+        usage_cases.push(c1)
+        let c2: Vec<str> = []
+        c2.push("view"); c2.push(b.clone()); c2.push("--capture-png"); c2.push(out_png.clone())
+        usage_cases.push(c2)
+        let c3: Vec<str> = []
+        c3.push("view"); c3.push(b.clone()); c3.push("--state"); c3.push(s1.clone())
+        usage_cases.push(c3)
+        let c4: Vec<str> = []
+        c4.push("view"); c4.push(b.clone()); c4.push("--capture-png"); c4.push(out_png.clone()); c4.push("--state"); c4.push(s1.clone()); c4.push("--size"); c4.push("100x100")
+        usage_cases.push(c4)
+        let c5: Vec<str> = []
+        c5.push("view"); c5.push(b.clone()); c5.push("--capture-png"); c5.push(out_png.clone()); c5.push("--state"); c5.push(s1.clone()); c5.push("--size"); c5.push("5000x100")
+        usage_cases.push(c5)
+        let c6: Vec<str> = []
+        c6.push("view"); c6.push(b.clone()); c6.push("--capture-png"); c6.push(out_png.clone()); c6.push("--state"); c6.push(s1.clone()); c6.push("--dpr"); c6.push("3")
+        usage_cases.push(c6)
+        let c7: Vec<str> = []
+        c7.push("view"); c7.push(b.clone()); c7.push("--capture-png"); c7.push(out_png.clone()); c7.push("--state"); c7.push(s1.clone()); c7.push("--adapter"); c7.push("metal")
+        usage_cases.push(c7)
+        let c8: Vec<str> = []
+        c8.push("view"); c8.push(b.clone()); c8.push("--capture-png"); c8.push(out_png.clone()); c8.push("--state"); c8.push(s1.clone()); c8.push("--frames"); c8.push("0")
+        usage_cases.push(c8)
+        let c9: Vec<str> = []
+        c9.push("view"); c9.push(b.clone()); c9.push("--capture-png"); c9.push(out_png.clone()); c9.push("--state"); c9.push(s1.clone()); c9.push("--bogus"); c9.push("1")
+        usage_cases.push(c9)
+        let c10: Vec<str> = []
+        c10.push("view"); c10.push(b.clone()); c10.push("front")
+        usage_cases.push(c10)
+        let c11: Vec<str> = []
+        c11.push("view"); c11.push(b.clone()); c11.push("axonometric"); c11.push("extra")
+        usage_cases.push(c11)
+        let c12: Vec<str> = []
+        c12.push("view")
+        usage_cases.push(c12)
+        for i in 0..usage_cases.len() {
+            std.sys.Stdio.Capture.clear_stderr()
+            let code = scarpa.cli.dispatch(usage_cases[i])?
+            let err = captured_stderr()
+            assert code == 2
+            assert !err.is_empty()
+        }
+        // A valid capture reaches the (missing) backend: exit 1 with the typed
+        // message and nothing written.
+        let ok_case: Vec<str> = []
+        ok_case.push("view"); ok_case.push(b.clone()); ok_case.push("--capture-png"); ok_case.push(out_png.clone()); ok_case.push("--state"); ok_case.push(s1.clone()); ok_case.push("--size"); ok_case.push("320x200"); ok_case.push("--frames"); ok_case.push("1")
+        std.sys.Stdio.Capture.clear_stderr()
+        let ok_code = scarpa.cli.dispatch(ok_case)?
+        let ok_err = captured_stderr()
+        assert ok_code == 1
+        assert ok_err.contains("scarpa view for examples/office-archetype.scarpa.json: viewer backend not available (Rust/wgpu backend not built)")
+        // Nothing was written by any case (exit 1 and exit 2 write no files).
+        assert !std.sys.Fs.exists(out_png)?
+        assert !std.sys.Fs.exists("${out_png}.manifest.json")?
+        assert !std.sys.Fs.exists("${out_png}.layout.json")?
+        assert !std.sys.Fs.exists("${out_png}.picks.json")?
+    }
+}
+
+test "CLI view: state errors exit 2 with scarpa view: state <file>: <field> <problem>" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let b = "examples/office-archetype.scarpa.json"
+        let base = std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?
+        let out_png = "build/viewer-cli-badstate.png"
+        std.sys.write_text("build/viewer-bad-unknown.json", base.replace("\"phase\": \"ready\"", "\"mystery\": 1, \"phase\": \"ready\""))?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_unknown = dispatch_tolerant(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bad-unknown.json"])
+        let err_unknown = captured_stderr()
+        assert code_unknown == 2
+        assert err_unknown.contains("scarpa view: state build/viewer-bad-unknown.json: mystery unknown key")
+        // Selected item not in the visible set.
+        std.sys.write_text("build/viewer-bad-selected.json", base.replace("\"selected\": []", "\"selected\": [\"no-such-item/s0/x\"]"))?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_selected = scarpa.cli.dispatch(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bad-selected.json"])?
+        let err_selected = captured_stderr()
+        assert code_selected == 2
+        assert err_selected.contains("scarpa view: state build/viewer-bad-selected.json: selected[0]")
+        assert err_selected.contains("not in the Scene's visible item set for view axonometric")
+        // Hover outside the viewport.
+        std.sys.write_text("build/viewer-bad-hover.json", base.replace("\"hover\": null", "\"hover\": { \"x_px\": 5000.0, \"y_px\": 10.0 }"))?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_hover = scarpa.cli.dispatch(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bad-hover.json"])?
+        let err_hover = captured_stderr()
+        assert code_hover == 2
+        assert err_hover.contains("scarpa view: state build/viewer-bad-hover.json: hover")
+        // Missing state file.
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_missing = scarpa.cli.dispatch(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/no-such-state.json"])?
+        let err_missing = captured_stderr()
+        assert code_missing == 2
+        assert err_missing.contains("scarpa view: state build/no-such-state.json: cannot read state file")
+        assert !std.sys.Fs.exists(out_png)?
+    }
+}
+
+test "CLI view: interactive mode validates the token and the model, then refuses typed" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.clear_stderr()
+        let code = scarpa.cli.dispatch(["view", "examples/office-archetype.scarpa.json"])?
+        let err = captured_stderr()
+        assert code == 1
+        assert err.contains("scarpa view for examples/office-archetype.scarpa.json: viewer backend not available (Rust/wgpu backend not built)")
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_bad_view = scarpa.cli.dispatch(["view", "examples/office-archetype.scarpa.json", "front"])?
+        let err_bad_view = captured_stderr()
+        assert code_bad_view == 2
+        assert err_bad_view.contains("view token must be")
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_bad_model = dispatch_tolerant(["view", "tests/malformed-input.scarpa.json"])
+        let err_bad_model = captured_stderr()
+        assert code_bad_model == 99
+        assert err_bad_model.contains("scarpa view for tests/malformed-input.scarpa.json: invalid building JSON")
+    }
+}
+
+// -------------------------------------------------------------- fixtures ----
+
+test "fixtures: every S1-S13 state prepares, lays out and picks deterministically" {
+    provide { std.sys.SystemFs } {
+        let fixture_states = ["S1-idle-ortho-office", "S2-idle-persp-house", "S3-zoom-top-house", "S4-section-clip-house", "S5-hover-office", "S6-selected-single-office", "S7-multiselect-office", "S8-legend-open-many-materials", "S9-legend-collapsed-many-materials", "S10-empty-building", "S11-error-state-house", "S12-motion-mid-long-names", "S13-dpr2-s1-idle-ortho-office", "S13-dpr2-s6-selected-single-office", "L1-loading-office"]
+        let fixture_buildings = ["examples/office-archetype.scarpa.json", "examples/ordinary-house.scarpa.json", "examples/ordinary-house.scarpa.json", "examples/ordinary-house.scarpa.json", "examples/office-archetype.scarpa.json", "examples/office-archetype.scarpa.json", "examples/office-archetype.scarpa.json", "examples/design-eval/many-materials.scarpa.json", "examples/design-eval/many-materials.scarpa.json", "examples/design-eval/empty-building.scarpa.json", "examples/ordinary-house.scarpa.json", "examples/design-eval/long-names.scarpa.json", "examples/office-archetype.scarpa.json", "examples/office-archetype.scarpa.json", "examples/office-archetype.scarpa.json"]
+        for i in 0..fixture_states.len() {
+            let text = std.sys.Fs.read_text("examples/design-eval/viewer/${fixture_states[i]}.json")?
+            let state = parse_state_ok(text)
+            assert state.id == fixture_states[i]
+            let building = load_building(fixture_buildings[i])?
+            let opts = if i == 12 || i == 13 { options(1600, 1000, 2) } else { options(1600, 1000, 1) }
+            let attempt = try { scarpa.viewer.prepare(building, state, opts)? }
+            let prepared = match attempt {
+                .Ok(value) => value,
+                .Err(failure) => {
+                        let _ = failure
+                    assert false
+                    prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
+                },
+            }
+            let layout = prepared.layout
+            assert all_texts_inside_their_regions(layout)
+            // Every region sits on the 8 px grid (interior edges).
+            for r in layout.regions {
+                if r.rect.x > 0.0 { assert close(r.rect.x, std.f64.round(r.rect.x / 8.0) * 8.0, 0.5) }
+                if r.rect.y > 0.0 { assert close(r.rect.y, std.f64.round(r.rect.y / 8.0) * 8.0, 0.5) }
+                if r.id != "tooltip" {
+                    assert close(r.rect.w, std.f64.round(r.rect.w / 8.0) * 8.0, 0.5)
+                }
+            }
+            // Fonts and weights stay inside the declared floors.
+            for t in layout.texts {
+                assert t.font_px >= 11.0
+                assert t.weight == 400 || t.weight == 600 || t.weight == 700
+                if t.id.starts_with("status.") || t.id.starts_with("tooltip.") || t.id.starts_with("top.register") || t.id.starts_with("clip.") || t.id.starts_with("viewport.empty-reason") || t.id.starts_with("legend.more") { assert t.font_px >= 11.0 } else { assert t.font_px >= 12.0 }
+            }
+            let samples = scarpa.viewer.sample_grid(prepared)
+            assert samples.len() == 640
+            let picks_a = scarpa.viewer.picks_json(prepared, samples)
+            let picks_b = scarpa.viewer.picks_json(prepared, samples)
+            assert picks_a == picks_b
+            let layout_a = scarpa.viewer_layout.layout_json(layout)
+            let layout_b = scarpa.viewer_layout.layout_json(layout)
+            assert layout_a == layout_b
+        }
+    }
+}
+
+test "fixtures: S6 selects one visible item, S7 three, S12 lerps its camera" {
+    provide { std.sys.SystemFs } {
+        let s6 = prepare_fixture("S6-selected-single-office", "examples/office-archetype.scarpa.json")?
+        assert s6.state.selected.len() == 1
+        assert s6.layout.selected_count == 1
+        match find_text(s6.layout, "status.selection") {
+            .Some(t) => {
+                assert t.text.starts_with("selection: 1 — ")
+                assert t.text.contains(s6.state.selected[0])
+            },
+            .None => assert false,
+        }
+        let s7 = prepare_fixture("S7-multiselect-office", "examples/office-archetype.scarpa.json")?
+        assert s7.state.selected.len() == 3
+        assert s7.layout.selected_count == 3
+        let mut_selection_text = ""
+        for t in s7.layout.texts {
+            if t.id.starts_with("status.selection") { mut_selection_text.push(t.text) }
+        }
+        assert mut_selection_text.starts_with("selection: 3 — ")
+        for i in 0..3 { assert mut_selection_text.contains(s7.state.selected[i]) }
+        let s12 = prepare_fixture("S12-motion-mid-long-names", "examples/design-eval/long-names.scarpa.json")?
+        match s12.state.motion {
+            .Some(motion) => {
+                let expected = scarpa.viewer_camera.apply_motion(motion.from, s12.state.camera, 0.5)
+                assert close(s12.effective_camera.yaw_deg, 40.0, 0.000_001)
+                assert close(s12.effective_camera.pitch_deg, 22.5, 0.000_001)
+                assert close(s12.effective_camera.ortho_height_m, 21.0, 0.000_001)
+                assert close(s12.effective_camera.yaw_deg, expected.yaw_deg, 0.000_001)
+                // Positive control: the state's target camera (progress 1) is different.
+                assert std.f64.abs(s12.state.camera.yaw_deg - s12.effective_camera.yaw_deg) > 1.0
+            },
+            .None => assert false,
+        }
+        // DPR 2 states keep logical 1600x1000 and expose logical text metric px.
+        let s13 = prepare_fixture("S13-dpr2-s1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
+        assert s13.layout.logical_w == 1600
+        assert s13.layout.logical_h == 1000
+        assert s13.layout.dpr == 2
+        let _ = squares("")
+    }
+}
+
+test "interactive: the session opens on the evaluated Scene with an ortho fit-all home camera" {
+    provide { std.sys.SystemFs } {
+        let building = load_building("examples/office-archetype.scarpa.json")?
+        let definition = scarpa.scene.view_axonometric()
+        let attempt = try { scarpa.viewer.open_interactive(building, definition, 1600.0, 912.0)? }
+        match attempt {
+            .Ok(session) => {
+                assert session.camera.projection == .Ortho
+                assert close(session.camera.target.x, 19.0, 0.000_001)
+                assert close(session.camera.target.z, 12.45, 0.000_001)
+                assert session.has_bounds
+                assert session.transition_ms == 180.0
+                // Fit-all on the 38 x 38 x 25.5 m model at yaw 45 / pitch 35.264.
+                assert session.camera.ortho_height_m > 40.0
+                assert session.camera.ortho_height_m < 90.0
+            },
+            .Err(_) => assert false,
+        }
+        // Positive control: the empty model opens unfitted at the default 10 m view.
+        let empty = load_building("examples/design-eval/empty-building.scarpa.json")?
+        let empty_attempt = try { scarpa.viewer.open_interactive(empty, definition, 1600.0, 912.0)? }
+        match empty_attempt {
+            .Ok(session) => {
+                assert !session.has_bounds
+                assert close(session.camera.ortho_height_m, 10.0, 0.0)
+            },
+            .Err(_) => assert false,
+        }
+    }
+}

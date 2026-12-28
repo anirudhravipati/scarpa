@@ -1,0 +1,15 @@
+{
+  "id": "S11-error-state-house",
+  "view": "axonometric",
+  "projection": "ortho",
+  "camera": { "target_m": [8.98205, 4.1, 2.925], "yaw_deg": 45.0, "pitch_deg": 30.0, "distance_m": 40.0, "ortho_height_m": 14.0 },
+  "clip": null,
+  "hover": null,
+  "selected": [],
+  "legend": "open",
+  "phase": "error",
+  "loading_progress": 0.0,
+  "error_message": "scarpa view for examples/ordinary-house.scarpa.json: invalid model: field opening door-01 width must be positive; check the building JSON and re-run scarpa view",
+  "motion": null,
+  "ui_scale": 1.0
+}

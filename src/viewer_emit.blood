@@ -1,0 +1,89 @@
+﻿/// Pre-Rust viewer artefact emitter — a development entry, not part of the
+/// product CLI (`scarpa view --capture-png` still refuses typed
+/// `viewer backend not available` until the Rust/wgpu backend exists).
+///
+///   viewer_emit OUTDIR BINARY_SHA256 BLOOD_VERSION
+///
+/// Reads `examples/design-eval/viewer/manifest.json`, prepares every capture
+/// state through the same `scarpa.viewer.prepare` code the capture command
+/// uses and writes `<OUTDIR>/<id>.layout.json`, `<id>.picks.json` and
+/// `<id>.manifest.json` (preflight: renderer-owned fields are null, nothing
+/// invented). Deterministic: the same inputs write byte-identical files.
+namespace scarpa.viewer_emit
+
+@derive(std.Json)
+struct FixtureState {
+    id: str,
+    building: str,
+    state: str,
+    size: Vec<u64>,
+    dpr: u64,
+    frames: u64,
+    role: str,
+}
+
+@derive(std.Json)
+struct FixtureManifest {
+    schema: str,
+    states: Vec<FixtureState>,
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let args = std.os.args()
+        if args.len() < 3 {
+            std.sys.Stdio.eprintln("usage: viewer_emit OUTDIR BINARY_SHA256 BLOOD_VERSION")
+            return 2
+        }
+        let outdir = args[0].clone()
+        let binary_sha256 = args[1].clone()
+        let blood_version = args[2].clone()
+        let manifest_text = std.sys.Fs.read_text("examples/design-eval/viewer/manifest.json")?
+        let manifest = std.json.decode<FixtureManifest>(manifest_text)?
+        std.sys.Fs.make_dir_all(outdir)?
+        for fixture in manifest.states {
+            let state_text = std.sys.Fs.read_text(fixture.state)?
+            let parsed = try { scarpa.viewer_state.parse_state(state_text)? }
+            let state = match parsed {
+                .Ok(value) => value,
+                .Err(problem) => {
+                    std.sys.Stdio.eprintln("viewer_emit: state ${fixture.state}: ${problem.field} ${problem.problem}")
+                    return 1
+                },
+            }
+            let building_text = std.sys.Fs.read_text(fixture.building)?
+            let building = scarpa.model.Building.from_json(building_text)?
+            let options = scarpa.viewer.CaptureOptions {
+                window_w: fixture.size[0],
+                window_h: fixture.size[1],
+                dpr: fixture.dpr,
+                frames: fixture.frames,
+                adapter: .Auto,
+                paths: scarpa.viewer.CapturePaths {
+                    png: "${outdir}/${fixture.id}.png",
+                    manifest: "${outdir}/${fixture.id}.manifest.json",
+                    layout: "${outdir}/${fixture.id}.layout.json",
+                    picks: "${outdir}/${fixture.id}.picks.json",
+                },
+            }
+            let prepared_attempt = try { scarpa.viewer.prepare(building, state, options)? }
+            let prepared = match prepared_attempt {
+                .Ok(value) => value,
+                .Err(failure) => {
+                    match failure {
+                        .State { field, problem } => std.sys.Stdio.eprintln("viewer_emit: state ${fixture.state}: ${field} ${problem}"),
+                        .Model { error } => std.sys.Stdio.eprintln("viewer_emit: building ${fixture.building}: ${error}"),
+                        .Backend { reason } => std.sys.Stdio.eprintln("viewer_emit: ${reason}"),
+                    }
+                    return 1
+                },
+            }
+            let samples = scarpa.viewer.sample_grid(prepared)
+            std.sys.write_text("${outdir}/${fixture.id}.layout.json", scarpa.viewer_layout.layout_json(prepared.layout))?
+            std.sys.write_text("${outdir}/${fixture.id}.picks.json", scarpa.viewer.picks_json(prepared, samples))?
+            std.sys.write_text("${outdir}/${fixture.id}.manifest.json", scarpa.viewer.preflight_manifest_json(prepared, options, binary_sha256, blood_version))?
+            std.sys.Stdio.write_out("${fixture.id}: ${prepared.visible_items} visible items, ${prepared.triangles} triangles\n")?
+        }
+        0
+    }
+}
