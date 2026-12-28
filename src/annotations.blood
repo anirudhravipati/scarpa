@@ -43,12 +43,21 @@ fn coordinate_in_range(value: i64) -> bool {
 /// - `LevelDatum { level_id }` — a declared level elevation (always +Z).
 /// - `Port { port_id }` — a declared port position on the port's outward
 ///   normal axis (must be an exact world axis).
+/// - `LayerBoundary { entity_id, boundary }` (Phase 9b) — an evaluated
+///   material-layer boundary plane of a declared constant stack: boundary 0
+///   is the datum face (the outer face of layer 0), boundary k the plane
+///   between layer k-1 and layer k, and the boundary `layers` (the stack
+///   length) the back face. Measured on the stack's layer axis — the world
+///   axis of the entity's declared datum face normal. An entity without a
+///   declared stack or a non-constant stack fails typed `Unsupported`; a
+///   boundary index outside 0..layers fails typed `InvalidModel`.
 @derive(std.Json, std.Eq)
 pub enum DimensionAnchor {
     EntityFace { entity_id: str, face: scarpa.contracts.ReferenceFace },
     Grid { grid_id: str, axis_label: str },
     LevelDatum { level_id: str },
     Port { port_id: str },
+    LayerBoundary { entity_id: str, boundary: u64 },
 }
 
 /// One authored linear dimension between two stable anchors.
@@ -68,6 +77,24 @@ pub struct DimensionSpec {
     pub to: DimensionAnchor,
     pub direction: u8,
     pub offset_um: i64,
+    /// Phase 9b (additive, drawing metadata): the one core view this
+    /// dimension is drawn in, named by its core view id (for example
+    /// `section:x=1.2m`). Omitted keeps the Phase 5 rule — horizontal (X/Y)
+    /// dimensions are drawn in plan cuts, vertical (Z) dimensions in every
+    /// elevation and section. A declared view restricts the dimension to that
+    /// one view and lets a horizontal dimension whose direction spans the
+    /// view's screen horizontal (a Y dimension in a section at x = const, an
+    /// X dimension in a section at y = const) be drawn in that vertical view.
+    /// Fail-closed: the id is parsed and canonicalised (a section position
+    /// `1.20` and `1.2` name the same view), an id that names no core view
+    /// fails typed `Unsupported` `unknown dimension view`, a `plan:` level
+    /// that is not declared fails typed `UnknownId`, and a view that cannot
+    /// draw a dimension on the declared axis (X in a section at x = const, any
+    /// dimension in the uncut top projection or the axonometric) fails typed
+    /// `Unsupported` `dimension view mismatch`. A valid declared view that the
+    /// requested sheet or render simply does not draw is not an error: the
+    /// dimension belongs to its declared view and draws only there.
+    @std.Json(omit_empty) pub view: Option<str> = .None,
 }
 
 /// The view a plan marker points to. Markers name real core views, never a
@@ -104,6 +131,133 @@ pub struct DoorSwingSpec {
     pub toward_positive_y: bool,
 }
 
+/// Phase 9b: a leader note anchored to a stable id. The note text is the
+/// author's declared wording (the material name); every measured value shown
+/// with it is computed from the evaluated model, never authored as text.
+///
+/// - `LayerBand { entity_id, layer_index }` — the band of layer `layer_index`
+///   of the entity's declared constant stack, anchored at the centre of the
+///   cut face that layer draws in the requested view. The Scene appends the
+///   evaluated layer thickness to the label (`<text> — <n> mm`). An entity
+///   with no declared stack, a non-constant stack or a layer index outside
+///   the stack fails typed at validation; a view that draws no cut face of
+///   that layer fails typed `Unsupported` when the drawing is requested.
+/// - `EntityFace { entity_id, face }` — the centre of an entity's evaluated
+///   face extent (the same measured plane a `DimensionAnchor.EntityFace`
+///   names). The face's world normal must be an exact world axis; an oblique
+///   face fails typed `Unsupported`.
+@derive(std.Json, std.Eq)
+pub enum LeaderAnchor {
+    LayerBand { entity_id: str, layer_index: u64 },
+    EntityFace { entity_id: str, face: scarpa.contracts.ReferenceFace },
+}
+
+/// One author-declared leader note: a declared anchor and the note text the
+/// leader carries. Drawing metadata like the Phase 5 annotations: omitted
+/// from JSON when empty and excluded from the design fingerprint, so
+/// declaring a leader note never changes a design digest.
+@derive(std.Json, std.Eq)
+pub struct LeaderSpec {
+    pub id: str,
+    pub anchor: LeaderAnchor,
+    pub text: str,
+}
+
+/// Phase 9b: parse a decimal metre value (`1.2`, `-0.45`, `6`) into exact
+/// integer micrometres; `None` for any other text or a value finer than one
+/// micrometre or outside the bounded coordinate range.
+fn parse_metres_um(text: str) -> Option<i64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .None }
+    let negative = trimmed.starts_with("-")
+    let digits = if negative { trimmed[1..trimmed.len()].clone() } else { trimmed.clone() }
+    if digits.is_empty() { return .None }
+    let value: i64 = 0
+    let frac_digits: u64 = 0
+    let seen_point = false
+    for i in 0..digits.len() {
+        let b = digits.byte(i)
+        if b == 46u8 {
+            if seen_point || i == 0 { return .None }
+            seen_point = true
+        } else if b >= 48u8 && b <= 57u8 {
+            if seen_point {
+                frac_digits += 1
+                if frac_digits > 6 { return .None }
+            }
+            if value > 100_000_000_000_000 { return .None }
+            value = value * 10 + (b - 48u8).to_i64()
+        } else {
+            return .None
+        }
+    }
+    let um = value
+    let placed: u64 = 0
+    while placed < 6 - frac_digits {
+        if um > 1_000_000_000_000_000 { return .None }
+        um = um * 10
+        placed += 1
+    }
+    if um > COORDINATE_LIMIT_UM { return .None }
+    if negative { .Some(-um) } else { .Some(um) }
+}
+
+/// Phase 9b: the canonical core view id of a declared `DimensionSpec.view`, or
+/// `None` when the text names no core view id. Accepted forms: `axonometric`,
+/// `top`, `elevation` / `elevation:<+x|-x|+y|-y>`, `plan:<level_id>` and
+/// `section:x=<metres>m` / `section:y=<metres>m`. A section position is
+/// canonicalised to the core view id's own 4-decimal metre form (`1.20m` and
+/// `1.2m` both name `section:x=1.2m`); a position the view id cannot represent
+/// exactly (finer than 0.1 mm) returns None.
+pub fn canonical_dimension_view(view_id: str) -> Option<str> {
+    let text = view_id.trim()
+    if text == "axonometric" { return .Some("axonometric") }
+    if text == "top" { return .Some("top") }
+    if text == "elevation" { return .Some("elevation") }
+    if text.starts_with("elevation:") {
+        match scarpa.scene.parse_elevation_side(text[10..text.len()].clone()) {
+            .Some(side) => return .Some(scarpa.scene.view_directional_elevation(side).view_id.clone()),
+            .None => return .None,
+        }
+    }
+    if text.starts_with("plan:") {
+        let level_id = text[5..text.len()].clone()
+        if level_id.trim().is_empty() { return .None }
+        return .Some("plan:${level_id}")
+    }
+    if text.starts_with("section:x=") || text.starts_with("section:y=") {
+        let axis = if text.starts_with("section:x=") { "x" } else { "y" }
+        let label = text[10..text.len()].clone()
+        if !label.ends_with("m") { return .None }
+        let number = label[0..label.len() - 1].clone()
+        match parse_metres_um(number) {
+            .Some(um) => {
+                let canonical = scarpa.scene.fmt_trimmed(um.to_f64() / 1_000_000.0, 4)
+                match parse_metres_um(canonical) {
+                    .Some(back) => if back == um { return .Some("section:${axis}=${canonical}m") } else { return .None },
+                    .None => return .None,
+                }
+            },
+            .None => return .None,
+        }
+    }
+    .None
+}
+
+/// Phase 9b: whether a canonical declared view can draw a dimension measured
+/// on `direction` (0 = X, 1 = Y, 2 = Z). A plan cut draws X and Y, a section
+/// at x = const draws Y (its screen horizontal) and Z, a section at y = const
+/// draws X and Z, an elevation draws Z only; the uncut top projection and the
+/// axonometric draw no dimensions.
+fn dimension_view_accepts_direction(canonical: str, direction: u8) -> bool {
+    if canonical == "axonometric" || canonical == "top" { return false }
+    if canonical == "elevation" || canonical.starts_with("elevation:") { return direction == 2 }
+    if canonical.starts_with("plan:") { return direction == 0 || direction == 1 }
+    if canonical.starts_with("section:x=") { return direction == 1 || direction == 2 }
+    if canonical.starts_with("section:y=") { return direction == 0 || direction == 2 }
+    false
+}
+
 /// Exact world axis index and sign of a quantized normal, when it is one
 /// signed unit axis at 1 milli-unit resolution; `None` otherwise (oblique).
 fn exact_normal_axis(normal: scarpa.contracts.Normal) -> Option<(u8, i64)> {
@@ -114,6 +268,29 @@ fn exact_normal_axis(normal: scarpa.contracts.Normal) -> Option<(u8, i64)> {
     else if ay == 1000 && ax == 0 && az == 0 { .Some((1u8, if normal.y_milli > 0 { 1 } else { -1 })) }
     else if az == 1000 && ax == 0 && ay == 0 { .Some((2u8, if normal.z_milli > 0 { 1 } else { -1 })) }
     else { .None }
+}
+
+/// Measured layer axis and datum sign of a declared constant stack: the world
+/// axis (and outward sign) of the entity's declared datum face normal, after
+/// checking the entity declares geometry, an assembly and a constant tiling
+/// stack. An oblique datum normal or a non-constant stack fails typed
+/// `Unsupported` naming `context`; an absent component fails typed `UnknownId`
+/// (the entity's own `UnknownId` when the entity does not exist at all).
+fn layer_stack_axis(building: scarpa.model.Building, entity_id: str, context: str) -> (u8, i64) fails { scarpa.model.ModelError } {
+    let component = building.entities.geometry(entity_id)?
+    let assembly = building.entities.assembly(entity_id)?
+    let stack = building.entities.material_stack(entity_id)?
+    let normal = component.source.frame.world_normal(assembly.policy.datum)
+    let (axis, sign) = match exact_normal_axis(normal) {
+        .Some(pair) => pair,
+        .None => fail unsupported("oblique layer axis", "${context}: the datum face normal of ${entity_id} is not an exact world axis; the layer build-up is not measurable"),
+    }
+    for layer in stack.layers {
+        if layer.uniform_thickness_um() is .None {
+            fail unsupported("non-constant layer stack", "${context}: the material stack of ${entity_id} is not a constant tiling stack (a distributed thickness, striped material or property field has no measurable layer boundary)")
+        }
+    }
+    (axis, sign)
 }
 
 /// Measured axis and sign of an anchor: `Some((axis, sign))` when the anchor
@@ -146,6 +323,14 @@ fn anchor_axis(building: scarpa.model.Building, anchor: DimensionAnchor) -> Opti
             let port = building.entities.port(port_id)?
             exact_normal_axis(port.outward_normal)
         },
+        .LayerBoundary { entity_id, boundary } => {
+            let (axis, sign) = layer_stack_axis(building, entity_id, "dimension anchor")?
+            let stack = building.entities.material_stack(entity_id)?
+            if boundary > stack.layers.len() {
+                fail invalid("layer boundary anchor ${boundary} is outside the declared stack of ${stack.layers.len()} layer(s) of ${entity_id}")
+            }
+            .Some((axis, sign))
+        },
     }
 }
 
@@ -155,6 +340,7 @@ fn anchor_label(anchor: DimensionAnchor) -> str {
         .Grid { grid_id, axis_label } => "${grid_id}/${axis_label}",
         .LevelDatum { level_id } => level_id.clone(),
         .Port { port_id } => port_id.clone(),
+        .LayerBoundary { entity_id, boundary } => "${entity_id} layer boundary ${boundary}",
     }
 }
 
@@ -185,6 +371,48 @@ pub fn validate_annotations(building: scarpa.model.Building) -> () fails { scarp
             .None => fail unsupported("oblique dimension anchor", "dimension ${spec.id} to anchor ${anchor_label(spec.to)} has no exact world axis normal; oblique anchors are not measurable"),
         }
         if std.i64.abs(spec.offset_um) > COORDINATE_LIMIT_UM { fail unsupported("dimension offset outside bounded micrometres", "dimension ${spec.id} offset must lie within +/-1e15 micrometres") }
+        match spec.view {
+            .Some(view_id) => {
+                if view_id.trim().is_empty() { fail invalid("dimension ${spec.id} declares an empty view id; omit the declared view or name a core view id such as section:x=1.2m") }
+                match canonical_dimension_view(view_id) {
+                    .Some(canonical) => {
+                        if canonical.starts_with("plan:") {
+                            let level_id = canonical[5..canonical.len()].clone()
+                            if scarpa.datums.find_level(building.levels, level_id) is .None {
+                                fail .UnknownId { kind: "level", id: level_id.clone() }
+                            }
+                        }
+                        if !dimension_view_accepts_direction(canonical, spec.direction) {
+                            fail unsupported("dimension view mismatch", "dimension ${spec.id} measures axis ${spec.direction} but view ${canonical} draws no such dimension: a plan cut draws X and Y, a section at x = const draws Y and Z, a section at y = const draws X and Z, an elevation draws Z only, and the uncut top projection and the axonometric draw no dimensions")
+                        }
+                    },
+                    .None => fail unsupported("unknown dimension view", "dimension ${spec.id} declares view \"${view_id}\", which names no core view; declared views are axonometric, top, elevation[:<+x|-x|+y|-y>], plan:<level_id> (a declared level) or section:<x|y>:<metres>m (for example section:x=1.2m)"),
+                }
+            },
+            .None => {},
+        }
+    }
+    let leader_ids = Set.new<str>()
+    for leader in building.leaders {
+        if leader.id.is_empty() { fail invalid("leader note requires a nonempty id") }
+        if !leader_ids.insert(leader.id.clone()) { fail invalid("leader note IDs must be unique: ${leader.id} repeats") }
+        if leader.text.trim().is_empty() { fail invalid("leader note ${leader.id} requires a nonempty text") }
+        match leader.anchor {
+            .LayerBand { entity_id, layer_index } => {
+                let _ = layer_stack_axis(building, entity_id, "leader note ${leader.id}")?
+                let stack = building.entities.material_stack(entity_id)?
+                if layer_index >= stack.layers.len() {
+                    fail invalid("leader note ${leader.id} anchors on layer band ${layer_index} of ${entity_id}, which declares only ${stack.layers.len()} layer(s)")
+                }
+            },
+            .EntityFace { entity_id, face } => {
+                let component = building.entities.geometry(entity_id)?
+                match exact_normal_axis(component.source.frame.world_normal(face)) {
+                    .Some(_) => {},
+                    .None => fail unsupported("oblique leader anchor", "leader note ${leader.id} anchors on an entity face of ${entity_id} whose world normal is not an exact world axis; an oblique face is not anchorable"),
+                }
+            },
+        }
     }
     let marker_ids = Set.new<str>()
     for marker in building.view_markers {

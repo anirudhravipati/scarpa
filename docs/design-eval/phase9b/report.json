@@ -1,0 +1,680 @@
+{
+ "header": {
+  "commit": "ab3f1527c6b86a679ca347971abfe8d1c34f9c43",
+  "branch": "feature/scarpa-phase9b-archdetail",
+  "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-phase9b\\build\\scarpa-phase9.exe",
+  "built_binary_sha256": "a539e40d812802bef3fc896937e8acc21f45780c6489f0e3b19eeb029c68e1ed",
+  "blood_version": "blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)",
+  "os": "Windows-11-10.0.26300-SP0",
+  "edge_version": "159.0.4402.78",
+  "font_resolved": "'Segoe UI' (pinned stack first family; system font, no downloads)",
+  "python": "3.14.5",
+  "pillow": "12.3.0"
+ },
+ "summary": {
+  "total": 43,
+  "passed": 43,
+  "failed": 0,
+  "waived": 0,
+  "not_implemented": 0,
+  "overall": "PASS"
+ },
+ "captures": [
+  {
+   "id": "ordinary-house-sheet-a101",
+   "input": "docs/renders/ordinary-house-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/ordinary-house-sheet-a101.png",
+   "sha256": "796ec434685135407ccb5d5cffcd5809a7d89930e085b77eeeb492103d6f72dc",
+   "bytes": 163206,
+   "capture_ms": 940
+  },
+  {
+   "id": "hapco-house-26-4-sheet-a101",
+   "input": "docs/renders/hapco-house-26-4-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/hapco-house-26-4-sheet-a101.png",
+   "sha256": "21418c320042653d2e6c8628aa2e5db40cbe34120ec392f45630c9dc793c6781",
+   "bytes": 160969,
+   "capture_ms": 871
+  },
+  {
+   "id": "hapco-house-26-4-sheet-a201",
+   "input": "docs/renders/hapco-house-26-4-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/hapco-house-26-4-sheet-a201.png",
+   "sha256": "96bd87b4eff250756afe48da0add39f834e5fc054cfbb85842b33c23f788012e",
+   "bytes": 149945,
+   "capture_ms": 911
+  },
+  {
+   "id": "school-archetype-sheet-a101",
+   "input": "docs/renders/school-archetype-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/school-archetype-sheet-a101.png",
+   "sha256": "fd0b5193b8bd7874cd78f8798478ad5918b7bb981259d1f4464315b051a4d15f",
+   "bytes": 214606,
+   "capture_ms": 1264
+  },
+  {
+   "id": "school-archetype-sheet-a201",
+   "input": "docs/renders/school-archetype-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/school-archetype-sheet-a201.png",
+   "sha256": "61c8e9a2f4b3fbd1e8d341b6e70bbe13256db24d717068f9984124a72e01a384",
+   "bytes": 118160,
+   "capture_ms": 1466
+  },
+  {
+   "id": "school-archetype-sheet-a301",
+   "input": "docs/renders/school-archetype-sheet-a301.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/school-archetype-sheet-a301.png",
+   "sha256": "167dea686eb0ecd4ff5790808100e8c33188d34442a0f8b7524f86d1b3c7542b",
+   "bytes": 261284,
+   "capture_ms": 1415
+  },
+  {
+   "id": "office-archetype-sheet-a101",
+   "input": "docs/renders/office-archetype-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-sheet-a101.png",
+   "sha256": "9a0c33019804adf2601bda25d3f9d59ff0674d40496c6c0eddd338c496465981",
+   "bytes": 262155,
+   "capture_ms": 1480
+  },
+  {
+   "id": "office-archetype-sheet-a201",
+   "input": "docs/renders/office-archetype-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-sheet-a201.png",
+   "sha256": "df989701ccb1f30bb5282aee62d6a8c90cb52dbc972c3d38733dda4975d4acf6",
+   "bytes": 279209,
+   "capture_ms": 1635
+  },
+  {
+   "id": "office-archetype-families-sheet-a101",
+   "input": "docs/renders/office-archetype-families-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-sheet-a101.png",
+   "sha256": "b1cc1aab2af6b4421165f64c02ce82e691dee096279cdf25d371ed91d67acce5",
+   "bytes": 299398,
+   "capture_ms": 1593
+  },
+  {
+   "id": "office-archetype-families-sheet-a201",
+   "input": "docs/renders/office-archetype-families-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-sheet-a201.png",
+   "sha256": "34987eb0772918d06b29c9c3a6baa52b3cf6e4411dc1192d4899d3a5538dcc03",
+   "bytes": 210016,
+   "capture_ms": 1860
+  },
+  {
+   "id": "office-archetype-families-sheet-a301",
+   "input": "docs/renders/office-archetype-families-sheet-a301.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-sheet-a301.png",
+   "sha256": "2e73e488af7356b3824cb97c86ab40a15d46e051c03a7c229161082e17bb58f3",
+   "bytes": 121735,
+   "capture_ms": 1434
+  },
+  {
+   "id": "office-archetype-families-materials-sheet-a101",
+   "input": "docs/renders/office-archetype-families-materials-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-materials-sheet-a101.png",
+   "sha256": "f0fc882b0ec1a404d5231c5202b00fc00f22097650f53ea77d2f926baa812a10",
+   "bytes": 280688,
+   "capture_ms": 1696
+  },
+  {
+   "id": "office-archetype-families-materials-edited-sheet-a101",
+   "input": "docs/renders/office-archetype-families-materials-edited-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
+   "sha256": "e9ccabec7de8670aca7e957c0eeba6ea61e53ef78bdd179cea0b4644f3d7345f",
+   "bytes": 281574,
+   "capture_ms": 1440
+  },
+  {
+   "id": "archdetail-detail-sheet-a501",
+   "input": "docs/renders/archdetail-detail-sheet-a501.svg",
+   "viewport": "1587x1122",
+   "dpr": 1,
+   "png": "captures/archdetail-detail-sheet-a501.png",
+   "sha256": "b1023eeded35e6d7158745f283eced5bfbdc42dde80086997d609adb781c524f",
+   "bytes": 138640,
+   "capture_ms": 1113
+  },
+  {
+   "id": "archdetail-detail-edited-sheet-a501",
+   "input": "docs/renders/archdetail-detail-edited-sheet-a501.svg",
+   "viewport": "1587x1122",
+   "dpr": 1,
+   "png": "captures/archdetail-detail-edited-sheet-a501.png",
+   "sha256": "712e038c846677e65ac758dccada37f9c8e04c7031135be619a6cf25e5974449",
+   "bytes": 136247,
+   "capture_ms": 1274
+  }
+ ],
+ "checks": [
+  {
+   "id": "P9-14",
+   "requirement": "EV-H / P9-14 artifact byte identity",
+   "observed": "145 of 145 committed artifacts regenerate byte-identically",
+   "expected": "every committed render, sheet and schedule byte-identical to regeneration",
+   "tolerance": "exact bytes",
+   "result": "PASS",
+   "evidence": "report.json:regen_mismatches"
+  },
+  {
+   "id": "EV-H",
+   "requirement": "EV-H determinism",
+   "observed": "re-render of the A101 sheet and the instances schedule byte-identical: True",
+   "expected": "byte-identical",
+   "tolerance": "exact bytes",
+   "result": "PASS",
+   "evidence": "report.json:determinism"
+  },
+  {
+   "id": "P9-01",
+   "requirement": "EV-B / P9-01 / TY-1 / AC-8 header and text fit",
+   "observed": "worst measured text right overrun 0.00 px (none); 26823 texts measured; outside-canvas texts 0",
+   "expected": "zero text right edge beyond the canvas (<= 0.5 px)",
+   "tolerance": "0.5 px",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "EV-B-clearance",
+   "requirement": "EV-B text/text clearance",
+   "observed": "0 text/text box overlaps (>0.3 unit both axes)",
+   "expected": "0 overlaps",
+   "tolerance": "0.3 unit",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "TY-1",
+   "requirement": "TY-1 diagnostic type floor",
+   "observed": "minimum diagnostic/schedule text 10.00 px",
+   "expected": ">= 10 px",
+   "tolerance": "0 px",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "P9-02",
+   "requirement": "P9-02 / TY-3 sheet type floor",
+   "observed": "minimum sheet text 2.50 mm (docs/renders/ordinary-house-sheet-a101.svg); 2945 sheet texts",
+   "expected": ">= 2.5 mm",
+   "tolerance": "0 mm",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "EV-C-text",
+   "requirement": "EV-C / CO-1 text contrast",
+   "observed": "minimum text token contrast against its backgrounds 6.55:1",
+   "expected": ">= 4.5:1",
+   "tolerance": "0",
+   "result": "PASS",
+   "evidence": "metrics/contrast.json"
+  },
+  {
+   "id": "CO-2",
+   "requirement": "EV-C / CO-2 non-text structural contrast",
+   "observed": "minimum structural stroke contrast 3.00:1 over 4 structural colours (#20262C, #7B8590, #857F72, #8F897B)",
+   "expected": ">= 3:1",
+   "tolerance": "0",
+   "result": "PASS",
+   "evidence": "metrics/contrast.json"
+  },
+  {
+   "id": "P9-15",
+   "requirement": "P9-15 renderer fragment fidelity (A facet seams, B clip seams, C fill-seam weights)",
+   "observed": "ordinary-house elevation round timber column (x 487.46..494.88): 2 silhouette lines, 0 interior facet seams; ordinary-house axonometric at x=226.37: 1 ink line(s), 0 outside the 8.47 px source edge; fill-seam strokes at face weight: elevation True (69 polygons), sheet True (1716 polygons); min ink-vs-fill contrast 3.03:1; positive controls: facet seam True, clip stub True, light fill seam True",
+   "expected": "zero stroked facet seams inside the curved column (silhouettes only), zero stroked clip seams at the x=226.37 repro, fill seams at the face weight; positive controls flagged",
+   "tolerance": "0 / 0 / 0",
+   "result": "PASS",
+   "evidence": "metrics/fragment-fidelity.json"
+  },
+  {
+   "id": "P9-03",
+   "requirement": "P9-03 layer-band cuts",
+   "observed": "neutral-role polygon share in canonical plans/sections: ordinary-house-plan-ground 0.00% (7 fills), school-archetype-plan 0.00% (5 fills), office-archetype-plan-ground 0.00% (5 fills), office-archetype-families-plan-ground 0.00% (5 fills), office-archetype-families-materials-plan-ground 0.00% (5 fills), school-archetype-section-cross 0.00% (11 fills), office-archetype-section-y19m 17.34% (6 fills), office-archetype-section-x13m5 0.00% (12 fills), office-archetype-families-section-x13m5 0.00% (13 fills), office-archetype-families-section-y19m 2.84% (10 fills)",
+   "expected": "neutral share <= 5% in every canonical plan; >= 3 distinct fills in every plan and section",
+   "tolerance": "5%",
+   "result": "PASS",
+   "evidence": "metrics/layer-bands.json"
+  },
+  {
+   "id": "P9-06",
+   "requirement": "P9-06 / LW-5 dimension extension lines",
+   "observed": "witness lines = 2 x dimension labels with 0.18 mm / 0.6 px stroke and measured overshoot 2.0 mm / 4.0 px: ordinary-house-plan-ground.svg 4/4 over [4.0], ordinary-house-section-x6m.svg 2/2 over [4.0], school-archetype-plan.svg 4/4 over [4.0], ordinary-house-sheet-a101.svg 6/6 over [2.0], school-archetype-sheet-a101.svg 8/8 over [2.0]",
+   "expected": "two per dimension, gap 1.0-1.5 mm, overshoot 1.5-2.5 mm (2-3 px / 3-5 px)",
+   "tolerance": "0.5 mm / 1 px",
+   "result": "PASS",
+   "evidence": "metrics/extension-lines.json"
+  },
+  {
+   "id": "P9-08",
+   "requirement": "P9-08 opening storey column",
+   "observed": "text + schedule SVG + embedded A101 panel carry the storey column: ordinary-house 5 rows (5 claimed, 0 not claimed), office-archetype 121 rows (121 claimed, 0 not claimed), office-archetype-families 121 rows (121 claimed, 0 not claimed), school-archetype 57 rows (57 claimed, 0 not claimed); panel header True",
+   "expected": "storey column with declared level + elevation or not claimed; text rows = SVG rows",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/storey-column.json"
+  },
+  {
+   "id": "P9-09",
+   "requirement": "P9-09 titleblock vertical composition",
+   "observed": "largest empty vertical gap per sheet: ordinary-house a101 35.9 mm, hapco-house-26-4 a101 36.5 mm, hapco-house-26-4 a201 36.6 mm, school-archetype a101 35.9 mm, school-archetype a201 36.0 mm, school-archetype a301 41.3 mm, office-archetype a101 34.8 mm, office-archetype a201 35.5 mm, office-archetype-families a101 34.8 mm, office-archetype-families a201 35.5 mm, office-archetype-families a301 41.3 mm, office-archetype-families-materials a101 33.5 mm, office-archetype-families-materials-edited a101 33.5 mm, archdetail-detail a501 15.1 mm, archdetail-detail-edited a501 15.1 mm; legend bottom anchors: 410.0, 410.0, 410.0, 410.0, 410.0, None, 410.0, 410.0, 410.0, 410.0, None, 410.0, 410.0, 287.0, 287.0",
+   "expected": "<= 60 mm on A2 (60 x page_h / 420 on A3); legend bottom-anchored at page_h - 10 mm +/-0.1 mm; shared left margin",
+   "tolerance": "0.1 mm",
+   "result": "PASS",
+   "evidence": "metrics/titleblock.json"
+  },
+  {
+   "id": "P9-02-a3",
+   "requirement": "P9-02 / TY-3 A3 capture (420 x 297 mm): type floor, titleblock gap cap, legend anchor",
+   "observed": "ordinary-house-a3 viewBox A3, min font 2.50 mm (measured 2.50 mm), titleblock largest gap 17.0 mm (cap 42.4), legend bottom 287.0 mm, capture [1587, 1122]; school-archetype-a3 viewBox A3, min font 2.50 mm (measured 2.50 mm), titleblock largest gap 18.2 mm (cap 42.4), legend bottom 287.0 mm, capture [1587, 1122]; office-archetype-a3 viewBox A3, min font 2.50 mm (measured 2.50 mm), titleblock largest gap 17.6 mm (cap 42.4), legend bottom 287.0 mm, capture [1587, 1122]",
+   "expected": "three A3 sheets: viewBox 0 0 420 297; min text >= 2.5 mm (font-size and measured); titleblock largest gap <= 60 x 297/420 = 42.4 mm; legend bottom-anchored at 287.0 mm; text inside the canvas; Edge capture at 1587 x 1122",
+   "tolerance": "2.5 mm / 42.4 mm / 0.5 px",
+   "result": "PASS",
+   "evidence": "metrics/a3-capture.json"
+  },
+  {
+   "id": "P9-05",
+   "requirement": "P9-05 vector PDF",
+   "observed": "sheet PDFs: 15/15 page box = paper mm +/-0.1, 1 page, text = SVG text set, Title/Subject, no timestamps, byte-identical re-run; schedule PDFs: 19, page count = schedule pages, A2 box, text covered; raster parity at 150 dpi (3508 x 2480, WinRT rasterised at 300 dpi and box-filtered; text boxes masked for the declared Helvetica-vs-Segoe-UI font substitution): ordinary-house-sheet-a101 0.000%, school-archetype-sheet-a101 0.000%, office-archetype-families-sheet-a101 0.000%",
+   "expected": "page box = paper mm +/-0.1; one PDF page per sheet/schedule page; extracted text = SVG text; differing pixels <= 0.5% outside substituted-font glyph boxes; deterministic; metadata; no timestamps; no /Image",
+   "tolerance": "0.1 mm / 0.5% / exact bytes",
+   "result": "PASS",
+   "evidence": "metrics/pdf.json, metrics/pdf-parity.json"
+  },
+  {
+   "id": "P9-05-vector",
+   "requirement": "P9-05 vector-content equality with the SVG (DC brief rev 3): arcs, sweeps and element counts",
+   "observed": "15 sheet PDFs: 128 SVG arcs, 128 matched to a PDF stroked polyline, 0 missing, 0 wrong sweep (>7.5 deg), 0 wrong radius (>0.02 mm); max |sweep error| 0.01 deg; element counts (rect/line/polygon/circle/path) equal: True",
+   "expected": "every SVG arc has a matching PDF stroked polyline with the same endpoints, constant radius and exact sweep (<= 7.5 deg); PDF element counts equal the SVG element counts",
+   "tolerance": "0 missing / 0 wrong / 7.5 deg",
+   "result": "PASS",
+   "evidence": "metrics/pdf-vector-equality.json"
+  },
+  {
+   "id": "P9-05-sensitivity",
+   "requirement": "P9-05 sensitivity controls (one deleted 0.13 mm hatch stroke; one deleted arc) \u2014 opt-in -SensitivityProbe",
+   "observed": "parity: deleted one 152.00 mm 0.13 mm hatch stroke (stroke block 8672) from a copy of the office-archetype-families-sheet-a101 PDF: differing pixels outside the text mask rose from 0.000% to 0.010% (+889 px = +0.0102% of the page); vector: deleted one arc stroke polyline from a copy of the same PDF: arc missing count 0 -> 1 (matched 31 -> 30) of 31 SVG arcs, so the vector-equality check catches a deleted arc",
+   "expected": "the box-filtered parity measure responds to one missing 0.13 mm hairline (rise >= 0.005% of the page; one missing hairline on A2 is far below the 0.5% budget) and the vector-equality check catches a deleted arc",
+   "tolerance": "rise > 0 / missing >= 1",
+   "result": "PASS",
+   "evidence": "metrics/pdf-parity-sensitivity.json"
+  },
+  {
+   "id": "P9-07",
+   "requirement": "P9-07 paginated schedule sheets",
+   "observed": "19 schedules: fixed page frame (height = width * 420/594), page k of N once per page, totals once on the last page, every text-schedule row present exactly once; multi-page schedules: school-archetype-spaces 2 pages / 31 rows, school-archetype-openings 3 pages / 57 rows, school-archetype-takeoff 2 pages / 36 rows, office-archetype-spaces 5 pages / 119 rows, office-archetype-openings 5 pages / 121 rows, office-archetype-takeoff 9 pages / 239 rows, office-archetype-families-spaces 5 pages / 119 rows, office-archetype-families-openings 5 pages / 121 rows, office-archetype-families-takeoff 9 pages / 239 rows, office-archetype-families-types 2 pages / 39 rows, office-archetype-families-instances 18 pages / 479 rows",
+   "expected": "fixed page size; repeated header and register on every page; totals once; rows cover the source exactly once; page k of N; zero-row page explicit",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/pagination.json"
+  },
+  {
+   "id": "P9-10",
+   "requirement": "P9-10 / EV-F stress state matrix",
+   "observed": "14 states across 6 stress fixtures (empty, long names + CJK/emoji, 18 materials, missing claims, 121 openings, 5-12 mm layers): empty-building/schedule_svg=PASS, long-names/render=PASS, long-names/schedule_svg=PASS, long-names/schedule_pdf=PASS, many-materials/render=PASS, many-materials/schedule_svg=PASS, missing-claims/render=PASS, missing-claims/schedule_svg=PASS ...",
+   "expected": "each state passes for its output kind or fails typed (exit 1, typed message, no output file)",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/state-matrix.json"
+  },
+  {
+   "id": "P9-13",
+   "requirement": "P9-13 cross-output consistency sweep",
+   "observed": "fact ground-south-interior floor area 44.969 m2 equal across plain render tag, spaces schedule text, spaces schedule SVG, sheet A101 panel and extracted PDF text; register clause present on every output kind",
+   "expected": "the same fact equals across render caption, sheet, schedule text, schedule SVG and PDF",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/cross-output.json"
+  },
+  {
+   "id": "P9-12",
+   "requirement": "EV-E / P9-12 goldens",
+   "observed": "15 canonical sheet captures compared with the committed goldens; max differing px 0.0%",
+   "expected": "diff budget 0.10% at DPR 1 with per-channel tolerance 2",
+   "tolerance": "0.10%",
+   "result": "PASS",
+   "evidence": "metrics/goldens.json"
+  },
+  {
+   "id": "P9-11",
+   "requirement": "P9-11 greyscale proof",
+   "observed": "greyscale proof saved at docs/design-eval/phase9/greyscale-ordinary-house-a101.png; plan fills 7 colours, minimum luminance separation 0.0129",
+   "expected": "bands and fills distinguishable in greyscale (nearest two plan fills differ by >= 0.01 relative luminance; distinct hatch patterns back the palette)",
+   "tolerance": "0.01",
+   "result": "PASS",
+   "evidence": "metrics/greyscale.json"
+  },
+  {
+   "id": "P9-04",
+   "requirement": "P9-04 / CO-6 hatch",
+   "observed": "13 unique hatch signatures over the 16-slot palette (neutral none); hatch lines in 6 artifacts, clipped inside fill polygons, ink coverage <= 35%, vector only: ordinary-house-plan-ground 0.1%, school-archetype-plan 0.5%, office-archetype-plan-ground 0.7%, office-archetype-families-plan-ground 1.0%, ordinary-house-sheet-a101 0.6%, office-archetype-families-sheet-a101 0.5%",
+   "expected": "unique signatures; hatch clipped inside polygons; coverage <= 35%; vector only; legend swatch carries hatch",
+   "tolerance": "0.02 unit / 35%",
+   "result": "PASS",
+   "evidence": "metrics/hatch.json"
+  },
+  {
+   "id": "AD-M1",
+   "requirement": "AD-M1 external wall build-up: >= 6 named layers, true mm, outside -> inside",
+   "observed": "6 declared layers (render 18.0 mm, insulation-batt 100.0 mm, sheathing 12.0 mm, framing 80.0 mm, service-cavity 25.0 mm, gypsum 15.0 mm); drawn left-to-right order equals the declared outside -> inside order = True",
+   "expected": ">= 6 named layers with positive thickness, declared and drawn outside -> inside",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-M2",
+   "requirement": "AD-M2 roof build-up: >= 3 named layers meeting the wall at a junction",
+   "observed": "3 declared roof layers (roof-membrane 10.0 mm, roof-insulation 100.0 mm, concrete 140.0 mm); roof bottom y 72.90 mm, wall top y 72.90 mm; roof x 104.0..164.0 covers the wall thickness x 124.0..149.0 = True",
+   "expected": ">= 3 named roof layers; the roof bands meet the wall bands at a shared junction with the roof covering the wall thickness",
+   "tolerance": "0.01 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-M3",
+   "requirement": "AD-M3 base build-up: the wall meeting a floor slab, >= 2 named layers",
+   "observed": "3 declared floor layers (floor-screed 20.0 mm, floor-insulation 80.0 mm, concrete 150.0 mm); floor top y 222.90 mm, wall bottom y 222.90 mm; floor x 109.0..184.0 covers the wall thickness = True",
+   "expected": ">= 2 named floor layers; the floor bands meet the wall bands at a shared junction",
+   "tolerance": "0.01 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-M4",
+   "requirement": "AD-M4 >= 8 distinct named materials including an insulation layer",
+   "observed": "12 distinct materials used as layers (clear-glass, concrete, floor-insulation, floor-screed, framing, gypsum, insulation-batt, render, roof-insulation, roof-membrane, service-cavity, sheathing); all named = True; insulation: floor-insulation, insulation-batt, roof-insulation",
+   "expected": ">= 8 distinct materials with architectural names; at least one insulation layer",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-M5",
+   "requirement": "AD-M5 one opening in the layered wall shown in the same section; wall layers stop at the opening; placeholder pane",
+   "observed": "declared Window opening in wall-external 600 x 700 mm (sill 400 mm); drawn placeholder pane 2.4 x 70.0 mm at 1:10; 12 cut wall band polygons, every one clear of the opening band y 112.90..182.90 = True",
+   "expected": "opening declared in the layered wall; the wall cut bands stop at the opening; a placeholder pane spans the opening",
+   "tolerance": "0.01 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S1",
+   "requirement": "AD-S1 one fixed-size A3 sheet with border, margins and titleblock",
+   "observed": "SVG 420mm x 297mm, viewBox 0 0 420 297; 8 mm inset border = True; 128 mm titleblock column at x = 282 mm = True",
+   "expected": "A3 landscape 420 x 297 mm fixed size; border present; titleblock column present",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S2",
+   "requirement": "AD-S2 the 1:10 detail: a 100 mm layer measures 10 mm (+/-0.15 mm)",
+   "observed": "12 layer bands measured on the committed sheet at 1:10: render 1.80/1.80, insulation-batt 10.00/10.00, sheathing 1.20/1.20, framing 8.00/8.00, service-cavity 2.50/2.50, gypsum 1.50/1.50, roof-membrane 1.00/1.00, roof-insulation 10.00/10.00, concrete 14.00/14.00, floor-screed 2.00/2.00, floor-insulation 8.00/8.00, concrete 15.00/15.00; positive control: the measured insulation band 10.00 mm scaled x1.05 = 10.5 mm is flagged by the same predicate = True",
+   "expected": "every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm; a 5 % perturbation of the measured band is rejected",
+   "tolerance": "0.15 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S3",
+   "requirement": "AD-S3 every cut layer a band of its true thickness and order, distinct fill or hatch per material, none neutral",
+   "observed": "12 distinct palette fills for 12 materials used; neutral fills among cut bands 0; 12 unique (hatch family, spacing class) signatures; hatch inside every hatched band wider than its spacing (the 1.0 mm roof-membrane band is thinner than its 1.15 mm spacing and carries fill only) and none in a fill-only band = True",
+   "expected": "one distinct fill/hatch signature per drawn material; no neutral band in the cut; bands in true thickness order",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S4",
+   "requirement": "AD-S4 the insulation layer is recognisable: own fill and hatch, named in the legend",
+   "observed": "insulation-batt fill #9C755F, #B07AA1, #D9B41F with 124 hatch lines inside its band; legend row: insulation-batt \u2014 100 mm",
+   "expected": "insulation layer has its own fill/hatch and its name in the material key",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S5",
+   "requirement": "AD-S5 lineweight hierarchy from one declared set: cut outline heaviest, visible face next, hatch and annotation lightest",
+   "observed": "stroke widths present 0.13 x 590, 0.18 x 116, 0.25 x 29, 0.35 x 49, 0.5 x 1; 48 cut outline lines at 0.35 mm; cut band fill seams [0.25]; annotation lines ['0.18']; hatch 0.13 mm",
+   "expected": "every stroke width in {0.13, 0.18, 0.25, 0.35, 0.50} mm; cut outline (0.35) > face (0.25) > annotation (0.18) > hatch (0.13)",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S6",
+   "requirement": "AD-S6 >= 6 dimension strings equal to the model values at printed precision, each with extension lines",
+   "observed": "10 dimension labels printed: 0.012 m, 0.015 m, 0.018 m, 0.025 m, 0.080 m, 0.100 m, 0.250 m, 0.250 m, 0.250 m, 0.700 m; equal to the model multiset 0.012 m, 0.015 m, 0.018 m, 0.025 m, 0.080 m, 0.100 m, 0.250 m, 0.250 m, 0.250 m, 0.700 m at 3 decimals = True; 20 witness lines (2 per dimension, 0.18 mm, perpendicular) = True",
+   "expected": ">= 6 dimension strings incl. overall wall thickness, every layer thickness and the opening height; each equals the model value; two witness lines per dimension",
+   "tolerance": "exact / 1e-6",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S6a",
+   "requirement": "AD-S6a every dimension label is centred on its own span (<= 0.5 mm); a label one span over is flagged",
+   "observed": "detail sheet: 10 labels, 10 dimension lines, every label centre within 0.380 mm of its own span centre = True; edited sheet = True; positive control (0.012 m label moved -5.6 mm onto the 0.100 m span) flagged = True",
+   "expected": "each ann-dim label centre equals its own dimension span centre within 0.5 mm, one-to-one, on both detail sheets",
+   "tolerance": "0.5 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S6b",
+   "requirement": "AD-S6b no ann-dim / ann-leader text box is crossed by a witness, dimension or tick line",
+   "observed": "66 regenerated SVGs scanned (all renders, all sheets, both detail sheets): 147 annotation label boxes, 0 ink crossings (witness / dimension / tick lines, text box from the conservative em width); positive control (a label printed over a witness line) flagged = True",
+   "expected": "zero intersections between any ann-dim/ann-leader label box and any ann-witness, dimension-line or tick segment in every regenerated SVG",
+   "tolerance": "0.01 mm / 0.01 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S7",
+   "requirement": "AD-S7 >= 1 leader note per material layer visible in the cut, attached to that layer",
+   "observed": "13 leader notes printed for 13 material layers visible in the cut (wall 6, roof 3, floor 3, pane 1); text = declared text + evaluated thickness = True; 13 of 13 notes carry a leader line from an anchor inside that layer band to the label",
+   "expected": "one leader note per cut material layer, anchored on that layer, no note floating without its leader",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S8",
+   "requirement": "AD-S8 material key naming every material shown with its fill swatch",
+   "observed": "12 key rows for 12 materials drawn; every drawn material has a row whose swatch fill equals its band fill = True; rows: render \u2014 18 mm, insulation-batt \u2014 100 mm, sheathing \u2014 12 mm, framing \u2014 80 mm, service-cavity \u2014 25 mm, gypsum \u2014 15 mm, roof-membrane \u2014 10 mm, roof-insulation \u2014 100 mm, concrete, floor-screed \u2014 20 mm, floor-insulation \u2014 80 mm, clear-glass \u2014 24 mm",
+   "expected": "every material drawn in the sheet appears in the key with a matching swatch",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S9",
+   "requirement": "AD-S9 titleblock carries title, sheet id, scale, paper size, revision, date or undated, model digest and the honesty register line",
+   "observed": "fields sheet_id=True, title=True, scale=True, paper=True, revision=True, date_or_undated=True, no_invented_date=True, digest=True, register=True, honesty_nominal=True; paper \"A3 \u2014 420 x 297 mm landscape\"; revision \"A\"; date \"undated\"; digest ff82289109f3",
+   "expected": "every required titleblock field present; paper A3; revision A; date or the word undated; digest printed; nominal, not a survey",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S10",
+   "requirement": "AD-S10 sheet text >= 2.5 mm on paper and no labels collide",
+   "observed": "69 texts measured in Edge: min font 2.50 mm; text/text overlaps 0; annotation labels overlapping the drawn geometry box 0",
+   "expected": "measured min text >= 2.5 mm; zero text overlaps; zero labels over geometry",
+   "tolerance": "0.3 mm overlap floor",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S11",
+   "requirement": "AD-S11 a vector PDF of the detail sheet at the stated paper size, one page",
+   "observed": "PDF page box 420.00 x 297.00 mm, 1 page, extracted word multiset equals the SVG text = True, vector only = True",
+   "expected": "one-page vector PDF at 420 x 297 mm with the same text as the SVG",
+   "tolerance": "0.1 mm / exact words",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-E1",
+   "requirement": "AD-E1 the sheet comes from the model by one CLI command; regeneration is byte-identical",
+   "observed": "committed sheet == regenerated bytes = True; a second sheet run byte-identical = True; the example generator reproduces the committed fixture JSON = True",
+   "expected": "fixture JSON = generator output; one `scarpa sheet` command; byte-identical re-run",
+   "tolerance": "exact bytes",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-E2",
+   "requirement": "AD-E2 one layer thickness edit changes that band, its dimension and the legend and nothing else",
+   "observed": "model diff: /entities/geometry/1/value/source/tree/nodes/0/operation/Extrusion/rectangle/max/y_um 250000 -> 270000; /entities/geometry/1/value/source/tree/nodes/1/operation/Extrusion/rectangle/max/y_um 250000 -> 270000; /entities/material_stacks/1/value/layers/1/base/thickness_um 100000 -> 120000; insulation band [10.0, 10.0] -> [12.0, 12.0] mm; printed dimensions added [('0.120 m', 1), ('0.270 m', 1)] removed [('0.100 m', 1), ('0.250 m', 1)]; leader notes added [('Mineral-wool batt insulation \u2014 120 mm', 1)] removed [('Mineral-wool batt insulation \u2014 100 mm', 1)]; other band widths unchanged = True; legend insulation row 100 -> 120 mm",
+   "expected": "exactly the edited layer thickness and the coupled wall depth change in the model; the band width, its layer and total dimensions, the leader note and the legend row change; every other layer band, dimension, note and legend row is unchanged",
+   "tolerance": "0.02 mm / exact labels",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  }
+ ],
+ "regen_mismatches": [],
+ "pixel_diffs": [
+  {
+   "golden": "ordinary-house-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "hapco-house-26-4-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "hapco-house-26-4-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "school-archetype-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "school-archetype-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "school-archetype-sheet-a301",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-sheet-a301",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-materials-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-materials-edited-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "archdetail-detail-sheet-a501",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "archdetail-detail-edited-sheet-a501",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  }
+ ],
+ "goldens_changed": [],
+ "state_matrix": [],
+ "waivers": [],
+ "rerun": {
+  "command": "pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha>",
+  "command_with_sensitivity_probe": "pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe",
+  "sensitivity_probe_enabled": true,
+  "environment": "Windows, Blood 0.0.23, Edge 159 headless, Python 3.14.5 + Pillow 12.3.0, Segoe UI"
+ }
+}

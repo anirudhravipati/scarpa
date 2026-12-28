@@ -1268,3 +1268,41 @@ x = 38.0 are the −x / +x elevation sides (outward-normal convention) and the
 return-wall stacks run along the wall length (their south-end datum) — no
 through-thickness return-wall stack in v6. Docs only: no code, fixture,
 artifact or test change.
+
+## Phase 9b — the ArchDetail minimum-viability benchmark (schema v6, digests unchanged)
+
+The bounded follow-up that closes the Phase 9 ArchDetail checklist gaps with an
+**authored, nominal** detail fixture (not a survey; FreeCAD's ArchDetail is an
+oracle only, never copied): `examples/archdetail-detail.scarpa.json` (six-layer
+external wall 250 mm, three-layer flat roof, three-layer ground slab, one
+600 x 700 mm window opening with a 24 mm glazing pane, 12 named materials
+including three insulation layers) and its **1:10 A3 sheet**
+`docs/renders/archdetail-detail-sheet-a501.svg` (+ `.pdf`); the declared
+one-layer edit `examples/archdetail-detail-edited.scarpa.json` (insulation-batt
+100 -> 120 mm) and its sheet. New drawing capabilities: leader notes
+(`AnnotationKind.Leader`, `Building.leaders`, `LeaderAnchor.LayerBand` /
+`EntityFace`), layer-boundary dimension anchors (`DimensionAnchor.LayerBoundary`)
+and view-scoped dimensions (`DimensionSpec.view`), the titleblock `Paper` /
+`Revision` / `Date` fields (`SheetSpec.revision` / `SheetSpec.date`; undeclared
+prints `not claimed` / `undated`), and the material-key thickness label
+(`id — N mm` when the material is a layer at one uniform thickness). All of it
+is drawing metadata: schema v6 additive, omitted when empty, excluded from the
+design fingerprint, so every pre-existing design digest is unchanged. Deliberate
+regeneration: every committed sheet (titleblock fields, key thickness) and 5
+ordinary-house diagnostics (section + four elevations) whose vertical witness
+lines now start on the measured face. Commands:
+
+```powershell
+.\build\scarpa-phase9b.exe example archdetail-detail examples\archdetail-detail.scarpa.json
+.\build\scarpa-phase9b.exe sheet examples\archdetail-detail.scarpa.json docs\renders\archdetail-detail-sheet-a501.svg A501 "External wall, flat roof and ground slab junction with a window: detail section at 1:10 (authored nominal detail, not a survey)" "section:x:1200:-x@10" page:A3 rev:A
+.\build\scarpa-phase9b.exe edit-layer examples\archdetail-detail.scarpa.json wall-external 1 thickness 120000 examples\archdetail-detail-edited.scarpa.json
+pwsh -NoProfile scripts\design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe
+```
+
+The measured AD-M1..M5, AD-S1..S11, AD-S6a/AD-S6b (label-on-own-span association
+and zero label/ink crossings), AD-E1..E2 verdict table (AD-E3 is a human look
+test, not claimed), the 20 `AD-*` harness checks (43 checks in total,
+`metrics/ad-benchmark.json`), the Phase 9b D7 row in `docs/performance.md` and
+the honest limits are in
+[docs/phase9b-archdetail-benchmark.md](docs/phase9b-archdetail-benchmark.md).
+Tests: `tests/phase9b_tests.blood`.

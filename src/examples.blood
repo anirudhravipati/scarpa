@@ -2750,3 +2750,154 @@ pub fn office_archetype_families_materials() -> scarpa.model.Building fails { sc
     building.validate()?
     building
 }
+
+// ---------------------------------------------------------------------------
+// Phase 9b — the ArchDetail minimum-viability benchmark detail (authored,
+// nominal, not a survey). The class of drawing is FreeCAD's ArchDetail
+// construction detail (a wall between a roof and a floor slab, cut by a
+// section that passes through a window); the content here is our own metric
+// detail and carries nothing from that file.
+//
+// One external wall build-up of six named layers declared outside to inside
+// across the wall thickness (250 mm: render 18, mineral-wool batt 100,
+// plywood sheathing 12, softwood framing 80, service cavity 25, gypsum 15),
+// one flat roof of three named layers meeting the wall top (250 mm: membrane
+// 10, rigid insulation 100, concrete deck 140), one ground slab of three named
+// layers meeting the wall base (250 mm: screed 20, floor insulation 80,
+// concrete 150), and one window opening (600 x 700 mm, sill 400 mm) cut
+// through the full wall depth with a 24 mm clear-glass placeholder pane.
+// Twelve distinct named materials, insulation among them.
+//
+// The wall is EnvelopeCoupled (datum -Y, growth inward, identity frame, one
+// rectangular outer prism minus one full-depth opening cut), so the coupled
+// layer edit surface (`scarpa edit-layer`) moves its geometry and bands
+// together with a thickness edit (AD-E2). The roof and slab are FixedEnvelope
+// projected-field stacks; their cut faces and ends draw the declared bands
+// (P9-03).
+//
+// Dimensions: every wall layer thickness and the overall wall thickness are
+// measured between evaluated layer-boundary planes (BoundaryAnchor), the
+// opening height between the pane's evaluated sills, and the roof and floor
+// build-ups between their evaluated faces; all are declared for the one
+// 1:10 section view `section:x=1.2m`. Leader notes: one per material layer
+// visible in the cut (six wall layers, three roof layers, three floor layers,
+// the glazing pane), each anchored on that layer's band so the label carries
+// the evaluated thickness.
+// ---------------------------------------------------------------------------
+
+const ARCHDETAIL_VIEW: str = "section:x=1.2m"
+
+fn layer_boundary_anchor(entity_id: str, boundary: u64) -> scarpa.annotations.DimensionAnchor {
+    scarpa.annotations.DimensionAnchor.LayerBoundary { entity_id: entity_id.clone(), boundary: boundary }
+}
+
+fn dim_spec_in_view(id: str, from: scarpa.annotations.DimensionAnchor, to: scarpa.annotations.DimensionAnchor, direction: u8, offset_um: i64, view_id: str) -> scarpa.annotations.DimensionSpec {
+    scarpa.annotations.DimensionSpec { id: id.clone(), from: from.clone(), to: to.clone(), direction: direction, offset_um: offset_um, view: .Some(view_id.clone()) }
+}
+
+fn layer_leader(id: str, entity_id: str, layer_index: u64, text: str) -> scarpa.annotations.LeaderSpec {
+    scarpa.annotations.LeaderSpec {
+        id: id.clone(),
+        anchor: scarpa.annotations.LeaderAnchor.LayerBand { entity_id: entity_id.clone(), layer_index: layer_index },
+        text: text.clone(),
+    }
+}
+
+fn archdetail_dimensions() -> Vec<scarpa.annotations.DimensionSpec> {
+    [
+        // The 1:10 wall build-up chain, declared outside to inside: each layer
+        // measured between its evaluated boundary planes and the overall wall
+        // thickness from the datum face (boundary 0) to the back face (6). The
+        // boundary anchor base sits at the top of the stack drawn over the
+        // anchor (the roof top, z = 1.75 m): the layer chain line is 120 mm
+        // above it (z = 1.87 m) and the overall thickness is on its own
+        // dimension row a further 90 mm up (offset 210 mm, z = 1.96 m).
+        dim_spec_in_view("dim-wall-layer-render", layer_boundary_anchor("wall-external", 0), layer_boundary_anchor("wall-external", 1), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-insulation", layer_boundary_anchor("wall-external", 1), layer_boundary_anchor("wall-external", 2), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-sheathing", layer_boundary_anchor("wall-external", 2), layer_boundary_anchor("wall-external", 3), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-framing", layer_boundary_anchor("wall-external", 3), layer_boundary_anchor("wall-external", 4), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-cavity", layer_boundary_anchor("wall-external", 4), layer_boundary_anchor("wall-external", 5), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-layer-gypsum", layer_boundary_anchor("wall-external", 5), layer_boundary_anchor("wall-external", 6), 1, 120_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-wall-total", layer_boundary_anchor("wall-external", 0), layer_boundary_anchor("wall-external", 6), 1, 210_000, ARCHDETAIL_VIEW),
+        // Vertical dimensions: the opening height (pane sill to head) and the
+        // roof and floor build-up thicknesses, each between evaluated faces.
+        dim_spec_in_view("dim-opening-height", face_anchor("window-south-01", .NegativeZ), face_anchor("window-south-01", .PositiveZ), 2, 60_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-roof-build-up", face_anchor("roof-flat", .NegativeZ), face_anchor("roof-flat", .PositiveZ), 2, 45_000, ARCHDETAIL_VIEW),
+        dim_spec_in_view("dim-floor-build-up", face_anchor("floor-ground", .NegativeZ), face_anchor("floor-ground", .PositiveZ), 2, 30_000, ARCHDETAIL_VIEW),
+    ]
+}
+
+fn archdetail_leaders() -> Vec<scarpa.annotations.LeaderSpec> {
+    [
+        // Wall layers, declared outside to inside (layer 0 = exterior face).
+        layer_leader("ln-wall-render", "wall-external", 0, "External render (stucco)"),
+        layer_leader("ln-wall-insulation", "wall-external", 1, "Mineral-wool batt insulation"),
+        layer_leader("ln-wall-sheathing", "wall-external", 2, "Plywood sheathing"),
+        layer_leader("ln-wall-framing", "wall-external", 3, "Softwood framing"),
+        layer_leader("ln-wall-cavity", "wall-external", 4, "Service cavity (battens over air space)"),
+        layer_leader("ln-wall-gypsum", "wall-external", 5, "Gypsum board lining"),
+        // Roof layers, datum (+Z) face downward: membrane, insulation, deck.
+        layer_leader("ln-roof-membrane", "roof-flat", 0, "Roof membrane with protection board"),
+        layer_leader("ln-roof-insulation", "roof-flat", 1, "Rigid roof insulation board"),
+        layer_leader("ln-roof-deck", "roof-flat", 2, "Reinforced in-situ concrete roof deck"),
+        // Floor layers, top face downward: screed, insulation, slab.
+        layer_leader("ln-floor-screed", "floor-ground", 0, "Cement-sand floor screed"),
+        layer_leader("ln-floor-insulation", "floor-ground", 1, "Floor insulation board"),
+        layer_leader("ln-floor-slab", "floor-ground", 2, "Reinforced in-situ concrete ground slab"),
+        // The window's placeholder glazing pane.
+        layer_leader("ln-window-pane", "window-south-01", 0, "Clear glazing, placeholder pane"),
+    ]
+}
+
+pub fn archdetail_detail() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let materials: Vec<scarpa.fields.Material> = [
+        material("render", "External render (stucco)", 0.8, 20.0, 3.0),
+        material("insulation-batt", "Mineral-wool batt insulation", 0.035, 12.0, 1.2),
+        material("sheathing", "Plywood sheathing", 0.13, 14.0, 2.5),
+        material("framing", "Softwood framing", 0.13, 18.0, 2.0),
+        material("service-cavity", "Service cavity (softwood battens over an air space)", 0.13, 16.0, 2.2),
+        material("gypsum", "Gypsum board lining", 0.25, 8.0, 2.7),
+        material("roof-membrane", "Roof waterproofing membrane with protection board", 0.2, 22.0, 6.5),
+        material("roof-insulation", "Rigid roof insulation board", 0.03, 24.0, 4.0),
+        material("concrete", "Reinforced in-situ concrete", 1.6, 65.0, 22.0),
+        material("floor-screed", "Cement-sand floor screed", 0.9, 14.0, 5.0),
+        material("floor-insulation", "Floor insulation board", 0.032, 18.0, 3.5),
+        material("clear-glass", "Clear glazing (placeholder pane)", 0.96, 42.0, 8.5),
+    ]
+    let store = scarpa.ecs.Store.empty()
+    let wall_layers: Vec<str> = ["render", "insulation-batt", "sheathing", "framing", "service-cavity", "gypsum"]
+    let wall_thicknesses: Vec<i64> = [18_000, 100_000, 12_000, 80_000, 25_000, 15_000]
+    // External wall: 1.8 m long, 250 mm thick, 1.5 m high, EnvelopeCoupled
+    // (datum -Y at y = 0, growing inward +Y) with one 600 x 700 mm window
+    // opening cut through the full depth (sill 400 mm, head 1100 mm) and a
+    // 24 mm clear-glass placeholder pane flush at the exterior face.
+    let window_opening: Vec<HouseOpening> = [house_opening("window-south-01", .Window, 700_000, 400_000, 600_000, 700_000)]
+    opened_wall(mut store, "wall-external", .Wall, 0, 0, 1_800_000, 250_000, 0, 1_500_000, wall_layers, wall_thicknesses, true, window_opening)?
+    // Ground slab under the wall: 750 mm wide in section (150 mm exterior
+    // apron, 350 mm interior), 250 mm thick, top at z = 0 (datum +Z).
+    plain_slab(mut store, "floor-ground", .Slab, 0, -150_000, 1_800_000, 600_000, -250_000, 0, ["floor-screed", "floor-insulation", "concrete"], [20_000, 80_000, 150_000])?
+    // Flat roof on the wall top: 600 mm wide in section (200 mm exterior
+    // overhang, 150 mm interior), 250 mm thick, soffit at z = 1.5 m (datum +Z).
+    plain_slab(mut store, "roof-flat", .Roof, 0, -200_000, 1_800_000, 400_000, 1_500_000, 1_750_000, ["roof-membrane", "roof-insulation", "concrete"], [10_000, 100_000, 140_000])?
+    store.reindex()?
+    let building = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: "archdetail-detail",
+        name: "External wall, flat roof and ground slab junction with a window - authored nominal detail (ArchDetail minimum-viability benchmark; not a survey)",
+        materials: materials,
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: "Authored nominal detail, not a survey",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+        dimensions: archdetail_dimensions(),
+        leaders: archdetail_leaders(),
+    }
+    building.validate()?
+    building
+}

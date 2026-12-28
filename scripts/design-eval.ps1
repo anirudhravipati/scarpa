@@ -6,9 +6,11 @@
 # Builds the native CLI with the documented Blood commands, then runs
 # scripts/design-eval.py, which regenerates every committed artifact, measures
 # real text boxes in Edge 159 (headless, localhost getBBox), checks contrast,
-# layer bands, extension lines, the opening storey column and the titleblock
-# composition, captures the 13 committed sheets and diffs them against the
-# committed goldens, and writes <Out>/report.md + report.json.
+# layer bands, extension lines, the opening storey column, the titleblock
+# composition and the Phase 9b ArchDetail benchmark (AD-M1..M5, AD-S1..S11,
+# AD-E1..E2: the committed detail fixture and its 1:10 A3 sheet), captures the
+# committed sheets and diffs them against the committed goldens, and writes
+# <Out>/report.md + report.json.
 # -SensitivityProbe is an opt-in control (P9-05): it deletes one visible
 # 0.13 mm hatch stroke from a copy of the families sheet PDF, re-measures the
 # same box-filtered raster parity and asserts the measure rises by at least

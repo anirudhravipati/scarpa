@@ -2322,7 +2322,7 @@
 <text class="ann-marker" x="48.03" y="324.15" font-size="10" fill="#4B5560">elevation</text>
 <text class="ann-marker" x="84.63" y="339.15" font-size="10" fill="#4B5560">-x</text>
 <text class="ann-dim" x="52.86" y="483.42" font-size="10" fill="#4B5560">89.600 m</text>
-<text class="ann-dim" x="730.27" y="475.88" font-size="10" fill="#4B5560">15.000 m</text>
+<text class="ann-dim" x="776.35" y="475.88" font-size="10" fill="#4B5560">15.000 m</text>
 <text x="852" y="155" font-size="13" font-weight="700" fill="#1B222A">Materials</text>
 <text x="852" y="171" font-size="10" fill="#4B5560">evaluated material id to flat colour</text>
 <rect x="852" y="181.0" width="24" height="18" fill="#8E7CC3" stroke="#20262C" stroke-width="0.6"/>

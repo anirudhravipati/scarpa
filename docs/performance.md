@@ -454,7 +454,7 @@ processes dominated by the shared load + resolve + compose path (~0.17 s /
 ~0.29 s floor), so the PDF writer itself is a fraction of each number. Peak
 working set stays in the same ~4–4.7 MB band throughout.
 
-**Cross-check on another host.** The Design Consultant's independent
+**Cross-check on another host.** The Consultant's independent
 single-host medians (same workloads, its own host): ordinary-house A101 PDF
 245.5 ms (231–257), 18-page instances PDF 539.1 ms (493–597), same schedule
 SVG 333.4 ms (322–337). Different absolute numbers (different host), same
@@ -475,3 +475,49 @@ coarse upper bound on 21 samples (p99 is the maximum sample); process
 start-up is included in every number; the timings are not a comparison
 across models or releases — compare rows within this table. Re-run the
 harness on your own host for comparable numbers.
+
+## Phase 9b — the 1:10 A3 detail sheet (one host's recording, not a benchmark claim)
+
+The Phase 9b D7 row: how long the 1:10 A3 detail sheet
+(`examples/archdetail-detail.scarpa.json`, one view panel at 1:10 + titleblock
+with the new Paper / Revision / Date fields, 10 dimensions, 13 leader notes,
+12-row material key) takes to compose and write as SVG and as vector PDF.
+**One host's recording, not a benchmark claim**: the same host as the Phase 9
+table above (Windows 11, AMD Ryzen 7 8845HS, 15.31 GiB RAM), the same
+busy-poll methodology (process start-up included), one warm-up run then **21
+timed runs** per workload (nearest-rank percentiles; p99 = max on 21 samples).
+
+- **Executable:** `blood build -o build\scarpa-phase9b.exe` from
+  `feature/scarpa-phase9b-archdetail`.
+- **Harness:** [`scripts/performance-phase9b.ps1`](../scripts/performance-phase9b.ps1).
+  Writes to `build\perf-phase9b\` only. Output sanity: `a501.pdf` is 1 page,
+  page box 420 × 297 mm, 71 046 bytes; `a501.svg` viewBox `0 0 420 297`,
+  84 739 bytes. **All 2 × 21 = 42 runs exited 0.**
+- **Reproduce:**
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\performance-phase9b.ps1 -Exe build\scarpa-phase9b.exe -Label phase9b -Runs 21 -OutCsv build\perf-phase9b.csv
+  ```
+
+- **Workloads.** `a501-svg` = `scarpa sheet examples\archdetail-detail.scarpa.json
+  <out>.svg A501 "External wall, flat roof and ground slab junction with a
+  window: detail section at 1:10 (authored nominal detail, not a survey)"
+  section:x:1200:-x@10 page:A3 rev:A`; `a501-pdf` = the same command with
+  `<out>.pdf`.
+
+| Workload | p50 ms | p95 ms | p99 ms | min–max ms | peak WS MB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `a501-svg` (1:10 A3 detail sheet as SVG, 84 739 B) | 55.8 | 63.8 | 74.2 | 42.3–74.2 | 3.54 |
+| `a501-pdf` (the same sheet as vector PDF, 71 046 B) | 63.3 | 79.0 | 94.6 | 47.8–94.6 | 4.43 |
+
+**Reading it.** The detail sheet is a small document (one view panel, 25
+cut-band polygons, 10 dimensions, 13 leader notes, ~590 hatch strokes, ~70
+texts); writing it as vector PDF costs about **+7.5 ms p50** over the SVG
+(63.3 vs 55.8 ms), both dominated by process start-up and the shared
+load + resolve + compose path. **Caveats.** One host, one executable, one
+21-run recording on a machine that was also running other work (a separate
+consultant cross-check on its own quieter host recorded ~31.6 ms SVG / 31.3 ms
+PDF for the same sheet — The Consultant's independent single-host medians;
+these two figures are mine and are recorded as measured here); p95/p99 are a
+coarse upper bound on 21 samples; process start-up is included in every
+number; re-run the harness on your own host for comparable numbers.

@@ -148,6 +148,11 @@ pub struct Building {
     /// and swing side in the host frame, never inferred). Omitted from JSON
     /// when empty; excluded from the design hash.
     @std.Json(omit_empty) pub door_swings: Vec<scarpa.annotations.DoorSwingSpec> = [],
+    /// Phase 9b (schema v6, additive) author-declared leader notes anchored to
+    /// stable IDs (a material layer band or an entity face). Drawing metadata:
+    /// omitted from JSON when empty and excluded from the design fingerprint,
+    /// so declaring a leader note never changes a design digest.
+    @std.Json(omit_empty) pub leaders: Vec<scarpa.annotations.LeaderSpec> = [],
     /// Phase 6 (schema v6) element types: named, bounded parameter records
     /// (wall, column, slab, opening, room). Omitted from JSON when empty so
     /// every pre-v6 design encoding and hash is unchanged.

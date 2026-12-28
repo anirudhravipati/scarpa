@@ -255,24 +255,30 @@
 <text x="460.00" y="41.50" font-size="9.0" font-weight="700" fill="#1B222A">A301</text>
 <text x="460.00" y="47.10" font-size="3.5" font-weight="700" fill="#1B222A">Mid-rise office archetype: element types schedule (39 types, 479</text>
 <text x="460.00" y="51.80" font-size="3.5" font-weight="700" fill="#1B222A">instances)</text>
-<text x="460.00" y="108.88" font-size="2.5" fill="#4B5560">Project / building</text>
-<text x="460.00" y="112.28" font-size="2.5" fill="#1B222A">office-archetype-families — Mid-rise office archetype, families re-expression (authored UK</text>
-<text x="460.00" y="115.68" font-size="2.5" fill="#1B222A">programme, not a real named building)</text>
-<text x="460.00" y="148.42" font-size="2.5" fill="#4B5560">Model</text>
-<text x="460.00" y="151.82" font-size="2.5" fill="#1B222A">schema v6 | design a968fd79f198 | units: m, m2, m3 | nominal source, not a surveyed</text>
-<text x="460.00" y="155.22" font-size="2.5" fill="#1B222A">building</text>
-<text x="460.00" y="187.96" font-size="2.5" fill="#4B5560">Scales</text>
-<text x="460.00" y="191.36" font-size="2.5" fill="#1B222A">no view panels (schedules only)</text>
-<text x="460.00" y="224.10" font-size="2.5" fill="#4B5560">Panels</text>
-<text x="460.00" y="227.50" font-size="2.5" fill="#1B222A">Element types — instances, total area and volume</text>
-<text x="460.00" y="287.98" font-size="2.5" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
-<text x="460.00" y="291.38" font-size="2.5" fill="#1B222A">Ground floor +0.000 m; Level 1 +3.600 m; Level 2 +7.200 m; Level 3 +10.800 m; Level 4</text>
-<text x="460.00" y="294.78" font-size="2.5" fill="#1B222A">+14.400 m; Level 5 +18.000 m; Level 6 +21.600 m; Roof (TOS) +25.200 m</text>
-<text x="460.00" y="355.26" font-size="2.5" fill="#4B5560">Register</text>
-<text x="460.00" y="358.66" font-size="2.5" fill="#1B222A">FACTS 0 / DERIVED 119 / ESTIMATES 0; model-derived drawing from the declared</text>
-<text x="460.00" y="362.06" font-size="2.5" fill="#1B222A">nominal model — not a surveyed drawing</text>
+<text x="460.00" y="92.20" font-size="2.5" fill="#4B5560">Project / building</text>
+<text x="460.00" y="95.60" font-size="2.5" fill="#1B222A">office-archetype-families — Mid-rise office archetype, families re-expression (authored UK</text>
+<text x="460.00" y="99.00" font-size="2.5" fill="#1B222A">programme, not a real named building)</text>
+<text x="460.00" y="123.40" font-size="2.5" fill="#4B5560">Model</text>
+<text x="460.00" y="126.80" font-size="2.5" fill="#1B222A">schema v6 | design a968fd79f198 | units: m, m2, m3 | nominal source, not a surveyed</text>
+<text x="460.00" y="130.20" font-size="2.5" fill="#1B222A">building</text>
+<text x="460.00" y="154.60" font-size="2.5" fill="#4B5560">Scales</text>
+<text x="460.00" y="158.00" font-size="2.5" fill="#1B222A">no view panels (schedules only)</text>
+<text x="460.00" y="182.40" font-size="2.5" fill="#4B5560">Panels</text>
+<text x="460.00" y="185.80" font-size="2.5" fill="#1B222A">Element types — instances, total area and volume</text>
+<text x="460.00" y="210.20" font-size="2.5" fill="#4B5560">Paper</text>
+<text x="460.00" y="213.60" font-size="2.5" fill="#1B222A">A2 — 594 x 420 mm landscape</text>
+<text x="460.00" y="238.00" font-size="2.5" fill="#4B5560">Revision</text>
+<text x="460.00" y="241.40" font-size="2.5" fill="#1B222A">not claimed</text>
+<text x="460.00" y="265.80" font-size="2.5" fill="#4B5560">Date</text>
+<text x="460.00" y="269.20" font-size="2.5" fill="#1B222A">undated</text>
+<text x="460.00" y="313.00" font-size="2.5" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
+<text x="460.00" y="316.40" font-size="2.5" fill="#1B222A">Ground floor +0.000 m; Level 1 +3.600 m; Level 2 +7.200 m; Level 3 +10.800 m; Level 4</text>
+<text x="460.00" y="319.80" font-size="2.5" fill="#1B222A">+14.400 m; Level 5 +18.000 m; Level 6 +21.600 m; Roof (TOS) +25.200 m</text>
+<text x="460.00" y="363.60" font-size="2.5" fill="#4B5560">Register</text>
+<text x="460.00" y="367.00" font-size="2.5" fill="#1B222A">FACTS 0 / DERIVED 119 / ESTIMATES 0; model-derived drawing from the declared</text>
+<text x="460.00" y="370.40" font-size="2.5" fill="#1B222A">nominal model — not a surveyed drawing</text>
 <text x="460.00" y="394.80" font-size="2.5" fill="#4B5560">Notes</text>
-<text x="460.00" y="398.20" font-size="2.5" fill="#1B222A">Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are</text>
-<text x="460.00" y="401.60" font-size="2.5" fill="#1B222A">diagnostic evaluated-material colours, not a photoreal rendering; cut poche is a flat</text>
-<text x="460.00" y="405.00" font-size="2.5" fill="#1B222A">cut-plane fill.</text>
+<text x="460.00" y="398.20" font-size="2.5" fill="#1B222A">Deterministic SVG: no wall clock, timestamps or external assets; the drawing date is</text>
+<text x="460.00" y="401.60" font-size="2.5" fill="#1B222A">printed only when the author declares one, otherwise undated. Flat colours are diagnostic</text>
+<text x="460.00" y="405.00" font-size="2.5" fill="#1B222A">evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill.</text>
 </svg>

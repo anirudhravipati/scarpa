@@ -743,28 +743,34 @@
 <text x="460.00" y="41.50" font-size="9.0" font-weight="700" fill="#1B222A">A101</text>
 <text x="460.00" y="47.10" font-size="3.5" font-weight="700" fill="#1B222A">HAPCo House, 644 Lanai Avenue reconstruction: plan, cross</text>
 <text x="460.00" y="51.80" font-size="3.5" font-weight="700" fill="#1B222A">section, elevation -Y and door/window schedule</text>
-<text x="460.00" y="102.64" font-size="2.5" fill="#4B5560">Project / building</text>
-<text x="460.00" y="106.04" font-size="2.5" fill="#1B222A">hapco-house-26-4 — HAPCo House, 644 Lanai Avenue (HABS HI-547): documented</text>
-<text x="460.00" y="109.44" font-size="2.5" fill="#1B222A">reconstruction from published dimensions, not a survey</text>
-<text x="460.00" y="139.06" font-size="2.5" fill="#4B5560">Model</text>
-<text x="460.00" y="142.46" font-size="2.5" fill="#1B222A">schema v6 | design 5edc9313d1a6 | units: m, m2, m3 | documented reconstruction from</text>
-<text x="460.00" y="145.86" font-size="2.5" fill="#1B222A">published dimensions — not a survey; not the real building</text>
-<text x="460.00" y="175.48" font-size="2.5" fill="#4B5560">Scales</text>
-<text x="460.00" y="178.88" font-size="2.5" fill="#1B222A">exact scale 1:100 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>
-<text x="460.00" y="208.50" font-size="2.5" fill="#4B5560">Panels</text>
-<text x="460.00" y="211.90" font-size="2.5" fill="#1B222A">Plan — Raised living floor, horizontal cut at z = 2.381 m — 1:100 | Section — x = 4.450 m,</text>
-<text x="460.00" y="215.30" font-size="2.5" fill="#1B222A">looking toward -X — 1:100 | Elevation — looking toward +Y from -Y (direction -Y) — 1:100 |</text>
-<text x="460.00" y="218.70" font-size="2.5" fill="#1B222A">Door/window schedule — declared openings</text>
-<text x="460.00" y="272.94" font-size="2.5" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
-<text x="460.00" y="276.34" font-size="2.5" fill="#1B222A">Garage floor (lower datum) +0.000 m; Raised living floor +1.181 m; Wall plate +3.569 m;</text>
-<text x="460.00" y="279.74" font-size="2.5" fill="#1B222A">Roof ridge +4.966 m</text>
-<text x="460.00" y="333.98" font-size="2.5" fill="#4B5560">Register</text>
-<text x="460.00" y="337.38" font-size="2.5" fill="#1B222A">FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not</text>
-<text x="460.00" y="340.78" font-size="2.5" fill="#1B222A">a survey; not the real building</text>
+<text x="460.00" y="87.40" font-size="2.5" fill="#4B5560">Project / building</text>
+<text x="460.00" y="90.80" font-size="2.5" fill="#1B222A">hapco-house-26-4 — HAPCo House, 644 Lanai Avenue (HABS HI-547): documented</text>
+<text x="460.00" y="94.20" font-size="2.5" fill="#1B222A">reconstruction from published dimensions, not a survey</text>
+<text x="460.00" y="116.20" font-size="2.5" fill="#4B5560">Model</text>
+<text x="460.00" y="119.60" font-size="2.5" fill="#1B222A">schema v6 | design 5edc9313d1a6 | units: m, m2, m3 | documented reconstruction from</text>
+<text x="460.00" y="123.00" font-size="2.5" fill="#1B222A">published dimensions — not a survey; not the real building</text>
+<text x="460.00" y="145.00" font-size="2.5" fill="#4B5560">Scales</text>
+<text x="460.00" y="148.40" font-size="2.5" fill="#1B222A">exact scale 1:100 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>
+<text x="460.00" y="170.40" font-size="2.5" fill="#4B5560">Panels</text>
+<text x="460.00" y="173.80" font-size="2.5" fill="#1B222A">Plan — Raised living floor, horizontal cut at z = 2.381 m — 1:100 | Section — x = 4.450 m,</text>
+<text x="460.00" y="177.20" font-size="2.5" fill="#1B222A">looking toward -X — 1:100 | Elevation — looking toward +Y from -Y (direction -Y) — 1:100 |</text>
+<text x="460.00" y="180.60" font-size="2.5" fill="#1B222A">Door/window schedule — declared openings</text>
+<text x="460.00" y="202.60" font-size="2.5" fill="#4B5560">Paper</text>
+<text x="460.00" y="206.00" font-size="2.5" fill="#1B222A">A2 — 594 x 420 mm landscape</text>
+<text x="460.00" y="228.00" font-size="2.5" fill="#4B5560">Revision</text>
+<text x="460.00" y="231.40" font-size="2.5" fill="#1B222A">not claimed</text>
+<text x="460.00" y="253.40" font-size="2.5" fill="#4B5560">Date</text>
+<text x="460.00" y="256.80" font-size="2.5" fill="#1B222A">undated</text>
+<text x="460.00" y="295.80" font-size="2.5" fill="#4B5560">Datums (declared levels, +Z up, metres)</text>
+<text x="460.00" y="299.20" font-size="2.5" fill="#1B222A">Garage floor (lower datum) +0.000 m; Raised living floor +1.181 m; Wall plate +3.569 m;</text>
+<text x="460.00" y="302.60" font-size="2.5" fill="#1B222A">Roof ridge +4.966 m</text>
+<text x="460.00" y="341.60" font-size="2.5" fill="#4B5560">Register</text>
+<text x="460.00" y="345.00" font-size="2.5" fill="#1B222A">FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not</text>
+<text x="460.00" y="348.40" font-size="2.5" fill="#1B222A">a survey; not the real building</text>
 <text x="460.00" y="370.40" font-size="2.5" fill="#4B5560">Notes</text>
-<text x="460.00" y="373.80" font-size="2.5" fill="#1B222A">Deterministic SVG: no date, wall clock, timestamps or external assets. Flat colours are</text>
-<text x="460.00" y="377.20" font-size="2.5" fill="#1B222A">diagnostic evaluated-material colours, not a photoreal rendering; cut poche is a flat</text>
-<text x="460.00" y="380.60" font-size="2.5" fill="#1B222A">cut-plane fill.</text>
+<text x="460.00" y="373.80" font-size="2.5" fill="#1B222A">Deterministic SVG: no wall clock, timestamps or external assets; the drawing date is</text>
+<text x="460.00" y="377.20" font-size="2.5" fill="#1B222A">printed only when the author declares one, otherwise undated. Flat colours are diagnostic</text>
+<text x="460.00" y="380.60" font-size="2.5" fill="#1B222A">evaluated-material colours, not a photoreal rendering; cut poche is a flat cut-plane fill.</text>
 <line x1="460.00" y1="385.60" x2="580.00" y2="385.60" stroke="#857F72" stroke-width="0.25"/>
 <text x="460.00" y="389.80" font-size="2.5" fill="#4B5560">Materials — flat diagnostic colour key</text>
 <rect x="460.00" y="391.80" width="4.00" height="3.00" fill="#76B7B2" stroke="#1B222A" stroke-width="0.18"/>
@@ -775,26 +781,26 @@
 <line x1="461.70" y1="391.80" x2="461.70" y2="394.80" stroke="#20262C" stroke-width="0.13"/>
 <line x1="462.60" y1="391.80" x2="462.60" y2="394.80" stroke="#20262C" stroke-width="0.13"/>
 <line x1="463.50" y1="391.80" x2="463.50" y2="394.80" stroke="#20262C" stroke-width="0.13"/>
-<text x="465.60" y="394.60" font-size="2.5" fill="#1B222A">wood-cladding</text>
+<text x="465.60" y="394.60" font-size="2.5" fill="#1B222A">wood-cladding — 152.4 mm</text>
 <rect x="460.00" y="395.60" width="4.00" height="3.00" fill="#F28E2B" stroke="#1B222A" stroke-width="0.18"/>
 <line x1="460.00" y1="396.00" x2="464.00" y2="396.00" stroke="#20262C" stroke-width="0.13"/>
 <line x1="460.00" y1="396.90" x2="464.00" y2="396.90" stroke="#20262C" stroke-width="0.13"/>
 <line x1="460.00" y1="397.80" x2="464.00" y2="397.80" stroke="#20262C" stroke-width="0.13"/>
-<text x="465.60" y="398.40" font-size="2.5" fill="#1B222A">wood-floor</text>
+<text x="465.60" y="398.40" font-size="2.5" fill="#1B222A">wood-floor — 150 mm</text>
 <rect x="460.00" y="399.40" width="4.00" height="3.00" fill="#5B8FC7" stroke="#1B222A" stroke-width="0.18"/>
 <line x1="460.00" y1="400.34" x2="460.94" y2="399.40" stroke="#20262C" stroke-width="0.13"/>
 <line x1="460.00" y1="401.96" x2="462.56" y2="399.40" stroke="#20262C" stroke-width="0.13"/>
 <line x1="461.19" y1="402.40" x2="464.00" y2="399.59" stroke="#20262C" stroke-width="0.13"/>
 <line x1="462.82" y1="402.40" x2="464.00" y2="401.22" stroke="#20262C" stroke-width="0.13"/>
-<text x="465.60" y="402.20" font-size="2.5" fill="#1B222A">concrete</text>
+<text x="465.60" y="402.20" font-size="2.5" fill="#1B222A">concrete — 100 mm</text>
 <rect x="460.00" y="403.20" width="4.00" height="3.00" fill="#9C755F" stroke="#1B222A" stroke-width="0.18"/>
 <line x1="460.00" y1="403.65" x2="464.00" y2="403.65" stroke="#20262C" stroke-width="0.13"/>
 <line x1="460.00" y1="404.80" x2="464.00" y2="404.80" stroke="#20262C" stroke-width="0.13"/>
 <line x1="460.00" y1="405.95" x2="464.00" y2="405.95" stroke="#20262C" stroke-width="0.13"/>
-<text x="465.60" y="406.00" font-size="2.5" fill="#1B222A">clear-glass</text>
+<text x="465.60" y="406.00" font-size="2.5" fill="#1B222A">clear-glass — 24 mm</text>
 <rect x="460.00" y="407.00" width="4.00" height="3.00" fill="#A4576E" stroke="#1B222A" stroke-width="0.18"/>
 <line x1="460.00" y1="408.52" x2="461.48" y2="410.00" stroke="#20262C" stroke-width="0.13"/>
 <line x1="460.46" y1="407.00" x2="463.46" y2="410.00" stroke="#20262C" stroke-width="0.13"/>
 <line x1="462.44" y1="407.00" x2="464.00" y2="408.56" stroke="#20262C" stroke-width="0.13"/>
-<text x="465.60" y="409.80" font-size="2.5" fill="#1B222A">corrugated-metal</text>
+<text x="465.60" y="409.80" font-size="2.5" fill="#1B222A">corrugated-metal — 100 mm</text>
 </svg>
