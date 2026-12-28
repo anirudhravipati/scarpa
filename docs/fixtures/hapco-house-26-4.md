@@ -40,9 +40,22 @@ signed off: A7 review and Consultant D-scoring are outstanding.
 
 Every printed dimension below is a **FACT** cited to the sheet; every
 unprinted modelling choice is a labelled **ESTIMATE**. The ledger holds
-**15 published facts** and **7 estimates** → every output prints
-`FACTS 15 / DERIVED n / ESTIMATES 7; reconstruction from published dimensions
-— not a survey; not the real building`.
+**15 published facts** and **7 estimates** → every register-carrying output
+(the three schedules in text and SVG, both sheets and every diagnostic render
+caption) prints `FACTS 15 / DERIVED n / ESTIMATES 7; reconstruction from
+published dimensions — not a survey; not the real building`. (`scarpa load`
+and the default element report print geometry/quantity reports with no
+register line: they are not documentation outputs and assert no fact count.)
+
+**Record identity (not a ledger entry, not a measured fact).** The record
+names Hawaiian Pineapple Company (HAPCo) Ltd. House No. 26-4, **644 Lanai
+Avenue, Lanai City, Maui County, HI** — HABS HI-547 / LOC record `hi0934`.
+The street address is the LOC record location as recorded in the Archivist
+Golden Planning Corpus brief `c1a336a6` rev 10 (§12.1) and the Consultant P1
+fixture acceptance criteria brief `0fde4aed` rev 5 (GP-01b heading); it was
+not read from the sheet-2 drawing text, is not a dimension and carries no
+`source_facts` ledger entry (the model's `site.location` string carries it as
+the record location only).
 
 ### Published facts (FACT — each an entry of `source_facts` with basis `PublishedFact`)
 
@@ -158,9 +171,9 @@ pass; it is what the model and its outputs evidence today.
 | **A1 — Setting-out and identity** | **PASS with notes** | Name states the building, the survey record and "documented reconstruction from published dimensions, not a survey". Representation `DocumentedReconstruction` on every geometry source; 15 FACT ledger entries cited to HABS HI-547 sheet 2 of 3 (LOC hi0934). Four ordered named levels (garage, living, plate, ridge). Grids are declared reconstruction plan-band labels from the printed chains — **not** HABS grid bubbles. Units: integer micrometres, metres on output. **Site north is not declared and not invented**: elevations are named +X/−X/+Y/−Y only (see §5). |
 | **A2 — Plan organisation metrics** | **Unchecked (rooms pending)** | Only the two declared floor-plate zones exist (45.206 + 17.032 = 62.239 m²; closes with the gross rectangle oracle). No rooms, no adjacency graph, no served/servant classification, no circulation: room layout waits on the 14 HABS data pages, and inventing rooms would be unlabelled ESTIMATE. Area closure on the declared zones: PASS. Room counts/areas, windowless-habitable-room, circulation %: Unchecked. |
 | **A3 — Typology / programme conformance** | **Unchecked (rooms pending); NDSS inapplicable** | Rooms printed on the sheet (100–106 + closets) are recorded as facts but not modelled. NDSS: `Unchecked(inapplicable jurisdiction)` (US dwelling). Scored against this fixture's own facts (~62.24 m² gross), not the 100–160 m² archetype brief. |
-| **A4 — Documentation completeness** | **PASS for the P1 core + A4 completion set** | Plan cut at living + 1.2 m (`plan:living:1200`), two sections (`section:x:4450:-x` through the gable; `section:y:1000:-y` longitudinal), all **four principal elevations** (`elevation:-y`, `+y`, `+x`, `-x`), declared level datum lines, door/window schedule (3 rows: 1 door, 2 windows), space-zone schedule, element takeoff, and two A2 sheets with titleblock, register line and exact 1:100 scales (A101 general arrangement + openings schedule; A201 four elevations). Rows/values are computed from the model. Dimension strings, grid bubbles, door swings and sill/head graphics remain unimplemented (typed as not modelled, see §5). |
+| **A4 — Documentation completeness** | **PASS for the P1 core + A4 completion set** | Plan cut at living + 1.2 m (`plan:living:1200`), two sections (`section:x:4450:-x` through the gable; `section:y:1000:-y` longitudinal), all **four principal elevations** (`elevation:-y`, `+y`, `+x`, `-x`), declared level datum lines, door/window schedule (3 rows: 1 door, 2 windows), space-zone schedule, element takeoff, and two A2 sheets with titleblock, register line and exact 1:100 scales (A101 general arrangement + openings schedule; A201 four elevations). Rows/values are computed from the model. **Panel placement**: a Phase 3 successor fix removed a double `min_u` subtraction in `render_view_panel` (the `Projector` already subtracts `min_u`/`max_v`) that had pushed the A201 +Y elevation 57.32 mm past its panel's right border and left the section panels of A101 off-centre (+7.24 mm here, +9.00 mm in ordinary-house A101); A201 and both A101 sheets were regenerated and a test now verifies every panel polygon lies inside its panel rectangle, centred, with positive size — the A4 PASS is sustained only after this fix. Dimension strings, grid bubbles, door swings and sill/head graphics remain unimplemented (typed as not modelled, see §5). |
 | **A5 — Fabric / assembly truth** | **PASS with notes** | Finish notes are FACT (`corrugated-metal` roof, wood boards cladding, wood floor, concrete garage floor). Every element has a declared single-surface `FixedEnvelope` recipe; wall thickness, roof-band thickness, slab depths and opening sizes are labelled ESTIMATE; glazing panes are a declared infill layer with proxy flag ("not a glazed-unit specification") and no frame/sill/head/jamb is claimed. No roof build-up order is claimed (not published), no structural members are invented. |
-| **A6 — Provenance, labelling and metrics honesty** | **PASS with notes** | Every authored dimension is FACT (cited), DERIVED arithmetic, or a labelled ESTIMATE ledger entry. Every output carries `FACTS 15 / DERIVED n / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building`; diagnostic captions state the representation and ledger counts; sheet titleblock Model line says `documented reconstruction from published dimensions — not a survey; not the real building`. No "nominal" or "surveyed" claim appears anywhere. Estimate-share: 7 of 22 ledger entries; the thickness-derived volumes and all opening sizes depend on ESTIMATEs and are therefore indicative. |
+| **A6 — Provenance, labelling and metrics honesty** | **PASS with notes** | Every authored dimension is a FACT (cited), DERIVED arithmetic, or a labelled ESTIMATE ledger entry. Every register-carrying output — the three schedules (text and SVG), both sheets and every diagnostic render caption — carries `FACTS 15 / DERIVED n / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building`; `scarpa load` and the default element report print element/quantity reports with no register line (the register rule scopes documentation outputs, not raw reports); diagnostic captions state the representation and ledger counts; the sheet titleblock Model line says `documented reconstruction from published dimensions — not a survey; not the real building`. No "nominal" or "surveyed" claim appears anywhere. Estimate-share: 7 of 22 ledger entries; the thickness-derived volumes and all opening sizes depend on ESTIMATEs and are therefore indicative. |
 | **A7 — Review decision and record** | **PENDING** | Requires Staff Architect (architecture), Consultant (engineering/D-score) and Archivist (sources) sign-off; pinned to commit and design digest `89db5298cc1c`. Not self-signed. |
 
 ### Consultant checks where computable (author's note; the Consultant scores D1–D9)
@@ -183,6 +196,22 @@ pass; it is what the model and its outputs evidence today.
   the straight stair, the raised-floor posts, the lower garage/basement
   enclosure and closets wait on the 14 HABS data pages. The model declares two
   floor-plate zones only; no room area is claimed.
+- **FixedEnvelope non-datum faces draw neutral.** A `FixedEnvelope` stack
+  colours only its declared datum face (the thickest-layer material); its
+  opposite and side faces draw in the neutral role colour
+  (`unmapped / neutral face`) until a later phase colours them from the
+  declared stack. Every HAPCo wall declares its local −Y face as datum, so the
+  +Y, +X and −X elevations (which see opposite faces) show neutral grey walls
+  beside the teal `wood-cladding` of the profile-extruded gable triangles in
+  the same elevation; `wall-minus-y`'s datum is its outer face. The neutral
+  wall faces state honestly that no build-up is claimed on those surfaces.
+- **Wall datum faces and pane placement.** `wall-minus-y` declares its local
+  −Y datum on the outer (exterior) face, so `door-lanai` and `window-minus-y`
+  panes sit flush at the outer face. `wall-plus-y` (and the two end walls)
+  declare their local −Y datum on their *interior* face, so `window-plus-y`'s
+  pane sits at the interior face of `wall-plus-y`. The caption "flush at
+  declared host datum (-Y)" is honest for all three because the datum is the
+  declared host face, never presumed exterior.
 - **No compass names.** No site north is declared or interpreted
   (`Site.north_azimuth_millidegrees` is retained legacy metadata no kernel
   reads); elevations are named by world direction (`elevation:-y` / `+y` /

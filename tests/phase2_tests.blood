@@ -1361,9 +1361,13 @@ test "datum labels stay clear of geometry: standalone left gutter and sheet marg
         scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
     ]
     let sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "Annotation layout probe", panels: panels })?
-    assert sheet.svg.contains("<text x=\"276.98\" y=\"135.40\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
-    assert sheet.svg.contains("<text x=\"278.43\" y=\"105.40\" font-size=\"2.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
-    assert sheet.svg.contains("<text x=\"286.38\" y=\"78.40\" font-size=\"2.5\" fill=\"#4B5560\">Roof +5.700 m</text>")
+    // The Phase 3 successor re-centred the section panel (its projected u has
+    // a negative minimum): labels moved 9.00 mm left from 276.98 / 278.43 /
+    // 286.38 mm; they still sit in the left panel margin, right-aligned
+    // before the datum line start and clear of the section geometry.
+    assert sheet.svg.contains("<text x=\"267.98\" y=\"135.40\" font-size=\"2.5\" fill=\"#4B5560\">Ground floor +0.000 m</text>")
+    assert sheet.svg.contains("<text x=\"269.43\" y=\"105.40\" font-size=\"2.5\" fill=\"#4B5560\">Upper floor +3.000 m</text>")
+    assert sheet.svg.contains("<text x=\"277.38\" y=\"78.40\" font-size=\"2.5\" fill=\"#4B5560\">Roof +5.700 m</text>")
     assert !sheet.svg.contains("fill=\"#FFFFFF\"/>")
     // Plan grid labels are single characters at the line ends, outside geometry.
     assert sheet.svg.contains("<text x=\"30.23\" y=\"60.38\" font-size=\"2.5\" fill=\"#4B5560\">A</text>")

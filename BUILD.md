@@ -452,8 +452,10 @@ plan/axonometric/top renders and wall/wave renders are unchanged.
   `knockout_rect` are replaced by `annotation_label_position`; neither the
   diagnostic document nor the sheet panel path emits a mask rectangle. Sheet
   panels keep the same right-aligned margin placement and their output is
-  byte-identical (A101 section labels still at x = 276.98 / 278.43 / 286.38 mm,
-  no knockout rects).
+  byte-identical (A101 section labels still at x = 276.98 / 278.43 / 286.38 mm
+  at this commit — the Phase 3 successor re-centres the sheet panels and moves
+  those labels 9.00 mm left to 267.98 / 269.43 / 277.38 mm; see the Phase 3
+  successor section below; no knockout rects).
 - **Committed SVGs changed by this commit:** only
   `docs/renders/ordinary-house-section-x6m.svg` and
   `docs/renders/ordinary-house-elevation.svg` — regenerated with the gutter

@@ -238,7 +238,17 @@ renderer never evaluates source formulas independently.
   material (for example the wave-field fixture's sinusoidal thickness field and
   striped neutral field materials, arriving as four flat cell-top levels and
   alternating stripes). Legend wording: `FixedEnvelope: projected fields, not a
-  coupled build-up; cut faces stay neutral.`
+  coupled build-up; cut faces stay neutral.` **Non-datum faces draw neutral:**
+  only the declared datum face of a FixedEnvelope stack carries a material
+  colour; its opposite and side faces have no evaluated material mapping and
+  draw in the neutral role colour (`unmapped / neutral face`). A vertical wall
+  declares its local −Y face as datum, so an elevation that sees the opposite
+  side of a FixedEnvelope wall reads neutral grey while profile-extrusion
+  elements in the same view keep their first declared layer colour (for example
+  the HAPCo fixture: neutral wall faces beside teal `wood-cladding` gable
+  triangles in the +X/−X elevations). Colouring the opposite face from the
+  declared stack is a later-phase change; until then the neutral face is the
+  honest statement that no build-up is claimed on that surface.
 - **General geometry (Phase 1)**: profile extrusions (lines, arcs, holes),
   arbitrary-yaw boxes and cut faces become convex planar Scene polygons (side
   quads per tessellated ring edge, triangulated caps, rotated rectangles).

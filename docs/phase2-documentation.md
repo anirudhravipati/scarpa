@@ -164,7 +164,12 @@ in a deterministic grid, and a 128 mm titleblock column.
   sheet, centred in its panel with millimetre stroke widths, dashed declared
   datum/grid annotations and an exact-scale bar with the scale label). A
   view that does not fit its panel fails typed `Unsupported` (feature
-  `sheet view scale`) — it is never rescaled, clipped or distorted.
+  `sheet view scale`) — it is never rescaled, clipped or distorted. (Phase 3
+  successor: `render_view_panel` had been subtracting `min_u` twice — once in
+  the `Projector`, which every projection path already reads, and again in
+  `ox` — so panels whose projected u had a negative minimum were shifted
+  right; `ox` is now `rect_x + (rect_w - need_w) * 0.5` and every panel is
+  centred. See [phase3-p1-exit.md](phase3-p1-exit.md).)
 - `SheetPanel.Schedule { kind }` — a compact table of the spaces, openings
   or takeoff schedule computed from the model; a schedule with too many rows
   for its panel fails typed `Unsupported` (feature `sheet schedule fit`)
@@ -306,7 +311,11 @@ Committed Phase 2 artifacts (all byte-checked against regeneration by
   schedule": plan cut `plan:ground:1200` at 1:100, section
   `section:x:6000:-x` at 1:100 and the door/window schedule;
   `FACTS 0 / DERIVED 30 / ESTIMATES 0`; the section datum labels sit in the
-  left panel margin, right-aligned before the datum line start.
+  left panel margin, right-aligned before the datum line start. (Phase 3
+  successor re-centred the section panel: its polygon x range moved 9.00 mm
+  left from 310.25..392.25 to 301.25..383.25 mm and the datum labels from
+  x = 276.98 / 278.43 / 286.38 to 267.98 / 269.43 / 277.38 mm; the plan panel
+  and every other artifact are unchanged.)
 
 ## 7. Provenance register
 

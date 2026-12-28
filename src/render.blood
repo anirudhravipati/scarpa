@@ -1490,7 +1490,13 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
     if need_w > rect_w - 0.5 || need_h > rect_h - 0.5 {
         fail .Unsupported { feature: "sheet view scale", detail: "view ${view.view_id} needs ${fmt_fixed(need_w, 1)} x ${fmt_fixed(need_h, 1)} mm at 1:${scale_denominator} and does not fit its ${fmt_fixed(rect_w, 1)} x ${fmt_fixed(rect_h, 1)} mm panel; use a larger scale denominator or fewer panels" }
     }
-    let ox = rect_x + (rect_w - need_w) * 0.5 - min_u * mm_per_m
+    // The projector subtracts `min_u`/`max_v` inside projection (project_x,
+    // project_point_m, screen_poly_from_scene all read `projector.min_u` and
+    // `projector.max_v`), so the origin offset here must NOT subtract `min_u`
+    // again: doing so shifted any panel whose projected u had a negative
+    // minimum right by |min_u| * mm_per_m and pushed geometry past its panel
+    // border. `render_scene`'s own `ox` has the same form.
+    let ox = rect_x + (rect_w - need_w) * 0.5
     let oy = rect_y + (rect_h - need_h) * 0.5
     let projector = Projector {
         rx: view.right.x, ry: view.right.y, rz: view.right.z,

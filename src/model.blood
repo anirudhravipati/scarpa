@@ -221,7 +221,7 @@ fn validate_source_facts(building: Building) -> () fails { ModelError } {
         fail .InvalidModel { detail: "a documented-reconstruction geometry source requires at least one published-fact entry in the model source ledger" }
     }
     if !reconstruction_source && building.source_facts.len() > 0 {
-        fail .InvalidModel { detail: "declared source facts require a documented-reconstruction geometry source; a nominal model asserts no published facts" }
+        fail .InvalidModel { detail: "declared source facts require a documented-reconstruction geometry source; a nominal or as-built model asserts no published facts" }
     }
 }
 

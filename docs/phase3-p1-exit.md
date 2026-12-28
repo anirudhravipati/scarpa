@@ -52,7 +52,22 @@ adds the other three cardinal sides and keeps the existing view unchanged.
 - **Sheets.** `SheetPanel.View` accepts the new views; panel captions name the
   look direction and the side seen, and the −Y caption is unchanged. A sheet
   with all four elevations is covered by tests and by the committed HAPCo
-  A201 sheet.
+  A201 sheet. **Successor fix (Staff Architect HOLD):** `render_view_panel`
+  subtracted `min_u` a second time in its `ox` origin (`… - min_u * mm_per_m`;
+  the `Projector` already subtracts `min_u`/`max_v` inside every projection
+  path), so any panel whose projected u had a negative minimum shifted right
+  by `|min_u| × mm_per_m` — the HAPCo A201 +Y elevation spilled 57.32 mm past
+  its panel's right border, and the section panels of HAPCo A101 (+7.24 mm)
+  and the ordinary-house A101 (+9.00 mm, pre-existing from Phase 2) sat
+  off-centre. `ox = rect_x + (rect_w - need_w) * 0.5` now centres every
+  panel; the three sheets were regenerated and a test asserts every panel
+  polygon lies inside its panel rectangle, centred, with positive size. Old →
+  new panel polygon x ranges (mm): A201 +Y 175.44..286.82 → 64.06..175.44,
+  +X 314.31..384.67 → 307.07..377.43, −X 147.69..218.05 → 84.57..154.93, −Y
+  unchanged 286.56..397.94; HAPCo A101 section 314.31..384.67 →
+  307.07..377.43; ordinary-house A101 section 310.25..392.25 → 301.25..383.25
+  (its datum labels x 276.98 / 278.43 / 286.38 → 267.98 / 269.43 / 277.38).
+  No model, digest, diagnostic render or schedule changed.
 - **Committed ordinary-house renders.** The −Y render
   (`docs/renders/ordinary-house-elevation.svg`) is byte-unchanged; three new
   renders were generated from the same model:
@@ -134,7 +149,9 @@ Schema v5 changes only the `schema_version` line of persisted models:
 - `docs/renders/ordinary-house-sheet-a101.svg` — the titleblock `schema v4`
   → `v5` (one line); `FACTS 0 / DERIVED 30 / ESTIMATES 0` unchanged.
 - The five earlier ordinary-house diagnostic renders, the wall and wave-field
-  SVGs, and the sheet panel geometry are byte-identical.
+  SVGs, and the schedule outputs are byte-identical. (After the successor
+  panel-centring fix the three committed sheets — ordinary-house A101, HAPCo
+  A101 and HAPCo A201 — were regenerated; see §1 and §6.)
 
 ## 3. GP-01b — HAPCo House No. 26-4 (HABS HI-547)
 
@@ -222,8 +239,8 @@ takeoff.txt` p50 60.8 ms (45.8–78.8 ms, ≤ 6.0 MB); `sheet … A201 (four
 elevations)` p50 61.8 ms (46.4–79.0 ms, ≤ 6.8 MB).
 
 The full native suite (`BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching
---engine native --timeout 120`) runs in about 11 s wall clock for 177 tests
-(measured at this head: 10.6 s; 165 tests on main took 11.4 s including
+--engine native --timeout 120`) runs in about 11 s wall clock for 178 tests
+(measured at the successor head; 165 tests on main took 11.4 s including
 compilation of the test binaries); no test exceeded the 120 s per-test
 timeout. Numbers are one host's recording, not a benchmark claim.
 
@@ -234,11 +251,28 @@ timeout. Numbers are one host's recording, not a benchmark claim.
 - `blood lint src tests` → `ok: 0 lint findings`
 - `blood build -o build\scarpa-phase3.exe` → `ok: built scarpa.cli.main`
 - `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching --engine native --timeout 120`
-  → **177 of 177 passed** (165 at main 903558e; 12 added: 6 for the four
-  elevations, 3 for the provenance channel and 3 for the GP-01b fixture).
+  → **178 of 178 passed** (165 at main 903558e; 12 added in the three feature
+  commits — 6 for the four elevations, 3 for the provenance channel and 3 for
+  the GP-01b fixture — and 1 added in the successor commit for sheet panel
+  containment/centring).
 - All committed artifacts (ordinary-house and wave-field models, schedules,
   sheets, renders; HAPCo model, renders, schedules, sheets) are byte-identical
-  to regenerated output by tests.
+  to regenerated output by tests; the successor fix re-centred the three
+  committed sheets and left every other committed artifact byte-identical.
+- **Successor commit (sheet panel centring).** Fixed the Staff Architect HOLD:
+  removed the duplicate `min_u` subtraction from `render_view_panel`'s `ox`
+  (`src/render.blood`), regenerated HAPCo A201, HAPCo A101 and ordinary-house
+  A101 (old → new panel polygon positions in §1), added the panel-containment
+  test (every polygon inside `rect_x..rect_x+rect_w` × `rect_y..rect_y+rect_h`,
+  centred, positive size, with synthetic positive controls), updated the
+  ordinary-house A101 datum-label positions in `tests/phase2_tests.blood`, and
+  applied the cheap doc nits: README FACT/ESTIMATE and opening-placeholder
+  wording, the fixture A6 register scope (register-carrying outputs only),
+  the address citation to the Archivist brief in the fixture register, the
+  `FixedEnvelope` non-datum neutral-face note in `docs/render.md`, the +Y wall
+  interior-datum note, and the as-built wording of the fact-ledger rejection
+  detail (`a nominal or as-built model asserts no published facts`). The
+  fixture A4 row is now sustained by a passing panel-containment test.
 
 ## 7. What this does and does not claim
 

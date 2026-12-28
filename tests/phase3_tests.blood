@@ -843,3 +843,175 @@ test "GP-01b committed HAPCo model, renders, schedules and sheets are byte-ident
         assert generated.to_json()? == std.sys.Fs.read_text(HAPCO_JSON)?
     }
 }
+
+// -------------------------------------------- sheet panel containment ----
+
+/// One sheet panel cell rectangle with the bounding box of every `<polygon>`
+/// drawn between that cell rect and the next (schedule panels carry none).
+struct PanelBox {
+    index: u64,
+    rect_x: f64,
+    rect_y: f64,
+    rect_w: f64,
+    rect_h: f64,
+    polygon_count: u64,
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+}
+
+fn parse_signed_f64(text: str) -> f64 {
+    if text.starts_with("-") {
+        let rest = text[1..text.len()].clone()
+        -(std.num.parse_f64(rest) ?? 0.0)
+    } else {
+        std.num.parse_f64(text) ?? 0.0
+    }
+}
+
+/// Number in the quoted attribute that follows `marker` on `line`.
+fn svg_attr_f64(line: str, marker: str) -> f64 {
+    let at = find_after(line, marker)
+    if at == 0 { return 0.0 }
+    let rest = line[at + marker.len()..line.len()].clone()
+    let quote = find_after(rest, "\"")
+    if quote == 0 { return 0.0 }
+    parse_signed_f64(rest[0..quote].clone())
+}
+
+/// Panel cell rectangles (`<rect ... fill="#FFFFFF" stroke="#B9B3A6"
+/// stroke-width="0.25"/>`) and the bounding box of all `<polygon>` coordinates
+/// drawn between one cell rect and the next.
+fn panel_boxes(svg: str) -> Vec<PanelBox> {
+    let out: Vec<PanelBox> = []
+    let cur: i64 = -1
+    for line in svg.split("\n") {
+        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"") {
+            out.push(PanelBox {
+                index: out.len(),
+                rect_x: svg_attr_f64(line, "x=\""),
+                rect_y: svg_attr_f64(line, "y=\""),
+                rect_w: svg_attr_f64(line, "width=\""),
+                rect_h: svg_attr_f64(line, "height=\""),
+                polygon_count: 0,
+                min_x: 1.0e12,
+                max_x: -1.0e12,
+                min_y: 1.0e12,
+                max_y: -1.0e12,
+            })
+            cur = out.len().to_i64() - 1
+        } else if line.starts_with("<polygon points=\"") && cur >= 0 {
+            let idx = cur.to_u64()
+            let start = find_after(line, "points=\"")
+            if start > 0 {
+                let body = line[start + 8..line.len()].clone()
+                let end = find_after(body, "\"")
+                if end > 0 {
+                    out[idx].polygon_count = out[idx].polygon_count + 1
+                    for pair in body[0..end].clone().split(" ") {
+                        if !pair.is_empty() {
+                            let comma = find_after(pair, ",")
+                            if comma > 0 {
+                                let px = parse_signed_f64(pair[0..comma].clone())
+                                let py = parse_signed_f64(pair[comma + 1..pair.len()].clone())
+                                if px < out[idx].min_x { out[idx].min_x = px }
+                                if px > out[idx].max_x { out[idx].max_x = px }
+                                if py < out[idx].min_y { out[idx].min_y = py }
+                                if py > out[idx].max_y { out[idx].max_y = py }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every polygon vertex of the panel lies inside its cell rectangle (0.005 mm
+/// rounding allowance).
+fn panel_confined(box: PanelBox) -> bool {
+    box.min_x >= box.rect_x - 0.005 && box.max_x <= box.rect_x + box.rect_w + 0.005
+        && box.min_y >= box.rect_y - 0.005 && box.max_y <= box.rect_y + box.rect_h + 0.005
+}
+
+fn panel_centred(box: PanelBox, tolerance: f64) -> bool {
+    let mid = (box.min_x + box.max_x) * 0.5
+    let rect_mid = box.rect_x + box.rect_w * 0.5
+    std.f64.abs(mid - rect_mid) <= tolerance
+}
+
+fn panel_positive_size(box: PanelBox) -> bool {
+    box.max_x - box.min_x > 1.0 && box.max_y - box.min_y > 1.0
+}
+
+test "sheet view panels are centred inside their panel rectangles and no geometry spills across borders" {
+    // HAPCo A201: four elevation panels. Before the Phase 3 successor fix the
+    // +Y panel spilled to x 175.44..286.82 mm — 57.32 mm past its 229.50 mm
+    // right border — and the +X / -X panels sat 7.24 / 63.12 mm off-centre.
+    let hapco = scarpa.examples.hapco_house_26_4()?
+    let a201 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a201_spec())?
+    let a201_boxes = panel_boxes(a201.svg)
+    assert a201_boxes.len() == 4
+    for i in 0..a201_boxes.len() {
+        assert a201_boxes[i].polygon_count > 0
+        assert panel_confined(a201_boxes[i])
+        assert panel_centred(a201_boxes[i], 0.01)
+        assert panel_positive_size(a201_boxes[i])
+    }
+    // Panel 0 (+Y elevation) in its 10.00..229.50 mm panel: polygon x range
+    // 64.06..175.44 mm; the old 175.44..286.82 spill is gone.
+    assert close(a201_boxes[0].rect_x, 10.0, 0.000_001) && close(a201_boxes[0].rect_x + a201_boxes[0].rect_w, 229.5, 0.000_001)
+    assert a201_boxes[0].max_x <= 229.5 + 0.005
+    assert close(a201_boxes[0].min_x, 64.06, 0.01) && close(a201_boxes[0].max_x, 175.44, 0.01)
+    assert close(a201_boxes[0].min_y, 83.32, 0.01) && close(a201_boxes[0].max_y, 133.98, 0.01)
+    // The other three A201 panels land on their centred positions too.
+    assert close(a201_boxes[1].min_x, 307.07, 0.01) && close(a201_boxes[1].max_x, 377.43, 0.01)
+    assert close(a201_boxes[2].min_x, 84.57, 0.01) && close(a201_boxes[2].max_x, 154.93, 0.01)
+    assert close(a201_boxes[3].min_x, 286.56, 0.01) && close(a201_boxes[3].max_x, 397.94, 0.01)
+    // HAPCo A101: plan (unchanged), section (was +7.24 mm off-centre) and
+    // elevation -Y; the openings schedule panel carries no polygons.
+    let a101 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a101_spec())?
+    let a101_boxes = panel_boxes(a101.svg)
+    assert a101_boxes.len() == 4
+    for i in 0..3 {
+        assert a101_boxes[i].polygon_count > 0
+        assert panel_confined(a101_boxes[i]) && panel_centred(a101_boxes[i], 0.01) && panel_positive_size(a101_boxes[i])
+    }
+    assert a101_boxes[3].polygon_count == 0
+    assert close(a101_boxes[1].min_x, 307.07, 0.01) && close(a101_boxes[1].max_x, 377.43, 0.01)
+    // ordinary-house A101: the section panel was +9.00 mm off-centre (a
+    // pre-existing Phase 2 exposure); it is now centred at 301.25..383.25 mm
+    // in the 232.50..452.00 mm panel.
+    let house = scarpa.examples.ordinary_house()?
+    let oh_panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+    ]
+    let oh = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section and door/window schedule", panels: oh_panels })?
+    let oh_boxes = panel_boxes(oh.svg)
+    assert oh_boxes.len() == 3
+    for i in 0..2 {
+        assert oh_boxes[i].polygon_count > 0
+        assert panel_confined(oh_boxes[i]) && panel_centred(oh_boxes[i], 0.01) && panel_positive_size(oh_boxes[i])
+    }
+    assert close(oh_boxes[1].min_x, 301.25, 0.01) && close(oh_boxes[1].max_x, 383.25, 0.01)
+    assert close(oh_boxes[1].min_y, 79.40, 0.01) && close(oh_boxes[1].max_y, 137.90, 0.01)
+    // Non-vacuous positive control: the old +Y spill polygon (x 175.44..286.82
+    // in the 10.00..229.50 panel) is detected as unconfined and off-centre,
+    // and the schedule panel after it counts zero polygons.
+    let spilled = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"175.44,100.91 175.44,83.32 286.82,83.32 286.82,100.91\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<rect x=\"232.50\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n</svg>"
+    let spilled_boxes = panel_boxes(spilled)
+    assert spilled_boxes.len() == 2
+    assert spilled_boxes[0].polygon_count == 1 && spilled_boxes[1].polygon_count == 0
+    assert !panel_confined(spilled_boxes[0])
+    assert !panel_centred(spilled_boxes[0], 0.01)
+    assert spilled_boxes[0].max_x > spilled_boxes[0].rect_x + spilled_boxes[0].rect_w
+    assert panel_positive_size(spilled_boxes[0])
+    // A degenerate zero-size polygon is refused by the positive-size check.
+    let degenerate = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"50.00,100.00 50.00,100.00 50.00,100.00\" fill=\"#8E7CC3\"/>\n</svg>"
+    let degenerate_boxes = panel_boxes(degenerate)
+    assert degenerate_boxes.len() == 1 && !panel_positive_size(degenerate_boxes[0])
+}
