@@ -259,19 +259,19 @@ WARP (Microsoft Basic Render Driver, 10.0.26100.10248). Goldens: **WARP**
 (`--adapter cpu`). Performance: **RTX 4050** (`--adapter gpu`).
 
 **Built DLL:** `build/scarpa_viewer.dll` sha256
-`8143471446c75430e7ab609472b5240b9b23b11a27c091bcb689dd8edfff549b`,
+`f60967f1a2f1d0edfd316c34b8afb8d08178a2dec581959944b1be85971a69b1`,
 5 652 480 B; `viewer/lib/scarpa_viewer.lib` sha256 `fdc7e63f…7be67`.
 
 | `--frames 120`, 10 warm-up excluded, 1600×1000 DPR 1, `--adapter gpu` | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls | triangles |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| S1 idle ortho (office-archetype) | 0.456 | 0.577 | 0.638 | 829 | 931 | 4 | 4646 |
-| S4 section clip x = 6 m (ordinary-house) | 0.260 | 0.612 | 1.475 | 756 | 839 | 4 | 196 |
-| S6 selected single (office-archetype) | 0.459 | 0.569 | 0.633 | 783 | 884 | 6 | 4646 |
-| B1 fit-all (office-archetype-families) | 0.389 | 0.543 | 0.655 | 756 | 853 | 4 | 4548 |
+| S1 idle ortho (office-archetype) | 0.482 | 0.914 | 1.572 | 749 | 859 | 4 | 4646 |
+| S4 section clip x = 6 m (ordinary-house) | 0.255 | 0.381 | 0.490 | 737 | 811 | 4 | 196 |
+| S6 selected single (office-archetype) | 0.455 | 0.609 | 0.798 | 736 | 838 | 6 | 4646 |
+| B1 fit-all (office-archetype-families) | 0.389 | 0.594 | 0.935 | 785 | 878 | 4 | 4548 |
 
 `load_to_first_frame_ms` is DX12 device creation (~0.75–0.83 s, cold).
 **Cross-adapter parity** (WARP vs GPU, channel diff > 8; budget 0.5 % of
-1 600 000 px): S1 0.184 %, S2 0.005 %, S4 0.001 %, S6 0.182 %. **Determinism:**
+1 600 000 px): S1 0.184 %, S2 0.005 %, S4 0.0007 %, S6 0.182 %. **Determinism:**
 two WARP runs byte-identical for every state's PNG, stable manifest, layout
 and picks. **Peak working set:** ~294 MB GPU / ~175 MB WARP (measured at the
 first milestone). **Pack (`SCN1`)** (`scarpa.viewer_bench`, 5 repeats):

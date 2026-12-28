@@ -550,10 +550,10 @@ RTX 4050, driver 32.0.16.1719):**
 
 | State | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| S1 idle ortho (office-archetype) | 0.456 | 0.577 | 0.638 | 829 | 931 | 4 |
-| S4 section clip x = 6 m (ordinary-house) | 0.260 | 0.612 | 1.475 | 756 | 839 | 4 |
-| S6 selected single (office-archetype) | 0.459 | 0.569 | 0.633 | 783 | 884 | 6 |
-| B1 fit-all (office-archetype-families) | 0.389 | 0.543 | 0.655 | 756 | 853 | 4 |
+| S1 idle ortho (office-archetype) | 0.482 | 0.914 | 1.572 | 749 | 859 | 4 |
+| S4 section clip x = 6 m (ordinary-house) | 0.255 | 0.381 | 0.490 | 737 | 811 | 4 |
+| S6 selected single (office-archetype) | 0.455 | 0.609 | 0.798 | 736 | 838 | 6 |
+| B1 fit-all (office-archetype-families) | 0.389 | 0.594 | 0.935 | 785 | 878 | 4 |
 
 **Capture wall ms per canonical state** (whole `scarpa view --capture-png`
 process on WARP, golden run; includes Blood load/validate/pack + DX12 device
@@ -561,15 +561,15 @@ creation + font rasterisation + render + readback + PNG):
 
 | State | wall ms | State | wall ms |
 | --- | ---: | --- | ---: |
-| S1 idle ortho | 2295 | S9 many-materials | 1722 |
-| S2 idle persp | 1754 | S10 empty | 1643 |
-| S3 zoom top | 1764 | S11 error state | 1778 |
-| S4 section clip | 1488 | S12 motion mid | 1602 |
-| S5 hover | 2164 | S13 DPR 2 (S1) | 2327 |
-| S6 selected | 2232 | S13 DPR 2 (S6) | 2345 |
-| S7 multi-select | 2009 | L1 loading | 2034 |
-| S8 many-materials | 1989 | B1 fit-all | 2056 |
-| | | B2 ×10 zoom | 2113 |
+| S1 idle ortho | 2025 | S10 empty | 1669 |
+| S2 idle persp | 1802 | S11 error state | 1785 |
+| S3 zoom top | 1741 | S12 motion mid | 1779 |
+| S4 section clip | 1794 | S13 DPR 2 (S1) | 2294 |
+| S5 hover | 2082 | S13 DPR 2 (S6) | 2095 |
+| S6 selected | 2081 | L1 loading | 2140 |
+| S7 multi-select | 1997 | B1 fit-all | 2044 |
+| S8 many-materials | 1745 | B2 ×10 zoom | 2125 |
+| S9 many-materials | 1741 | | |
 
 **Other measured facts:**
 
@@ -577,10 +577,10 @@ creation + font rasterisation + render + readback + PNG):
 | --- | ---: |
 | adapters enumerated (`--adapter-probe`) | AMD Radeon 780M Graphics (integrated, 32.0.31033.3) · NVIDIA GeForce RTX 4050 Laptop GPU (discrete, 32.0.16.1719) · Microsoft Basic Render Driver (cpu / WARP, 10.0.26100.10248) |
 | peak working set (S1, 120 frames) | 294 MB GPU · 175 MB WARP (first milestone measurement) |
-| `build/scarpa_viewer.dll` | sha256 `8143471446c75430e7ab609472b5240b9b23b11a27c091bcb689dd8edfff549b`, 5 652 480 B |
+| `build/scarpa_viewer.dll` | sha256 `f60967f1a2f1d0edfd316c34b8afb8d08178a2dec581959944b1be85971a69b1`, 5 652 480 B |
 | `viewer/lib/scarpa_viewer.lib` | sha256 `fdc7e63f6c89791ccc915cf0d40702e7bf7c8e5790d0e2121e8c74d295e7be67`, 2 122 B |
 | GPU↔CPU pick agreement (non-edge samples, 17 states) | 9336 / 9336 |
-| WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %) | S1 0.184 %, S2 0.005 %, S4 0.001 %, S6 0.182 % |
+| WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %) | S1 0.184 %, S2 0.005 %, S4 0.0007 %, S6 0.182 % |
 | repeat-run determinism | WARP: PNG + stable manifest + layout + picks byte-identical for every state |
 
 **Reading it.** The 0.75–0.83 s `load_to_first_frame_ms` is DX12 device
