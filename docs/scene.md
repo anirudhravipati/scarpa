@@ -149,6 +149,43 @@ stack material colour when the element is layered, else `POCHE_COLOUR`
 `#3E4752`), `SectionLayer` for coupled layer bands, and keep
 `ProjectedField`/`NeutralUnmapped` for projected fields and unlayered solids.
 
+## Annotations (Phase 5)
+
+`AnnotationKind` names every annotation the core emits:
+`LevelDatum`, `GridAxis`, `GridBubble`, `DoorSwing`, `WindowReveal`,
+`SpaceTag`, `ViewMarker`, `Dimension`. `SceneAnnotation` carries the primary
+segment `a`/`b`, the secondary points `c`/`d` (anchor chord ends, swing tips,
+second reveal line), a symbol `radius_um`, `detail` (space id, opening id,
+dimension id), `value_um` (measured length), interior spans `span_u_um`/
+`span_v_um` (space tags) and `arc_turn` (±1 quarter turn for a door arc).
+
+The Scene also carries the evaluated data the annotations read:
+`entity_bounds` (per-entity evaluated world bounds), `swings` and `reveals`
+(evaluated door-swing and window-reveal geometry), `space_tags` (declared
+spaces with an authored footprint and a declared level: anchor, spans,
+closed-form area, label texts), `dimensions` (resolved `SceneDimension`s with
+`value_um` computed from the anchors) and `markers` (validated view markers
+with the referenced core view id), plus `entity_stacks` (constant declared
+material stacks for multi-layer profile poche).
+
+`view_annotations` selects per view: level datums (elevations, sections),
+projected grid lines and bubbles (elevations/sections), grid axis lines and
+bubbles, swings, reveals, space tags for the cut level, view markers and
+horizontal dimensions (plans), vertical dimensions (elevations, sections). The
+uncut `top` projection and the axonometric carry no annotations.
+
+In a section view, solids wholly on the kept side are emitted with
+`MaterialRole.BeyondCut` and `fade_colour` (55 % toward white), for axis quads
+and general polygons alike; plans and elevations never emit `BeyondCut`.
+Profile-extrusion cut faces whose constant declared stack has two or more
+layers summing exactly to the extrusion length show evaluated layer bands
+(`CutPoche` with the band's material and layer index; one quad per band on a
+vertical section), like a coupled wall.
+
+Caption clauses are added conditionally: space tags and door-swing/opening
+counts on plans, the marker statement, and the BeyondCut statement plus legend
+note on sections that draw beyond-cut geometry.
+
 ## Semantic face groups
 
 Every evaluated solid contributes all six axis-aligned faces to the
@@ -175,7 +212,7 @@ Every drawn item carries a `MaterialRole`:
 | `ProjectedField` | FixedEnvelope datum field: thickest-layer visualisation, explicitly not a coupled solid | material palette |
 | `NeutralUnmapped` | FixedEnvelope cut faces and any unmapped face | `neutral_colour()` (`#B9C0C7`) |
 | `CutPoche` | Cut-plane poche of a profile extrusion: first declared stack layer colour, or the poche colour when unlayered | material palette / `POCHE_COLOUR` (`#3E4752`) |
-| `BeyondCut` | Reserved beyond-cut styling | never produced |
+| `BeyondCut` | Geometry wholly beyond a section cut plane: the evaluated colour faded 55 % toward white, hairline outline | material palette (faded) |
 
 The 16-slot deterministic material palette (`material_palette`) lives in the
 Scene. A material id hashes to a preferred slot and deterministic forward

@@ -311,6 +311,59 @@ renderer never evaluates source formulas independently.
   `field-material-e`, names `Field material A` ... `E`); no construction
   assembly, real building, place or architect name is claimed.
 
+## Phase 5 annotations, lineweights and sheet pages
+
+The annotation layer draws, from the core Scene (see
+[docs/phase5-annotations.md](phase5-annotations.md) for the full declaration
+model and honesty limits):
+
+- **level datum lines** (unchanged placement and wording since Phase 1/2);
+- **grid axis lines** — dashed lines clipped to the plot or panel; on plans each
+  axis label sits inside a **grid bubble** at the line end (a circle in the
+  panel background colour, ink stroke, placed one radius outside the clipped
+  end and clamped inside the clip rectangle); on elevations and sections a grid
+  family parallel to the view direction whose plane crosses the projected model
+  draws a vertical dashed line with a bubble at its top;
+- **dimensions** — the line between the two anchor coordinates at the declared
+  offset with perpendicular end ticks, and the computed value text (centred
+  below a horizontal line, right-aligned left of a vertical line above its top
+  end). No extension lines are drawn. Horizontal (X/Y) dimensions appear in
+  plan cuts; vertical (Z) dimensions in elevations and sections at a gap left of
+  the drawing;
+- **view markers** — section cut lines (dash-dot) with look arrows at both
+  ends, or elevation arrows outside the plan edge pointing at the plan, with a
+  two-line label carrying the referenced core view id (split at the first `:`);
+- **door swings** (leaf line + quarter arc) and **window reveal lines** for the
+  openings that cross the cut plane;
+- **space tags** — the declared `name (area m²)` label, else the space id, else
+  a bare anchor dot, chosen by fit against the measured interior spans; a full
+  or short tag draws a small plate in the panel background colour behind its
+  text, inside its own declared footprint (a room tag, never a mask over
+  linework).
+
+**Clearance.** Annotation labels never cover drawn geometry: the diagnostic
+reserves an annotation margin (`annotation_overhang`, measured with the
+emitter's own placement arithmetic and `text_width_em`) for marker arrows and
+labels and dimension text, shrinking the fit from that side only when the
+annotations exceed the free plot margin; a sheet panel shifts its geometry
+(datum gutter) but never rescales and fails typed `sheet view annotations` (or
+`sheet view scale`) when a panel or an annotation cannot fit. The scanner in
+`tests/phase5_tests.blood` asserts zero label/polygon overlaps and zero
+out-of-panel labels across the committed SVGs.
+
+**Lineweights.** Cut views use a role-based hierarchy: cut faces (cut caps with
+face group `Cut`, `CutPoche`, `SectionLayer`) heaviest (1.2 px diagnostic,
+0.34 mm sheet), evaluated surface outlines 0.9 px / 0.24 mm, `BeyondCut`
+hairlines 0.5 px / 0.14 mm. Uncut views keep the Phase 0–4 weights.
+
+**BeyondCut.** In a section view, solids wholly on the kept side draw with the
+`BeyondCut` role in their evaluated colour faded 55 % toward white; the caption
+and legend note say so.
+
+**Sheets.** `SheetSpec.page` selects A3/A2/A1/A0 landscape (A2 default, byte
+identical when selected explicitly); the `<title>` metadata names the page.
+Hatch patterns and PDF export are not implemented.
+
 ## Examples
 
 Committed small SVGs live under [`docs/renders/`](renders/):

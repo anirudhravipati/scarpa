@@ -246,6 +246,17 @@ pass; it is what the model and its outputs evidence today.
 - **Opening sizes, positions and the 24 mm clear-glass panes are labelled
   ESTIMATE placeholders**, not published facts; the opening schedule prints
   them as such and the caption calls the panes a 1D conduction proxy.
+- **Phase 5 update (annotation layer):** declared dimensions (length 11.138 m
+  between grids A–D, depth 5.588 m between grids 1–4, wall plate 3.5687 m above
+  the garage datum), grid bubbles and projected grid lines, a declared swing
+  for the lanai door, window reveal lines, view markers for the two committed
+  sections and the four elevations, the two declared plan-zone tags, the
+  `BeyondCut` role with a lineweight hierarchy, exterior/interior assembly
+  designation and sheet page selection are **implemented**; see
+  [docs/phase5-annotations.md](../phase5-annotations.md). The `Roof ridge`
+  level is deliberately **not** marked `Roof (TOS)` (it is the ridge, not the
+  top of structure). Still not modelled: hatch patterns, PDF export, rooms,
+  stair, posts, the enclosed lower storey.
 - **Remaining typed Unsupported / not modelled in this milestone:** room
   detection (none, by design — spaces are declared), compass-named views,
   non-cardinal or cut elevation definitions, dimension strings, grid bubbles,

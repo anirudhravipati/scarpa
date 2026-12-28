@@ -165,10 +165,19 @@ not recorded.
 - **Unsupported in this milestone:** multi-panel schedule sheets that would
   exceed a panel (`schedule openings has 121 rows and does not fit its panel`
   fails typed `Unsupported`; the standalone schedule is committed instead),
-  dimension strings, grid bubbles, door swings, hatch/lineweights, PDF export,
-  sheet size selection, emergent rooms/zones.
+  emergent rooms/zones.
+- **Phase 5 update (annotation layer):** dimension strings (X 38.000 m, Y
+  38.000 m, Z 25.200 m), grid bubbles (5 × 5 families) and projected grid lines
+  on the sections/elevations, one declared swing per `Door` opening (all 106)
+  and window reveal lines, 119 space tags with the id/dot fit fallback for
+  small rooms, section/elevation markers, the `BeyondCut` role with the
+  lineweight hierarchy, the `Roof (TOS)` level kind, exterior/interior
+  assembly designation and sheet page selection (A3/A2/A1/A0) are
+  **implemented**; see [docs/phase5-annotations.md](../phase5-annotations.md).
+  Still not modelled: hatch patterns, PDF export, paginated schedule sheets,
+  families/types/instances.
 
-## 6. Measured timings (this host; D7 evidence in progress)
+## 6. Measured timings (this host; pack D7 table in [docs/performance.md](../performance.md))
 
 Same host as [docs/phase4-p1-fixtures.md](../phase4-p1-fixtures.md) §6 (Windows
 11, Ryzen 7 8845HS, 15.31 GiB RAM), 1 warm-up + 7 timed runs, wall clock via
