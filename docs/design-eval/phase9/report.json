@@ -1,9 +1,9 @@
 {
  "header": {
-  "commit": "8e91deaed974c9f813eb9710533decd5c4b3e9b5",
+  "commit": "f6eda42",
   "branch": "feature/scarpa-phase9-issuable-set",
   "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-phase9\\build\\scarpa-phase9.exe",
-  "built_binary_sha256": "5461320ff987b3c1b790c413641ba480ece488b75d131f9f91c68ef03e9e60f9",
+  "built_binary_sha256": "f178301fd1ac07d1b632c767b1c93f501abbee3b0d16bcc61c52868db5d1891e",
   "blood_version": "blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)",
   "os": "Windows-11-10.0.26300-SP0",
   "edge_version": "159.0.4402.78",
@@ -12,12 +12,12 @@
   "pillow": "12.3.0"
  },
  "summary": {
-  "total": 19,
-  "passed": 15,
-  "failed": 0,
+  "total": 20,
+  "passed": 19,
+  "failed": 1,
   "waived": 0,
-  "not_implemented": 4,
-  "overall": "INCOMPLETE (NOT IMPLEMENTED checks)"
+  "not_implemented": 0,
+  "overall": "FAIL"
  },
  "captures": [
   {
@@ -26,9 +26,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/ordinary-house-sheet-a101.png",
-   "sha256": "c6e5185930127cd3fa356e707ae4260d72d760bc966d47978db4462a8bf3a82f",
-   "bytes": 159320,
-   "capture_ms": 923
+   "sha256": "ce51a1cd89da15e4f3afc333be849089e0cfc42b5cd3b4761ea0d7d6a4d3a57c",
+   "bytes": 156882,
+   "capture_ms": 1261
   },
   {
    "id": "hapco-house-26-4-sheet-a101",
@@ -36,9 +36,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/hapco-house-26-4-sheet-a101.png",
-   "sha256": "3b494a2c23224503a86791d7f1d53d75c01810924625c1ec39766f69cce9a6c5",
-   "bytes": 154494,
-   "capture_ms": 852
+   "sha256": "797ea8f91c02118253469f42ad6df3a6faa6a9d6d39bd5bd25ec3fd83083f163",
+   "bytes": 154210,
+   "capture_ms": 1209
   },
   {
    "id": "hapco-house-26-4-sheet-a201",
@@ -46,9 +46,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/hapco-house-26-4-sheet-a201.png",
-   "sha256": "6f7060382cfa8cb9e31008d5c6d2e3baa4ece2bb1e3a4969f8283faceecb8f7f",
-   "bytes": 143972,
-   "capture_ms": 833
+   "sha256": "700bfd14d09adee437757cccdca28c61575075300f9a21faa7574442852da253",
+   "bytes": 143513,
+   "capture_ms": 1141
   },
   {
    "id": "school-archetype-sheet-a101",
@@ -56,9 +56,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/school-archetype-sheet-a101.png",
-   "sha256": "42484302e66e27c0fe9eef4676096064d440944aad58901054a3b3314b984192",
-   "bytes": 206673,
-   "capture_ms": 932
+   "sha256": "43c6045086baca59b322600645b1d90c4bb51110b8bc77b2433d7b0ec795b802",
+   "bytes": 206171,
+   "capture_ms": 1364
   },
   {
    "id": "school-archetype-sheet-a201",
@@ -66,9 +66,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/school-archetype-sheet-a201.png",
-   "sha256": "2408a31790d2845a06fe1f089ca2819cb2e8f3fa1b40d94e8b1f31e8a7461440",
-   "bytes": 112395,
-   "capture_ms": 901
+   "sha256": "54cee1a0495f1071d77b282698317ca5636df02e79a25da74382b2b22afb17b3",
+   "bytes": 111941,
+   "capture_ms": 1429
   },
   {
    "id": "school-archetype-sheet-a301",
@@ -78,7 +78,7 @@
    "png": "captures/school-archetype-sheet-a301.png",
    "sha256": "8c9a5b02447cd191ced3e2f94f6a8df2b12d3cb5f42172ef6cb649b76833b12b",
    "bytes": 254882,
-   "capture_ms": 857
+   "capture_ms": 1321
   },
   {
    "id": "office-archetype-sheet-a101",
@@ -86,9 +86,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-sheet-a101.png",
-   "sha256": "e6718876119abe282afa4cbc557080f86af8c3e5c6ea8bdc9afa54fc718a1db7",
-   "bytes": 255825,
-   "capture_ms": 911
+   "sha256": "b299a32175904f1459ddbbba9500c4612b218e64894eb3ba2b04d8c67247f57e",
+   "bytes": 254451,
+   "capture_ms": 1056
   },
   {
    "id": "office-archetype-sheet-a201",
@@ -96,9 +96,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-sheet-a201.png",
-   "sha256": "3ad22ad5c8ef503d2c5f5297b064f317e12a7fbcab15fdb72f50aed1e8b9b345",
-   "bytes": 277803,
-   "capture_ms": 1055
+   "sha256": "41ffc24acf077353ec377eada761758852036481b434dd3aa97d0ef7ec78567c",
+   "bytes": 273934,
+   "capture_ms": 1319
   },
   {
    "id": "office-archetype-families-sheet-a101",
@@ -106,9 +106,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-families-sheet-a101.png",
-   "sha256": "3efadde5ecb09015cecd1d31a5f42e2a8d8ad1acb64b7d48156b96146e86ca95",
-   "bytes": 294961,
-   "capture_ms": 1004
+   "sha256": "97940bca1192155a89ca7d0ac05170210c8ad925f6135282ce2011ae1863b139",
+   "bytes": 291684,
+   "capture_ms": 1177
   },
   {
    "id": "office-archetype-families-sheet-a201",
@@ -116,9 +116,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-families-sheet-a201.png",
-   "sha256": "f92551d1ed33c9bad45f425d319cf888e5fedbe18ab3ceded92685ef8a9db3be",
-   "bytes": 207517,
-   "capture_ms": 1047
+   "sha256": "b97da1426d4080a5afbb2218194c4264407df8f8541f273057321d0dad3a7fa0",
+   "bytes": 204629,
+   "capture_ms": 1147
   },
   {
    "id": "office-archetype-families-sheet-a301",
@@ -128,7 +128,7 @@
    "png": "captures/office-archetype-families-sheet-a301.png",
    "sha256": "8944efd4a1586fbdc25dc77298483ca0ae11743b7f48b9b95d0000298944334f",
    "bytes": 116146,
-   "capture_ms": 901
+   "capture_ms": 900
   },
   {
    "id": "office-archetype-families-materials-sheet-a101",
@@ -136,9 +136,9 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-families-materials-sheet-a101.png",
-   "sha256": "28372d6d2804f7cc3dddf6c03e26793f89ead5ef497d06d62dd7b3c3391a1e47",
-   "bytes": 276145,
-   "capture_ms": 871
+   "sha256": "1f603796cca4ea2ffe207b2ebdc02df5ba7a00d1cc3cc54d9437b6ae69ffae37",
+   "bytes": 273836,
+   "capture_ms": 1224
   },
   {
    "id": "office-archetype-families-materials-edited-sheet-a101",
@@ -146,16 +146,16 @@
    "viewport": "2245x1587",
    "dpr": 1,
    "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
-   "sha256": "c20b75da106f9631d12e29d55d50879073639fbcc8448fe96c27869a3033c294",
-   "bytes": 276954,
-   "capture_ms": 979
+   "sha256": "cef5e10a32fdf9c10f4deed760ca5601abca65fe2edc36419d219c5041e55027",
+   "bytes": 274647,
+   "capture_ms": 1327
   }
  ],
  "checks": [
   {
    "id": "P9-14",
    "requirement": "EV-H / P9-14 artifact byte identity",
-   "observed": "106 of 106 committed artifacts regenerate byte-identically",
+   "observed": "138 of 138 committed artifacts regenerate byte-identically",
    "expected": "every committed render, sheet and schedule byte-identical to regeneration",
    "tolerance": "exact bytes",
    "result": "PASS",
@@ -173,7 +173,7 @@
   {
    "id": "P9-01",
    "requirement": "EV-B / P9-01 / TY-1 / AC-8 header and text fit",
-   "observed": "worst measured text right overrun 0.00 px (none); 25537 texts measured; outside-canvas texts 0",
+   "observed": "worst measured text right overrun 0.00 px (none); 26607 texts measured; outside-canvas texts 0",
    "expected": "zero text right edge beyond the canvas (<= 0.5 px)",
    "tolerance": "0.5 px",
    "result": "PASS",
@@ -225,6 +225,15 @@
    "evidence": "metrics/contrast.json"
   },
   {
+   "id": "P9-15",
+   "requirement": "P9-15 renderer fragment fidelity (A facet seams, B clip seams, C fill-seam weights)",
+   "observed": "ordinary-house elevation round timber column (x 487.46..494.88): 2 silhouette lines, 0 interior facet seams; ordinary-house axonometric at x=226.37: 1 ink line(s), 0 outside the 8.47 px source edge; fill-seam strokes at face weight: elevation True (69 polygons), sheet True (1716 polygons); min ink-vs-fill contrast 3.03:1; positive controls: facet seam True, clip stub True, light fill seam True",
+   "expected": "zero stroked facet seams inside the curved column (silhouettes only), zero stroked clip seams at the x=226.37 repro, fill seams at the face weight; positive controls flagged",
+   "tolerance": "0 / 0 / 0",
+   "result": "PASS",
+   "evidence": "metrics/fragment-fidelity.json"
+  },
+  {
    "id": "P9-03",
    "requirement": "P9-03 layer-band cuts",
    "observed": "neutral-role polygon share in canonical plans/sections: ordinary-house-plan-ground 0.00% (7 fills), school-archetype-plan 0.00% (5 fills), office-archetype-plan-ground 0.00% (5 fills), office-archetype-families-plan-ground 0.00% (5 fills), office-archetype-families-materials-plan-ground 0.00% (5 fills), school-archetype-section-cross 0.00% (11 fills), office-archetype-section-y19m 17.34% (6 fills), office-archetype-section-x13m5 0.00% (12 fills), office-archetype-families-section-x13m5 0.00% (13 fills), office-archetype-families-section-y19m 2.84% (10 fills)",
@@ -261,6 +270,42 @@
    "evidence": "metrics/titleblock.json"
   },
   {
+   "id": "P9-05",
+   "requirement": "P9-05 vector PDF",
+   "observed": "sheet PDFs: 13/13 page box = paper mm +/-0.1, 1 page, text = SVG text set, Title/Subject, no timestamps, byte-identical re-run; schedule PDFs: 19, page count = schedule pages, A2 box, text covered; raster parity at 150 dpi (text boxes masked for the declared Helvetica-vs-Segoe-UI font substitution): ordinary-house-sheet-a101 0.737%, school-archetype-sheet-a101 0.848%, office-archetype-families-sheet-a101 1.666%",
+   "expected": "page box = paper mm +/-0.1; one PDF page per sheet/schedule page; extracted text = SVG text; differing pixels <= 0.5% outside substituted-font glyph boxes; deterministic; metadata; no timestamps; no /Image",
+   "tolerance": "0.1 mm / 0.5% / exact bytes",
+   "result": "FAIL",
+   "evidence": "metrics/pdf.json, metrics/pdf-parity.json"
+  },
+  {
+   "id": "P9-07",
+   "requirement": "P9-07 paginated schedule sheets",
+   "observed": "19 schedules: fixed page frame (height = width * 420/594), page k of N once per page, totals once on the last page, every text-schedule row present exactly once; multi-page schedules: school-archetype-spaces 2 pages / 31 rows, school-archetype-openings 3 pages / 57 rows, school-archetype-takeoff 2 pages / 36 rows, office-archetype-spaces 5 pages / 119 rows, office-archetype-openings 5 pages / 121 rows, office-archetype-takeoff 9 pages / 239 rows, office-archetype-families-spaces 5 pages / 119 rows, office-archetype-families-openings 5 pages / 121 rows, office-archetype-families-takeoff 9 pages / 239 rows, office-archetype-families-types 2 pages / 39 rows, office-archetype-families-instances 18 pages / 479 rows",
+   "expected": "fixed page size; repeated header and register on every page; totals once; rows cover the source exactly once; page k of N; zero-row page explicit",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/pagination.json"
+  },
+  {
+   "id": "P9-10",
+   "requirement": "P9-10 / EV-F stress state matrix",
+   "observed": "14 states across 6 stress fixtures (empty, long names + CJK/emoji, 18 materials, missing claims, 121 openings, 5-12 mm layers): empty-building/schedule_svg=PASS, long-names/render=PASS, long-names/schedule_svg=PASS, long-names/schedule_pdf=PASS, many-materials/render=PASS, many-materials/schedule_svg=PASS, missing-claims/render=PASS, missing-claims/schedule_svg=PASS ...",
+   "expected": "each state passes for its output kind or fails typed (exit 1, typed message, no output file)",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/state-matrix.json"
+  },
+  {
+   "id": "P9-13",
+   "requirement": "P9-13 cross-output consistency sweep",
+   "observed": "fact ground-south-interior floor area 44.969 m2 equal across plain render tag, spaces schedule text, spaces schedule SVG, sheet A101 panel and extracted PDF text; register clause present on every output kind",
+   "expected": "the same fact equals across render caption, sheet, schedule text, schedule SVG and PDF",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/cross-output.json"
+  },
+  {
    "id": "P9-12",
    "requirement": "EV-E / P9-12 goldens",
    "observed": "13 canonical sheet captures compared with the committed goldens; max differing px 0.0%",
@@ -286,42 +331,6 @@
    "tolerance": "0.02 unit / 35%",
    "result": "PASS",
    "evidence": "metrics/hatch.json"
-  },
-  {
-   "id": "P9-05",
-   "requirement": "P9-05 PDF export",
-   "observed": "NOT IMPLEMENTED: no vector PDF writer in this PR; sheets and schedules are SVG only",
-   "expected": "implemented check",
-   "tolerance": "-",
-   "result": "NOT IMPLEMENTED",
-   "evidence": "-"
-  },
-  {
-   "id": "P9-07",
-   "requirement": "P9-07 paginated schedule sheets",
-   "observed": "NOT IMPLEMENTED: schedules remain single-document SVG tables in this PR (no fixed page size, no page k of N)",
-   "expected": "implemented check",
-   "tolerance": "-",
-   "result": "NOT IMPLEMENTED",
-   "evidence": "-"
-  },
-  {
-   "id": "P9-10",
-   "requirement": "P9-10 state matrix (EV-F)",
-   "observed": "NOT IMPLEMENTED: stress fixtures under examples/design-eval/ are not added in this PR",
-   "expected": "implemented check",
-   "tolerance": "-",
-   "result": "NOT IMPLEMENTED",
-   "evidence": "-"
-  },
-  {
-   "id": "P9-13",
-   "requirement": "P9-13 cross-output consistency sweep",
-   "observed": "NOT IMPLEMENTED: register/title/page-tag consistency is spot-checked in the unit tests, not asserted here",
-   "expected": "implemented check",
-   "tolerance": "-",
-   "result": "NOT IMPLEMENTED",
-   "evidence": "-"
   }
  ],
  "regen_mismatches": [],
