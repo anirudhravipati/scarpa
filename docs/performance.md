@@ -454,7 +454,7 @@ processes dominated by the shared load + resolve + compose path (~0.17 s /
 ~0.29 s floor), so the PDF writer itself is a fraction of each number. Peak
 working set stays in the same ~4–4.7 MB band throughout.
 
-**Cross-check on another host.** The Design Consultant's independent
+**Cross-check on another host.** The Consultant's independent
 single-host medians (same workloads, its own host): ordinary-house A101 PDF
 245.5 ms (231–257), 18-page instances PDF 539.1 ms (493–597), same schedule
 SVG 333.4 ms (322–337). Different absolute numbers (different host), same
