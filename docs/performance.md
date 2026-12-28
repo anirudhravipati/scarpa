@@ -464,9 +464,9 @@ shape: the 18-page PDF is ~1.6–1.8× its SVG, the A101 sheet PDF ~1.15–1.2×
 text metrics in Edge, contrast, layer bands, hatch, witness lines, storey
 column, titleblock, P9-15, PDF page/text checks, vector equality, raster
 parity (WinRT at 300 dpi + Edge captures), pagination, state matrix,
-cross-output sweep, 13 goldens, DPR 2 and greyscale — takes **89.3 s**
-wall clock on this host (one run; the build step adds ~20–30 s when it is not
-skipped).
+cross-output sweep, 13 goldens, DPR 2 and greyscale — takes **89.3–89.5 s**
+wall clock on this host (two runs: 89.3 s at db4513f, 89.5 s at 194e734;
+the build step adds ~20–30 s when it is not skipped).
 
 **Caveats.** One host, one executable, one 21-run recording; p95/p99 are a
 coarse upper bound on 21 samples (p99 is the maximum sample); process

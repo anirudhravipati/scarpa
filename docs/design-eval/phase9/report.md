@@ -1,6 +1,6 @@
 # Scarpa Phase 9 design eval report
 
-- commit: `db4513f` (branch `feature/scarpa-phase9-issuable-set`)
+- commit: `194e734` (branch `feature/scarpa-phase9-issuable-set`)
 - built binary: `C:\Users\ravip\River Pilot\scarpa-phase9\build\scarpa-phase9.exe` sha256 `ed102ad27c94ba3f9c5c762a915645520c5dc2fd820cad8da194c777c5147c84`
 - blood: blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30); OS: Windows-11-10.0.26300-SP0; Edge: 159.0.4402.78; font: 'Segoe UI' (pinned stack first family; system font, no downloads); Python 3.14.5 + Pillow 12.3.0
 - overall: **PASS** — 23 checks, 23 passed, 0 failed, 0 NOT IMPLEMENTED, 0 waived
@@ -37,19 +37,19 @@
 
 | id | input | viewport | dpr | png | sha256 | bytes | ms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `ce51a1cd89da15e4` | 156882 | 1071 |
-| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `797ea8f91c021182` | 154210 | 981 |
-| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `700bfd14d09adee4` | 143513 | 964 |
-| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `43c6045086baca59` | 206171 | 1057 |
-| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `54cee1a0495f1071` | 111941 | 1057 |
-| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `8c9a5b02447cd191` | 254882 | 1056 |
-| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `b299a32175904f14` | 254451 | 1184 |
-| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `41ffc24acf077353` | 273934 | 1358 |
-| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a101.png | `97940bca1192155a` | 291684 | 1158 |
-| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a201.png | `b97da1426d4080a5` | 204629 | 1279 |
-| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a301.png | `8944efd4a1586fbd` | 116146 | 988 |
-| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-sheet-a101.png | `1f603796cca4ea2f` | 273836 | 1672 |
-| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-edited-sheet-a101.png | `cef5e10a32fdf9c1` | 274647 | 1417 |
+| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `ce51a1cd89da15e4` | 156882 | 1001 |
+| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `797ea8f91c021182` | 154210 | 1005 |
+| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `700bfd14d09adee4` | 143513 | 987 |
+| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `43c6045086baca59` | 206171 | 1054 |
+| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `54cee1a0495f1071` | 111941 | 1035 |
+| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `8c9a5b02447cd191` | 254882 | 1060 |
+| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `b299a32175904f14` | 254451 | 1141 |
+| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `41ffc24acf077353` | 273934 | 1286 |
+| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a101.png | `97940bca1192155a` | 291684 | 1187 |
+| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a201.png | `b97da1426d4080a5` | 204629 | 1237 |
+| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a301.png | `8944efd4a1586fbd` | 116146 | 991 |
+| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-sheet-a101.png | `1f603796cca4ea2f` | 273836 | 1142 |
+| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-edited-sheet-a101.png | `cef5e10a32fdf9c1` | 274647 | 1132 |
 
 ## Pixel diffs (goldens)
 
@@ -71,7 +71,10 @@
 
 ```
 pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha>
+pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe   # adds the opt-in 23rd check P9-05-sensitivity (one deleted 0.13 mm hatch stroke + one deleted arc)
 ```
+
+This report was produced with `-SensitivityProbe` (23 checks, 23 passed).
 
 Environment: Windows, Blood 0.0.23, Edge 159 headless, Python 3.14.5 + Pillow 12.3.0, Segoe UI
 
