@@ -1,0 +1,749 @@
+{
+ "fixture": "examples/archdetail-detail.scarpa.json",
+ "edited_fixture": "examples/archdetail-detail-edited.scarpa.json",
+ "model_wall_layers": [
+  {
+   "material_id": "render",
+   "thickness_um": 18000,
+   "name": "External render (stucco)"
+  },
+  {
+   "material_id": "insulation-batt",
+   "thickness_um": 100000,
+   "name": "Mineral-wool batt insulation"
+  },
+  {
+   "material_id": "sheathing",
+   "thickness_um": 12000,
+   "name": "Plywood sheathing"
+  },
+  {
+   "material_id": "framing",
+   "thickness_um": 80000,
+   "name": "Softwood framing"
+  },
+  {
+   "material_id": "service-cavity",
+   "thickness_um": 25000,
+   "name": "Service cavity (softwood battens over an air space)"
+  },
+  {
+   "material_id": "gypsum",
+   "thickness_um": 15000,
+   "name": "Gypsum board lining"
+  }
+ ],
+ "drawn_wall_order_outside_in": [
+  "render",
+  "insulation-batt",
+  "sheathing",
+  "framing",
+  "service-cavity",
+  "gypsum"
+ ],
+ "model_roof_layers": [
+  {
+   "material_id": "roof-membrane",
+   "thickness_um": 10000,
+   "name": "Roof waterproofing membrane with protection board"
+  },
+  {
+   "material_id": "roof-insulation",
+   "thickness_um": 100000,
+   "name": "Rigid roof insulation board"
+  },
+  {
+   "material_id": "concrete",
+   "thickness_um": 140000,
+   "name": "Reinforced in-situ concrete"
+  }
+ ],
+ "roof_junction": {
+  "roof_bottom_y": 72.9,
+  "wall_top_y": 72.9,
+  "roof_x": [
+   104.0,
+   164.0
+  ],
+  "wall_x": [
+   124.0,
+   149.0
+  ]
+ },
+ "model_floor_layers": [
+  {
+   "material_id": "floor-screed",
+   "thickness_um": 20000,
+   "name": "Cement-sand floor screed"
+  },
+  {
+   "material_id": "floor-insulation",
+   "thickness_um": 80000,
+   "name": "Floor insulation board"
+  },
+  {
+   "material_id": "concrete",
+   "thickness_um": 150000,
+   "name": "Reinforced in-situ concrete"
+  }
+ ],
+ "floor_junction": {
+  "floor_top_y": 222.9,
+  "wall_bottom_y": 222.9,
+  "floor_x": [
+   109.0,
+   184.0
+  ],
+  "wall_x": [
+   124.0,
+   149.0
+  ]
+ },
+ "materials_used": [
+  "clear-glass",
+  "concrete",
+  "floor-insulation",
+  "floor-screed",
+  "framing",
+  "gypsum",
+  "insulation-batt",
+  "render",
+  "roof-insulation",
+  "roof-membrane",
+  "service-cavity",
+  "sheathing"
+ ],
+ "insulation_materials": [
+  "floor-insulation",
+  "insulation-batt",
+  "roof-insulation"
+ ],
+ "opening": {
+  "declared": {
+   "host_entity_id": "wall-external",
+   "kind": "Window",
+   "placement_policy": "AbsoluteInHostFrame",
+   "cut_node_id": 1,
+   "min_u_um": 700000,
+   "min_v_um": 400000,
+   "width_um": 600000,
+   "height_um": 700000
+  },
+  "pane_drawn_mm": [
+   2.4000000000000057,
+   70.0
+  ],
+  "pane_y_mm": [
+   112.9,
+   182.9
+  ],
+  "wall_bands_stop_at_opening": true,
+  "wall_band_polygons": 12,
+  "pane_polygons": 1
+ },
+ "sheet": {
+  "width": "420mm",
+  "height": "297mm",
+  "viewBox": "0 0 420 297"
+ },
+ "scale_rows": [
+  {
+   "stack": "wall-external",
+   "material": "render",
+   "thickness_mm": 18.0,
+   "expected_mm": 1.8,
+   "measured_mm": 1.8,
+   "result": "PASS"
+  },
+  {
+   "stack": "wall-external",
+   "material": "insulation-batt",
+   "thickness_mm": 100.0,
+   "expected_mm": 10.0,
+   "measured_mm": 10.0,
+   "result": "PASS"
+  },
+  {
+   "stack": "wall-external",
+   "material": "sheathing",
+   "thickness_mm": 12.0,
+   "expected_mm": 1.2,
+   "measured_mm": 1.2,
+   "result": "PASS"
+  },
+  {
+   "stack": "wall-external",
+   "material": "framing",
+   "thickness_mm": 80.0,
+   "expected_mm": 8.0,
+   "measured_mm": 8.0,
+   "result": "PASS"
+  },
+  {
+   "stack": "wall-external",
+   "material": "service-cavity",
+   "thickness_mm": 25.0,
+   "expected_mm": 2.5,
+   "measured_mm": 2.5,
+   "result": "PASS"
+  },
+  {
+   "stack": "wall-external",
+   "material": "gypsum",
+   "thickness_mm": 15.0,
+   "expected_mm": 1.5,
+   "measured_mm": 1.5,
+   "result": "PASS"
+  },
+  {
+   "stack": "roof-flat",
+   "material": "roof-membrane",
+   "thickness_mm": 10.0,
+   "expected_mm": 1.0,
+   "measured_mm": 1.0,
+   "result": "PASS"
+  },
+  {
+   "stack": "roof-flat",
+   "material": "roof-insulation",
+   "thickness_mm": 100.0,
+   "expected_mm": 10.0,
+   "measured_mm": 10.0,
+   "result": "PASS"
+  },
+  {
+   "stack": "roof-flat",
+   "material": "concrete",
+   "thickness_mm": 140.0,
+   "expected_mm": 14.0,
+   "measured_mm": 14.0,
+   "result": "PASS"
+  },
+  {
+   "stack": "floor-ground",
+   "material": "floor-screed",
+   "thickness_mm": 20.0,
+   "expected_mm": 2.0,
+   "measured_mm": 2.0,
+   "result": "PASS"
+  },
+  {
+   "stack": "floor-ground",
+   "material": "floor-insulation",
+   "thickness_mm": 80.0,
+   "expected_mm": 8.0,
+   "measured_mm": 8.0,
+   "result": "PASS"
+  },
+  {
+   "stack": "floor-ground",
+   "material": "concrete",
+   "thickness_mm": 150.0,
+   "expected_mm": 15.0,
+   "measured_mm": 15.0,
+   "result": "PASS"
+  }
+ ],
+ "scale_positive_control_flagged": true,
+ "cut_bands": {
+  "distinct_fills": [
+   "#2F8E8E",
+   "#59A14F",
+   "#5B8FC7",
+   "#76B7B2",
+   "#7F9F3A",
+   "#8E7CC3",
+   "#9C755F",
+   "#B07AA1",
+   "#C25B2A",
+   "#D37295",
+   "#D9B41F",
+   "#E15759"
+  ],
+  "neutral_in_cut": 0,
+  "hatch_rows": [
+   {
+    "material": "clear-glass",
+    "colour": "#2F8E8E",
+    "slot": 13,
+    "family": 1,
+    "spacing_mm": 1.4,
+    "thinnest_band_mm": 2.4,
+    "hatch_lines_inside": 50,
+    "result": "PASS"
+   },
+   {
+    "material": "concrete",
+    "colour": "#5B8FC7",
+    "slot": 10,
+    "family": 4,
+    "spacing_mm": 1.15,
+    "thinnest_band_mm": 14.0,
+    "hatch_lines_inside": 101,
+    "result": "PASS"
+   },
+   {
+    "material": "floor-insulation",
+    "colour": "#D9B41F",
+    "slot": 6,
+    "family": 0,
+    "spacing_mm": 1.15,
+    "thinnest_band_mm": 8.0,
+    "hatch_lines_inside": 0,
+    "result": "PASS"
+   },
+   {
+    "material": "floor-screed",
+    "colour": "#8E7CC3",
+    "slot": 12,
+    "family": 0,
+    "spacing_mm": 1.4,
+    "thinnest_band_mm": 2.0,
+    "hatch_lines_inside": 0,
+    "result": "PASS"
+   },
+   {
+    "material": "framing",
+    "colour": "#76B7B2",
+    "slot": 5,
+    "family": 5,
+    "spacing_mm": 0.9,
+    "thinnest_band_mm": 8.0,
+    "hatch_lines_inside": 107,
+    "result": "PASS"
+   },
+   {
+    "material": "gypsum",
+    "colour": "#59A14F",
+    "slot": 2,
+    "family": 2,
+    "spacing_mm": 0.9,
+    "thinnest_band_mm": 1.5,
+    "hatch_lines_inside": 4,
+    "result": "PASS"
+   },
+   {
+    "material": "insulation-batt",
+    "colour": "#9C755F",
+    "slot": 7,
+    "family": 1,
+    "spacing_mm": 1.15,
+    "thinnest_band_mm": 10.0,
+    "hatch_lines_inside": 69,
+    "result": "PASS"
+   },
+   {
+    "material": "render",
+    "colour": "#C25B2A",
+    "slot": 11,
+    "family": 5,
+    "spacing_mm": 1.15,
+    "thinnest_band_mm": 1.8,
+    "hatch_lines_inside": 73,
+    "result": "PASS"
+   },
+   {
+    "material": "roof-insulation",
+    "colour": "#B07AA1",
+    "slot": 4,
+    "family": 4,
+    "spacing_mm": 0.9,
+    "thinnest_band_mm": 10.0,
+    "hatch_lines_inside": 55,
+    "result": "PASS"
+   },
+   {
+    "material": "roof-membrane",
+    "colour": "#D37295",
+    "slot": 9,
+    "family": 3,
+    "spacing_mm": 1.15,
+    "thinnest_band_mm": 1.0,
+    "hatch_lines_inside": 0,
+    "result": "PASS"
+   },
+   {
+    "material": "service-cavity",
+    "colour": "#E15759",
+    "slot": 3,
+    "family": 3,
+    "spacing_mm": 0.9,
+    "thinnest_band_mm": 2.5,
+    "hatch_lines_inside": 67,
+    "result": "PASS"
+   },
+   {
+    "material": "sheathing",
+    "colour": "#7F9F3A",
+    "slot": 8,
+    "family": 2,
+    "spacing_mm": 1.15,
+    "thinnest_band_mm": 1.2,
+    "hatch_lines_inside": 2,
+    "result": "PASS"
+   }
+  ],
+  "hatch_signatures_unique": true
+ },
+ "insulation": {
+  "materials": [
+   "floor-insulation",
+   "insulation-batt",
+   "roof-insulation"
+  ],
+  "colours": [
+   "#9C755F",
+   "#B07AA1",
+   "#D9B41F"
+  ],
+  "hatch_lines": 124,
+  "legend_row": [
+   "insulation-batt \u2014 100 mm"
+  ]
+ },
+ "lineweights": {
+  "stroke_widths_present": {
+   "0.13": 590,
+   "0.18": 116,
+   "0.25": 29,
+   "0.35": 49,
+   "0.5": 1
+  },
+  "cut_outline_lines_0_35": 48,
+  "cut_band_fill_seams": [
+   0.25
+  ],
+  "annotation_line_weights": [
+   "0.18"
+  ],
+  "declared_set": [
+   0.13,
+   0.18,
+   0.25,
+   0.35,
+   0.5
+  ]
+ },
+ "dimensions": {
+  "printed": [
+   "0.012 m",
+   "0.015 m",
+   "0.018 m",
+   "0.025 m",
+   "0.080 m",
+   "0.100 m",
+   "0.250 m",
+   "0.250 m",
+   "0.250 m",
+   "0.700 m"
+  ],
+  "expected_from_model": [
+   "0.012 m",
+   "0.015 m",
+   "0.018 m",
+   "0.025 m",
+   "0.080 m",
+   "0.100 m",
+   "0.250 m",
+   "0.250 m",
+   "0.250 m",
+   "0.700 m"
+  ],
+  "witness_lines": 20,
+  "witness_expected": 20
+ },
+ "leaders": {
+  "notes_printed": 13,
+  "notes_expected": 13,
+  "notes_match_declared": true,
+  "notes_attached_to_a_band_anchor": 13,
+  "layers_visible": 13
+ },
+ "legend": {
+  "rows": [
+   {
+    "fill": "#C25B2A",
+    "label": "render \u2014 18 mm"
+   },
+   {
+    "fill": "#9C755F",
+    "label": "insulation-batt \u2014 100 mm"
+   },
+   {
+    "fill": "#7F9F3A",
+    "label": "sheathing \u2014 12 mm"
+   },
+   {
+    "fill": "#76B7B2",
+    "label": "framing \u2014 80 mm"
+   },
+   {
+    "fill": "#E15759",
+    "label": "service-cavity \u2014 25 mm"
+   },
+   {
+    "fill": "#59A14F",
+    "label": "gypsum \u2014 15 mm"
+   },
+   {
+    "fill": "#D37295",
+    "label": "roof-membrane \u2014 10 mm"
+   },
+   {
+    "fill": "#B07AA1",
+    "label": "roof-insulation \u2014 100 mm"
+   },
+   {
+    "fill": "#5B8FC7",
+    "label": "concrete"
+   },
+   {
+    "fill": "#8E7CC3",
+    "label": "floor-screed \u2014 20 mm"
+   },
+   {
+    "fill": "#D9B41F",
+    "label": "floor-insulation \u2014 80 mm"
+   },
+   {
+    "fill": "#2F8E8E",
+    "label": "clear-glass \u2014 24 mm"
+   }
+  ],
+  "materials_shown": [
+   "clear-glass",
+   "concrete",
+   "floor-insulation",
+   "floor-screed",
+   "framing",
+   "gypsum",
+   "insulation-batt",
+   "render",
+   "roof-insulation",
+   "roof-membrane",
+   "service-cavity",
+   "sheathing"
+  ]
+ },
+ "titleblock": {
+  "fields": {
+   "sheet_id": true,
+   "title": true,
+   "scale": true,
+   "paper": true,
+   "revision": true,
+   "date_or_undated": true,
+   "no_invented_date": true,
+   "digest": true,
+   "register": true,
+   "honesty_nominal": true
+  },
+  "label_values": {
+   "Paper": "A3 \u2014 420 x 297 mm landscape",
+   "Revision": "A",
+   "Date": "undated",
+   "Register": "FACTS 0 / DERIVED 1 / ESTIMATES 0; model-derived drawing from the declared nominal"
+  },
+  "digest": "ff82289109f3"
+ },
+ "text": {
+  "measured_boxes": 69,
+  "min_font_mm": 2.5,
+  "text_overlaps": 0,
+  "annotation_labels_over_geometry": 0
+ },
+ "pdf": {
+  "page_mm": [
+   420.0,
+   297.0
+  ],
+  "pages": 1,
+  "words_equal_svg": true,
+  "vector_only": true
+ },
+ "determinism": {
+  "sheet_committed_equals_regen": true,
+  "sheet_rerun_identical": true,
+  "fixture_equals_example_generator": true
+ },
+ "edit": {
+  "model_diff": [
+   [
+    "/entities/geometry/1/value/source/tree/nodes/0/operation/Extrusion/rectangle/max/y_um",
+    250000,
+    270000
+   ],
+   [
+    "/entities/geometry/1/value/source/tree/nodes/1/operation/Extrusion/rectangle/max/y_um",
+    250000,
+    270000
+   ],
+   [
+    "/entities/material_stacks/1/value/layers/1/base/thickness_um",
+    100000,
+    120000
+   ]
+  ],
+  "insulation_band_mm": [
+   [
+    10.0,
+    10.0
+   ],
+   [
+    12.0,
+    12.0
+   ]
+  ],
+  "dimension_delta_added": [
+   [
+    "0.120 m",
+    1
+   ],
+   [
+    "0.270 m",
+    1
+   ]
+  ],
+  "dimension_delta_removed": [
+   [
+    "0.100 m",
+    1
+   ],
+   [
+    "0.250 m",
+    1
+   ]
+  ],
+  "leader_delta_added": [
+   [
+    "Mineral-wool batt insulation \u2014 120 mm",
+    1
+   ]
+  ],
+  "leader_delta_removed": [
+   [
+    "Mineral-wool batt insulation \u2014 100 mm",
+    1
+   ]
+  ],
+  "other_band_widths_unchanged": true,
+  "legend_before": [
+   "render \u2014 18 mm",
+   "insulation-batt \u2014 100 mm",
+   "sheathing \u2014 12 mm",
+   "framing \u2014 80 mm",
+   "service-cavity \u2014 25 mm",
+   "gypsum \u2014 15 mm",
+   "roof-membrane \u2014 10 mm",
+   "roof-insulation \u2014 100 mm",
+   "concrete",
+   "floor-screed \u2014 20 mm",
+   "floor-insulation \u2014 80 mm",
+   "clear-glass \u2014 24 mm"
+  ],
+  "legend_after": [
+   "render \u2014 18 mm",
+   "insulation-batt \u2014 120 mm",
+   "sheathing \u2014 12 mm",
+   "framing \u2014 80 mm",
+   "service-cavity \u2014 25 mm",
+   "gypsum \u2014 15 mm",
+   "roof-membrane \u2014 10 mm",
+   "roof-insulation \u2014 100 mm",
+   "concrete",
+   "floor-screed \u2014 20 mm",
+   "floor-insulation \u2014 80 mm",
+   "clear-glass \u2014 24 mm"
+  ],
+  "band_sizes_before": {
+   "clear-glass": [
+    70.0
+   ],
+   "concrete": [
+    14.0,
+    15.0
+   ],
+   "floor-insulation": [
+    8.0
+   ],
+   "floor-screed": [
+    2.0
+   ],
+   "framing": [
+    8.0,
+    8.0
+   ],
+   "gypsum": [
+    1.5,
+    1.5
+   ],
+   "insulation-batt": [
+    10.0,
+    10.0
+   ],
+   "render": [
+    1.8,
+    1.8
+   ],
+   "roof-insulation": [
+    10.0
+   ],
+   "roof-membrane": [
+    1.0
+   ],
+   "service-cavity": [
+    2.5,
+    2.5
+   ],
+   "sheathing": [
+    1.2,
+    1.2
+   ]
+  },
+  "band_sizes_after": {
+   "clear-glass": [
+    70.0
+   ],
+   "concrete": [
+    14.0,
+    15.0
+   ],
+   "floor-insulation": [
+    8.0
+   ],
+   "floor-screed": [
+    2.0
+   ],
+   "framing": [
+    8.0,
+    8.0
+   ],
+   "gypsum": [
+    1.5,
+    1.5
+   ],
+   "insulation-batt": [
+    12.0,
+    12.0
+   ],
+   "render": [
+    1.8,
+    1.8
+   ],
+   "roof-insulation": [
+    10.0
+   ],
+   "roof-membrane": [
+    1.0
+   ],
+   "service-cavity": [
+    2.5,
+    2.5
+   ],
+   "sheathing": [
+    1.2,
+    1.2
+   ]
+  }
+ }
+}
