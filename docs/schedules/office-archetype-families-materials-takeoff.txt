@@ -1,6 +1,6 @@
 Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]
 Building: office-archetype-families-materials — Mid-rise office archetype, families re-expression with worked example material densities (authored UK programme, not a real named building)
-Model: schema v6 | design 8e51b9dae22a | units: m, m2, m3 | values printed to 0.001
+Model: schema v6 | design 68bb92cbe527 | units: m, m2, m3 | values printed to 0.001
 Register: FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
 Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts
 declared openings and full-height profile cuts; volumes and plan area come from the evaluated element report. Elements without a flat elevation face

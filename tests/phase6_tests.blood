@@ -58,6 +58,20 @@ fn type_row(schedule: scarpa.families.TypeSchedule, type_id: str) -> scarpa.fami
     fail .InvalidModel { detail: "type schedule row ${type_id} is missing" }
 }
 
+/// The two fixtures report the same element except for the declared order of
+/// `material_ids`: Phase 8b (N1) declares the authored wall-n-* / wall-e-*
+/// stacks lining-first (their FixedEnvelope -Y datum is the room-side long
+/// face / the south end), while the families external-wall /
+/// external-return-wall types keep their cladding-first stack at the placed
+/// exterior datum. Every other ElementReport field must match exactly.
+fn reports_equal_except_material_order(a: scarpa.quantities.ElementReport, b: scarpa.quantities.ElementReport) -> bool {
+    let left = a.clone()
+    let right = b.clone()
+    left.material_ids = []
+    right.material_ids = []
+    left == right
+}
+
 fn describe_model_error(error: scarpa.model.ModelError) -> str {
     match error {
         scarpa.model.ModelError.Unsupported { feature, detail } => "Unsupported :: ${feature} :: ${detail}",
@@ -158,7 +172,7 @@ test "schema v6: every pre-v6 digest is unchanged and the v5 to v6 migration is 
         assert load("examples/ordinary-house.scarpa.json")?.design_hash()[0..12].clone() == "13be9e55ca69"
         assert load("examples/hapco-house-26-4.scarpa.json")?.design_hash()[0..12].clone() == "5edc9313d1a6"
         assert load("examples/school-archetype.scarpa.json")?.design_hash()[0..12].clone() == "4f44c95cbe1a"
-        assert load(OFFICE_JSON)?.design_hash()[0..12].clone() == "d9cc30dad950"
+        assert load(OFFICE_JSON)?.design_hash()[0..12].clone() == "5fe6c2ea5e38"
         // Every pre-v6 model loads at schema 6 with no type and no instance,
         // and resolution is the identity for it.
         let office = load(OFFICE_JSON)?
@@ -230,9 +244,27 @@ test "GP-03 families re-expression reproduces the authored office schedules row-
         assert scarpa.spaces.space_reports(families)? == scarpa.spaces.space_reports(office)?
         // Element-for-element equality: every geometry component id reports
         // the same closed-form numbers (volume, plan area, openings, hashes).
+        // Phase 8b (N1): the authored wall-n-* / wall-e-* stacks are declared
+        // lining-first at their -Y datum (the room-side face / the south end);
+        // the families type stacks are cladding-first at the placed exterior
+        // datum. Those 14 north/east envelope stacks are the only reports whose
+        // material_ids order differs; every other field, and every other
+        // element, is identical.
+        let order_differences: u64 = 0
         for entry in office.entities.geometry {
-            assert scarpa.quantities.element_report(families, entry.entity_id)? == scarpa.quantities.element_report(office, entry.entity_id)?
+            let family_report = scarpa.quantities.element_report(families, entry.entity_id)?
+            let authored_report = scarpa.quantities.element_report(office, entry.entity_id)?
+            let id = entry.entity_id.clone()
+            if id.starts_with("wall-n-") || id.starts_with("wall-e-") {
+                assert authored_report.material_ids == ["gypsum", "insulation-wool", "precast-concrete"]
+                assert family_report.material_ids == ["precast-concrete", "insulation-wool", "gypsum"]
+                assert reports_equal_except_material_order(family_report, authored_report)
+                order_differences += 1
+            } else {
+                assert family_report == authored_report
+            }
         }
+        assert order_differences == 14
 
         // Exact authored values reproduced.
         let spaces = scarpa.schedules.space_schedule(families)?
@@ -289,7 +321,7 @@ test "GP-03 families re-expression reproduces the authored office schedules row-
         assert elevation.contains("authored") && elevation.contains("not a real named building")
         // The committed office digest and authored model are untouched: the
         // families fixture is a parallel model with its own digest.
-        assert office.design_hash()[0..12].clone() == "d9cc30dad950"
+        assert office.design_hash()[0..12].clone() == "5fe6c2ea5e38"
         assert families.design_hash() != office.design_hash()
     }
 }

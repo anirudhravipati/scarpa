@@ -50,7 +50,9 @@ the declarations. The committed digests are unchanged:
 `insulated-wall 6b222819a37c`, `wave-field 7577213a4a30`,
 `layered-wall 12c091dbb8d0`, `highrise eb6bdb1c8aa1` (file
 `highrise-topology.v2.json`), `ordinary-house 13be9e55ca69`,
-`HAPCo 5edc9313d1a6`, `school 4f44c95cbe1a`, `office d9cc30dad950`.
+`HAPCo 5edc9313d1a6`, `school 4f44c95cbe1a`, `office 5fe6c2ea5e38` (the office
+value is the Phase 8b N1 re-pin; it was `d9cc30dad950` — Phase 5 itself
+changed no digest, see [docs/phase8b-n1-datum-fix.md](phase8b-n1-datum-fix.md)).
 
 No migration function changes: a pre-v5 JSON decodes through the existing
 v1→v5 / v2→v5 / v3→v5 / v4→v5 steps and gains no declaration; a v5 JSON

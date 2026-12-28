@@ -1,6 +1,6 @@
 Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon) [materials]
 Building: office-archetype-families-materials — Mid-rise office archetype, families re-expression with worked example material densities (authored UK programme, not a real named building)
-Model: schema v6 | design 76b900dadaa8 | units: m, m2, m3 | values printed to 0.001
+Model: schema v6 | design b2d33cbd2e55 | units: m, m2, m3 | values printed to 0.001
 Register: FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
 Basis: every declared material in declaration order with its declared conductivity (W/(m.K)) and declared density (kg/m3, 0.001 precision); total
 volume is the closed-form layer share of every element with a uniform constant material stack (net evaluated element volume x layer thickness / stack

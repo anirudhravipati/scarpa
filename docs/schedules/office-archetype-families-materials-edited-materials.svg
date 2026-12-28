@@ -6,7 +6,7 @@
 <text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — declared materials (density, volume, mass, cost and embodied carbon) [materials]</text>
 <text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families-materials — Mid-rise office archetype, families re-expression with worked example material densities (authored UK programme, not a</text>
 <text x="28" y="73.0" font-size="12.5" fill="#4B5560">real named building)</text>
-<text x="28" y="91.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 76b900dadaa8 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="91.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design b2d33cbd2e55 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="106.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="121.0" font-size="11" fill="#4B5560">Basis: every declared material in declaration order with its declared conductivity (W/(m.K)) and declared density (kg/m3, 0.001 precision); total volume is the closed-form layer share of every</text>
 <text x="28" y="135.0" font-size="11" fill="#4B5560">element with a uniform constant material stack (net evaluated element volume x layer thickness / stack thickness; opening infill panes are elements and are included; rooms carry no layers and</text>

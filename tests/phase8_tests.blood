@@ -657,10 +657,10 @@ test "digest guard: all eleven existing design digests unchanged and import_sour
         assert house.design_hash()[0..12].clone() == "13be9e55ca69"
         assert hapco.design_hash()[0..12].clone() == "5edc9313d1a6"
         assert school.design_hash()[0..12].clone() == "4f44c95cbe1a"
-        assert office.design_hash()[0..12].clone() == "d9cc30dad950"
-        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
-        assert materials.design_hash()[0..12].clone() == "8e51b9dae22a"
-        assert edited.design_hash()[0..12].clone() == "76b900dadaa8"
+        assert office.design_hash()[0..12].clone() == "5fe6c2ea5e38"
+        assert families.design_hash()[0..12].clone() == "a968fd79f198"
+        assert materials.design_hash()[0..12].clone() == "68bb92cbe527"
+        assert edited.design_hash()[0..12].clone() == "b2d33cbd2e55"
         assert wall.import_source.is_none()
         assert material_none(materials) && material_none(edited)
         assert !read("examples/insulated-wall.scarpa.json")?.contains("import_source")

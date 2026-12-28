@@ -4,18 +4,22 @@
 survey.** The programme brief below is the design (authored ground truth);
 the published norms it is measured against are cited by page where
 page-verified and marked **cited target** where they are not. **Staff
-Architect A7 review: ACCEPT** (stands at `main` `3243126`); Consultant
+Architect A7 review: ACCEPT** (stands at `main` `3243126`, digest
+`d9cc30dad950`; **re-affirmed for the re-pinned digest `5fe6c2ea5e38`** at the
+PR #14 review, head `b09fdf11`, N1 closed — see
+[docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md)); Consultant
 D-scoring is outstanding. Parallel fixtures built on this oracle: the Phase 6
 families re-expression [office-archetype-families.md](office-archetype-families.md)
-(39 types / 479 instances, digest `af1bf84b6a8b`) and its Phase 7
+(39 types / 479 instances, digest `a968fd79f198`) and its Phase 7
 materials-density sibling
 [office-archetype-families-materials.md](office-archetype-families-materials.md)
-(declared densities, digest `8e51b9dae22a`).
+(declared densities, digest `68bb92cbe527`).
 
 - Generator: `scarpa.examples.office_archetype()` (`src/examples.blood`),
   emitted by `scarpa example office-archetype examples/office-archetype.scarpa.json`.
 - Committed model: [`examples/office-archetype.scarpa.json`](../../examples/office-archetype.scarpa.json),
-  schema version 5, design digest **`d9cc30dad950`**.
+  schema version 6, design digest **`5fe6c2ea5e38`** (re-pinned by the
+  Phase 8b N1 datum correction; it was `d9cc30dad950`).
 - Representation: every geometry source is **Nominal**; no `source_facts`
   ledger is permitted on a nominal model. Every register-carrying output
   prints `FACTS 0 / DERIVED n / ESTIMATES 0; derived from the declared
@@ -77,7 +81,7 @@ serving male/female/accessible WCs and the cleaner store). No room is sealed.
 
 | Element | Geometry |
 | --- | --- |
-| External walls | Four 0.30 m thick `FixedEnvelope` walls per storey: `wall-s-<level>` and `wall-n-<level>` (38 m, FFL to soffit 3.3 m) carry the **ribbon window bands** (sill 0.30 m, 2.70 m high, head 3.0 m: 34.0 × 2.7 m per band; ground south has two 12.0 m bands flanking the 3.0 × 2.4 m entrance door); `wall-w-<level>` and `wall-e-<level>` are plain precast walls with no openings. |
+| External walls | Four 0.30 m thick `FixedEnvelope` walls per storey: `wall-s-<level>` and `wall-n-<level>` (38 m, FFL to soffit 3.3 m) carry the **ribbon window bands** (sill 0.30 m, 2.70 m high, head 3.0 m: 34.0 × 2.7 m per band; ground south has two 12.0 m bands flanking the 3.0 × 2.4 m entrance door); `wall-w-<level>` and `wall-e-<level>` are plain precast walls with no openings. **Stack orientation (Phase 8b N1):** the authored `FixedEnvelope` datum is each box's local −Y face and layers grow inward (+Y), so `wall-s-*` (datum y = 0, the exterior south face) and `wall-w-*` (datum its south end, y = 0.3) declare `precast-concrete 200 / insulation-wool 75 / gypsum 25` — cladding first at the datum; `wall-n-*` (datum y = 37.7, the **room-side** face; exterior face y = 38.0 is the opposite face) and `wall-e-*` (datum its south end, y = 0.3) declare the reversed `gypsum 25 / insulation-wool 75 / precast-concrete 200` — lining first at the datum, cladding last on the exterior side. |
 | Core | 0.30 m core walls forming the 20 × 12 m core (`core-wall-{s,n,w,e}-<level>`), 0.20 m core partitions, doors from circulation: 1 core entrance door (1.2 m) in `core-wall-s`, 7 doors in the lobby partitions (stair 1, lifts ×3, plant, IT, stair 2), 4 doors in the rear WC corridor wall (male, female, accessible, cleaner). |
 | Meeting rooms | Three 6.0 × 4.7 m rooms on the south band: partitions `meet-part-1/2/3-<level>` and `meet-part-n-<level>` (the latter carries 3 doors). |
 | Columns | 8 interior columns per storey at the 9.5 m grid intersections (0.5 × 0.5 m, FFL to soffit); no perimeter columns (the façade is declared as bearing). |
@@ -136,7 +140,9 @@ Consultant's rule).
 
 ## 4. A1–A7 architectural review checklist (author's self-assessment — not a sign-off)
 
-**Staff Architect A7 review: ACCEPT** (stands at `main` `3243126`). The
+**Staff Architect A7 review: ACCEPT** (stands at `main` `3243126`; re-affirmed
+for the re-pinned digest `5fe6c2ea5e38` at the PR #14 review, head
+`b09fdf11`). The
 Consultant and Archivist sign-offs are not recorded here; Consultant D-scoring
 for Phase 7 is outstanding.
 
@@ -148,7 +154,7 @@ for Phase 7 is outstanding.
 | **A4 — Documentation completeness** | **PASS for the P1 core + completion set** (Phase 5 completes the annotation layer: dimensions, grid bubbles, door swings, reveals, markers, space tags, BeyondCut and lineweights — see [docs/phase5-annotations.md](../phase5-annotations.md); the Phase 5 successor places every movable label at the first candidate that overprints no other label, so the committed plans and sheets carry zero annotation-vs-annotation text-box overlaps as well as zero label/polygon overlaps) | Three plan cuts (ground, typical L1, L6) at 1.2 m; two sections (y = 19 m through the core; x = 13.5 m transverse); four principal elevations; two A2 sheets (A101 general arrangement; A201 four elevations) with titleblock/register/exact 1:250 scales; space/opening/takeoff schedules (text + SVG) with per-level totals for all seven storeys and the roof. Rows/values computed from the model. **Sheet datum labels:** the Phase 4 successor (`panel_datum_gutter`, `src/render.blood`) reserves a left gutter for the horizontal level datum labels on the A101 section/elevation and all four A201 panels, so no label box overlaps any drawn polygon (pre-fix the labels sat at x 33.43/255.93 over 4–14 polygons; now the widest labels start at 13.11 / 235.61 with geometry at 50.57 / 273.07 and the other level labels right-align to the same right edge 40.25 / 262.75; a test asserts zero label/polygon overlaps on all seven committed sheets). A4 PASS is sustained only after this fix. Missing (Phase 3 carry-overs): dimension strings, grid bubbles, door swings, section/elevation markers, room tags, hatch/lineweights; **a paginated/multi-panel schedule sheet is a P2 continuation** — the openings schedule of 121 rows exceeds a single schedule panel (typed `Unsupported`) and is committed as a standalone schedule instead. |
 | **A5 — Fabric/assembly truth** | **PASS with notes** | Declared `FixedEnvelope` projected stacks (façade precast concrete/insulation/gypsum; partitions gypsum/insulation; core concrete; columns concrete; slabs concrete/insulation/screed; roof concrete/insulation/waterproofing). Projected fields, not coupled build-ups; the 24 mm clear-glass panes are declared infill placeholders. No fake structural members; columns are declared concrete columns (not a structural design). No stair flights, lift cars or sanitary fixtures modelled (declared rooms only). |
 | **A6 — Provenance, labelling and metrics honesty** | **PASS** | Every register-carrying output prints the nominal register line; the diagnostic caption states the nominal representation; the name states authored/non-real. RICS and BCO citations are page-verified; ADB/IBC/BS 6465/BS 8300 cited targets are never presented as gates. BCO bands are reported as information, not pass/fail. |
-| **A7 — Review decision and record** | **Staff Architect: ACCEPT** (stands at `main` `3243126`); Consultant and Archivist sign-offs not recorded here | Pinned to the design digest `d9cc30dad950`. Not self-signed; Consultant D-scoring for Phase 7 is outstanding. |
+| **A7 — Review decision and record** | **Staff Architect: ACCEPT** (stands at `main` `3243126`); Consultant and Archivist sign-offs not recorded here | Originally pinned to the design digest `d9cc30dad950`; **re-pinned to `5fe6c2ea5e38` by the Phase 8b N1 datum correction and re-affirmed by the Staff Architect** at the PR #14 review (head `b09fdf11`, N1 closed) — [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md). Not self-signed; Consultant D-scoring for Phase 7 is outstanding. |
 
 ## 5. Honest limits (and typed Unsupported)
 
@@ -162,7 +168,18 @@ for Phase 7 is outstanding.
   The stairwells, lift wells and WCs are declared rooms only; ceiling void not
   modelled (floor-to-ceiling reads 3.3 m).
 - **FixedEnvelope non-datum faces draw neutral** (the +Y elevation shows
-  `wall-n` neutral; the −Y elevation shows the datum faces coloured).
+  `wall-n` neutral; the −Y elevation draws each authored wall's world −Y
+  datum face — the south wall's exterior face, the south end faces of the
+  Y-long walls and the south faces of the partitions and core walls — in the
+  projected field's thickest-layer colour; measured 617 polygons:
+  `precast-concrete` 75, `gypsum` 70, `concrete` 343, plus the 121
+  `clear-glass` opening infill panes and 8 neutral (`#B9C0C7`) slab edges; the
+  +y, +x and −x elevations are fully neutral `#B9C0C7`, 617 faces each). The
+  Phase 8b
+  N1 correction declares the north and east stacks lining-first so the
+  cladding is the last declared layer on the exterior side; the north
+  exterior face (the opposite face of `wall-n`) and the faces at x = 0 and
+  x = 38.0 (the −x and +x elevation sides) remain neutral, unchanged.
 - **No egress path solver, no daylight solver, no structural or thermal
   analysis.** Travel distance, exit widths, sanitary provision and
   accessibility clearances are **Unchecked** against cited targets; daylight
@@ -187,8 +204,11 @@ for Phase 7 is outstanding.
   479 instances in the parallel fixture
   [`office-archetype-families.scarpa.json`](../../examples/office-archetype-families.scarpa.json)
   (see [docs/fixtures/office-archetype-families.md](office-archetype-families.md)
-  and [docs/phase6-families.md](../phase6-families.md)). This authored fixture,
-  its digest `d9cc30dad950` and its element data are unchanged by Phase 6.
+  and [docs/phase6-families.md](../phase6-families.md)). This authored fixture's
+  element data is unchanged by Phase 6; its digest is `5fe6c2ea5e38`
+  (re-pinned by the Phase 8b N1 correction — the authored `wall-n-*` /
+  `wall-e-*` stacks are declared lining-first, see
+  [docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md)).
 
 ## 6. Measured timings (this host; pack D7 table in [docs/performance.md](../performance.md))
 

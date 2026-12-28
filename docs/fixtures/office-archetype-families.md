@@ -4,9 +4,13 @@
 survey** — re-expressed as parametric **element types and family instances**
 (schema v6). It is a **parallel fixture** to the committed authored office
 fixture ([office-archetype.md](office-archetype.md)); that model, its digest
-`d9cc30dad950` and its committed artifacts are unchanged. **Staff Architect A7
-review: ACCEPT** (stands at `main` `3243126`); Consultant D-scoring is
-outstanding. Phase 7 adds a materials-density sibling of this fixture and the
+`5fe6c2ea5e38` and its committed artifacts are the same parallel fixture (both
+re-pinned together by the Phase 8b N1 datum correction — see
+[docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md)). **Staff Architect
+A7 review: ACCEPT** (stands at `main` `3243126`, digest `af1bf84b6a8b`;
+**re-affirmed for the re-pinned digest `a968fd79f198`** at the PR #14 review,
+head `b09fdf11`, N1 closed);
+Consultant D-scoring is outstanding. Phase 7 adds a materials-density sibling of this fixture and the
 coupled layer-edit surface — see
 [docs/fixtures/office-archetype-families-materials.md](office-archetype-families-materials.md)
 and [docs/phase7-assemblies.md](../phase7-assemblies.md).
@@ -14,7 +18,8 @@ and [docs/phase7-assemblies.md](../phase7-assemblies.md).
 - Generator: `scarpa.examples.office_archetype_families()` (`src/examples.blood`),
   emitted by `scarpa example office-archetype-families examples/office-archetype-families.scarpa.json`.
 - Committed model: [`examples/office-archetype-families.scarpa.json`](../../examples/office-archetype-families.scarpa.json),
-  schema version 6, design digest **`af1bf84b6a8b`**.
+  schema version 6, design digest **`a968fd79f198`** (re-pinned by the
+  Phase 8b N1 datum correction; it was `af1bf84b6a8b`).
 - Representation: every geometry source is **Nominal** (resolution produces
   `Nominal` geometry); no `source_facts` ledger is permitted on a nominal
   model. Every register-carrying output prints `FACTS 0 / DERIVED n /
@@ -148,9 +153,38 @@ and the views open exactly as authored.
 
 Per element, `scarpa.quantities.element_report` on the families model equals
 the authored office element's report (volume, plan area, openings, hashes) for
-all 360 geometry component ids. The two ground windows (`win-band-sw`,
+all 360 geometry component ids, with one declared exception after the Phase 8b
+N1 correction: the `material_ids` **order** of the 14 north/east envelope
+stacks (`wall-n-*`, `wall-e-*`) — the authored fixture declares them
+lining-first at its −Y datum face, the families `external-wall` /
+`external-return-wall` types are cladding-first at the placed exterior datum
+face; every other report field is equal. The two ground windows (`win-band-sw`,
 `win-band-se`) are the only width overrides in the fixture; every other
 instance inherits its type value.
+
+**Envelope wall placements (Phase 8b N1).** The wall type's datum is its local
+−Y face (v = 0, layer 0 `precast-concrete`) and its thickness grows along
+local +v. The envelope instances are placed so the datum face is the exterior
+face on every side and the thickness grows inward:
+
+| Instance | Origin (x, y) m | Yaw | World box (m) | Datum face |
+| --- | --- | ---: | --- | --- |
+| `wall-s-*` | (0.000, 0.000) | 0 | x 0..38.0, y 0..0.300 | y = 0 (south exterior) |
+| `wall-n-*` | (38.000, 38.000) | 180000 | x 0..38.0, y 37.700..38.000 | y = 38.0 (north exterior) |
+| `wall-w-*` | (0.000, 37.700) | 270000 | x 0..0.300, y 0.3..37.7 | x = 0 (west exterior) |
+| `wall-e-*` | (38.000, 0.300) | 90000 | x 37.700..38.000, y 0.3..37.7 | x = 38.0 (east exterior) |
+
+Before the correction `wall-n-*` sat at (0, 37.7) yaw 0 and `wall-e-*` at
+(37.7, 37.7) yaw 270 — the same world boxes, but with the type datum on the
+room side, so the 25 mm wool edit grew `wall-n-*` outward past the 38 m plate.
+The placements are the only per-instance change: the world boxes, openings,
+pane geometry and every quantity row are identical (proved in
+[docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md) §4); the 14
+`wall-n-*` and 14 `wall-e-*` rows of the instance list differ only in the
+origin and yaw columns. Quarter-turn placements are baked into exact world
+rectangles (Phase 6), so the resolved component keeps the identity local frame
+and its world −Y datum face; a Phase 9 layer-band cut must anchor on the
+instance placement frame.
 
 ## 3. Type schedule and instance list (committed outputs)
 
@@ -230,14 +264,17 @@ type rows move with their removed host volume, the level totals move
 (ground net volume 661.550 m³ and plan 1533.282 m², l1–l6 655.115 m³ and
 1533.282 m², roof unchanged), and the 9510.3225 m² declared floor area is
 unchanged because rooms are authored footprints. The edit is byte-identical
-when repeated; the unedited fixture keeps `af1bf84b6a8b` and this file's
-committed artifacts are untouched.
+when repeated; the unedited fixture keeps `a968fd79f198` and this file's
+committed artifacts are untouched. After the Phase 8b N1 correction the edit
+grows **inward on all four sides**: `wall-s-*` to y 0..0.325 and `wall-n-*` to
+y 37.675..38.0 (bbox stays 38 × 38 m; see
+[docs/phase8b-n1-datum-fix.md](../phase8b-n1-datum-fix.md) §5).
 
 A parallel sibling fixture,
 [`office-archetype-families-materials.scarpa.json`](../../examples/office-archetype-families-materials.scarpa.json)
 (39 types / 479 instances, identical values, declared worked-example
-densities on the 7 materials, digest `8e51b9dae22a`), its edited state
-(`76b900dadaa8`) and the materials takeoff are documented in
+densities on the 7 materials, digest `68bb92cbe527`), its edited state
+(`b2d33cbd2e55`) and the materials takeoff are documented in
 [office-archetype-families-materials.md](office-archetype-families-materials.md).
 The new `office-archetype-families-sheet-a301.svg` committed in Phase 7 lists
 this fixture's 39 types as one `schedule:types` panel.

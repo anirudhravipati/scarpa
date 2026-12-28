@@ -216,8 +216,8 @@ test "density and classification are additive schema-v6 fields: pre-Phase-7 dige
         let office = load(OFFICE_JSON)?
         let house = load(HOUSE_JSON)?
         assert wall.design_hash()[0..12].clone() == "6b222819a37c"
-        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
-        assert office.design_hash()[0..12].clone() == "d9cc30dad950"
+        assert families.design_hash()[0..12].clone() == "a968fd79f198"
+        assert office.design_hash()[0..12].clone() == "5fe6c2ea5e38"
         assert house.design_hash()[0..12].clone() == "13be9e55ca69"
         let wave = load(WAVE_JSON)?
         assert wave.design_hash()[0..12].clone() == "7577213a4a30"
@@ -528,7 +528,7 @@ test "element-target set_layer_material swaps the layer material in the stack an
 test "families type-target edit-layer: external-wall wool 75 -> 100 mm moves 14 instances, takeoff, levels and type rows" {
     provide { std.sys.SystemFs } {
         let families = load(FAMILIES_JSON)?
-        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        assert families.design_hash()[0..12].clone() == "a968fd79f198"
         let before_takeoff = scarpa.schedules.takeoff_schedule(families)?
         let before_ground = takeoff_row(before_takeoff, "wall-s-ground")?
         assert close(before_ground.gross_volume_m3, 37.62, 0.000_001) && close(before_ground.net_volume_m3, 16.02, 0.000_001) && close(before_ground.plan_area_m2, 11.4, 0.000_001)
@@ -542,7 +542,7 @@ test "families type-target edit-layer: external-wall wool 75 -> 100 mm moves 14 
         let edited = scarpa.assemblies.set_layer_thickness(families, "external-wall", 1, 100_000)?
         edited.validate()?
         // Input untouched.
-        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        assert families.design_hash()[0..12].clone() == "a968fd79f198"
         // Type record: thickness := sum of layers = 200000 + 100000 + 25000.
         match scarpa.families.find_type(edited.types, "external-wall") {
             .Some(found) => match found {
@@ -564,24 +564,37 @@ test "families type-target edit-layer: external-wall wool 75 -> 100 mm moves 14 
                 let report = scarpa.quantities.element_report(edited, instance.id)?
                 assert close(report.plan_area_m2, 12.35, 0.000_001) && close(report.gross_volume_m3, 40.755, 0.000_001)
                 let component = edited.entities.geometry[geometry_index(edited, instance.id)].value
-                assert component.source.frame.yaw_millidegrees == instance.frame.yaw_millidegrees
+                // Quarter-turn placements (0, 90, 180, 270) bake the wall into
+                // an exact world rectangle with the identity local frame; the
+                // placed instance frame is unchanged by the edit (wall-s-* at
+                // yaw 0, wall-n-* at yaw 180 -- its exterior-datum datum).
+                let expected_yaw: i64 = if instance.id.starts_with("wall-n-") { 180_000 } else { 0 }
+                assert instance.frame.yaw_millidegrees == expected_yaw
+                assert component.source.frame.yaw_millidegrees == 0
             }
         }
         // Datum face fixed, growth inward on the local +y side: wall-s-ground
-        // grows into the plate (y 0..300000 -> 0..325000); wall-n-ground, placed
-        // at y = 37.7 with the type's -Y datum face on the room side, grows
-        // outward (y 37.7..38.0 -> 37.7..38.025); the return walls are untouched
-        // (they run y 0.3..37.7 at x 0..0.3 and x 37.7..38.0).
+        // (origin (0, 0), yaw 0) grows into the plate (y 0..300000 ->
+        // 0..325000); wall-n-ground (origin (38.0, 38.0), yaw 180 -- Phase 8b
+        // N1: the type datum is its exterior north face at y = 38.0) grows
+        // INWARD (y 37.7..38.0 -> 37.675..38.0, no protrusion past the 38 m
+        // plate); the return walls are untouched (they run y 0.3..37.7 at
+        // x 0..0.3 and x 37.7..38.0, wall-e with its datum on the exterior
+        // east face at x = 38.0).
         match edited.entities.geometry[geometry_index(edited, "wall-s-ground")].value.source.tree.nodes[0].operation {
             .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 0 && rectangle.max.y_um == 325_000,
             _ => assert false,
         }
         match edited.entities.geometry[geometry_index(edited, "wall-n-ground")].value.source.tree.nodes[0].operation {
-            .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 37_700_000 && rectangle.max.y_um == 38_025_000,
+            .Extrusion { rectangle, .. } => assert rectangle.min.y_um == 37_675_000 && rectangle.max.y_um == 38_000_000,
             _ => assert false,
         }
         match edited.entities.geometry[geometry_index(edited, "wall-w-ground")].value.source.tree.nodes[0].operation {
             .Extrusion { rectangle, .. } => assert rectangle.min.x_um == 0 && rectangle.max.x_um == 300_000 && rectangle.min.y_um == 300_000 && rectangle.max.y_um == 37_700_000,
+            _ => assert false,
+        }
+        match edited.entities.geometry[geometry_index(edited, "wall-e-ground")].value.source.tree.nodes[0].operation {
+            .Extrusion { rectangle, .. } => assert rectangle.min.x_um == 37_700_000 && rectangle.max.x_um == 38_000_000 && rectangle.min.y_um == 300_000 && rectangle.max.y_um == 37_700_000,
             _ => assert false,
         }
         // Takeoff rows (acceptance B).
@@ -647,12 +660,12 @@ test "families type-target edit-layer: external-wall wool 75 -> 100 mm moves 14 
         let again_b = scarpa.assemblies.set_layer_thickness(load(FAMILIES_JSON)?, "external-wall", 1, 100_000)?
         assert again.to_json()? == edited.to_json()?
         assert again_b.to_json()? == edited.to_json()?
-        assert edited.design_hash()[0..12].clone() == "6597577c9b3f"
+        assert edited.design_hash()[0..12].clone() == "5cbad119c428"
         assert scarpa.assemblies.layer_thickness_um(families, "external-wall", 1)? == 75_000
         assert scarpa.assemblies.layer_thickness_um(edited, "external-wall", 1)? == 100_000
-        // The unedited fixture keeps af1bf84b6a8b and its committed bytes.
+        // The unedited fixture keeps a968fd79f198 and its committed bytes.
         let reloaded = load(FAMILIES_JSON)?
-        assert reloaded.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        assert reloaded.design_hash()[0..12].clone() == "a968fd79f198"
         assert reloaded.to_json()? == std.sys.Fs.read_text(FAMILIES_JSON)?
     }
 }
@@ -664,11 +677,11 @@ test "families type-target edit-layer CLI: external-wall edit twice is byte-iden
         assert scarpa.cli.dispatch(["edit-layer", FAMILIES_JSON, "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-a.json"])? == 0
         let line = std.sys.Stdio.Capture.stdout_text()?
         assert line.contains("Edited office-archetype-families: type external-wall layer 1 thickness 75000 -> 100000 um; 14 affected instances")
-        assert line.contains("design af1bf84b6a8b -> 6597577c9b3f")
+        assert line.contains("design a968fd79f198 -> 5cbad119c428")
         assert scarpa.cli.dispatch(["edit-layer", FAMILIES_JSON, "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-b.json"])? == 0
         assert std.sys.Fs.read_text("build/phase7-fam-edited-a.json")? == std.sys.Fs.read_text("build/phase7-fam-edited-b.json")?
         let edited = load("build/phase7-fam-edited-a.json")?
-        assert edited.design_hash()[0..12].clone() == "6597577c9b3f"
+        assert edited.design_hash()[0..12].clone() == "5cbad119c428"
         // Repeat edit on the edited output.
         assert scarpa.cli.dispatch(["edit-layer", "build/phase7-fam-edited-a.json", "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-c.json"])? == 0
         assert std.sys.Fs.read_text("build/phase7-fam-edited-a.json")? == std.sys.Fs.read_text("build/phase7-fam-edited-c.json")?
@@ -772,7 +785,7 @@ test "declared density drives per-element mass and the materials schedule; total
         let families = load(FAMILIES_JSON)?
         // The materials fixture is the families fixture plus declared densities:
         // identical types, instances and geometry; its own digest.
-        assert materials.design_hash()[0..12].clone() == "8e51b9dae22a"
+        assert materials.design_hash()[0..12].clone() == "68bb92cbe527"
         assert materials.types == families.types
         assert materials.instances == families.instances
         assert materials.materials.len() == 7 && families.materials.len() == 7
@@ -962,7 +975,7 @@ test "materials fixture edit: external-wall wool 75 -> 100 mm moves mass and mat
         let materials = load(MATERIALS_JSON)?
         let edited = scarpa.assemblies.set_layer_thickness(materials, "external-wall", 1, 100_000)?
         edited.validate()?
-        assert edited.design_hash()[0..12].clone() == "76b900dadaa8"
+        assert edited.design_hash()[0..12].clone() == "b2d33cbd2e55"
         // Acceptance C: wall-s-ground mass 26886.900 -> 26926.950 kg; concrete
         // share 10.68 m3 constant, wool 4.005 -> 5.34 m3.
         let wall_after = scarpa.quantities.element_report(edited, "wall-s-ground")?
@@ -1101,7 +1114,7 @@ test "committed Phase 7 artifacts are byte-identical to regeneration; existing f
         assert scarpa.examples.office_archetype_families_materials()?.to_json()? == std.sys.Fs.read_text(MATERIALS_JSON)?
         let edit_of_materials = scarpa.assemblies.set_layer_thickness(materials, "external-wall", 1, 100_000)?
         assert edit_of_materials.to_json()? == std.sys.Fs.read_text(MATERIALS_EDITED_JSON)?
-        assert edited.design_hash()[0..12].clone() == "76b900dadaa8"
+        assert edited.design_hash()[0..12].clone() == "b2d33cbd2e55"
         let prefix = "office-archetype-families-materials"
         let edited_prefix = "office-archetype-families-materials-edited"
         // Renders before the edit.
@@ -1138,7 +1151,7 @@ test "committed Phase 7 artifacts are byte-identical to regeneration; existing f
         assert a301.svg.contains("Element types — instances, total area and volume") && a301.svg.contains("external-wall")
         // The existing families fixture, its digest and its committed
         // artifacts are unchanged by Phase 7.
-        assert families.design_hash()[0..12].clone() == "af1bf84b6a8b"
+        assert families.design_hash()[0..12].clone() == "a968fd79f198"
         assert std.sys.Fs.read_text(FAMILIES_JSON)? == scarpa.examples.office_archetype_families()?.to_json()?
         assert std.sys.Fs.read_text("docs/renders/office-archetype-families-sheet-a101.svg")? == scarpa.sheet.render_sheet(families, families_sheet_a101_spec())?.svg
         assert std.sys.Fs.read_text("docs/schedules/office-archetype-families-types.txt")? == scarpa.schedules.render_schedule_text(families, .Types)?
@@ -1325,8 +1338,8 @@ test "edit-layer SDK v1: preview and commit records, capabilities, budget and CL
             },
             _ => assert false,
         }
-        assert family_commit.record.before_design_hash[0..12].clone() == "af1bf84b6a8b"
-        assert family_commit.record.after_design_hash[0..12].clone() == "6597577c9b3f"
+        assert family_commit.record.before_design_hash[0..12].clone() == "a968fd79f198"
+        assert family_commit.record.after_design_hash[0..12].clone() == "5cbad119c428"
         assert family_commit.record.design_hash_changed
         let family_material_cmd = scarpa.sdk.Command.EditLayer { edit: scarpa.sdk.EditLayer.Material { target_id: "external-wall", layer_index: 1, material_id: "gypsum" } }
         let family_material = scarpa.sdk.commit(caps, families, family_material_cmd)?

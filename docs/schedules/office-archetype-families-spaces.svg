@@ -5,7 +5,7 @@
 <rect x="16" y="16" width="1088" height="2699" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
 <text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — declared spaces (floor areas) [spaces]</text>
 <text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)</text>
-<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design af1bf84b6a8b | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="90.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 361 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="105.0" font-size="11" fill="#4B5560">Basis: floor area and floor perimeter are closed-form measurements of each space&apos;s authored 2D footprint profile; a declared space is not an inferred room. Spaces without a declared footprint</text>
 <text x="28" y="119.0" font-size="11" fill="#4B5560">report no area.</text>
