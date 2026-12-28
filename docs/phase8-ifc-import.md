@@ -30,11 +30,11 @@ typed. Round-trip/export is the deferred step that would be needed for 3.
 | 3 | Geometry subset only: `IfcExtrudedAreaSolid` with `IfcRectangleProfileDef` or `IfcArbitraryClosedProfileDef(IfcPolyline/composite polyline)` whose profile is an axis-aligned rectangle, vertical extrusion in the product frame; slope/tilt/non-rectangular/curved/boolean/mapped/B-rep/tessellated/NURBS/swept-disk solids → typed `Unsupported` per entity in the disposition report. Never approximated by a bounding box | `src/ifc.blood` |
 | 4 | `IfcSpace` footprints: FootPrint `IfcGeometricCurveSet`/`IfcPolyline` or a horizontal `IfcExtrudedAreaSolid` body profile, simplified and oriented into a `scarpa.profile.Profile2D`; declared `boundary_ids` are the imported boundary elements of the same storey whose combined XY bounds contain the footprint (falling back to all imported boundary elements); if none contain it, no footprint is claimed | `src/ifc.blood` |
 | 5 | Disposition report (deterministic text): header, SHA-256, schema/exporter/unit, storey table, space QA table (footprint vs `NetFloorArea`/`GrossFloorArea`), door widths, and a by-IFC-type table with `Imported` / `Unsupported(reason)` / `Skipped(reason)` counts and per-entity lines; summary and limits | `scarpa.ifc.render_report`, `scarpa import-ifc` |
-| 6 | Out-of-scope product types counted as `Skipped(out of scope)` per IFC type, never silently dropped: beams, stairs/flights, railings, furnishings, coverings, members, footings/piles, plates, curtain walls, proxies/parts, ramps, transport and MEP families; openings hosted on an out-of-scope element are also skipped with the host named | `src/ifc.blood` |
-| 7 | Synthetic G1 fixtures committed under `examples/ifc/`: `synthetic-ifc4.ifc` (IFC4, 2 storeys, 2 spaces, 1 wall + 1 opening + 1 door + 1 slab + 1 skipped beam), `synthetic-ifc4-mm.ifc` (millimetre), `synthetic-ifc4-cm.ifc` (centimetre) and the malformed variants `malformed-bad-ref.ifc`, `malformed-schema.ifc`, `malformed-curved-profile.ifc`, `malformed-opened-rotated.ifc` | `examples/ifc/` |
+| 6 | Out-of-scope product types counted as `Skipped(out of scope)` per IFC type, never silently dropped: the building-element/structural families (beams, stairs/flights, railings, ramps, furnishings, coverings, members, plates, footings/piles, curtain walls, proxies/parts, transport, chimney/shading/element-assembly, reinforcement, fasteners/accessories), the non-physical helper products (`IfcVirtualElement`, `IfcAnnotation`, `IfcGrid`, `IfcProxy`, `IfcSpatialZone`, `IfcExternalSpatialElement`, projection/surface/voiding feature elements), the IFC2X3 generic MEP supertypes (`IfcEnergyConversionDevice`, `IfcFlowSegment`, …) and the IFC2X3/IFC4 explicit MEP flow, control, port and equipment subtypes (`IfcPipeSegment`, `IfcPipeFitting`, `IfcDuctFitting`, `IfcAirTerminal`, `IfcCableCarrierSegment`, `IfcValve`, `IfcPump`, `IfcTank`, `IfcSensor`, `IfcController`, `IfcUnitaryEquipment`, `IfcDistributionPort`, `IfcPort`, …); openings hosted on an out-of-scope element are also skipped with the host named. The recognised set is exactly `scarpa.ifc.skipped_kind_label` (enumerated in §4) | `src/ifc.blood` |
+| 7 | Synthetic G1 fixtures committed under `examples/ifc/`: `synthetic-ifc4.ifc` (IFC4, 2 storeys, 2 spaces, 1 wall + 1 opening + 1 door + 1 slab + 1 skipped beam), `synthetic-ifc4-mm.ifc` (millimetre), `synthetic-ifc4-cm.ifc` (centimetre), `synthetic-ifc4-mep.ifc` (10 recognised out-of-scope products: `IfcPipeSegment`, `IfcPipeFitting`, `IfcDistributionPort`, `IfcPort`, `IfcSensor`, `IfcTank`, `IfcUnitaryEquipment`, `IfcAirTerminal`, `IfcController`, `IfcVirtualElement` — all `Skipped`, none dropped) and the malformed variants `malformed-bad-ref.ifc`, `malformed-schema.ifc`, `malformed-curved-profile.ifc`, `malformed-opened-rotated.ifc` | `examples/ifc/` |
 | 8 | D7 ride-along: `import-fzk` and `import-duplex` in [`scripts/performance-ifc.ps1`](../scripts/performance-ifc.ps1), rows in [docs/performance.md](performance.md) § Phase 8 | `scripts/performance-ifc.ps1` |
 | 9 | D8 evidence package (this document): G1–G4 results, disposition tables, QA comparison, determinism proof, loss map, licences/NOTICE and limits | `docs/phase8-ifc-import.md` |
-| 10 | Tests: 10 new Phase 8 tests (tokenizer, synthetic exact import, millimetre/centimetre units, malformed refusals, FZK gate, Duplex gate, determinism, digest guard, disposition format, CLI exit codes) alongside the untouched 224 existing tests | `tests/phase8_tests.blood` |
+| 10 | Tests: 11 new Phase 8 tests (tokenizer, synthetic exact import, millimetre/centimetre units, malformed refusals, FZK gate, Duplex gate, MEP/virtual-element skip counting, determinism, digest guard, disposition format, CLI exit codes) alongside the untouched 224 existing tests | `tests/phase8_tests.blood` |
 
 ---
 
@@ -216,7 +216,9 @@ declared` when `IfcDoor.OverallWidth` is absent.
 
 By-type rows are printed in a fixed canonical order (walls, slabs, roofs,
 columns, openings, doors, windows, spaces, then the recognised out-of-scope
-types); within a type the per-entity lines keep file order. Every status has
+types); any disposition type not in that fixed order is appended after it in
+ascending alphabetical order, so no tracked entity is ever left out of the
+by-type table. Within a type the per-entity lines keep file order. Every status has
 a typed reason: `Imported` names the generated entity id; `Unsupported`
 carries the typed geometry/opening reason; `Skipped` names the out-of-scope
 category and host when applicable.
@@ -272,7 +274,7 @@ passed` if the external cache or hash does not match — never a silent pass.
 | 7 `NetFloorArea` comparisons | compared to computed footprints | 7 quantities present and compared; `GrossFloorArea` equals the computed footprints exactly for all 7; `space_report` agrees with each footprint area |
 | counts (imported-or-disposed) | 13 walls, 5 doors, 11 windows, 4 slabs, 17 openings | `IfcWallStandardCase` 13 (3 imported, 10 Unsupported), `IfcDoor` 5 (5 Unsupported), `IfcWindow` 11 (11 Unsupported), `IfcSlab` 4 (2 imported, 2 Unsupported), `IfcOpeningElement` 17 (2 imported, 15 Unsupported) |
 | door widths | report parsed widths | 0.885, 0.885, 0.885, 1.010, 2.010 m (5 `IfcDoor` OverallWidth values) |
-| skipped out-of-scope | counted | `IfcBeam` 4, `IfcStair` 1, `IfcRailing` 2, `IfcMember` 42 (49 skipped); summary 106 tracked: 14 imported, 43 unsupported, 49 skipped |
+| skipped out-of-scope | counted | `IfcBeam` 4, `IfcStair` 1, `IfcRailing` 2, `IfcMember` 42, `IfcVirtualElement` 3, `IfcAnnotation` 14 (66 skipped); summary 123 tracked: 14 imported, 43 unsupported, 66 skipped |
 
 The two imported openings are `Innentuer-2` (#18768) and `Innentuer-3`
 (#18836) on the X-running ground-floor partition #18698, both `Door` cuts
@@ -322,11 +324,11 @@ All files verified against the cache; same counters reported (no test gate):
 | `digital_hub_arc.ifc` | IFC4 | 3 | 64 | 64 (spaces only; Revit mapped/tessellated bodies Unsupported) | 336 | **64 `NetFloorArea` quantities sum 2842.1215 m²** (oracle 2842.12); no imported space footprints, so the report prints `computed footprint 0.0000 m2 (no imported space footprints)` while the declared quantities stay real |
 | `wbdg_office_arc.ifc` | IFC2X3 | 3 | 99 | 601 | 146 | 468 boundaries, 34 openings; 89 declared footprints (2018.3138 m²); GSA-style area quantities are not `NetFloorArea`, so NetFloorArea/GrossFloorArea print `not claimed` |
 | `dental_clinic_arc.ifc` | IFC2X3 | 4 | 269 | 1361 | 1261 | 263 declared footprints (6106.7802 m²); no `NetFloorArea` quantities (prints `not claimed`); includes space `2A12` with LongName `X-RAY` (and `2A12-A` `X-RAY ALCOVE`) |
-| `sixty5_str.ifc` | IFC2X3 | 19 | 0 | 311 | 608 | structure-only: 19 storeys, 354 beams / 106 footings / 146 piles skipped, 1284 openings counted; Totals print `0 spaces; computed footprint 0.0000 m2 (no imported space footprints); NetFloorArea not claimed (0 declared quantities); GrossFloorArea not claimed (0 declared quantities)` |
-| `ac20_arc.ifc` | IFC4 | 5 | 82 | 180 | 269 | 82 `NetFloorArea` quantities 1939.3839 m²; footprint 1970.2000 m² |
-| `smiley_west_arc.ifc` | IFC4 | 5 | 140 | 338 | 160 | 140 footprints 1873.3035 m²; NetFloorArea 1821.1689 m²; Gross 1877.4937 m² |
+| `sixty5_str.ifc` | IFC2X3 | 19 | 0 | 311 | 627 | structure-only: 19 storeys, 354 beams / 106 footings / 146 piles / 19 `IfcGrid` skipped, 1284 openings counted; Totals print `0 spaces; computed footprint 0.0000 m2 (no imported space footprints); NetFloorArea not claimed (0 declared quantities); GrossFloorArea not claimed (0 declared quantities)` |
+| `ac20_arc.ifc` | IFC4 | 5 | 82 | 180 | 382 | 82 `NetFloorArea` quantities 1939.3839 m²; footprint 1970.2000 m²; 382 skipped includes 113 `IfcAnnotation` |
+| `smiley_west_arc.ifc` | IFC4 | 5 | 140 | 338 | 174 | 140 footprints 1873.3035 m²; NetFloorArea 1821.1689 m²; Gross 1877.4937 m²; 174 skipped includes 14 `IfcVirtualElement` |
 | `duplex_mep.ifc` | IFC2X3 | 3 | 42 | 42 | 926 | MEP-only file: 926 MEP/flow elements skipped (out of scope), spaces still declared; 0 geometry; footprint and NetFloorArea print `no imported space footprints` / `not claimed` |
-| `digital_hub_heating.ifc` | IFC4 | 3 | 0 | 0 | 1047 | MEP-only (pipes/fittings/ports/heaters) all skipped; Totals print `0 spaces; computed footprint 0.0000 m2 (no imported space footprints)` and `not claimed` quantities |
+| `digital_hub_heating.ifc` | IFC4 | 3 | 0 | 0 | 5555 | MEP-only: `IfcPipeSegment` 914, `IfcPipeFitting` 743, `IfcDistributionPort` 3760, `IfcValve` 65, `IfcSpaceHeater` 63, `IfcPump` 5, `IfcSensor` 2, `IfcTank` 2, `IfcUnitaryEquipment` 1 — all 5555 skipped (summary 5555 tracked: 0 imported, 0 unsupported, 5555 skipped); Totals print `0 spaces; computed footprint 0.0000 m2 (no imported space footprints)` and `not claimed` quantities |
 
 Wall-clock for each single CLI import on the recording host (cold process,
 including startup): FZK 87 ms, Duplex 70 ms, DigitalHub 187 ms, WBDG 184 ms,
@@ -348,16 +350,23 @@ Dental 484 ms, Sixty5 255 ms, AC20 283 ms, Smiley West 224 ms, Duplex MEP
 | `IfcDoor`/`IfcWindow` standalone solids and types | Unsupported (solids); width parsed | Scarpa has no standalone door/window solid kind: the filling opening carries the `Door`/`Window` kind; `IfcDoor.OverallWidth` is kept in the report, type objects/properties are dropped |
 | Openings on rotated hosts, on non-X-running walls, outside host X/Z, not spanning host thickness, overlapping, or with unsupported/non-box solids | Unsupported | Scarpa's aperture-host contract is a left-nested subtract chain on an identity-frame rectangular host; no approximate transformed aperture is authored |
 | Openings hosted on out-of-scope elements (10 Duplex cabinet/counter openings) | Skipped (out of scope) | Host furnishing is out of scope; counted and named |
-| Beams, stairs, stair flights, railings, furnishings, coverings, members, footings, piles, plates, curtain walls, proxies/parts, ramps, transport, MEP devices/segments/fittings/terminals/ports | Skipped (out of scope) | Counted by IFC type with the category label; no geometry or properties imported |
+| Building-element/structural products: beams, stairs, stair flights, railings, ramps, furnishings, coverings, members, footings, piles, plates, curtain walls, proxies/parts, transport elements, chimney, shading device, element assembly, reinforcing bar/mesh, tendon, tendon anchor, discrete accessory, mechanical fastener, fastener, vibration isolator | Skipped (out of scope) | Counted by IFC type with the category label; no geometry or properties imported |
+| MEP products: the IFC2X3 generic supertypes (`IfcEnergyConversionDevice`, `IfcFlowController`, `IfcFlowFitting`, `IfcFlowMovingDevice`, `IfcFlowSegment`, `IfcFlowStorageDevice`, `IfcFlowTerminal`, `IfcFlowTreatmentDevice`, `IfcDistributionControlElement`, `IfcDistributionElement`, `IfcDistributionFlowElement`) and the IFC2X3/IFC4 explicit subtypes — energy conversion (`IfcBoiler`, `IfcBurner`, `IfcChiller`, `IfcCoil`, `IfcCondenser`, `IfcCooledBeam`, `IfcCoolingTower`, `IfcElectricGenerator`, `IfcElectricMotor`, `IfcEngine`, `IfcEvaporativeCooler`, `IfcEvaporator`, `IfcHeatExchanger`, `IfcHumidifier`, `IfcMotorConnection`, `IfcSolarDevice`, `IfcTransformer`, `IfcUnitaryEquipment`, `IfcAirToAirHeatRecovery`), flow controller (`IfcAirTerminalBox`, `IfcDamper`, `IfcDistributionBoard`, `IfcElectricDistributionBoard`, `IfcElectricDistributionPoint`, `IfcElectricTimeControl`, `IfcFlowMeter`, `IfcProtectiveDevice`, `IfcSwitchingDevice`, `IfcValve`), flow fitting (`IfcCableCarrierFitting`, `IfcCableFitting`, `IfcDuctFitting`, `IfcJunctionBox`, `IfcPipeFitting`), flow moving (`IfcCompressor`, `IfcFan`, `IfcPump`), flow segment (`IfcCableCarrierSegment`, `IfcCableSegment`, `IfcDuctSegment`, `IfcPipeSegment`), flow storage (`IfcElectricFlowStorageDevice`, `IfcTank`), flow terminal (`IfcAirTerminal`, `IfcAudioVisualAppliance`, `IfcCommunicationsAppliance`, `IfcElectricAppliance`, `IfcFireSuppressionTerminal`, `IfcLamp`, `IfcLightFixture`, `IfcMedicalDevice`, `IfcOutlet`, `IfcSanitaryTerminal`, `IfcSpaceHeater`, `IfcStackTerminal`, `IfcWasteTerminal`), flow treatment (`IfcDuctSilencer`, `IfcFilter`, `IfcInterceptor`), distribution control (`IfcActuator`, `IfcAlarm`, `IfcController`, `IfcFlowInstrument`, `IfcProtectiveDeviceTrippingUnit`, `IfcSensor`, `IfcUnitaryControlElement`), distribution chamber (`IfcDistributionChamberElement`), and ports (`IfcPort`, `IfcDistributionPort`) | Skipped (out of scope) | Counted by IFC type with the category label (`MEP`, or `MEP port` for ports); no geometry, connectivity, flow or properties imported |
+| Non-physical helper products (IfcProduct subtypes with no physical solid): `IfcVirtualElement` (virtual space boundary / clearance), `IfcAnnotation` (2D annotation symbol), `IfcGrid` (grid positioning), `IfcProxy`, `IfcSpatialZone`, `IfcExternalSpatialElement`, projection/surface/voiding feature elements | Skipped (out of scope) | Counted by IFC type with the category label (`virtual element (non-physical helper)`, `annotation (non-physical)`, `grid (non-physical positioning)`, `proxy`, `spatial zone`, `external spatial element`, `feature element`); no geometry or annotation text imported |
 | `IfcMaterialLayerSetUsage`, materials, colours/styles, property sets, `IfcZone`/`IfcGroup`, type objects, metadata beyond `Name`/`LongName`/`GlobalId`/`OverallWidth` | not imported | No conductivity, density, cost or carbon is claimed from IFC; layers are not read. One placeholder material (`ifc-unassigned`) exists only to satisfy Scarpa's opening material-stack schema |
 | Georeferencing (`TrueNorth`, site `RefLatitude`/`RefLongitude`, project north direction) | not applied | Site coordinates are used as given; the imported site declares that no georeferencing was applied (lat/lon 0 is a placeholder, not a claim) |
 | IFC views, drawings, sheets, annotations, presentation styles | not imported | IFC carries no Scarpa sheets/views; D4 on imported files is Scarpa-generated only |
 | Round-trip / IFC export | not implemented | Read-only import; D8 capped at 2 |
 
-Entities outside the reader subset (for example `IfcPropertySet`,
+Counted as `Skipped` are exactly the product types named in
+`scarpa.ifc.skipped_kind_label` (the rows above). Product types outside
+that list are not tracked; the pinned corpus contains no product outside it
+(every product-kind entity in the 10 files is either an in-scope retained
+entity or one of the listed out-of-scope types). Non-product STEP records
+outside the reader subset (for example `IfcPropertySet`,
 `IfcCartesianPoint` storage, `IfcStyledItem`, `IfcRelSpaceBoundary`,
-`IfcGrid`) are not counted in the disposition table; recognised product
-types and every retained in-scope entity are.
+`IfcGridAxis`, type objects, presentation styles) are not counted in the
+disposition table and are not part of the import contract.
 
 ## 5. Honest limits
 
@@ -389,10 +398,21 @@ types and every retained in-scope entity are.
   XY bounds contain the footprint (falling back to all imported boundary
   elements) — a containment declaration for Scarpa's space report, not room
   detection. Spaces without such a footprint claim no floor area.
-- **Disposition scope:** recognised out-of-scope product types are counted;
-  non-product STEP records outside the reader subset are ignored (they are
-  not part of the import contract). An `IfcOpeningElement` hosted on an
-  out-of-scope element is skipped, not unsupported.
+- **Disposition scope:** the recognised out-of-scope product types are
+  exactly the categories returned by `scarpa.ifc.skipped_kind_label` (the
+  building-element/structural families, the non-physical helper products
+  `IfcVirtualElement`/`IfcAnnotation`/`IfcGrid`/`IfcProxy`/`IfcSpatialZone`/
+  `IfcExternalSpatialElement`/feature elements, the IFC2X3 generic MEP
+  supertypes and the IFC2X3/IFC4 explicit MEP flow, control, port and
+  equipment subtypes listed in §4); every entity of those types is
+  counted `Skipped`. Product types outside that list are not tracked (none
+  occur in the pinned corpus), and non-product STEP records outside the
+  reader subset (geometry primitives, materials, colours/styles, property
+  sets, other relationships, type objects, presentation) are ignored and are
+  not part of the import contract. An `IfcOpeningElement` hosted on an
+  out-of-scope element is skipped, not unsupported. Every disposition row is
+  printed in the by-type table: fixed order first, then any other type
+  alphabetically.
 
 ## 6. Determinism proof
 
@@ -470,7 +490,7 @@ synthetic test data, no third-party content).
 
 At the Phase 8 head: `blood check --all-errors` ok, `blood lint src tests`
 0 findings, `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching --engine
-native --timeout 300` 234/234 passed (224 existing + 10 Phase 8), `blood
+native --timeout 300` 235/235 passed (224 existing + 11 Phase 8), `blood
 build -o build\scarpa-phase8.exe` ok. Gate results: G1 exact + digest
 `88b0649070c6…` + mm/cm exact micrometres + 4 malformed typed controls; G2
 FZK exact areas/counts/7 NetFloorArea comparisons; G3 Duplex 4 levels/21

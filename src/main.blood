@@ -660,7 +660,17 @@ fn edit_layer_command(arguments: Vec<str>, field: str, command: scarpa.sdk.Comma
 fn import_ifc_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, scarpa.model.ModelError } {
     let path = arguments[1].clone()
     let out_path = arguments[2].clone()
-    let text = std.sys.Fs.read_text(path)?
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: io_path } => {
+            let error = std.sys.IoError { kind: kind, path: io_path.clone() }
+            std.sys.Stdio.eprintln("scarpa import-ifc for ${path}: cannot read IFC input: ${std.text.show(error)} at $io_path")
+            fail error
+        },
+        std.Malformed { at } => {
+            std.sys.Stdio.eprintln("scarpa import-ifc for ${path}: IFC input is not valid UTF-8 text at byte $at")
+            fail std.Malformed { at: at }
+        },
+    }
     let attempt = try { scarpa.ifc.import_ifc(text, path)? }
     match attempt {
         .Ok(outcome) => {

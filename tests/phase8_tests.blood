@@ -10,6 +10,7 @@ namespace scarpa.phase8_tests
 const SYNTHETIC: str = "examples/ifc/synthetic-ifc4.ifc"
 const SYNTHETIC_MM: str = "examples/ifc/synthetic-ifc4-mm.ifc"
 const SYNTHETIC_CM: str = "examples/ifc/synthetic-ifc4-cm.ifc"
+const SYNTHETIC_MEP: str = "examples/ifc/synthetic-ifc4-mep.ifc"
 const SYNTHETIC_SHA: str = "76d75967fb549b5d3000ec65ff7ab02b6067be533f99cc079e2b2037180bd21a"
 const SYNTHETIC_DIGEST: str = "88b0649070c69f01baef4f6d2b277a4d3e45ec43ff5724c7369d7f0c7be532de"
 const FZK_SHA: str = "70cc8ff245fc0894201d96496c031005a5cbd7a96b22d8a1b87c5a883fb77994"
@@ -460,6 +461,16 @@ test "FZK Haus IFC4 gate: 2 levels, 7 spaces, exact areas and counts, 7 NetFloor
                 assert count_status(report.dispositions, "IfcOpeningElement", "Unsupported") == 15
                 assert count_status(report.dispositions, "IfcDoor", "Unsupported") == 5
                 assert count_status(report.dispositions, "IfcWindow", "Unsupported") == 11
+                // Out-of-scope product types counted: 4 beams + 1 stair + 2 railings + 42 members
+                // + 3 IfcVirtualElement + 14 IfcAnnotation (non-physical helper products) = 66 skipped;
+                // 123 tracked in total.
+                assert count_status(report.dispositions, "IfcBeam", "Skipped") == 4
+                assert count_status(report.dispositions, "IfcMember", "Skipped") == 42
+                assert count_status(report.dispositions, "IfcVirtualElement", "Skipped") == 3
+                assert count_status(report.dispositions, "IfcAnnotation", "Skipped") == 14
+                assert report.skipped_count == 66
+                assert report.dispositions.len() == 123
+                assert report.imported_count == 14 && report.unsupported_count == 43
                 // Parsed door widths (all five, from the IfcDoor OverallWidth attribute).
                 assert report.door_widths.len() == 5
                 let widths_ok = true
@@ -474,6 +485,10 @@ test "FZK Haus IFC4 gate: 2 levels, 7 spaces, exact areas and counts, 7 NetFloor
                 assert !rendered.contains("NetFloorArea not claimed")
                 assert rendered.contains("IfcWallStandardCase: 13 total; 3 imported; 10 unsupported; 0 skipped")
                 assert rendered.contains("IfcOpeningElement: 17 total; 2 imported; 15 unsupported; 0 skipped")
+                assert rendered.contains("  IfcVirtualElement: 3 total; 0 imported; 0 unsupported; 3 skipped\n")
+                assert rendered.contains("  IfcAnnotation: 14 total; 0 imported; 0 unsupported; 14 skipped\n")
+                // Keep the report's summary line honest: virtual elements and annotations are counted, not dropped.
+                assert rendered.contains("Summary: 123 tracked entities: 14 imported, 43 unsupported, 66 skipped (out of scope)\n")
             },
             .None => assert maybe_text.is_none(),
         }
@@ -555,6 +570,48 @@ test "Duplex IFC2X3 gate: 4 levels, 21 spaces names A101-R301 exact, in-scope co
             },
             .None => assert maybe_text.is_none(),
         }
+    }
+}
+
+test "IFC4 explicit MEP subtypes, ports and IfcVirtualElement are counted Skipped(out of scope), never silently dropped" {
+    provide { std.sys.SystemFs } {
+        let outcome = scarpa.ifc.import_ifc(read(SYNTHETIC_MEP)?, SYNTHETIC_MEP)?
+        let building = outcome.building
+        let report = outcome.report
+        assert report.schema == "IFC4"
+        assert building.entities.geometry.len() == 0
+        assert report.dispositions.len() == 10
+        assert report.imported_count == 0 && report.unsupported_count == 0 && report.skipped_count == 10
+        // Every explicit IFC4 MEP subtype and the virtual element is tracked and counted.
+        assert count_status(report.dispositions, "IfcPipeSegment", "Skipped") == 1
+        assert count_status(report.dispositions, "IfcPipeFitting", "Skipped") == 1
+        assert count_status(report.dispositions, "IfcDistributionPort", "Skipped") == 1
+        assert count_status(report.dispositions, "IfcPort", "Skipped") == 1
+        assert count_status(report.dispositions, "IfcSensor", "Skipped") == 1
+        assert count_status(report.dispositions, "IfcTank", "Skipped") == 1
+        assert count_status(report.dispositions, "IfcUnitaryEquipment", "Skipped") == 1
+        assert count_status(report.dispositions, "IfcAirTerminal", "Skipped") == 1
+        assert count_status(report.dispositions, "IfcController", "Skipped") == 1
+        assert count_status(report.dispositions, "IfcVirtualElement", "Skipped") == 1
+        // Typed category labels in the reason text.
+        assert first_reason(report.dispositions, "IfcPipeFitting", "Skipped").contains("out of scope: MEP (IFC type not imported)")
+        assert first_reason(report.dispositions, "IfcDistributionPort", "Skipped").contains("out of scope: MEP port (IFC type not imported)")
+        assert first_reason(report.dispositions, "IfcVirtualElement", "Skipped").contains("virtual element (non-physical helper)")
+        // Every tracked entity appears in the by-type table, so no disposition row is left unprinted.
+        let rendered = scarpa.ifc.render_report(report)
+        assert rendered.contains("  IfcPipeFitting: 1 total; 0 imported; 0 unsupported; 1 skipped\n")
+        assert rendered.contains("    #301 'Fitting-1': Skipped (out of scope: MEP (IFC type not imported))\n")
+        assert rendered.contains("  IfcDistributionPort: 1 total; 0 imported; 0 unsupported; 1 skipped\n")
+        assert rendered.contains("  IfcVirtualElement: 1 total; 0 imported; 0 unsupported; 1 skipped\n")
+        assert rendered.contains("  IfcSensor: 1 total; 0 imported; 0 unsupported; 1 skipped\n")
+        for row in report.dispositions {
+            assert rendered.contains("  ${row.ifc_type}: ")
+        }
+        assert rendered.contains("Summary: 10 tracked entities: 0 imported, 0 unsupported, 10 skipped (out of scope)\n")
+        // Determinism: a second import and report render are byte-identical.
+        let again = scarpa.ifc.import_ifc(read(SYNTHETIC_MEP)?, SYNTHETIC_MEP)?
+        assert scarpa.model.Building.to_json(again.building)? == scarpa.model.Building.to_json(building)?
+        assert scarpa.ifc.render_report(again.report) == rendered
     }
 }
 
@@ -686,5 +743,11 @@ test "CLI import-ifc: success writes validated files, usage exits 2, typed failu
         assert stderr.contains("scarpa import-ifc for examples/ifc/malformed-schema.ifc: unsupported IFC schema")
         let unexpected_exists = std.sys.Fs.exists("build/phase8-should-not-exist.json")?
         assert !unexpected_exists
+        // Unreadable input (missing file): exit 1 with the same typed `scarpa import-ifc for <path>` diagnostic.
+        std.sys.Stdio.Capture.clear_stderr()
+        let missing: Option<u8> = try { scarpa.cli.dispatch(["import-ifc", "build/phase8-no-such-file.ifc", "build/phase8-missing.json"])? }
+        assert missing.is_none()
+        let missing_stderr = std.sys.Stdio.Capture.stderr_text()?
+        assert missing_stderr.contains("scarpa import-ifc for build/phase8-no-such-file.ifc: cannot read IFC input")
     }
 }

@@ -559,8 +559,14 @@ fn is_tracked_kind(kind: str) -> bool {
 }
 
 /// Out-of-scope recognised product types, counted and reported as
-/// Skipped(out of scope). Returns the category label or "".
+/// Skipped(out of scope). Returns the category label or "" (not a recognised
+/// product type: untracked). Covers the building-element/structural families,
+/// the non-physical helper products (IfcVirtualElement, IfcAnnotation,
+/// IfcGrid, IfcProxy, IfcSpatialZone, IfcExternalSpatialElement and feature
+/// elements), and both the IFC2X3 generic MEP supertypes and the
+/// IFC2X3/IFC4 explicit flow, control, port and equipment product subtypes.
 pub fn skipped_kind_label(kind: str) -> str {
+    // Building elements and structural products.
     if kind == "IFCBEAM" { return "beam" }
     if kind == "IFCSTAIR" || kind == "IFCSTAIRFLIGHT" { return "stair" }
     if kind == "IFCRAILING" { return "railing" }
@@ -573,14 +579,53 @@ pub fn skipped_kind_label(kind: str) -> str {
     if kind == "IFCBUILDINGELEMENTPROXY" || kind == "IFCBUILDINGELEMENTPART" { return "building element proxy/part" }
     if kind == "IFCRAMP" || kind == "IFCRAMPFLIGHT" { return "ramp" }
     if kind == "IFCTRANSPORTELEMENT" { return "transport element" }
-    if kind == "IFCENERGYCONVERSIONDEVICE" || kind == "IFCFLOWTERMINAL" || kind == "IFCFLOWSEGMENT" || kind == "IFCFLOWFITTING" { return "MEP" }
-    if kind == "IFCFLOWCONTROLLER" || kind == "IFCDISTRIBUTIONCONTROLELEMENT" || kind == "IFCFLOWMOVINGDEVICE" { return "MEP" }
-    if kind == "IFCFLOWSTORAGEDEVICE" || kind == "IFCFLOWTREATMENTDEVICE" || kind == "IFCSANITARYTERMINAL" { return "MEP" }
-    if kind == "IFCLAMP" || kind == "IFCPIPESEGMENT" || kind == "IFCDUCTSEGMENT" || kind == "IFCCABLESEGMENT" { return "MEP" }
-    if kind == "IFCSPACEHEATER" || kind == "IFCVALVE" || kind == "IFCPUMP" || kind == "IFCCOIL" || kind == "IFCFAN" { return "MEP" }
-    if kind == "IFCBOILER" || kind == "IFCCHILLER" || kind == "IFCFLOWMETER" || kind == "IFCDAMPER" || kind == "IFCFILTER" { return "MEP" }
-    if kind == "IFCJUNCTIONBOX" || kind == "IFCLIGHTFIXTURE" || kind == "IFCELECTRICAPPLIANCE" || kind == "IFCOUTLET" { return "MEP" }
-    if kind == "IFCSWITCHINGDEVICE" || kind == "IFCPROTECTIVEDEVICE" || kind == "IFCDISTRIBUTIONELEMENT" { return "MEP" }
+    if kind == "IFCCHIMNEY" || kind == "IFCSHADINGDEVICE" || kind == "IFCELEMENTASSEMBLY" { return "building element (other)" }
+    if kind == "IFCREINFORCINGBAR" || kind == "IFCREINFORCINGMESH" || kind == "IFCTENDON" || kind == "IFCTENDONANCHOR" { return "reinforcement" }
+    if kind == "IFCDISCRETEACCESSORY" || kind == "IFCMECHANICALFASTENER" || kind == "IFCFASTENER" || kind == "IFCVIBRATIONISOLATOR" { return "fastener/accessory" }
+    // Non-physical helper products: virtual space boundary / clearance, 2D
+    // annotation symbols and grid positioning; these are IfcProduct subtypes
+    // in IFC2X3/IFC4 and are counted, not silently dropped.
+    if kind == "IFCVIRTUALELEMENT" { return "virtual element (non-physical helper)" }
+    if kind == "IFCANNOTATION" { return "annotation (non-physical)" }
+    if kind == "IFCGRID" { return "grid (non-physical positioning)" }
+    if kind == "IFCPROXY" { return "proxy" }
+    if kind == "IFCSPATIALZONE" { return "spatial zone" }
+    if kind == "IFCEXTERNALSPATIALELEMENT" { return "external spatial element" }
+    if kind == "IFCPROJECTIONELEMENT" || kind == "IFCSURFACEFEATURE" || kind == "IFCVOIDINGFEATURE" { return "feature element" }
+    // MEP ports.
+    if kind == "IFCPORT" || kind == "IFCDISTRIBUTIONPORT" { return "MEP port" }
+    // MEP generic supertypes (IFC2X3 and IFC4 common supertypes).
+    if kind == "IFCENERGYCONVERSIONDEVICE" || kind == "IFCFLOWTERMINAL" || kind == "IFCFLOWSEGMENT" { return "MEP" }
+    if kind == "IFCFLOWFITTING" || kind == "IFCFLOWCONTROLLER" || kind == "IFCFLOWMOVINGDEVICE" { return "MEP" }
+    if kind == "IFCFLOWSTORAGEDEVICE" || kind == "IFCFLOWTREATMENTDEVICE" || kind == "IFCDISTRIBUTIONCONTROLELEMENT" { return "MEP" }
+    if kind == "IFCDISTRIBUTIONELEMENT" || kind == "IFCDISTRIBUTIONFLOWELEMENT" { return "MEP" }
+    // MEP explicit subtypes — energy conversion.
+    if kind == "IFCAIRTOAIRHEATRECOVERY" || kind == "IFCBOILER" || kind == "IFCBURNER" || kind == "IFCCHILLER" { return "MEP" }
+    if kind == "IFCCOIL" || kind == "IFCCONDENSER" || kind == "IFCCOOLEDBEAM" || kind == "IFCCOOLINGTOWER" { return "MEP" }
+    if kind == "IFCELECTRICGENERATOR" || kind == "IFCELECTRICMOTOR" || kind == "IFCENGINE" || kind == "IFCEVAPORATIVECOOLER" { return "MEP" }
+    if kind == "IFCEVAPORATOR" || kind == "IFCHEATEXCHANGER" || kind == "IFCHUMIDIFIER" || kind == "IFCMOTORCONNECTION" { return "MEP" }
+    if kind == "IFCSOLARDEVICE" || kind == "IFCTRANSFORMER" || kind == "IFCUNITARYEQUIPMENT" { return "MEP" }
+    // MEP explicit subtypes — flow controller.
+    if kind == "IFCAIRTERMINALBOX" || kind == "IFCDAMPER" || kind == "IFCDISTRIBUTIONBOARD" || kind == "IFCELECTRICDISTRIBUTIONBOARD" { return "MEP" }
+    if kind == "IFCELECTRICDISTRIBUTIONPOINT" || kind == "IFCELECTRICTIMECONTROL" || kind == "IFCFLOWMETER" { return "MEP" }
+    if kind == "IFCPROTECTIVEDEVICE" || kind == "IFCSWITCHINGDEVICE" || kind == "IFCVALVE" { return "MEP" }
+    // MEP explicit subtypes — flow fitting, moving and segment.
+    if kind == "IFCCABLECARRIERFITTING" || kind == "IFCCABLEFITTING" || kind == "IFCDUCTFITTING" { return "MEP" }
+    if kind == "IFCJUNCTIONBOX" || kind == "IFCPIPEFITTING" { return "MEP" }
+    if kind == "IFCCOMPRESSOR" || kind == "IFCFAN" || kind == "IFCPUMP" { return "MEP" }
+    if kind == "IFCCABLECARRIERSEGMENT" || kind == "IFCCABLESEGMENT" || kind == "IFCDUCTSEGMENT" || kind == "IFCPIPESEGMENT" { return "MEP" }
+    // MEP explicit subtypes — flow storage and treatment.
+    if kind == "IFCELECTRICFLOWSTORAGEDEVICE" || kind == "IFCTANK" { return "MEP" }
+    if kind == "IFCDUCTSILENCER" || kind == "IFCFILTER" || kind == "IFCINTERCEPTOR" { return "MEP" }
+    // MEP explicit subtypes — flow terminal.
+    if kind == "IFCAIRTERMINAL" || kind == "IFCAUDIOVISUALAPPLIANCE" || kind == "IFCCOMMUNICATIONSAPPLIANCE" { return "MEP" }
+    if kind == "IFCELECTRICAPPLIANCE" || kind == "IFCFIRESUPPRESSIONTERMINAL" || kind == "IFCLAMP" || kind == "IFCLIGHTFIXTURE" { return "MEP" }
+    if kind == "IFCMEDICALDEVICE" || kind == "IFCOUTLET" || kind == "IFCSANITARYTERMINAL" || kind == "IFCSPACEHEATER" { return "MEP" }
+    if kind == "IFCSTACKTERMINAL" || kind == "IFCWASTETERMINAL" { return "MEP" }
+    // MEP explicit subtypes — distribution control and chamber.
+    if kind == "IFCACTUATOR" || kind == "IFCALARM" || kind == "IFCCONTROLLER" || kind == "IFCFLOWINSTRUMENT" { return "MEP" }
+    if kind == "IFCPROTECTIVEDEVICETRIPPINGUNIT" || kind == "IFCSENSOR" || kind == "IFCUNITARYCONTROLELEMENT" { return "MEP" }
+    if kind == "IFCDISTRIBUTIONCHAMBERELEMENT" { return "MEP" }
     ""
 }
 
@@ -1455,6 +1500,75 @@ fn display_type(kind: str) -> str {
     if kind == "IFCSWITCHINGDEVICE" { return "IfcSwitchingDevice" }
     if kind == "IFCPROTECTIVEDEVICE" { return "IfcProtectiveDevice" }
     if kind == "IFCDISTRIBUTIONELEMENT" { return "IfcDistributionElement" }
+    if kind == "IFCCHIMNEY" { return "IfcChimney" }
+    if kind == "IFCSHADINGDEVICE" { return "IfcShadingDevice" }
+    if kind == "IFCELEMENTASSEMBLY" { return "IfcElementAssembly" }
+    if kind == "IFCREINFORCINGBAR" { return "IfcReinforcingBar" }
+    if kind == "IFCREINFORCINGMESH" { return "IfcReinforcingMesh" }
+    if kind == "IFCTENDON" { return "IfcTendon" }
+    if kind == "IFCTENDONANCHOR" { return "IfcTendonAnchor" }
+    if kind == "IFCDISCRETEACCESSORY" { return "IfcDiscreteAccessory" }
+    if kind == "IFCMECHANICALFASTENER" { return "IfcMechanicalFastener" }
+    if kind == "IFCFASTENER" { return "IfcFastener" }
+    if kind == "IFCVIBRATIONISOLATOR" { return "IfcVibrationIsolator" }
+    if kind == "IFCVIRTUALELEMENT" { return "IfcVirtualElement" }
+    if kind == "IFCANNOTATION" { return "IfcAnnotation" }
+    if kind == "IFCGRID" { return "IfcGrid" }
+    if kind == "IFCPROXY" { return "IfcProxy" }
+    if kind == "IFCSPATIALZONE" { return "IfcSpatialZone" }
+    if kind == "IFCEXTERNALSPATIALELEMENT" { return "IfcExternalSpatialElement" }
+    if kind == "IFCPROJECTIONELEMENT" { return "IfcProjectionElement" }
+    if kind == "IFCSURFACEFEATURE" { return "IfcSurfaceFeature" }
+    if kind == "IFCVOIDINGFEATURE" { return "IfcVoidingFeature" }
+    if kind == "IFCPORT" { return "IfcPort" }
+    if kind == "IFCDISTRIBUTIONPORT" { return "IfcDistributionPort" }
+    if kind == "IFCDISTRIBUTIONFLOWELEMENT" { return "IfcDistributionFlowElement" }
+    if kind == "IFCAIRTOAIRHEATRECOVERY" { return "IfcAirToAirHeatRecovery" }
+    if kind == "IFCBURNER" { return "IfcBurner" }
+    if kind == "IFCCONDENSER" { return "IfcCondenser" }
+    if kind == "IFCCOOLEDBEAM" { return "IfcCooledBeam" }
+    if kind == "IFCCOOLINGTOWER" { return "IfcCoolingTower" }
+    if kind == "IFCELECTRICGENERATOR" { return "IfcElectricGenerator" }
+    if kind == "IFCELECTRICMOTOR" { return "IfcElectricMotor" }
+    if kind == "IFCENGINE" { return "IfcEngine" }
+    if kind == "IFCEVAPORATIVECOOLER" { return "IfcEvaporativeCooler" }
+    if kind == "IFCEVAPORATOR" { return "IfcEvaporator" }
+    if kind == "IFCHEATEXCHANGER" { return "IfcHeatExchanger" }
+    if kind == "IFCHUMIDIFIER" { return "IfcHumidifier" }
+    if kind == "IFCMOTORCONNECTION" { return "IfcMotorConnection" }
+    if kind == "IFCSOLARDEVICE" { return "IfcSolarDevice" }
+    if kind == "IFCTRANSFORMER" { return "IfcTransformer" }
+    if kind == "IFCUNITARYEQUIPMENT" { return "IfcUnitaryEquipment" }
+    if kind == "IFCAIRTERMINALBOX" { return "IfcAirTerminalBox" }
+    if kind == "IFCDISTRIBUTIONBOARD" { return "IfcDistributionBoard" }
+    if kind == "IFCELECTRICDISTRIBUTIONBOARD" { return "IfcElectricDistributionBoard" }
+    if kind == "IFCELECTRICDISTRIBUTIONPOINT" { return "IfcElectricDistributionPoint" }
+    if kind == "IFCELECTRICTIMECONTROL" { return "IfcElectricTimeControl" }
+    if kind == "IFCCABLECARRIERFITTING" { return "IfcCableCarrierFitting" }
+    if kind == "IFCCABLEFITTING" { return "IfcCableFitting" }
+    if kind == "IFCDUCTFITTING" { return "IfcDuctFitting" }
+    if kind == "IFCPIPEFITTING" { return "IfcPipeFitting" }
+    if kind == "IFCCOMPRESSOR" { return "IfcCompressor" }
+    if kind == "IFCCABLECARRIERSEGMENT" { return "IfcCableCarrierSegment" }
+    if kind == "IFCELECTRICFLOWSTORAGEDEVICE" { return "IfcElectricFlowStorageDevice" }
+    if kind == "IFCTANK" { return "IfcTank" }
+    if kind == "IFCAIRTERMINAL" { return "IfcAirTerminal" }
+    if kind == "IFCAUDIOVISUALAPPLIANCE" { return "IfcAudioVisualAppliance" }
+    if kind == "IFCCOMMUNICATIONSAPPLIANCE" { return "IfcCommunicationsAppliance" }
+    if kind == "IFCFIRESUPPRESSIONTERMINAL" { return "IfcFireSuppressionTerminal" }
+    if kind == "IFCMEDICALDEVICE" { return "IfcMedicalDevice" }
+    if kind == "IFCSTACKTERMINAL" { return "IfcStackTerminal" }
+    if kind == "IFCWASTETERMINAL" { return "IfcWasteTerminal" }
+    if kind == "IFCDUCTSILENCER" { return "IfcDuctSilencer" }
+    if kind == "IFCINTERCEPTOR" { return "IfcInterceptor" }
+    if kind == "IFCACTUATOR" { return "IfcActuator" }
+    if kind == "IFCALARM" { return "IfcAlarm" }
+    if kind == "IFCCONTROLLER" { return "IfcController" }
+    if kind == "IFCFLOWINSTRUMENT" { return "IfcFlowInstrument" }
+    if kind == "IFCPROTECTIVEDEVICETRIPPINGUNIT" { return "IfcProtectiveDeviceTrippingUnit" }
+    if kind == "IFCSENSOR" { return "IfcSensor" }
+    if kind == "IFCUNITARYCONTROLELEMENT" { return "IfcUnitaryControlElement" }
+    if kind == "IFCDISTRIBUTIONCHAMBERELEMENT" { return "IfcDistributionChamberElement" }
     kind.clone()
 }
 
@@ -3024,6 +3138,60 @@ fn is_boundary_type(type_name: str) -> bool {
         || type_name == "IfcRoof" || type_name == "IfcColumn"
 }
 
+fn list_has(items: [str], value: str) -> bool {
+    for item in items {
+        if item == value { return true }
+    }
+    false
+}
+
+/// Deterministic ascending insertion sort of a small string vector.
+fn sorted_strings(items: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for item in items {
+        let placed = false
+        let next: Vec<str> = []
+        for existing in out {
+            if !placed && item < existing {
+                next.push(item.clone())
+                placed = true
+            }
+            next.push(existing.clone())
+        }
+        if !placed { next.push(item.clone()) }
+        out = next
+    }
+    out
+}
+
+fn type_block(rows: [DispositionRow], type_name: str) -> str {
+    let total: u64 = 0
+    let imported: u64 = 0
+    let unsupported: u64 = 0
+    let skipped: u64 = 0
+    for row in rows {
+        if row.ifc_type == type_name {
+            total += 1
+            if row.status == "Imported" { imported += 1 }
+            else if row.status == "Unsupported" { unsupported += 1 }
+            else if row.status == "Skipped" { skipped += 1 }
+        }
+    }
+    if total == 0 { return "" }
+    let out: str = ""
+    out.push("  ${type_name}: ${total} total; ${imported} imported; ${unsupported} unsupported; ${skipped} skipped\n")
+    for row in rows {
+        if row.ifc_type == type_name {
+            if row.status == "Imported" {
+                out.push("    #${row.step_id} '${row.ifc_name}': Imported -> ${row.entity_id}\n")
+            } else {
+                out.push("    #${row.step_id} '${row.ifc_name}': ${row.status} (${row.reason})\n")
+            }
+        }
+    }
+    out
+}
+
 /// Deterministic disposition report text: no clock, no host details, only the
 /// imported content and its typed outcomes. Re-importing the same file yields
 /// byte-identical text.
@@ -3069,37 +3237,40 @@ pub fn render_report(report: ImportReport) -> str {
         "IfcBeam", "IfcStair", "IfcStairFlight", "IfcRailing", "IfcFurnishingElement", "IfcFurniture",
         "IfcCovering", "IfcMember", "IfcFooting", "IfcPile", "IfcPlate", "IfcCurtainWall",
         "IfcBuildingElementProxy", "IfcBuildingElementPart", "IfcRamp", "IfcRampFlight", "IfcTransportElement",
-        "IfcEnergyConversionDevice", "IfcFlowTerminal", "IfcFlowSegment", "IfcFlowFitting", "IfcFlowController",
-        "IfcDistributionControlElement", "IfcFlowMovingDevice", "IfcFlowStorageDevice", "IfcFlowTreatmentDevice",
-        "IfcSanitaryTerminal", "IfcLamp", "IfcPipeSegment", "IfcDuctSegment", "IfcCableSegment",
-        "IfcSpaceHeater", "IfcValve", "IfcPump", "IfcCoil", "IfcFan", "IfcBoiler", "IfcChiller",
-        "IfcFlowMeter", "IfcDamper", "IfcFilter", "IfcJunctionBox", "IfcLightFixture",
-        "IfcElectricAppliance", "IfcOutlet", "IfcSwitchingDevice", "IfcProtectiveDevice", "IfcDistributionElement",
+        "IfcChimney", "IfcShadingDevice", "IfcElementAssembly",
+        "IfcReinforcingBar", "IfcReinforcingMesh", "IfcTendon", "IfcTendonAnchor",
+        "IfcDiscreteAccessory", "IfcMechanicalFastener", "IfcFastener", "IfcVibrationIsolator",
+        "IfcVirtualElement", "IfcAnnotation", "IfcGrid", "IfcProxy", "IfcSpatialZone", "IfcExternalSpatialElement",
+        "IfcProjectionElement", "IfcSurfaceFeature", "IfcVoidingFeature",
+        "IfcDistributionElement", "IfcDistributionFlowElement", "IfcEnergyConversionDevice", "IfcFlowTerminal",
+        "IfcFlowSegment", "IfcFlowFitting", "IfcFlowController", "IfcDistributionControlElement",
+        "IfcFlowMovingDevice", "IfcFlowStorageDevice", "IfcFlowTreatmentDevice",
+        "IfcActuator", "IfcAirTerminal", "IfcAirTerminalBox", "IfcAirToAirHeatRecovery", "IfcAlarm",
+        "IfcAudioVisualAppliance", "IfcBoiler", "IfcBurner", "IfcCableCarrierFitting", "IfcCableCarrierSegment",
+        "IfcCableFitting", "IfcCableSegment", "IfcChiller", "IfcCoil", "IfcCommunicationsAppliance",
+        "IfcCompressor", "IfcCondenser", "IfcController", "IfcCooledBeam", "IfcCoolingTower", "IfcDamper",
+        "IfcDistributionBoard", "IfcDistributionChamberElement", "IfcDuctFitting", "IfcDuctSegment", "IfcDuctSilencer",
+        "IfcElectricAppliance", "IfcElectricDistributionBoard", "IfcElectricDistributionPoint",
+        "IfcElectricFlowStorageDevice", "IfcElectricGenerator", "IfcElectricMotor", "IfcElectricTimeControl",
+        "IfcEngine", "IfcEvaporativeCooler", "IfcEvaporator", "IfcFan", "IfcFilter", "IfcFireSuppressionTerminal",
+        "IfcFlowInstrument", "IfcFlowMeter", "IfcHeatExchanger", "IfcHumidifier", "IfcInterceptor", "IfcJunctionBox",
+        "IfcLamp", "IfcLightFixture", "IfcMedicalDevice", "IfcMotorConnection", "IfcOutlet", "IfcPipeFitting",
+        "IfcPipeSegment", "IfcProtectiveDevice", "IfcProtectiveDeviceTrippingUnit", "IfcPump", "IfcSanitaryTerminal",
+        "IfcSensor", "IfcSolarDevice", "IfcSpaceHeater", "IfcStackTerminal", "IfcSwitchingDevice", "IfcTank",
+        "IfcTransformer", "IfcUnitaryControlElement", "IfcUnitaryEquipment", "IfcValve", "IfcWasteTerminal",
+        "IfcPort", "IfcDistributionPort",
     ]
     for type_name in type_order {
-        let total: u64 = 0
-        let imported: u64 = 0
-        let unsupported: u64 = 0
-        let skipped: u64 = 0
-        for row in report.dispositions {
-            if row.ifc_type == type_name {
-                total += 1
-                if row.status == "Imported" { imported += 1 }
-                else if row.status == "Unsupported" { unsupported += 1 }
-                else if row.status == "Skipped" { skipped += 1 }
-            }
-        }
-        if total == 0 { continue }
-        out.push("  ${type_name}: ${total} total; ${imported} imported; ${unsupported} unsupported; ${skipped} skipped\n")
-        for row in report.dispositions {
-            if row.ifc_type == type_name {
-                if row.status == "Imported" {
-                    out.push("    #${row.step_id} '${row.ifc_name}': Imported -> ${row.entity_id}\n")
-                } else {
-                    out.push("    #${row.step_id} '${row.ifc_name}': ${row.status} (${row.reason})\n")
-                }
-            }
-        }
+        out.push(type_block(report.dispositions, type_name))
+    }
+    // Any disposition type not listed above is still printed, alphabetically,
+    // so no tracked entity is ever left out of the by-type table.
+    let extra: Vec<str> = []
+    for row in report.dispositions {
+        if !list_has(type_order, row.ifc_type) && !extra.contains(row.ifc_type) { extra.push(row.ifc_type.clone()) }
+    }
+    for type_name in sorted_strings(extra) {
+        out.push(type_block(report.dispositions, type_name))
     }
     out.push("\nSummary: ${report.dispositions.len()} tracked entities: ${report.imported_count} imported, ${report.unsupported_count} unsupported, ${report.skipped_count} skipped (out of scope)\n")
     out.push("Limits: read-only import; IFC2X3/IFC4 subset only; no IFC export; no B-rep, mapped, boolean, NURBS, tessellated, swept-disk, MEP, colours, property sets beyond BaseQuantities, or georeferencing; no conductivity or density is claimed from IFC; IFC carries no sheets or views.\n")

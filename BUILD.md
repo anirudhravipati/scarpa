@@ -1060,12 +1060,26 @@ existing committed artifact is modified.
   tessellated or NURBS geometry are typed `Unsupported(reason)` per entity in
   the disposition report, never approximated. Arbitrary yaws are `Frame`s;
   openings on rotated hosts (or non-X-running hosts / non-spanning volumes)
-  are `Unsupported`. Stairs/railings/furnishings/coverings/beams (and other
-  recognised out-of-scope product types) are counted `Skipped(out of scope)`.
+  are `Unsupported`. Out-of-scope product types are counted
+  `Skipped(out of scope)`, never silently dropped: beams, stairs, railings,
+  furnishings, coverings, members, footings/piles, plates, curtain walls,
+  proxies/parts, ramps, transport and other building-element/structural
+  families, the non-physical helper products (`IfcVirtualElement`,
+  `IfcAnnotation`, `IfcGrid`, `IfcProxy`, `IfcSpatialZone`, feature
+  elements), the IFC2X3 generic MEP supertypes and the
+  IFC2X3/IFC4 explicit MEP flow, control, port and equipment subtypes
+  (`IfcPipeFitting`, `IfcDuctFitting`, `IfcAirTerminal`,
+  `IfcCableCarrierSegment`, `IfcDistributionPort`, `IfcSensor`,
+  `IfcController`, `IfcTank`, `IfcUnitaryEquipment`, …). The recognised set
+  is exactly `scarpa.ifc.skipped_kind_label`; every disposition row is
+  printed in the by-type table (fixed order, then any other type
+  alphabetically).
 - **Fixtures**: committed synthetic `examples/ifc/synthetic-ifc4.ifc`
   (2 levels, 2 spaces, wall + opening/door + slab + 1 skipped beam, digest
   `88b0649070c6 …`), `synthetic-ifc4-mm.ifc` (3000 mm × 200 mm wall →
-  3 000 000 × 200 000 µm), `synthetic-ifc4-cm.ifc`, and the malformed
+  3 000 000 × 200 000 µm), `synthetic-ifc4-cm.ifc`, `synthetic-ifc4-mep.ifc`
+  (IFC4 explicit MEP subtypes, ports and `IfcVirtualElement` — 10 skipped
+  products), and the malformed
   variants `malformed-bad-ref.ifc`, `malformed-schema.ifc`,
   `malformed-curved-profile.ifc`, `malformed-opened-rotated.ifc`. Corpus
   files stay outside the repo in `..\scarpa-corpus-cache\ifc` (or
@@ -1099,8 +1113,8 @@ existing committed artifact is modified.
 Validation: `blood pkg fetch` (2 verified dependencies; unchanged),
 `blood check --all-errors` ok, `blood lint src tests` 0 findings, `blood
 build -o build\scarpa-phase8.exe` ok, `BLOOD_NO_VERDICT_CACHE=1 blood test
---all-reaching --engine native --timeout 300` → **234 of 234 passed** (224
-pre-existing + 10 Phase 8 tests). All eleven existing digests unchanged and
+--all-reaching --engine native --timeout 300` → **235 of 235 passed** (224
+pre-existing + 11 Phase 8 tests). All eleven existing digests unchanged and
 no existing committed artifact modified; D7 rows and D8 evidence are in
 [docs/phase8-ifc-import.md](docs/phase8-ifc-import.md) and
 [docs/performance.md](docs/performance.md).

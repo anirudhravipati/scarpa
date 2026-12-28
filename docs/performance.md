@@ -378,7 +378,7 @@ methodology (process start-up included, ~25–32 ms floor), one warm-up run
 
 - **Workloads.** `import-fzk` = `scarpa import-ifc fzk_house_arc.ifc
   build\perf-ifc\fzk.json build\perf-ifc\fzk-report.txt` (2 levels, 7 spaces,
-  14 imported, 43 unsupported, 49 skipped — 44,249 STEP entity records read);
+  14 imported, 43 unsupported, 66 skipped (49 at the recorded head plus 3 counted IfcVirtualElement and 14 IfcAnnotation) — 44,249 STEP entity records read);
   `import-duplex` = the same command on `duplex_arc.ifc` (4 levels, 21 spaces,
   83 imported, 95 unsupported, 111 skipped — 27,529 STEP entity records).
   Each run includes process start-up, STEP scanning/tokenizing, the subset
