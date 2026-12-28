@@ -44,7 +44,10 @@ empty:
 `InvalidModel` "v5 to v6 migration requires schema_version 5 input"), adds
 nothing (empty `types`/`instances`), reindexes, and validates the schema-6
 building. `migrate_v4_to_v5` now returns schema **5** (it previously assigned
-the current version; `from_json` applies `migrate_v5_to_v6` after it).
+the current version; `from_json` applies `migrate_v5_to_v6` after it). The
+version dispatch has no arm for a future schema: a pre-v6 binary refuses a
+schema-6 model typed with `InvalidModel` "unsupported building schema_version
+6" (never silently, never as a partial parse).
 
 Resolution of an empty declaration list is the identity, so every pre-v6 model
 is byte-identical in its design fingerprint:
@@ -135,10 +138,23 @@ nonempty, unique and must not collide with an authored entity id
 level elevation. Quarter-turn yaws (`yaw_millidegrees % 90000 == 0`, including
 0 and 270°) are baked into exact integer world rectangles with the identity
 local frame — the same representation authored elements use, which keeps
-opening hosts and door-swing rules exact. Any other yaw keeps the type's local
+door-swing and window-reveal rules exact. Any other yaw keeps the type's local
 template with an `instance:<id>` placement frame (the declared 1 µm rotation
-rounding applies); such an element is a valid rotated solid, but openings and
-room footprints on it fail typed (§8).
+rounding applies); such an element is a valid rotated solid.
+
+**Opening hosts: identity (0) or half-turn (180°) placements only.** An
+opening instance's cut is derived across the host's thickness with its `u`
+coordinate along the host's length in world X. That is exact for a wall
+placed at yaw 0 (identity) or 180 (half turn, whose length still runs along
+world X); a wall placed at a quarter turn (90° / 270°) or an oblique yaw
+runs along world Y or off-axis, where the same cut would slice across the
+wall's length — so an opening instance hosted on any wall placement whose
+yaw is not 0 or 180 (mod 360°) fails typed `Unsupported { feature: "opening
+on rotated host" }`, naming the opening, the host and the normalized yaw.
+Quarter-turn walls remain valid rotated solids (they just cannot host opening
+instances; a rotated wall with no opening reports its own gross face
+correctly). Rotated room footprints fail typed `Unsupported { feature:
+"rotated room footprint" }` (§8).
 
 **Datum.** `LevelBase`: the element base sits at `level.elevation_um + frame.z`
 and grows up by its height (walls, columns; slab thickness if declared
@@ -175,10 +191,11 @@ thickness/height (the office slabs: top at the level elevation).
   otherwise; a missing host is `UnknownId { kind: "opening host" }`; hosting on
   an authored element is `Unsupported { feature: "opening instance host" }`);
   its yaw must be a full turn (0) and its `y_um` must be 0
-  (`Unsupported` / `InvalidModel`); the opening rectangle must lie inside the
-  host's outer prism (`InvalidModel` "exceeds its declared outer host prism");
-  the host must evaluate to the identity local frame (`Unsupported` "opening
-  on transformed host frame"), exactly the existing aperture-host contract.
+  (`Unsupported` / `InvalidModel`); the host's placement yaw must be 0 or 180
+  (mod 360°) (`Unsupported { feature: "opening on rotated host" }`); the
+  opening rectangle must lie inside the host's outer prism (`InvalidModel`
+  "exceeds its declared outer host prism"); the derived host frame must be
+  the identity local frame — exactly the existing aperture-host contract.
 - Non-opening instances must not declare `host_id` (`Unsupported`).
 
 ## 4. Resolution, marking and propagation
@@ -321,10 +338,15 @@ sum exactly into the type schedule rows.
 - **Opening instances host only on wall-family instances**, declared earlier;
   an opening on an authored host stays an authored opening (typed
   `Unsupported { feature: "opening instance host" }`).
-- **Openings and room footprints are identity/quarter-turn only.** An opening
-  hosted on a rotated (non-quarter-turn) wall is `Unsupported` ("opening on
-  transformed host frame"); a rotated room footprint is `Unsupported` ("rotated
-  room footprint").
+- **Opening instances host only on identity or half-turn wall instances;
+  room footprints are identity/quarter-turn only.** An opening instance whose
+  host placement yaw is not 0 or 180 (mod 360°) — including a quarter-turn
+  (90° / 270°) wall — fails typed `Unsupported { feature: "opening on rotated
+  host" }`: the opening cut is derived across the host thickness with `u`
+  along the host length in world X, so a rotated host would cut across the
+  wall's length; a quarter-turn wall with no opening is a valid rotated solid
+  and reports its own gross face correctly. A rotated (non-quarter-turn) room
+  footprint fails typed `Unsupported { feature: "rotated room footprint" }`.
 - **A room type's polygon is an authored local profile**, not a computed
   outline: it must fit exactly `(0,0)..(width, depth)` and is placed by exact
   quarter-turn transforms only.
@@ -389,22 +411,31 @@ Native gates (see `BUILD.md` for exact commands):
 - `blood lint src tests` → 0 findings;
 - `blood build -o build\scarpa-phase6.exe` → ok;
 - `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching --engine native --timeout 300`
-  → **206 of 206 passed** (197 pre-existing + 9 Phase 6 tests; no pre-existing
+  → **208 of 208 passed** (197 pre-existing + 11 Phase 6 tests; no pre-existing
   test weakened — only schema-version assertions moved from 5 to 6, the
   migration-chain test gained the v5→v6 step, and the CLI example usage
   message gained the new example name).
 
-The nine Phase 6 tests cover: unchanged pre-v6 digests and the explicit
-v5→v6 migration; the re-expressed fixture's row-for-row schedule equality
+The eleven Phase 6 tests cover: unchanged pre-v6 digests and the explicit
+v5→v6 migration (plus the version-dispatch fallback refusing a future
+schema typed); the re-expressed fixture's row-for-row schedule equality
 (schedules, space reports, element reports) and exact GIA/NIA/NIA:GIA values;
 the exact counts (56 columns, 21 meeting rooms, 15 windows, 106 doors) and
 type schedule rows and instance list; one-edit propagation (meeting-room width
 and ribbon-window width) with changed schedules/sheets/renders, determinism
 (byte-identical repeat), the SDK `edit-type` preview/commit record and the
 stale-table refusal; typed refusals for bounded parameters, `UnknownId`
-references, unsupported overrides, opening-host rules, rotated openings and
+references, unsupported overrides, opening-host rules (including
+quarter-turn and oblique host yaws refused as `opening on rotated host`), rotated openings and
 rooms, tampered derived tables, declared JSON markers and the SDK
-edit-assembly guard; the declared-projection JSON round trip (committed JSON
+edit-assembly guard; opening-instance frame honesty (identity and half-turn
+hosts exact — host gross face, removed volume, net volume, sill/head, type
+schedule and reveal graphics — versus quarter-turn/oblique hosts refused,
+a quarter-turn wall without an opening still correct, and the same refusal
+through the JSON load path); sheet family-panel register counts
+(`schedule:instances` panel DERIVED = 2N+1 with a `schedule:types` 3N+2
+control, and the unchanged standalone 6N+1 instance count); the
+declared-projection JSON round trip (committed JSON
 equals the generator, reloads equal, no markers, no expressions); committed
 artifact byte-identity for the families renders, sheets and schedules plus the
 committed row-for-row equality with the authored office schedules; the SDK

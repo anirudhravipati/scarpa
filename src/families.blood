@@ -547,6 +547,20 @@ pub fn validate_instances(
                         .Wall { .. } => {},
                         _ => fail invalid("opening instance ${id} host ${host_id} is not a wall-family instance"),
                     }
+                    // An opening instance cut is derived across the host's
+                    // thickness (the host prism's world-Y extent) with its u
+                    // coordinate along the host's length (world X). That is
+                    // exact only when the host wall's length runs along world
+                    // X: placement yaw 0 (identity) or 180 (half turn). A
+                    // quarter-turn (90/270) or oblique host rotates the length
+                    // onto world Y or off-axis, where the same cut would slice
+                    // across the wall's length; refused typed rather than
+                    // approximated.
+                    let host_yaw = instances[host_index].frame.yaw_millidegrees
+                    let normalized_host_yaw = ((host_yaw % 360_000) + 360_000) % 360_000
+                    if normalized_host_yaw != 0 && normalized_host_yaw != 180_000 {
+                        fail unsupported("opening on rotated host", "opening instance ${id} hosts on ${host_id}, a rotated wall instance (placement yaw ${host_yaw} millidegrees, normalized ${normalized_host_yaw}); opening instance cuts are derived across the host thickness with u along the host length (world X), so only identity (0) or half-turn (180) host placements can host opening instances")
+                    }
                 } else if authored_ids.contains(host_id) {
                     fail unsupported("opening instance host", "opening instance ${id} would host on the authored element ${host_id}; in v6 an opening instance hosts only on a wall-family instance — author the opening directly on an authored host")
                 } else {
@@ -790,7 +804,7 @@ fn derive_opening(mut store: scarpa.ecs.Store, mut geometry_idx: Map<str, u64>, 
     }
     let host_frame = host.source.frame
     if host_frame.yaw_millidegrees % 360_000 != 0 || host_frame.origin_um.x_um != 0 || host_frame.origin_um.y_um != 0 || host_frame.origin_um.z_um != 0 {
-        fail unsupported("opening on transformed host frame", "opening instance ${id} hosts on ${host_id}, whose placement frame is not the identity local frame; opening coordinates are local — place the host with a quarter-turn yaw or author a transformed opening recipe")
+        fail unsupported("opening on rotated host", "opening instance ${id} hosts on ${host_id}, whose derived frame is not the identity local frame; only identity (0) or half-turn (180) wall instance placements can host opening instances")
     }
     let outer = scarpa.relations.outer_prism(host)?
     let min_v = scarpa.geometry.checked_add_um(scarpa.geometry.checked_add_um(elevation_um, instance.frame.origin_um.z_um)?, sill)?

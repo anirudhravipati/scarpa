@@ -398,8 +398,9 @@ view, plan cut, section, elevation and sheet panel exactly as the equivalent
 authored element does, with the same evaluated faces, palette, roles,
 dimensions, door swings, reveals and space tags. The re-expressed office
 fixture renders the same 617 visible faces in its elevation as the authored
-office fixture (same evaluated geometry; the model title and design digest
-in the caption differ, and the draw order follows the store order); its own
+office fixture (same evaluated geometry and entity order; the model title and
+design digest in the caption differ, and the polygon emission order can
+differ within baked solids); its own
 committed renders are `docs/renders/office-archetype-families-*.svg`,
 byte-checked against regeneration by `tests/phase6_tests.blood`. The type
 schedule and instance list are schedule outputs (`scarpa schedule …

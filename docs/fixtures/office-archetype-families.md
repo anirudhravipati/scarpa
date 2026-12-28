@@ -184,8 +184,12 @@ expressions**. In this fixture that means in particular:
 - thickness and material stacks are authored together (stack sums to the
   thickness); thickness is not an editable parameter in v6;
 - openings host only on earlier wall-family instances (all doors/windows here
-  are opening instances on the wall instances listed above);
-- openings and room footprints use exact quarter-turn placements only;
+  are opening instances on the wall instances listed above, every one placed
+  at yaw 0 — an identity or half-turn host is required; quarter-turn and
+  oblique host placements fail typed `Unsupported` "opening on rotated
+  host");
+- room footprints use exact quarter-turn placements only (every room instance
+  here is placed at yaw 0);
 - no room detection, no inferred boundaries, no stair flights/lifts/sanitary
   fixtures (unchanged from GP-03); the declared room envelope height (3.0 m)
   is used only for the type schedule volume column.

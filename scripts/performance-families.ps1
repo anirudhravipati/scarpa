@@ -61,16 +61,30 @@ function New-ScaleModel([int]$Instances) {
     $prefix = $base.Substring(0, $base.Length - $suffix.Length)
     $prefix = $prefix.Replace('"max_entities": 16384', '"max_entities": 1000000')
     $prefix = $prefix.Replace('"max_component_records": 131072', '"max_component_records": 20000000')
-    $sb = New-Object System.Text.StringBuilder
+    # Streamed in ~1 MB chunks so the 100k model is never held as one giant
+    # string (a single StringBuilder append of the whole tail was the
+    # OutOfMemoryException source when several probes ran concurrently).
     $nl = "`n"
-    for ($i = 0; $i -lt $extra; $i++) {
-        $x = ($i % 100) * 6000000
-        $y = 100000000 + [Math]::Floor($i / 100) * 6000000
-        $id = "scale-part-{0:D6}" -f ($i + 1)
-        [void]$sb.Append(",$nl    {`"id`":`"$id`",`"type_id`":`"meet-partition`",`"level_id`":`"ground`",`"frame`":{`"origin_um`":{`"x_um`":$x,`"y_um`":$y,`"z_um`":0},`"yaw_millidegrees`":0}}")
+    $enc = [System.Text.UTF8Encoding]::new($false)
+    $writer = New-Object System.IO.StreamWriter($path, $false, $enc)
+    try {
+        $writer.Write($prefix)
+        $chunk = New-Object System.Text.StringBuilder
+        for ($i = 0; $i -lt $extra; $i++) {
+            $x = ($i % 100) * 6000000
+            $y = 100000000 + [Math]::Floor($i / 100) * 6000000
+            $id = "scale-part-{0:D6}" -f ($i + 1)
+            [void]$chunk.Append(",$nl    {`"id`":`"$id`",`"type_id`":`"meet-partition`",`"level_id`":`"ground`",`"frame`":{`"origin_um`":{`"x_um`":$x,`"y_um`":$y,`"z_um`":0},`"yaw_millidegrees`":0}}")
+            if ($chunk.Length -ge 1048576) {
+                $writer.Write($chunk.ToString())
+                [void]$chunk.Clear()
+            }
+        }
+        if ($chunk.Length -gt 0) { $writer.Write($chunk.ToString()) }
+        $writer.Write($suffix)
+    } finally {
+        $writer.Dispose()
     }
-    $out = $prefix + $sb.ToString() + $suffix
-    [System.IO.File]::WriteAllText($path, $out, [System.Text.UTF8Encoding]::new($false))
     return $path
 }
 

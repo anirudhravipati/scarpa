@@ -894,16 +894,38 @@ Schema is **v6**; every pre-v6 design digest is unchanged.
   dependencies`; `blood check --all-errors` → `ok: check`; `blood lint src
   tests` → `ok: 0 lint findings`; `blood build -o build\scarpa-phase6.exe` →
   `ok: built scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test
-  --all-reaching --engine native --timeout 300` → **206 of 206 passed** (197
-  pre-existing + 9 Phase 6 tests in `tests/phase6_tests.blood`; existing tests
+  --all-reaching --engine native --timeout 300` → **208 of 208 passed** (197
+  pre-existing + 11 Phase 6 tests in `tests/phase6_tests.blood`; existing tests
   were not weakened — only schema-version assertions moved 5 → 6, the
   migration-chain tests gained the v5→v6 step, the schedule model-line
   assertion reads schema v6 and the CLI example usage message gained the new
   example name). Wall run → replay byte-identical. `scripts/performance.ps1`
   and `scripts/performance-families.ps1` record the D7 evidence in
   `docs/performance.md` (one host, not a benchmark claim).
+- **Review-fix successor (two defects fixed):**
+  - *F1 — opening instances on rotated hosts:* an opening instance's cut is
+    derived across the host thickness with `u` along the host length in world
+    X, exact only for identity (yaw 0) or half-turn (yaw 180°) wall
+    placements. Quarter-turn (90°/270°) and oblique host placements are now
+    refused typed `Unsupported { feature: "opening on rotated host" }`
+    naming the opening, the host and the normalized yaw (previously a
+    quarter-turn host was baked to identity and the cut silently sliced
+    across the wall's length with a wrong takeoff gross). A rotated wall
+    without an opening is unchanged and reports its own gross face; half-turn
+    hosts stay exact (gross = length × height, removed volume = width ×
+    thickness × height).
+  - *F2 — sheet `schedule:instances` panel register count:* the panel prints
+    two numeric cells per row (area, volume) plus one total, so its DERIVED
+    count is 2N+1; it previously added 3N+1. Fixed; the `schedule:types`
+    panel control stays 3N+2 and the standalone instances schedule keeps
+    6N+1.
+  - New tests: opening-instance frame honesty (identity/half-turn exact,
+    quarter-turn/oblique refused, quarter-turn wall without opening correct,
+    same refusal via the JSON load path), and the sheet family-panel register
+    counts. No digest or committed artifact changed.
 - **Honest limits added in Phase 6:** no formulas/expressions, no constraints,
   no nested families, no expression-driven parameters; thickness not editable
   (stack sums to it); opening instances host only on earlier wall-family
-  instances; openings and room footprints are identity/quarter-turn only;
+  instances placed at yaw 0 or 180° (quarter-turn and oblique hosts refused
+  typed); room footprints are identity/quarter-turn only;
   instance-derived elements are edited through their type, never directly.

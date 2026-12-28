@@ -192,6 +192,11 @@ test "schema v6: every pre-v6 digest is unchanged and the v5 to v6 migration is 
             .Ok(_) => assert false,
         }
         assert (try { scarpa.model.migrate_v4_to_v5(office)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        // The version dispatch has no future arm: a schema-7 (or any unknown)
+        // text fails typed, so a pre-v6 binary refuses a schema-6 model with
+        // exactly "unsupported building schema_version 6".
+        let future_text = office_text.replace("\"schema_version\": 6", "\"schema_version\": 7")
+        assert from_json_outcome(future_text) == "InvalidModel :: unsupported building schema_version 7"
     }
 }
 
@@ -840,13 +845,36 @@ test "typed refusals: bounded parameters, UnknownId references and unsupported c
         oversize.instances[1] = oversize_inst
         let oversize_outcome = resolve_outcome(oversize)
         assert oversize_outcome.starts_with("InvalidModel ::") && oversize_outcome.contains("exceeds its declared outer host prism probe-wall-1")
-        // An opening hosted on a rotated (non-quarter-turn) wall fails typed.
+        // An opening hosted on a rotated wall fails typed: a quarter-turn or
+        // oblique host rotates the wall's length off world X, where an opening
+        // instance cut (u along the length, across the thickness in world Y)
+        // would slice across the wall's length instead.
         let rotated_host = probe_model()?
         let rotated_wall = rotated_host.instances[0].clone()
         rotated_wall.frame.yaw_millidegrees = 45_000
         rotated_host.instances[0] = rotated_wall
         let rotated_host_outcome = resolve_outcome(rotated_host)
-        assert rotated_host_outcome.starts_with("Unsupported :: opening on transformed host frame ::")
+        assert rotated_host_outcome.starts_with("Unsupported :: opening on rotated host ::")
+        assert rotated_host_outcome.contains("opening instance probe-window-1 hosts on probe-wall-1")
+        let quarter_host = probe_model()?
+        let quarter_wall = quarter_host.instances[0].clone()
+        quarter_wall.frame.yaw_millidegrees = 90_000
+        quarter_host.instances[0] = quarter_wall
+        let quarter_outcome = resolve_outcome(quarter_host)
+        assert quarter_outcome.starts_with("Unsupported :: opening on rotated host ::")
+        assert quarter_outcome.contains("placement yaw 90000 millidegrees, normalized 90000")
+        let quarter_host_270 = probe_model()?
+        let wall_270 = quarter_host_270.instances[0].clone()
+        wall_270.frame.yaw_millidegrees = 270_000
+        quarter_host_270.instances[0] = wall_270
+        assert resolve_outcome(quarter_host_270).starts_with("Unsupported :: opening on rotated host ::")
+        let quarter_host_neg = probe_model()?
+        let wall_neg = quarter_host_neg.instances[0].clone()
+        wall_neg.frame.yaw_millidegrees = -90_000
+        quarter_host_neg.instances[0] = wall_neg
+        let neg_outcome = resolve_outcome(quarter_host_neg)
+        assert neg_outcome.starts_with("Unsupported :: opening on rotated host ::")
+        assert neg_outcome.contains("placement yaw -90000 millidegrees, normalized 270000")
         // A rotated room footprint fails typed (quarter turns only).
         let rotated_room = probe_model()?
         let rotated_room_inst = rotated_room.instances[3].clone()
@@ -910,6 +938,210 @@ test "typed refusals: bounded parameters, UnknownId references and unsupported c
             .Ok(_) => assert false,
         }
     }
+}
+
+// ------------------------------------------ opening hosts: frame honesty ----
+
+/// The declared JSON text with one wall instance's placement yaw replaced
+/// (the first `"yaw_millidegrees": 0` after that instance id).
+fn with_wall_yaw(text: str, wall_id: str, new_yaw: str) -> str fails { std.NotFound } {
+    let id_marker = "\"id\": \"${wall_id}\""
+    let id_at = text.find(id_marker)?
+    let tail = text[id_at..text.len()].clone()
+    let yaw_marker = "\"yaw_millidegrees\": 0"
+    let yaw_at = tail.find(yaw_marker)?
+    let cut = id_at + yaw_at
+    let head = text[0..cut].clone()
+    let rest = text[cut + yaw_marker.len()..text.len()].clone()
+    "${head}\"yaw_millidegrees\": ${new_yaw}${rest}"
+}
+
+test "opening instances are exact on identity and half-turn hosts; quarter-turn and oblique hosts are refused" {
+    provide { std.sys.SystemFs } {
+    // ---- yaw 0 control: the unmodified probe ----
+    let upright = scarpa.families.resolve(probe_model()?)?
+    upright.validate()?
+    let upright_report = scarpa.quantities.element_report(upright, "probe-wall-1")?
+    assert close(upright_report.gross_volume_m3, 2.4, 0.000_001)
+    assert close(upright_report.removed_volume_m3, 1.0 * 0.2 * 1.2, 0.000_001)
+    assert close(upright_report.net_volume_m3, 2.16, 0.000_001)
+    let upright_takeoff = scarpa.schedules.takeoff_schedule(upright)?
+    let upright_row = takeoff_row(upright_takeoff, "probe-wall-1")?
+    assert close(opt_area(upright_row.gross_elevation_area_m2), 12.0, 0.000_001)
+    assert close(upright_row.opening_area_m2, 1.2, 0.000_001)
+    assert close(opt_area(upright_row.net_elevation_area_m2), 10.8, 0.000_001)
+
+    // ---- yaw 180000 (half turn): the wall length still runs along world X.
+    // The wall sits at origin (10, 10) so the half turn puts it at
+    // x 6.0..10.0, y 9.8..10.0 m; the opening u (world X) is 7.5..8.5 m.
+    let half = probe_model()?
+    let half_wall = half.instances[0].clone()
+    half_wall.frame.origin_um.x_um = 10_000_000
+    half_wall.frame.origin_um.y_um = 10_000_000
+    half_wall.frame.yaw_millidegrees = 180_000
+    half.instances[0] = half_wall
+    let half_window = half.instances[1].clone()
+    half_window.frame.origin_um.x_um = 7_500_000
+    half.instances[1] = half_window
+    // The probe room is not needed for this test; without it the Scene and
+    // type schedule exercise the moved walls and the hosted opening only.
+    let _ = half.instances.remove(3)?
+    let turned = scarpa.families.resolve(half)?
+    turned.validate()?
+    // The host is a 4.0 x 0.2 x 3.0 m solid baked to the exact world
+    // rectangle; the cut is width x thickness x height (0.24 m3), never
+    // across the wall length.
+    let turned_report = scarpa.quantities.element_report(turned, "probe-wall-1")?
+    assert close(turned_report.gross_volume_m3, 2.4, 0.000_001)
+    assert close(turned_report.removed_volume_m3, 0.24, 0.000_001)
+    assert close(turned_report.net_volume_m3, 2.16, 0.000_001)
+    assert close(turned_report.plan_area_m2, 0.8, 0.000_001)
+    assert turned_report.openings.len() == 1 && turned_report.openings[0].opening_id == "probe-window-1"
+    assert close(turned_report.openings[0].area_m2, 1.2, 0.000_001)
+    assert close(turned_report.openings[0].removed_volume_m3, 0.24, 0.000_001)
+    // The host takeoff gross face is length x height (4.0 x 3.0 = 12.0 m2),
+    // not the thickness direction: 12.0 gross, 1.2 openings, 10.8 net.
+    let turned_takeoff = scarpa.schedules.takeoff_schedule(turned)?
+    let turned_row = takeoff_row(turned_takeoff, "probe-wall-1")?
+    assert close(opt_area(turned_row.gross_elevation_area_m2), 12.0, 0.000_001)
+    assert close(turned_row.opening_area_m2, 1.2, 0.000_001)
+    assert close(opt_area(turned_row.net_elevation_area_m2), 10.8, 0.000_001)
+    // The opening schedule reports the declared size and the sill/head above
+    // the host's evaluated base (0.9 / 2.1 m), with the cut attributed.
+    let turned_openings = scarpa.schedules.opening_schedule(turned)?
+    let seen_window = false
+    for opening in turned_openings.rows {
+        if opening.opening_id == "probe-window-1" {
+            seen_window = true
+            assert close(opening.width_m, 1.0, 0.000_001) && close(opening.height_m, 1.2, 0.000_001)
+            assert close(opening.area_m2, 1.2, 0.000_001)
+            assert close(opt_area(opening.sill_above_host_base_m), 0.9, 0.000_001)
+            assert close(opt_area(opening.head_above_host_base_m), 2.1, 0.000_001)
+            assert opening.cut_attributed
+        }
+    }
+    assert seen_window
+    // The type schedule agrees with the per-element values: both walls are
+    // 4.0 x 3.0 = 12.0 m2 gross; volumes 2.16 + 2.40 = 4.56 m3.
+    let wall_row = type_row(scarpa.families.type_schedule(turned)?, "probe-wall")?
+    assert wall_row.instance_count == 2
+    assert close(wall_row.total_area_m2, 24.0, 0.000_001)
+    assert close(wall_row.total_volume_m3, 4.56, 0.000_001)
+    // Infill pane: 1.0 x 1.2 x 0.024 m.
+    assert close(scarpa.quantities.element_report(turned, "probe-window-1")?.net_volume_m3, 0.028_8, 0.000_001)
+    // The rotated wall WITHOUT an opening (probe-wall-2, yaw 270000) still
+    // reports its own gross face correctly: 4.0 x 3.0 = 12.0 m2.
+    let turned_far = takeoff_row(turned_takeoff, "probe-wall-2")?
+    assert close(opt_area(turned_far.gross_elevation_area_m2), 12.0, 0.000_001)
+    assert turned_far.opening_area_m2 == 0.0
+    assert close(turned_far.net_volume_m3, 2.4, 0.000_001)
+    // Scene graphics: one window reveal for the probe window on the
+    // half-turn host, no door swings, nothing spurious for the quarter-turn
+    // wall.
+    let turned_scene = scarpa.scene.build_scene(turned)?
+    assert turned_scene.reveals.len() == 1 && turned_scene.swings.len() == 0
+
+    // ---- quarter-turn hosts (90000 / 270000) with an opening: typed
+    // refusal, never a cut across the wall length. This is the reviewer's
+    // repro shape: a 2.0 m x 0.2625 m x 3.0 m wall at yaw 90000 would have
+    // been cut across its whole 2.0 m length (removed 0.48 m3, gross 0.788).
+    let quarter_probe = probe_model()?
+    match quarter_probe.types[0] {
+        .Wall { value } => {
+            let copy = value.clone()
+            copy.length_um = 2_000_000
+            copy.thickness_um = 262_500
+            copy.layers = [scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 262_500 }]
+            quarter_probe.types[0] = scarpa.families.ElementType.Wall { value: copy }
+        },
+        _ => assert false,
+    }
+    let quarter_wall_inst = quarter_probe.instances[0].clone()
+    quarter_wall_inst.frame.origin_um.x_um = 20_000_000
+    quarter_wall_inst.frame.yaw_millidegrees = 90_000
+    quarter_probe.instances[0] = quarter_wall_inst
+    let quarter_win_inst = quarter_probe.instances[1].clone()
+    quarter_win_inst.frame.origin_um.x_um = 19_750_000
+    quarter_probe.instances[1] = quarter_win_inst
+    let quarter_outcome = resolve_outcome(quarter_probe)
+    assert quarter_outcome.starts_with("Unsupported :: opening on rotated host ::")
+    assert quarter_outcome.contains("opening instance probe-window-1 hosts on probe-wall-1")
+    assert quarter_outcome.contains("placement yaw 90000 millidegrees, normalized 90000")
+    // The same wall without an opening resolves and reports correctly.
+    let no_opening = probe_model()?
+    match no_opening.types[0] {
+        .Wall { value } => {
+            let copy = value.clone()
+            copy.length_um = 2_000_000
+            copy.thickness_um = 262_500
+            copy.layers = [scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 262_500 }]
+            no_opening.types[0] = scarpa.families.ElementType.Wall { value: copy }
+        },
+        _ => assert false,
+    }
+    let lone_wall = no_opening.instances[0].clone()
+    lone_wall.frame.origin_um.x_um = 20_000_000
+    lone_wall.frame.yaw_millidegrees = 90_000
+    no_opening.instances[0] = lone_wall
+    let _ = no_opening.instances.remove(3)?
+    let _ = no_opening.instances.remove(1)?
+    let lone = scarpa.families.resolve(no_opening)?
+    lone.validate()?
+    let lone_takeoff = scarpa.schedules.takeoff_schedule(lone)?
+    let lone_row = takeoff_row(lone_takeoff, "probe-wall-1")?
+    assert close(opt_area(lone_row.gross_elevation_area_m2), 2.0 * 3.0, 0.000_001)
+    assert lone_row.opening_area_m2 == 0.0
+    assert close(lone_row.net_volume_m3, 2.0 * 0.2625 * 3.0, 0.000_001)
+    let lone_scene = scarpa.scene.build_scene(lone)?
+    assert lone_scene.swings.len() == 0 && lone_scene.reveals.len() == 0
+
+    // ---- end-to-end through the JSON load path: the committed families
+    // fixture with one opening host wall turned to yaw 90000 is refused typed
+    // at load, never silently cut across the wall length.
+    let families_text = std.sys.Fs.read_text(FAMILIES_JSON)?
+    let turned_text = with_wall_yaw(families_text, "wall-s-ground", "90000")?
+    assert turned_text != families_text
+    let load_outcome = from_json_outcome(turned_text)
+    assert load_outcome.starts_with("Unsupported :: opening on rotated host ::")
+    assert load_outcome.contains("opening instance win-band-sw hosts on wall-s-ground")
+    assert load_outcome.contains("placement yaw 90000 millidegrees, normalized 90000")
+    // Positive control: the unmodified committed fixture loads.
+    assert from_json_outcome(families_text) == "ok"
+    }
+}
+
+// --------------------------------- sheet register counts with family panels ----
+
+test "sheet schedule:instances panel prints the register count it actually prints (2N+1); types panel control (3N+2)" {
+    let probe = scarpa.families.resolve(probe_model()?)?
+    probe.validate()?
+    // 4 instances: each row prints area m2 and volume m3 (2 numeric cells)
+    // and the totals line prints the declared-instance count: 2 x 4 + 1 = 9.
+    let instances_panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Instances }]
+    let instances_sheet = scarpa.sheet.render_sheet(probe, scarpa.sheet.SheetSpec { sheet_id: "A501", title: "Instances panel probe", panels: instances_panels })?
+    assert instances_sheet.panel_count == 1 && instances_sheet.view_count == 0 && instances_sheet.schedule_count == 1
+    assert instances_sheet.derived_values == 9
+    assert instances_sheet.register_line == "FACTS 0 / DERIVED 9 / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing"
+    // The printed values are the per-instance closed-form area/volume values.
+    let svg = instances_sheet.svg
+    assert svg.contains(">probe-wall-1</text>") && svg.contains(">probe-room-1</text>")
+    assert svg.contains(">12.000</text>") && svg.contains(">2.400</text>")
+    assert svg.contains(">1.200</text>") && svg.contains(">0.240</text>")
+    assert svg.contains(">6.000</text>") && svg.contains(">16.200</text>")
+    assert svg.contains("Totals: 4 declared instances")
+    // Types panel control: 3 types x 3 numeric cells (instances, total area,
+    // total volume) + 2 totals (declared types, instances) = 11.
+    let types_panels: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Types }]
+    let types_sheet = scarpa.sheet.render_sheet(probe, scarpa.sheet.SheetSpec { sheet_id: "A502", title: "Types panel probe", panels: types_panels })?
+    assert types_sheet.derived_values == 11
+    assert types_sheet.register_line.contains("FACTS 0 / DERIVED 11 / ESTIMATES 0")
+    assert types_sheet.svg.contains("Totals: 3 declared types; 4 instances")
+    // The standalone instances schedule keeps its own six-numeric-column
+    // count (origin x/y/z, yaw, area, volume): 1 + 6N = 25 for 4 instances.
+    assert scarpa.schedules.schedule_derived_count(probe, .Instances)? == 25
+    assert scarpa.schedules.schedule_derived_count(probe, .Types)? == 11
+    let standalone = scarpa.schedules.render_schedule_text(probe, .Instances)?
+    assert standalone.contains("FACTS 0 / DERIVED 25 / ESTIMATES 0")
 }
 
 // --------------------------------------------------- declared JSON round trip ----

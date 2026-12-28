@@ -503,7 +503,9 @@ fn schedule_table_panel(building: scarpa.model.Building, kind: scarpa.schedules.
                 for line in emit_table_row(left, ry, widths, cells, right, false, font)? { lines.push(line.clone()) }
                 lines.push("<line x1=\"${mm(left)}\" y1=\"${mm(ry + 1.2)}\" x2=\"${mm(left + table_w)}\" y2=\"${mm(ry + 1.2)}\" stroke=\"${HAIRLINE}\" stroke-width=\"0.1\"/>")
             }
-            derived += 3 * views.len()
+            // Two numeric cells per row (area m2, volume m3) plus one numeric
+            // total (the declared-instance count): 2N + 1 printed values.
+            derived += 2 * views.len()
             let ty = y0 + row_h * views.len().to_f64() + 4.6
             let instances = scarpa.schedules.count_word(views.len(), "declared instance", "declared instances")
             let totals = "Totals: ${instances}; bases are per type kind and not summed across kinds"

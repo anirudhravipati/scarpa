@@ -374,8 +374,10 @@ contract — no new kernel and no new evaluation path. The full contract is in
 - **No formulas.** A type parameter is a declared value: there are no
   expressions, no constraints, no nested families and no expression-driven
   parameters in v6. A wall/column/slab stack sums to its thickness; openings
-  host only on earlier wall-family instances; openings and room footprints are
-  identity/quarter-turn placements. Unsupported combinations fail typed
+  host only on earlier wall-family instances with identity (0) or half-turn
+  (180°) placement (quarter-turn and oblique hosts fail typed `Unsupported`
+  "opening on rotated host"); room footprints are identity/quarter-turn
+  placements. Unsupported combinations fail typed
   `Unsupported`; unknown references fail `UnknownId`; invalid values fail
   `InvalidModel`.
 - **Queries and edits.** `type_schedule` (type → instances → closed-form

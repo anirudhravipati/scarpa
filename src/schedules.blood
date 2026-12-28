@@ -405,8 +405,12 @@ pub struct TakeoffSchedule {
 /// host-frame faces normal to local Y (u = local X, width along local X, on a
 /// transform-free host), so the gross face is that face (the host-frame X
 /// extent x height): a deduction is never taken against a different face
-/// than the one the openings cut. Returns None for non-wall kinds and for
-/// curved or non-rectangular profiles — never a guessed face.
+/// than the one the openings cut. That holds for every supported opening
+/// host: authored hosts require the identity frame, and family instances
+/// host openings only on identity or half-turn (180°) wall placements, whose
+/// length still runs along world X (see scarpa.families.validate_instances).
+/// Returns None for non-wall kinds and for curved or non-rectangular
+/// profiles — never a guessed face.
 fn gross_elevation_area_m2(kind: scarpa.ecs.EntityKind, component: scarpa.geometry.Component, has_declared_openings: bool) -> Option<f64> {
     let wall_like = match kind {
         .Boundary { kind: boundary } => boundary == .Wall || boundary == .Partition,
