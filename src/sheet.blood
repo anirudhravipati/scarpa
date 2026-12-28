@@ -74,6 +74,15 @@ pub fn SheetPage.tag(page: SheetPage) -> str {
     }
 }
 
+/// Parse a paper designation (exact upper-case tag) back to a SheetPage.
+pub fn parse_sheet_page(tag: str) -> Option<SheetPage> {
+    if tag == "A3" { .Some(.A3) }
+    else if tag == "A2" { .Some(.A2) }
+    else if tag == "A1" { .Some(.A1) }
+    else if tag == "A0" { .Some(.A0) }
+    else { .None }
+}
+
 const INK: str = "#1B222A"
 const MUTED: str = "#4B5560"
 /// Structural frame colour: warm grey, 3.81:1 on the page fill and 3.98:1 on

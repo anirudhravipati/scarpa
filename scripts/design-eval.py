@@ -443,6 +443,162 @@ def pillow():
     return Image
 
 
+def pdf_content_body(pdf):
+    s = pdf.decode('latin-1') if isinstance(pdf, (bytes, bytearray)) else pdf
+    i = s.find('stream\n')
+    j = s.find('\nendstream', i)
+    return s[i + 7:j]
+
+
+def svg_arc_expect(x1, y1, r, large, sweep, x2, y2):
+    """SVG spec endpoint-to-centre conversion (phi = 0): centre, radius, start
+    angle and signed sweep (sign follows the sweep flag; |sweep| > pi iff the
+    large-arc flag is set). Independent of the PDF writer's code."""
+    import math
+    x1p = (x1 - x2) / 2.0
+    y1p = (y1 - y2) / 2.0
+    denom = x1p * x1p + y1p * y1p
+    if denom <= 0.0:
+        return None
+    lam = denom / (r * r)
+    rr = r * math.sqrt(lam) if lam > 1.0 else r
+    sign = -1.0 if (large > 0.5) == (sweep > 0.5) else 1.0
+    coef = sign * math.sqrt(max(0.0, (rr * rr - denom) / denom))
+    ccx = (x1 + x2) / 2.0 + coef * y1p
+    ccy = (y1 + y2) / 2.0 - coef * x1p
+    s0 = math.atan2(y1 - ccy, x1 - ccx)
+    s1 = math.atan2(y2 - ccy, x2 - ccx)
+    d = s1 - s0
+    if sweep <= 0.5 and d > 0.0:
+        d -= 2.0 * math.pi
+    if sweep > 0.5 and d < 0.0:
+        d += 2.0 * math.pi
+    return ccx, ccy, rr, s0, d
+
+
+def pdf_vector_equality(svg, pdf, page_h_mm):
+    """DC brief rev 3 [P9-05] vector-content equality of one sheet PDF with its SVG.
+
+    Checks: (1) every SVG `path ... A r r 0 large sweep ox oy` has a matching
+    PDF stroked polyline with the same endpoints (0.05 pt), constant radius
+    (<= 0.02 mm from the SVG-spec centre) and the exact signed sweep (<= 7.5
+    deg); each PDF polyline matches at most one arc; (2) element counts: SVG
+    rect / line / polygon / circle / path (arc) counts equal the PDF `re`,
+    stroke, closed `h B` polygon, circle (4 Bezier quadrants) and arc-polyline
+    counts."""
+    import math
+    PT = 2.834645669291338
+    page_h_pt = page_h_mm * PT
+    arcs = []
+    for m in re.finditer(r'<path d="M ([-\d.]+) ([-\d.]+) A ([\d.]+) ([\d.]+) 0 (\d) (\d) ([-\d.]+) ([-\d.]+)"', svg):
+        x1, y1, rx, ry, large, sweep, x2, y2 = (float(v) for v in m.groups())
+        arcs.append((x1, y1, rx, large, sweep, x2, y2))
+    cnt = {'rect': len(re.findall(r'<rect ', svg)), 'line': len(re.findall(r'<line ', svg)),
+           'polygon': len(re.findall(r'<polygon ', svg)), 'circle': len(re.findall(r'<circle ', svg)),
+           'path': len(re.findall(r'<path ', svg))}
+    body = pdf_content_body(pdf)
+    pdf_counts = {'rect': 0, 'line': 0, 'polygon': 0, 'circle': 0, 'path': 0}
+    polys = []
+    # split the body into q ... Q blocks (one per drawing element)
+    for block in re.findall(r'q\n(.*?)\nQ\n', body, flags=re.S):
+        if ' c\n' in block:
+            pdf_counts['circle'] += block.count(' c\n') // 4
+            continue
+        if block.endswith('h\nB') and ' re\n' not in block:
+            pdf_counts['polygon'] += 1
+            continue
+        if ' re\n' in block:
+            pdf_counts['rect'] += 1
+            continue
+        pts = [(float(a), float(b)) for a, b, _t in re.findall(r'([-\d.]+) ([-\d.]+) ([ml])\n', block)]
+        n_l = len(re.findall(r'[-\d.]+ [-\d.]+ l\n', block))
+        if n_l == 1:
+            pdf_counts['line'] += 1
+        elif n_l >= 2:
+            pdf_counts['path'] += 1
+            polys.append(pts)
+    res = {'svg_arcs': len(arcs), 'pdf_arc_polylines': len(polys), 'matched': 0, 'missing': 0,
+           'wrong_sweep': 0, 'wrong_radius': 0, 'sweep_max_err_deg': 0.0, 'radius_max_err_mm': 0.0,
+           'svg_counts': cnt, 'pdf_counts': pdf_counts}
+    used = set()
+    for (x1, y1, r, large, sweep, x2, y2) in arcs:
+        e = svg_arc_expect(x1, y1, r, large, sweep, x2, y2)
+        if e is None:
+            res['missing'] += 1
+            continue
+        ccx, ccy, rr, s0, d = e
+        sx, sy = x1 * PT, page_h_pt - y1 * PT
+        ex, ey = x2 * PT, page_h_pt - y2 * PT
+        best = None
+        for k, p in enumerate(polys):
+            if k in used:
+                continue
+            if (abs(p[0][0] - sx) < 0.05 and abs(p[0][1] - sy) < 0.05
+                    and abs(p[-1][0] - ex) < 0.05 and abs(p[-1][1] - ey) < 0.05):
+                best = k
+                break
+        if best is None:
+            res['missing'] += 1
+            continue
+        used.add(best)
+        res['matched'] += 1
+        p = polys[best]
+        vmm = [(px / PT, (page_h_pt - py) / PT) for px, py in p]
+        rerr = max(abs(math.hypot(vx - ccx, vy - ccy) - rr) for vx, vy in vmm)
+        ang = [math.atan2(vy - ccy, vx - ccx) for vx, vy in vmm]
+        tot = 0.0
+        for a, b in zip(ang, ang[1:]):
+            dd = b - a
+            while dd > math.pi:
+                dd -= 2.0 * math.pi
+            while dd < -math.pi:
+                dd += 2.0 * math.pi
+            tot += dd
+        sweep_err = abs(tot - d) * 180.0 / math.pi
+        res['sweep_max_err_deg'] = round(max(res['sweep_max_err_deg'], sweep_err), 3)
+        res['radius_max_err_mm'] = round(max(res['radius_max_err_mm'], rerr), 4)
+        if sweep_err > 7.5:
+            res['wrong_sweep'] += 1
+        if rerr > 0.02:
+            res['wrong_radius'] += 1
+    res['unmatched_pdf_polylines'] = len(polys) - len(used)
+    counts_ok = all(cnt[k] == pdf_counts[k] for k in cnt)
+    res['counts_ok'] = counts_ok
+    res['ok'] = (res['missing'] == 0 and res['wrong_sweep'] == 0 and res['wrong_radius'] == 0
+                 and res['unmatched_pdf_polylines'] == 0 and counts_ok)
+    return res
+
+
+def vector_sensitivity_probe(out, name, page_h_mm=420.0):
+    """Sensitivity control for the vector-equality check: delete one arc stroke
+    from a copy of the sheet PDF's content stream (length fixed) and confirm
+    the vector-equality check reports it as missing."""
+    pdf_src = os.path.join(out, 'regen', 'docs', 'renders', name + '.pdf')
+    svg_src = os.path.join(out, 'regen', 'docs', 'renders', name + '.svg')
+    svg = open(svg_src, encoding='utf-8').read()
+    data = open(pdf_src, 'rb').read().decode('latin-1')
+    i0 = data.find('stream\n')
+    j0 = data.find('\nendstream', i0)
+    head, body, tail = data[:i0 + 7], data[i0 + 7:j0], data[j0:]
+    base = pdf_vector_equality(svg, (head + body + tail).encode('latin-1'), page_h_mm)
+    # an arc-polyline block: q ... 1 J ... m ... (l)* S Q with >= 2 l lines
+    blocks = list(re.finditer(r'q\n[^\n]*RG\n[^\n]* w\n1 J\n[-\d.]+ [-\d.]+ m\n((?:[-\d.]+ [-\d.]+ l\n){2,})S\nQ\n', body))
+    res = {'sheet': name, 'arc_blocks_in_pdf': len(blocks), 'baseline': base}
+    if not blocks:
+        res['result'] = 'FAIL'
+        res['note'] = 'no arc polyline block found in the PDF content stream'
+        return res
+    b = blocks[0]
+    body2 = body[:b.start()] + body[b.end():]
+    mlen = re.search(r'/Length (\d+) >>\nstream\n', head)
+    head2 = head[:mlen.start(1)] + str(len(body2)) + head[mlen.end(1):]
+    after = pdf_vector_equality(svg, (head2 + body2 + tail).encode('latin-1'), page_h_mm)
+    res['after_deleting_one_arc'] = after
+    res['caught'] = (base['ok'] and not after['ok'] and after['missing'] >= 1)
+    res['result'] = 'PASS' if res['caught'] else 'FAIL'
+    return res
+
+
 def parity_sensitivity_probe(out, metrics, name, grid_w=3508, grid_h=2480, threshold_pct=0.005):
     """Opt-in P9-05 sensitivity control (--sensitivity-probe).
 
@@ -1014,6 +1170,96 @@ def main():
                  '<= 60 mm on A2; legend bottom-anchored at page_h - 10 mm +/-0.1 mm; shared left margin',
                  '0.1 mm', tb_ok, 'metrics/titleblock.json')
 
+    # --- 8. A3 capture (DC non-blocking request): three A3 (420 x 297 mm) sheets
+    # rendered through the CLI `page:A3` token, measured with real getBBox boxes
+    # and captured in Edge at the A3 CSS size (420 mm = 1587.4 px at 96 dpi).
+    a3_specs = [
+        ('ordinary-house-a3', 'examples/ordinary-house.scarpa.json', 'A101',
+         'General arrangement: plan, section and elevation', ['plan:ground@200', 'section:x:6000:-x@200', 'elevation@200']),
+        ('school-archetype-a3', 'examples/school-archetype.scarpa.json', 'A101',
+         'Primary school archetype: plan and elevation', ['plan:ground@1000', 'elevation@1000']),
+        ('office-archetype-a3', 'examples/office-archetype.scarpa.json', 'A101',
+         'Mid-rise office archetype: plan and elevation', ['plan:ground@500', 'elevation@500']),
+    ]
+    a3_dir = os.path.join(out, 'regen', 'a3')
+    os.makedirs(a3_dir, exist_ok=True)
+    a3_svgs = []
+    a3_rows = []
+    a3_ok = True
+    for name, fixture, sheet_id, title, panels in a3_specs:
+        target = os.path.join(a3_dir, name + '.svg')
+        proc, _ = run([os.path.abspath(args.exe), 'sheet', fixture, target, sheet_id, title] + panels + ['page:A3'])
+        if proc.returncode != 0 or not os.path.exists(target):
+            a3_rows.append({'sheet': name, 'error': (proc.stderr or b'').decode('utf-8', 'replace')[:200]})
+            a3_ok = False
+            continue
+        a3_svgs.append(target)
+        s = open(target, encoding='utf-8').read()
+        vb_ok = ('width="420mm" height="297mm" viewBox="0 0 420 297"' in s)
+        fonts = [float(v) for v in re.findall(r'<text [^>]*font-size="([\d.]+)"', s)]
+        min_font = min(fonts) if fonts else 0.0
+        tb_texts = []
+        for m in re.finditer(r'<text x="([-\d.]+)" y="([-\d.]+)" font-size="([\d.]+)"[^>]*>([^<]*)</text>', s):
+            x, y, fs = float(m.group(1)), float(m.group(2)), float(m.group(3))
+            if x >= 281.0:
+                tb_texts.append((y, fs, x))
+        tb_texts.sort()
+        max_gap = 0.0
+        for i in range(len(tb_texts) - 1):
+            gap = tb_texts[i + 1][0] - tb_texts[i][0] - tb_texts[i][1]
+            if gap > max_gap:
+                max_gap = gap
+        sw = re.findall(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="4.00" height="3.00" fill="#[0-9A-Fa-f]{6}" stroke="#1B222A" stroke-width="0.18"/>', s)
+        legend_bottom = max(float(y) + 3.0 for x, y in sw) if sw else None
+        left_margin = min((t[2] for t in tb_texts), default=0.0)
+        gap_cap = 60.0 * 297.0 / 420.0
+        a3_rows.append({'sheet': name, 'viewbox_ok': vb_ok, 'min_font_mm': round(min_font, 2),
+                        'largest_gap_mm': round(max_gap, 2), 'gap_cap_mm': round(gap_cap, 2),
+                        'legend_bottom_mm': None if legend_bottom is None else round(legend_bottom, 2),
+                        'left_margin_mm': round(left_margin, 2), 'text_lines': len(tb_texts)})
+    if a3_svgs:
+        a3_metrics = dom_metrics(out, a3_svgs, profile)
+        a3_png = []
+        for row, target in zip([r for r in a3_rows if 'error' not in r], a3_svgs):
+            s0 = open(target, encoding='utf-8').read()
+            vb = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', s0)
+            width_mm = float(vb.group(1)) if vb else 420.0
+            png = os.path.join(out, 'captures', row['sheet'] + '.png')
+            a3_px_w = int(round(width_mm / 25.4 * 96.0))
+            a3_px_h = int(round(a3_px_w * 297.0 / 420.0))
+            edge_capture(target, png, a3_px_w, a3_px_h, profile)
+            img = pillow().open(png)
+            row['capture_px'] = list(img.size)
+            row['capture_expected_px'] = [a3_px_w, a3_px_h]
+            row['capture_ok'] = (img.size == (a3_px_w, a3_px_h))
+            img.close()
+            doc = next((d for d in (a3_metrics or []) if d.get('file', '').endswith(row['sheet'] + '.svg')), None)
+            if doc:
+                boxes = doc.get('boxes', [])
+                row['measured_texts'] = len(boxes)
+                row['measured_min_font_mm'] = round(min((b['fs'] for b in boxes), default=0.0), 2)
+                row['worst_right_overrun_px'] = round(max((b['x'] + b['w'] - width_mm for b in boxes), default=0.0), 2)
+                row['outside_canvas'] = sum(1 for b in boxes if b['x'] < -0.5 or b['y'] < -0.5 or b['x'] + b['w'] > width_mm + 0.5)
+            gap_cap = row['gap_cap_mm']
+            ok = (row['viewbox_ok'] and row['min_font_mm'] >= 2.499 and row['largest_gap_mm'] <= gap_cap + 0.01
+                  and (row['legend_bottom_mm'] is None or abs(row['legend_bottom_mm'] - 287.0) <= 0.1)
+                  and row['left_margin_mm'] >= 281.0 and row.get('capture_ok', False)
+                  and row.get('measured_min_font_mm', 0.0) >= 2.499
+                  and row.get('outside_canvas', 1) == 0 and row.get('worst_right_overrun_px', 99) <= 0.5)
+            row['result'] = 'PASS' if ok else 'FAIL'
+            if not ok:
+                a3_ok = False
+    else:
+        a3_ok = False
+    with open(os.path.join(out, 'metrics', 'a3-capture.json'), 'w', encoding='utf-8') as fh:
+        json.dump(a3_rows, fh, indent=1)
+    counts_check(checks, 'P9-02-a3', 'P9-02 / TY-3 A3 capture (420 x 297 mm): type floor, titleblock gap cap, legend anchor',
+                 '; '.join('%s viewBox %s, min font %.2f mm (measured %.2f mm), titleblock largest gap %.1f mm (cap %.1f), legend bottom %s mm, capture %s' % (
+                     r['sheet'], 'A3' if r['viewbox_ok'] else 'WRONG', r['min_font_mm'], r.get('measured_min_font_mm', 0.0),
+                     r['largest_gap_mm'], r['gap_cap_mm'], r['legend_bottom_mm'], r.get('capture_px')) for r in a3_rows if 'error' not in r),
+                 'three A3 sheets: viewBox 0 0 420 297; min text >= 2.5 mm (font-size and measured); titleblock largest gap <= 60 x 297/420 = 42.4 mm; legend bottom-anchored at 287.0 mm; text inside the canvas; Edge capture at 1587 x 1122',
+                 '2.5 mm / 42.4 mm / 0.5 px', a3_ok, 'metrics/a3-capture.json')
+
     # --- 8b. PDF [P9-05]
     def pdf_extract_text(pdf_bytes):
         # Our writer emits `<hex> Tj` text operators with WinAnsi hex strings.
@@ -1230,24 +1476,70 @@ def main():
                      ', '.join('%s %.3f%%' % (r['sheet'], r.get('changed_outside_text_pct', -1)) for r in parity_rows)),
                  'page box = paper mm +/-0.1; one PDF page per sheet/schedule page; extracted text = SVG text; differing pixels <= 0.5% outside substituted-font glyph boxes; deterministic; metadata; no timestamps; no /Image',
                  '0.1 mm / 0.5% / exact bytes', pdf_ok and parity_ok, 'metrics/pdf.json, metrics/pdf-parity.json')
+    # --- 8b-vec. DC brief rev 3 [P9-05] vector-content equality: every SVG
+    # `path ... A r r 0 large sweep ox oy` has a matching PDF stroked polyline
+    # with the same endpoints, constant radius and exact sweep (7.5 deg), and
+    # the PDF element counts equal the SVG element counts.
+    vec_rows = []
+    vec_ok = True
+    for rel, fixture, sheet_id, title, panels in SHEETS:
+        name = os.path.basename(rel)[:-4]
+        svg_path = os.path.join(out, 'regen', rel)
+        pdf_path = os.path.join(out, 'regen', rel[:-4] + '.pdf')
+        if not (os.path.exists(svg_path) and os.path.exists(pdf_path)):
+            vec_rows.append({'sheet': name, 'error': 'missing svg or pdf'}); vec_ok = False; continue
+        page_h = 297.0 if sheet_id and 'A3' in sheet_id else 420.0
+        vr = pdf_vector_equality(open(svg_path, encoding='utf-8').read(), open(pdf_path, 'rb').read(), page_h)
+        vr['sheet'] = name
+        vr['result'] = 'PASS' if vr['ok'] else 'FAIL'
+        if not vr['ok']:
+            vec_ok = False
+        vec_rows.append(vr)
+    with open(os.path.join(out, 'metrics', 'pdf-vector-equality.json'), 'w', encoding='utf-8') as fh:
+        json.dump(vec_rows, fh, indent=1)
+    total_arcs = sum(r.get('svg_arcs', 0) for r in vec_rows)
+    wrong_arcs = sum(r.get('wrong_sweep', 0) for r in vec_rows)
+    missing_arcs = sum(r.get('missing', 0) for r in vec_rows)
+    wrong_radius = sum(r.get('wrong_radius', 0) for r in vec_rows)
+    max_sweep_err = max([r.get('sweep_max_err_deg', 0.0) for r in vec_rows] or [0.0])
+    counts_bad = [r['sheet'] for r in vec_rows if not r.get('counts_ok', False)]
+    counts_line = ', '.join('%s %d/%d/%d/%d/%d' % (r['sheet'], r['svg_counts']['rect'], r['svg_counts']['line'],
+                                                 r['svg_counts']['polygon'], r['svg_counts']['circle'], r['svg_counts']['path'])
+                            for r in vec_rows if 'svg_counts' in r)
+    counts_match = all(r.get('counts_ok', False) for r in vec_rows if 'svg_counts' in r) and len(counts_bad) == 0
+    counts_check(checks, 'P9-05-vector', 'P9-05 vector-content equality with the SVG (DC brief rev 3): arcs, sweeps and element counts',
+                 '13 sheet PDFs: %d SVG arcs, %d matched to a PDF stroked polyline, %d missing, %d wrong sweep (>7.5 deg), %d wrong radius (>0.02 mm); max |sweep error| %.2f deg; element counts (rect/line/polygon/circle/path) equal: %s' % (
+                     total_arcs, sum(r.get('matched', 0) for r in vec_rows), missing_arcs, wrong_arcs, wrong_radius, max_sweep_err, counts_match),
+                 'every SVG arc has a matching PDF stroked polyline with the same endpoints, constant radius and exact sweep (<= 7.5 deg); PDF element counts equal the SVG element counts',
+                 '0 missing / 0 wrong / 7.5 deg', vec_ok and counts_match, 'metrics/pdf-vector-equality.json')
     # --- 8b-sens. opt-in P9-05 sensitivity control (--sensitivity-probe): delete
     # one visible 0.13 mm hatch stroke from a copy of the families sheet PDF and
-    # re-measure the same box-filtered parity (unchanged grid, mask, tolerance).
+    # re-measure the same box-filtered parity (unchanged grid, mask, tolerance);
+    # and delete one arc stroke and confirm the vector-equality check catches it.
     if args.sensitivity_probe:
         sens = parity_sensitivity_probe(out, metrics, 'office-archetype-families-sheet-a101')
+        arc_sens = vector_sensitivity_probe(out, 'office-archetype-families-sheet-a101')
         with open(os.path.join(out, 'metrics', 'pdf-parity-sensitivity.json'), 'w', encoding='utf-8') as fh:
-            json.dump(sens, fh, indent=1)
+            json.dump({'parity': sens, 'vector': arc_sens}, fh, indent=1)
         if sens.get('result') == 'PASS':
-            sens_obs = ('deleted one %.2f mm 0.13 mm hatch stroke (stroke block %d) from a copy of the %s PDF: differing pixels outside the text mask rose from %.3f%% to %.3f%% (+%d px = +%.4f%% of the page)' % (
+            sens_obs = ('parity: deleted one %.2f mm 0.13 mm hatch stroke (stroke block %d) from a copy of the %s PDF: differing pixels outside the text mask rose from %.3f%% to %.3f%% (+%d px = +%.4f%% of the page)' % (
                 sens['stroke_length_mm'], sens['chosen_block'], sens['sheet'], sens['baseline_outside_text_pct'],
                 sens['modified_outside_text_pct'], sens['delta_outside_text_px'], sens['delta_outside_text_pct']))
         else:
-            sens_obs = 'no candidate stroke raised the measure above %.4f%% (strokes tried: %s)' % (
+            sens_obs = 'parity: no candidate stroke raised the measure above %.4f%% (strokes tried: %s)' % (
                 sens['threshold_pct'], len(sens.get('attempts', [])))
-        counts_check(checks, 'P9-05-sensitivity', 'P9-05 raster-parity sensitivity control (one deleted 0.13 mm hatch stroke)',
+        if arc_sens.get('result') == 'PASS':
+            base = arc_sens['baseline']; aft = arc_sens['after_deleting_one_arc']
+            sens_obs += ('; vector: deleted one arc stroke polyline from a copy of the same PDF: arc missing count %d -> %d (matched %d -> %d) of %d SVG arcs, so the vector-equality check catches a deleted arc' % (
+                base['missing'], aft['missing'], base['matched'], aft['matched'], base['svg_arcs']))
+        else:
+            sens_obs += '; vector: arc-deletion control FAILED (%s)' % arc_sens.get('note', 'not caught')
+        counts_check(checks, 'P9-05-sensitivity', 'P9-05 sensitivity controls (one deleted 0.13 mm hatch stroke; one deleted arc) — opt-in -SensitivityProbe',
                      sens_obs,
-                     'the box-filtered parity measure responds to one missing 0.13 mm hairline: rise >= %.3f%% of the page (one missing hairline on A2 is far below the 0.5%% budget)' % sens['threshold_pct'],
-                     'rise > 0', sens.get('result') == 'PASS', 'metrics/pdf-parity-sensitivity.json')
+                     'the box-filtered parity measure responds to one missing 0.13 mm hairline (rise >= %.3f%% of the page; one missing hairline on A2 is far below the 0.5%% budget) and the vector-equality check catches a deleted arc' % sens['threshold_pct'],
+                     'rise > 0 / missing >= 1', sens.get('result') == 'PASS' and arc_sens.get('result') == 'PASS',
+                     'metrics/pdf-parity-sensitivity.json')
+
 
     # --- 8c. paginated schedule sheets [P9-07]
     pag_rows = []
@@ -1275,7 +1567,22 @@ def main():
                 if line.count(' | ') >= 6 and not line.startswith(('Columns', 'Register', 'Basis', 'Note', 'Totals', 'Level ')):
                     row_ids.append(line.split(' | ')[0])
         missing_ids = [i for i in row_ids if s.count('>%s</text>' % i) == 0]
-        duplicate_ids = [i for i in row_ids if s.count('>%s</text>' % i) > 1]
+        # exactly-once is a ROW-level assertion: the same string legitimately
+        # appears in another row's cell (an instance id is also some opening's
+        # `host`), so count only the first-column cells of the table body.
+        body_texts = re.findall(r'<text x="([0-9.]+)" y="[0-9.]+"[^>]*>([^<]*)</text>', s)
+        id_set = set(row_ids)
+        col_hits = {}
+        for x, body in body_texts:
+            if body in id_set:
+                col_hits[x] = col_hits.get(x, 0) + 1
+        first_col = max(col_hits, key=lambda k: col_hits[k]) if col_hits else None
+        first_col_texts = [body for x, body in body_texts if x == first_col]
+        row_counts = {}
+        for i in row_ids:
+            row_counts[i] = row_counts.get(i, first_col_texts.count(i))
+        duplicate_ids = [i for i in row_ids if first_col_texts.count(i) > 1]
+        missing_ids = [i for i in row_ids if first_col_texts.count(i) == 0]
         # "page k of N" appears on each page group (one per page)
         tag_counts = [len(re.findall(r'page %d of %d' % (k + 1, n_pages), s)) for k in range(max(1, n_pages))]
         if kind == 'takeoff':

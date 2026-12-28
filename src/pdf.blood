@@ -245,8 +245,16 @@ fn circle_ops(cx: f64, cy: f64, r: f64, page_h_mm: f64, scale: f64) -> str {
 }
 
 fn arc_ops(line: str, page_h_mm: f64, scale: f64) -> str {
-    // `d="M x y A r r 0 0 sweep ox oy"` — one circular arc, flattened to a
+    // `d="M x y A r r 0 large sweep ox oy"` — one circular arc, flattened to a
     // polyline (max 7.5 degrees per segment), stroke only.
+    //
+    // Endpoint-to-centre conversion follows the SVG spec: the centre is chosen
+    // from the large-arc and sweep flags (sign = -1 when the flags agree, +1
+    // when they differ) and the signed sweep delta is normalised so its sign
+    // follows the sweep flag and |delta| > PI iff large-arc is set. The
+    // previous code took `delta = s1 - s0` from wrapped atan2 values against
+    // a centre chosen only by the sweep sign: an arc whose atan2 values
+    // straddle the +/-PI branch cut came out as 270 degrees instead of 90.
     let d = attr(line, "d=\"")
     let tokens = d.split(" ")
     let out = ""
@@ -254,41 +262,34 @@ fn arc_ops(line: str, page_h_mm: f64, scale: f64) -> str {
     let cx = parse_number(tokens[1].clone())
     let cy = parse_number(tokens[2].clone())
     let r = parse_number(tokens[4].clone())
+    let large = parse_number(tokens[7].clone())
     let sweep = parse_number(tokens[8].clone())
     let ox = parse_number(tokens[9].clone())
     let oy = parse_number(tokens[10].clone())
-    let dx = ox - cx
-    let dy = oy - cy
-    let dist = std.f64.hypot(dx, dy)
-    if dist <= 0.000_001 || r <= 0.0 { return out }
-    let h_sq = r * r - (dist * 0.5) * (dist * 0.5)
-    let h = if h_sq > 0.0 { std.f64.sqrt(h_sq) } else { 0.0 }
-    let nx = -dy / dist
-    let ny = dx / dist
-    let mx = (cx + ox) * 0.5
-    let my = (cy + oy) * 0.5
-    let c1x = mx + h * nx
-    let c1y = my + h * ny
-    let c2x = mx - h * nx
-    let c2y = my - h * ny
-    let a0 = std.f64.atan2(cy - c1y, cx - c1x)
-    let a1 = std.f64.atan2(oy - c1y, ox - c1x)
-    let mut_delta = a1 - a0
-    while mut_delta > std.f64.PI { mut_delta = mut_delta - 2.0 * std.f64.PI }
-    while mut_delta < -std.f64.PI { mut_delta = mut_delta + 2.0 * std.f64.PI }
-    let first_fits = (mut_delta > 0.0) == (sweep > 0.5)
-    let ccx = if first_fits { c1x } else { c2x }
-    let ccy = if first_fits { c1y } else { c2y }
+    let x1p = (cx - ox) * 0.5
+    let y1p = (cy - oy) * 0.5
+    let denom = x1p * x1p + y1p * y1p
+    if denom <= 0.000_000_000_001 || r <= 0.0 { return out }
+    let lambda = denom / (r * r)
+    let rr = if lambda > 1.0 { r * std.f64.sqrt(lambda) } else { r }
+    let sign = if (large > 0.5) == (sweep > 0.5) { -1.0 } else { 1.0 }
+    let coef_sq = (rr * rr - denom) / denom
+    let coef = sign * (if coef_sq > 0.0 { std.f64.sqrt(coef_sq) } else { 0.0 })
+    let ccx = (cx + ox) * 0.5 + coef * y1p
+    let ccy = (cy + oy) * 0.5 - coef * x1p
     let s0 = std.f64.atan2(cy - ccy, cx - ccx)
     let s1 = std.f64.atan2(oy - ccy, ox - ccx)
-    let delta = s1 - s0
+    let mut_delta = s1 - s0
+    if sweep <= 0.5 && mut_delta > 0.0 { mut_delta = mut_delta - 2.0 * std.f64.PI }
+    if sweep > 0.5 && mut_delta < 0.0 { mut_delta = mut_delta + 2.0 * std.f64.PI }
+    let delta = mut_delta
     let steps_f = std.f64.ceil(std.f64.abs(delta) / (std.f64.PI / 24.0))
     let steps = if steps_f < 2.0 { 2u64 } else { steps_f.to_u64() }
     out.push("${num(x_pt(cx, scale))} ${num(y_pt(cy, page_h_mm, scale))} m\n")
     for k in 1..=steps {
         let a = s0 + delta * k.to_f64() / steps.to_f64()
-        let px = ccx + r * std.f64.cos(a)
-        let py = ccy + r * std.f64.sin(a)
+        let px = ccx + rr * std.f64.cos(a)
+        let py = ccy + rr * std.f64.sin(a)
         out.push("${num(x_pt(px, scale))} ${num(y_pt(py, page_h_mm, scale))} l\n")
     }
     out

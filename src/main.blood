@@ -588,7 +588,7 @@ fn parse_sheet_panel(text: str) -> Option<scarpa.sheet.SheetPanel> {
     }
 }
 
-fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>, page: scarpa.sheet.SheetPage) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let path = arguments[1].clone()
     let out_path = arguments[2].clone()
     let building = document_input("sheet", path)?
@@ -596,6 +596,7 @@ fn sheet_command(arguments: Vec<str>, panels: Vec<scarpa.sheet.SheetPanel>) -> (
         sheet_id: arguments[3].clone(),
         title: arguments[4].clone(),
         panels: panels.clone(),
+        page: page,
     }
     let attempt = try { scarpa.sheet.render_sheet(building, spec)? }
     match attempt {
@@ -830,16 +831,25 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         } else {
             let panels: Vec<scarpa.sheet.SheetPanel> = []
             let bad_panel = false
+            let mut_page = scarpa.sheet.SheetPage.A2
             for i in 5..arguments.len() {
-                match parse_sheet_panel(arguments[i]) {
-                    .Some(panel) => panels.push(panel),
-                    .None => { bad_panel = true },
+                if arguments[i].starts_with("page:") {
+                    let tag = arguments[i][5..arguments[i].len()].clone()
+                    match scarpa.sheet.parse_sheet_page(tag) {
+                        .Some(chosen) => { mut_page = chosen },
+                        .None => { bad_panel = true },
+                    }
+                } else {
+                    match parse_sheet_panel(arguments[i]) {
+                        .Some(panel) => panels.push(panel),
+                        .None => { bad_panel = true },
+                    }
                 }
             }
             if bad_panel {
-                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff|types|instances|materials")
+                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff|types|instances|materials; optional page:A3|A2|A1|A0 selects the paper size (default A2)")
             } else {
-                sheet_command(arguments, panels)?
+                sheet_command(arguments, panels, mut_page)?
                 0
             }
         }
