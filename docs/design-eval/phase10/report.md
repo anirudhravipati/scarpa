@@ -1,7 +1,7 @@
 # Scarpa design eval report (Phase 9 issuable set + Phase 9b ArchDetail benchmark + Phase 10 viewer contract)
 
-- commit: `c19105a42b69526ad549760e204d0e4914b52ea2` (branch `feature/scarpa-phase10-viewer`)
-- built binary: `C:\Users\ravip\River Pilot\scarpa-phase10\build\scarpa-phase10.exe` sha256 `480cddf00df6b511d928f6745f0da68fe0de0051f629d5e4aaad43a7a691cde1`
+- commit: `e2d9bcdbeb0837c08daddd84afb03425a4769c70` (branch `feature/scarpa-phase10-viewer`)
+- built binary: `C:\Users\ravip\River Pilot\scarpa-phase10\build\scarpa-phase10.exe` sha256 `9bf600044d351c60a2919a985f87a3061c0bae255e52ebc9805384c0058ab062`
 - blood: blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30); OS: Windows-11-10.0.26300-SP0; Edge: 159.0.4402.78; font: 'Segoe UI' (pinned stack first family; system font, no downloads); Python 3.14.5 + Pillow 12.3.0
 - overall: **INCOMPLETE (NOT IMPLEMENTED checks)** — 64 checks, 54 passed, 0 failed, 10 NOT IMPLEMENTED, 0 waived
 
@@ -61,7 +61,7 @@
 | P10-04 | P10-04 depth/edges/palette/adapter parity (depth order, z-fighting, edge weights, palette +/-2, GPU-vs-CPU parity) | NOT IMPLEMENTED: pre-Rust: no PNG or id-buffer exists; the +/-2 per-channel palette predicate is implemented and its control (fill off by 3 flagged) = True | implemented check | NOT IMPLEMENTED | - |
 | P10-05-artefacts | P10-05 (artefact-only, CPU truth) picking: 32x20 grid per capture, every cpu hit is a Scene identity in the building, gpu not claimed, hover pick == manifest pick == tooltip == status cursor coords | 17 captures x 640 samples: 4983 cpu hits, 0 problems; positive control (invented gpu pick + ghost entity) flagged=True | gpu null on every sample, agree 0, non-edge gpu==cpu agreement reported NOT IMPLEMENTED until the id buffer exists | PASS | metrics/viewer.json:P10-05 |
 | P10-05 | P10-05 picking: every non-edge sample agrees gpu == cpu (>= 640 per capture); highlight pixels confined to the picked element; hover != selected outline | NOT IMPLEMENTED: pre-Rust: CPU ray-cast truth and its self-consistency pass (P10-05-artefacts); the GPU id-buffer readback and highlight pixels need the renderer | implemented check | NOT IMPLEMENTED | - |
-| P10-06 | P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count | 17 material swatch sets compared with the independent palette reimplementation; S8 shows 18 of 18; S9 chip "Materials (18)"; positive control (fill #000000) flagged=True | every swatch matches the Scene palette exactly in canonical order; names verbatim; collapsed chip shows the count; control flagged | PASS | metrics/viewer.json:P10-06 |
+| P10-06 | P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count | 17 material swatch sets compared with the independent palette reimplementation; S8 shows 18 of 18; S9 chip "Materials (18)"; positive control (S1 swatch fill tampered to #000000, same pass predicate re-run) flagged 1 problem(s) = True | every swatch matches the Scene palette exactly in canonical order; names verbatim; collapsed chip shows the count; control flagged by the same predicate | PASS | metrics/viewer.json:P10-06 |
 | P10-07-artefacts | P10-07 (artefact-only) state matrix: all S1-S13 states have artefacts; S10 empty shows identity + why-empty; S11 error names model/reason/remedy; loading shows progress | S states: S1-idle-ortho-office, S2-idle-persp-house, S3-zoom-top-house, S4-section-clip-house, S5-hover-office, S6-selected-single-office, S7-multiselect-office, S8-legend-open-many-materials, S9-legend-collapsed-many-materials, S10-empty-building, S11-error-state-house, S12-motion-mid-long-names, S13-dpr2-s1-idle-ortho-office, S13-dpr2-s6-selected-single-office; 0 layout problems; positive control (empty state with viewport texts stripped) flagged=True | every state artefact present and the three state messages complete; control flagged | PASS | metrics/viewer.json:P10-07 |
 | P10-07 | P10-07 state matrix: all S1-S13 captured and committed (PNG + goldens) | NOT IMPLEMENTED: pre-Rust: the S1-S13 state layouts, picks and preflight manifests exist and pass (P10-07-artefacts); the PNG captures need the renderer | implemented check | NOT IMPLEMENTED | - |
 | P10-08 | P10-08 provenance/status: model id + 12-hex design prefix + Scene register clause verbatim in the top strip; view label == CLI token; units m; cursor coords 3 dp == CPU pick world_m; selection summary | 17 states: top strip identity, prefix 5fe6c2ea5e38, register clause verbatim, view token, units m, selection summary all present; S5 cursor 3 dp == pick world_m; positive control (register removed) flagged=True | every capture carries the model id, the 12-hex prefix and the Scene register clause verbatim; status values agree with the CPU truth; control flagged | PASS | metrics/viewer.json:P10-08 |
@@ -78,21 +78,21 @@
 
 | id | input | viewport | dpr | png | sha256 | bytes | ms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `796ec43468513540` | 163206 | 938 |
-| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `21418c320042653d` | 160969 | 965 |
-| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `96bd87b4eff25075` | 149945 | 946 |
-| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `fd0b5193b8bd7874` | 214606 | 1006 |
-| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `61c8e9a2f4b3fbd1` | 118160 | 979 |
-| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `167dea686eb0ecd4` | 261284 | 1011 |
-| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `9a0c33019804adf2` | 262155 | 1058 |
-| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `df989701ccb1f30b` | 279209 | 1254 |
-| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a101.png | `b1cc1aab2af6b442` | 299398 | 1093 |
-| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a201.png | `34987eb0772918d0` | 210016 | 1247 |
-| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a301.png | `2e73e488af7356b3` | 121735 | 929 |
-| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-sheet-a101.png | `f0fc882b0ec1a404` | 280688 | 1081 |
-| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-edited-sheet-a101.png | `e9ccabec7de8670a` | 281574 | 1078 |
-| archdetail-detail-sheet-a501 | docs/renders/archdetail-detail-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-sheet-a501.png | `b1023eeded35e6d7` | 138640 | 847 |
-| archdetail-detail-edited-sheet-a501 | docs/renders/archdetail-detail-edited-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-edited-sheet-a501.png | `712e038c846677e6` | 136247 | 847 |
+| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `796ec43468513540` | 163206 | 948 |
+| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `21418c320042653d` | 160969 | 865 |
+| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `96bd87b4eff25075` | 149945 | 877 |
+| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `fd0b5193b8bd7874` | 214606 | 1035 |
+| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `61c8e9a2f4b3fbd1` | 118160 | 895 |
+| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `167dea686eb0ecd4` | 261284 | 920 |
+| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `9a0c33019804adf2` | 262155 | 1002 |
+| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `df989701ccb1f30b` | 279209 | 1138 |
+| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a101.png | `b1cc1aab2af6b442` | 299398 | 1290 |
+| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a201.png | `34987eb0772918d0` | 210016 | 1073 |
+| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a301.png | `2e73e488af7356b3` | 121735 | 912 |
+| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-sheet-a101.png | `f0fc882b0ec1a404` | 280688 | 953 |
+| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-materials-edited-sheet-a101.png | `e9ccabec7de8670a` | 281574 | 962 |
+| archdetail-detail-sheet-a501 | docs/renders/archdetail-detail-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-sheet-a501.png | `b1023eeded35e6d7` | 138640 | 763 |
+| archdetail-detail-edited-sheet-a501 | docs/renders/archdetail-detail-edited-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-edited-sheet-a501.png | `712e038c846677e6` | 136247 | 826 |
 
 ## Pixel diffs (goldens)
 
@@ -138,7 +138,7 @@ Pre-Rust the `scarpa view --capture-png` path validates and then refuses typed `
 
 Adapter: none recorded (pre-Rust; no renderer adapter is requested; every manifest adapter field is null).
 
-Viewer emitter binary sha256 `a187a93598e23b0c75c908c5452c7eed235545f0c792d34584fd3ee6268fa808`; emitter wall ms [1029, 995]; CLI cases 15 of 15 matched.
+Viewer emitter binary sha256 `78c2b35e4a633574fc846514d2f696ae45653e549448f734bfddef8e43a7d9db`; emitter wall ms [1094, 1129]; CLI cases 15 of 15 matched.
 
 ## Re-run
 

@@ -1,9 +1,9 @@
 {
  "header": {
-  "commit": "c19105a42b69526ad549760e204d0e4914b52ea2",
+  "commit": "e2d9bcdbeb0837c08daddd84afb03425a4769c70",
   "branch": "feature/scarpa-phase10-viewer",
   "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10\\build\\scarpa-phase10.exe",
-  "built_binary_sha256": "480cddf00df6b511d928f6745f0da68fe0de0051f629d5e4aaad43a7a691cde1",
+  "built_binary_sha256": "9bf600044d351c60a2919a985f87a3061c0bae255e52ebc9805384c0058ab062",
   "blood_version": "blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)",
   "os": "Windows-11-10.0.26300-SP0",
   "edge_version": "159.0.4402.78",
@@ -28,7 +28,7 @@
    "png": "captures/ordinary-house-sheet-a101.png",
    "sha256": "796ec434685135407ccb5d5cffcd5809a7d89930e085b77eeeb492103d6f72dc",
    "bytes": 163206,
-   "capture_ms": 938
+   "capture_ms": 948
   },
   {
    "id": "hapco-house-26-4-sheet-a101",
@@ -38,7 +38,7 @@
    "png": "captures/hapco-house-26-4-sheet-a101.png",
    "sha256": "21418c320042653d2e6c8628aa2e5db40cbe34120ec392f45630c9dc793c6781",
    "bytes": 160969,
-   "capture_ms": 965
+   "capture_ms": 865
   },
   {
    "id": "hapco-house-26-4-sheet-a201",
@@ -48,7 +48,7 @@
    "png": "captures/hapco-house-26-4-sheet-a201.png",
    "sha256": "96bd87b4eff250756afe48da0add39f834e5fc054cfbb85842b33c23f788012e",
    "bytes": 149945,
-   "capture_ms": 946
+   "capture_ms": 877
   },
   {
    "id": "school-archetype-sheet-a101",
@@ -58,7 +58,7 @@
    "png": "captures/school-archetype-sheet-a101.png",
    "sha256": "fd0b5193b8bd7874cd78f8798478ad5918b7bb981259d1f4464315b051a4d15f",
    "bytes": 214606,
-   "capture_ms": 1006
+   "capture_ms": 1035
   },
   {
    "id": "school-archetype-sheet-a201",
@@ -68,7 +68,7 @@
    "png": "captures/school-archetype-sheet-a201.png",
    "sha256": "61c8e9a2f4b3fbd1e8d341b6e70bbe13256db24d717068f9984124a72e01a384",
    "bytes": 118160,
-   "capture_ms": 979
+   "capture_ms": 895
   },
   {
    "id": "school-archetype-sheet-a301",
@@ -78,7 +78,7 @@
    "png": "captures/school-archetype-sheet-a301.png",
    "sha256": "167dea686eb0ecd4ff5790808100e8c33188d34442a0f8b7524f86d1b3c7542b",
    "bytes": 261284,
-   "capture_ms": 1011
+   "capture_ms": 920
   },
   {
    "id": "office-archetype-sheet-a101",
@@ -88,7 +88,7 @@
    "png": "captures/office-archetype-sheet-a101.png",
    "sha256": "9a0c33019804adf2601bda25d3f9d59ff0674d40496c6c0eddd338c496465981",
    "bytes": 262155,
-   "capture_ms": 1058
+   "capture_ms": 1002
   },
   {
    "id": "office-archetype-sheet-a201",
@@ -98,7 +98,7 @@
    "png": "captures/office-archetype-sheet-a201.png",
    "sha256": "df989701ccb1f30bb5282aee62d6a8c90cb52dbc972c3d38733dda4975d4acf6",
    "bytes": 279209,
-   "capture_ms": 1254
+   "capture_ms": 1138
   },
   {
    "id": "office-archetype-families-sheet-a101",
@@ -108,7 +108,7 @@
    "png": "captures/office-archetype-families-sheet-a101.png",
    "sha256": "b1cc1aab2af6b4421165f64c02ce82e691dee096279cdf25d371ed91d67acce5",
    "bytes": 299398,
-   "capture_ms": 1093
+   "capture_ms": 1290
   },
   {
    "id": "office-archetype-families-sheet-a201",
@@ -118,7 +118,7 @@
    "png": "captures/office-archetype-families-sheet-a201.png",
    "sha256": "34987eb0772918d06b29c9c3a6baa52b3cf6e4411dc1192d4899d3a5538dcc03",
    "bytes": 210016,
-   "capture_ms": 1247
+   "capture_ms": 1073
   },
   {
    "id": "office-archetype-families-sheet-a301",
@@ -128,7 +128,7 @@
    "png": "captures/office-archetype-families-sheet-a301.png",
    "sha256": "2e73e488af7356b3824cb97c86ab40a15d46e051c03a7c229161082e17bb58f3",
    "bytes": 121735,
-   "capture_ms": 929
+   "capture_ms": 912
   },
   {
    "id": "office-archetype-families-materials-sheet-a101",
@@ -138,7 +138,7 @@
    "png": "captures/office-archetype-families-materials-sheet-a101.png",
    "sha256": "f0fc882b0ec1a404d5231c5202b00fc00f22097650f53ea77d2f926baa812a10",
    "bytes": 280688,
-   "capture_ms": 1081
+   "capture_ms": 953
   },
   {
    "id": "office-archetype-families-materials-edited-sheet-a101",
@@ -148,7 +148,7 @@
    "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
    "sha256": "e9ccabec7de8670aca7e957c0eeba6ea61e53ef78bdd179cea0b4644f3d7345f",
    "bytes": 281574,
-   "capture_ms": 1078
+   "capture_ms": 962
   },
   {
    "id": "archdetail-detail-sheet-a501",
@@ -158,7 +158,7 @@
    "png": "captures/archdetail-detail-sheet-a501.png",
    "sha256": "b1023eeded35e6d7158745f283eced5bfbdc42dde80086997d609adb781c524f",
    "bytes": 138640,
-   "capture_ms": 847
+   "capture_ms": 763
   },
   {
    "id": "archdetail-detail-edited-sheet-a501",
@@ -168,7 +168,7 @@
    "png": "captures/archdetail-detail-edited-sheet-a501.png",
    "sha256": "712e038c846677e65ac758dccada37f9c8e04c7031135be619a6cf25e5974449",
    "bytes": 136247,
-   "capture_ms": 847
+   "capture_ms": 826
   }
  ],
  "checks": [
@@ -643,8 +643,8 @@
   {
    "id": "P10-06",
    "requirement": "P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count",
-   "observed": "17 material swatch sets compared with the independent palette reimplementation; S8 shows 18 of 18; S9 chip \"Materials (18)\"; positive control (fill #000000) flagged=True",
-   "expected": "every swatch matches the Scene palette exactly in canonical order; names verbatim; collapsed chip shows the count; control flagged",
+   "observed": "17 material swatch sets compared with the independent palette reimplementation; S8 shows 18 of 18; S9 chip \"Materials (18)\"; positive control (S1 swatch fill tampered to #000000, same pass predicate re-run) flagged 1 problem(s) = True",
+   "expected": "every swatch matches the Scene palette exactly in canonical order; names verbatim; collapsed chip shows the count; control flagged by the same predicate",
    "tolerance": "exact hex; 3:1 keyline",
    "result": "PASS",
    "evidence": "metrics/viewer.json:P10-06"
@@ -1204,7 +1204,7 @@
  ],
  "viewer": {
   "emit_exe": "C:\\Users\\ravip\\River Pilot\\scarpa-phase10\\build\\scarpa-phase10-emit.exe",
-  "emit_exe_sha256": "a187a93598e23b0c75c908c5452c7eed235545f0c792d34584fd3ee6268fa808",
+  "emit_exe_sha256": "78c2b35e4a633574fc846514d2f696ae45653e549448f734bfddef8e43a7d9db",
   "adapter": null,
   "adapter_note": "none \u2014 pre-Rust: no renderer adapter is requested or recorded; the manifest adapter field is null",
   "cli": [
@@ -1225,7 +1225,7 @@
     "expect_stderr_contains": "scarpa view for examples/office-archetype.scarpa.json: viewer backend not available (Rust/wgpu backend not built)",
     "files_written": [],
     "ok": true,
-    "ms": 76
+    "ms": 69
    },
    {
     "case": "positional-view-with-capture",
@@ -1245,7 +1245,7 @@
     "expect_stderr_contains": "positional VIEW",
     "files_written": [],
     "ok": true,
-    "ms": 14
+    "ms": 17
    },
    {
     "case": "capture-png-without-state",
@@ -1262,7 +1262,7 @@
     "expect_stderr_contains": "--capture-png requires --state",
     "files_written": [],
     "ok": true,
-    "ms": 15
+    "ms": 16
    },
    {
     "case": "state-without-capture-png",
@@ -1279,7 +1279,7 @@
     "expect_stderr_contains": "--state requires --capture-png",
     "files_written": [],
     "ok": true,
-    "ms": 14
+    "ms": 16
    },
    {
     "case": "size-out-of-range",
@@ -1300,7 +1300,7 @@
     "expect_stderr_contains": "--size must be WxH within",
     "files_written": [],
     "ok": true,
-    "ms": 17
+    "ms": 15
    },
    {
     "case": "dpr-out-of-range",
@@ -1342,7 +1342,7 @@
     "expect_stderr_contains": "--adapter must be auto, cpu or gpu",
     "files_written": [],
     "ok": true,
-    "ms": 15
+    "ms": 17
    },
    {
     "case": "frames-zero",
@@ -1363,7 +1363,7 @@
     "expect_stderr_contains": "--frames must be a positive integer",
     "files_written": [],
     "ok": true,
-    "ms": 15
+    "ms": 18
    },
    {
     "case": "unknown-flag",
@@ -1384,7 +1384,7 @@
     "expect_stderr_contains": "unknown flag --bogus",
     "files_written": [],
     "ok": true,
-    "ms": 17
+    "ms": 15
    },
    {
     "case": "interactive-valid",
@@ -1399,7 +1399,7 @@
     "expect_stderr_contains": "scarpa view for examples/office-archetype.scarpa.json: viewer backend not available (Rust/wgpu backend not built)",
     "files_written": [],
     "ok": true,
-    "ms": 60
+    "ms": 91
    },
    {
     "case": "interactive-unknown-view",
@@ -1415,7 +1415,7 @@
     "expect_stderr_contains": "view token must be",
     "files_written": [],
     "ok": true,
-    "ms": 15
+    "ms": 20
    },
    {
     "case": "state-unknown-key",
@@ -1434,7 +1434,7 @@
     "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-phase10\\design-eval-out\\viewer\\cli\\bad-state-unknown-key.json: mystery unknown key",
     "files_written": [],
     "ok": true,
-    "ms": 16
+    "ms": 22
    },
    {
     "case": "state-selected-not-visible",
@@ -1453,7 +1453,7 @@
     "expect_stderr_contains": "selected[0] no-such-item/s0/x is not in the Scene's visible item set for view axonometric",
     "files_written": [],
     "ok": true,
-    "ms": 63
+    "ms": 76
    },
    {
     "case": "state-hover-outside-viewport",
@@ -1472,7 +1472,7 @@
     "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-phase10\\design-eval-out\\viewer\\cli\\bad-state-hover.json: hover",
     "files_written": [],
     "ok": true,
-    "ms": 75
+    "ms": 76
    },
    {
     "case": "state-missing-file",
@@ -1491,7 +1491,7 @@
     "expect_stderr_contains": "cannot read state file",
     "files_written": [],
     "ok": true,
-    "ms": 17
+    "ms": 16
    }
   ],
   "artefacts": {
@@ -1535,6 +1535,9 @@
    "P10-06": {
     "problems": [],
     "control_flagged": true,
+    "control_problems": [
+     "S1-idle-ortho-office: swatch precast-concrete fill #000000 != Scene palette #76B7B2"
+    ],
     "S8_swatches": 18
    },
    "P10-07": {
@@ -1596,8 +1599,8 @@
   },
   "checks_evidence": {},
   "emit_ms": [
-   1029,
-   995
+   1094,
+   1129
   ],
   "emit_stderr": "",
   "summary_rows": [
