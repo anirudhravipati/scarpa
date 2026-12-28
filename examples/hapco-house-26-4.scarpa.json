@@ -1,0 +1,2193 @@
+{
+  "schema_version": 5,
+  "id": "hapco-house-26-4",
+  "name": "HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from published dimensions, not a survey",
+  "materials": [
+    {
+      "id": "wood-cladding",
+      "name": "Wood boards cladding (HABS HI-547 sheet 2 note)",
+      "conductivity_w_mk": 0.13,
+      "cost_per_m2": 40.0,
+      "embodied_carbon_kg_co2e_per_m2": 6.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "placeholder-cost/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "corrugated-metal",
+      "name": "Corrugated metal roof (HABS HI-547 sheet 2 note)",
+      "conductivity_w_mk": 45.0,
+      "cost_per_m2": 30.0,
+      "embodied_carbon_kg_co2e_per_m2": 12.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "placeholder-cost/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "wood-floor",
+      "name": "Wood floor (HABS HI-547 sheet 2 room note)",
+      "conductivity_w_mk": 0.15,
+      "cost_per_m2": 35.0,
+      "embodied_carbon_kg_co2e_per_m2": 6.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "placeholder-cost/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "concrete",
+      "name": "Concrete garage floor (HABS HI-547 sheet 2 room note)",
+      "conductivity_w_mk": 1.6,
+      "cost_per_m2": 65.0,
+      "embodied_carbon_kg_co2e_per_m2": 22.0,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "placeholder-cost/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "clear-glass",
+      "name": "Clear-glass infill placeholder (estimate; not a glazed-unit specification)",
+      "conductivity_w_mk": 0.96,
+      "cost_per_m2": 42.0,
+      "embodied_carbon_kg_co2e_per_m2": 8.5,
+      "schema_version": 1,
+      "properties": [
+        {
+          "schema_version": 1,
+          "property": "Conductivity",
+          "units": "W/(m.K)",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "Cost",
+          "units": "placeholder-cost/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        },
+        {
+          "schema_version": 1,
+          "property": "EmbodiedCarbon",
+          "units": "kg CO2e/m2",
+          "provenance": {
+            "source": "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+            "revision": "1",
+            "applicability": "reconstruction from published dimensions — not a survey; not the real building",
+            "uncertainty_fraction": null
+          }
+        }
+      ]
+    }
+  ],
+  "entities": {
+    "entities": [
+      {
+        "id": "wall-minus-y",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "door-lanai",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      },
+      {
+        "id": "window-minus-y",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      },
+      {
+        "id": "wall-plus-y",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "window-plus-y",
+        "kind": "Opening",
+        "kernels": [
+          "Openings"
+        ]
+      },
+      {
+        "id": "wall-minus-x",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "wall-plus-x",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "floor-raised",
+        "kind": {
+          "Boundary": {
+            "kind": "Slab"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "floor-garage",
+        "kind": {
+          "Boundary": {
+            "kind": "Slab"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "roof-gable",
+        "kind": {
+          "Boundary": {
+            "kind": "Roof"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "gable-minus-x",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "gable-plus-x",
+        "kind": {
+          "Boundary": {
+            "kind": "Wall"
+          }
+        },
+        "kernels": [
+          "Geometry",
+          "Quantities"
+        ]
+      },
+      {
+        "id": "zone-raised-floor",
+        "kind": "Space",
+        "kernels": []
+      },
+      {
+        "id": "zone-garage",
+        "kind": "Space",
+        "kernels": []
+      }
+    ],
+    "geometry": [
+      {
+        "entity_id": "door-lanai",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 350000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 1250000,
+                          "y_um": 24000
+                        }
+                      },
+                      "base_z_um": 1181100,
+                      "height_um": 2050000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "window-minus-y",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 4000000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 4900000,
+                          "y_um": 24000
+                        }
+                      },
+                      "base_z_um": 2081100,
+                      "height_um": 1200000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "wall-minus-y",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 11137900,
+                          "y_um": 152400
+                        }
+                      },
+                      "base_z_um": 1181100,
+                      "height_um": 2387600
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 350000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 1250000,
+                          "y_um": 152400
+                        }
+                      },
+                      "base_z_um": 1181100,
+                      "height_um": 2050000
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "operation": {
+                    "Subtract": {
+                      "left": 0,
+                      "right": 1
+                    }
+                  }
+                },
+                {
+                  "id": 3,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 4000000,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 4900000,
+                          "y_um": 152400
+                        }
+                      },
+                      "base_z_um": 2081100,
+                      "height_um": 1200000
+                    }
+                  }
+                },
+                {
+                  "id": 4,
+                  "operation": {
+                    "Subtract": {
+                      "left": 2,
+                      "right": 3
+                    }
+                  }
+                }
+              ],
+              "root": 4
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "window-plus-y",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 5500000,
+                          "y_um": 5435600
+                        },
+                        "max": {
+                          "x_um": 6400000,
+                          "y_um": 5459600
+                        }
+                      },
+                      "base_z_um": 2081100,
+                      "height_um": 1200000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "wall-plus-y",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 5435600
+                        },
+                        "max": {
+                          "x_um": 11137900,
+                          "y_um": 5588000
+                        }
+                      },
+                      "base_z_um": 1181100,
+                      "height_um": 2387600
+                    }
+                  }
+                },
+                {
+                  "id": 1,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 5500000,
+                          "y_um": 5435600
+                        },
+                        "max": {
+                          "x_um": 6400000,
+                          "y_um": 5588000
+                        }
+                      },
+                      "base_z_um": 2081100,
+                      "height_um": 1200000
+                    }
+                  }
+                },
+                {
+                  "id": 2,
+                  "operation": {
+                    "Subtract": {
+                      "left": 0,
+                      "right": 1
+                    }
+                  }
+                }
+              ],
+              "root": 2
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "wall-minus-x",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 152400
+                        },
+                        "max": {
+                          "x_um": 152400,
+                          "y_um": 5435600
+                        }
+                      },
+                      "base_z_um": 1181100,
+                      "height_um": 2387600
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "wall-plus-x",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 10985500,
+                          "y_um": 152400
+                        },
+                        "max": {
+                          "x_um": 11137900,
+                          "y_um": 5435600
+                        }
+                      },
+                      "base_z_um": 1181100,
+                      "height_um": 2387600
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "floor-raised",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 0,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 8089900,
+                          "y_um": 5588000
+                        }
+                      },
+                      "base_z_um": 1031100,
+                      "height_um": 150000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Plan"
+        }
+      },
+      {
+        "entity_id": "floor-garage",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "Extrusion": {
+                      "rectangle": {
+                        "min": {
+                          "x_um": 8089900,
+                          "y_um": 0
+                        },
+                        "max": {
+                          "x_um": 11137900,
+                          "y_um": 5588000
+                        }
+                      },
+                      "base_z_um": -100000,
+                      "height_um": 100000
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "PositiveZ",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Plan"
+        }
+      },
+      {
+        "entity_id": "roof-gable",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "ProfileExtrusion": {
+                      "profile": {
+                        "outer": {
+                          "start": {
+                            "x_um": -723900,
+                            "y_um": 3106750
+                          },
+                          "segments": [
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 2794000,
+                                  "y_um": 4865700
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 6311900,
+                                  "y_um": 3106750
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 6311900,
+                                  "y_um": 3206750
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 2794000,
+                                  "y_um": 4965700
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": -723900,
+                                  "y_um": 3206750
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": -723900,
+                                  "y_um": 3106750
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "holes": []
+                      },
+                      "axis": "HorizontalX",
+                      "base_um": 0,
+                      "length_um": 11137900
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "gable-minus-x",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "ProfileExtrusion": {
+                      "profile": {
+                        "outer": {
+                          "start": {
+                            "x_um": 200000,
+                            "y_um": 3568700
+                          },
+                          "segments": [
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 5388000,
+                                  "y_um": 3568700
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 2794000,
+                                  "y_um": 4865700
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 200000,
+                                  "y_um": 3568700
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "holes": []
+                      },
+                      "axis": "HorizontalX",
+                      "base_um": 0,
+                      "length_um": 152400
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      },
+      {
+        "entity_id": "gable-plus-x",
+        "value": {
+          "source": {
+            "tree": {
+              "program_version": 1,
+              "nodes": [
+                {
+                  "id": 0,
+                  "operation": {
+                    "ProfileExtrusion": {
+                      "profile": {
+                        "outer": {
+                          "start": {
+                            "x_um": 200000,
+                            "y_um": 3568700
+                          },
+                          "segments": [
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 5388000,
+                                  "y_um": 3568700
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 2794000,
+                                  "y_um": 4865700
+                                }
+                              }
+                            },
+                            {
+                              "Line": {
+                                "to": {
+                                  "x_um": 200000,
+                                  "y_um": 3568700
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "holes": []
+                      },
+                      "axis": "HorizontalX",
+                      "base_um": 10985500,
+                      "length_um": 152400
+                    }
+                  }
+                }
+              ],
+              "root": 0
+            },
+            "frame": {
+              "id": "local",
+              "convention": "RightHandedZUp",
+              "azimuth_convention": "CounterclockwiseFromLocalX",
+              "yaw_millidegrees": 0,
+              "origin_um": {
+                "x_um": 0,
+                "y_um": 0,
+                "z_um": 0
+              }
+            },
+            "datum": "NegativeY",
+            "representation": {
+              "DocumentedReconstruction": {
+                "source": "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions"
+              }
+            }
+          },
+          "surface": "Vertical"
+        }
+      }
+    ],
+    "material_stacks": [
+      {
+        "entity_id": "door-lanai",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "window-minus-y",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "wall-minus-y",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "wood-cladding",
+                "thickness_um": 152400
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "window-plus-y",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "clear-glass",
+                "thickness_um": 24000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "wall-plus-y",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "wood-cladding",
+                "thickness_um": 152400
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "wall-minus-x",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "wood-cladding",
+                "thickness_um": 152400
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "wall-plus-x",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "wood-cladding",
+                "thickness_um": 152400
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "floor-raised",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "wood-floor",
+                "thickness_um": 150000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "floor-garage",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "concrete",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "roof-gable",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "corrugated-metal",
+                "thickness_um": 100000
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "gable-minus-x",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "wood-cladding",
+                "thickness_um": 152400
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      },
+      {
+        "entity_id": "gable-plus-x",
+        "value": {
+          "layers": [
+            {
+              "base": {
+                "material_id": "wood-cladding",
+                "thickness_um": 152400
+              },
+              "thickness_um": null,
+              "material": null,
+              "properties": []
+            }
+          ],
+          "patch_u": 1,
+          "patch_v": 1
+        }
+      }
+    ],
+    "optics": [],
+    "thermal": [],
+    "structure": [],
+    "openings": [
+      {
+        "entity_id": "door-lanai",
+        "value": {
+          "host_entity_id": "wall-minus-y",
+          "kind": "Door",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 1,
+          "min_u_um": 350000,
+          "min_v_um": 1181100,
+          "width_um": 900000,
+          "height_um": 2050000
+        }
+      },
+      {
+        "entity_id": "window-minus-y",
+        "value": {
+          "host_entity_id": "wall-minus-y",
+          "kind": "Window",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 3,
+          "min_u_um": 4000000,
+          "min_v_um": 2081100,
+          "width_um": 900000,
+          "height_um": 1200000
+        }
+      },
+      {
+        "entity_id": "window-plus-y",
+        "value": {
+          "host_entity_id": "wall-plus-y",
+          "kind": "Window",
+          "placement_policy": "AbsoluteInHostFrame",
+          "cut_node_id": 1,
+          "min_u_um": 5500000,
+          "min_v_um": 2081100,
+          "width_um": 900000,
+          "height_um": 1200000
+        }
+      }
+    ],
+    "agents": [],
+    "spaces": [
+      {
+        "entity_id": "zone-raised-floor",
+        "value": {
+          "id": "zone-raised-floor",
+          "name": "Raised floor zone: lanai and main block (declared plan zone)",
+          "boundary_ids": [
+            "floor-raised",
+            "wall-minus-y",
+            "wall-plus-y",
+            "wall-minus-x"
+          ],
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 0,
+                "y_um": 0
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 8089900,
+                      "y_um": 0
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 8089900,
+                      "y_um": 5588000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 0,
+                      "y_um": 5588000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 0,
+                      "y_um": 0
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": []
+          },
+          "level_id": "living"
+        }
+      },
+      {
+        "entity_id": "zone-garage",
+        "value": {
+          "id": "zone-garage",
+          "name": "Garage band zone (declared plan zone)",
+          "boundary_ids": [
+            "floor-garage",
+            "wall-minus-y",
+            "wall-plus-y",
+            "wall-plus-x"
+          ],
+          "closure": "DeclaredBoundaries",
+          "footprint": {
+            "outer": {
+              "start": {
+                "x_um": 8089900,
+                "y_um": 0
+              },
+              "segments": [
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11137900,
+                      "y_um": 0
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 11137900,
+                      "y_um": 5588000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 8089900,
+                      "y_um": 5588000
+                    }
+                  }
+                },
+                {
+                  "Line": {
+                    "to": {
+                      "x_um": 8089900,
+                      "y_um": 0
+                    }
+                  }
+                }
+              ]
+            },
+            "holes": []
+          },
+          "level_id": "garage"
+        }
+      }
+    ],
+    "assemblies": [
+      {
+        "entity_id": "door-lanai",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "door-lanai",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "clear-glass",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "window-minus-y",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "window-minus-y",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "clear-glass",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "wall-minus-y",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "wall-minus-y",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "wood-cladding",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      },
+      {
+        "entity_id": "window-plus-y",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "window-plus-y",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "clear-glass",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "EnvelopeCoupled"
+          }
+        }
+      },
+      {
+        "entity_id": "wall-plus-y",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "wall-plus-y",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "wood-cladding",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      },
+      {
+        "entity_id": "wall-minus-x",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "wall-minus-x",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "wood-cladding",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      },
+      {
+        "entity_id": "wall-plus-x",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "wall-plus-x",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "wood-cladding",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      },
+      {
+        "entity_id": "floor-raised",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "floor-raised",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "wood-floor",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "PositiveZ",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      },
+      {
+        "entity_id": "floor-garage",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "floor-garage",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "concrete",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "PositiveZ",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      },
+      {
+        "entity_id": "roof-gable",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "roof-gable",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "corrugated-metal",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      },
+      {
+        "entity_id": "gable-minus-x",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "gable-minus-x",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "wood-cladding",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      },
+      {
+        "entity_id": "gable-plus-x",
+        "value": {
+          "schema_version": 1,
+          "substrate_id": "gable-plus-x",
+          "layers": [
+            {
+              "layer_index": 0,
+              "material_id": "wood-cladding",
+              "attachment": "Substrate"
+            }
+          ],
+          "policy": {
+            "datum": "NegativeY",
+            "growth": "Inward",
+            "build_up": "FixedEnvelope"
+          }
+        }
+      }
+    ],
+    "ports": [],
+    "relations": [],
+    "instances": [],
+    "custom": [],
+    "index": {
+      "entities": {
+        "wall-minus-y": 0,
+        "door-lanai": 1,
+        "window-minus-y": 2,
+        "wall-plus-y": 3,
+        "window-plus-y": 4,
+        "wall-minus-x": 5,
+        "wall-plus-x": 6,
+        "floor-raised": 7,
+        "floor-garage": 8,
+        "roof-gable": 9,
+        "gable-minus-x": 10,
+        "gable-plus-x": 11,
+        "zone-raised-floor": 12,
+        "zone-garage": 13
+      },
+      "geometry": {
+        "door-lanai": 0,
+        "window-minus-y": 1,
+        "wall-minus-y": 2,
+        "window-plus-y": 3,
+        "wall-plus-y": 4,
+        "wall-minus-x": 5,
+        "wall-plus-x": 6,
+        "floor-raised": 7,
+        "floor-garage": 8,
+        "roof-gable": 9,
+        "gable-minus-x": 10,
+        "gable-plus-x": 11
+      },
+      "stacks": {
+        "door-lanai": 0,
+        "window-minus-y": 1,
+        "wall-minus-y": 2,
+        "window-plus-y": 3,
+        "wall-plus-y": 4,
+        "wall-minus-x": 5,
+        "wall-plus-x": 6,
+        "floor-raised": 7,
+        "floor-garage": 8,
+        "roof-gable": 9,
+        "gable-minus-x": 10,
+        "gable-plus-x": 11
+      },
+      "optics": {},
+      "thermal": {},
+      "structure": {},
+      "openings": {
+        "door-lanai": 0,
+        "window-minus-y": 1,
+        "window-plus-y": 2
+      },
+      "agents": {},
+      "assemblies": {
+        "door-lanai": 0,
+        "window-minus-y": 1,
+        "wall-minus-y": 2,
+        "window-plus-y": 3,
+        "wall-plus-y": 4,
+        "wall-minus-x": 5,
+        "wall-plus-x": 6,
+        "floor-raised": 7,
+        "floor-garage": 8,
+        "roof-gable": 9,
+        "gable-minus-x": 10,
+        "gable-plus-x": 11
+      },
+      "spaces": {
+        "zone-raised-floor": 0,
+        "zone-garage": 1
+      },
+      "custom": {},
+      "ports": {},
+      "relations": {},
+      "instances": {},
+      "opening_hosts": {
+        "wall-minus-y": [
+          0,
+          1
+        ],
+        "wall-plus-y": [
+          2
+        ]
+      },
+      "port_relations": {}
+    },
+    "level_refs": [
+      {
+        "entity_id": "floor-garage",
+        "value": "garage"
+      },
+      {
+        "entity_id": "floor-raised",
+        "value": "living"
+      },
+      {
+        "entity_id": "wall-minus-y",
+        "value": "living"
+      },
+      {
+        "entity_id": "wall-plus-y",
+        "value": "living"
+      },
+      {
+        "entity_id": "wall-minus-x",
+        "value": "living"
+      },
+      {
+        "entity_id": "wall-plus-x",
+        "value": "living"
+      },
+      {
+        "entity_id": "gable-minus-x",
+        "value": "plate"
+      },
+      {
+        "entity_id": "gable-plus-x",
+        "value": "plate"
+      },
+      {
+        "entity_id": "roof-gable",
+        "value": "plate"
+      }
+    ],
+    "grid_refs": [
+      {
+        "entity_id": "wall-minus-x",
+        "value": {
+          "grid_id": "x",
+          "axis_label": "A"
+        }
+      },
+      {
+        "entity_id": "floor-raised",
+        "value": {
+          "grid_id": "x",
+          "axis_label": "B"
+        }
+      },
+      {
+        "entity_id": "floor-garage",
+        "value": {
+          "grid_id": "x",
+          "axis_label": "C"
+        }
+      },
+      {
+        "entity_id": "wall-plus-x",
+        "value": {
+          "grid_id": "x",
+          "axis_label": "D"
+        }
+      },
+      {
+        "entity_id": "wall-minus-y",
+        "value": {
+          "grid_id": "y",
+          "axis_label": "1"
+        }
+      },
+      {
+        "entity_id": "wall-plus-y",
+        "value": {
+          "grid_id": "y",
+          "axis_label": "4"
+        }
+      }
+    ]
+  },
+  "site": {
+    "location": "644 Lanai Avenue, Lanai City, Maui County, HI (HABS HI-547); site coordinates and north are not declared — not a survey",
+    "latitude_microdegrees": 0,
+    "longitude_microdegrees": 0,
+    "north_azimuth_millidegrees": 0,
+    "azimuth_convention": "ClockwiseFromNorth"
+  },
+  "scenarios": [],
+  "solver_runs": [],
+  "budget": {
+    "max_entities": 16384,
+    "max_component_records": 131072,
+    "max_recipe_nodes": 512,
+    "max_evaluated_solids": 16384,
+    "max_material_patch_evaluations": 1048576
+  },
+  "levels": [
+    {
+      "id": "garage",
+      "name": "Garage floor (lower datum)",
+      "elevation_um": 0,
+      "storey_height_um": 1181100
+    },
+    {
+      "id": "living",
+      "name": "Raised living floor",
+      "elevation_um": 1181100,
+      "storey_height_um": 2387600
+    },
+    {
+      "id": "plate",
+      "name": "Wall plate",
+      "elevation_um": 3568700,
+      "storey_height_um": 1397000
+    },
+    {
+      "id": "ridge",
+      "name": "Roof ridge",
+      "elevation_um": 4965700,
+      "storey_height_um": null
+    }
+  ],
+  "grids": [
+    {
+      "id": "x",
+      "name": "HABS HI-547 length chain (lines parallel to Y): lanai 5'-0 3/4\" | main 21'-5 3/4\" | garage 10'-0\"",
+      "direction_millidegrees": 270000,
+      "origin_um": {
+        "x_um": 0,
+        "y_um": 0
+      },
+      "spacing_um": null,
+      "axes": [
+        {
+          "label": "A",
+          "offset_um": 0
+        },
+        {
+          "label": "B",
+          "offset_um": 1543050
+        },
+        {
+          "label": "C",
+          "offset_um": 8089900
+        },
+        {
+          "label": "D",
+          "offset_um": 11137900
+        }
+      ]
+    },
+    {
+      "id": "y",
+      "name": "HABS HI-547 depth chain (lines parallel to X): 5'-3\" | 4'-9 1/2\" | 8'-3 1/2\"",
+      "direction_millidegrees": 0,
+      "origin_um": {
+        "x_um": 0,
+        "y_um": 0
+      },
+      "spacing_um": null,
+      "axes": [
+        {
+          "label": "1",
+          "offset_um": 0
+        },
+        {
+          "label": "2",
+          "offset_um": 1600200
+        },
+        {
+          "label": "3",
+          "offset_um": 3060700
+        },
+        {
+          "label": "4",
+          "offset_um": 5588000
+        }
+      ]
+    }
+  ],
+  "source_facts": [
+    {
+      "id": "overall-length",
+      "description": "Overall plan length",
+      "value": "36'-6 1/2\" = 11.1379 m (438.5 in x 25.4 mm)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, floor plan overall dimension string (LOC hi0934; full-resolution read 2026-12-25)"
+    },
+    {
+      "id": "overall-depth",
+      "description": "Overall plan depth",
+      "value": "18'-4\" = 5.588 m (220 in x 25.4 mm)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, floor plan overall dimension string (LOC hi0934; full-resolution read 2026-12-25)"
+    },
+    {
+      "id": "lanai-length",
+      "description": "Length chain, first segment: lanai",
+      "value": "5'-0 3/4\" = 1.54305 m (60.75 in)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, floor plan length chain (sums to 36'-6 1/2\" with the main block and garage)"
+    },
+    {
+      "id": "main-block-length",
+      "description": "Length chain, second segment: living/kitchen/bedroom block",
+      "value": "21'-5 3/4\" = 6.54685 m (257.75 in)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, floor plan length chain (sums to 36'-6 1/2\" with the lanai and garage)"
+    },
+    {
+      "id": "garage-length",
+      "description": "Length chain, third segment: garage",
+      "value": "10'-0\" = 3.048 m (120 in)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, floor plan length chain (sums to 36'-6 1/2\" with the lanai and main block)"
+    },
+    {
+      "id": "depth-band-lower",
+      "description": "Depth chain, lower band by the lanai",
+      "value": "5'-3\" = 1.6002 m (63 in)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, floor plan depth chain (sums to 18'-4\" with the middle and upper bands)"
+    },
+    {
+      "id": "depth-band-middle",
+      "description": "Depth chain, middle band",
+      "value": "4'-9 1/2\" = 1.4605 m (57.5 in)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, floor plan depth chain (sums to 18'-4\" with the lower and upper bands)"
+    },
+    {
+      "id": "depth-band-upper",
+      "description": "Depth chain, upper/bedroom band",
+      "value": "8'-3 1/2\" = 2.5273 m (99.5 in)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, floor plan depth chain (sums to 18'-4\" with the lower and middle bands)"
+    },
+    {
+      "id": "wall-height",
+      "description": "Wall height (raised living floor to wall plate), cross section B",
+      "value": "7'-10\" = 2.3876 m (94 in)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, cross section B wall height string"
+    },
+    {
+      "id": "ridge-height",
+      "description": "Height to top of ridge above the lower (garage/basement) datum, cross section B",
+      "value": "16'-3 1/2\" = 4.9657 m (195.5 in)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, cross section B height string"
+    },
+    {
+      "id": "eave-overhang",
+      "description": "Eave overhang, cross section B",
+      "value": "2'-4 1/2\" = 0.7239 m (28.5 in)",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, cross section B eave dimension string"
+    },
+    {
+      "id": "roof-pitch",
+      "description": "Roof pitch, cross section B",
+      "value": "6/12 (rise 0.5 per run 1; half-depth rise 0.5 x 9'-2\" = 4'-7\")",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, cross section B roof pitch mark"
+    },
+    {
+      "id": "roof-material",
+      "description": "Roof finish noted on cross section B",
+      "value": "corrugated metal roof",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, section notes (also notes board-and-batten ceiling, not modelled)"
+    },
+    {
+      "id": "wall-cladding-note",
+      "description": "Wall cladding noted on longitudinal section A",
+      "value": "wood boards cladding",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, longitudinal section A note"
+    },
+    {
+      "id": "floor-finish-note",
+      "description": "Floor finishes noted on the floor plan room labels",
+      "value": "lanai, living room, kitchen and bedrooms: wood floor; garage: concrete",
+      "basis": "PublishedFact",
+      "source": "HABS HI-547 sheet 2 of 3, floor plan room labels 100-106"
+    },
+    {
+      "id": "wall-thickness",
+      "description": "Wall thickness inside the overall outline",
+      "value": "0.1524 m (6 in nominal), single wood-cladding surface recipe; build-up not published",
+      "basis": "Estimate",
+      "source": "ESTIMATE: wall thickness is not printed on HI-547 sheet 2; 6 in nominal assumed until the 14 HABS data pages are read"
+    },
+    {
+      "id": "raised-floor-structure",
+      "description": "Raised wood floor slab structure depth",
+      "value": "0.150 m",
+      "basis": "Estimate",
+      "source": "ESTIMATE: floor structure depth is not printed on HI-547 sheet 2; placeholder for the raised floor"
+    },
+    {
+      "id": "garage-slab-thickness",
+      "description": "Garage concrete slab thickness",
+      "value": "0.100 m",
+      "basis": "Estimate",
+      "source": "ESTIMATE: slab thickness is not printed on HI-547 sheet 2; placeholder for the garage floor"
+    },
+    {
+      "id": "opening-door-lanai",
+      "description": "Lanai-side exterior door opening: width, height and sill at the raised floor",
+      "value": "0.900 x 2.050 m at x 0.350-1.250 m in the lanai band",
+      "basis": "Estimate",
+      "source": "ESTIMATE: section A notes lanai/living room/kitchen doors but no door size is printed; size and position are placeholders"
+    },
+    {
+      "id": "opening-window-minus-y",
+      "description": "Window in the -Y wall: width, height and sill above the raised floor",
+      "value": "0.900 x 1.200 m, sill 0.900 m, at x 4.000-4.900 m",
+      "basis": "Estimate",
+      "source": "ESTIMATE: no window dimension or count was verified from HI-547 sheet 2; placeholder to exercise the opening schedule"
+    },
+    {
+      "id": "opening-window-plus-y",
+      "description": "Window in the +Y wall: width, height and sill above the raised floor",
+      "value": "0.900 x 1.200 m, sill 0.900 m, at x 5.500-6.400 m",
+      "basis": "Estimate",
+      "source": "ESTIMATE: no window dimension or count was verified from HI-547 sheet 2; placeholder to exercise the opening schedule"
+    },
+    {
+      "id": "roof-mass",
+      "description": "Gable roof band below the published roof planes (0.100 m vertical thickness) with eave soffits and triangular gable-end walls (wall thickness) closing the gable; no roof build-up layers are represented",
+      "value": "roof band 0.100 m vertical thickness; gable-end walls 0.1524 m thick; single corrugated-metal surface recipe",
+      "basis": "Estimate",
+      "source": "ESTIMATE: roof structure thickness and gable-end wall thickness are not printed on HI-547 sheet 2; placeholder under the published roof planes"
+    }
+  ]
+}

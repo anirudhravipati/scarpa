@@ -21,7 +21,7 @@ A `SourceRecipe` owns:
 
 - An ordered pure program/tree, its `program_version`, and stable node IDs.
 - A right-handed Z-up local `Frame`, origin, azimuth convention, and quarter-turn yaw. Local geometry frames currently support only `CounterclockwiseFromLocalX`; `ClockwiseFromNorth` local frames are rejected as `Unsupported` rather than silently applying the opposite rotation. `Site` metadata may retain `ClockwiseFromNorth` for declared orientation.
-- A named host `datum` and `Representation`: nominal or as-built with survey/provenance.
+- A named host `datum` and `Representation`: nominal, as-built with survey/provenance, or documented reconstruction with a published-source citation (schema v5). A documented reconstruction is never reported nominal: the building declares a `source_facts` provenance ledger of authored values tagged `PublishedFact` (each cited to its published source) or `Estimate` (each with its derivation rule), and validation fails closed on a reconstruction without at least one published fact or on a nominal model that declares facts. Register lines then print `FACTS k / DERIVED m / ESTIMATES e; reconstruction from published dimensions — not a survey; not the real building`; see [docs/phase3-p1-exit.md](phase3-p1-exit.md).
 - A bounded host projection (`Vertical` or `Plan`) for the present quantity evaluator.
 
 A derived `EvaluatedGeometry` owns the evaluated backend shape, the source/frame fingerprints, face/edge topology, outward world-space normals, and `EvaluationTolerance`. Topology describes prismatic-cell decomposition with shared vertex/edge indices. It is **not** proof of a closed room, structural support, valid solid manifold, or coupled mechanical contact.

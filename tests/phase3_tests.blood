@@ -1,0 +1,1017 @@
+/// Phase 3: four principal elevations, the documented-reconstruction
+/// provenance channel (schema v5) and the GP-01b HAPCo House No. 26-4
+/// fixture. Tests here are additive; Phase 1/2 contract tests stay.
+namespace scarpa.phase3_tests
+
+const HOUSE_JSON: str = "examples/ordinary-house.scarpa.json"
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn find_after(text: str, marker: str) -> u64 {
+    text.find(marker) catch { std.NotFound { .. } => 0 }
+}
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn test_provenance() -> scarpa.analysis.InputProvenance {
+    scarpa.analysis.InputProvenance {
+        source: "Scarpa Phase 3 test fixture",
+        revision: "1",
+        applicability: "test inputs, not validation",
+        uncertainty_fraction: .Some(0.0),
+    }
+}
+
+fn probe_material(id: str) -> scarpa.fields.Material {
+    scarpa.fields.Material {
+        id: id.clone(),
+        name: id.clone(),
+        conductivity_w_mk: 0.5,
+        cost_per_m2: 10.0,
+        embodied_carbon_kg_co2e_per_m2: 2.0,
+        schema_version: 1,
+        properties: [
+            scarpa.fields.PropertyMetadata { property: .Conductivity, units: "W/(m.K)", provenance: test_provenance() },
+            scarpa.fields.PropertyMetadata { property: .Cost, units: "test-cost/m2", provenance: test_provenance() },
+            scarpa.fields.PropertyMetadata { property: .EmbodiedCarbon, units: "kg CO2e/m2", provenance: test_provenance() },
+        ],
+    }
+}
+
+fn probe_box(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    material_id: str,
+    min_x_um: i64,
+    min_y_um: i64,
+    max_x_um: i64,
+    max_y_um: i64,
+    base_z_um: i64,
+    height_um: i64,
+) -> () fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x_um, min_y_um, max_x_um, max_y_um)?
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind: .Wall }, kernels: [.Geometry, .Quantities] })
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: scarpa.geometry.extrusion(rect, base_z_um, height_um)?,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: .Nominal,
+        },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), scarpa.fields.MaterialStack.constant([
+        scarpa.fields.MaterialLayer { material_id: material_id.clone(), thickness_um: 200_000 },
+    ])))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), scarpa.contracts.Assembly {
+        substrate_id: id.clone(),
+        layers: [scarpa.contracts.LayerReference { layer_index: 0, material_id: material_id.clone(), attachment: .Substrate }],
+        policy: scarpa.contracts.LayerPolicy { datum: .NegativeY, growth: .Inward, build_up: .FixedEnvelope },
+    }))
+}
+
+/// A 4 x 3 m block with one distinct low block protruding from each of its
+/// four sides. Each protrusion is the nearest surface seen from its own
+/// elevation direction and carries its own material, so the last-painted
+/// polygon of each elevation identifies which side the view actually sees.
+fn four_sided_probe() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let materials: Vec<scarpa.fields.Material> = [
+        probe_material("probe-core"),
+        probe_material("probe-minus-y"),
+        probe_material("probe-plus-y"),
+        probe_material("probe-plus-x"),
+        probe_material("probe-minus-x"),
+    ]
+    let store = scarpa.ecs.Store.empty()
+    probe_box(mut store, "core", "probe-core", 0, 0, 4_000_000, 3_000_000, 0, 3_000_000)?
+    probe_box(mut store, "wing-minus-y", "probe-minus-y", 1_000_000, -500_000, 2_000_000, 0, 0, 1_000_000)?
+    probe_box(mut store, "wing-plus-y", "probe-plus-y", 2_500_000, 3_000_000, 3_500_000, 3_500_000, 0, 1_000_000)?
+    probe_box(mut store, "wing-plus-x", "probe-plus-x", 4_000_000, 1_500_000, 4_500_000, 2_500_000, 0, 1_000_000)?
+    probe_box(mut store, "wing-minus-x", "probe-minus-x", -500_000, 500_000, 0, 1_500_000, 0, 1_000_000)?
+    store.reindex()?
+    let building = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: "four-sided-probe",
+        name: "Four-sided elevation probe",
+        materials: materials,
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: "test site",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+    }
+    building.validate()?
+    building
+}
+
+/// Last `<polygon>` line of a diagnostic SVG (the nearest drawn polygon, as
+/// the axis path paints back-to-front).
+fn svg_last_polygon_line(svg: str) -> str {
+    let last = ""
+    for line in svg.split("\n") {
+        if line.starts_with("<polygon ") { last = line.clone() }
+    }
+    last
+}
+
+fn svg_fill_of(line: str) -> str {
+    let at = find_after(line, "fill=\"")
+    if at == 0 { return "" }
+    let rest = line[at + 6..line.len()].clone()
+    let quote = find_after(rest, "\"")
+    if quote == 0 { return "" }
+    rest[0..quote].clone()
+}
+
+/// Index of the last back-to-front ordered quad that belongs to `entity_id`
+/// (the nearest drawn quad of that entity), or -1 when none is drawn.
+fn last_ordered_quad_of(ordered: [scarpa.scene.SceneQuad], entity_id: str) -> i64 {
+    let found: i64 = -1
+    for i in 0..ordered.len() {
+        if ordered[i].entity_id == entity_id { found = i.to_i64() }
+    }
+    found
+}
+
+// ------------------------------------------------ four principal elevations ----
+
+test "four cardinal elevations carry honest direction, basis and caption text" {
+    // The four cardinal sides: direction is the side's outward normal; screen
+    // right = up x direction keeps a right-handed basis; -Y is the original
+    // 'elevation' view and keeps its exact Phase 1 wording.
+    let sides: Vec<scarpa.scene.ElevationSide> = [.NegativeY, .PositiveY, .PositiveX, .NegativeX]
+    let ids: Vec<str> = ["elevation", "elevation:+y", "elevation:+x", "elevation:-x"]
+    let tags: Vec<str> = ["-y", "+y", "+x", "-x"]
+    let expectations: Vec<str> = [
+        "looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)",
+        "looking toward -Y from +Y; -X right, +Z up; direction +Y (north side when +Y is north)",
+        "looking toward -X from +X; +Y right, +Z up; direction +X (east side when +Y is north)",
+        "looking toward +X from -X; -Y right, +Z up; direction -X (west side when +Y is north)",
+    ]
+    for i in 0..sides.len() {
+        let side = sides[i]
+        let view = scarpa.scene.view_directional_elevation(side)
+        assert view.kind == .DirectionalElevation
+        assert view.view_id == ids[i]
+        assert side.tag() == tags[i]
+        assert view.up.x == 0.0 && view.up.y == 0.0 && view.up.z == 1.0
+        assert view.cut is .None && view.level_id is .None && view.projection == .Orthographic
+        match scarpa.scene.elevation_side_of(view) {
+            .Some(found) => assert found == side,
+            .None => assert false,
+        }
+        scarpa.scene.ensure_view_supported(view)?
+        assert scarpa.scene.orientation_text(view) == expectations[i]
+    }
+    // Direction and right basis per side (outward normal = direction).
+    let minus_y = scarpa.scene.view_directional_elevation(.NegativeY)
+    assert minus_y == scarpa.scene.view_directional_elevation_negative_y()
+    assert minus_y.direction.x == 0.0 && minus_y.direction.y == -1.0 && minus_y.direction.z == 0.0
+    assert minus_y.right.x == 1.0 && minus_y.right.y == 0.0
+    let plus_y = scarpa.scene.view_directional_elevation(.PositiveY)
+    assert plus_y.direction.y == 1.0 && plus_y.right.x == -1.0 && plus_y.right.y == 0.0
+    let plus_x = scarpa.scene.view_directional_elevation(.PositiveX)
+    assert plus_x.direction.x == 1.0 && plus_x.right.x == 0.0 && plus_x.right.y == 1.0
+    let minus_x = scarpa.scene.view_directional_elevation(.NegativeX)
+    assert minus_x.direction.x == -1.0 && minus_x.right.x == 0.0 && minus_x.right.y == -1.0
+    // Compass words never appear alone: each is bracketed by "when +Y is north".
+    for i in 0..sides.len() {
+        let text = scarpa.scene.orientation_text(scarpa.scene.view_directional_elevation(sides[i]))
+        assert text.contains("when +Y is north)")
+        assert !text.contains("site north is")
+    }
+}
+
+test "four elevations see only their own side: exact visibility, right vector and paint order" {
+    let probe = four_sided_probe()?
+    let scene = scarpa.scene.build_scene(probe)?
+    let cases: Vec<(scarpa.render.View, scarpa.scene.ElevationSide, str, f64, f64)> = [
+        (scarpa.render.View.Elevation, .NegativeY, "wing-minus-y", 1.0, 0.0),
+        (.ElevationFrom { side: .PositiveY }, .PositiveY, "wing-plus-y", -1.0, 0.0),
+        (.ElevationFrom { side: .PositiveX }, .PositiveX, "wing-plus-x", 0.0, 1.0),
+        (.ElevationFrom { side: .NegativeX }, .NegativeX, "wing-minus-x", 0.0, -1.0),
+    ]
+    for case in cases {
+        let (request, side, wing_id, right_x, right_y) = case
+        let definition = request.definition()
+        match scarpa.scene.elevation_side_of(definition) {
+            .Some(found) => assert found == side,
+            .None => assert false,
+        }
+        assert definition.right.x == right_x && definition.right.y == right_y && definition.right.z == 0.0
+        // Axis faces selected are exactly the side's outward faces.
+        let indices = scene.visible_face_indices(definition)
+        assert indices.len() > 0
+        let axis: u8 = if side == .NegativeX || side == .PositiveX { 0 } else { 1 }
+        for index in indices {
+            let face = scene.faces[index]
+            assert face.axis == axis && face.sign == side.sign()
+        }
+        // Exact back-to-front order: the nearest drawn quad is this side's
+        // protruding wing, with the side's outward normal; the opposite wing
+        // is behind the core block and ordered earlier.
+        let ordered = scarpa.render.ordered_quads(scene, definition)?
+        let nearest = ordered[ordered.len() - 1]
+        assert nearest.entity_id == wing_id
+        assert nearest.face_axis == axis && nearest.face_sign == side.sign()
+        let opposite_wing = if side == .NegativeY { "wing-plus-y" } else if side == .PositiveY { "wing-minus-y" } else if side == .PositiveX { "wing-minus-x" } else { "wing-plus-x" }
+        let wing_position = last_ordered_quad_of(ordered, wing_id)
+        let opposite_position = last_ordered_quad_of(ordered, opposite_wing)
+        assert wing_position == ordered.len().to_i64() - 1
+        assert opposite_position >= 0 && opposite_position < wing_position
+        // The rendered document paints back-to-front, so its last polygon is
+        // that nearest quad in the quad's own colour.
+        let summary = scarpa.render.render_building(probe, request)?
+        assert !summary.general_path
+        let last_line = svg_last_polygon_line(summary.svg)
+        assert svg_fill_of(last_line) == nearest.colour
+        assert last_polygon_index(summary.svg) >= 0
+    }
+    // The four elevation documents differ pairwise (different sides, basis and captions).
+    let svgs: Vec<str> = [
+        scarpa.render.render_building(probe, .Elevation)?.svg,
+        scarpa.render.render_building(probe, .ElevationFrom { side: .PositiveY })?.svg,
+        scarpa.render.render_building(probe, .ElevationFrom { side: .PositiveX })?.svg,
+        scarpa.render.render_building(probe, .ElevationFrom { side: .NegativeX })?.svg,
+    ]
+    for i in 0..svgs.len() {
+        for j in 0..svgs.len() {
+            if i != j { assert svgs[i] != svgs[j] }
+        }
+    }
+}
+
+fn last_polygon_index(svg: str) -> i64 {
+    let lines = svg.split("\n")
+    let found: i64 = -1
+    for i in 0..lines.len() {
+        if lines[i].starts_with("<polygon ") { found = i.to_i64() }
+    }
+    found
+}
+
+test "elevation naming: parse, labels, explicit -y alias, CLI and typed malformed failures" {
+    assert scarpa.render.parse_view("elevation") is .Some(scarpa.render.View.Elevation)
+    assert scarpa.render.parse_view_spec("elevation") is .Some(scarpa.render.View.Elevation)
+    assert scarpa.render.parse_view_spec("elevation:-y") is .Some(.ElevationFrom { side: .NegativeY })
+    assert scarpa.render.parse_view_spec("elevation:+y") is .Some(.ElevationFrom { side: .PositiveY })
+    assert scarpa.render.parse_view_spec("elevation:+x") is .Some(.ElevationFrom { side: .PositiveX })
+    assert scarpa.render.parse_view_spec("elevation:-x") is .Some(.ElevationFrom { side: .NegativeX })
+    assert scarpa.render.parse_view_spec("elevation:+X") is .Some(.ElevationFrom { side: .PositiveX })
+    assert scarpa.render.parse_view_spec("elevation:-Y") is .Some(.ElevationFrom { side: .NegativeY })
+    assert scarpa.render.View.label(.Elevation) == "elevation"
+    assert scarpa.render.View.label(.ElevationFrom { side: .NegativeY }) == "elevation:-y"
+    assert scarpa.render.View.label(.ElevationFrom { side: .PositiveY }) == "elevation:+y"
+    assert scarpa.render.View.label(.ElevationFrom { side: .PositiveX }) == "elevation:+x"
+    assert scarpa.render.View.label(.ElevationFrom { side: .NegativeX }) == "elevation:-x"
+    // Unknown or malformed directions fail closed (None -> CLI usage error 2).
+    for bad in ["elevation:+z", "elevation:-z", "elevation:up", "elevation:north", "elevation:", "elevation:+y:+x", "elevation:xy", "elevation: +y", "elevation:+y ", "elevation:+2"] {
+        assert scarpa.render.parse_view_spec(bad) is .None
+    }
+    // Explicit elevation:-y resolves to the exact same core view as bare elevation.
+    assert scarpa.render.View.ElevationFrom { side: .NegativeY }.definition() == scarpa.render.View.Elevation.definition()
+    // The explicit -y request renders byte-identical to the bare -y view.
+    let probe = four_sided_probe()?
+    assert scarpa.render.render_building(probe, .ElevationFrom { side: .NegativeY })?.svg == scarpa.render.render_building(probe, .Elevation)?.svg
+}
+
+test "malformed elevation view definitions fail typed Unsupported (never drawn)" {
+    let probe = four_sided_probe()?
+    let scene = scarpa.scene.build_scene(probe)?
+    let base = scarpa.scene.view_directional_elevation(.PositiveY)
+    // Wrong right basis (not up x direction): mirrored drawing refused.
+    let mirrored = base.clone()
+    mirrored.right = scarpa.scene.Vec3 { x: 1.0, y: 0.0, z: 0.0 }
+    assert scarpa.scene.elevation_side_of(mirrored) is .None
+    match (try { scarpa.render.render_scene(scene, mirrored)? }) {
+        .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+            assert feature == "elevation view"
+            assert detail.contains("cardinal direction")
+        },
+        _ => assert false,
+    }
+    // Oblique direction: not a cardinal elevation.
+    let oblique = base.clone()
+    oblique.direction = scarpa.scene.Vec3 { x: 0.7071067811865476, y: 0.7071067811865476, z: 0.0 }
+    oblique.right = scarpa.scene.Vec3 { x: -0.7071067811865476, y: 0.7071067811865476, z: 0.0 }
+    assert scarpa.scene.elevation_side_of(oblique) is .None
+    match (try { scarpa.scene.ensure_view_supported(oblique)? }) {
+        .Err(scarpa.model.ModelError.Unsupported { feature, .. }) => assert feature == "elevation view",
+        _ => assert false,
+    }
+    // A cut plane on an elevation request is refused: elevations are uncut.
+    let cut_elevation = base.clone()
+    cut_elevation.cut = .Some(scarpa.scene.CutPlane { axis: 2, position_um: 1_000_000, look: .TowardPositiveAxis })
+    match (try { scarpa.scene.ensure_view_supported(cut_elevation)? }) {
+        .Err(scarpa.model.ModelError.Unsupported { feature, detail }) => {
+            assert feature == "elevation view"
+            assert detail.contains("uncut projection")
+        },
+        _ => assert false,
+    }
+    // Valid cardinal elevations still pass.
+    scarpa.scene.ensure_view_supported(base)?
+    scarpa.scene.ensure_view_supported(scarpa.scene.view_directional_elevation(.NegativeX))?
+}
+
+test "CLI renders elevation directions, rejects malformed directions with exit 2, and a sheet composes four elevations" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture } {
+        create_build_dir()
+        let house = scarpa.examples.ordinary_house()?
+        let path = "build/phase3-elevation-plus-y.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["render", HOUSE_JSON, path.clone(), "elevation:+y"])? == 0
+        let expected = scarpa.render.render_building(house, .ElevationFrom { side: .PositiveY })?.svg
+        assert std.sys.Fs.read_text(path)? == expected
+        assert expected.contains("elevation:+y view")
+        assert expected.contains("looking toward -Y from +Y; -X right, +Z up; direction +Y (north side when +Y is north)")
+        assert expected.contains("Ground floor +0.000 m")
+        assert expected.contains("scale: ") && !expected.contains("no horizontal world axis projects")
+        // Explicit -y writes the same bytes as the bare elevation render.
+        let minus_y_path = "build/phase3-elevation-minus-y.svg"
+        assert scarpa.cli.dispatch(["render", HOUSE_JSON, minus_y_path.clone(), "elevation:-y"])? == 0
+        assert std.sys.Fs.read_text(minus_y_path)? == scarpa.render.render_building(house, .Elevation)?.svg
+        // Unknown direction: usage error 2, no output file.
+        let bad_path = "build/phase3-elevation-bad.svg"
+        std.sys.Stdio.Capture.clear_stderr()
+        assert scarpa.cli.dispatch(["render", HOUSE_JSON, bad_path.clone(), "elevation:+z"])? == 2
+        let diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert diagnostic.contains("render view must be axonometric, top, elevation[:<+x|-x|+y|-y>]")
+        assert !std.sys.Fs.exists(bad_path)?
+        // Sheet composing all four principal elevations at 1:200: 4 view
+        // panels, each caption naming its direction, derived count 4.
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 200 },
+            scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveY }, scale_denominator: 200 },
+            scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveX }, scale_denominator: 200 },
+            scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeX }, scale_denominator: 200 },
+        ]
+        let sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E401", title: "Four principal elevations", panels: panels })?
+        assert sheet.view_count == 4 && sheet.schedule_count == 0 && sheet.derived_values == 4
+        assert sheet.panel_labels.len() == 4
+        assert sheet.panel_labels[0] == "Elevation — looking toward +Y from -Y (direction -Y) — 1:200"
+        assert sheet.panel_labels[1] == "Elevation — looking toward -Y from +Y (direction +Y) — 1:200"
+        assert sheet.panel_labels[2] == "Elevation — looking toward -X from +X (direction +X) — 1:200"
+        assert sheet.panel_labels[3] == "Elevation — looking toward +X from -X (direction -X) — 1:200"
+        let svg = sheet.svg
+        assert svg.contains("Elevation — looking toward +Y from -Y (direction -Y) · 1:200</text>")
+        assert svg.contains("Elevation — looking toward -Y from +Y (direction +Y) · 1:200</text>")
+        assert svg.contains("Elevation — looking toward -X from +X (direction +X) · 1:200</text>")
+        assert svg.contains("Elevation — looking toward +X from -X (direction -X) · 1:200</text>")
+        assert svg.contains("FACTS 0 / DERIVED 4 / ESTIMATES 0")
+        // The explicit -y panel caption is the same as the bare elevation caption.
+        let single: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeY }, scale_denominator: 200 }]
+        let single_sheet = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "E402", title: "Minus y elevation", panels: single })?
+        assert single_sheet.panel_labels[0] == "Elevation — looking toward +Y from -Y (direction -Y) — 1:200"
+        assert single_sheet.svg.contains("Elevation — looking toward +Y from -Y (direction -Y) · 1:200</text>")
+    }
+}
+
+fn create_build_dir() -> () needs { std.sys.Fs } {
+    std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+}
+
+test "committed ordinary-house elevation renders (four directions) are byte-identical to regenerated output" {
+    provide { std.sys.SystemFs } {
+        let house = scarpa.examples.ordinary_house()?
+        // -Y stays the original committed file (byte-frozen since Phase 2).
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation.svg")? == scarpa.render.render_building(house, .Elevation)?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation-plus-y.svg")? == scarpa.render.render_building(house, .ElevationFrom { side: .PositiveY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation-plus-x.svg")? == scarpa.render.render_building(house, .ElevationFrom { side: .PositiveX })?.svg
+        assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation-minus-x.svg")? == scarpa.render.render_building(house, .ElevationFrom { side: .NegativeX })?.svg
+        // The explicit -y request resolves to the same view as the bare one.
+        assert scarpa.render.render_building(house, .ElevationFrom { side: .NegativeY })?.svg == scarpa.render.render_building(house, .Elevation)?.svg
+    }
+}
+
+// --------------------------------- documented-reconstruction provenance ----
+
+fn recon_source_text() -> str {
+    "Published test sheet T-1 (documented reconstruction probe)"
+}
+
+fn probe_ledger() -> Vec<scarpa.model.SourceFact> {
+    [
+        scarpa.model.SourceFact {
+            id: "overall-length",
+            description: "Overall length",
+            value: "36'-6 1/2\" = 11.1379 m",
+            basis: .PublishedFact,
+            source: "Published test sheet T-1, overall dimension string",
+        },
+        scarpa.model.SourceFact {
+            id: "wall-height",
+            description: "Wall height",
+            value: "7'-10\" = 2.3876 m",
+            basis: .PublishedFact,
+            source: "Published test sheet T-1, section B wall height",
+        },
+        scarpa.model.SourceFact {
+            id: "wall-thickness",
+            description: "Wall thickness",
+            value: "0.1524 m",
+            basis: .Estimate,
+            source: "ESTIMATE: thickness not printed on T-1; 6 in nominal assumed",
+        },
+    ]
+}
+
+fn reconstruction_probe() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let probe = four_sided_probe()?
+    for i in 0..probe.entities.geometry.len() {
+        probe.entities.geometry[i].value.source.representation = .DocumentedReconstruction { source: recon_source_text() }
+    }
+    probe.source_facts = probe_ledger()
+    probe.validate()?
+    probe
+}
+
+fn as_built_probe() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let probe = four_sided_probe()?
+    for i in 0..probe.entities.geometry.len() {
+        probe.entities.geometry[i].value.source.representation = scarpa.geometry.Representation.AsBuilt {
+            survey_id: "phase3-test-survey",
+            observed_at_utc_epoch_seconds: 1_800_000_000,
+            provenance: test_provenance(),
+        }
+    }
+    probe.validate()?
+    probe
+}
+
+fn caption_words_text(building: scarpa.model.Building) -> str fails { scarpa.model.ModelError } {
+    let scene = scarpa.scene.build_scene(building)?
+    let words = scarpa.scene.caption(scene, scarpa.scene.view_directional_elevation(.NegativeY), 0, 0)
+    std.text.join(words.scope_lines, " ")
+}
+
+test "documented reconstruction branches caption, schedule register and sheet titleblock/register honestly" {
+    let recon = reconstruction_probe()?
+    assert scarpa.model.model_source(recon) == .DocumentedReconstruction
+    assert !scarpa.schedules.model_is_nominal(recon)
+    let counts = scarpa.model.source_fact_counts(recon)
+    assert counts.0 == 2 && counts.1 == 1
+    let scene = scarpa.scene.build_scene(recon)?
+    assert scene.register == .DocumentedReconstruction && scene.facts.register == .DocumentedReconstruction
+    assert scene.facts.fact_count == 2 && scene.facts.estimate_count == 1
+    // Caption (diagnostic SVG) carries the canonical honesty suffix and the
+    // declared ledger counts; it is never called nominal.
+    let caption_text = caption_words_text(recon)?
+    assert caption_text.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 2 published facts, 1 estimates).")
+    assert !caption_text.contains("Model representation: nominal")
+    let elevation = scarpa.render.render_building(recon, .Elevation)?
+    assert elevation.svg.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 2 published facts, 1 estimates).")
+    assert !elevation.svg.contains("nominal — not a surveyed")
+    // Schedule text and SVG: canonical register line with FACTS/ESTIMATES from
+    // the ledger and DERIVED from the printed model-derived values.
+    let schedule_text = scarpa.schedules.render_schedule_text(recon, .Spaces)?
+    assert schedule_text.contains("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey; not the real building")
+    assert schedule_text.contains("Register note: FACTS counts the published-fact entries declared in the model provenance ledger")
+    assert !schedule_text.contains("declared nominal model") && !schedule_text.contains("as-built survey")
+    let schedule_svg = scarpa.schedules.render_schedule_svg(recon, .Spaces)?
+    assert schedule_svg.contains("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey; not the real building")
+    assert !schedule_svg.contains("declared nominal model")
+    assert scarpa.schedules.schedule_register_line(recon, .Spaces)?.starts_with("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions")
+    // Sheet: register line and titleblock Model line both branch honestly.
+    let spaces_only: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Spaces }]
+    let sheet = scarpa.sheet.render_sheet(recon, scarpa.sheet.SheetSpec { sheet_id: "R1", title: "Reconstruction probe", panels: spaces_only.clone() })?
+    assert sheet.register_line == "FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey; not the real building"
+    // The titleblock wraps the register value inside its 120 mm column: the
+    // first wrapped line carries the counts and the honesty suffix start.
+    assert sheet.svg.contains("FACTS 2 / DERIVED 4 / ESTIMATES 1; reconstruction from published dimensions — not a survey;")
+    assert sheet.svg.contains("not the real building")
+    assert sheet.svg.contains("documented reconstruction from published")
+    assert !sheet.svg.contains("nominal source") && !sheet.svg.contains("declared nominal model") && !sheet.svg.contains("as-built survey")
+    // Deterministic: the same model always prints the same registers.
+    assert scarpa.schedules.render_schedule_text(recon, .Spaces)? == schedule_text
+    let repeat_sheet = scarpa.sheet.render_sheet(recon, scarpa.sheet.SheetSpec { sheet_id: "R1", title: "Reconstruction probe", panels: spaces_only })?
+    assert repeat_sheet.register_line == sheet.register_line && repeat_sheet.svg == sheet.svg
+}
+
+test "all three representation branches differ; nominal and as-built wording is unchanged" {
+    let nominal = four_sided_probe()?
+    assert scarpa.model.model_source(nominal) == .Nominal
+    assert scarpa.schedules.model_is_nominal(nominal)
+    assert caption_words_text(nominal)?.contains("Model representation: nominal — not a surveyed building.")
+    let nominal_text = scarpa.schedules.render_schedule_text(nominal, .Spaces)?
+    assert nominal_text.contains("FACTS 0 / DERIVED 4 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building")
+    let spaces_only: Vec<scarpa.sheet.SheetPanel> = [scarpa.sheet.SheetPanel.Schedule { kind: .Spaces }]
+    let nominal_sheet = scarpa.sheet.render_sheet(nominal, scarpa.sheet.SheetSpec { sheet_id: "N1", title: "Nominal probe", panels: spaces_only.clone() })?
+    assert nominal_sheet.register_line == "FACTS 0 / DERIVED 4 / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing"
+    assert nominal_sheet.svg.contains("nominal source, not a surveyed building")
+    // As-built survey: unchanged wording, never nominal.
+    let surveyed = as_built_probe()?
+    assert scarpa.model.model_source(surveyed) == .AsBuilt
+    let surveyed_scene = scarpa.scene.build_scene(surveyed)?
+    assert surveyed_scene.register == .AsBuilt
+    assert caption_words_text(surveyed)?.contains("Model representation: as-built survey geometry.")
+    let surveyed_text = scarpa.schedules.render_schedule_text(surveyed, .Spaces)?
+    assert surveyed_text.contains("FACTS 0 / DERIVED 4 / ESTIMATES 0; model includes as-built survey representation")
+    let surveyed_sheet = scarpa.sheet.render_sheet(surveyed, scarpa.sheet.SheetSpec { sheet_id: "B1", title: "As-built probe", panels: spaces_only })?
+    assert surveyed_sheet.register_line == "FACTS 0 / DERIVED 4 / ESTIMATES 0; model includes as-built survey representation; model-derived drawing, surveyed facts not counted"
+    assert surveyed_sheet.svg.contains("includes as-built survey representation;") && !surveyed_sheet.svg.contains("nominal source")
+    // Every branch is distinct.
+    let recon = reconstruction_probe()?
+    let recon_text = scarpa.schedules.render_schedule_text(recon, .Spaces)?
+    assert recon_text != nominal_text && recon_text != surveyed_text
+    // Mixed sources: a reconstruction claim is never reported nominal; an
+    // as-built survey claim dominates a reconstruction claim.
+    let mixed = reconstruction_probe()?
+    mixed.entities.geometry[0].value.source.representation = .Nominal
+    mixed.validate()?
+    assert scarpa.model.model_source(mixed) == .DocumentedReconstruction
+    let dominated = reconstruction_probe()?
+    dominated.entities.geometry[0].value.source.representation = scarpa.geometry.Representation.AsBuilt {
+        survey_id: "phase3-test-survey",
+        observed_at_utc_epoch_seconds: 1_800_000_000,
+        provenance: test_provenance(),
+    }
+    dominated.validate()?
+    assert scarpa.model.model_source(dominated) == .AsBuilt
+    assert scarpa.schedules.render_schedule_text(dominated, .Spaces)?.contains("FACTS 0 / DERIVED 4 / ESTIMATES 0; model includes as-built survey representation")
+}
+
+test "documented reconstruction validation fails closed and schema v5 round-trips with unchanged pre-v5 hashes" {
+    provide { std.sys.SystemFs } {
+        // Reconstruction without a ledger fails closed.
+        let bare = four_sided_probe()?
+        for i in 0..bare.entities.geometry.len() {
+            bare.entities.geometry[i].value.source.representation = .DocumentedReconstruction { source: recon_source_text() }
+        }
+        match (try { bare.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("requires at least one published-fact entry in the model source ledger"),
+            _ => assert false,
+        }
+        // An estimates-only ledger behind a reconstruction claim fails closed.
+        bare.source_facts = [scarpa.model.SourceFact {
+            id: "only-estimate",
+            description: "Estimated thickness",
+            value: "0.1524 m",
+            basis: .Estimate,
+            source: "ESTIMATE: thickness not printed",
+        }]
+        match (try { bare.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("at least one published-fact entry"),
+            _ => assert false,
+        }
+        // A nominal model may not declare a fact ledger.
+        let nominal = four_sided_probe()?
+        nominal.source_facts = probe_ledger()
+        match (try { nominal.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("declared source facts require a documented-reconstruction geometry source"),
+            _ => assert false,
+        }
+        // Ledger entries need a description, value and source; ids are unique.
+        let missing = reconstruction_probe()?
+        missing.source_facts[0].source = "  "
+        match (try { missing.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("needs a description, a value and a source"),
+            _ => assert false,
+        }
+        let duplicate = reconstruction_probe()?
+        duplicate.source_facts[1].id = "overall-length"
+        match (try { duplicate.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("source fact ids must be nonempty and unique"),
+            _ => assert false,
+        }
+        // A whitespace representation citation fails closed.
+        let blank_source = reconstruction_probe()?
+        blank_source.entities.geometry[0].value.source.representation = .DocumentedReconstruction { source: "  " }
+        match (try { blank_source.validate()? }) {
+            .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("nonempty published-source citation"),
+            _ => assert false,
+        }
+        // Schema v5 round trip: ledger and representation persist; the design
+        // hash covers the ledger; a v4-labelled text migrates without adding
+        // a ledger and keeps its hash.
+        let recon = reconstruction_probe()?
+        let recon_json = recon.to_json()?
+        assert recon_json.contains("\"schema_version\": 5")
+        assert recon_json.contains("\"source_facts\"") && recon_json.contains("DocumentedReconstruction") && recon_json.contains("PublishedFact") && recon_json.contains("Estimate")
+        let reloaded = scarpa.model.Building.from_json(recon_json)?
+        assert reloaded == recon && reloaded.schema_version == 5
+        assert scarpa.model.source_fact_counts(reloaded).0 == 2 && scarpa.model.source_fact_counts(reloaded).1 == 1
+        assert recon.design_hash() != four_sided_probe()?.design_hash()
+        let nominal_text = four_sided_probe()?.to_json()?
+        assert !nominal_text.contains("\"source_facts\"") && !nominal_text.contains("DocumentedReconstruction")
+        let v4_text = nominal_text.replace("\"schema_version\": 5", "\"schema_version\": 4")
+        let migrated = scarpa.model.Building.from_json(v4_text)?
+        assert migrated.schema_version == 5 && migrated.source_facts.len() == 0
+        assert migrated.design_hash() == four_sided_probe()?.design_hash()
+        // The legacy digests stay unchanged by schema v5.
+        assert load("examples/insulated-wall.scarpa.json")?.design_hash()[0..12].clone() == "6b222819a37c"
+        assert scarpa.examples.wave_field_roof()?.design_hash()[0..12].clone() == "7577213a4a30"
+        assert scarpa.examples.ordinary_house()?.design_hash()[0..12].clone() == "13be9e55ca69"
+        assert scarpa.examples.ordinary_house()?.schema_version == 5
+        assert load("examples/core-v2-fixtures/layered-wall.v2.json")?.design_hash()[0..12].clone() == "12c091dbb8d0"
+        assert load("examples/core-v2-fixtures/highrise-topology.v2.json")?.design_hash()[0..12].clone() == "eb6bdb1c8aa1"
+    }
+}
+
+
+// ------------------------------------------ GP-01b HAPCo House No. 26-4 ----
+
+const HAPCO_JSON: str = "examples/hapco-house-26-4.scarpa.json"
+
+fn hapco_house() -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    load(HAPCO_JSON)?
+}
+
+/// Outer extrusion of one rectangular wall element (node 0 of its tree).
+fn outer_extrusion(building: scarpa.model.Building, entity_id: str) -> (i64, i64, i64, i64, i64, i64) fails { scarpa.model.ModelError } {
+    let geometry = building.entities.geometry(entity_id)?
+    match geometry.source.tree.nodes[0].operation {
+        .Extrusion { rectangle, base_z_um, height_um } => (rectangle.min.x_um, rectangle.min.y_um, rectangle.max.x_um, rectangle.max.y_um, base_z_um, height_um),
+        _ => fail .InvalidModel { detail: "expected a rectangular extrusion for ${entity_id}" },
+    }
+}
+
+test "GP-01b HAPCo fixture: envelope facts, derived levels and zones match the printed HABS HI-547 strings" {
+    provide { std.sys.SystemFs } {
+        let hapco = hapco_house()?
+        assert hapco.schema_version == 5
+        assert hapco.id == "hapco-house-26-4"
+        assert hapco.design_hash()[0..12].clone() == "89db5298cc1c"
+        // Documented reconstruction with its declared provenance ledger.
+        assert scarpa.model.model_source(hapco) == .DocumentedReconstruction
+        let counts = scarpa.model.source_fact_counts(hapco)
+        assert counts.0 == 15 && counts.1 == 7
+        let first_geometry = hapco.entities.geometry("wall-minus-y")?
+        match first_geometry.source.representation {
+            .DocumentedReconstruction { source } => assert source.contains("HABS HI-547") && source.contains("sheet 2 of 3"),
+            _ => assert false,
+        }
+        // FACT: overall 36'-6 1/2" x 18'-4" = 11.1379 x 5.588 m on the wall outer faces.
+        let (ymin_x, ymin_y, ymax_x, ymax_y, ymin_base, ymin_height) = outer_extrusion(hapco, "wall-minus-y")?
+        assert ymin_x == 0 && ymax_x == 11_137_900
+        assert ymin_y == 0 && ymax_y == 152_400
+        let (py_min_x, py_min_y, py_max_x, py_max_y, py_base, py_height) = outer_extrusion(hapco, "wall-plus-y")?
+        assert py_min_x == 0 && py_max_x == 11_137_900
+        assert py_max_y == 5_588_000 && py_min_y == 5_588_000 - 152_400
+        // FACT: wall height 7'-10" = 2.3876 m; walls run from the DERIVED raised
+        // living floor (46.5 in = 1.1811 m) to the DERIVED wall plate (3.5687 m).
+        assert ymin_height == 2_387_600 && py_height == 2_387_600
+        assert ymin_base == 1_181_100 && py_base == 1_181_100
+        let (x_min_x, x_min_y, x_max_x, x_max_y, x_base, x_height) = outer_extrusion(hapco, "wall-minus-x")?
+        assert x_min_x == 0 && x_max_x == 152_400 && x_min_y == 152_400 && x_max_y == 5_588_000 - 152_400
+        assert x_base == 1_181_100 && x_height == 2_387_600
+        let (px_min_x, px_min_y, px_max_x, px_max_y, px_base, px_height) = outer_extrusion(hapco, "wall-plus-x")?
+        assert px_min_x == 11_137_900 - 152_400 && px_max_x == 11_137_900 && px_min_y == 152_400 && px_max_y == 5_588_000 - 152_400
+        assert px_base == 1_181_100 && px_height == 2_387_600
+        // Factor the chains exactly: lanai 60.75 in + main 257.75 in + garage 120 in.
+        let grids_x = hapco.grids[0]
+        assert grids_x.axes.len() == 4
+        assert grids_x.axes[0].offset_um == 0 && grids_x.axes[1].offset_um == 1_543_050
+        assert grids_x.axes[2].offset_um == 8_089_900 && grids_x.axes[3].offset_um == 11_137_900
+        assert grids_x.axes[1].offset_um + (grids_x.axes[3].offset_um - grids_x.axes[2].offset_um) + (grids_x.axes[2].offset_um - grids_x.axes[1].offset_um) == 11_137_900
+        // Depth chain 63 in + 57.5 in + 99.5 in = 220 in.
+        let grids_y = hapco.grids[1]
+        assert grids_y.axes.len() == 4
+        assert grids_y.axes[0].offset_um == 0 && grids_y.axes[1].offset_um == 1_600_200
+        assert grids_y.axes[2].offset_um == 3_060_700 && grids_y.axes[3].offset_um == 5_588_000
+        // Levels: published lower datum 0.000 and ridge +4.9657 m (16'-3 1/2");
+        // derived raised floor +1.1811 m (46.5 in) and plate +3.5687 m (140.5 in).
+        assert hapco.levels.len() == 4
+        assert hapco.levels[0].id == "garage" && hapco.levels[0].elevation_um == 0
+        assert hapco.levels[1].id == "living" && hapco.levels[1].elevation_um == 1_181_100
+        assert hapco.levels[2].id == "plate" && hapco.levels[2].elevation_um == 3_568_700
+        assert hapco.levels[3].id == "ridge" && hapco.levels[3].elevation_um == 4_965_700
+        let living_inches: f64 = 46.5
+        let plate_inches: f64 = 140.5
+        let ridge_inches: f64 = 195.5
+        let mm_per_inch: f64 = 25.4
+        assert living_inches * 1000.0 * mm_per_inch == 1_181_100.0
+        assert plate_inches * 1000.0 * mm_per_inch == 3_568_700.0
+        assert ridge_inches * 1000.0 * mm_per_inch == 4_965_700.0
+        assert hapco.levels[1].elevation_um + 2_387_600 == hapco.levels[2].elevation_um
+        // Declared plan zones: two floor plates, closed-form areas from the
+        // authored footprints; they close with the gross rectangle oracle.
+        let raised = scarpa.spaces.space_report(hapco, "zone-raised-floor")?
+        let garage = scarpa.spaces.space_report(hapco, "zone-garage")?
+        assert raised.declared_footprint && garage.declared_footprint
+        assert !raised.name.contains("room") && !garage.name.contains("room")
+        let raised_area = opt_area(raised.floor_area_m2)
+        let garage_area = opt_area(garage.floor_area_m2)
+        assert close(raised_area, 8.0899 * 5.588, 0.000_000_001)
+        assert close(garage_area, 3.048 * 5.588, 0.000_000_001)
+        let gross_oracle = 11.1379 * 5.588
+        assert close(gross_oracle, 62.2385852, 0.000_000_001)
+        assert close(raised_area + garage_area, gross_oracle, 0.000_000_001)
+        let spaces = scarpa.schedules.space_schedule(hapco)?
+        assert spaces.rows.len() == 2 && spaces.with_area == 2 && spaces.without_area == 0
+        assert close(spaces.total_floor_area_m2, gross_oracle, 0.000_001)
+        // Roof band: top plane slope 0.5 through plate and ridge; eave overhang
+        // 2'-4 1/2" = 0.7239 m; band vertical thickness 0.1 m (estimate).
+        let roof = scarpa.quantities.element_report(hapco, "roof-gable")?
+        assert close(roof.net_volume_m3, 7.0358 * 0.1 * 11.1379, 0.000_001)
+        assert close(roof.plan_area_m2, 7.0358 * 11.1379, 0.000_001)
+        let roof_takeoff = scarpa.schedules.takeoff_schedule(hapco)?
+        let roof_row = takeoff_row(roof_takeoff, "roof-gable")
+        assert roof_row.gross_elevation_area_m2 is .None
+        assert roof_row.basis == "non-wall element"
+        // Openings: 1 door + 2 windows, all three placeholders cut and attributed.
+        let openings = scarpa.schedules.opening_schedule(hapco)?
+        assert openings.rows.len() == 3 && openings.door_count == 1 && openings.window_count == 2
+        assert close(openings.total_area_m2, 4.005, 0.000_000_001)
+        for i in 0..openings.rows.len() {
+            if !openings.rows[i].cut_attributed { assert false }
+            assert openings.rows[i].infill_layer_count == 1
+            assert openings.rows[i].infill_materials[0] == "clear-glass"
+        }
+        // Wall takeoff: gross elevation face = host-frame X extent x height.
+        let takeoff = scarpa.schedules.takeoff_schedule(hapco)?
+        let south = takeoff_row(takeoff, "wall-minus-y")
+        assert close(opt_area(south.gross_elevation_area_m2), 11.1379 * 2.3876, 0.000_001)
+        assert close(south.opening_area_m2, 1.845 + 1.08, 0.000_001)
+        assert close(opt_area(south.net_elevation_area_m2), 11.1379 * 2.3876 - 2.925, 0.000_001)
+    }
+}
+
+fn opt_area(value: Option<f64>) -> f64 {
+    match value {
+        .Some(inner) => inner,
+        .None => -1.0,
+    }
+}
+
+fn takeoff_row(schedule: scarpa.schedules.TakeoffSchedule, entity_id: str) -> scarpa.schedules.TakeoffRow {
+    for row in schedule.rows {
+        if row.entity_id == entity_id { return row.clone() }
+    }
+    schedule.rows[0].clone()
+}
+
+test "GP-01b outputs print the reconstruction register and never claim nominal or surveyed facts" {
+    provide { std.sys.SystemFs } {
+        let hapco = hapco_house()?
+        let canonical = "FACTS 15 / DERIVED {n} / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building"
+        let _ = canonical
+        // Diagnostic caption states the representation and the ledger counts.
+        let elevation = scarpa.render.render_building(hapco, .ElevationFrom { side: .NegativeX })?
+        assert elevation.svg.contains("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: 15 published facts, 7 estimates).")
+        assert elevation.svg.contains("HAPCo House No. 26-4 (HABS HI-547)")
+        assert !elevation.svg.contains("nominal — not a surveyed")
+        // Schedules: exact register lines and ledger note; never nominal wording.
+        let spaces_text = scarpa.schedules.render_schedule_text(hapco, .Spaces)?
+        assert spaces_text.contains("FACTS 15 / DERIVED 10 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building")
+        assert spaces_text.contains("Register note: FACTS counts the published-fact entries declared in the model provenance ledger")
+        assert !spaces_text.contains("declared nominal model") && !spaces_text.contains("as-built survey")
+        let openings_text = scarpa.schedules.render_schedule_text(hapco, .Openings)?
+        assert openings_text.contains("FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building")
+        let takeoff_text = scarpa.schedules.render_schedule_text(hapco, .Takeoff)?
+        assert takeoff_text.contains("FACTS 15 / DERIVED 83 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building")
+        let takeoff_svg = scarpa.schedules.render_schedule_svg(hapco, .Takeoff)?
+        assert takeoff_svg.contains("FACTS 15 / DERIVED 83 / ESTIMATES 7")
+        assert !takeoff_svg.contains("declared nominal model")
+        // Sheets: A101 register + titleblock Model line; never a nominal claim.
+        let a101 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a101_spec())?
+        assert a101.register_line == "FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building"
+        assert a101.svg.contains("documented reconstruction from published")
+        assert a101.svg.contains("not a survey; not the real building")
+        assert !a101.svg.contains("nominal source") && !a101.svg.contains("declared nominal model") && !a101.svg.contains("as-built survey")
+        let a201 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a201_spec())?
+        assert a201.register_line == "FACTS 15 / DERIVED 4 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building"
+        assert a201.view_count == 4 && a201.schedule_count == 0
+        // The three schedule SVG headers carry the register too.
+        assert scarpa.schedules.render_schedule_svg(hapco, .Spaces)?.contains("FACTS 15 / DERIVED 10 / ESTIMATES 7; reconstruction from published")
+        assert scarpa.schedules.render_schedule_svg(hapco, .Openings)?.contains("FACTS 15 / DERIVED 21 / ESTIMATES 7; reconstruction from published")
+    }
+}
+
+fn hapco_sheet_a101_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "living", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 4_450_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A101",
+        title: "HAPCo House No. 26-4 reconstruction: plan, cross section, elevation -Y and door/window schedule",
+        panels: panels,
+    }
+}
+
+fn hapco_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
+    let panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveY }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .PositiveX }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .ElevationFrom { side: .NegativeX }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .Elevation, scale_denominator: 100 },
+    ]
+    scarpa.sheet.SheetSpec {
+        sheet_id: "A201",
+        title: "HAPCo House No. 26-4: four principal elevations",
+        panels: panels,
+    }
+}
+
+test "GP-01b committed HAPCo model, renders, schedules and sheets are byte-identical to regenerated output" {
+    provide { std.sys.SystemFs } {
+        let hapco = scarpa.examples.hapco_house_26_4()?
+        assert std.sys.Fs.read_text(HAPCO_JSON)? == hapco.to_json()?
+        assert load(HAPCO_JSON)?.design_hash() == hapco.design_hash()
+        // Renders: plan cut, two sections and the four principal elevations.
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-plan-living.svg")? == scarpa.render.render_building(hapco, .PlanCut { level_id: "living", cut_height_um: 1_200_000 })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-section-cross-x4m45.svg")? == scarpa.render.render_building(hapco, .SectionCut { axis: 0, position_um: 4_450_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-section-long-y1m.svg")? == scarpa.render.render_building(hapco, .SectionCut { axis: 1, position_um: 1_000_000, look: .TowardNegativeAxis })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-elevation-minus-y.svg")? == scarpa.render.render_building(hapco, .ElevationFrom { side: .NegativeY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-elevation-plus-y.svg")? == scarpa.render.render_building(hapco, .ElevationFrom { side: .PositiveY })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-elevation-plus-x.svg")? == scarpa.render.render_building(hapco, .ElevationFrom { side: .PositiveX })?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-elevation-minus-x.svg")? == scarpa.render.render_building(hapco, .ElevationFrom { side: .NegativeX })?.svg
+        // Schedules: text and SVG.
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-spaces.txt")? == scarpa.schedules.render_schedule_text(hapco, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-openings.txt")? == scarpa.schedules.render_schedule_text(hapco, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-takeoff.txt")? == scarpa.schedules.render_schedule_text(hapco, .Takeoff)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-spaces.svg")? == scarpa.schedules.render_schedule_svg(hapco, .Spaces)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-openings.svg")? == scarpa.schedules.render_schedule_svg(hapco, .Openings)?
+        assert std.sys.Fs.read_text("docs/schedules/hapco-house-26-4-takeoff.svg")? == scarpa.schedules.render_schedule_svg(hapco, .Takeoff)?
+        // Sheets A101 and A201.
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-sheet-a101.svg")? == scarpa.sheet.render_sheet(hapco, hapco_sheet_a101_spec())?.svg
+        assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-sheet-a201.svg")? == scarpa.sheet.render_sheet(hapco, hapco_sheet_a201_spec())?.svg
+        // The example command produces the committed model too.
+        let generated = scarpa.examples.hapco_house_26_4()?
+        assert generated.to_json()? == std.sys.Fs.read_text(HAPCO_JSON)?
+    }
+}
+
+// -------------------------------------------- sheet panel containment ----
+
+/// One sheet panel cell rectangle with the bounding box of every `<polygon>`
+/// drawn between that cell rect and the next (schedule panels carry none).
+struct PanelBox {
+    index: u64,
+    rect_x: f64,
+    rect_y: f64,
+    rect_w: f64,
+    rect_h: f64,
+    polygon_count: u64,
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+}
+
+fn parse_signed_f64(text: str) -> f64 {
+    if text.starts_with("-") {
+        let rest = text[1..text.len()].clone()
+        -(std.num.parse_f64(rest) ?? 0.0)
+    } else {
+        std.num.parse_f64(text) ?? 0.0
+    }
+}
+
+/// Number in the quoted attribute that follows `marker` on `line`.
+fn svg_attr_f64(line: str, marker: str) -> f64 {
+    let at = find_after(line, marker)
+    if at == 0 { return 0.0 }
+    let rest = line[at + marker.len()..line.len()].clone()
+    let quote = find_after(rest, "\"")
+    if quote == 0 { return 0.0 }
+    parse_signed_f64(rest[0..quote].clone())
+}
+
+/// Panel cell rectangles (`<rect ... fill="#FFFFFF" stroke="#B9B3A6"
+/// stroke-width="0.25"/>`) and the bounding box of all `<polygon>` coordinates
+/// drawn between one cell rect and the next.
+fn panel_boxes(svg: str) -> Vec<PanelBox> {
+    let out: Vec<PanelBox> = []
+    let cur: i64 = -1
+    for line in svg.split("\n") {
+        if line.starts_with("<rect ") && line.contains("fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"") {
+            out.push(PanelBox {
+                index: out.len(),
+                rect_x: svg_attr_f64(line, "x=\""),
+                rect_y: svg_attr_f64(line, "y=\""),
+                rect_w: svg_attr_f64(line, "width=\""),
+                rect_h: svg_attr_f64(line, "height=\""),
+                polygon_count: 0,
+                min_x: 1.0e12,
+                max_x: -1.0e12,
+                min_y: 1.0e12,
+                max_y: -1.0e12,
+            })
+            cur = out.len().to_i64() - 1
+        } else if line.starts_with("<polygon points=\"") && cur >= 0 {
+            let idx = cur.to_u64()
+            let start = find_after(line, "points=\"")
+            if start > 0 {
+                let body = line[start + 8..line.len()].clone()
+                let end = find_after(body, "\"")
+                if end > 0 {
+                    out[idx].polygon_count = out[idx].polygon_count + 1
+                    for pair in body[0..end].clone().split(" ") {
+                        if !pair.is_empty() {
+                            let comma = find_after(pair, ",")
+                            if comma > 0 {
+                                let px = parse_signed_f64(pair[0..comma].clone())
+                                let py = parse_signed_f64(pair[comma + 1..pair.len()].clone())
+                                if px < out[idx].min_x { out[idx].min_x = px }
+                                if px > out[idx].max_x { out[idx].max_x = px }
+                                if py < out[idx].min_y { out[idx].min_y = py }
+                                if py > out[idx].max_y { out[idx].max_y = py }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every polygon vertex of the panel lies inside its cell rectangle (0.005 mm
+/// rounding allowance).
+fn panel_confined(box: PanelBox) -> bool {
+    box.min_x >= box.rect_x - 0.005 && box.max_x <= box.rect_x + box.rect_w + 0.005
+        && box.min_y >= box.rect_y - 0.005 && box.max_y <= box.rect_y + box.rect_h + 0.005
+}
+
+fn panel_centred(box: PanelBox, tolerance: f64) -> bool {
+    let mid = (box.min_x + box.max_x) * 0.5
+    let rect_mid = box.rect_x + box.rect_w * 0.5
+    std.f64.abs(mid - rect_mid) <= tolerance
+}
+
+fn panel_positive_size(box: PanelBox) -> bool {
+    box.max_x - box.min_x > 1.0 && box.max_y - box.min_y > 1.0
+}
+
+test "sheet view panels are centred inside their panel rectangles and no geometry spills across borders" {
+    // HAPCo A201: four elevation panels. Before the Phase 3 successor fix the
+    // +Y panel spilled to x 175.44..286.82 mm — 57.32 mm past its 229.50 mm
+    // right border — and the +X / -X panels sat 7.24 / 63.12 mm off-centre.
+    let hapco = scarpa.examples.hapco_house_26_4()?
+    let a201 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a201_spec())?
+    let a201_boxes = panel_boxes(a201.svg)
+    assert a201_boxes.len() == 4
+    for i in 0..a201_boxes.len() {
+        assert a201_boxes[i].polygon_count > 0
+        assert panel_confined(a201_boxes[i])
+        assert panel_centred(a201_boxes[i], 0.01)
+        assert panel_positive_size(a201_boxes[i])
+    }
+    // Panel 0 (+Y elevation) in its 10.00..229.50 mm panel: polygon x range
+    // 64.06..175.44 mm; the old 175.44..286.82 spill is gone.
+    assert close(a201_boxes[0].rect_x, 10.0, 0.000_001) && close(a201_boxes[0].rect_x + a201_boxes[0].rect_w, 229.5, 0.000_001)
+    assert a201_boxes[0].max_x <= 229.5 + 0.005
+    assert close(a201_boxes[0].min_x, 64.06, 0.01) && close(a201_boxes[0].max_x, 175.44, 0.01)
+    assert close(a201_boxes[0].min_y, 83.32, 0.01) && close(a201_boxes[0].max_y, 133.98, 0.01)
+    // The other three A201 panels land on their centred positions too.
+    assert close(a201_boxes[1].min_x, 307.07, 0.01) && close(a201_boxes[1].max_x, 377.43, 0.01)
+    assert close(a201_boxes[2].min_x, 84.57, 0.01) && close(a201_boxes[2].max_x, 154.93, 0.01)
+    assert close(a201_boxes[3].min_x, 286.56, 0.01) && close(a201_boxes[3].max_x, 397.94, 0.01)
+    // HAPCo A101: plan (unchanged), section (was +7.24 mm off-centre) and
+    // elevation -Y; the openings schedule panel carries no polygons.
+    let a101 = scarpa.sheet.render_sheet(hapco, hapco_sheet_a101_spec())?
+    let a101_boxes = panel_boxes(a101.svg)
+    assert a101_boxes.len() == 4
+    for i in 0..3 {
+        assert a101_boxes[i].polygon_count > 0
+        assert panel_confined(a101_boxes[i]) && panel_centred(a101_boxes[i], 0.01) && panel_positive_size(a101_boxes[i])
+    }
+    assert a101_boxes[3].polygon_count == 0
+    assert close(a101_boxes[1].min_x, 307.07, 0.01) && close(a101_boxes[1].max_x, 377.43, 0.01)
+    // ordinary-house A101: the section panel was +9.00 mm off-centre (a
+    // pre-existing Phase 2 exposure); it is now centred at 301.25..383.25 mm
+    // in the 232.50..452.00 mm panel.
+    let house = scarpa.examples.ordinary_house()?
+    let oh_panels: Vec<scarpa.sheet.SheetPanel> = [
+        scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.View { view: .SectionCut { axis: 0, position_um: 6_000_000, look: .TowardNegativeAxis }, scale_denominator: 100 },
+        scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+    ]
+    let oh = scarpa.sheet.render_sheet(house, scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan, section and door/window schedule", panels: oh_panels })?
+    let oh_boxes = panel_boxes(oh.svg)
+    assert oh_boxes.len() == 3
+    for i in 0..2 {
+        assert oh_boxes[i].polygon_count > 0
+        assert panel_confined(oh_boxes[i]) && panel_centred(oh_boxes[i], 0.01) && panel_positive_size(oh_boxes[i])
+    }
+    assert close(oh_boxes[1].min_x, 301.25, 0.01) && close(oh_boxes[1].max_x, 383.25, 0.01)
+    assert close(oh_boxes[1].min_y, 79.40, 0.01) && close(oh_boxes[1].max_y, 137.90, 0.01)
+    // Non-vacuous positive control: the old +Y spill polygon (x 175.44..286.82
+    // in the 10.00..229.50 panel) is detected as unconfined and off-centre,
+    // and the schedule panel after it counts zero polygons.
+    let spilled = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"175.44,100.91 175.44,83.32 286.82,83.32 286.82,100.91\" fill=\"#8E7CC3\" stroke=\"#8E7CC3\"/>\n<rect x=\"232.50\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n</svg>"
+    let spilled_boxes = panel_boxes(spilled)
+    assert spilled_boxes.len() == 2
+    assert spilled_boxes[0].polygon_count == 1 && spilled_boxes[1].polygon_count == 0
+    assert !panel_confined(spilled_boxes[0])
+    assert !panel_centred(spilled_boxes[0], 0.01)
+    assert spilled_boxes[0].max_x > spilled_boxes[0].rect_x + spilled_boxes[0].rect_w
+    assert panel_positive_size(spilled_boxes[0])
+    // A degenerate zero-size polygon is refused by the positive-size check.
+    let degenerate = "<svg>\n<rect x=\"10.00\" y=\"10.00\" width=\"219.50\" height=\"198.50\" fill=\"#FFFFFF\" stroke=\"#B9B3A6\" stroke-width=\"0.25\"/>\n<polygon points=\"50.00,100.00 50.00,100.00 50.00,100.00\" fill=\"#8E7CC3\"/>\n</svg>"
+    let degenerate_boxes = panel_boxes(degenerate)
+    assert degenerate_boxes.len() == 1 && !panel_positive_size(degenerate_boxes[0])
+}

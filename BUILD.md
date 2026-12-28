@@ -60,7 +60,7 @@ Do not substitute the VM test engine for the native suite: this branch uses host
 
 ## CLI
 
-The commands operate on building JSON. Version-1 rectangular inputs and version-2/3 buildings are migrated explicitly (v1 → v2 → v3 → v4, with the explicit `migrate_v2_to_v3` and `migrate_v3_to_v4` steps); saved buildings are schema version 4, which adds the optional authored space footprint profile and declared space level binding (both omitted from JSON when absent, so migrated pre-Phase-2 designs persist without them and keep their design hashes).
+The commands operate on building JSON. Version-1 rectangular inputs and version-2/3/4 buildings are migrated explicitly (v1 → v2 → v3 → v4 → v5, with the explicit `migrate_v2_to_v3`, `migrate_v3_to_v4` and `migrate_v4_to_v5` steps); saved buildings are schema version 5, which adds the optional declared `source_facts` provenance ledger and the `DocumentedReconstruction` geometry representation (omitted from JSON when absent, so pre-v5 designs persist without them and keep their design hashes).
 
 ```powershell
 # Report the bundled v1 wall after explicit migration.
@@ -99,7 +99,7 @@ blood run -- examples/insulated-wall.scarpa.json
 .\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
 ```
 
-`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules.
+`load BUILDING.json [SAVED.json]` validates and optionally saves. `run BUILDING.json JOURNAL.json SAVED.json` executes the inspection. `replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json` recreates geometry/material effects and checks every actor, tick, sequence, formula, reading, and fingerprint. `render BUILDING.json OUTPUT.svg [VIEW]` writes a deterministic orthographic SVG of the evaluated geometry and material fields through the core Scene with the view `axonometric` (default), `top`, `elevation`, `elevation:<+x|-x|+y|-y>`, `plan:<level_id>[:<cut_height_mm>]` or `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>`; a complete view exits 0. `top` is the uncut straight-down TopProjection (not a plan cut); `elevation` is the direction −Y view (south side when +Y is north); `elevation:+y`, `elevation:+x` and `elevation:-x` are the other three principal elevations, named by the side seen (its outward normal is the direction; `elevation:-y` resolves to the same core view as bare `elevation`), with no interpreted site north so no compass names; unknown or malformed elevation directions (`elevation:+z`, `elevation:up`, `elevation:`) return usage error 2. `plan:<level>` is a horizontal cut at the declared level plus cut height (default 1200 mm); `section:<axis>:<offset>:<look>` is an axis-aligned vertical section cut looking toward `<look>`. Bare `plan` or `section` are incomplete cut requests and fail typed (`a plan cut needs a level and cut height` / `a section cut needs an axis-aligned vertical cut plane`; exit 1, clear stderr diagnostic, no output file); an unknown level id fails typed as `unknown level: <id>`; unknown view names such as the old `front` return usage error 2. The canvas is 1120 px wide and 760 px tall for the committed examples and grows deterministically in height when caption or legend-note lines need more room (it is not a fixed size). `schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff` writes a deterministic text or SVG schedule table computed from the evaluated model (spaces: declared footprints' closed-form floor areas; openings: declared door/window rectangles with host, area and sill/head from the host's evaluated base z; takeoff: per-element gross/net elevation area with openings deducted, profile-cut area, exact volumes/plan area and per-level totals). `sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...` composes a deterministic A2 landscape (594 × 420 mm) sheet with 1–6 panels (`VIEW[@<scale_denominator>]`, default 100 = 1:100, drawn at exact scale; or `schedule:spaces|openings|takeoff`), a titleblock (building, sheet id/title, model digest and units, exact scales, declared level datums, panel list, register line, notes, material colour key) and a per-output register line; a view or schedule that does not fit its panel fails typed `Unsupported` and writes no output file. `schedule`/`sheet` usage errors exit 2; typed model/IO failures exit 1 with a `scarpa schedule for <path>: …` / `scarpa sheet for <path>: …` stderr diagnostic. See [Diagnostic renderer](docs/render.md) for scope, layout, colour key, the deliberate view-vocabulary change and committed examples under `docs/renders/`, and [Phase 2 documentation](docs/phase2-documentation.md) for declared spaces, takeoff, schedules, sheets and their register rules, and [Phase 3 P1-exit gaps](docs/phase3-p1-exit.md) for the four principal elevations, the schema-v5 documented-reconstruction provenance channel and the GP-01b HAPCo House No. 26-4 fixture (with its register at [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md)).
 
 A valid journal is a completed deterministic inspection round, not an accepted prefix. It must contain the full event sequence generated by that round. A partial or empty journal is not a replayable checkpoint. Subsequent no-op ticks do not add events or change the exact replay result. The scripted inspector is one bounded edit round per nominal building; a second run on an already-edited stack is explicitly rejected as `Unsupported` (fresh nominal building required), and buildings without exactly one scripted inspector are unsupported. Native run/replay errors preserve the detailed model reason in stderr. Malformed journal JSON diagnostics name the actual journal path with byte/field/expected/found details; replay/model diagnostics name both building and journal paths.
 
@@ -111,9 +111,9 @@ For a multi-scenario building, use `quantity_report_for_scenario` at the API lay
 
 - Integer micrometres for coordinates, profiles, extrusions, layer thicknesses, and opening positions. `1_000_000 µm = 1 m`; +Z is up. The supported bounded domain is `±10^15 µm`, heights/positive dimensions up to `10^15 µm`; source transforms, opening extents/overlap, instance grids and bounds are range-checked before addition or rotation. Local frames support `CounterclockwiseFromLocalX` only; `ClockwiseFromNorth` local frames reject explicitly, while `Site` metadata may retain clockwise orientation. Arbitrary yaw about +Z is supported: quarter turns keep the exact integer transform (zero numeric tolerance), other angles rotate in f64 and round to micrometres (declared 1e-6 m tolerance); sloped/tilted 3D frames stay unsupported. Layer base/uniform thicknesses are bounded and coupled totals checked with `Unsupported` on overflow; instance grid origins/steps and extreme placements are validated at load (zero counts invalid; counts are unsigned).
 - Phase 1 profiles (`scarpa.profile`) are closed integer-micrometre rings of line and circular-arc segments (endpoint + signed millidegree sweep, |sweep| < 360°) with clockwise holes. Profile areas, perimeters and extruded volumes are closed-form in the arc geometry; drawing, triangulation and cut clipping tessellate arcs into chords with sagitta at most 500 µm + 1 µm rounding and at most 1024 chords per ring (larger arcs reject typed `Unsupported`). Profile subtract-chain cuts must be full-height and stay strictly inside the outer profile as disjoint holes; partial-height, boundary-crossing, overlapping, nested or oblique-plane cases reject typed `Unsupported` rather than approximating.
-- The committed `examples/wave-field-roof.scarpa.json` is persisted at schema version 4 (regenerated from the Phase 1 schema-3 file: the only changed line is the `schema_version` leaf 3 → 4; geometry, design digest `7577213a4a30`, renders and run/replay outputs are unchanged).
+- The committed `examples/wave-field-roof.scarpa.json` is persisted at schema version 5 (regenerated from the Phase 1 schema-3 file through schema 4; the only changed line per phase was the `schema_version` leaf; geometry, design digest `7577213a4a30`, renders and run/replay outputs are unchanged). The committed `examples/ordinary-house.scarpa.json` and `examples/hapco-house-26-4.scarpa.json` are schema version 5; the HAPCo fixture carries a 22-entry `source_facts` ledger (15 published facts, 7 labelled estimates).
 - Levels (`scarpa.datums.Level`) are ordered with strictly increasing elevations and storey heights equal to the next elevation difference; grids are labelled axis families with normalized direction and optional exact spacing. Plan cuts resolve a declared level plus cut height (default 1200 mm); section cuts are axis-aligned vertical planes looking toward a named direction (`section:<x|y>:<offset_mm>:<look>`). Derived `ElementReport`s give exact volumes (gross outer leaf minus holes/cuts), exact exposed boundary surface (shared faces of touching prism/height-cell fragments dissolved; a single profile extrusion as 2*area + perimeter*length) and exact projected footprint (union of overlapping footprints; profile area for vertical extrusions; length * horizontal profile extent for horizontal extrusions), plus openings and holes, independently of the projected 1D thermal kernel (which rejects profile hosts typed). An opening that reaches an element edge removes the adjacent edge strip and has no reveal there.
-- Declared spaces (`Space`, schema v4) stay declared boundary lists: no automatic room detection, flood fill or inferred areas. A space may carry an authored closed 2D footprint profile (`footprint`, world XY integer micrometres: counterclockwise outer ring, clockwise holes) and a declared `level_id`. `scarpa.spaces.space_report` claims a floor area and perimeter only from that authored footprint (closed-form, arc-exact) and checks the footprint lies inside the evaluated XY bounds of the declared boundaries; a boundary list alone reports no area. Open/self-intersecting rings, stray/nested holes, unknown boundary or level references and footprints outside their boundary bounds fail typed, never silently. Schedules (`scarpa.schedules`) print `FACTS 0 / DERIVED n / ESTIMATES 0` and sheets (`scarpa.sheet`) compose exact-scale view panels, schedules and a titleblock into deterministic A2 SVG — model-derived documentation, not a survey. See [docs/phase2-documentation.md](docs/phase2-documentation.md).
+- Declared spaces (`Space`, schema v4) stay declared boundary lists: no automatic room detection, flood fill or inferred areas. A space may carry an authored closed 2D footprint profile (`footprint`, world XY integer micrometres: counterclockwise outer ring, clockwise holes) and a declared `level_id`. `scarpa.spaces.space_report` claims a floor area and perimeter only from that authored footprint (closed-form, arc-exact) and checks the footprint lies inside the evaluated XY bounds of the declared boundaries; a boundary list alone reports no area. Open/self-intersecting rings, stray/nested holes, unknown boundary or level references and footprints outside their boundary bounds fail typed, never silently. Schedules (`scarpa.schedules`) print `FACTS 0 / DERIVED n / ESTIMATES 0` for nominal and as-built models and `FACTS k / DERIVED n / ESTIMATES e; reconstruction from published dimensions — not a survey; not the real building` for a documented reconstruction (k/e from the declared `source_facts` ledger; DERIVED from the printed numeric model-derived values); sheets (`scarpa.sheet`) compose exact-scale view panels, schedules and a titleblock into deterministic A2 SVG — model-derived documentation, not a survey. See [docs/phase2-documentation.md](docs/phase2-documentation.md) and [docs/phase3-p1-exit.md](docs/phase3-p1-exit.md).
 - Right-handed local frames and explicitly named reference faces. Current coupled-wall support uses negative-Y exterior and positive-Y inward growth. Other reference frames and full 3D orientations are not silently approximated.
 - Versioned formulas with normalized surface coordinates `u,v ∈ [0,1]`. Wave and parametric evaluations are midpoint-height cells, not exact NURBS or curved solids. A wave's local midpoint error bound is `amplitude_um * 2π * cell_width_um / (2 * period_um) + 0.5 µm`; the wave-field roof fixture reports about `235619.949 µm`, not an incorrectly unit-scaled value.
 - Thermal resistance is `Rsi + Σ(thickness_m / conductivity) + Rse`. Areas/integrals and heat flow use an explicit steady/static 1D model. The material-property schema and report provenance carry units and revision information.
@@ -452,8 +452,10 @@ plan/axonometric/top renders and wall/wave renders are unchanged.
   `knockout_rect` are replaced by `annotation_label_position`; neither the
   diagnostic document nor the sheet panel path emits a mask rectangle. Sheet
   panels keep the same right-aligned margin placement and their output is
-  byte-identical (A101 section labels still at x = 276.98 / 278.43 / 286.38 mm,
-  no knockout rects).
+  byte-identical (A101 section labels still at x = 276.98 / 278.43 / 286.38 mm
+  at this commit — the Phase 3 successor re-centres the sheet panels and moves
+  those labels 9.00 mm left to 267.98 / 269.43 / 277.38 mm; see the Phase 3
+  successor section below; no knockout rects).
 - **Committed SVGs changed by this commit:** only
   `docs/renders/ordinary-house-section-x6m.svg` and
   `docs/renders/ordinary-house-elevation.svg` — regenerated with the gutter
@@ -498,7 +500,8 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   writes no output file. `Level` names stay free text with no length bound;
   only the diagnostic fit is bounded. Inside the budget the gutter grows with
   the label and the drawing keeps the full remaining fit width (30 uppercase
-  `M` + ` +0.000 m` = 304.95 px label -> 320.95 px gutter -> 399.05 px fit;
+  `M` + ` +0.000 m` = 308.18 px label -> 324.18 px gutter -> 395.82 px fit
+  width; geometry starts at x = 394.18 px;
   a 34-character name still fits at a 360.86 px drawing width).
 - **Positive-scale guard.** After the fit scale is computed, `render_scene`
   fails typed `Unsupported` (feature `non-positive view fit scale`) if the
@@ -535,6 +538,50 @@ scale bar and reversed datum lines; 74–75 `M` squeezed the drawing to an
   committed artifacts regenerate byte-identically; wall/wave design digests
   unchanged (`6b222819a37c` / `7577213a4a30`), layered `12c091dbb8d0` and
   highrise `eb6bdb1c8aa1` unchanged; wall run/replay byte-identical.
+
+## Phase 3 — four principal elevations, documented-reconstruction provenance (schema v5), GP-01b HAPCo fixture
+
+- **Four principal elevations.** `elevation` (bare, direction −Y, byte-frozen)
+  and `elevation:+y`, `elevation:+x`, `elevation:-x` (the side seen = the view
+  direction; right = up × direction; `elevation:-y` is the same core view as
+  bare `elevation`). Captions name the look direction and the side; no
+  interpreted site north exists so compass words appear only inside `(… side
+  when +Y is north)`. Non-cardinal/mirrored/cut-plane definitions fail typed
+  `Unsupported` (feature `elevation view`); malformed CLI directions exit 2.
+  Three new ordinary-house renders (`-elevation-plus-y.svg`, `-plus-x.svg`,
+  `-minus-x.svg`); the −Y render and every other pre-existing artifact are
+  byte-unchanged.
+- **Published-fact provenance (schema v5).**
+  `Representation.DocumentedReconstruction { source }` and the optional
+  `Building.source_facts` ledger (`PublishedFact | Estimate`, each cited);
+  explicit `migrate_v4_to_v5` (v1/v2/v3/v4 chain through v5); validation
+  refuses a reconstruction without a published fact and a nominal model that
+  declares facts. Registers: nominal/as-built wording unchanged; a documented
+  reconstruction prints `FACTS k / DERIVED m / ESTIMATES e; reconstruction
+  from published dimensions — not a survey; not the real building`
+  (`k`/`e` = declared ledger counts, `m` = printed numeric model-derived
+  values). Digests unchanged: wall `6b222819a37c`, wave `7577213a4a30`,
+  layered `12c091dbb8d0`, highrise `eb6bdb1c8aa1`, ordinary house
+  `13be9e55ca69`. `examples/ordinary-house.scarpa.json`,
+  `examples/wave-field-roof.scarpa.json`, the ordinary-house schedules and
+  the A101 sheet changed only their `schema_version` / `schema v4 → v5` line.
+- **GP-01b HAPCo House No. 26-4 (HABS HI-547)** — documented reconstruction
+  from HABS HI-547 sheet 2 of 3 (15 published facts, 7 labelled estimates;
+  design `89db5298cc1c`): generated by `scarpa example hapco-house-26-4`,
+  committed at `examples/hapco-house-26-4.scarpa.json` with renders (plan,
+  two sections, four elevations), schedules (text + SVG) and sheets A101 /
+  A201 under `docs/renders/` and `docs/schedules/`. Register, checks and
+  A1–A7 checklist: [docs/fixtures/hapco-house-26-4.md](docs/fixtures/hapco-house-26-4.md).
+  A7 sign-off is pending; rooms wait on the 14 HABS data pages.
+- **Gate (Phase 3 head).** `blood pkg fetch` → `pkg: 2 verified dependencies`;
+  `blood check --all-errors` → `ok: check`; `blood lint src tests` → `ok: 0
+  lint findings`; `blood build -o build\scarpa-phase3.exe` → `ok: built
+  scarpa.cli.main`; `BLOOD_NO_VERDICT_CACHE=1 blood test --all-reaching
+  --engine native --timeout 120` → **177 of 177 passed** (165 at main
+  `903558e`; 12 added). Timings vs main (p50): render elevation 61.0 →
+  46.9 ms, render plan 93.1 → 94.0 ms, takeoff schedule 62.0 → 61.9 ms, A101
+  sheet 92.6 → 93.2 ms; sampled peak working set ≤ 6.6–8.5 MB on both. Full
+  table: [docs/phase3-p1-exit.md](docs/phase3-p1-exit.md).
 
 
 For reproducibility without network access to dependencies, use the pinned Git test dependencies in `package.lock` and the toolchain versions above. These results are local native evidence, not a claim of external CI, certification, or general engineering-solver coverage.

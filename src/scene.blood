@@ -316,22 +316,118 @@ pub fn view_top_projection() -> ViewDefinition {
     }
 }
 
-/// Directional elevation looking toward +Y from -Y (the -Y, south side when
-/// +Y is north). Named by direction only; the model carries no surveyed north
-/// claim for this view.
-pub fn view_directional_elevation_negative_y() -> ViewDefinition {
+/// Cardinal side an orthographic elevation sees: the outward-facing side
+/// whose normal is the view direction. Named by world axis only (+X, -X, +Y,
+/// -Y); no compass name is derived because the core declares no interpreted
+/// site north (see docs/scene.md).
+@derive(std.Eq, Copy)
+pub enum ElevationSide {
+    NegativeX,
+    PositiveX,
+    NegativeY,
+    PositiveY,
+}
+
+/// CLI token and label fragment for an elevation side ("-x", "+x", "-y", "+y").
+pub fn ElevationSide.tag(side: ElevationSide) -> str {
+    match side {
+        .NegativeX => "-x",
+        .PositiveX => "+x",
+        .NegativeY => "-y",
+        .PositiveY => "+y",
+    }
+}
+
+/// Outward normal sign (+1 or -1) of an elevation side along its axis.
+pub fn ElevationSide.sign(side: ElevationSide) -> i64 {
+    match side {
+        .NegativeX => -1,
+        .PositiveX => 1,
+        .NegativeY => -1,
+        .PositiveY => 1,
+    }
+}
+
+/// Parse an elevation side token: `+x`, `-x`, `+y`, `-y` (axis letter in
+/// either case). Any other text returns None; vertical or oblique elevation
+/// directions are not elevations in this view ontology.
+pub fn parse_elevation_side(text: str) -> Option<ElevationSide> {
+    if text == "+x" || text == "+X" { .Some(.PositiveX) }
+    else if text == "-x" || text == "-X" { .Some(.NegativeX) }
+    else if text == "+y" || text == "+Y" { .Some(.PositiveY) }
+    else if text == "-y" || text == "-Y" { .Some(.NegativeY) }
+    else { .None }
+}
+
+fn elevation_axis(side: ElevationSide) -> u8 {
+    match side {
+        .NegativeX => 0,
+        .PositiveX => 0,
+        .NegativeY => 1,
+        .PositiveY => 1,
+    }
+}
+
+fn elevation_direction(side: ElevationSide) -> Vec3 {
+    let component = side.sign().to_f64()
+    if elevation_axis(side) == 0 { Vec3 { x: component, y: 0.0, z: 0.0 } } else { Vec3 { x: 0.0, y: component, z: 0.0 } }
+}
+
+/// Screen right of an elevation: up x direction, which keeps a right-handed
+/// orthographic basis: -Y sees +X right, +Y sees -X right, +X sees +Y right
+/// and -X sees -Y right.
+fn elevation_right(side: ElevationSide) -> Vec3 {
+    match side {
+        .NegativeX => Vec3 { x: 0.0, y: -1.0, z: 0.0 },
+        .PositiveX => Vec3 { x: 0.0, y: 1.0, z: 0.0 },
+        .NegativeY => Vec3 { x: 1.0, y: 0.0, z: 0.0 },
+        .PositiveY => Vec3 { x: -1.0, y: 0.0, z: 0.0 },
+    }
+}
+
+/// The side an orthographic elevation actually sees, read from its own
+/// definition: an exact horizontal cardinal direction with +Z up and the
+/// right-handed screen basis `right = up x direction`. Any other direction
+/// returns None (never a compass guess).
+pub fn elevation_side_of(view: ViewDefinition) -> Option<ElevationSide> {
+    if view.up.x != 0.0 || view.up.y != 0.0 || view.up.z != 1.0 { return .None }
+    for side in [ElevationSide.NegativeX, .PositiveX, .NegativeY, .PositiveY] {
+        let direction = elevation_direction(side)
+        let right = elevation_right(side)
+        if view.direction.x == direction.x && view.direction.y == direction.y && view.direction.z == direction.z
+            && view.right.x == right.x && view.right.y == right.y && view.right.z == right.z {
+            return .Some(side)
+        }
+    }
+    .None
+}
+
+/// Cardinal directional elevation of one side. `NegativeY` is the original
+/// `elevation` view (view id `elevation`, direction -Y, south side when +Y is
+/// north); the other three sides carry their CLI token as view id
+/// (`elevation:+y`, `elevation:+x`, `elevation:-x`). Uncut projections: no
+/// cut plane, no surveyed-north compass claim.
+pub fn view_directional_elevation(side: ElevationSide) -> ViewDefinition {
+    let view_id = if side == .NegativeY { "elevation" } else { "elevation:${side.tag()}" }
     ViewDefinition {
-        view_id: "elevation",
+        view_id: view_id,
         kind: .DirectionalElevation,
-        direction: Vec3 { x: 0.0, y: -1.0, z: 0.0 },
+        direction: elevation_direction(side),
         up: Vec3 { x: 0.0, y: 0.0, z: 1.0 },
-        right: Vec3 { x: 1.0, y: 0.0, z: 0.0 },
+        right: elevation_right(side),
         projection: .Orthographic,
         cut: .None,
         level_id: .None,
         cut_height_um: .None,
         scale_denominator: .None,
     }
+}
+
+/// The original -Y directional elevation (looking toward +Y from -Y; the -Y,
+/// south side when +Y is north). Named by direction only; the model carries
+/// no surveyed north claim for this view.
+pub fn view_directional_elevation_negative_y() -> ViewDefinition {
+    view_directional_elevation(.NegativeY)
 }
 
 /// Incomplete `Plan` request without a resolved cut plane: rejected typed,
@@ -463,13 +559,24 @@ pub fn face_toward_viewer(axis: u8, sign: i64, view: ViewDefinition) -> bool {
 
 /// Core-owned orientation statement for the view; backends only lay it out.
 /// `TopProjection` is explicitly an uncut straight-down projection, and the
-/// elevation is direction-named (-Y; south side when +Y is north), never a
-/// compass claim about a surveyed site north.
+/// directional elevations are direction-named (-Y, +Y, +X, -X), never a
+/// compass claim about a surveyed site north: the compass bracketed clause is
+/// conditional on "when +Y is north" and states which side the view sees.
 pub fn orientation_text(view: ViewDefinition) -> str {
     match view.kind {
         .Axonometric => "viewer at +X, -Y, +Z; +X right-down, +Y right-up, +Z up",
         .TopProjection => "looking down -Z; +X right, +Y up; uncut top projection, not a plan cut",
-        .DirectionalElevation => "looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)",
+        .DirectionalElevation => {
+            match elevation_side_of(view) {
+                .Some(side) => match side {
+                    .NegativeY => "looking toward +Y from -Y; +X right, +Z up; direction -Y (south side when +Y is north)",
+                    .PositiveY => "looking toward -Y from +Y; -X right, +Z up; direction +Y (north side when +Y is north)",
+                    .PositiveX => "looking toward -X from +X; +Y right, +Z up; direction +X (east side when +Y is north)",
+                    .NegativeX => "looking toward +X from -X; -Y right, +Z up; direction -X (west side when +Y is north)",
+                },
+                .None => "incomplete elevation request: a horizontal cardinal direction (+X, -X, +Y or -Y) with +Z up and right = up x direction is required",
+            }
+        },
         .Plan => {
             match view.cut {
                 .Some(cut) => "looking down -Z; +X right, +Y up; horizontal plan cut at z=${fmt_trimmed(cut.position_um.to_f64() / 1_000_000.0, 4)} m; cut poche at the plane, evaluated surfaces below",
@@ -557,6 +664,9 @@ pub fn MaterialRole.key(role: MaterialRole) -> str {
 pub enum GeometryRegister {
     Nominal,
     AsBuilt,
+    /// Geometry authored from published dimensions (a documented
+    /// reconstruction, never nominal and never a survey claim).
+    DocumentedReconstruction,
 }
 
 @derive(std.Eq, Copy)
@@ -781,6 +891,10 @@ pub struct CaptionFacts {
     pub rotated_frame_any: bool = false,
     pub level_count: u64 = 0,
     pub grid_count: u64 = 0,
+    /// Declared provenance ledger counts (published facts, estimates); only
+    /// carried into the caption for a documented reconstruction.
+    pub fact_count: u64 = 0,
+    pub estimate_count: u64 = 0,
 }
 
 /// Core-owned in-memory Scene: view-neutral flat draw artifact plus palette,
@@ -1696,6 +1810,10 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         match component.source.representation {
             .Nominal => {},
             .AsBuilt { .. } => { register = GeometryRegister.AsBuilt },
+            .DocumentedReconstruction { .. } => {
+                // An as-built survey claim dominates a reconstruction claim.
+                if register != .AsBuilt { register = GeometryRegister.DocumentedReconstruction }
+            },
         }
         for i in 0..evaluated.backend.prisms.len() {
             let prism = evaluated.backend.prisms[i]
@@ -1866,6 +1984,7 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         arc_sagitta_upper_bound_um: if has_arc_sagitta { .Some(arc_sagitta_bound) } else { .None },
     }
     let has_general = profile_region_count > 0 || rotated_frame_any
+    let (fact_count, estimate_count) = scarpa.model.source_fact_counts(building)
     let facts = CaptionFacts {
         building_id: building.id.clone(),
         building_name: building.name.clone(),
@@ -1891,6 +2010,8 @@ pub fn build_scene(building: scarpa.model.Building) -> Scene fails { scarpa.mode
         rotated_frame_any: rotated_frame_any,
         level_count: building.levels.len(),
         grid_count: building.grids.len(),
+        fact_count: fact_count,
+        estimate_count: estimate_count,
     }
     Scene {
         facts: facts,
@@ -2629,9 +2750,20 @@ pub fn legend(scene: Scene, drawn: [SceneQuad]) -> SceneLegend {
 /// supported cut plane; an incomplete reserved request still fails typed and
 /// is never drawn as an uncut projection. Supported cuts are horizontal plan
 /// planes (normal +Z, look +Z) and axis-aligned vertical section planes
-/// (normal ±X or ±Y); oblique planes return typed Unsupported.
+/// (normal ±X or ±Y); oblique planes return typed Unsupported. A
+/// `DirectionalElevation` must be one of the four cardinal horizontal
+/// elevations (exact direction, +Z up, right = up x direction) and is never
+/// cut; any other elevation definition fails typed Unsupported.
 pub fn ensure_view_supported(view: ViewDefinition) -> () fails { scarpa.model.ModelError } {
     match view.kind {
+        .DirectionalElevation => {
+            if elevation_side_of(view) is .None {
+                fail .Unsupported { feature: "elevation view", detail: "a directional elevation needs a horizontal cardinal direction (+X, -X, +Y or -Y), +Z up and the right-handed screen basis right = up x direction" }
+            }
+            if view.cut is .Some(_) {
+                fail .Unsupported { feature: "elevation view", detail: "a directional elevation is an uncut projection; a cut plane belongs to a plan or section cut" }
+            }
+        },
         .Plan => {
             match view.cut {
                 .Some(cut) => {
@@ -2826,6 +2958,7 @@ pub fn caption(scene: Scene, view: ViewDefinition, visible_face_count: u64, draw
     match facts.register {
         .Nominal => sentences.push("Model representation: nominal — not a surveyed building."),
         .AsBuilt => sentences.push("Model representation: as-built survey geometry."),
+        .DocumentedReconstruction => sentences.push("Model representation: documented reconstruction from published dimensions — not a survey; not the real building (declared provenance ledger: ${facts.fact_count} published facts, ${facts.estimate_count} estimates)."),
     }
     match view.kind {
         .Plan => match view.cut {

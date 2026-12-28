@@ -145,6 +145,8 @@ fn model_error_detail(error: scarpa.model.ModelError) -> str {
 fn example_building(name: str) -> scarpa.model.Building needs { std.sys.Stdio } fails { scarpa.model.ModelError } {
     let created = if name == "wave-field-roof" {
         try { scarpa.examples.wave_field_roof()? }
+    } else if name == "hapco-house-26-4" {
+        try { scarpa.examples.hapco_house_26_4()? }
     } else {
         try { scarpa.examples.ordinary_house()? }
     }
@@ -159,11 +161,11 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
     emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
     emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
-    emit_line("  scarpa example wave-field-roof|ordinary-house SAVED.json  generate a bounded example")?
+    emit_line("  scarpa example wave-field-roof|ordinary-house|hapco-house-26-4 SAVED.json  generate a bounded example")?
     emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
     emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
     emit_line("  scarpa render BUILDING.json OUTPUT.svg [VIEW] deterministic orthographic SVG")?
-    emit_line("    VIEW: axonometric | top | elevation | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>")?
+    emit_line("    VIEW: axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>")?
     emit_line("  scarpa schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff   model-derived schedule table")?
     emit_line("  scarpa sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...   sheet with titleblock and register line")?
     emit_line("    PANEL: VIEW[@<scale_denominator>] (default 100 = 1:100) or schedule:spaces|openings|takeoff")?
@@ -525,8 +527,8 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         else { load_command(arguments)?; 0 }
     }
     else if arguments[0] == "example" {
-        if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house") {
-            reject_input("example needs wave-field-roof|ordinary-house SAVED.json")
+        if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house" && arguments[1] != "hapco-house-26-4") {
+            reject_input("example needs wave-field-roof|ordinary-house|hapco-house-26-4 SAVED.json")
         } else {
             example_command(arguments)?
             0
@@ -546,7 +548,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
         } else if arguments.len() == 4 {
             match scarpa.render.parse_view_spec(arguments[3]) {
                 .Some(view) => { render_command(arguments, view)?; 0 },
-                .None => reject_input("render view must be axonometric, top, elevation, plan:<level_id>[:<cut_height_mm>] or section:<x|y>:<offset_mm>:<+x|-x|+y|-y>"),
+                .None => reject_input("render view must be axonometric, top, elevation[:<+x|-x|+y|-y>] (bare elevation = direction -Y), plan:<level_id>[:<cut_height_mm>] or section:<x|y>:<offset_mm>:<+x|-x|+y|-y>"),
             }
         } else {
             render_command(arguments, scarpa.render.View.Axonometric)?
@@ -580,7 +582,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } f
                 }
             }
             if bad_panel {
-                reject_input("sheet panel must be a view spec (axonometric | top | elevation | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff")
+                reject_input("sheet panel must be a view spec (axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>) with optional @<scale_denominator> (1:N, default 100), or schedule:spaces|openings|takeoff")
             } else {
                 sheet_command(arguments, panels)?
                 0

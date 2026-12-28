@@ -73,7 +73,7 @@ the render CLI diagnostic) can unwrap it exactly.
 
 | `Query` | `QueryResult` variant | Notes |
 | --- | --- | --- |
-| `Building` | `Building { summary }` | `BuildingSummary`: id, name, schema version, design hash, entity/material/scenario counts |
+| `Building` | `Building { summary }` | `BuildingSummary`: id, name, schema version (current 5), design hash, entity/material/scenario counts |
 | `ListEntities` | `Entities { entities }` | typed `Entity` list in declared order |
 | `GetEntity { entity_id }` | `Entity { entity }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })` |
 | `GetGeometry { entity_id }` | `Geometry { entity_id, component }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry → `None` |
@@ -86,7 +86,7 @@ the render CLI diagnostic) can unwrap it exactly.
 | `MaterialPatches { entity_id }` | `MaterialPatches { entity_id, patches }` | unknown id → `SdkError.Model(UnknownId { kind: "entity", id })`; existing entity without geometry/stack → empty list; otherwise shared `quantities.evaluated_material_patches()` |
 | `QuantityReport { boundary_id, scenario_id }` | `QuantityReport { report }` | unknown `boundary_id` → `SdkError.Model(UnknownId { kind: "entity", id })`; `scenario_id: Option<str>`; `None` uses the single declared scenario (`quantity_report`), `Some(id)` uses `quantity_report_for_scenario` |
 | `Scene` | `Scene { scene }` | view-neutral core Scene (`scarpa.scene.build_scene`) |
-| `Render { view }` | `Render { summary }` | Scene-backed SVG render (`scarpa.render.render_building`); `View.PlanCut { level_id, cut_height_um }` and `View.SectionCut { axis, position_um, look }` are real cut views; bare `View.Plan`/`View.Section` fail as typed `Unsupported` model errors |
+| `Render { view }` | `Render { summary }` | Scene-backed SVG render (`scarpa.render.render_building`); `View.Elevation` (direction -Y) and `View.ElevationFrom { side }` (the four cardinal elevations: `-x`, `+x`, `-y`, `+y`); `View.PlanCut { level_id, cut_height_um }` and `View.SectionCut { axis, position_um, look }` are real cut views; bare `View.Plan`/`View.Section` fail as typed `Unsupported` model errors |
 | `DesignHash` | `DesignHash { design_hash }` | equals `Building.design_hash()` |
 | `ListLevels` | `Levels { levels }` | declared storey levels in building order (possibly empty) |
 | `ListGrids` | `Grids { grids }` | declared structural grid families (possibly empty) |

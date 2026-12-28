@@ -1,0 +1,15 @@
+Scarpa schedule — declared spaces (floor areas) [spaces]
+Building: hapco-house-26-4 — HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from published dimensions, not a survey
+Model: schema v5 | design 89db5298cc1c | units: m, m2, m3 | values printed to 0.001
+Register: FACTS 15 / DERIVED 10 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building
+Basis: floor area and floor perimeter are closed-form measurements of each space's authored 2D footprint profile; a declared space is not an inferred
+room. Spaces without a declared footprint report no area.
+Note: declared space, not an inferred room; areas are derived from the declared boundary profile geometry, never inferred from surrounding walls and
+not measured on site.
+Register note: FACTS counts the published-fact entries declared in the model provenance ledger (each cited to its published source); ESTIMATES counts
+ledger entries declared as estimates; DERIVED counts the numeric model-derived values printed on this schedule.
+DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).
+Columns: space_id | name | level | boundary_count | floor_area_m2 | floor_perimeter_m | basis
+zone-raised-floor | Raised floor zone: lanai and main block (declared plan zone) | living | 4 | 45.206 | 27.356 | declared footprint profile (closed form, arc-exact)
+zone-garage | Garage band zone (declared plan zone) | garage | 4 | 17.032 | 17.272 | declared footprint profile (closed form, arc-exact)
+Totals: 2 declared spaces; 2 with a declared footprint area; 0 without; total declared floor area 62.239 m2

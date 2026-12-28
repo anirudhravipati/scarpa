@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="302" viewBox="0 0 1120 302" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+<title>Scarpa schedule — declared spaces (floor areas) — hapco-house-26-4</title>
+<desc>Deterministic Scarpa schedule computed from the evaluated model; model-derived values, not a survey.</desc>
+<rect x="0" y="0" width="1120" height="302" fill="#F1EEE7"/>
+<rect x="16" y="16" width="1088" height="270" fill="#FBFAF7" stroke="#CBC4B6" stroke-width="1"/>
+<text x="28" y="36" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — declared spaces (floor areas) [spaces]</text>
+<text x="28" y="57.0" font-size="12.5" fill="#4B5560">Building: hapco-house-26-4 — HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from published dimensions, not a survey</text>
+<text x="28" y="75.0" font-size="11.5" fill="#4B5560">Model: schema v5 | design 89db5298cc1c | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="90.0" font-size="11.5" fill="#4B5560">FACTS 15 / DERIVED 10 / ESTIMATES 7; reconstruction from published dimensions — not a survey; not the real building</text>
+<text x="28" y="105.0" font-size="11" fill="#4B5560">Basis: floor area and floor perimeter are closed-form measurements of each space&apos;s authored 2D footprint profile; a declared space is not an inferred room. Spaces without a declared footprint</text>
+<text x="28" y="119.0" font-size="11" fill="#4B5560">report no area.</text>
+<text x="28" y="133.0" font-size="11" fill="#4B5560">Note: declared space, not an inferred room; areas are derived from the declared boundary profile geometry, never inferred from surrounding walls and not measured on site.</text>
+<text x="28" y="147.0" font-size="11" fill="#4B5560">Register note: FACTS counts the published-fact entries declared in the model provenance ledger (each cited to its published source); ESTIMATES counts ledger entries declared as estimates;</text>
+<text x="28" y="161.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule.</text>
+<text x="28" y="175.0" font-size="11" fill="#4B5560">DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).</text>
+<line x1="28.0" y1="186.0" x2="1092.0" y2="186.0" stroke="#9A9484" stroke-width="0.8"/>
+<text x="28.0" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">space_id</text>
+<text x="128.8" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">name</text>
+<text x="454.8" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">level</text>
+<text x="501.2" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">boundary_count</text>
+<text x="607.6" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">floor_area_m2</text>
+<text x="706.6" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">floor_perimeter_m</text>
+<text x="830.5" y="201.0" font-size="11.5" font-weight="700" fill="#1B222A">basis</text>
+<text x="28.0" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">zone-raised-floor</text>
+<text x="128.8" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">Raised floor zone: lanai and main block (declared plan zone)</text>
+<text x="454.8" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">living</text>
+<text x="501.2" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="607.6" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">45.206</text>
+<text x="706.6" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">27.356</text>
+<text x="830.5" y="226.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">zone-garage</text>
+<text x="128.8" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">Garage band zone (declared plan zone)</text>
+<text x="454.8" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">garage</text>
+<text x="501.2" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">4</text>
+<text x="607.6" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">17.032</text>
+<text x="706.6" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">17.272</text>
+<text x="830.5" y="247.0" font-size="10.5" font-weight="400" fill="#1B222A">declared footprint (closed form, arc-exact)</text>
+<text x="28.0" y="274.0" font-size="11.5" font-weight="700" fill="#1B222A">Totals: 2 declared spaces; 2 with a declared footprint area; 0 without; total declared floor area 62.239 m2</text>
+</svg>

@@ -695,3 +695,582 @@ pub fn ordinary_house() -> scarpa.model.Building fails { scarpa.model.ModelError
     house.validate()?
     house
 }
+
+// ---------------------------------------------------------------------------
+// Phase 3 GP-01b: HAPCo House No. 26-4, 644 Lanai Avenue, Lanai City, Maui
+// (HABS HI-547 / LOC hi0934) — a DOCUMENTED RECONSTRUCTION from the printed
+// dimension strings of sheet 2 of 3 ("Floor Plan and Sections"), read at
+// full resolution by the Archivist on 2026-12-25 and cited in
+// docs/fixtures/hapco-house-26-4.md.
+//
+// Every authored metric here is either a published FACT with its citation
+// (the source_facts ledger), DERIVED arithmetic from those facts, or a
+// clearly labelled ESTIMATE (wall/slab thicknesses and opening sizes are not
+// printed on sheet 2). It is NOT a survey and NOT the real building. Room
+// layout, the stair, posts and the lower garage storey wait on the 14 HABS
+// data pages and are not modelled. No site north is declared or interpreted:
+// elevations are named by world direction only (+X/-X/+Y/-Y).
+// ---------------------------------------------------------------------------
+
+const HAPCO_LENGTH_UM: i64 = 11_137_900      // 36'-6 1/2" (438.5 in) FACT
+const HAPCO_DEPTH_UM: i64 = 5_588_000        // 18'-4" (220 in) FACT
+const HAPCO_LANAI_UM: i64 = 1_543_050        // 5'-0 3/4" (60.75 in) FACT
+const HAPCO_MAIN_UM: i64 = 6_546_850         // 21'-5 3/4" (257.75 in) FACT
+const HAPCO_GARAGE_UM: i64 = 3_048_000       // 10'-0" (120 in) FACT
+const HAPCO_BAND_LOWER_UM: i64 = 1_600_200   // 5'-3" (63 in) FACT
+const HAPCO_BAND_MIDDLE_UM: i64 = 1_460_500  // 4'-9 1/2" (57.5 in) FACT
+const HAPCO_BAND_UPPER_UM: i64 = 2_527_300   // 8'-3 1/2" (99.5 in) FACT
+const HAPCO_WALL_HEIGHT_UM: i64 = 2_387_600  // 7'-10" (94 in) FACT
+const HAPCO_RIDGE_HEIGHT_UM: i64 = 4_965_700 // 16'-3 1/2" above the lower datum (195.5 in) FACT
+const HAPCO_EAVE_OVERHANG_UM: i64 = 723_900  // 2'-4 1/2" (28.5 in) FACT
+// DERIVED from the printed strings: 16'-3 1/2" - 7'-10" - (18'-4" / 2) x 6/12
+// = 195.5 - 94 - 55 = 46.5 in = 1.1811 m (the raised living floor above the
+// lower garage/basement datum); wall plate = 46.5 + 94 = 140.5 in = 3.5687 m.
+const HAPCO_RAISED_FLOOR_UM: i64 = 1_181_100
+const HAPCO_PLATE_UM: i64 = 3_568_700
+// ESTIMATE: these are not printed on sheet 2; see the ledger entries.
+const HAPCO_WALL_THICKNESS_UM: i64 = 152_400 // 6 in nominal wall
+const HAPCO_FLOOR_THICKNESS_UM: i64 = 150_000 // raised-floor structure depth
+const HAPCO_GARAGE_SLAB_UM: i64 = 100_000     // garage slab thickness
+const HAPCO_ROOF_THICKNESS_UM: i64 = 100_000  // roof-band vertical thickness (estimate)
+const HAPCO_PANE_UM: i64 = 24_000             // clear-glass infill pane placeholder
+
+fn hapco_provenance() -> scarpa.analysis.InputProvenance {
+    scarpa.analysis.InputProvenance {
+        source: "Scarpa GP-01b HAPCo House No. 26-4 documented reconstruction (HABS HI-547); material factors are placeholders, not published values",
+        revision: "1",
+        applicability: "reconstruction from published dimensions — not a survey; not the real building",
+        uncertainty_fraction: .None,
+    }
+}
+
+fn hapco_material(id: str, name: str, conductivity: f64, cost: f64, carbon: f64) -> scarpa.fields.Material {
+    scarpa.fields.Material {
+        id: id.clone(),
+        name: name.clone(),
+        conductivity_w_mk: conductivity,
+        cost_per_m2: cost,
+        embodied_carbon_kg_co2e_per_m2: carbon,
+        properties: [
+            scarpa.fields.PropertyMetadata { property: .Conductivity, units: "W/(m.K)", provenance: hapco_provenance() },
+            scarpa.fields.PropertyMetadata { property: .Cost, units: "placeholder-cost/m2", provenance: hapco_provenance() },
+            scarpa.fields.PropertyMetadata { property: .EmbodiedCarbon, units: "kg CO2e/m2", provenance: hapco_provenance() },
+        ],
+    }
+}
+
+/// The documented-reconstruction geometry representation shared by every
+/// geometry source of the HAPCo fixture.
+fn hapco_representation() -> scarpa.geometry.Representation {
+    .DocumentedReconstruction { source: "HABS HI-547 (Library of Congress hi0934), sheet 2 of 3 Floor Plan and Sections: reconstruction from printed published dimensions" }
+}
+
+/// FixedEnvelope rectangular wall of the reconstruction with declared openings
+/// cut through its local Y thickness. The infill pane is a 24 mm clear-glass
+/// layer flush at the declared local -Y host datum (never called exterior).
+fn hapco_wall(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    kind: scarpa.model.BoundaryKind,
+    min_x_um: i64,
+    min_y_um: i64,
+    max_x_um: i64,
+    max_y_um: i64,
+    base_z_um: i64,
+    top_z_um: i64,
+    material_ids: [str],
+    thicknesses: [i64],
+    openings: [HouseOpening],
+) -> () fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x_um, min_y_um, max_x_um, max_y_um)?
+    let tree = scarpa.geometry.extrusion(rect, base_z_um, top_z_um - base_z_um)?
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind }, kernels: [.Geometry, .Quantities] })
+    for opening in openings {
+        let u0 = opening.min_u_um
+        let u1 = scarpa.geometry.checked_add_um(u0, opening.width_um)?
+        let cut_rect = scarpa.geometry.checked_rectangle(u0, min_y_um, u1, max_y_um)?
+        let cut_id = tree.nodes.len()
+        tree.nodes.push(scarpa.geometry.Node {
+            id: cut_id,
+            operation: .Extrusion { rectangle: cut_rect, base_z_um: opening.min_v_um, height_um: opening.height_um },
+        })
+        tree.nodes.push(scarpa.geometry.Node { id: cut_id + 1, operation: .Subtract { left: tree.root, right: cut_id } })
+        tree.root = cut_id + 1
+        store.entities.push(scarpa.ecs.Entity { id: opening.id.clone(), kind: .Opening, kernels: [.Openings] })
+        store.openings.push(scarpa.ecs.record(opening.id.clone(), scarpa.ecs.Opening {
+            host_entity_id: id.clone(),
+            kind: opening.kind,
+            placement_policy: .AbsoluteInHostFrame,
+            cut_node_id: .Some(cut_id),
+            min_u_um: opening.min_u_um,
+            min_v_um: opening.min_v_um,
+            width_um: opening.width_um,
+            height_um: opening.height_um,
+        }))
+        let pane_y1 = scarpa.geometry.checked_add_um(min_y_um, HAPCO_PANE_UM)?
+        let pane_rect = scarpa.geometry.checked_rectangle(u0, min_y_um, u1, pane_y1)?
+        let pane_tree = scarpa.geometry.extrusion(pane_rect, opening.min_v_um, opening.height_um)?
+        store.geometry.push(scarpa.ecs.record(opening.id.clone(), scarpa.geometry.Component {
+            source: scarpa.geometry.SourceRecipe {
+                tree: pane_tree,
+                frame: scarpa.contracts.Frame.local_frame(),
+                datum: .NegativeY,
+                representation: hapco_representation(),
+            },
+            surface: .Vertical,
+        }))
+        store.material_stacks.push(scarpa.ecs.record(opening.id.clone(), stack_of(["clear-glass"], [HAPCO_PANE_UM])))
+        store.assemblies.push(scarpa.ecs.record(opening.id.clone(), assembly_for(opening.id, ["clear-glass"], .NegativeY, true)))
+    }
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: tree,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .NegativeY,
+            representation: hapco_representation(),
+        },
+        surface: .Vertical,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_of(material_ids, thicknesses)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_for(id, material_ids, .NegativeY, false)))
+}
+
+/// FixedEnvelope rectangular horizontal slab (datum +Z, Plan surface, projected
+/// fields) in the documented-reconstruction representation.
+fn hapco_slab(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    min_x_um: i64,
+    min_y_um: i64,
+    max_x_um: i64,
+    max_y_um: i64,
+    base_z_um: i64,
+    top_z_um: i64,
+    material_ids: [str],
+    thicknesses: [i64],
+) -> () fails { scarpa.model.ModelError } {
+    let rect = scarpa.geometry.checked_rectangle(min_x_um, min_y_um, max_x_um, max_y_um)?
+    let tree = scarpa.geometry.extrusion(rect, base_z_um, top_z_um - base_z_um)?
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind: .Slab }, kernels: [.Geometry, .Quantities] })
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: tree,
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: .PositiveZ,
+            representation: hapco_representation(),
+        },
+        surface: .Plan,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_of(material_ids, thicknesses)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_for(id, material_ids, .PositiveZ, false)))
+}
+
+/// Profile-extruded element (FixedEnvelope surface recipe, local frame) in the
+/// documented-reconstruction representation.
+fn hapco_profile(
+    mut store: scarpa.ecs.Store,
+    id: str,
+    kind: scarpa.model.BoundaryKind,
+    tree: scarpa.geometry.Tree,
+    surface: scarpa.geometry.Surface,
+    datum: scarpa.contracts.ReferenceFace,
+    material_ids: [str],
+    thicknesses: [i64],
+) -> () {
+    store.entities.push(scarpa.ecs.Entity { id: id.clone(), kind: .Boundary { kind }, kernels: [.Geometry, .Quantities] })
+    store.geometry.push(scarpa.ecs.record(id.clone(), scarpa.geometry.Component {
+        source: scarpa.geometry.SourceRecipe {
+            tree: tree.clone(),
+            frame: scarpa.contracts.Frame.local_frame(),
+            datum: datum,
+            representation: hapco_representation(),
+        },
+        surface: surface,
+    }))
+    store.material_stacks.push(scarpa.ecs.record(id.clone(), stack_of(material_ids, thicknesses)))
+    store.assemblies.push(scarpa.ecs.record(id.clone(), assembly_for(id, material_ids, datum, false)))
+}
+
+/// Closed 6/12 gable roof-band profile in the (y, z) plane, counterclockwise:
+/// top planes pass through the wall plate (z = 3.5687 m, 7'-10" above the
+/// raised floor) at the outer wall lines and rise to the published ridge top
+/// (z = 4.9657 m, 16'-3 1/2"); the 2'-4 1/2" eave overhang tips sit at
+/// z = 3.20675 m. The band hangs a labelled ESTIMATE vertical thickness
+/// (0.100 m) below the roof planes; its underside at the wall lines is that
+/// thickness below the plate. Roof build-up layers are not published and not
+/// represented.
+fn hapco_roof_profile() -> scarpa.profile.Profile2D {
+    let eave_z = HAPCO_PLATE_UM - HAPCO_EAVE_OVERHANG_UM / 2
+    let eave_under_z = eave_z - HAPCO_ROOF_THICKNESS_UM
+    let ridge_y = HAPCO_DEPTH_UM / 2
+    let ridge_under_z = HAPCO_RIDGE_HEIGHT_UM - HAPCO_ROOF_THICKNESS_UM
+    let points = [
+        scarpa.model.Point2 { x_um: -HAPCO_EAVE_OVERHANG_UM, y_um: eave_under_z },
+        scarpa.model.Point2 { x_um: ridge_y, y_um: ridge_under_z },
+        scarpa.model.Point2 { x_um: HAPCO_DEPTH_UM + HAPCO_EAVE_OVERHANG_UM, y_um: eave_under_z },
+        scarpa.model.Point2 { x_um: HAPCO_DEPTH_UM + HAPCO_EAVE_OVERHANG_UM, y_um: eave_z },
+        scarpa.model.Point2 { x_um: ridge_y, y_um: HAPCO_RIDGE_HEIGHT_UM },
+        scarpa.model.Point2 { x_um: -HAPCO_EAVE_OVERHANG_UM, y_um: eave_z },
+    ]
+    scarpa.profile.Profile2D { outer: world_ring_ccw(points), holes: [] }
+}
+
+/// Closed triangular gable-end wall profile in the (y, z) plane,
+/// counterclockwise: base on the wall-plate line where the roof-band underside
+/// crosses the plate (y = 2 t .. 18'-4" - 2 t, t = roof-band vertical
+/// thickness), sides following the roof-band underside to its apex. Extruded
+/// across the wall thickness at each end of the length.
+fn hapco_gable_profile() -> scarpa.profile.Profile2D {
+    let ridge_y = HAPCO_DEPTH_UM / 2
+    let inset = HAPCO_ROOF_THICKNESS_UM * 2
+    let points = [
+        scarpa.model.Point2 { x_um: inset, y_um: HAPCO_PLATE_UM },
+        scarpa.model.Point2 { x_um: HAPCO_DEPTH_UM - inset, y_um: HAPCO_PLATE_UM },
+        scarpa.model.Point2 { x_um: ridge_y, y_um: HAPCO_RIDGE_HEIGHT_UM - HAPCO_ROOF_THICKNESS_UM },
+    ]
+    scarpa.profile.Profile2D { outer: world_ring_ccw(points), holes: [] }
+}
+
+/// Declared source-provenance ledger of the GP-01b reconstruction: 15
+/// published facts (each cited to HABS HI-547 sheet 2 of 3 / LOC hi0934) and
+/// 7 labelled estimates (wall/slab thicknesses and opening placeholders not
+/// printed on the sheet, plus the roof-mass modelling declaration).
+fn hapco_source_facts() -> Vec<scarpa.model.SourceFact> {
+    [
+        scarpa.model.SourceFact {
+            id: "overall-length",
+            description: "Overall plan length",
+            value: "36'-6 1/2\" = 11.1379 m (438.5 in x 25.4 mm)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, floor plan overall dimension string (LOC hi0934; full-resolution read 2026-12-25)",
+        },
+        scarpa.model.SourceFact {
+            id: "overall-depth",
+            description: "Overall plan depth",
+            value: "18'-4\" = 5.588 m (220 in x 25.4 mm)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, floor plan overall dimension string (LOC hi0934; full-resolution read 2026-12-25)",
+        },
+        scarpa.model.SourceFact {
+            id: "lanai-length",
+            description: "Length chain, first segment: lanai",
+            value: "5'-0 3/4\" = 1.54305 m (60.75 in)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, floor plan length chain (sums to 36'-6 1/2\" with the main block and garage)",
+        },
+        scarpa.model.SourceFact {
+            id: "main-block-length",
+            description: "Length chain, second segment: living/kitchen/bedroom block",
+            value: "21'-5 3/4\" = 6.54685 m (257.75 in)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, floor plan length chain (sums to 36'-6 1/2\" with the lanai and garage)",
+        },
+        scarpa.model.SourceFact {
+            id: "garage-length",
+            description: "Length chain, third segment: garage",
+            value: "10'-0\" = 3.048 m (120 in)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, floor plan length chain (sums to 36'-6 1/2\" with the lanai and main block)",
+        },
+        scarpa.model.SourceFact {
+            id: "depth-band-lower",
+            description: "Depth chain, lower band by the lanai",
+            value: "5'-3\" = 1.6002 m (63 in)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, floor plan depth chain (sums to 18'-4\" with the middle and upper bands)",
+        },
+        scarpa.model.SourceFact {
+            id: "depth-band-middle",
+            description: "Depth chain, middle band",
+            value: "4'-9 1/2\" = 1.4605 m (57.5 in)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, floor plan depth chain (sums to 18'-4\" with the lower and upper bands)",
+        },
+        scarpa.model.SourceFact {
+            id: "depth-band-upper",
+            description: "Depth chain, upper/bedroom band",
+            value: "8'-3 1/2\" = 2.5273 m (99.5 in)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, floor plan depth chain (sums to 18'-4\" with the lower and middle bands)",
+        },
+        scarpa.model.SourceFact {
+            id: "wall-height",
+            description: "Wall height (raised living floor to wall plate), cross section B",
+            value: "7'-10\" = 2.3876 m (94 in)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, cross section B wall height string",
+        },
+        scarpa.model.SourceFact {
+            id: "ridge-height",
+            description: "Height to top of ridge above the lower (garage/basement) datum, cross section B",
+            value: "16'-3 1/2\" = 4.9657 m (195.5 in)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, cross section B height string",
+        },
+        scarpa.model.SourceFact {
+            id: "eave-overhang",
+            description: "Eave overhang, cross section B",
+            value: "2'-4 1/2\" = 0.7239 m (28.5 in)",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, cross section B eave dimension string",
+        },
+        scarpa.model.SourceFact {
+            id: "roof-pitch",
+            description: "Roof pitch, cross section B",
+            value: "6/12 (rise 0.5 per run 1; half-depth rise 0.5 x 9'-2\" = 4'-7\")",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, cross section B roof pitch mark",
+        },
+        scarpa.model.SourceFact {
+            id: "roof-material",
+            description: "Roof finish noted on cross section B",
+            value: "corrugated metal roof",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, section notes (also notes board-and-batten ceiling, not modelled)",
+        },
+        scarpa.model.SourceFact {
+            id: "wall-cladding-note",
+            description: "Wall cladding noted on longitudinal section A",
+            value: "wood boards cladding",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, longitudinal section A note",
+        },
+        scarpa.model.SourceFact {
+            id: "floor-finish-note",
+            description: "Floor finishes noted on the floor plan room labels",
+            value: "lanai, living room, kitchen and bedrooms: wood floor; garage: concrete",
+            basis: .PublishedFact,
+            source: "HABS HI-547 sheet 2 of 3, floor plan room labels 100-106",
+        },
+        scarpa.model.SourceFact {
+            id: "wall-thickness",
+            description: "Wall thickness inside the overall outline",
+            value: "0.1524 m (6 in nominal), single wood-cladding surface recipe; build-up not published",
+            basis: .Estimate,
+            source: "ESTIMATE: wall thickness is not printed on HI-547 sheet 2; 6 in nominal assumed until the 14 HABS data pages are read",
+        },
+        scarpa.model.SourceFact {
+            id: "raised-floor-structure",
+            description: "Raised wood floor slab structure depth",
+            value: "0.150 m",
+            basis: .Estimate,
+            source: "ESTIMATE: floor structure depth is not printed on HI-547 sheet 2; placeholder for the raised floor",
+        },
+        scarpa.model.SourceFact {
+            id: "garage-slab-thickness",
+            description: "Garage concrete slab thickness",
+            value: "0.100 m",
+            basis: .Estimate,
+            source: "ESTIMATE: slab thickness is not printed on HI-547 sheet 2; placeholder for the garage floor",
+        },
+        scarpa.model.SourceFact {
+            id: "opening-door-lanai",
+            description: "Lanai-side exterior door opening: width, height and sill at the raised floor",
+            value: "0.900 x 2.050 m at x 0.350-1.250 m in the lanai band",
+            basis: .Estimate,
+            source: "ESTIMATE: section A notes lanai/living room/kitchen doors but no door size is printed; size and position are placeholders",
+        },
+        scarpa.model.SourceFact {
+            id: "opening-window-minus-y",
+            description: "Window in the -Y wall: width, height and sill above the raised floor",
+            value: "0.900 x 1.200 m, sill 0.900 m, at x 4.000-4.900 m",
+            basis: .Estimate,
+            source: "ESTIMATE: no window dimension or count was verified from HI-547 sheet 2; placeholder to exercise the opening schedule",
+        },
+        scarpa.model.SourceFact {
+            id: "opening-window-plus-y",
+            description: "Window in the +Y wall: width, height and sill above the raised floor",
+            value: "0.900 x 1.200 m, sill 0.900 m, at x 5.500-6.400 m",
+            basis: .Estimate,
+            source: "ESTIMATE: no window dimension or count was verified from HI-547 sheet 2; placeholder to exercise the opening schedule",
+        },
+        scarpa.model.SourceFact {
+            id: "roof-mass",
+            description: "Gable roof band below the published roof planes (0.100 m vertical thickness) with eave soffits and triangular gable-end walls (wall thickness) closing the gable; no roof build-up layers are represented",
+            value: "roof band 0.100 m vertical thickness; gable-end walls 0.1524 m thick; single corrugated-metal surface recipe",
+            basis: .Estimate,
+            source: "ESTIMATE: roof structure thickness and gable-end wall thickness are not printed on HI-547 sheet 2; placeholder under the published roof planes",
+        },
+    ]
+}
+
+pub fn hapco_house_26_4() -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let materials: Vec<scarpa.fields.Material> = [
+        hapco_material("wood-cladding", "Wood boards cladding (HABS HI-547 sheet 2 note)", 0.13, 40.0, 6.0),
+        hapco_material("corrugated-metal", "Corrugated metal roof (HABS HI-547 sheet 2 note)", 45.0, 30.0, 12.0),
+        hapco_material("wood-floor", "Wood floor (HABS HI-547 sheet 2 room note)", 0.15, 35.0, 6.0),
+        hapco_material("concrete", "Concrete garage floor (HABS HI-547 sheet 2 room note)", 1.6, 65.0, 22.0),
+        hapco_material("clear-glass", "Clear-glass infill placeholder (estimate; not a glazed-unit specification)", 0.96, 42.0, 8.5),
+    ]
+    let store = scarpa.ecs.Store.empty()
+    let wall_mat: Vec<str> = ["wood-cladding"]
+    let wall_thick: Vec<i64> = [HAPCO_WALL_THICKNESS_UM]
+
+    // Perimeter walls: outer faces on the printed 36'-6 1/2" x 18'-4" rectangle,
+    // from the raised living floor to the wall plate (7'-10" = 2.3876 m tall).
+    // The +Y wall and the end walls carry no openings in the published facts;
+    // openings hosted below are labelled ESTIMATE placeholders.
+    let minus_y_openings: Vec<HouseOpening> = [
+        house_opening("door-lanai", .Door, 350_000, HAPCO_RAISED_FLOOR_UM, 900_000, 2_050_000),
+        house_opening("window-minus-y", .Window, 4_000_000, HAPCO_RAISED_FLOOR_UM + 900_000, 900_000, 1_200_000),
+    ]
+    hapco_wall(mut store, "wall-minus-y", .Wall, 0, 0, HAPCO_LENGTH_UM, HAPCO_WALL_THICKNESS_UM, HAPCO_RAISED_FLOOR_UM, HAPCO_PLATE_UM, wall_mat, wall_thick, minus_y_openings)?
+    let plus_y_openings: Vec<HouseOpening> = [
+        house_opening("window-plus-y", .Window, 5_500_000, HAPCO_RAISED_FLOOR_UM + 900_000, 900_000, 1_200_000),
+    ]
+    hapco_wall(mut store, "wall-plus-y", .Wall, 0, HAPCO_DEPTH_UM - HAPCO_WALL_THICKNESS_UM, HAPCO_LENGTH_UM, HAPCO_DEPTH_UM, HAPCO_RAISED_FLOOR_UM, HAPCO_PLATE_UM, wall_mat, wall_thick, plus_y_openings)?
+    hapco_wall(mut store, "wall-minus-x", .Wall, 0, HAPCO_WALL_THICKNESS_UM, HAPCO_WALL_THICKNESS_UM, HAPCO_DEPTH_UM - HAPCO_WALL_THICKNESS_UM, HAPCO_RAISED_FLOOR_UM, HAPCO_PLATE_UM, wall_mat, wall_thick, [])?
+    hapco_wall(mut store, "wall-plus-x", .Wall, HAPCO_LENGTH_UM - HAPCO_WALL_THICKNESS_UM, HAPCO_WALL_THICKNESS_UM, HAPCO_LENGTH_UM, HAPCO_DEPTH_UM - HAPCO_WALL_THICKNESS_UM, HAPCO_RAISED_FLOOR_UM, HAPCO_PLATE_UM, wall_mat, wall_thick, [])?
+
+    // Floors: the raised wood floor over the lanai + main block band, and the
+    // lower concrete garage slab under the 10'-0" garage band (top = the
+    // garage floor datum 0.000; both slab thicknesses are labelled ESTIMATEs).
+    let raised_end_x = HAPCO_LANAI_UM + HAPCO_MAIN_UM
+    hapco_slab(
+        mut store, "floor-raised",
+        0, 0, raised_end_x, HAPCO_DEPTH_UM,
+        HAPCO_RAISED_FLOOR_UM - HAPCO_FLOOR_THICKNESS_UM, HAPCO_RAISED_FLOOR_UM,
+        ["wood-floor"], [HAPCO_FLOOR_THICKNESS_UM],
+    )?
+    hapco_slab(
+        mut store, "floor-garage",
+        raised_end_x, 0, HAPCO_LENGTH_UM, HAPCO_DEPTH_UM,
+        -HAPCO_GARAGE_SLAB_UM, 0,
+        ["concrete"], [HAPCO_GARAGE_SLAB_UM],
+    )?
+
+    // Gable roof: the closed 6/12 roof-band profile in (y, z) extruded along +X
+    // across the full 36'-6 1/2" length (top planes through plate and ridge,
+    // 2'-4 1/2" eave overhangs), plus the two triangular gable-end walls
+    // closing the ends under the roof-band underside.
+    let roof_tree = single_node_tree(scarpa.geometry.Operation.ProfileExtrusion {
+        profile: hapco_roof_profile(),
+        axis: .HorizontalX,
+        base_um: 0,
+        length_um: HAPCO_LENGTH_UM,
+    })?
+    hapco_profile(mut store, "roof-gable", .Roof, roof_tree, .Vertical, .NegativeY, ["corrugated-metal"], [HAPCO_ROOF_THICKNESS_UM])
+    let gable_minus_tree = single_node_tree(scarpa.geometry.Operation.ProfileExtrusion {
+        profile: hapco_gable_profile(),
+        axis: .HorizontalX,
+        base_um: 0,
+        length_um: HAPCO_WALL_THICKNESS_UM,
+    })?
+    hapco_profile(mut store, "gable-minus-x", .Wall, gable_minus_tree, .Vertical, .NegativeY, wall_mat, wall_thick)
+    let gable_plus_tree = single_node_tree(scarpa.geometry.Operation.ProfileExtrusion {
+        profile: hapco_gable_profile(),
+        axis: .HorizontalX,
+        base_um: HAPCO_LENGTH_UM - HAPCO_WALL_THICKNESS_UM,
+        length_um: HAPCO_WALL_THICKNESS_UM,
+    })?
+    hapco_profile(mut store, "gable-plus-x", .Wall, gable_plus_tree, .Vertical, .NegativeY, wall_mat, wall_thick)
+
+    // Declared plan zones (declared spaces with authored footprints, NOT
+    // rooms): the two floor plates printed by the length chain. Room layout
+    // waits on the 14 HABS data pages.
+    let raised_footprint = rect_footprint(0, 0, raised_end_x, HAPCO_DEPTH_UM, [])?
+    let garage_footprint = rect_footprint(raised_end_x, 0, HAPCO_LENGTH_UM, HAPCO_DEPTH_UM, [])?
+    store.entities.push(scarpa.ecs.Entity { id: "zone-raised-floor", kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("zone-raised-floor", scarpa.contracts.Space {
+        id: "zone-raised-floor",
+        name: "Raised floor zone: lanai and main block (declared plan zone)",
+        boundary_ids: ["floor-raised", "wall-minus-y", "wall-plus-y", "wall-minus-x"],
+        closure: .DeclaredBoundaries,
+        footprint: .Some(raised_footprint),
+        level_id: .Some("living"),
+    }))
+    store.entities.push(scarpa.ecs.Entity { id: "zone-garage", kind: .Space, kernels: [] })
+    store.spaces.push(scarpa.ecs.record("zone-garage", scarpa.contracts.Space {
+        id: "zone-garage",
+        name: "Garage band zone (declared plan zone)",
+        boundary_ids: ["floor-garage", "wall-minus-y", "wall-plus-y", "wall-plus-x"],
+        closure: .DeclaredBoundaries,
+        footprint: .Some(garage_footprint),
+        level_id: .Some("garage"),
+    }))
+
+    // Level hosting and plan-band alignment references (declared, never inferred).
+    let level_refs: Vec<scarpa.ecs.Entry<str>> = [
+        scarpa.ecs.record("floor-garage", "garage"),
+        scarpa.ecs.record("floor-raised", "living"),
+        scarpa.ecs.record("wall-minus-y", "living"),
+        scarpa.ecs.record("wall-plus-y", "living"),
+        scarpa.ecs.record("wall-minus-x", "living"),
+        scarpa.ecs.record("wall-plus-x", "living"),
+        scarpa.ecs.record("gable-minus-x", "plate"),
+        scarpa.ecs.record("gable-plus-x", "plate"),
+        scarpa.ecs.record("roof-gable", "plate"),
+    ]
+    for entry in level_refs { store.level_refs.push(entry.clone()) }
+    let grid_refs: Vec<scarpa.ecs.Entry<scarpa.datums.GridRef>> = [
+        scarpa.ecs.record("wall-minus-x", scarpa.datums.GridRef { grid_id: "x", axis_label: "A" }),
+        scarpa.ecs.record("floor-raised", scarpa.datums.GridRef { grid_id: "x", axis_label: "B" }),
+        scarpa.ecs.record("floor-garage", scarpa.datums.GridRef { grid_id: "x", axis_label: "C" }),
+        scarpa.ecs.record("wall-plus-x", scarpa.datums.GridRef { grid_id: "x", axis_label: "D" }),
+        scarpa.ecs.record("wall-minus-y", scarpa.datums.GridRef { grid_id: "y", axis_label: "1" }),
+        scarpa.ecs.record("wall-plus-y", scarpa.datums.GridRef { grid_id: "y", axis_label: "4" }),
+    ]
+    for entry in grid_refs { store.grid_refs.push(entry.clone()) }
+    store.reindex()?
+
+    // Datum stack from the printed heights: the lower (garage/basement) datum
+    // 0.000, the derived raised living floor (+1.1811 m), the derived wall
+    // plate (+3.5687 m) and the published ridge (+4.9657 m).
+    let levels: Vec<scarpa.datums.Level> = [
+        scarpa.datums.Level { id: "garage", name: "Garage floor (lower datum)", elevation_um: 0, storey_height_um: .Some(HAPCO_RAISED_FLOOR_UM) },
+        scarpa.datums.Level { id: "living", name: "Raised living floor", elevation_um: HAPCO_RAISED_FLOOR_UM, storey_height_um: .Some(HAPCO_WALL_HEIGHT_UM) },
+        scarpa.datums.Level { id: "plate", name: "Wall plate", elevation_um: HAPCO_PLATE_UM, storey_height_um: .Some(HAPCO_RIDGE_HEIGHT_UM - HAPCO_PLATE_UM) },
+        scarpa.datums.Level { id: "ridge", name: "Roof ridge", elevation_um: HAPCO_RIDGE_HEIGHT_UM, storey_height_um: .None },
+    ]
+    // Plan-band datums from the two printed chains (reconstruction grid labels,
+    // not HABS grid bubbles).
+    let grids: Vec<scarpa.datums.Grid> = [
+        scarpa.datums.Grid {
+            id: "x",
+            name: "HABS HI-547 length chain (lines parallel to Y): lanai 5'-0 3/4\" | main 21'-5 3/4\" | garage 10'-0\"",
+            direction_millidegrees: 270_000,
+            origin_um: level_point(0, 0),
+            spacing_um: .None,
+            axes: [
+                scarpa.datums.GridAxis { label: "A", offset_um: 0 },
+                scarpa.datums.GridAxis { label: "B", offset_um: HAPCO_LANAI_UM },
+                scarpa.datums.GridAxis { label: "C", offset_um: raised_end_x },
+                scarpa.datums.GridAxis { label: "D", offset_um: HAPCO_LENGTH_UM },
+            ],
+        },
+        scarpa.datums.Grid {
+            id: "y",
+            name: "HABS HI-547 depth chain (lines parallel to X): 5'-3\" | 4'-9 1/2\" | 8'-3 1/2\"",
+            direction_millidegrees: 0,
+            origin_um: level_point(0, 0),
+            spacing_um: .None,
+            axes: [
+                scarpa.datums.GridAxis { label: "1", offset_um: 0 },
+                scarpa.datums.GridAxis { label: "2", offset_um: HAPCO_BAND_LOWER_UM },
+                scarpa.datums.GridAxis { label: "3", offset_um: HAPCO_BAND_LOWER_UM + HAPCO_BAND_MIDDLE_UM },
+                scarpa.datums.GridAxis { label: "4", offset_um: HAPCO_DEPTH_UM },
+            ],
+        },
+    ]
+    let house = scarpa.model.Building {
+        schema_version: scarpa.model.CURRENT_SCHEMA_VERSION,
+        id: "hapco-house-26-4",
+        name: "HAPCo House No. 26-4 (HABS HI-547): documented reconstruction from published dimensions, not a survey",
+        materials: materials,
+        entities: store,
+        site: scarpa.analysis.Site {
+            location: "644 Lanai Avenue, Lanai City, Maui County, HI (HABS HI-547); site coordinates and north are not declared — not a survey",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+        levels: levels,
+        grids: grids,
+        source_facts: hapco_source_facts(),
+    }
+    house.validate()?
+    house
+}

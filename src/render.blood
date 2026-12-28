@@ -38,15 +38,17 @@ const FRAME: str = "#CBC4B6"
 pub const SHEET_CELL_FILL: str = "#FFFFFF"
 
 /// Orthographic view requests. `Axonometric`, `Top` (the uncut straight-down
-/// `TopProjection`) and `Elevation` (the direction -Y `DirectionalElevation`)
-/// are uncut projections. `PlanCut` and `SectionCut` are real cut views
-/// resolved against declared levels/grids; bare `Plan`/`Section` are
-/// incomplete reserved requests that fail typed and are never drawn.
+/// `TopProjection`) and the directional elevations (`Elevation`, direction
+/// -Y; `ElevationFrom`, one of the four cardinal sides) are uncut
+/// projections. `PlanCut` and `SectionCut` are real cut views resolved
+/// against declared levels/grids; bare `Plan`/`Section` are incomplete
+/// reserved requests that fail typed and are never drawn.
 @derive(std.Eq)
 pub enum View {
     Axonometric,
     Top,
     Elevation,
+    ElevationFrom { side: scarpa.scene.ElevationSide },
     Plan,
     Section,
     PlanCut { level_id: str, cut_height_um: i64 },
@@ -58,19 +60,29 @@ pub fn parse_view(name: str) -> Option<View> {
 }
 
 /// Parse a CLI render view specification:
-/// - `axonometric`, `top`, `elevation`
+/// - `axonometric`, `top`, `elevation`, `elevation:<+x|-x|+y|-y>` (bare
+///   `elevation` is the direction -Y view; the explicit forms name the side
+///   whose outward normal is the direction, e.g. `elevation:+x` sees the +X
+///   side looking toward -X)
 /// - `plan:<level_id>[:<cut_height_mm>]` (default cut height 1200 mm)
 /// - `section:<x|y>:<offset_mm>:<+x|-x|+y|-y>` (look direction)
 ///   where the section keeps geometry beyond the plane from the viewer and
 ///   the cut face looks toward the named direction.
 /// Bare `plan`/`section` parse to the incomplete reserved requests, which
-/// fail typed at render time. Unknown names return None.
+/// fail typed at render time. Unknown names and unknown or malformed
+/// elevation directions return None (a CLI usage error, exit 2).
 pub fn parse_view_spec(spec: str) -> Option<View> {
     match parse_view(spec) {
         .Some(view) => return .Some(view),
         .None => {},
     }
     let parts = spec.split(":")
+    if parts.len() == 2 && parts[0] == "elevation" {
+        match scarpa.scene.parse_elevation_side(parts[1]) {
+            .Some(side) => return .Some(.ElevationFrom { side: side }),
+            .None => return .None,
+        }
+    }
     if parts.len() == 2 || parts.len() == 3 {
         if parts[0] == "plan" {
             let level_id = parts[1].clone()
@@ -127,6 +139,7 @@ pub fn View.label(view: View) -> str {
         .Axonometric => "axonometric",
         .Top => "top",
         .Elevation => "elevation",
+        .ElevationFrom { side } => "elevation:${side.tag()}",
         .Plan => "plan",
         .Section => "section",
         .PlanCut { level_id, cut_height_um } => "plan:${level_id}:${cut_height_um / 1000}mm",
@@ -147,6 +160,7 @@ pub fn View.definition(view: View) -> scarpa.scene.ViewDefinition {
         .Axonometric => scarpa.scene.view_axonometric(),
         .Top => scarpa.scene.view_top_projection(),
         .Elevation => scarpa.scene.view_directional_elevation_negative_y(),
+        .ElevationFrom { side } => scarpa.scene.view_directional_elevation(side),
         .Plan => scarpa.scene.view_plan_reserved(),
         .Section => scarpa.scene.view_section_reserved(),
         .PlanCut { .. } => scarpa.scene.view_plan_reserved(),
@@ -1476,7 +1490,13 @@ pub fn render_view_panel(scene: scarpa.scene.Scene, view: scarpa.scene.ViewDefin
     if need_w > rect_w - 0.5 || need_h > rect_h - 0.5 {
         fail .Unsupported { feature: "sheet view scale", detail: "view ${view.view_id} needs ${fmt_fixed(need_w, 1)} x ${fmt_fixed(need_h, 1)} mm at 1:${scale_denominator} and does not fit its ${fmt_fixed(rect_w, 1)} x ${fmt_fixed(rect_h, 1)} mm panel; use a larger scale denominator or fewer panels" }
     }
-    let ox = rect_x + (rect_w - need_w) * 0.5 - min_u * mm_per_m
+    // The projector subtracts `min_u`/`max_v` inside projection (project_x,
+    // project_point_m, screen_poly_from_scene all read `projector.min_u` and
+    // `projector.max_v`), so the origin offset here must NOT subtract `min_u`
+    // again: doing so shifted any panel whose projected u had a negative
+    // minimum right by |min_u| * mm_per_m and pushed geometry past its panel
+    // border. `render_scene`'s own `ox` has the same form.
+    let ox = rect_x + (rect_w - need_w) * 0.5
     let oy = rect_y + (rect_h - need_h) * 0.5
     let projector = Projector {
         rx: view.right.x, ry: view.right.y, rz: view.right.z,

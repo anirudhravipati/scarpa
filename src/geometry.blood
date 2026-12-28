@@ -142,6 +142,12 @@ pub struct AnalyticSample {
 pub enum Representation {
     Nominal,
     AsBuilt { survey_id: str, observed_at_utc_epoch_seconds: i64, provenance: scarpa.analysis.InputProvenance },
+    /// Geometry authored from published dimensions: a documented
+    /// reconstruction, not a survey. `source` cites the published record the
+    /// reconstruction comes from; the building's `source_facts` ledger
+    /// carries the cited published facts and the labelled estimates. Never
+    /// labelled nominal or surveyed.
+    DocumentedReconstruction { source: str },
 }
 
 @derive(std.Json, std.Eq)
@@ -414,6 +420,11 @@ pub fn SourceRecipe.validate_metadata_with_limit(source: SourceRecipe, max_nodes
         .AsBuilt { survey_id, provenance, .. } => {
             if survey_id.is_empty() { fail .InvalidModel { detail: "as-built source requires a survey ID" } }
             provenance.validate()?
+        },
+        .DocumentedReconstruction { source: citation } => {
+            if citation.trim().is_empty() {
+                fail .InvalidModel { detail: "a documented-reconstruction source requires a nonempty published-source citation" }
+            }
         },
     }
 }

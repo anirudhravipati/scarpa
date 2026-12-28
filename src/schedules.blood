@@ -56,22 +56,19 @@ pub fn ScheduleKind.title(kind: ScheduleKind) -> str {
 
 // ------------------------------------------------------------- register ----
 
-/// True when every geometry source declares the nominal representation (no
-/// surveyed as-built data). A nominal model has no surveyed facts.
+/// True only when every geometry source declares the nominal representation
+/// (no surveyed as-built data and no documented reconstruction). A nominal
+/// model has no surveyed or published facts.
 pub fn model_is_nominal(building: scarpa.model.Building) -> bool {
-    for entry in building.entities.geometry {
-        match entry.value.source.representation {
-            .Nominal => {},
-            .AsBuilt { .. } => return false,
-        }
-    }
-    true
+    scarpa.model.model_source(building) == .Nominal
 }
 
-/// Core-owned register line: FACTS/DERIVED/ESTIMATES with the count of
-/// numeric model-derived values printed on the output. FACTS is 0 because a
-/// nominal model asserts no surveyed fact; ESTIMATES is 0 because every value
-/// is computed from the evaluated model rather than estimated.
+/// Core-owned register line for a nominal or as-built model: FACTS/DERIVED/
+/// ESTIMATES with the count of numeric model-derived values printed on the
+/// output. FACTS is 0 because a nominal model asserts no surveyed fact and an
+/// as-built survey is not counted by this milestone; ESTIMATES is 0 because
+/// every nominal value is computed from the evaluated model. A documented
+/// reconstruction uses `register_line_for` instead (never this line).
 pub fn register_line(derived: u64, nominal: bool) -> str {
     let face = if nominal {
         "derived from the declared nominal model — not a survey and not the real building"
@@ -79,6 +76,24 @@ pub fn register_line(derived: u64, nominal: bool) -> str {
         "model includes as-built survey representation; surveyed facts are not counted by this output, so FACTS stays 0"
     }
     "FACTS 0 / DERIVED $derived / ESTIMATES 0; $face"
+}
+
+/// Core-owned register line branched on the model's declared source, for any
+/// schedule output. Nominal and as-built wording is unchanged from Phase 2.
+/// A documented reconstruction prints the declared provenance ledger counts
+/// (`FACTS k` published-fact entries, `ESTIMATES e` estimate entries) with the
+/// canonical suffix `reconstruction from published dimensions — not a survey;
+/// not the real building`; DERIVED is always the numeric model-derived values
+/// printed on this output.
+pub fn register_line_for(building: scarpa.model.Building, derived: u64) -> str {
+    match scarpa.model.model_source(building) {
+        .Nominal => register_line(derived, model_is_nominal(building)),
+        .AsBuilt => register_line(derived, false),
+        .DocumentedReconstruction => {
+            let (facts, estimates) = scarpa.model.source_fact_counts(building)
+            "FACTS ${facts} / DERIVED $derived / ESTIMATES ${estimates}; reconstruction from published dimensions — not a survey; not the real building"
+        },
+    }
 }
 
 pub fn xml_escape(text: str) -> str fails { scarpa.model.ModelError } {
@@ -583,7 +598,7 @@ pub fn schedule_derived_count(building: scarpa.model.Building, kind: ScheduleKin
 /// Register line for one schedule output (same text the output carries).
 pub fn schedule_register_line(building: scarpa.model.Building, kind: ScheduleKind) -> str fails { scarpa.model.ModelError } {
     let derived = schedule_derived_count(building, kind)?
-    register_line(derived, model_is_nominal(building))
+    register_line_for(building, derived)
 }
 
 // ------------------------------------------------------------ text output ----
@@ -601,7 +616,7 @@ fn model_line(building: scarpa.model.Building) -> str {
     "Model: schema v${building.schema_version} | design ${design_digest(building)} | units: m, m2, m3 | values printed to 0.001"
 }
 
-fn basis_lines(building: scarpa.model.Building, kind: ScheduleKind, nominal: bool) -> Vec<str> {
+fn basis_lines(building: scarpa.model.Building, kind: ScheduleKind, source: scarpa.model.ModelSource) -> Vec<str> {
     let sentences: Vec<str> = []
     match kind {
         .Spaces => {
@@ -617,8 +632,10 @@ fn basis_lines(building: scarpa.model.Building, kind: ScheduleKind, nominal: boo
             sentences.push("Note: per-level totals sum the rows of each declared level; the unassigned bucket holds elements with no declared level.")
         },
     }
-    if !nominal {
-        sentences.push("Register note: the model includes as-built survey representation; surveyed facts are not counted by this schedule.")
+    match source {
+        .Nominal => {},
+        .AsBuilt => sentences.push("Register note: the model includes as-built survey representation; surveyed facts are not counted by this schedule."),
+        .DocumentedReconstruction => sentences.push("Register note: FACTS counts the published-fact entries declared in the model provenance ledger (each cited to its published source); ESTIMATES counts ledger entries declared as estimates; DERIVED counts the numeric model-derived values printed on this schedule."),
     }
     sentences.push("DERIVED counts the numeric model-derived values printed on this schedule; values are printed rounded to 0.001 (mm, 0.001 m2, 0.001 m3).")
     sentences
@@ -676,13 +693,13 @@ fn takeoff_level_total_line(total: LevelTotal) -> str {
 }
 
 fn header_lines(building: scarpa.model.Building, kind: ScheduleKind, derived: u64) -> Vec<str> {
-    let nominal = model_is_nominal(building)
+    let source = scarpa.model.model_source(building)
     let lines: Vec<str> = []
     lines.push("Scarpa schedule — ${kind.title()} [${kind.key()}]")
     lines.push("Building: ${building.id} — ${building.name}")
     lines.push(model_line(building))
-    for line in wrap_words(register_line(derived, nominal), 150) { lines.push("Register: ${line}") }
-    for line in basis_lines(building, kind, nominal) { for part in wrap_words(line, 150) { lines.push(part.clone()) } }
+    for line in wrap_words(register_line_for(building, derived), 150) { lines.push("Register: ${line}") }
+    for line in basis_lines(building, kind, source) { for part in wrap_words(line, 150) { lines.push(part.clone()) } }
     lines
 }
 
@@ -774,7 +791,7 @@ struct HeaderBlock {
 
 fn svg_header_lines(building: scarpa.model.Building, kind: ScheduleKind, derived: u64) -> HeaderBlock fails { scarpa.model.ModelError } {
     let out: Vec<str> = []
-    let nominal = model_is_nominal(building)
+    let source = scarpa.model.model_source(building)
     let title = "Scarpa schedule — ${kind.title()} [${kind.key()}]"
     out.push("<text x=\"28\" y=\"36\" font-size=\"20\" font-weight=\"700\" fill=\"${SVG_INK}\">${xml_escape(title)?}</text>")
     let y = 57.0
@@ -787,11 +804,11 @@ fn svg_header_lines(building: scarpa.model.Building, kind: ScheduleKind, derived
         out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"11.5\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
         y += 15.0
     }
-    for line in svg_wrap(register_line(derived, nominal), SVG_HEADER_TEXT_WIDTH, 11.5, false) {
+    for line in svg_wrap(register_line_for(building, derived), SVG_HEADER_TEXT_WIDTH, 11.5, false) {
         out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"11.5\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
         y += 15.0
     }
-    for sentence in basis_lines(building, kind, nominal) {
+    for sentence in basis_lines(building, kind, source) {
         for line in svg_wrap(sentence, SVG_HEADER_TEXT_WIDTH, 11.0, false) {
             out.push("<text x=\"28\" y=\"${scarpa.scene.fmt_fixed(y, 1)}\" font-size=\"11\" fill=\"${SVG_MUTED}\">${xml_escape(line)?}</text>")
             y += 14.0

@@ -8,7 +8,9 @@
 /// `FACTS 0 / DERIVED n / ESTIMATES 0; model-derived drawing from the
 /// declared nominal model — not a surveyed drawing` (branched honestly on the
 /// model representation: an as-built survey representation says so and is
-/// not counted as surveyed fact).
+/// not counted as surveyed fact; a documented reconstruction prints its
+/// declared ledger counts with `reconstruction from published dimensions — not
+/// a survey; not the real building`).
 ///
 /// Every value is computed from the evaluated model; there is no wall clock,
 /// date, timestamp, randomness or external asset, so the same building and
@@ -108,6 +110,18 @@ fn plan_level_name(building: scarpa.model.Building, level_id: str) -> str {
     }
 }
 
+/// Human panel caption for one elevation side. `NegativeY` keeps the
+/// original direction -Y caption; the other sides name the look direction
+/// and the side seen (the direction), never a compass claim.
+fn elevation_panel_caption(side: scarpa.scene.ElevationSide) -> str {
+    match side {
+        .NegativeY => "Elevation — looking toward +Y from -Y (direction -Y)",
+        .PositiveY => "Elevation — looking toward -Y from +Y (direction +Y)",
+        .PositiveX => "Elevation — looking toward -X from +X (direction +X)",
+        .NegativeX => "Elevation — looking toward +X from -X (direction -X)",
+    }
+}
+
 /// Human panel caption for one view request. Unknown plan levels fail typed
 /// through `View.resolve` before a caption is produced.
 fn view_panel_caption(building: scarpa.model.Building, view: scarpa.render.View, definition: scarpa.scene.ViewDefinition) -> str {
@@ -115,6 +129,7 @@ fn view_panel_caption(building: scarpa.model.Building, view: scarpa.render.View,
         .Axonometric => "Axonometric — isometric view",
         .Top => "Top projection — uncut straight down, not a plan cut",
         .Elevation => "Elevation — looking toward +Y from -Y (direction -Y)",
+        .ElevationFrom { side } => elevation_panel_caption(side),
         .Plan => "Plan — incomplete cut request",
         .Section => "Section — incomplete cut request",
         .PlanCut { level_id, cut_height_um } => {
@@ -447,7 +462,8 @@ fn check_sheet_spec(spec: SheetSpec) -> () fails { scarpa.model.ModelError } {
 /// asset or randomness is used. See the module comment for the register rule.
 pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSummary fails { scarpa.model.ModelError } {
     check_sheet_spec(spec)?
-    let nominal = scarpa.schedules.model_is_nominal(building)
+    let source = scarpa.model.model_source(building)
+    let (fact_count, estimate_count) = scarpa.model.source_fact_counts(building)
     let digest = design_digest(building)
     let design_hash = building.design_hash()
     // A schedule-only sheet needs no Scene (and must not fail on geometry a
@@ -560,10 +576,13 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
     }
 
     // Register line: derived count = view panels + embedded schedule values.
-    let register_text = if nominal {
-        "FACTS 0 / DERIVED ${derived_values} / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing"
-    } else {
-        "FACTS 0 / DERIVED ${derived_values} / ESTIMATES 0; model includes as-built survey representation; model-derived drawing, surveyed facts not counted"
+    // The wording branches honestly on the declared model source: nominal,
+    // as-built survey (facts not counted) or documented reconstruction (the
+    // declared provenance ledger counts with the canonical honesty suffix).
+    let register_text = match source {
+        .Nominal => "FACTS 0 / DERIVED ${derived_values} / ESTIMATES 0; model-derived drawing from the declared nominal model — not a surveyed drawing",
+        .AsBuilt => "FACTS 0 / DERIVED ${derived_values} / ESTIMATES 0; model includes as-built survey representation; model-derived drawing, surveyed facts not counted",
+        .DocumentedReconstruction => "FACTS ${fact_count} / DERIVED ${derived_values} / ESTIMATES ${estimate_count}; reconstruction from published dimensions — not a survey; not the real building",
     }
 
     // Titleblock column.
@@ -598,7 +617,11 @@ pub fn render_sheet(building: scarpa.model.Building, spec: SheetSpec) -> SheetSu
     mut_cursor += 5.0
 
     mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Project / building", "${building.id} — ${building.name}")?
-    let model_source = if nominal { "nominal source, not a surveyed building" } else { "includes as-built survey representation; surveyed facts not counted" }
+    let model_source = match source {
+        .Nominal => "nominal source, not a surveyed building",
+        .AsBuilt => "includes as-built survey representation; surveyed facts not counted",
+        .DocumentedReconstruction => "documented reconstruction from published dimensions — not a survey; not the real building",
+    }
     mut_cursor = label_block(mut tb, tx, mut_cursor, tb_inner_w, "Model", "schema v${building.schema_version} | design ${digest} | units: m, m2, m3 | ${model_source}")?
     let scale_value = if scale_summary.len() == 0 { "no view panels (schedules only)" } else {
         let joined = std.text.join(scale_summary, ", ")
