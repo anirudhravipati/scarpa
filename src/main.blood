@@ -760,6 +760,28 @@ fn bench_tenths(ns: u64) -> str {
     "${whole}.${frac}"
 }
 
+/// The breakdown instrument: one edit-type commit split into its four phases
+/// (design hash of the input, the family re-resolve, validation, design hash of
+/// the candidate), each timed once in-process with the monotonic clock. Prints
+/// one line per phase; it exists so a claim about where the 10k edit spends its
+/// time names an instrument.
+fn bench_breakdown(building: scarpa.model.Building, type_id: str, parameter: scarpa.families.TypeParameter, value_um: i64) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let t0 = std.sys.Clock.now()
+    let before = building.design_hash()
+    let t1 = std.sys.Clock.now()
+    let candidate = scarpa.families.set_type_parameter(building, type_id, parameter, value_um)?
+    let t2 = std.sys.Clock.now()
+    candidate.validate()?
+    let t3 = std.sys.Clock.now()
+    let after = candidate.design_hash()
+    let t4 = std.sys.Clock.now()
+    let changed = if after != before { "changed" } else { "same" }
+    emit_line("breakdown design-hash-before ${bench_tenths(t1 - t0)} ms")?
+    emit_line("breakdown resolve ${bench_tenths(t2 - t1)} ms")?
+    emit_line("breakdown validate ${bench_tenths(t3 - t2)} ms")?
+    emit_line("breakdown design-hash-after ${bench_tenths(t4 - t3)} ms (${changed})")?
+}
+
 fn bench_report(label: str, samples: Vec<u64>) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
     let sorted = samples.clone()
     sorted.sort()
@@ -794,6 +816,19 @@ fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, s
     }
     let building = load_diagnostic(path)?
     let caps = scarpa.sdk.Capabilities.committing(building.budget)
+    if workload == "breakdown" {
+        if arguments.len() != 6 {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench breakdown needs TYPE_ID PARAMETER VALUE_UM" }
+        }
+        let .Some(parameter) = scarpa.families.parse_type_parameter(arguments[4]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type PARAMETER must be length|width|depth|height|sill" }
+        }
+        let .Some(value_um) = parse_i64_text(arguments[5]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type VALUE_UM must be an integer number of micrometres within +/-1e15" }
+        }
+        bench_breakdown(building, arguments[3].clone(), parameter, value_um)?
+        return
+    }
     let command: scarpa.sdk.Command = if workload == "edit-type" {
         if arguments.len() != 6 {
             fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type needs TYPE_ID PARAMETER VALUE_UM" }
