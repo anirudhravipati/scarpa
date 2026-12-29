@@ -55,7 +55,8 @@ harness rather than committed here.
 
 Golden comparison budget (enforced by `P10-09`): 0.10 % differing pixels at
 DPR 1, per-channel tolerance 2; a state whose camera moved by 1° exceeds the
-budget (the harness control moves S1's yaw by 1° and measures ~6.3 %). The
+budget (the harness control moves S1's yaw by 1° and measures 10.62 % of
+pixels in the committed report — `golden_control_pct` 10.617). The
 goldens are valid only on the adapter recorded in their manifest; re-baseline
 with `scripts/design-eval.ps1 -UpdateGoldens` on a different machine.
 
