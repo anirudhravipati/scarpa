@@ -831,7 +831,7 @@ fn layout_viewport(req: &Request) -> [f64; 4] {
 }
 
 impl PreparedRender {
-    fn encode_frame(&self, write: bool) -> wgpu::CommandBuffer {
+    pub fn encode_frame(&self, write: bool) -> wgpu::CommandBuffer {
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         // ---- id pass (viewport-sized, R32Uint, item index + 1, 0 = none) ----
         if let Some(tb) = &self.tri_buf {

@@ -31,6 +31,7 @@ overall result FAIL for the milestone, exactly as the DC brief requires.
 No network access is used.
 """
 import argparse
+import ctypes
 import hashlib
 import http.server
 import json
@@ -974,10 +975,14 @@ def viewer_diff_rgb(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2]))
 
 
-def viewer_png_diff(a_path, b_path, tol=2):
-    """Return (differing_count, total, pct) of pixels where any channel differs by > tol."""
+def viewer_png_diff(a_path, b_path, tol=2, exclude=None):
+    """Return (differing_count, total, pct) of pixels where any channel differs by > tol.
+    `exclude` is an optional list of device-pixel rects (x0, y0, x1, y1) — chrome
+    overlays drawn over the viewport (legend panel, tooltip) that the golden did
+    not contain; pixels inside them are not compared (they are covered by their
+    own committed legend-region golden instead)."""
     Image = pillow()
-    from PIL import ImageChops
+    from PIL import ImageChops, ImageDraw
     a = Image.open(a_path).convert('RGB')
     b = Image.open(b_path).convert('RGB')
     if a.size != b.size:
@@ -986,9 +991,43 @@ def viewer_png_diff(a_path, b_path, tol=2):
     r, g, bl = diff.split()
     worst = ImageChops.lighter(ImageChops.lighter(r, g), bl)
     mask = worst.point(lambda v: 255 if v > tol else 0)
+    if exclude:
+        draw = ImageDraw.Draw(mask)
+        for (x0, y0, x1, y1) in exclude:
+            draw.rectangle([max(0, int(x0)), max(0, int(y0)), min(a.size[0] - 1, int(x1) - 1), min(a.size[1] - 1, int(y1) - 1)], fill=0)
     changed = mask.histogram()[255]
     total = a.size[0] * a.size[1]
     return (changed, total, 100.0 * changed / total, [list(mask.getbbox())] if mask.getbbox() else [])
+
+
+def viewer_overlay_device_rects(layout, dpr):
+    """Device-pixel rects (x0, y0, x1, y1) of the V1 legend overlay, from a
+    captured layout. The V0 goldens were captured before the legend returned,
+    so legend pixels are not compared with the V0 golden PNG: they are pinned
+    by their own `legend/<state>.legend.png` golden instead (P10-06). The
+    tooltip is V0 content and stays inside the golden comparison."""
+    out = []
+    if not layout:
+        return out
+    for reg in layout.get('regions', []):
+        if reg['id'] == 'legend':
+            rx = reg['rect_px']
+            out.append((int(math.floor(rx[0] * dpr)), int(math.floor(rx[1] * dpr)),
+                        int(math.ceil((rx[0] + rx[2]) * dpr)), int(math.ceil((rx[1] + rx[3]) * dpr))))
+    return out
+
+
+def viewer_strip_legend(layout):
+    """The layout with the V1 legend additions removed: the legend region, its
+    swatches, its `legend.*` texts and the `legend-toggle` hit target. Used to
+    compare a capture layout with a V0 golden layout (which had no legend) and,
+    for V1-authored goldens (S14), to compare the shared chrome exactly."""
+    out = json.loads(json.dumps(layout))
+    out['regions'] = [r for r in out.get('regions', []) if r['id'] != 'legend']
+    out['swatches'] = []
+    out['texts'] = [t for t in out.get('texts', []) if not t['id'].startswith('legend.')]
+    out['hit_targets'] = [h for h in out.get('hit_targets', []) if h['id'] != 'legend-toggle']
+    return out
 
 
 def viewer_grey_luma(hex_colour):
@@ -1182,7 +1221,19 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             if contrast(sw['keyline']['colour'], VIEWER_PANEL) < 3.0:
                 out.append('%s: swatch %s keyline contrast' % (rec['id'], sw['material_id']))
             label = find_text(layout, 'legend.name.' + mats[i])
-            if not label or label['text'] != mats[i]:
+            if label is not None:
+                label_text = label['text']
+            else:
+                # A label wider than the legend column wraps and is emitted as
+                # `legend.name.<id>[k]` lines; joined, the lines must equal the
+                # id verbatim (no truncation, no ellipsis, at most two lines).
+                parts = []
+                for k in range(2):
+                    part = find_text(layout, 'legend.name.%s[%d]' % (mats[i], k))
+                    if part is not None:
+                        parts.append(part['text'])
+                label_text = ''.join(parts) if parts else None
+            if label_text != mats[i]:
                 out.append('%s: legend label for %s missing or not verbatim' % (rec['id'], mats[i]))
             if abs(sw['rect_px'][2] - 14.0) > 0.01 or abs(sw['rect_px'][3] - 14.0) > 0.01:
                 out.append('%s: swatch %s is not 14x14' % (rec['id'], mats[i]))
@@ -2074,18 +2125,149 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                  'exact identity; +2 px (outline half + AA); ratio reported', pick_ok, 'metrics/viewer.json:P10-05')
 
     # -------------------------------------------------------------- P10-06 --
-    # V0 (principal direction, 2026-12-29): the legend panel is cut from the
-    # minimal viewer — the hover label carries the material id; the picture is
-    # the artifact. The legend check (swatches == Scene materials, 14x14
-    # swatches, keyline, 18-material fixture, collapsed count chip) is deferred
-    # to V1 with the window; it is reported NOT IMPLEMENTED, never faked.
+    # V1: the legend returns (the V0 cut is lifted). Open: a right-hand panel
+    # overlaid on the viewport edge lists every Scene material in canonical
+    # `Scene.palette` order — a 14x14 swatch (fill == Scene palette, hatch
+    # signature per the Phase 9 convention, 1 px ink keyline >= 3:1) and the
+    # material id verbatim (wrapped to at most two lines when too wide, never
+    # truncated). Collapsed: no swatches, a `Materials (n)` chip carrying the
+    # count in the top strip. A state that has not loaded a Scene (empty,
+    # error, loading) shows no legend at all.
     s8 = state_by_id('S8-legend-open-many-materials')
     s9 = state_by_id('S9-legend-collapsed-many-materials')
-    viewer['artefacts']['P10-06'] = {'deferred': 'V0: legend panel cut by principal direction; hover label carries material id; legend (swatches, chip) deferred to V1',
-                                     'S8_swatches': len(s8['layout']['swatches']) if s8 and s8['layout'] else None,
-                                     'S9_swatches': len(s9['layout']['swatches']) if s9 and s9['layout'] else None}
-    not_implemented(checks, 'P10-06', 'P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count',
-                    'V0 minimal viewer (principal direction 2026-12-29): legend panel cut — material id is in the hover label, face colour on the picture; the legend returns with the V1 window. S8/S9 captures still render (no legend), goldens committed')
+    s14 = state_by_id('S14-long-material-name')
+
+    def legend_applies(rec):
+        return rec['state_json'].get('phase', 'ready') == 'ready' and len(rec['building_json'].get('materials', [])) >= 1
+
+    legend_problems = []
+    legend_rows = []
+    legend_open_states = 0
+    legend_collapsed_states = 0
+    for r in viewer['states']:
+        if r['layout'] is None:
+            legend_problems.append('%s: layout missing' % r['id'])
+            continue
+        collapsed = r['state_json'].get('legend', 'open') == 'collapsed'
+        if not legend_applies(r):
+            if find_region(r['layout'], 'legend') is not None:
+                legend_problems.append('%s: legend region shown for a state with no loaded materials (%s)' % (r['id'], r['state_json'].get('phase')))
+            if r['layout']['swatches']:
+                legend_problems.append('%s: %d swatch(es) shown for a state with no loaded materials' % (r['id'], len(r['layout']['swatches'])))
+            if any(t['id'].startswith('legend.') for t in r['layout']['texts']):
+                legend_problems.append('%s: legend text shown for a state with no loaded materials' % r['id'])
+            legend_rows.append({'id': r['id'], 'legend': 'hidden', 'problems': []})
+            continue
+        probs = legend_problems_for(r)
+        if collapsed:
+            legend_collapsed_states += 1
+        else:
+            legend_open_states += 1
+        legend_rows.append({'id': r['id'], 'legend': 'collapsed' if collapsed else 'open',
+                            'materials': len(r['building_json'].get('materials', [])),
+                            'swatches': len(r['layout']['swatches']), 'problems': probs[:6]})
+        legend_problems += probs
+    # The 18-material fixture must be complete: S8 open lists all 18 swatches,
+    # S9 collapsed carries the count `Materials (18)`, S14 wraps a 60-character
+    # id verbatim over two lines.
+    s8_mats = len(s8['building_json'].get('materials', [])) if s8 else 0
+    s8_swatches = len(s8['layout']['swatches']) if s8 and s8['layout'] else -1
+    if s8_mats != 18:
+        legend_problems.append('S8 fixture has %d materials, the 18-material fixture is required' % s8_mats)
+    if s8_swatches != 18:
+        legend_problems.append('S8 open legend lists %d swatches for 18 materials' % s8_swatches)
+    s14_lines = 0
+    s14_wrapped = False
+    if s14 and s14['layout']:
+        long_id = 'fire-resistant-acoustic-insulation-board-with-foil-facing-01'
+        for k in range(2):
+            t = find_text(s14['layout'], 'legend.name.%s[%d]' % (long_id, k))
+            if t is not None:
+                s14_lines += 1
+        s14_wrapped = s14_lines == 2 and len(s14['layout']['swatches']) == 18
+        if not s14_wrapped:
+            legend_problems.append('S14 long material name: %d wrapped line(s), %d swatches' % (s14_lines, len(s14['layout']['swatches'])))
+    # Positive controls: the same legend predicate must flag a tampered S8/S9.
+    legend_controls = []
+
+    def legend_control(name, base, mutate):
+        if not base or not base['layout']:
+            legend_controls.append((name, False))
+            return
+        fake = {'id': base['id'], 'layout': json.loads(json.dumps(base['layout'])),
+                'building_json': base['building_json'], 'state_json': base['state_json']}
+        try:
+            mutate(fake['layout'])
+        except Exception:
+            legend_controls.append((name, False))
+            return
+        legend_controls.append((name, bool(legend_problems_for(fake))))
+
+    legend_control('swatch fill != Scene palette', s8, lambda L: L['swatches'][0].__setitem__('fill', '#123456'))
+    legend_control('swatch hatch signature', s8, lambda L: L['swatches'][3].__setitem__('hatch', 'cross:0'))
+    legend_control('swatch keyline contrast', s8, lambda L: L['swatches'][2]['keyline'].__setitem__('colour', '#EEEEEE'))
+    legend_control('label not verbatim', s8, lambda L: [t.__setitem__('text', t['text'][:-1]) for t in L['texts'] if t['id'] == 'legend.name.brick'])
+    legend_control('collapsed chip count', s9, lambda L: [t.__setitem__('text', 'Materials (17)') for t in L['texts'] if t['id'] == 'legend.chip'])
+    legend_control('collapsed legend still lists swatches', s9, lambda L: L['swatches'].append(dict(s8['layout']['swatches'][0]) if s8 and s8['layout'] else {}))
+    legend_control('missing swatch', s8, lambda L: L['swatches'].pop())
+    legend_ctrl_ok = all(ok for _, ok in legend_controls)
+    # Pinned legend-region golden: the V0 state goldens predate the legend and
+    # their legend area is excluded from the PNG comparison (P10-09), so the
+    # legend pixels themselves are pinned here — the crop of the `legend`
+    # region from each capture, `legend/<state>.legend.png`, compared exactly
+    # (tolerance 2, 0 px budget). Control: a legend crop with a tampered pixel
+    # must be flagged by the same comparison.
+    legend_gold_problems = []
+    legend_gold_rows = []
+    legend_gold_dir = os.path.join(VIEWER_GOLDENS, 'legend')
+    legend_gold_ctrl = False
+    Image = pillow()
+    for r in viewer['states']:
+        rects = viewer_overlay_device_rects(r.get('layout'), r['dpr'])
+        if not rects or not r['png'] or not os.path.exists(r['png']):
+            continue
+        gpath = os.path.join(legend_gold_dir, r['id'] + '.legend.png')
+        crop = Image.open(r['png']).convert('RGB').crop(rects[0])
+        written = False
+        if not os.path.exists(gpath) or update_goldens:
+            os.makedirs(legend_gold_dir, exist_ok=True)
+            crop.save(gpath)
+            written = True
+            legend_gold_rows.append({'id': r['id'], 'path': gpath, 'written': True})
+        if not written:
+            tmp = os.path.join(root, 'legend-%s.legend.png' % r['id'])
+            crop.save(tmp)
+            changed, total, pct, _ = viewer_png_diff(gpath, tmp, tol=2)
+            legend_gold_rows.append({'id': r['id'], 'path': gpath, 'changed_px': changed, 'pixels': total})
+            if changed != 0:
+                legend_gold_problems.append('%s: legend-region golden differs by %d px' % (r['id'], changed))
+        if r['id'] == 'S8-legend-open-many-materials' and os.path.exists(gpath):
+            tampered = crop.copy()
+            tw, th = tampered.size
+            for yy in range(max(0, th // 2 - 2), min(th, th // 2 + 2)):
+                for xx in range(max(0, tw // 2 - 2), min(tw, tw // 2 + 2)):
+                    tampered.putpixel((xx, yy), (0, 0, 0))
+            tpath = os.path.join(root, 'legend-S8-tampered.legend.png')
+            tampered.save(tpath)
+            changed, total, pct, _ = viewer_png_diff(gpath, tpath, tol=2)
+            legend_gold_ctrl = changed > 0
+    legend_ok = (not legend_problems and legend_ctrl_ok and legend_open_states >= 1 and legend_collapsed_states >= 1
+                 and s14_wrapped and not legend_gold_problems and legend_gold_ctrl
+                 and len(legend_gold_rows) >= 1)
+    viewer['artefacts']['P10-06'] = {'rows': legend_rows, 'problems': legend_problems,
+                                     'S8_swatches': s8_swatches, 'S14_wrapped_lines': s14_lines,
+                                     'controls': [{'control': n, 'flagged': ok} for n, ok in legend_controls],
+                                     'positive_controls_flagged': legend_ctrl_ok,
+                                     'legend_region_goldens': legend_gold_rows,
+                                     'legend_region_golden_problems': legend_gold_problems,
+                                     'legend_region_golden_control_flagged': legend_gold_ctrl}
+    counts_check(checks, 'P10-06', 'P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count, open overlay on the right edge 264 px wide at content height (header + shown rows x row pitch + 8 px pad, clamped to the viewport inset), hidden on every state with no loaded materials (S10 empty, S11 error, L1 loading, E2 empty: no legend region, no chip, no legend.* text, 0 swatches)',
+                 '%d legend states open + %d collapsed + hidden (no region, no chip, 0 swatches) on every state with no loaded materials; %d problems; S8: %d swatches for %d materials; S14: 60-char id verbatim over %d wrapped lines; legend-region goldens: %d checked (%d problems); positive controls flagged=%s (%s) + legend crop tamper=%s' % (
+                     legend_open_states, legend_collapsed_states, len(legend_problems), s8_swatches, s8_mats, s14_lines,
+                     len([g for g in legend_gold_rows if 'changed_px' in g]), len(legend_gold_problems), legend_ctrl_ok,
+                     ', '.join('%s=%s' % (n, ok) for n, ok in legend_controls), legend_gold_ctrl),
+                 'open legend: one 14x14 swatch per Scene material in canonical order (20 px row pitch, 36 px rows when a label wraps), 264 px wide panel at content height (clamped to the viewport inset), fill == Scene palette, hatch == declared signature, ink keyline >= 3:1, label verbatim; collapsed: `Materials (n)` chip and no swatches; hidden with no loaded materials (S10, S11, L1, E2: no legend region at all); legend-region pixels pinned exactly; controls flagged',
+                 'exact match; 18 of 18; <= 2 wrapped lines; contrast >= 3:1', legend_ok, 'metrics/viewer.json:P10-06')
 
     # -------------------------------------------------------------- P10-07 --
     matrix_problems = []
@@ -2366,8 +2548,10 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 shutil.copyfile(os.path.join(run1, sid + '.manifest.json'), gm)
                 shutil.copyfile(os.path.join(run1, sid + '.layout.json'), gl)
             row['written'] = True
+        legend_rects = viewer_overlay_device_rects(r['layout'], r['dpr'])
+        row['legend_overlay_px_excluded'] = sum((x1 - x0) * (y1 - y0) for (x0, y0, x1, y1) in legend_rects)
         if os.path.exists(gp) and r['png']:
-            changed, total, pct, boxes = viewer_png_diff(gp, r['png'], tol=2)
+            changed, total, pct, boxes = viewer_png_diff(gp, r['png'], tol=2, exclude=legend_rects)
             row['changed_px'] = changed
             row['pct'] = pct
             row['budget_ok'] = changed >= 0 and pct <= 0.10
@@ -2377,8 +2561,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 shutil.copyfile(r['png'], gp)
                 row['updated'] = True
         if os.path.exists(gl) and r['layout_raw']:
-            g = open(gl, encoding='utf-8').read()
-            if g != r['layout_raw']:
+            g = json.loads(open(gl, encoding='utf-8').read())
+            if json.dumps(viewer_strip_legend(g), sort_keys=True) != json.dumps(viewer_strip_legend(r['layout']), sort_keys=True):
                 if update_goldens:
                     shutil.copyfile(os.path.join(run1, sid + '.layout.json'), gl)
                 else:
@@ -2663,6 +2847,120 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                      b2['manifest']['effective_camera'].get('ortho_height_m') if b2 and b2['manifest'] else None, big_control, drop_control),
                  'fit margins, zoom ratio, counts and >= 99 % GPU sample agreement pass; steady-state and cold-first-frame p50/p95 both recorded and labelled; controls flagged',
                  '1.0 px margin; exact ratio; 99 % agreement', big_ok, 'metrics/viewer.json:P10-12')
+
+    # -------------------------------------------------------------- P10-13 --
+    # RQ-142 hover pick latency: async readback from the previous frame.
+    # Instrument: the viewer DLL's development bench entry
+    # (`scarpa_viewer_bench`, mode "pick"), called in-process through ctypes on
+    # the GPU adapter: 1 000 008 triangles (83 334 boxes), 1600x1000 DPR 1,
+    # 120 frames after 10 warm-up frames. The hover pick is requested at frame
+    # N and read from the readback slot when its map callback fires (normally
+    # frame N+1): zero blocking device waits (`sync_readback_count` == 0).
+    # Control: the same bench with `sync_readback: true` blocks per frame and
+    # reports `sync_readback_count` > 0 — the predicate flags it.
+    pick_problems = []
+    pick_async = None
+    pick_control = None
+    try:
+        dll_path = os.path.join(os.path.dirname(os.path.abspath(exe)), 'scarpa_viewer.dll')
+        bench_lib = ctypes.CDLL(dll_path)
+        bench_lib.scarpa_viewer_bench.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+        bench_lib.scarpa_viewer_bench.restype = ctypes.c_int
+
+        def viewer_pick_bench(path, sync):
+            spec = {'schema': 'scarpa.view.bench/1', 'mode': 'pick', 'adapter': 'gpu',
+                    'instances': 83334, 'width': 1600, 'height': 1000, 'frames': 120, 'warmup': 10,
+                    'sync_readback': bool(sync), 'out': path}
+            payload = json.dumps(spec).encode('utf-8')
+            rc = bench_lib.scarpa_viewer_bench(payload, len(payload))
+            if rc != 0 or not os.path.exists(path):
+                return None
+            with open(path, 'r', encoding='utf-8') as fh:
+                return json.load(fh)
+
+        pick_async = viewer_pick_bench(os.path.join(out, 'viewer', 'pick-bench-async.json'), False)
+        pick_control = viewer_pick_bench(os.path.join(out, 'viewer', 'pick-bench-sync.json'), True)
+    except Exception as exc:  # noqa: BLE001 — the check reports the failure
+        pick_problems.append('pick bench failed: %s' % exc)
+
+    def pick_flagged(doc):
+        """The RQ-142 predicate over one bench record: one frame of latency at
+        1M triangles, zero synchronous readback waits (blocking readbacks),
+        picks resolved and non-empty."""
+        if not doc:
+            return False
+        return (doc.get('sync_readback_count') == 0
+                and doc.get('pick_latency_p95_ms') is not None and doc['pick_latency_p95_ms'] <= 16.667
+                and doc.get('pick_latency_frames_max') is not None and doc['pick_latency_frames_max'] <= 1
+                and doc.get('picks_resolved', 0) > 0 and doc.get('picks_nonzero', 0) > 0
+                and doc.get('triangles', 0) >= 1000000)
+
+    if pick_async is not None:
+        if pick_async.get('triangles', 0) < 1000000:
+            pick_problems.append('bench scene has %s triangles (< 1 000 000)' % pick_async.get('triangles'))
+        if pick_async.get('sync_readback_count') != 0:
+            pick_problems.append('async path took %s synchronous readback waits' % pick_async.get('sync_readback_count'))
+        if pick_async.get('pick_latency_frames_max', 9) > 1:
+            pick_problems.append('pick latency %s frame(s) max (> 1 frame)' % pick_async.get('pick_latency_frames_max'))
+        if pick_async.get('pick_latency_p95_ms', 1e9) > 16.667:
+            pick_problems.append('pick latency p95 %.3f ms (> 16.7 ms)' % pick_async.get('pick_latency_p95_ms'))
+        if pick_async.get('picks_resolved', 0) <= 0 or pick_async.get('picks_nonzero', 0) <= 0:
+            pick_problems.append('no hover pick resolved from the readback ring')
+    else:
+        pick_problems.append('async pick bench produced no record')
+    pick_control_flagged = bool(pick_async and pick_control and pick_flagged(pick_async) and not pick_flagged(pick_control)
+                                and (pick_control.get('sync_readback_count') or 0) > 0)
+    if pick_control is not None and not pick_control_flagged:
+        pick_problems.append('synchronous-readback control was not flagged')
+    pick_ok = bool(pick_async and pick_flagged(pick_async) and pick_control_flagged and not pick_problems)
+    viewer['artefacts']['P10-13'] = {'async': pick_async, 'control_sync': pick_control,
+                                     'control_flagged': pick_control_flagged, 'problems': pick_problems}
+    counts_check(checks, 'P10-13', 'P10-13 hover pick latency (RQ-142) — bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hover pick <= 1 frame (16.7 ms) at 1M triangles, async readback from the previous frame, zero blocking readback waits; scope: DLL bench only — the product `scarpa view` capture path still reads picks synchronously and no window / product hover path is built (RQ-037); control flags a synchronous readback; CPU pick agreement 100 % non-edge (P10-05) and goldens byte-identical on --adapter cpu (P10-09)',
+                 'bench mechanism PASS (mode pick, %s, %s): %s triangles (%s boxes), 1600x1000 DPR 1, %s frames after %s warm-up; frame-fence pacing: the loop waits once per frame on the previous frame\'s fence (headless vsync analogue, not a readback wait); pick latency p50 %s / p95 %s ms over %s resolved picks (picked id %s, %s non-zero), latency %s frame(s) max (`pick_latency_frames_max`, the max of wait_frames); frame p50 %s / p95 %s ms; 0 blocking readback waits on the async path (sync_readback_count %s); control (sync readback) blocking waits %s -> flagged=%s; window/product hover path pending RQ-037' % (
+                     pick_async.get('adapter', {}).get('name') if pick_async else None,
+                     pick_async.get('adapter', {}).get('backend') if pick_async else None,
+                     pick_async.get('triangles', 0) if pick_async else 0, pick_async.get('instances', 0) if pick_async else 0,
+                     pick_async.get('frames', 0) if pick_async else 0, pick_async.get('warmup', 0) if pick_async else 0,
+                     pick_async.get('pick_latency_p50_ms', 0) if pick_async else 0, pick_async.get('pick_latency_p95_ms', 0) if pick_async else 0,
+                     pick_async.get('picks_resolved', 0) if pick_async else 0, pick_async.get('last_picked_id', 0) if pick_async else 0,
+                     pick_async.get('picks_nonzero', 0) if pick_async else 0, pick_async.get('pick_latency_frames_max', 0) if pick_async else 0,
+                     pick_async.get('frame_time_p50_ms', 0) if pick_async else 0, pick_async.get('frame_time_p95_ms', 0) if pick_async else 0,
+                     pick_async.get('sync_readback_count', -1) if pick_async else -1,
+                     pick_control.get('sync_readback_count', -1) if pick_control else -1, pick_control_flagged),
+                 'bench mechanism PASS; window/product hover path pending RQ-037: pick latency <= 16.7 ms and <= 1 frame (max); zero synchronous readback waits (0 blocking readback waits, one frame-fence wait per frame); control with blocking readback flagged',
+                 '<= 16.7 ms; <= 1 frame (max of wait_frames); zero synchronous readback waits (one frame-fence wait per frame is pacing, not a readback wait); control flagged', pick_ok, 'metrics/viewer.json:P10-13')
+
+    # RQ-171 measured baseline (artefact, not a P10 check): steady-state frame
+    # time on the synthetic box grid through the DLL bench (mode "frame") at
+    # 100 000 instances (1 200 000 triangles) and 83 334 instances (1 000 008
+    # triangles), 60 frames after 10 warm-up frames. Not built: instanced
+    # draws per type, projected-pixel LOD shells, the compute-compaction
+    # threshold and streamed SCN1 chunks. Not measured: 5M triangles — the
+    # monolithic merged mesh needs a 720 MB vertex buffer, over the 256 MB
+    # device buffer limit.
+    try:
+        frame_bench = None
+        bench_lib2 = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(exe)), 'scarpa_viewer.dll'))
+        bench_lib2.scarpa_viewer_bench.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+        bench_lib2.scarpa_viewer_bench.restype = ctypes.c_int
+        frame_path = os.path.join(out, 'viewer', 'frame-bench-rq171.json')
+        frame_spec = {'schema': 'scarpa.view.bench/1', 'mode': 'frame', 'adapter': 'gpu',
+                      'instances': [100000, 83334], 'width': 1600, 'height': 1000,
+                      'frames': 60, 'warmup': 10, 'out': frame_path}
+        frame_payload = json.dumps(frame_spec).encode('utf-8')
+        frame_rc = bench_lib2.scarpa_viewer_bench(frame_payload, len(frame_payload))
+        if frame_rc == 0 and os.path.exists(frame_path):
+            with open(frame_path, 'r', encoding='utf-8') as fh:
+                frame_bench = json.load(fh)
+        viewer['artefacts']['RQ-171'] = {
+            'bench': frame_bench,
+            'thresholds': {'1M_triangles_p95_ms': 16.667, '5M_triangles_p95_ms': 33.0,
+                           '100k_instances_draw_calls': 50, '10k_first_frame_ms': 1000.0},
+            'not_built': 'instanced draws per type, projected-pixel LOD shells, compute-compaction instance threshold, streamed SCN1 chunks',
+            'not_measured': '5M triangles: the monolithic merged mesh needs a 720 MB vertex buffer, over the 256 MB device max buffer size',
+        }
+    except Exception as exc:  # noqa: BLE001 — recorded as an artefact, never a check result
+        viewer['artefacts']['RQ-171'] = {'error': str(exc)}
 
     for r in viewer['states']:
         viewer_row = {

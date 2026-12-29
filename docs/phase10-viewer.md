@@ -19,14 +19,17 @@ window is not implemented** — the capture path and the renderer are
   `scripts/build-viewer.ps1` builds the crate and installs
   `build/scarpa_viewer.dll` and the package-internal import library
   `viewer/lib/scarpa_viewer.lib` (committed).
-- **Tests:** 304 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
-  `PATH` — §2); `blood check` ok, `blood lint` 0 findings.
-- **Harness:** 54 of 54 implemented checks pass (43 Phase 9/9b + P10-CLI + 10
-  of 11 P10 checks). **P10-06 (legend)** is **NOT IMPLEMENTED** — the legend
-  panel is cut from V0 by the principal's direction (the hover label carries
-  the material id; the palette colour is on the picture); the overall harness
-  result is `INCOMPLETE (NOT IMPLEMENTED checks)` until the legend returns in
-  V1. Details in §6 and `docs/design-eval/phase10/report.md`.
+- **Tests:** 322 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
+  `PATH` — §2; `tests/viewer_contract_tests.blood` is 18 of them); `blood
+  check` ok, `blood lint` 0 findings.
+- **Harness:** 56 of 56 checks pass — 42 other checks (22 P9/EV/TY/CO + 20 AD)
+  + P10-CLI + 13 P10 checks (P10-01..P10-13): **P10-06 (legend) is PASS**
+  (the legend panel returns in V1: open overlay, 18 swatches, collapsed chip,
+  legend-region goldens, controls) and **P10-13 (hover pick latency, RQ-142)**
+  is PASS — **bench mechanism only**: the viewer DLL's development entry
+  `scarpa_viewer_bench` resolves an async pick in one frame; the product
+  `scarpa view` capture path still reads picks synchronously and no window /
+  hover path is built (RQ-037). Details in §6.
 - **Design digests unchanged**, every committed SVG/PDF/schedule/golden
   byte-identical (`P9-14`, `AD-E1`), schema still v6.
 
@@ -36,7 +39,7 @@ window is not implemented** — the capture path and the renderer are
 | --- | --- |
 | Rust toolchain | `rustc 1.101.0 (4fe83d837 2026-12-22)`, `cargo 1.101.0 (6b5fa4792 2026-12-16)`, stable-x86_64-pc-windows-msvc; `rustup.exe` is not in `%USERPROFILE%\.cargo\bin` (only `cargo`/`rustc` binaries); `viewer/rust-toolchain.toml` pins 1.101.0 |
 | Rust cdylib → Blood | **verified**: `#[no_mangle] pub extern "C" fn scarpa_viewer_run(request: *const u8, request_len: usize, scene: *const u8, scene_len: usize) -> i32` (+ `scarpa_viewer_probe`) linked from a Blood package with `ffi: .Some { value: Ffi { symbols: ["scarpa_viewer_*"], windows: Link { lib_dirs: ["viewer/lib"], libs: ["scarpa_viewer"] } } }` and `extern service ViewerHost { fn run(…) = "scarpa_viewer_run" }` |
-| Import library | `cargo build --release` emits `scarpa_viewer.dll.lib`; copied to `viewer/lib/scarpa_viewer.lib` (package-internal, committed, 2122 bytes, sha256 `fdc7e63f…7be67`) |
+| Import library | `cargo build --release` emits `scarpa_viewer.dll.lib`; copied to `viewer/lib/scarpa_viewer.lib` (package-internal, committed, 2,348 bytes, sha256 `fb80db9a…b6d6`) |
 | wgpu adapter list (`scarpa view --adapter-probe`) | **3 DX12 adapters**: `AMD Radeon 780M Graphics` (integrated, driver 32.0.31033.3) · `NVIDIA GeForce RTX 4050 Laptop GPU` (discrete, 32.0.16.1719) · `Microsoft Basic Render Driver` (cpu = WARP, 10.0.26100.10248). `auto`/`gpu` prefer discrete → integrated; `cpu` picks WARP |
 | wgpu offscreen | **verified**: DX12 instance (`wgpu 31.0.1`, `default-features = false`, features `dx12`, `wgsl`, `std`), offscreen texture at `--size × --dpr`, `copy_texture_to_buffer` readback, `png` encode. WARP and RTX 4050 both render the canonical captures |
 | winit window | **not built** — `winit 0.31.0-beta.5` is the current crates.io release; deferred behind the capture path and V0 (§8) |
@@ -199,11 +202,35 @@ the hover/pinned label; full-bleed viewport between them. Empty (S10):
 materials — nothing to draw.` Error (S11): the CLI wording family verbatim.
 Loading: `Loading model… 40 %`. Error (S11): the model is **not drawn** on `phase: "error"` — the field plus the message on a solid panel band (`error-band`, panel `#FFFFFF` + keyline `#857F72`, the same inset as the tooltip), so the message never sits on geometry it says is invalid.
 
-**Cut from V0** (present in the DC's full v1 contract, deferred): the Materials
-legend panel (swatches, hatch signatures, count chip) — the material id is in
-the hover label and the face colour is on the picture; the legend-toggle hit
-target and its focus ring; the search palette, property strip, tabs, view
-presets, settings, any editing/tools/tree/forms/sheets/save. Tokens kept:
+**Returned in V1 (P10-06)**: the Materials legend. Open: an overlay panel at
+the viewport's right edge (264 px wide, 8 px from the right edge, top 64),
+sized to its **content** — header + one row per shown material + 8 px bottom
+pad, snapped up to the 8 px grid and clamped to the viewport inset (max
+896 px): 7 materials → 264×192 (S1), 18 → 264×408 (S8), 18 with a wrapped
+label → 264×696 (S14). It no longer blankets the full 896 px column: at the
+previous head the panel was 896 tall on every open state, hiding 47,042 model
+pixels of the V0 S1 golden (2.9 % of the frame) behind empty panel. White
+panel + keyline `#857F72`, header `legend.title` `Materials (18)`, a
+`Hide (L)` toggle (`legend-toggle` hit target, 72×24), one 14×14 swatch per
+Scene material in canonical `Scene.palette` order at a **20 px row pitch**
+— `row_h = max(swatch 14, line_height(12 px) = 16) + 4` = 20 px logical
+(40 device px at DPR 2; measured swatch keyline tops in the S8 capture:
+panel-relative y 43, 63, 83 …; S13-dpr2: 86, 126, 166 …) — and when any
+label wraps (S14) every row is `2 × 16 + 4 = 36` px tall (swatch tops
+panel-relative 51, 87, 123 …). Fill == palette, declared hatch signature,
+ink keyline 1 px `#1B222A`; the material id verbatim (`legend.name.<id>`)
+wrapped at the 222 px label width (S14's 60-char id wraps to 2 lines and
+joins back to the id). Collapsed: a chip in the top strip at the right —
+the `legend` region is the chip rect (104×24), text `legend.chip`
+`Materials (18)`, the `legend-toggle` hit target, no `legend.toggle` text
+and 0 swatches. **A state with no loaded materials shows no legend at all**
+(S10 empty, S11 error, L1 loading, E2 empty — no `legend` region, no chip,
+no `legend.*` text, 0 swatches). The viewport region stays the full content
+rect (the legend overlays it); the legend rect is masked in the V0 golden
+compare and pinned separately as
+`docs/design-eval/goldens/viewer/legend/<state>.legend.png`.
+Still **cut from V1**: the search palette, property strip, tabs, view presets,
+settings, any editing/tools/tree/forms/sheets/save. Tokens kept:
 ink `#1B222A`, muted `#4B5560`, field `#F1EEE7`, panel `#FFFFFF`, keyline
 `#857F72`, hover `#2F7FD1`, selected `#8E2A1E`, clip `#7C3AED` (≥ 3:1, hover
 ≠ selected in luminance 0.204 / 0.075, outline width 2 vs 3 px and text),
@@ -213,16 +240,17 @@ gradients/shadows/glass/ambient motion.
 
 ### Artefacts as built (manifest, layout, picks)
 
-- **Manifest** (`scarpa.view.manifest/1`): `binary_sha256` (SHA-256 of the `scarpa` executable that made the capture), `blood_version` (the declared `blood 0.0.23` — Blood exposes no build-hash intrinsic to a program; the exact build string `blood 0.0.23 (#5451f8f8, store vintage …)` is recorded by the harness in report.json's header), `toolchain` (`rustc 1.101.0 …; cargo 1.101.0 …`, baked in by `build.rs`), `scene {design_hash, design_prefix, register, register_clause, bounds_m}`, `viewport {logical, dpr, pixels}`, `state` (canonical echo), `effective_camera`, `adapter {kind, name, backend, driver}`, `reproducibility` (`byte-identical`) with `reproducibility_basis` (a recorded-host declaration: measured true on this host for both WARP and the RTX 4050; on another adapter or driver the declared rule is `pixel-identical<=2`, per-channel diff ≤ 1 for ≥ 99.9 % of pixels and ≤ 2 for all — the harness enforces the declared value), `pick` (the hover hit with `world_m`), `counts {visible_items, triangles, draw_calls}` (4 for S1 — id pass + colour + 2 edge passes; 6 for S6 with selection outlines; 1 for the error state: UI only), and `measured {frame_times_ms, frame_time_p50_ms, frame_time_p95_ms, frame_time_p99_ms, capture_ms, load_to_first_frame_ms, warmup_frames}` (never byte-compared).
-- **Layout** (`scarpa.view.layout/1`): the Blood layout's regions, swatches (none in V0), hit targets (none in V0), focus and state, with `texts[*].rect_px` replaced by the **measured glyph ink box** (fontdue, capture DPR → logical px) and `text_metrics` set to the font note (`fontdue 0.9.5 Segoe UI … no kerning`). Every non-empty text run shows rendered ink inside its box.
+- **Manifest** (`scarpa.view.manifest/1`): `binary_sha256` (SHA-256 of the `scarpa` executable that made the capture — recorded, not part of the golden comparison: manifest goldens are compared with `binary_sha256` and `measured` excluded), `blood_version` (the declared `blood 0.0.23` — Blood exposes no build-hash intrinsic to a program; the exact build string `blood 0.0.23 (#5451f8f8, store vintage …)` is recorded by the harness in report.json's header), `toolchain` (`rustc 1.101.0 …; cargo 1.101.0 …`, baked in by `build.rs`), `scene {design_hash, design_prefix, register, register_clause, bounds_m}`, `viewport {logical, dpr, pixels}`, `state` (canonical echo), `effective_camera`, `adapter {kind, name, backend, driver}`, `reproducibility` (`byte-identical`) with `reproducibility_basis` (a recorded-host declaration: measured true on this host for both WARP and the RTX 4050; on another adapter or driver the declared rule is `pixel-identical<=2`, per-channel diff ≤ 1 for ≥ 99.9 % of pixels and ≤ 2 for all — the harness enforces the declared value), `pick` (the hover hit with `world_m`), `counts {visible_items, triangles, draw_calls}` (4 for S1 — id pass + colour + 2 edge passes; 6 for S6 with selection outlines; 1 for the error state: UI only), and `measured {frame_times_ms, frame_time_p50_ms, frame_time_p95_ms, frame_time_p99_ms, capture_ms, load_to_first_frame_ms, warmup_frames}` (never byte-compared).
+- **Layout** (`scarpa.view.layout/1`): the Blood layout's regions (incl. the `legend` region when the legend is shown — the panel rect, or the chip rect when collapsed), swatches (`legend.swatch.<material>` rects + hatch signature), hit targets (`legend-toggle`), focus and state, with `texts[*].rect_px` replaced by the **measured glyph ink box** (fontdue, capture DPR → logical px) and `text_metrics` set to the font note (`fontdue 0.9.5 Segoe UI … no kerning`). Every non-empty text run shows rendered ink inside its box.
 - **Picks** (`scarpa.view.picks/1`): 32×20 grid over the viewport content region; each sample `{x_px, y_px, edge, gpu, cpu}`; `gpu` is the id-buffer readback (`item_id, entity_id, face_group, material_id`), `cpu` the Blood ray cast (`+ world_m`); `agree` / `total` / `non_edge` / `edge_samples`. `edge: true` when the sample is within 1 logical px of **any drawn face boundary** (whether or not the ray hits — the GPU reads pixel `floor(x·dpr)`, which can land across a shared boundary). Non-edge samples agree 100 % in every capture.
 
 ## 5. Render-quality pass (the pictures, honestly)
 
 Captures: `docs/design-eval/goldens/viewer/S*.png` (WARP, `--adapter cpu`) —
-S1 default, S2 perspective, S3 top zoom, S4 clip, S5 hover, S6 selected
-(pinned label), S7 multi-select, S8/S9 (no legend in V0), S10 empty, S11
-error, S12 long names, S13 DPR 2 ×2. GPU parity captures in the harness
+S1 default (legend open), S2 perspective, S3 top zoom, S4 clip, S5 hover, S6 selected
+(pinned label), S7 multi-select, S8 legend open (18 swatches), S9 legend
+collapsed (chip), S10 empty, S11 error, S12 long names, S13 DPR 2 ×2, S14
+long material name (60-char id, legend open). GPU parity captures in the harness
 output; frame numbers in §6.
 
 | Item | Finding | Verdict / fix |
@@ -230,16 +258,16 @@ output; frame numbers in §6.
 | Line quality (the Graphics Researcher's counsel) | Before the V0 pass the feature edges were **dotted/dark-pixel stair-steps** on shallow diagonals: the old edge quad was exactly the stroke width, so the rasteriser only drew pixels whose centres fell inside it, and a 0.9 px stroke had almost none; no anti-aliasing | **Fixed**: the edge quad is widened by 1 device px each side and the fragment shader computes the analytic box-filter coverage from the pixel centre to the stroke's centre segment (after fixing a 56 px viewport-origin offset between framebuffer and viewport-space coordinates). Edges are a continuous, soft-antialiased line; the edge quad is also extended by `quad_half` past both endpoints so the rounded caps are not clipped (depth clamped to the endpoint, so two caps at a vertex overlap at equal depth and resolve identically on WARP and the GPU: parity 0.038 % S1 / 0.029 % S2 / 0.000 % S4 / 0.038 % S6 / 0.000 % E1); no MSAA, no temporal AA |
 | Seams / hairlines at abutting faces | I first suspected vertical dotted seams on the layered bands (old screenshot `build/rq/corner2x.png`), but the 8× probe showed the dark stair pixels were the edge AA defect above — not missing faces or cracks between abutting slabs | **Resolved by the AA fix** (isolated field-colour pixel probe: 0 in S1; 2 in S2, 13 in S4 — those are the genuine thin-gap slivers of the BSP-visible geometry, not cracks) |
 | Silhouettes vs creases | The SCN1 pack strokes only quad sides on the original face outline (interior split seams are not edges); polygon outline uses `edge_outline` and smooth seams only when the neighbour faces away; verified on S4/S8/S12 | Pass — matches the SVG semantic rule |
-| Z-fighting / flicker | **Manual probe** (no P10 check names z-fighting): depth is `Less` in both triangles and edges with an edge depth bias (0.0005 ortho / 0.0015 perspective of the depth range); no speckle seen in the S4 clip view or the coplanar slab stack; the automated check that bounds depth/edge errors is P10-04 (nearest-face colour ±2 on every non-edge sample, WARP↔GPU parity ≤ 0.5 % — 0.04 % worst) | Pass (manual probe + P10-04) |
+| Z-fighting / flicker | **Manual probe** (no P10 check names z-fighting): depth is `Less` in both triangles and edges with an edge depth bias (0.0005 ortho / 0.0015 perspective of the depth range); no speckle seen in the S4 clip view or the coplanar slab stack; the automated check that bounds depth/edge errors is P10-04 (nearest-face colour ±2 on every non-edge sample, WARP↔GPU parity ≤ 0.5 % — 0.038 % worst) | Pass (manual probe + P10-04) |
 | Roof top colour (the note on the first S1 image) | The big blue top face is **`concrete`** (`#5B8FC7`) — the thickest/dominant layer of the `slab-roof` stack (`concrete 180 / insulation-wool 100 / waterproofing 20 mm`), which is the Scene's `ProjectedField` colour rule (`dominant_material_index`, the same rule the drawings use). `waterproofing` (`#4E79A7`) appears only as a narrow band (1,341 px ±2 in S1, the committed golden count). Right per the Scene data | **Confirmed, no change**: the colour is the Scene's palette assignment for the dominant layer; the viewer never invents or re-colours Scene data |
-| Colour accuracy vs palette | 361 non-edge grid samples over S1/S2/S4 equal the nearest face's Scene colour ±2/channel (2 same-colour edge AA blends; 0 wrong face — a `Less`-depth stack renders the nearest face); every drawn material has ≥ 20 interior palette pixels ±2 | Pass |
+| Colour accuracy vs palette | 361 non-edge grid samples over S1/S2/S4 equal the nearest face's Scene colour ±2/channel (2 same-colour edge AA blends; 0 wrong face — a `Less`-depth stack renders the nearest face); every drawn material has ≥ 20 interior palette pixels ±2 (11 drawn materials across S1/S2/S4/S8, min 456 px) | Pass |
 | Text legibility | Chrome text is Segoe UI at 13/12/11 px on the white/field panels, contrast 15.6:1 (ink) / 7.4:1 (muted); measured glyph boxes. **Non-Latin glyphs resolve through a per-glyph fallback chain** (Segoe UI → Microsoft YaHei for CJK → Segoe UI Symbol / Segoe UI Emoji for symbols and emoji; [P10-V0-6]): the **E2 empty state with long names** renders `长名称用于测试换行` and 🏠🏗 as real glyphs (not `.notdef` boxes) — `glyph_missing = 0`, asserted by P10-01 and P10-07, with a control that a tampered `glyph_missing > 0` is flagged (the ink test alone cannot tell tofu from glyphs). V0's top strip shows only the id/prefix; the long name is exercised in E2 where V0 does show it (`viewport.empty-title` = `<id> — <227-char name>`, wrapped to 2 lines inside the field, never truncated, asserted by P10-07) | Pass |
 | Clip cap look | S4 (`clip x = 6.0 m, keep negative`): cut faces are drawn from the Scene cut data as layer bands (concrete, insulation, screed colours), cap neutral share 0 %, beyond-cut geometry fades 55 % toward white; clip edges are outlined `#7C3AED` | Pass |
 | Background / calm | Full-bleed field `#F1EEE7`, two thin panel strips, no shadow/glass/gradient; the model is the only object | Pass |
 | Hover / selected distinction | Hover = `#2F7FD1` 2 px outline + 30 % fill; selected = `#8E2A1E` 3 px outline + 30 % fill + pinned label + `selection:` text; both ≥ 3:1; distinguishable in greyscale (luminance 0.204 vs 0.075) | Pass |
-| What is **not yet good enough** | (1) The **legend is cut** — material colour needs the label or a legend to decode; a pinned label carries the id. (2) **No window / orbit / click yet** — the eye and finger exist as data + unit tests, driven by the capture state only. (3) **No shadows/AO/lighting** — flat colours by design (DC §4). (4) The S4/S12 thin faces show hairline slivers where BSP keeps a sub-pixel face — inherent to the axis-aligned Scene, not a renderer defect. (5) `winit` is unbuilt | Stated, deferred to V1 |
+| What is **not yet good enough** | (1) **No window / orbit / click yet** — the eye and finger exist as data + unit tests, driven by the capture state only; `winit` is **not** a dependency of the viewer crate (the V1 legend is drawn into the capture and pinned in the legend-crop goldens). (2) **No shadows/AO/lighting** — flat colours by design (DC §4). (3) The S4/S12 thin faces show hairline slivers where BSP keeps a sub-pixel face — inherent to the axis-aligned Scene, not a renderer defect. (4) RQ-171 instancing/LOD and the RQ-172 linework card are not built | Stated |
 
-Extra captures beside S1–S13 (goldens committed too): **E1** `elevation:-x` on office-archetype — exercises the **reversed-quad** SCN1 path (the −X face winding is reversed; 853 items, 1706 triangles, 639/639 non-edge pick agreement, included in P10-04 depth/palette and parity); **E2** empty state with the long-names fixture (the 227-char CJK/emoji building name wraps to ≤ 2 lines inside the field, asserted by P10-07).
+Extra captures beside S1–S14 (goldens committed too): **E1** `elevation:-x` on office-archetype — exercises the **reversed-quad** SCN1 path (the −X face winding is reversed; 853 items, 1706 triangles, 639/639 non-edge pick agreement, included in P10-04 depth/palette and parity); **E2** empty state with the long-names fixture (the 227-char CJK/emoji building name wraps to ≤ 2 lines inside the field, asserted by P10-07).
 
 ## 6. Harness — what each check measures now
 
@@ -251,22 +279,22 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 | Check | Result | What it measures (all with positive controls) |
 | --- | --- | --- |
 | P10-CLI | PASS | 17 CLI cases: exit codes 0/1/2, stderr wording, files written/absent, `--adapter-probe`, typed missing-building failure with nothing written |
-| P10-01 | PASS | 19 layouts: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors/weights, contrast, rendered glyph ink inside every measured rect, `glyph_missing == 0` on every run (fallback chain); controls: text pushed out of region flagged, text rect moved off its ink flagged, `glyph_missing > 0` flagged |
+| P10-01 | PASS | 20 layouts: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors/weights, contrast, rendered glyph ink inside every measured rect, `glyph_missing == 0` on every run (fallback chain); controls: text pushed out of region flagged, text rect moved off its ink flagged, `glyph_missing > 0` flagged |
 | P10-02 | PASS | 9 camera/session unit tests present with controls; independent Python projection cross-check of the S5 hover pick (0.01 px), S12 motion midpoint, fit-all margins, ×10 zoom; controls: 1° yaw nudge and 0.9× fit flagged. The scripted-input *window* path is not built (§8) |
-| P10-03 | PASS | GPU (`--adapter gpu`) `--frames 120` captures on S1/S4/S6: p95 ≤ 16.7 ms (0.39–0.70 ms on the committed report run; p50 0.25–0.46 ms — see `viewer.perf.rows` for the exact run), 10 warm-up frames excluded, 120 frame times recorded, adapter recorded, big fixture B1 p50/p95 reported; control: synthetic p95 list rejected |
-| P10-04 | PASS | 361 non-edge grid samples over S1/S2/S4 equal the nearest face's Scene colour ±2/channel (2 same-colour edge blends; beyond-cut fade included); ≥ 20 interior palette pixels per drawn material (±2); WARP↔GPU parity ≤ 0.5 % (0.038 % worst); controls: ±2 tolerance, tampered wrong-face colour flagged |
-| P10-05 | PASS | 19 captures × 640 samples: every non-edge sample gpu == cpu (all non-edge samples across the 19 states), ids exist, manifest pick == tooltip == status cursor, the label's first-line prefix names its source (`hover:` only when `hover` is set, `selected:` for the selection pin — S6/S7/S13-dpr2-s6), S5 highlight all within the picked element mask + 2 px (outline half-width 1 px + AA), hover ≠ selected (luminance, 2 vs 3 px outline, text), multi-select count; control: camera panned 2 px — shifted id buffer disagrees |
-| P10-06 | **NOT IMPLEMENTED** | legend cut from V0 (principal direction 2026-12-29); S8/S9 still captured without a legend. Deferred to V1 with the window |
-| P10-07 | PASS | S1–S13 + E1/E2 captured (PNG + goldens); S10 empty shows identity + why-empty text and non-background pixels; S11 error: text lies inside its `error-band` backing region, is rendered pixels, and the capture has **0 model-coloured pixels** (the error state draws no model — field + panel band message only); E2 long name wraps ≤ 2 lines, not truncated; L1 loading shows progress; controls: empty state with viewport texts stripped flagged, a model drawn under the error message flagged |
+| P10-03 | PASS | GPU (`--adapter gpu`) `--frames 120` captures on S1/S4/S6: p95 ≤ 16.7 ms (p95 0.436–0.819 ms, p50 0.270–0.513 ms on the committed report run; B1 p50 0.379 / p95 0.490 ms — see `viewer.perf.rows` for the exact run), 10 warm-up frames excluded, 120 frame times recorded, adapter recorded, big fixture B1 p50/p95 reported; control: synthetic p95 list rejected |
+| P10-04 | PASS | 361 non-edge grid samples over S1/S2/S4 equal the nearest face's Scene colour ±2/channel (2 same-colour edge blends, 0 under chrome; beyond-cut fade included); ≥ 20 interior palette pixels per drawn material (±2; 11 drawn materials across S1/S2/S4/S8, min 456 px); WARP↔GPU parity ≤ 0.5 % (0.038 % worst: S1 0.038, S2 0.029, S4 0.000, S6 0.038, E1 0.000); controls: ±2 tolerance, tampered wrong-face colour flagged |
+| P10-05 | PASS | 20 captures × 640 samples (20 states): every non-edge sample gpu == cpu (11,263 non-edge samples, all agreed between the GPU id buffer and the Blood ray cast), ids exist, manifest pick == tooltip == status cursor, the label's first-line prefix names its source (`hover:` only when `hover` is set, `selected:` for the selection pin — S6/S7/S13-dpr2-s6), S5 highlight all within the picked element mask + 2 px (outline half-width 1 px + AA; 1,574 of 1,596 differing pixels within mask + 1 px), hover ≠ selected (luminance, 2 vs 3 px outline, text), multi-select count; control: camera panned 2 px — shifted id buffer disagrees on 9 of 640 samples |
+| P10-06 | PASS | legend geometry + content on every captured state: open overlay on the right edge (264 px wide, content height: header + shown rows × row pitch + 8 px pad, grid-snapped and clamped to the viewport inset — S1 264×192, S8 264×408, S14 264×696), 18 swatches for 18 materials at a **20 px row pitch** (`row_h = max(14, lh 16) + 4`; S14's two-line rows → 36 px; 40 device px at DPR 2), fill == Scene palette, hatch signature, ink keyline ≥ 3:1, label verbatim (S14's 60-char id over 2 wrapped lines, joined == id), collapsed chip (`legend.chip` `Materials (18)`, 1 `legend-toggle` hit target, 0 swatches, no `legend.toggle` text), **hidden on the states with no loaded materials — S10 empty, S11 error, L1 loading, E2 empty** (no region, no chip, no `legend.*` text, 0 swatches); S2–S5, S7, S12, S13, S14, E1 are loaded ready states with the open legend (7 or 9 swatches), S9 is the collapsed chip; legend-region goldens `docs/design-eval/goldens/viewer/legend/<state>.legend.png` (16 crops, 0 changed px allowed; tolerance 2); the V0 full-frame goldens are compared with the legend rect masked (changed pixels 0 on every state); positive controls: swatch fill / hatch / keyline contrast / label / collapsed-chip / missing-swatch / legend-crop tampering all flagged |
+| P10-07 | PASS | 15 S states (S1–S13 incl. both DPR-2 states, plus S14) + E1/E2 captured (PNG + goldens); S10 empty shows identity + why-empty text and non-background pixels; S11 error: text lies inside its `error-band` backing region, is rendered pixels, and the capture has **0 model-coloured pixels** (the error state draws no model — field + panel band message only); E2 long name wraps ≤ 2 lines, not truncated; L1 loading shows progress; controls: empty state with viewport texts stripped flagged, a model drawn under the error message flagged |
 | P10-08 | PASS | V0 top strip line 1 = view · projection · model id · design prefix; register line = clause verbatim + ` · a view, not the issued drawing`; status units m, cursor 3 dp == CPU pick `world_m`; selection summary; controls: register removed and view token tampered flagged |
-| P10-09 | PASS | two runs byte-identical (stable manifest, layout, picks, PNG on WARP); 16 golden triples (S1–S13 + E1 + E2) within 0.10 % / ±2; control: flipped byte; 1° yaw control exceeds the budget |
+| P10-09 | PASS | two runs byte-identical (stable manifest, layout, picks, PNG on WARP); 17 golden triples (S1–S13 incl. both DPR-2 states + S14 + E1 + E2) within 0.10 % / ±2; control: flipped byte; 1° yaw control exceeds the budget (10.62 %) |
 | P10-10 | PASS | greyscale PNGs of S4/S5/S6 saved; indicator pixels present; hover/selected/clip ≥ 3:1; hover vs selected differ in luminance, outline width and text; pairwise greyscale luminance ≥ 0.05 apart; control flagged |
 | P10-11 | PASS | S4 cut-cap pixels equal Scene cut material colours ±2 (neutral share 0 %), clip_active + plane text, no picks beyond x = 6 m, no clip elsewhere, empty-clip typed message rendered; control: clip text removed flagged |
 | P10-12 | PASS | big fixture B1 fit-all and ×10 zoom B2: gpu == cpu on every non-edge sample; fit margins, ×10 ratio, cull threshold 1 px² declared / 0 culled; **two B1 timings recorded and labelled**: steady state (`--frames 120`, 10 warm-up frames excluded, RTX 4050) p50/p95 sub-millisecond (reported from `viewer.perf.rows`), and the single-frame golden run's **cold first frame** (~1 s, includes first-frame pipeline work) — never quoted as the steady-state number; controls: 0.9× fit and 10 % dropped agreement flagged |
+| P10-13 | PASS | **bench mechanism only** — hover pick latency (RQ-142) through the viewer DLL's development entry `scarpa_viewer_bench` (`viewer/src/bench.rs`, called in-process by the harness; the product CLI never calls it): 1 000 008 triangles (83 334 boxes), 1600×1000 DPR 1, GPU NVIDIA GeForce RTX 4050 (dx12), 120 frames after 10 warm-up: pick latency p50 4.992 / p95 5.882 ms over 120 resolved picks, latency **1 frame** max (`pick_latency_frames_max` — the max of `wait_frames`, not a p95), **0 blocking readback waits** (`sync_readback_count` 0 on the async path; the loop does block once per frame on the previous frame's fence — the headless analogue of present/vsync, pacing, not a readback wait); async readback from the previous frame (4-slot map ring); control: the same bench with `sync_readback: true` blocks on this frame's own map, 130 waits → flagged. **Scope: the DLL bench only** — the product `scarpa view` capture path still reads picks synchronously and there is no window / hover path (RQ-037); CPU pick agreement is P10-05, goldens P10-09 |
 
-Overall at the PR head: **55 checks — 54 passed, 0 failed, 1 NOT IMPLEMENTED (P10-06)** —
-`INCOMPLETE (NOT IMPLEMENTED checks)`. The 43 Phase 9/9b checks are unchanged
-and green.
+Overall at the PR head: **56 checks — 56 passed, 0 failed, 0 NOT IMPLEMENTED — PASS**.
+The 42 Phase 9 / 9b checks (22 P9/EV/TY/CO + 20 AD) are unchanged and green.
 
 ## 7. Adapters and measured numbers (one host, not a benchmark)
 
@@ -275,18 +303,18 @@ driver 32.0.16.1719), AMD Radeon 780M Graphics (integrated, 32.0.31033.3) and
 WARP (Microsoft Basic Render Driver, 10.0.26100.10248). Goldens: **WARP**
 (`--adapter cpu`). Performance: **RTX 4050** (`--adapter gpu`).
 
-**Built DLL:** `build/scarpa_viewer.dll` — the **sha256 recorded for this build is not a reproducible identity**: the Rust cdylib is not byte-reproducible (each rebuild gives a new hash), so the DLL is identified by its **source commit**; the goldens are enforced by the pixel comparison in P10-09 and the manifest records the `scarpa` executable's `binary_sha256`. The committed `viewer/lib/scarpa_viewer.lib` (sha256 `fdc7e63f…7be67`) is the Blood link dependency.
+**Built DLL:** `build/scarpa_viewer.dll` — the **sha256 recorded for this build is not a reproducible identity**: the Rust cdylib is not byte-reproducible (each rebuild gives a new hash), so the DLL is identified by its **source commit**; the goldens are enforced by the pixel comparison in P10-09 and the manifest records the `scarpa` executable's `binary_sha256`. The committed `viewer/lib/scarpa_viewer.lib` (2,348 bytes, sha256 `fb80db9a…b6d6`) is the Blood link dependency.
 
 | `--frames 120`, 10 warm-up excluded, 1600×1000 DPR 1, `--adapter gpu` | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls | triangles |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| S1 idle ortho (office-archetype) | 0.453 | 0.695 | 0.932 | 1464 | 1567 | 4 | 4646 |
-| S4 section clip x = 6 m (ordinary-house) | 0.254 | 0.389 | 0.493 | 1457 | 1531 | 4 | 196 |
-| S6 selected single (office-archetype) | 0.455 | 0.611 | 0.667 | 1445 | 1547 | 6 | 4646 |
-| B1 fit-all (office-archetype-families) | 0.396 | 0.691 | 0.969 | 1463 | 1559 | 4 | 4548 |
+| S1 idle ortho (office-archetype) | 0.513 | 0.700 | 0.856 | 2150 | 2264 | 4 | 4646 |
+| S4 section clip x = 6 m (ordinary-house) | 0.270 | 0.436 | 0.743 | 2020 | 2102 | 4 | 196 |
+| S6 selected single (office-archetype) | 0.489 | 0.819 | 1.144 | 2122 | 2233 | 6 | 4646 |
+| B1 fit-all (office-archetype-families) | 0.379 | 0.490 | 0.679 | 2059 | 2154 | 4 | 4548 |
 
-`load_to_first_frame_ms` is DX12 device creation plus loading the font faces at startup — ~1.45 s cold on this run (it was 0.75–0.83 s before the fallback faces of [P10-V0-6] were loaded up front).
+`load_to_first_frame_ms` is DX12 device creation plus loading the font faces at startup — ~2.15 s cold on this run (S1 2150 ms; it was 0.75–0.83 s before the fallback faces of [P10-V0-6] were loaded up front).
 **Cross-adapter parity** (WARP vs GPU, channel diff > 8; budget 0.5 % of
-1 600 000 px): S1 0.038 %, S2 0.029 %, S4 0.000 %, S6 0.038 %, E1 0.000 % (worst 0.04 %). **Determinism:**
+1 600 000 px): S1 0.038 %, S2 0.029 %, S4 0.000 %, S6 0.038 %, E1 0.000 % (worst 0.038 %). **Determinism:**
 two WARP runs byte-identical for every state's PNG, stable manifest, layout
 and picks. **Peak working set:** ~294 MB GPU / ~175 MB WARP (measured at the
 first milestone). **Pack (`SCN1`)** (`scarpa.viewer_bench`, 5 repeats):
@@ -302,9 +330,13 @@ window).
   BUILDING.json [VIEW]` exits 1 typed `interactive viewer window not
   implemented yet (the capture path is available: …)`); orbit/pan/zoom input
   events, click-to-pin, keyboard `F/R/P/L/Esc`, focus ring interaction;
-  scripted-input window transitions; the legend panel (P10-06) and any other
-  v1 chrome the principal cut (palette, property strip, tabs, presets);
-  `--adapter` name-substring override (only `auto|cpu|gpu`).
+  scripted-input window transitions; v1 chrome still cut (palette, property
+  strip, tabs, presets); `--adapter` name-substring override (only
+  `auto|cpu|gpu`); the **RQ-171 instanced renderer** (instanced draws per
+  type, CPU frustum cull, compute compaction + indirect draws above a
+  measured threshold, projected-pixel LOD shells, streamed SCN1 chunks) —
+  the renderer is still a monolithic merged mesh; the **RQ-172
+  `linework-card-v1`** CPU-supersampled reference card and its comparison.
 - **The camera math + session input map** (`src/viewer_camera.blood`,
   `src/viewer_session.blood`) are implemented and unit-tested; a capture state
   sets the pose; the window would drive them.
@@ -325,7 +357,11 @@ window).
   `text_metrics`). Measured glyph-ink boxes, no kerning; emoji sequences are
   drawn as their individual monochrome code points, not as colour clusters.
 - **Picking:** id buffer at `floor(x·dpr), floor(y·dpr)`; no sub-pixel
-  accuracy claim; the renderer culls nothing (threshold declared 1 px²).
+  accuracy claim; the renderer culls nothing (threshold declared 1 px²). The
+  product capture path reads picks **synchronously**; the async readback
+  (`pick_latency_frames_max` ≤ 1 frame, 0 blocking readback waits) exists
+  only in the DLL development entry `scarpa_viewer_bench` (P10-13). The
+  window / product hover path is pending RQ-037.
 - **Determinism:** goldens are pinned to WARP; a different GPU/driver
   re-baselines or runs the pixel tolerance. Pixels are never in a design hash.
 - **Packaging A coupling:** `scarpa.exe` statically imports

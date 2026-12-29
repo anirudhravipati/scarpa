@@ -8,8 +8,12 @@
 //! The request is the JSON built by `src/viewer_host.blood`; the scene is the
 //! SCN1 v1 buffer packed by `src/scene_pack.blood`. Return 0 = every requested
 //! file written; 1 = typed failure (stderr carries `scarpa view for <path>:
-//! <reason>`, no partial files remain).
+//! <reason>`, no partial files remain); 2 = usage / request-shape error (stderr
+//! `scarpa view: <reason>` — unknown or malformed request, null request
+//! pointer) — the same split `scarpa view` uses on the CLI (2 before the
+//! viewer is reached, 1 once a typed failure is in hand).
 
+mod bench;
 mod camera;
 mod render;
 mod request;
@@ -449,6 +453,25 @@ pub extern "C" fn scarpa_viewer_probe() -> i32 {
     match std::panic::catch_unwind(|| render::probe_adapters()) {
         Ok(code) => code,
         Err(_) => 1,
+    }
+}
+
+/// Development measurement entry (RQ-142 pick latency, RQ-171 scale): the
+/// design-eval harness calls it in-process with a `scarpa.view.bench/1`
+/// request; the product CLI never does.
+#[no_mangle]
+pub extern "C" fn scarpa_viewer_bench(request: *const u8, request_len: usize) -> i32 {
+    if request.is_null() {
+        eprintln!("scarpa bench: request is null");
+        return 2;
+    }
+    let request_bytes = unsafe { std::slice::from_raw_parts(request, request_len) };
+    match std::panic::catch_unwind(|| bench::run(request_bytes)) {
+        Ok(code) => code,
+        Err(_) => {
+            eprintln!("scarpa bench: panicked");
+            1
+        }
     }
 }
 
