@@ -1330,7 +1330,8 @@ called in-process from the Blood CLI through the `ViewerHost` extern service
 (`src/viewer_host.blood`) with the SCN1 scene-pack (`src/scene_pack.blood`,
 packed from the per-view `ViewDraw`). `package.blood` declares
 `ffi: Ffi { symbols: ["scarpa_viewer_*"], windows: Link { lib_dirs: ["viewer/lib"], libs: ["scarpa_viewer"] } }`
-and the import library `viewer/lib/scarpa_viewer.lib` (2 122 B) is committed;
+and the import library `viewer/lib/scarpa_viewer.lib` (2 348 B, sha256
+`fb80db9a…b6d6`) is committed;
 `scripts/build-viewer.ps1` builds the DLL and copies it to
 `build/scarpa_viewer.dll` beside the CLI. **Packaging A**: `scarpa.exe` imports
 `scarpa_viewer.dll` statically, so the DLL must sit beside the exe for every
@@ -1344,8 +1345,10 @@ depth-tested), the eye (camera math + v1 input map, unit-tested), the finger
 never dropped; pins at a selected item), the knife (one clip plane with cut
 cap and beyond-cut fade) and the register line
 `<core register clause verbatim> · a view, not the issued drawing` — one
-56 px top strip, one 32 px status bar. The legend panel, palette, property
-strip, tabs and presets are cut for V0. **The interactive winit window is not
+56 px top strip, one 32 px status bar. The palette, property strip, tabs and
+presets are cut for V0; the legend panel returns in V1 (P10-06 PASS: open
+overlay at the right edge, content height, 20 px row pitch, collapsed chip in
+the top strip). **The interactive winit window is not
 built** (`scarpa view BUILDING.json [VIEW]` exits 1 typed
 `interactive viewer window not implemented yet …`).
 
@@ -1517,7 +1520,8 @@ successor head. Branch state:
   results as the committed baseline `docs/design-eval/phase10/report.json`
   (the 43 Phase 9/9b checks unchanged and green; the brief's 56/55 count does
   not match the baseline report, which records 55 = 54 PASS + 1 NOT
-  IMPLEMENTED).
+  IMPLEMENTED). That is the harness as it stood at that commit; it now
+  records 56/56 PASS (see the Phase 10 section).
 - **Measurement.** [docs/performance.md](docs/performance.md) § SCMB v1 D7
   (`scripts/performance-scmb.ps1`, `build/scmb_bench.exe`, 21 runs per
   fixture, one host, not a benchmark): office-archetype decode 9.1 ms p50 /
