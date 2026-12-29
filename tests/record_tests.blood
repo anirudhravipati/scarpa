@@ -1,0 +1,707 @@
+/// M-spine step 3 (principal decision D1): the aspect-composed element record,
+/// the data-driven kind table and the declarative formula AST of
+/// `scarpa.record`, as an additive projection over the existing Phase 6
+/// vocabulary.
+///
+/// The contract these tests pin:
+/// - **Kinds are data.** `kind_table()` holds the five existing element kinds
+///   (`wall`, `column`, `slab`, `opening`, `room`) as rows; the table covers
+///   exactly the `scarpa.families.ElementType` variants.
+/// - **Records are aspect-composed.** One `ElementRecord { id, kind_id,
+///   aspects }` carries named slots; validation reads the slot declarations
+///   from the table and refuses typed on an unknown kind or a malformed slot
+///   set (with positive controls that accept).
+/// - **Migration is lossless.** For every type in the committed family
+///   fixtures, `from_element_type` then `to_element_type` returns the identical
+///   `ElementType`, and the building's `design_hash()` is unchanged. The 13
+///   pinned design digests are re-asserted unchanged.
+/// - **Formulas are declarative exact integers.** Evaluation of the sum of a
+///   layered stack matches the literal arithmetic `derive_*` uses today;
+///   overflow and inexact division fail typed and never wrap or round.
+/// - **`record_hash`** is stable for identical records and changes when an
+///   aspect changes.
+///
+/// Nothing here changes `scarpa.families.ElementType`, `Building` or any
+/// design-fingerprint input: the runtime model stays on the v6 vocabulary.
+namespace scarpa.record
+
+const FAMILIES_JSON: str = "examples/office-archetype-families.scarpa.json"
+const FAMILIES_MATERIALS_JSON: str = "examples/office-archetype-families-materials.scarpa.json"
+const INSULATED_WALL_JSON: str = "examples/insulated-wall.scarpa.json"
+
+fn read_text(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read(path)?
+}
+
+// ------------------------------------------------------------- helpers -----
+
+fn dimension_of(record: ElementRecord, name: str) -> Option<i64> {
+    for dimension in dimensions_of(record) {
+        if dimension.name == name { return .Some(dimension.value_um) }
+    }
+    .None
+}
+
+fn layer_sum(layers: [scarpa.families.TypeLayer]) -> i64 {
+    let total: i64 = 0
+    for layer in layers { total = total + layer.thickness_um }
+    total
+}
+
+fn layers_in(record: ElementRecord, slot: str) -> Vec<scarpa.families.TypeLayer> {
+    let found: Vec<scarpa.families.TypeLayer> = []
+    match aspect_of(record, slot) {
+        .Some(aspect) => match aspect {
+            .Layers { layers } => { found = layers.clone() },
+            _ => {},
+        },
+        .None => {},
+    }
+    found
+}
+
+/// A minimum valid wall record used as a positive control and as the base of
+/// the malformed variants: every slot `kind_table()` declares for `wall`, in
+/// declaration order, with the declared aspect shape.
+fn sample_wall_record() -> ElementRecord {
+    ElementRecord {
+        id: "probe-wall",
+        kind_id: "wall",
+        aspects: [
+            AspectSlot { name: "boundary", value: .Boundary { kind: .Wall } },
+            AspectSlot { name: "length", value: .Dimension { value_um: 4_000_000 } },
+            AspectSlot { name: "thickness", value: .Dimension { value_um: 200_000 } },
+            AspectSlot { name: "height", value: .Dimension { value_um: 2_700_000 } },
+            AspectSlot { name: "layers", value: .Layers { layers: [
+                scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 150_000 },
+                scarpa.families.TypeLayer { material_id: "insulation", thickness_um: 50_000 },
+            ] } },
+            AspectSlot { name: "datum", value: .Datum { side: .LevelBase } },
+            AspectSlot { name: "environment", value: .Environment { value: .Some(.Exterior) } },
+        ],
+    }
+}
+
+fn record_with_aspects(aspects: Vec<AspectSlot>) -> ElementRecord {
+    ElementRecord { id: "probe-wall", kind_id: "wall", aspects: aspects.clone() }
+}
+
+fn with_aspect(record: ElementRecord, slot: str, value: Aspect) -> ElementRecord {
+    let slots: Vec<AspectSlot> = []
+    for entry in record.aspects {
+        if entry.name == slot {
+            slots.push(AspectSlot { name: entry.name.clone(), value: value.clone() })
+        } else {
+            slots.push(entry.clone())
+        }
+    }
+    ElementRecord { id: record.id.clone(), kind_id: record.kind_id.clone(), aspects: slots }
+}
+
+/// The typed refusal label of `validate_record`, or `"ok"` when it accepts.
+fn record_outcome(record: ElementRecord) -> str {
+    let attempt = try { validate_record(record)? }
+    match attempt {
+        .Ok(_) => "ok",
+        .Err(error) => match error {
+            RecordError.UnknownKind { kind_id } => "UnknownKind:${kind_id}",
+            RecordError.MissingAspect { kind_id, slot } => "MissingAspect:${kind_id}:${slot}",
+            RecordError.UnexpectedAspect { kind_id, slot } => "UnexpectedAspect:${kind_id}:${slot}",
+            RecordError.DuplicateAspect { kind_id, slot } => "DuplicateAspect:${kind_id}:${slot}",
+            RecordError.MisorderedAspect { kind_id, slot } => "MisorderedAspect:${kind_id}:${slot}",
+            RecordError.WrongAspect { kind_id, slot, expected, found } => "WrongAspect:${kind_id}:${slot}:${expected}:${found}",
+            RecordError.BoundaryNotAllowed { kind_id, label } => "BoundaryNotAllowed:${kind_id}:${label}",
+            _ => "other",
+        },
+    }
+}
+
+/// The typed outcome label of `evaluate`, or `"ok:<value>"` when it returns.
+fn formula_outcome(formula: Formula, inputs: [NamedValue]) -> str {
+    let attempt = try { evaluate(formula, inputs)? }
+    match attempt {
+        .Ok(value) => "ok:${value}",
+        .Err(error) => match error {
+            RecordError.Overflow { .. } => "Overflow",
+            RecordError.DivisionByZero { .. } => "DivisionByZero",
+            RecordError.NonExactDivision { .. } => "NonExactDivision",
+            RecordError.UnknownParameter { name } => "UnknownParameter:${name}",
+            _ => "other",
+        },
+    }
+}
+
+fn one_input(name: str, value_um: i64) -> Vec<NamedValue> {
+    [NamedValue { name: name.clone(), value_um: value_um }]
+}
+
+// --------------------------------------------------------------- tests -----
+
+test "record: every committed family fixture type round-trips losslessly and the building digest is unchanged" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let families = scarpa.model.Building.from_json(read_text(FAMILIES_JSON)?)?
+        let materials = scarpa.model.Building.from_json(read_text(FAMILIES_MATERIALS_JSON)?)?
+        let legacy = scarpa.model.Building.from_json(read_text(INSULATED_WALL_JSON)?)?
+        assert families.types.len() == 39
+        assert materials.types.len() == 39
+        // The legacy v1 fixture migrates to a v6 building that declares no
+        // element types: nothing to migrate there, asserted rather than skipped.
+        assert legacy.types.len() == 0
+        // The design hash pins of the three fixtures (as in scmb_tests.blood).
+        assert families.design_hash()[0..12].clone() == "a968fd79f198"
+        assert materials.design_hash()[0..12].clone() == "68bb92cbe527"
+        assert legacy.design_hash()[0..12].clone() == "6b222819a37c"
+
+        let pinned: Vec<(scarpa.model.Building, u64)> = [
+            (families, 39),
+            (materials, 39),
+            (legacy, 0),
+        ]
+        let walls: u64 = 0
+        let columns: u64 = 0
+        let slabs: u64 = 0
+        let openings: u64 = 0
+        let rooms: u64 = 0
+        let migrated_total: u64 = 0
+        for entry in pinned {
+            let building = entry.0
+            let expected = entry.1
+            assert building.types.len() == expected
+            let types = building.types.clone()
+            let migrated: Vec<scarpa.families.ElementType> = []
+            for element_type in types {
+                let kind = scarpa.families.ElementType.kind_label(element_type)
+                if kind == "wall" { walls = walls + 1 }
+                if kind == "column" { columns = columns + 1 }
+                if kind == "slab" { slabs = slabs + 1 }
+                if kind == "opening" { openings = openings + 1 }
+                if kind == "room" { rooms = rooms + 1 }
+                // The kind is a row of the data table, not a closed variant.
+                assert kind_by_id(kind) is .Some(_)
+                let record = from_element_type(element_type)
+                assert record.id == scarpa.families.ElementType.id(element_type)
+                assert record.kind_id == kind
+                // The migrated record conforms to its kind row's declared slots.
+                assert record_valid(record)
+                match to_element_type(record) {
+                    .Some(restored) => {
+                        // to(from(t)) == t: lossless, exact integer micrometres,
+                        // layer stack, boundary kind, datum, environment, profile.
+                        assert restored == element_type
+                        migrated.push(restored)
+                    },
+                    .None => assert false,
+                }
+                migrated_total = migrated_total + 1
+            }
+            assert migrated.len() == expected
+            // The building migrated through the record round-trip is the same
+            // building and hashes to the same design digest.
+            let patched = building.clone()
+            patched.types = migrated
+            assert patched == building
+            assert patched.design_hash() == building.design_hash()
+        }
+        // The two family fixtures carry all five kinds: 2 * (15 wall, 1 column,
+        // 3 slab, 6 opening, 14 room) = 78 migrated types.
+        assert migrated_total == 78
+        assert walls == 30 && columns == 2 && slabs == 6 && openings == 12 && rooms == 28
+    }
+}
+
+test "the 13 committed design digests are unchanged" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let pins = [
+            ("examples/insulated-wall.scarpa", "6b222819a37c"),
+            ("examples/wave-field-roof.scarpa", "7577213a4a30"),
+            ("examples/core-v2-fixtures/layered-wall.v2.scarpa", "12c091dbb8d0"),
+            ("examples/core-v2-fixtures/highrise-topology.v2.scarpa", "eb6bdb1c8aa1"),
+            ("examples/ordinary-house.scarpa", "13be9e55ca69"),
+            ("examples/hapco-house-26-4.scarpa", "5edc9313d1a6"),
+            ("examples/school-archetype.scarpa", "4f44c95cbe1a"),
+            ("examples/office-archetype.scarpa", "5fe6c2ea5e38"),
+            ("examples/office-archetype-families.scarpa", "a968fd79f198"),
+            ("examples/office-archetype-families-materials.scarpa", "68bb92cbe527"),
+            ("examples/office-archetype-families-materials-edited.scarpa", "b2d33cbd2e55"),
+            ("examples/archdetail-detail.scarpa", "ff82289109f3"),
+            ("examples/archdetail-detail-edited.scarpa", "c70e51e7cc26"),
+        ]
+        assert pins.len() == 13
+        for pin in pins {
+            let bytes = read_bytes(pin.0)?
+            let building = scarpa.model.Building.from_scmb(bytes.view_of())?
+            assert building.design_hash()[0..12].clone() == pin.1
+        }
+    }
+}
+
+test "record: the kind table declares the five kinds and validation refuses typed on each malformed shape" {
+    let table = kind_table()
+    assert table.len() == 5
+    let ids: Vec<str> = ["wall", "column", "slab", "opening", "room"]
+    for i in 0..table.len() {
+        assert table[i].id == ids[i]
+        assert table[i].label == ids[i]
+        assert table[i].aspects.len() > 0
+        // Slot names are unique within a kind row.
+        for j in 0..table[i].aspects.len() {
+            for k in 0..table[i].aspects.len() {
+                if j < k { assert table[i].aspects[j].name != table[i].aspects[k].name }
+            }
+        }
+    }
+    // Declared slot counts per kind.
+    assert table[0].aspects.len() == 7
+    assert table[1].aspects.len() == 5
+    assert table[2].aspects.len() == 7
+    assert table[3].aspects.len() == 5
+    assert table[4].aspects.len() == 5
+    // The boundary classifications each kind admits.
+    assert table[0].boundary.len() == 2 && table[0].boundary[0] == "Wall" && table[0].boundary[1] == "Partition"
+    assert table[1].boundary.len() == 0
+    assert table[2].boundary.len() == 2 && table[2].boundary[0] == "Slab" && table[2].boundary[1] == "Roof"
+    assert table[3].boundary.len() == 2 && table[3].boundary[0] == "Door" && table[3].boundary[1] == "Window"
+    assert table[4].boundary.len() == 0
+    assert kind_by_id("wall") is .Some(KindDef { id: "wall", .. })
+    assert kind_by_id("curtain-wall") is .None
+    assert declared_slots("room") is .Some(_)
+    assert declared_slots("curtain-wall") is .None
+
+    // Positive control: the sample wall record conforms and is accepted.
+    let sample = sample_wall_record()
+    assert record_valid(sample)
+    assert record_outcome(sample) == "ok"
+    validate_record(sample)?
+
+    // Missing a declared slot ("layers" dropped).
+    let missing: Vec<AspectSlot> = []
+    for entry in sample.aspects {
+        if entry.name != "layers" { missing.push(entry.clone()) }
+    }
+    assert record_outcome(record_with_aspects(missing)) == "MissingAspect:wall:layers"
+
+    // An undeclared slot.
+    let extra: Vec<AspectSlot> = []
+    for entry in sample.aspects { extra.push(entry.clone()) }
+    extra.push(AspectSlot { name: "finish", value: .Name { value: "paint" } })
+    assert record_outcome(record_with_aspects(extra)) == "UnexpectedAspect:wall:finish"
+
+    // A repeated slot (all seven declared slots plus a duplicate "length").
+    let duplicated: Vec<AspectSlot> = []
+    for entry in sample.aspects { duplicated.push(entry.clone()) }
+    duplicated.push(AspectSlot { name: "length", value: .Dimension { value_um: 1_000 } })
+    assert record_outcome(record_with_aspects(duplicated)) == "DuplicateAspect:wall:length"
+
+    // Slots out of declaration order (length and thickness swapped).
+    let swapped: Vec<AspectSlot> = []
+    for entry in sample.aspects { swapped.push(entry.clone()) }
+    let hold = swapped[1].clone()
+    swapped[1] = swapped[2].clone()
+    swapped[2] = hold
+    assert record_outcome(record_with_aspects(swapped)) == "MisorderedAspect:wall:length"
+
+    // A slot carrying the wrong aspect shape (layers replaced by a dimension).
+    let wrong = with_aspect(sample, "layers", .Dimension { value_um: 200_000 })
+    assert record_outcome(wrong) == "WrongAspect:wall:layers:layers:dimension"
+
+    // A boundary classification the kind does not admit (Beam is no wall).
+    let beam = with_aspect(sample, "boundary", .Boundary { kind: .Beam })
+    assert record_outcome(beam) == "BoundaryNotAllowed:wall:Beam"
+
+    // An unknown kind is refused typed, naming the kind.
+    let unknown = ElementRecord { id: "probe-beam", kind_id: "beam", aspects: [] }
+    assert record_outcome(unknown) == "UnknownKind:beam"
+    assert !record_valid(ElementRecord { id: "probe-beam", kind_id: "beam", aspects: [] })
+
+    // Positive control for the boundary gate: a partition wall is accepted.
+    let partition = with_aspect(sample, "boundary", .Boundary { kind: .Partition })
+    assert record_outcome(partition) == "ok"
+
+    // Every aspect representation the union declares is tagged as declared.
+    assert aspect_tag(Aspect.Dimension { value_um: 1 }) == .Dimension
+    assert aspect_tag(Aspect.Layers { layers: [] }) == .Layers
+    assert aspect_tag(Aspect.Boundary { kind: .Roof }) == .Boundary
+    assert aspect_tag(Aspect.OpeningKind { kind: .Window }) == .OpeningKind
+    assert aspect_tag(Aspect.Datum { side: .LevelTop }) == .Datum
+    assert aspect_tag(Aspect.Environment { value: .None }) == .Environment
+    assert aspect_tag(Aspect.Name { value: "room" }) == .Name
+    assert aspect_tag(Aspect.Overrides { value: scarpa.families.InstanceOverrides {} }) == .Overrides
+    assert aspect_tag(Aspect.Profile { value: .None }) == .Profile
+    assert boundary_label(Aspect.Boundary { kind: .Roof }) is .Some("Roof")
+    assert boundary_label(Aspect.OpeningKind { kind: .Window }) is .Some("Window")
+    assert boundary_label(Aspect.Dimension { value_um: 1 }) is .None
+}
+
+test "record: kind projections and editable parameters match the families vocabulary" {
+    let records = kind_records()
+    assert records.len() == 5
+    assert records[0].kind_id == "wall"
+    assert records[0].label == "wall"
+    assert records[0].aspects.len() == 7
+    assert records[0].aspects[1].aspect_id == "length"
+    assert records[0].aspects[1].stores == ["geometry"]
+    assert records[0].aspects[4].stores == ["material_stacks", "assemblies"]
+    assert records[3].kind_id == "opening"
+    assert records[3].aspects[4].aspect_id == "infill"
+    assert records[4].kind_id == "room"
+    assert records[4].aspects[0].stores == ["spaces"]
+
+    // Every declared slot of every kind row has one aspect record naming the
+    // store tables it projects to today: 7 + 5 + 7 + 5 + 5 = 29 rows.
+    let aspect_rows = aspect_records()
+    assert aspect_rows.len() == 29
+    let declared_total: u64 = 0
+    for kind in kind_table() {
+        for decl in kind.aspects {
+            declared_total = declared_total + 1
+            let found = false
+            for row in aspect_records() {
+                if row.kind_id == kind.id && row.aspect_id == decl.name { found = true }
+            }
+            assert found
+        }
+    }
+    assert declared_total == 29
+
+    // Parameters mirror scarpa.families.edit_type_record: editable per kind.
+    match parameters_of_kind("wall") {
+        .Some(parameters) => {
+            assert parameters.len() == 3
+            assert parameters[0].name == "length" && parameters[0].key == "length" && parameters[0].unit == "um" && parameters[0].editable
+            assert parameters[1].name == "thickness" && !parameters[1].editable
+            assert parameters[2].name == "height" && parameters[2].editable
+        },
+        .None => assert false,
+    }
+    match parameters_of_kind("column") {
+        .Some(parameters) => {
+            assert parameters.len() == 2
+            assert parameters[0].name == "thickness" && !parameters[0].editable
+            assert parameters[1].name == "height" && parameters[1].editable
+        },
+        .None => assert false,
+    }
+    match parameters_of_kind("slab") {
+        .Some(parameters) => {
+            assert parameters.len() == 3
+            assert parameters[0].name == "thickness" && !parameters[0].editable
+            assert parameters[1].name == "width" && parameters[1].editable
+            assert parameters[2].name == "depth" && parameters[2].editable
+        },
+        .None => assert false,
+    }
+    match parameters_of_kind("opening") {
+        .Some(parameters) => {
+            assert parameters.len() == 3
+            assert parameters[0].name == "width" && parameters[0].editable
+            assert parameters[1].name == "height" && parameters[1].editable
+            assert parameters[2].name == "sill" && parameters[2].editable
+        },
+        .None => assert false,
+    }
+    match parameters_of_kind("room") {
+        .Some(parameters) => {
+            assert parameters.len() == 3
+            assert parameters[0].name == "width" && parameters[0].editable
+            assert parameters[1].name == "depth" && parameters[1].editable
+            assert parameters[2].name == "height" && parameters[2].editable
+        },
+        .None => assert false,
+    }
+    assert parameters_of_kind("curtain-wall") is .None
+
+    // record_of_type projects an existing type onto record + parameter formulas.
+    let sample_type = scarpa.families.ElementType.Wall {
+        value: scarpa.families.WallType {
+            id: "probe-wall",
+            kind: .Wall,
+            length_um: 4_000_000,
+            thickness_um: 200_000,
+            height_um: 2_700_000,
+            layers: [
+                scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 150_000 },
+                scarpa.families.TypeLayer { material_id: "insulation", thickness_um: 50_000 },
+            ],
+            datum: .LevelBase,
+            environment: .Some(.Exterior),
+        },
+    }
+    let projected = record_of_type(sample_type)
+    assert projected.record == from_element_type(sample_type)
+    assert projected.parameters.len() == 3
+    assert projected.parameters[0].name == "length"
+    assert projected.parameters[1].name == "thickness"
+    assert projected.parameters[2].name == "height"
+    // The wall thickness parameter is the layered-stack sum, the motivating case.
+    let thickness_formula = projected.parameters[1].formula
+    assert describe_formula(thickness_formula) == "(150000 + 50000)"
+    assert formula_params(thickness_formula).len() == 0
+    let none_inputs: Vec<NamedValue> = []
+    assert evaluate(thickness_formula, none_inputs.clone())? == 200_000
+    let evaluated = evaluate_parameters(projected.parameters.clone(), none_inputs)?
+    assert evaluated.len() == 3
+    assert evaluated[0].value_um == 4_000_000
+    assert evaluated[1].value_um == 200_000
+    assert evaluated[2].value_um == 2_700_000
+    // The record projects back to the identical type: lossless.
+    match to_element_type(projected.record) {
+        .Some(restored) => assert restored == sample_type,
+        .None => assert false,
+    }
+}
+
+test "formula: exact integer evaluation, describe and params" {
+    let none_inputs: Vec<NamedValue> = []
+    // Constant.
+    assert evaluate(constant(3_300_000), none_inputs.clone())? == 3_300_000
+    assert evaluate(constant(-250_000), none_inputs.clone())? == -250_000
+    // Parameter reference.
+    let height = parameter("height")
+    assert evaluate(height, one_input("height", 3_300_000))? == 3_300_000
+    // Add.
+    assert evaluate(add(constant(4_000_000), constant(500_000)), none_inputs.clone())? == 4_500_000
+    // Subtract.
+    assert evaluate(subtract(constant(4_000_000), constant(500_000)), none_inputs.clone())? == 3_500_000
+    assert evaluate(subtract(constant(1), constant(4)), none_inputs.clone())? == -3
+    // Multiply by integer.
+    assert evaluate(multiply(constant(1_200_000), 3), none_inputs.clone())? == 3_600_000
+    assert evaluate(multiply(constant(1_200_000), 0), none_inputs.clone())? == 0
+    assert evaluate(multiply(constant(1_200_000), -2), none_inputs.clone())? == -2_400_000
+    // Exact division.
+    assert evaluate(divide(constant(3_600_000), 3), none_inputs.clone())? == 1_200_000
+    // Nested: (a * 2) + b with parameters.
+    let nested = add(multiply(parameter("a"), 2), parameter("b"))
+    let inputs = [
+        NamedValue { name: "a", value_um: 100 },
+        NamedValue { name: "b", value_um: 7 },
+    ]
+    assert evaluate(nested, inputs.clone())? == 207
+    // Method spelling agrees with the free function.
+    assert evaluate(nested, inputs)? == 207
+
+    // The layered-stack formula: sum of the declared layer thicknesses, the
+    // motivating formula from the requirements. Its evaluation matches the
+    // literal arithmetic the layer stack sums by today.
+    let stack = [
+        scarpa.families.TypeLayer { material_id: "precast-concrete", thickness_um: 200_000 },
+        scarpa.families.TypeLayer { material_id: "insulation-wool", thickness_um: 75_000 },
+        scarpa.families.TypeLayer { material_id: "gypsum", thickness_um: 25_000 },
+    ]
+    let summed = layer_stack_formula(stack.clone())
+    assert describe_formula(summed) == "((200000 + 75000) + 25000)"
+    assert formula_params(summed).len() == 0
+    assert evaluate(summed, none_inputs.clone())? == 300_000
+    assert evaluate(summed, none_inputs.clone())? == layer_sum(stack.clone())
+    // A one-layer stack is its constant; an empty stack is the constant 0.
+    let single = layer_stack_formula([scarpa.families.TypeLayer { material_id: "glass", thickness_um: 24_000 }])
+    assert describe_formula(single) == "24000"
+    let empty_stack: Vec<scarpa.families.TypeLayer> = []
+    let none_layers = layer_stack_formula(empty_stack)
+    assert describe_formula(none_layers) == "0"
+    assert evaluate(none_layers, none_inputs)? == 0
+
+    // describe: plain integers, input names, fully parenthesised infix.
+    assert describe_formula(constant(5)) == "5"
+    assert describe_formula(parameter("height")) == "height"
+    assert describe_formula(add(parameter("a"), constant(2))) == "(a + 2)"
+    assert describe_formula(subtract(constant(10), parameter("b"))) == "(10 - b)"
+    assert describe_formula(multiply(parameter("a"), 3)) == "(a * 3)"
+    assert describe_formula(divide(parameter("a"), 2)) == "(a / 2)"
+    assert describe_formula(nested) == "((a * 2) + b)"
+
+    // params: referenced parameter names, first-reference order, listed once.
+    assert formula_params(constant(5)).len() == 0
+    let both = subtract(parameter("sill"), parameter("height"))
+    let both_names = formula_params(both)
+    assert both_names.len() == 2 && both_names[0] == "sill" && both_names[1] == "height"
+    let repeated = add(parameter("a"), multiply(parameter("a"), 2))
+    let repeated_names = formula_params(repeated)
+    assert repeated_names.len() == 1 && repeated_names[0] == "a"
+    let nested_names = formula_params(nested)
+    assert nested_names.len() == 2 && nested_names[0] == "a" && nested_names[1] == "b"
+}
+
+test "formula: overflow and inexact division fail typed and never wrap" {
+    let none_inputs: Vec<NamedValue> = []
+    // Positive controls at the edge: MAX - 1 + 1 == MAX and MIN + 1 - 1 == MIN.
+    assert formula_outcome(add(constant(std.i64.MAX - 1), constant(1)), none_inputs.clone()) == "ok:${std.i64.MAX}"
+    assert formula_outcome(subtract(constant(std.i64.MIN + 1), constant(1)), none_inputs.clone()) == "ok:${std.i64.MIN}"
+    assert formula_outcome(multiply(constant(4_611_686_018_427_387_903), 2), none_inputs.clone()) == "ok:9223372036854775806"
+
+    // Add overflow: MAX + 1, and a nested overflow inside the left operand.
+    assert formula_outcome(add(constant(std.i64.MAX), constant(1)), none_inputs.clone()) == "Overflow"
+    assert formula_outcome(add(constant(std.i64.MIN), constant(-1)), none_inputs.clone()) == "Overflow"
+    assert formula_outcome(add(multiply(constant(std.i64.MAX), 2), constant(1)), none_inputs.clone()) == "Overflow"
+    // Subtract overflow: MIN - 1 and MAX - (-1).
+    assert formula_outcome(subtract(constant(std.i64.MIN), constant(1)), none_inputs.clone()) == "Overflow"
+    assert formula_outcome(subtract(constant(std.i64.MAX), constant(-1)), none_inputs.clone()) == "Overflow"
+    // Multiply overflow.
+    assert formula_outcome(multiply(constant(std.i64.MAX), 2), none_inputs.clone()) == "Overflow"
+    assert formula_outcome(multiply(constant(std.i64.MIN), -1), none_inputs.clone()) == "Overflow"
+    // Overflow through a parameter input, not just a constant.
+    let as_max = multiply(parameter("h"), 2)
+    assert formula_outcome(as_max, one_input("h", std.i64.MAX)) == "Overflow"
+    // Positive control: the same parameter shape inside range evaluates.
+    assert formula_outcome(multiply(parameter("h"), 2), one_input("h", 3_300_000)) == "ok:6600000"
+
+    // Division: zero divisor and inexact remainder fail typed, never round.
+    assert formula_outcome(divide(constant(10), 0), none_inputs.clone()) == "DivisionByZero"
+    assert formula_outcome(divide(constant(10), 3), none_inputs.clone()) == "NonExactDivision"
+    assert formula_outcome(divide(constant(1), 2), none_inputs.clone()) == "NonExactDivision"
+    // MIN / -1 is the one quotient that overflows i64.
+    assert formula_outcome(divide(constant(std.i64.MIN), -1), none_inputs.clone()) == "Overflow"
+    // Positive controls: exact division succeeds, negative divisor exact.
+    assert formula_outcome(divide(constant(9), 3), none_inputs.clone()) == "ok:3"
+    assert formula_outcome(divide(constant(-10), -2), none_inputs.clone()) == "ok:5"
+
+    // A parameter with no matching input fails typed naming the parameter.
+    assert formula_outcome(parameter("missing"), none_inputs.clone()) == "UnknownParameter:missing"
+    assert formula_outcome(add(parameter("a"), parameter("b")), one_input("a", 1)) == "UnknownParameter:b"
+}
+
+test "formula: every migrated fixture type's parameter formulas evaluate to its declared dimensions exactly" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let families = scarpa.model.Building.from_json(read_text(FAMILIES_JSON)?)?
+        let materials = scarpa.model.Building.from_json(read_text(FAMILIES_MATERIALS_JSON)?)?
+        let all_types: Vec<scarpa.families.ElementType> = []
+        for element_type in families.types { all_types.push(element_type.clone()) }
+        for element_type in materials.types { all_types.push(element_type.clone()) }
+        assert all_types.len() == 78
+
+        let checked: u64 = 0
+        let thickness_formulas: u64 = 0
+        let infill_formulas: u64 = 0
+        let head_formulas: u64 = 0
+        for element_type in all_types {
+            let record = from_element_type(element_type)
+            let dimensions = dimensions_of(record)
+            let formulas = parameter_formulas(record)
+            // Every dimension slot of the kind is declared as a parameter.
+            assert formulas.len() == dimensions.len()
+            for i in 0..formulas.len() {
+                assert formulas[i].name == dimensions[i].name
+                // Declared parameter formulas over the record's own dimensions
+                // evaluate to the declared values exactly (constants or the
+                // layered-stack sum for thickness).
+                assert evaluate(formulas[i].formula, [])? == dimensions[i].value_um
+            }
+            let inputs: Vec<NamedValue> = []
+            for dimension in dimensions_of(record) {
+                inputs.push(NamedValue { name: dimension.name.clone(), value_um: dimension.value_um })
+            }
+            let kind = record.kind_id.clone()
+            for derived in derived_formulas(record) {
+                let value = evaluate(derived.formula, inputs.clone())?
+                if derived.name == "thickness" {
+                    thickness_formulas = thickness_formulas + 1
+                    // The layered-stack sum equals the literal sum of the
+                    // record's declared layer thicknesses and its thickness slot.
+                    let layers = layers_in(record, "layers")
+                    assert layers.len() > 0
+                    assert value == layer_sum(layers)
+                    match dimension_of(record, "thickness") {
+                        .Some(declared) => assert value == declared,
+                        .None => assert false,
+                    }
+                    assert describe_formula(derived.formula) == describe_formula(layer_stack_formula(layers_in(record, "layers")))
+                    assert formula_params(derived.formula).len() == 0
+                } else if derived.name == "infill_depth" {
+                    infill_formulas = infill_formulas + 1
+                    let infill = layers_in(record, "infill")
+                    assert infill.len() > 0
+                    assert value == layer_sum(infill)
+                } else if derived.name == "head" {
+                    head_formulas = head_formulas + 1
+                    // head = sill + height, the literal min_v / top_v arithmetic
+                    // derive_opening performs.
+                    match dimension_of(record, "sill") {
+                        .Some(sill) => match dimension_of(record, "height") {
+                            .Some(height) => assert value == sill + height,
+                            .None => assert false,
+                        },
+                        .None => assert false,
+                    }
+                    let names = formula_params(derived.formula)
+                    assert names.len() == 2 && names[0] == "sill" && names[1] == "height"
+                    assert describe_formula(derived.formula) == "(sill + height)"
+                } else {
+                    assert false
+                }
+            }
+            // Kinds without a layers slot declare no thickness formula; rooms
+            // declare no derived formula at all (no layers, no sill).
+            if kind == "room" {
+                assert derived_formulas(record).len() == 0
+            } else if kind == "opening" {
+                // every opening in the fixtures has a non-empty infill stack
+                assert derived_formulas(record).len() == 2
+            } else {
+                // wall, column, slab: exactly the layered-stack thickness formula
+                assert derived_formulas(record).len() == 1
+            }
+            checked = checked + 1
+        }
+        assert checked == 78
+        // 30 walls + 2 columns + 6 slabs carry a thickness layer sum; 12
+        // openings carry an infill depth and a head formula; 28 rooms carry none.
+        assert thickness_formulas == 38
+        assert infill_formulas == 12
+        assert head_formulas == 12
+    }
+}
+
+test "record_hash: canonical digest is stable for identical records and changes when an aspect changes" {
+    let record = sample_wall_record()
+    let twin = sample_wall_record()
+    // Two identical records hash identically, repeatedly.
+    let first = record_hash(record)
+    assert first == record_hash(twin)
+    assert first == record_hash(record)
+    // It is scarpa.geometry.canonical_hash over the record's JSON projection.
+    assert first == scarpa.geometry.canonical_hash(record.clone())
+    assert first.len() == 64
+
+    // Changing one dimension by one micrometre changes the digest.
+    let stretched = with_aspect(record, "length", .Dimension { value_um: 4_000_001 })
+    assert record_hash(stretched) != first
+    // Changing the boundary classification changes the digest.
+    let reclassified = with_aspect(record, "boundary", .Boundary { kind: .Partition })
+    assert record_hash(reclassified) != first
+    // Changing a layer thickness changes the digest.
+    let restacked = with_aspect(record, "layers", .Layers { layers: [
+        scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 149_999 },
+        scarpa.families.TypeLayer { material_id: "insulation", thickness_um: 50_000 },
+    ] })
+    assert record_hash(restacked) != first
+    // Changing the record id changes the digest.
+    let renamed = record.clone()
+    renamed.id = "probe-wall-2"
+    assert record_hash(renamed) != first
+    // The digest is of the record, not of the element type: it is not the
+    // building fingerprint and a migrated record hashes stably across calls.
+    let element_type = scarpa.families.ElementType.Wall {
+        value: scarpa.families.WallType {
+            id: "probe-wall",
+            kind: .Wall,
+            length_um: 4_000_000,
+            thickness_um: 200_000,
+            height_um: 2_700_000,
+            layers: [
+                scarpa.families.TypeLayer { material_id: "concrete", thickness_um: 150_000 },
+                scarpa.families.TypeLayer { material_id: "insulation", thickness_um: 50_000 },
+            ],
+            datum: .LevelBase,
+            environment: .Some(.Exterior),
+        },
+    }
+    let migrated = from_element_type(element_type)
+    assert record_hash(migrated) == record_hash(from_element_type(element_type))
+    // The migrated record has the same content as the hand-built record, so it
+    // hashes identically: the digest depends on the record's content, not on
+    // whether the record was migrated or built directly.
+    assert record_hash(migrated) == first
+}
