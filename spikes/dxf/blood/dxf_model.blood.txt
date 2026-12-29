@@ -1,0 +1,233 @@
+/// Shared record model for the DXF spike.
+///
+/// The writer maps a committed Scene plan view into `DxfEntity` records in
+/// exact integer micrometres (the model unit); `dxf.emit.serialize` turns the
+/// records into ASCII DXF in millimetres (3 decimals, exact at 1 um), and
+/// `dxf.read` parses the DXF text back into the same records. The round-trip
+/// claim is `signature(source records) == signature(readback records)`.
+namespace dxf.model
+
+pub enum DxfEntity {
+    Line { layer: str, linetype: str, x1_um: i64, y1_um: i64, x2_um: i64, y2_um: i64, xdata: Vec<str> },
+    Polyline { layer: str, closed: bool, points: Vec<(i64, i64)>, xdata: Vec<str> },
+    Arc { layer: str, cx_um: i64, cy_um: i64, r_um: i64, start_mdeg: i64, end_mdeg: i64, xdata: Vec<str> },
+    Circle { layer: str, cx_um: i64, cy_um: i64, r_um: i64, xdata: Vec<str> },
+    Text { layer: str, x_um: i64, y_um: i64, height_um: i64, centred: bool, text: str, xdata: Vec<str> },
+}
+
+/// One declared layer: name, DXF lineweight in 1/100 mm (group 370; -3 is
+/// the DXF "Default" weight) and AutoCAD Colour Index (group 62).
+pub struct LayerSpec {
+    pub name: str,
+    pub weight_centimm: i64,
+    pub colour: i64,
+}
+
+/// The declared print table mapped to DXF layers (RQ-009 role weights in mm:
+/// 0.13 / 0.18 / 0.25 / 0.35 / 0.50 -> group 370 values 13 / 18 / 25 / 35 /
+/// 50). Cut roles (cut poche, section layer bands) print heaviest at 0.35 mm;
+/// evaluated surface/field roles at 0.25 mm; beyond-cut and hatch at 0.13 mm;
+/// annotation linework at 0.18 mm; the notes layer at 0.18 mm.
+pub fn declared_layers() -> Vec<LayerSpec> {
+    let out: Vec<LayerSpec> = []
+    out.push(LayerSpec { name: "0", weight_centimm: -3, colour: 7 })
+    out.push(LayerSpec { name: "SC-CUT-POCHE", weight_centimm: 35, colour: 7 })
+    out.push(LayerSpec { name: "SC-SECTION-LAYER", weight_centimm: 35, colour: 7 })
+    out.push(LayerSpec { name: "SC-PROJECTED-FIELD", weight_centimm: 25, colour: 8 })
+    out.push(LayerSpec { name: "SC-SURFACE-FACE", weight_centimm: 25, colour: 8 })
+    out.push(LayerSpec { name: "SC-NEUTRAL-UNMAPPED", weight_centimm: 25, colour: 8 })
+    out.push(LayerSpec { name: "SC-BEYOND-CUT", weight_centimm: 13, colour: 9 })
+    out.push(LayerSpec { name: "SC-HATCH", weight_centimm: 13, colour: 9 })
+    out.push(LayerSpec { name: "SC-ANNO-GRID-AXIS", weight_centimm: 18, colour: 7 })
+    out.push(LayerSpec { name: "SC-ANNO-GRID-BUBBLE", weight_centimm: 18, colour: 7 })
+    out.push(LayerSpec { name: "SC-ANNO-DOOR-SWING", weight_centimm: 18, colour: 7 })
+    out.push(LayerSpec { name: "SC-ANNO-WINDOW-REVEAL", weight_centimm: 18, colour: 7 })
+    out.push(LayerSpec { name: "SC-ANNO-SPACE-TAG", weight_centimm: 18, colour: 7 })
+    out.push(LayerSpec { name: "SC-ANNO-VIEW-MARKER", weight_centimm: 18, colour: 7 })
+    out.push(LayerSpec { name: "SC-ANNO-DIMENSION", weight_centimm: 18, colour: 7 })
+    out.push(LayerSpec { name: "SC-ANNO-LEADER", weight_centimm: 18, colour: 7 })
+    out.push(LayerSpec { name: "SC-ANNO-LEVEL-DATUM", weight_centimm: 18, colour: 7 })
+    out.push(LayerSpec { name: "SC-NOTES", weight_centimm: 18, colour: 7 })
+    out
+}
+
+/// Drawing-role layer of one evaluated material role.
+pub fn role_layer(role: scarpa.scene.MaterialRole) -> str {
+    match role {
+        .CutPoche => "SC-CUT-POCHE",
+        .SectionLayer => "SC-SECTION-LAYER",
+        .ProjectedField => "SC-PROJECTED-FIELD",
+        .SurfaceFace => "SC-SURFACE-FACE",
+        .NeutralUnmapped => "SC-NEUTRAL-UNMAPPED",
+        .BeyondCut => "SC-BEYOND-CUT",
+    }
+}
+
+/// Annotation layer of one view annotation kind.
+pub fn anno_layer(kind: scarpa.scene.AnnotationKind) -> str {
+    match kind {
+        .GridAxis => "SC-ANNO-GRID-AXIS",
+        .GridBubble => "SC-ANNO-GRID-BUBBLE",
+        .DoorSwing => "SC-ANNO-DOOR-SWING",
+        .WindowReveal => "SC-ANNO-WINDOW-REVEAL",
+        .SpaceTag => "SC-ANNO-SPACE-TAG",
+        .ViewMarker => "SC-ANNO-VIEW-MARKER",
+        .Dimension => "SC-ANNO-DIMENSION",
+        .Leader => "SC-ANNO-LEADER",
+        .LevelDatum => "SC-ANNO-LEVEL-DATUM",
+    }
+}
+
+/// Declared hatch signature key of a Scene hatch family (RQ-009: the 13
+/// declared hatch signatures are these five line families plus fills; the
+/// spike records the family, never a DXF pattern entity).
+pub fn hatch_key(family: scarpa.scene.HatchFamily) -> str {
+    match family {
+        .None => "none",
+        .Horizontal => "horizontal",
+        .Vertical => "vertical",
+        .Diagonal45 => "diagonal45",
+        .Diagonal135 => "diagonal135",
+        .Cross => "cross",
+    }
+}
+
+/// Register key of a geometry register (provenance vocabulary).
+pub fn register_key(register: scarpa.scene.GeometryRegister) -> str {
+    match register {
+        .Nominal => "nominal",
+        .AsBuilt => "as-built",
+        .DocumentedReconstruction => "documented-reconstruction",
+    }
+}
+
+fn points_sig(points: Vec<(i64, i64)>) -> str {
+    let text = ""
+    let first = true
+    for p in points {
+        if !first { text.push(";") }
+        text.push("${p.0},${p.1}")
+        first = false
+    }
+    text
+}
+
+fn xdata_sig(xdata: Vec<str>) -> str {
+    let text = ""
+    let first = true
+    for item in xdata {
+        if !first { text.push("|") }
+        text.push(item.clone())
+        first = false
+    }
+    text
+}
+
+/// Canonical, exact signature of one record (integer micrometres, exact
+/// micro-degrees for arcs, exact text and XDATA strings).
+pub fn signature(e: DxfEntity) -> str {
+    match e {
+        .Line { layer, linetype, x1_um, y1_um, x2_um, y2_um, xdata } => "LINE|${layer}|${linetype}|${x1_um}|${y1_um}|${x2_um}|${y2_um}|${xdata_sig(xdata)}",
+        .Polyline { layer, closed, points, xdata } => "LWPOLYLINE|${layer}|${closed}|${points.len()}|${points_sig(points)}|${xdata_sig(xdata)}",
+        .Arc { layer, cx_um, cy_um, r_um, start_mdeg, end_mdeg, xdata } => "ARC|${layer}|${cx_um}|${cy_um}|${r_um}|${start_mdeg}|${end_mdeg}|${xdata_sig(xdata)}",
+        .Circle { layer, cx_um, cy_um, r_um, xdata } => "CIRCLE|${layer}|${cx_um}|${cy_um}|${r_um}|${xdata_sig(xdata)}",
+        .Text { layer, x_um, y_um, height_um, centred, text, xdata } => "TEXT|${layer}|${x_um}|${y_um}|${height_um}|${centred}|${text}|${xdata_sig(xdata)}",
+    }
+}
+
+pub fn kind_name(e: DxfEntity) -> str {
+    match e {
+        .Line { layer: _, linetype: _, x1_um: _, y1_um: _, x2_um: _, y2_um: _, xdata: _ } => "LINE",
+        .Polyline { layer: _, closed: _, points: _, xdata: _ } => "LWPOLYLINE",
+        .Arc { layer: _, cx_um: _, cy_um: _, r_um: _, start_mdeg: _, end_mdeg: _, xdata: _ } => "ARC",
+        .Circle { layer: _, cx_um: _, cy_um: _, r_um: _, xdata: _ } => "CIRCLE",
+        .Text { layer: _, x_um: _, y_um: _, height_um: _, centred: _, text: _, xdata: _ } => "TEXT",
+    }
+}
+
+/// Drawing layer of one record.
+pub fn layer_of(e: DxfEntity) -> str {
+    match e {
+        .Line { layer, linetype: _, x1_um: _, y1_um: _, x2_um: _, y2_um: _, xdata: _ } => layer.clone(),
+        .Polyline { layer, closed: _, points: _, xdata: _ } => layer.clone(),
+        .Arc { layer, cx_um: _, cy_um: _, r_um: _, start_mdeg: _, end_mdeg: _, xdata: _ } => layer.clone(),
+        .Circle { layer, cx_um: _, cy_um: _, r_um: _, xdata: _ } => layer.clone(),
+        .Text { layer, x_um: _, y_um: _, height_um: _, centred: _, text: _, xdata: _ } => layer.clone(),
+    }
+}
+
+/// Longest XDATA string carried by any record (the DXF group 1000 limit is
+/// 255 bytes; the writer chunks at 200).
+pub fn max_xdata_len(records: Vec<DxfEntity>) -> u64 {
+    let longest: u64 = 0
+    for e in records {
+        let items: Vec<str> = match e {
+            .Line { layer: _, linetype: _, x1_um: _, y1_um: _, x2_um: _, y2_um: _, xdata } => xdata,
+            .Polyline { layer: _, closed: _, points: _, xdata } => xdata,
+            .Arc { layer: _, cx_um: _, cy_um: _, r_um: _, start_mdeg: _, end_mdeg: _, xdata } => xdata,
+            .Circle { layer: _, cx_um: _, cy_um: _, r_um: _, xdata } => xdata,
+            .Text { layer: _, x_um: _, y_um: _, height_um: _, centred: _, text: _, xdata } => xdata,
+        }
+        for item in items {
+            if item.len() > longest { longest = item.len() }
+        }
+    }
+    longest
+}
+
+/// Layer histogram of a record list ("name:count" pairs in first-appearance
+/// order, comma separated) so two record lists compare with one string.
+pub fn layer_signature(records: Vec<DxfEntity>) -> str {
+    let seen: Vec<str> = []
+    let counts: Vec<u64> = []
+    for e in records {
+        let name = layer_of(e)
+        let at: i64 = -1
+        let k: u64 = 0
+        while k < seen.len() {
+            if seen[k] == name { at = k.to_i64() }
+            k = k + 1
+        }
+        if at < 0 {
+            seen.push(name.clone())
+            counts.push(1u64)
+        } else {
+            let idx = at.to_u64()
+            counts[idx] = counts[idx] + 1
+        }
+    }
+    let text = ""
+    let i: u64 = 0
+    while i < seen.len() {
+        if i > 0 { text.push(",") }
+        text.push("${seen[i]}:${counts[i]}")
+        i = i + 1
+    }
+    text
+}
+
+/// Entity counts by type in a fixed kind order (all five kinds, zero
+/// included) so two lists can be compared positionally.
+pub fn type_counts(records: Vec<DxfEntity>) -> Vec<(str, u64)> {
+    let line: u64 = 0
+    let polyline: u64 = 0
+    let arc: u64 = 0
+    let circle: u64 = 0
+    let text: u64 = 0
+    for e in records {
+        match e {
+            .Line { layer: _, linetype: _, x1_um: _, y1_um: _, x2_um: _, y2_um: _, xdata: _ } => line = line + 1,
+            .Polyline { layer: _, closed: _, points: _, xdata: _ } => polyline = polyline + 1,
+            .Arc { layer: _, cx_um: _, cy_um: _, r_um: _, start_mdeg: _, end_mdeg: _, xdata: _ } => arc = arc + 1,
+            .Circle { layer: _, cx_um: _, cy_um: _, r_um: _, xdata: _ } => circle = circle + 1,
+            .Text { layer: _, x_um: _, y_um: _, height_um: _, centred: _, text: _, xdata: _ } => text = text + 1,
+        }
+    }
+    let out: Vec<(str, u64)> = []
+    out.push(("LINE", line))
+    out.push(("LWPOLYLINE", polyline))
+    out.push(("ARC", arc))
+    out.push(("CIRCLE", circle))
+    out.push(("TEXT", text))
+    out
+}

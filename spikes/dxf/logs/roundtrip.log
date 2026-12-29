@@ -1,0 +1,15 @@
+ok: built dxf_spike.main -> dxf_spike.exe
+[dxf-spike] build 1.8 s
+args=4 command=roundtrip path=examples/ordinary-house.scarpa
+loaded=ordinary-house
+scene=ok polygons=1008 faces=156
+view=plan:ground
+dxf path=spikes/dxf/samples/ordinary-house-plan-ground.dxf bytes=120067
+deterministic_reemit=true
+written: LINE=30 LWPOLYLINE=227 ARC=2 CIRCLE=7 TEXT=18
+longest_xdata_item=76
+written_layers=SC-SECTION-LAYER:35,SC-PROJECTED-FIELD:1,SC-CUT-POCHE:191,SC-ANNO-GRID-AXIS:7,SC-ANNO-GRID-BUBBLE:14,SC-ANNO-DOOR-SWING:4,SC-ANNO-WINDOW-REVEAL:4,SC-ANNO-SPACE-TAG:3,SC-ANNO-VIEW-MARKER:12,SC-ANNO-DIMENSION:12,SC-NOTES:1
+readback: LINE=30 LWPOLYLINE=227 ARC=2 CIRCLE=7 TEXT=18
+readback_layers=SC-SECTION-LAYER:35,SC-PROJECTED-FIELD:1,SC-CUT-POCHE:191,SC-ANNO-GRID-AXIS:7,SC-ANNO-GRID-BUBBLE:14,SC-ANNO-DOOR-SWING:4,SC-ANNO-WINDOW-REVEAL:4,SC-ANNO-SPACE-TAG:3,SC-ANNO-VIEW-MARKER:12,SC-ANNO-DIMENSION:12,SC-NOTES:1
+roundtrip written=284 readback=284 same_count=true same_types=true same_layers=true mismatches=0
+ROUNDTRIP OK

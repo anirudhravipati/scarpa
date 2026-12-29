@@ -1,0 +1,160 @@
+/// Scarpa DXF spike — commands over the committed `ordinary-house` fixture:
+///
+///   dxf_spike stats     <model> <level>                    — plan view census
+///   dxf_spike export    <model> <level> <out.dxf>          — write the DXF
+///   dxf_spike roundtrip <model> <level> <out.dxf>          — write, read back,
+///                                                            compare, exit 0/1
+///
+/// The source lives in the repository as `dxf_spike.blood.txt` because every
+/// `.blood` file in the working tree is loaded by the repository's own
+/// `blood check`; `spikes/dxf/build.ps1` copies it (and the dxf modules) into
+/// a scratch workspace under `spikes/dxf/build/ws/` (gitignored) with the
+/// repository's own `scarpa-core` package.
+namespace dxf_spike
+
+fn kind_key(kind: scarpa.scene.AnnotationKind) -> str {
+    match kind {
+        .LevelDatum => "level-datum",
+        .GridAxis => "grid-axis",
+        .GridBubble => "grid-bubble",
+        .DoorSwing => "door-swing",
+        .WindowReveal => "window-reveal",
+        .SpaceTag => "space-tag",
+        .ViewMarker => "view-marker",
+        .Dimension => "dimension",
+        .Leader => "leader",
+    }
+}
+
+fn bump(mut counts: Map<str, u64>, mut order: Vec<str>, key: str) -> () {
+    match counts.lookup(key.clone()) {
+        .Some(n) => { let _ = counts.insert(key.clone(), n + 1) },
+        .None => {
+            let _ = counts.insert(key.clone(), 1)
+            order.push(key.clone())
+        },
+    }
+}
+
+fn counts_census(scene: scarpa.scene.Scene, draw: scarpa.scene.ViewDraw, view_id: str) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("view_id=${view_id}\n")?
+    std.sys.Stdio.write_out("general_path=${draw.general_path} cut_active=${draw.cut_active} visible_faces=${draw.visible_face_count}\n")?
+    std.sys.Stdio.write_out("quads=${draw.quads.len()} polygons=${draw.polygons.len()} annotations=${draw.annotations.len()}\n")?
+
+    let quad_roles: Map<str, u64> = Map.new<str, u64>()
+    let quad_order: Vec<str> = []
+    for q in draw.quads { bump(mut quad_roles, mut quad_order, "${q.role.key()}/${q.face_group.key()}/axis${q.axis}") }
+    for k in quad_order { let n = quad_roles.lookup(k.clone()) ?? 0u64
+        std.sys.Stdio.write_out("quad $k = $n\n")? }
+
+    let poly_roles: Map<str, u64> = Map.new<str, u64>()
+    let poly_order: Vec<str> = []
+    for p in draw.polygons { bump(mut poly_roles, mut poly_order, "${p.role.key()}/${p.face_group.key()}") }
+    for k in poly_order { let n = poly_roles.lookup(k.clone()) ?? 0u64
+        std.sys.Stdio.write_out("poly $k = $n\n")? }
+
+    let kinds: Map<str, u64> = Map.new<str, u64>()
+    let kind_order: Vec<str> = []
+    for a in draw.annotations { bump(mut kinds, mut kind_order, kind_key(a.kind)) }
+    for k in kind_order { let n = kinds.lookup(k.clone()) ?? 0u64
+        std.sys.Stdio.write_out("annotation $k = $n\n")? }
+
+    std.sys.Stdio.write_out("swings=${scene.swings.len()} reveals=${scene.reveals.len()} space_tags=${scene.space_tags.len()} dims=${scene.dimensions.len()} markers=${scene.markers.len()} leaders=${scene.leaders.len()}\n")?
+    std.sys.Stdio.write_out("bounds x=[${scene.bounds.min_x_um},${scene.bounds.max_x_um}] y=[${scene.bounds.min_y_um},${scene.bounds.max_y_um}] z=[${scene.bounds.min_z_um},${scene.bounds.max_z_um}]\n")?
+    std.sys.Stdio.write_out("palette=${scene.palette.len()} boxes=${scene.boxes.len()} regions=${scene.regions.len()} faces=${scene.faces.len()}\n")?
+}
+
+fn type_line(label: str, counts: Vec<(str, u64)>) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let line = ""
+    for c in counts { line.push(" ${c.0}=${c.1}") }
+    std.sys.Stdio.write_out("${label}:${line}\n")?
+}
+
+fn compare_signatures(written: Vec<dxf.model.DxfEntity>, back: Vec<dxf.model.DxfEntity>) -> u64 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let mismatches: u64 = 0
+    let n = written.len()
+    if back.len() < written.len() { n = back.len() }
+    let i: u64 = 0
+    while i < n {
+        let a = dxf.model.signature(written[i].clone())
+        let b = dxf.model.signature(back[i].clone())
+        if a != b {
+            mismatches = mismatches + 1
+            if mismatches <= 3 {
+                std.sys.Stdio.write_out("MISMATCH ${i}\n  written=${a}\n  back=${b}\n")?
+            }
+        }
+        i = i + 1
+    }
+    mismatches + if written.len() > back.len() { written.len() - back.len() } else if back.len() > written.len() { back.len() - written.len() } else { 0 }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError, dxf.read.DxfError } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let args = std.os.args()
+        // std.os.args() excludes the executable: args[0] is the first argument.
+        let command = if args.len() > 0 { args[0].clone() } else { "stats" }
+        let path = if args.len() > 1 { args[1].clone() } else { "examples/ordinary-house.scarpa" }
+        let level = if args.len() > 2 { args[2].clone() } else { "ground" }
+        let out_path = if args.len() > 3 { args[3].clone() } else { "spikes/dxf/samples/ordinary-house-plan-ground.dxf" }
+
+        std.sys.Stdio.write_out("args=${args.len()} command=${command} path=${path}\n")?
+        let building = scarpa.cli.load(path)?
+        std.sys.Stdio.write_out("loaded=${building.id}\n")?
+        let scene = scarpa.scene.build_scene(building)?
+        std.sys.Stdio.write_out("scene=ok polygons=${scene.polygons.len()} faces=${scene.faces.len()}\n")?
+        let view = scarpa.render.View.resolve(.PlanCut { level_id: level.clone(), cut_height_um: 1200000 }, building)?
+        std.sys.Stdio.write_out("view=${view.view_id}\n")?
+        let draw = scarpa.scene.view_draw(scene.clone(), view.clone())?
+
+        if command == "stats" {
+            counts_census(scene, draw, view.view_id)?
+            0
+        } else {
+            let records = dxf.emit.plan_records(scene.clone(), draw, view.view_id.clone(), level.clone())
+            let text = dxf.emit.serialize(records.clone())
+            let text_again = dxf.emit.serialize(records.clone())
+            std.sys.write_text(out_path.clone(), text.clone())?
+            std.sys.Stdio.write_out("dxf path=${out_path} bytes=${text.len()}\n")?
+            std.sys.Stdio.write_out("deterministic_reemit=${text == text_again}\n")?
+            type_line("written", dxf.model.type_counts(records.clone()))?
+            std.sys.Stdio.write_out("longest_xdata_item=${dxf.model.max_xdata_len(records.clone())}\n")?
+            std.sys.Stdio.write_out("written_layers=${dxf.model.layer_signature(records.clone())}\n")?
+
+            if command == "export" {
+                0
+            } else {
+                let back = dxf.read.parse_entities(text.clone()) catch {
+                    dxf.read.DxfError { detail } => {
+                        std.sys.Stdio.write_out("READ ERROR: ${detail}\n")?
+                        fail dxf.read.DxfError { detail: detail.clone() }
+                    },
+                }
+                type_line("readback", dxf.model.type_counts(back.clone()))?
+                std.sys.Stdio.write_out("readback_layers=${dxf.model.layer_signature(back.clone())}\n")?
+                let mismatches = compare_signatures(records.clone(), back.clone())?
+                let same_count = records.len() == back.len()
+                let same_types = dxf.model.layer_signature(records.clone()).len() > 0 && type_line_eq(dxf.model.type_counts(records.clone()), dxf.model.type_counts(back.clone()))
+                let same_layers = dxf.model.layer_signature(records.clone()) == dxf.model.layer_signature(back.clone())
+                std.sys.Stdio.write_out("roundtrip written=${records.len()} readback=${back.len()} same_count=${same_count} same_types=${same_types} same_layers=${same_layers} mismatches=${mismatches}\n")?
+                if same_count && same_types && same_layers && mismatches == 0 {
+                    std.sys.Stdio.write_out("ROUNDTRIP OK\n")?
+                    0
+                } else {
+                    std.sys.Stdio.write_out("ROUNDTRIP FAILED\n")?
+                    1
+                }
+            }
+        }
+    }
+}
+
+fn type_line_eq(a: Vec<(str, u64)>, b: Vec<(str, u64)>) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i].0 != b[i].0 || a[i].1 != b[i].1 { return false }
+        i = i + 1
+    }
+    true
+}

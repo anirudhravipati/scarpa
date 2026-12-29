@@ -1,0 +1,6 @@
+Package {
+    name: "dxf-spike"
+    version: "0.1.0"
+    entry: "dxf_spike.main"
+    deps: [Dep { name: "scarpa-core", source: .Path { path: "../scarpa" } }]
+}
