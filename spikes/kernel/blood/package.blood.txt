@@ -1,0 +1,6 @@
+Package {
+    name: "kernel-spike-probe"
+    version: "0.1.0"
+    entry: "kernel_probe.main"
+    ffi: .Some { value: Ffi { symbols: ["scarpa_kernel_spike_*"], windows: Link { lib_dirs: ["lib"], libs: ["scarpa_kernel_spike"] } } }
+}
