@@ -595,3 +595,75 @@ idle; re-run the harness on your own host for comparable numbers. The
 interactive window is not built, so there is no window frame-time figure.
 
 
+## SCMB v1 D7 — the binary model file (schema v6, digests unchanged)
+
+How long the authored SCMB file takes to decode and re-encode, and what each
+committed fixture weighs against its legacy JSON. **One host's recording, not
+a benchmark claim**: Windows 11 Home, AMD Ryzen 7 8845HS, 15.31 GiB RAM; the
+machine otherwise idle; one executable (`blood build scarpa.scmb_bench.main
+-o build\scmb_bench.exe`); **one warm-up run + 21 timed runs per fixture**;
+`encode` = `scarpa.scmb.encode_building` (`validate` + canonical encode, the
+bytes the committed binaries are), `decode` = `scarpa.scmb.decode_building`
+(header, CRC, string table, 19 sections, resolve, reindex, validate). Each
+row is one child process per run: the child times 21 in-process decode/encode
+pairs after a warm-up (median of the 21 process medians reported as p50), and
+the parent records the child's peak working set and process wall time
+(including start-up + the warm-up + 21 pairs). The CSV is written to
+`build\perf-scmb.csv`; re-run with:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\performance-scmb.ps1 -Exe build\scmb_bench.exe -Label scmb -OutCsv build\perf-scmb.csv -Markdown build\perf-scmb.md
+```
+
+| Fixture | JSON bytes | SCMB bytes | ratio | encode p50 ms | decode p50 ms | process wall p50 ms | peak WS MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `examples/office-archetype.scarpa` | 1383325 | 57972 | 23.86x | 10.311 | 9.054 | 528.6 | 2.6 |
+| `examples/office-archetype-families.scarpa` | 207185 | 26586 | 7.79x | 10.987 | 11.795 | 602.2 | 2.6 |
+| `examples/office-archetype-families-materials.scarpa` | 210276 | 26807 | 7.84x | 10.336 | 11.377 | 576.2 | 2.6 |
+| `examples/office-archetype-families-materials-edited.scarpa` | 210277 | 26807 | 7.84x | 9.956 | 10.905 | 558.8 | 2.6 |
+| `examples/school-archetype.scarpa` | 398102 | 16459 | 24.19x | 15.781 | 15.323 | 762.9 | 2.6 |
+| `examples/ordinary-house.scarpa` | 111504 | 5607 | 19.89x | 0.93 | 0.907 | 78.3 | 2.6 |
+| `examples/hapco-house-26-4.scarpa` | 67513 | 8954 | 7.54x | 0.23 | 0.208 | 44.9 | 2.6 |
+| `examples/archdetail-detail.scarpa` | 40696 | 3546 | 11.48x | 0.087 | 0.082 | 35.3 | 2.6 |
+| `examples/archdetail-detail-edited.scarpa` | 40696 | 3546 | 11.48x | 0.091 | 0.084 | 35.7 | 2.6 |
+| `examples/wave-field-roof.scarpa` | 24748 | 1967 | 12.58x | 2.632 | 2.56 | 149.7 | 2.6 |
+| `examples/insulated-wall.scarpa` | 2606 | 1602 | 1.63x | 0.077 | 0.07 | 35.2 | 2.6 |
+| `examples/core-v2-fixtures/layered-wall.v2.scarpa` | 21484 | 1805 | 11.90x | 0.06 | 0.059 | 33.2 | 2.6 |
+| `examples/core-v2-fixtures/highrise-topology.v2.scarpa` | 21063 | 1987 | 10.60x | 0.061 | 0.058 | 32.6 | 2.6 |
+| `examples/design-eval/dense-openings.scarpa` | 1383349 | 57996 | 23.85x | 9.014 | 7.852 | 481 | 2.6 |
+| `examples/design-eval/many-materials.scarpa` | 124901 | 6741 | 18.53x | 0.93 | 0.928 | 80.2 | 2.6 |
+| `examples/design-eval/thin-layers.scarpa` | 112274 | 5624 | 19.96x | 0.993 | 0.982 | 81.2 | 2.6 |
+| `examples/design-eval/long-names.scarpa` | 111881 | 5984 | 18.70x | 1.046 | 1.003 | 81.8 | 2.6 |
+| `examples/design-eval/missing-claims.scarpa` | 109112 | 5514 | 19.79x | 0.943 | 0.896 | 77.4 | 2.6 |
+| `examples/design-eval/empty-building.scarpa` | 3870 | 993 | 3.90x | 0.007 | 0.006 | 29.7 | 2.6 |
+| `examples/design-eval/long-names-empty.scarpa` | 1527 | 682 | 2.24x | 0.003 | 0.003 | 28.9 | 2.6 |
+
+**Reading it.** Decode and encode are both dominated by the shared validated
+model contract (`resolve`, `reindex`, `validate`, the design fingerprint),
+not by the byte codec: the 58 KB office model decodes in 9.1 ms p50 and
+re-encodes in 10.3 ms p50 (the JSON reader of the same model took seconds —
+the legacy JSON fixture is 1.38 MB of pretty text); the 26 KB families model
+(the 479 instances resolve on load) is ~11 ms each way; ordinary-house is
+under 1 ms; insulated-wall and the empty fixtures are tens of microseconds.
+Peak working set is 2.6 MB for every fixture (the native bench process is
+dominated by start-up; the 21 decode/encode pairs reuse one small model).
+Process wall p50 includes one process start-up (~29 ms floor) plus the
+warm-up and 21 pairs. **Sizes** (JSON bytes of the same model → SCMB bytes):
+office-archetype 1 383 325 → 57 972 (**23.86×**), dense-openings 1 383 349 →
+57 996 (23.85×), school 398 102 → 16 459 (24.19×), ordinary-house 111 504 →
+5 607 (19.89×), archdetail-detail 40 696 → 3 546 (11.48×),
+office-archetype-families 207 185 → 26 586 (7.79×),
+office-archetype-families-materials 210 276 → 26 807 (7.84×),
+insulated-wall is **10.81× like-for-like** (the migrated v6 JSON, 17 314 B →
+1 602 B; 1.63× only against the *legacy v1* JSON, 2 606 B — a different,
+smaller shape) — a small-file exception where 997 B of the 1 602 B is the
+fixed preamble (272 B header + table, 725 B string table) and 605 B the 19
+field sections; and the near-empty design-eval stress fixtures
+long-names-empty 1 527 → 682 (2.24×) and empty-building 3 870 → 993 (3.90×),
+where the fixed preamble and the long-name string table dominate. The size
+floors are a large-file claim (≥ 3× for models whose JSON is ≥ ~4 KB).
+**Caveats.** p50 is the median
+of 21 process medians; timings were taken on a machine that was also running
+other work (the busiest samples of a fixture vary by ~10–20 %); re-run the
+harness on your own host for comparable numbers. The full size table with the
+per-fixture targets is in [docs/scmb-format.md](scmb-format.md) §10.

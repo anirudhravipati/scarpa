@@ -1,0 +1,1191 @@
+/// SCMB v1 binary model file tests (docs/scmb-format.md).
+///
+/// Round-trip and digest invariance on every committed binary, the 13 design
+/// digests unchanged from binary-loaded models, byte-level canonicality
+/// (encode twice identical, JSON-loaded == binary-loaded bytes), a corrupt
+/// input census where every typed refusal has its positive control, older
+/// schema migration from binary, the pinned SHA-256 of every committed binary,
+/// and the CLI save/load/export-json paths.
+namespace scarpa.scmb_tests
+
+struct Fixture {
+    scarpa: str,
+    json: str,
+    sha256: str,
+    digest: str,
+}
+
+/// Every committed .scarpa binary: the generated examples, the edited states,
+/// the legacy-migrated fixtures and the design-eval stress fixtures. The
+/// digest is the design hash prefix the model is pinned to; the sha256 is the
+/// file-identity pin (re-pin, with a note, when the layout changes
+/// deliberately).
+fn fixtures() -> Vec<Fixture> {
+    [
+        Fixture { scarpa: "examples/insulated-wall.scarpa", json: "examples/insulated-wall.scarpa.json", sha256: "98efb41004ba939eff24cbf5515f9b092e56d70526e1241d2e426cdf31458c2b", digest: "6b222819a37c" },
+        Fixture { scarpa: "examples/wave-field-roof.scarpa", json: "examples/wave-field-roof.scarpa.json", sha256: "df1535511d63074cd459e5e7921cfeb1488bc57b588f587724b25df4dd973b58", digest: "7577213a4a30" },
+        Fixture { scarpa: "examples/core-v2-fixtures/layered-wall.v2.scarpa", json: "examples/core-v2-fixtures/layered-wall.v2.json", sha256: "e13579ce6dcac778ffc2835ea6315b638ab9629b671379d5b4538061595e83f7", digest: "12c091dbb8d0" },
+        Fixture { scarpa: "examples/core-v2-fixtures/highrise-topology.v2.scarpa", json: "examples/core-v2-fixtures/highrise-topology.v2.json", sha256: "bceb5dc2945a3fa7fade4e4c97bdfe28880c676c6205337b4f7dbbf50fc57f4d", digest: "eb6bdb1c8aa1" },
+        Fixture { scarpa: "examples/ordinary-house.scarpa", json: "examples/ordinary-house.scarpa.json", sha256: "89b427f9b4f6792611244dcdd79ee6b1495c20f990b218ebd61b50f726069046", digest: "13be9e55ca69" },
+        Fixture { scarpa: "examples/hapco-house-26-4.scarpa", json: "examples/hapco-house-26-4.scarpa.json", sha256: "a37cf0a05be3e044cc37d1f3418ab0fb776226c4547e0db7200ba53c0b8abdf6", digest: "5edc9313d1a6" },
+        Fixture { scarpa: "examples/school-archetype.scarpa", json: "examples/school-archetype.scarpa.json", sha256: "a3473afd2853829be8619bb5e3d7c3345fb0fb0c473c50d8d0fbe1e9211912ca", digest: "4f44c95cbe1a" },
+        Fixture { scarpa: "examples/office-archetype.scarpa", json: "examples/office-archetype.scarpa.json", sha256: "ce829da219ff6c9959ce2375fa1a0e922063245ad3c300d3dfa0172f57f6ed6d", digest: "5fe6c2ea5e38" },
+        Fixture { scarpa: "examples/office-archetype-families.scarpa", json: "examples/office-archetype-families.scarpa.json", sha256: "c2a71d5ccc0bde60e5a9bf78af06502efcbe7fc8122f8f6e6a718cde77a9e80e", digest: "a968fd79f198" },
+        Fixture { scarpa: "examples/office-archetype-families-materials.scarpa", json: "examples/office-archetype-families-materials.scarpa.json", sha256: "05eec7be5f2341fc347aebcf68e6e8c05a2bd0c1f654a7cb5a49b30efef9ac33", digest: "68bb92cbe527" },
+        Fixture { scarpa: "examples/office-archetype-families-materials-edited.scarpa", json: "examples/office-archetype-families-materials-edited.scarpa.json", sha256: "7d4d6f5b6d95351c7cd6c4b1c7d9c991c9ba52e5ff6dcd8ed89458e31cb27cd8", digest: "b2d33cbd2e55" },
+        Fixture { scarpa: "examples/archdetail-detail.scarpa", json: "examples/archdetail-detail.scarpa.json", sha256: "d0454301dcc1e6a261ab1002e463d9214adb59f82153cfbc189acb9485abe2dc", digest: "ff82289109f3" },
+        Fixture { scarpa: "examples/archdetail-detail-edited.scarpa", json: "examples/archdetail-detail-edited.scarpa.json", sha256: "553fcdbd12b47cf2b81b8b783f6ec978a5edd797f256ae0cf7ec5ed05bbdc1b6", digest: "c70e51e7cc26" },
+        Fixture { scarpa: "examples/design-eval/dense-openings.scarpa", json: "examples/design-eval/dense-openings.scarpa.json", sha256: "1ae172b91ba900da2f949ae958d245e415751d5a21a20b110d1198937ddc451b", digest: "" },
+        Fixture { scarpa: "examples/design-eval/empty-building.scarpa", json: "examples/design-eval/empty-building.scarpa.json", sha256: "0c51686205ef2305fff81e3671fad7312c8a3b28ef5bf2d068b0ca54fe8c8466", digest: "" },
+        Fixture { scarpa: "examples/design-eval/long-names-empty.scarpa", json: "examples/design-eval/long-names-empty.scarpa.json", sha256: "1b69f651ace9ca59b30ce3e470cf56261fa05ee98a6a0012fcc5e6e39863c26e", digest: "" },
+        Fixture { scarpa: "examples/design-eval/long-names.scarpa", json: "examples/design-eval/long-names.scarpa.json", sha256: "69b3575bda9d5fb2bfd6e2526c85a34b1d29322a2b67a8b35c5e964844939435", digest: "" },
+        Fixture { scarpa: "examples/design-eval/many-materials.scarpa", json: "examples/design-eval/many-materials.scarpa.json", sha256: "1ea6b32b52b4a6958299f7cc1600e633910f52684c7a73a3005098f52cb2f644", digest: "" },
+        Fixture { scarpa: "examples/design-eval/missing-claims.scarpa", json: "examples/design-eval/missing-claims.scarpa.json", sha256: "bb5aa1ee6b5f883bc0224acd2f0afe2d434f16f60660443c6f5e10b0c66dd2f3", digest: "" },
+        Fixture { scarpa: "examples/design-eval/thin-layers.scarpa", json: "examples/design-eval/thin-layers.scarpa.json", sha256: "a6de940194a7f38445b89d05ce59a5a07595a7a5d427489fc0ad0f711d74e157", digest: "" },
+    ]
+}
+
+// ------------------------------------------------------------- helpers -----
+
+fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read(path)?
+}
+
+fn read_text(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+fn bytes_equal(a: [u8], b: [u8]) -> bool {
+    std.bytes.eq(a, b)
+}
+
+fn byte_at(bytes: [u8], at: u64) -> u8 {
+    bytes[at]
+}
+
+fn u16_at(bytes: [u8], at: u64) -> u16 {
+    std.bytes.load_u16_le(bytes, at)
+}
+
+fn u32_at(bytes: [u8], at: u64) -> u32 {
+    std.bytes.load_u32_le(bytes, at)
+}
+
+fn u64_at(bytes: [u8], at: u64) -> u64 {
+    std.bytes.load_u64_le(bytes, at)
+}
+
+/// A copy of `bytes` with the byte at `at` replaced (then CRC-resealed).
+fn patched(bytes: [u8], at: u64, value: u8) -> Vec<u8> {
+    let copy: Vec<u8> = []
+    for b in bytes { copy.push(b) }
+    std.bytes.set_byte(mut copy, at, value)
+    reseal(copy)
+}
+
+fn patched_u16(bytes: [u8], at: u64, value: u16) -> Vec<u8> {
+    let copy: Vec<u8> = []
+    for b in bytes { copy.push(b) }
+    std.bytes.set_byte(mut copy, at, (value & 255u16).to_u8())
+    std.bytes.set_byte(mut copy, at + 1u64, (value >> 8u16).to_u8())
+    reseal(copy)
+}
+
+fn patched_u32(bytes: [u8], at: u64, value: u32) -> Vec<u8> {
+    let copy: Vec<u8> = []
+    for b in bytes { copy.push(b) }
+    let i: u32 = 0
+    while i < 4u32 {
+        std.bytes.set_byte(mut copy, at + i.to_u64(), ((value >> (i * 8u32)) & 255u32).to_u8())
+        i += 1u32
+    }
+    reseal(copy)
+}
+
+fn patched_u64(bytes: [u8], at: u64, value: u64) -> Vec<u8> {
+    let copy: Vec<u8> = []
+    for b in bytes { copy.push(b) }
+    let i: u32 = 0
+    while i < 8u32 {
+        std.bytes.set_byte(mut copy, at + i.to_u64(), ((value >> (i * 8u32)) & 255u64).to_u8())
+        i += 1u32
+    }
+    reseal(copy)
+}
+
+/// Recompute the header CRC-32C over the payload (the test helper that keeps
+/// a deliberately corrupt payload structurally sealed, so each negative test
+/// isolates the one thing it corrupts).
+fn reseal(bytes: Vec<u8>) -> Vec<u8> {
+    let crc = std.hash.crc32c(bytes[32u64..bytes.len()])
+    let out = std.bytes.Bytes.from_vec(bytes.clone())
+    out.put_u32_le(16u64, crc)
+    out.into_vec()
+}
+
+/// A copy of `bytes` truncated to `length` bytes.
+fn truncated(bytes: [u8], length: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < length && i < bytes.len() {
+        out.push(bytes[i])
+        i += 1u64
+    }
+    out
+}
+
+fn appended(bytes: [u8], tail: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in bytes { out.push(b) }
+    for b in tail { out.push(b) }
+    out
+}
+
+/// Section table entry `id` (1..20) of a well-formed file: its absolute
+/// offset and length.
+fn section_offset(bytes: [u8], id: u16) -> u64 {
+    u32_at(bytes, 32u64 + (id.to_u64() - 1u64) * 12u64 + 4u64).to_u64()
+}
+
+fn section_length(bytes: [u8], id: u16) -> u64 {
+    u32_at(bytes, 32u64 + (id.to_u64() - 1u64) * 12u64 + 8u64).to_u64()
+}
+
+/// The raw section payload of section `id` of a well-formed file.
+fn section(bytes: [u8], id: u16) -> Vec<u8> {
+    let from = section_offset(bytes, id)
+    let to = from + section_length(bytes, id)
+    let out: Vec<u8> = []
+    let i = from
+    while i < to {
+        out.push(bytes[i])
+        i += 1u64
+    }
+    out
+}
+
+/// The raw string-table section payload of a well-formed file.
+fn string_table_of(bytes: [u8]) -> Vec<u8> {
+    section(bytes, 1u16)
+}
+
+/// A file rebuilt from the header-free parts: 19 section payloads (ids 2..20
+/// in order) and the raw string-table bytes, with a canonical 32-byte header,
+/// a contiguous section table and a correct CRC. Used to hand-craft payload
+/// shapes the encoder never writes (so the negative tests hit exactly the
+/// byte rule they name).
+fn raw_file(schema_version: u16, flags: u16, sections: Vec<Vec<u8>>, string_table: Vec<u8>) -> Vec<u8> {
+    let table_bytes: u64 = 240u64
+    let table_end: u64 = 32u64 + table_bytes
+    let mut_length: u64 = table_bytes + string_table.len()
+    for s in sections { mut_length += s.len() }
+    let payload = std.bytes.Bytes.with_capacity(mut_length)
+    payload.push_u16_le(1u16)
+    payload.push_u16_le(0u16)
+    payload.push_u32_le(table_end.to_u32())
+    payload.push_u32_le(string_table.len().to_u32())
+    let at = table_end + string_table.len()
+    for i in 0..sections.len() {
+        payload.push_u16_le((i.to_u32() + 2u32).to_u16())
+        payload.push_u16_le(0u16)
+        payload.push_u32_le(at.to_u32())
+        payload.push_u32_le(sections[i].len().to_u32())
+        at += sections[i].len()
+    }
+    payload.push_bytes(string_table.view_of())
+    for s in sections { payload.push_bytes(s.view_of()) }
+    let crc = std.hash.crc32c(payload.view_of())
+    let file = std.bytes.Bytes.with_capacity(32u64 + mut_length)
+    file.resize(32u64, 0u8)
+    file.put_u32_le(0u64, 1_112_359_763u32)
+    file.put_u16_le(4u64, 1u16)
+    file.put_u16_le(6u64, schema_version)
+    file.put_u16_le(8u64, flags)
+    file.put_u16_le(10u64, 32u16)
+    file.put_u32_le(12u64, mut_length.to_u32())
+    file.put_u32_le(16u64, crc)
+    file.put_u32_le(20u64, 20u32)
+    file.put_u64_le(24u64, 32u64 + mut_length)
+    file.push_bytes(payload.view_of())
+    file.into_vec()
+}
+
+/// The 19 section payloads (ids 2..20) of a well-formed file.
+fn sections_of(bytes: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    let id: u16 = 2u16
+    while id <= 20u16 {
+        out.push(section(bytes, id))
+        id += 1u16
+    }
+    out
+}
+
+/// A minimal valid model: no elements, one site, the default budget.
+fn empty_building() -> scarpa.model.Building {
+    scarpa.model.Building {
+        schema_version: 6,
+        id: "scmb-empty",
+        name: "SCMB test building",
+        materials: [],
+        entities: scarpa.ecs.Store.empty(),
+        site: scarpa.analysis.Site {
+            location: "scmb test site",
+            latitude_microdegrees: 0,
+            longitude_microdegrees: 0,
+            north_azimuth_millidegrees: 0,
+            azimuth_convention: .ClockwiseFromNorth,
+        },
+        scenarios: [],
+        budget: scarpa.analysis.ResourceBudget {},
+    }
+}
+
+fn test_material(cost: f64) -> scarpa.fields.Material {
+    scarpa.fields.Material {
+        id: "m1",
+        name: "Material one",
+        conductivity_w_mk: 0.5,
+        cost_per_m2: cost,
+        embodied_carbon_kg_co2e_per_m2: 1.0,
+        schema_version: 1,
+        properties: [scarpa.fields.PropertyMetadata {
+            schema_version: 1,
+            property: .Conductivity,
+            units: "W/(m.K)",
+            provenance: scarpa.analysis.InputProvenance {
+                source: "scmb test construction",
+                revision: "1",
+                applicability: "test fixture only",
+                uncertainty_fraction: .Some(0.0),
+            },
+        }],
+    }
+}
+
+fn building_with_cost(cost: f64) -> scarpa.model.Building {
+    let building = empty_building()
+    building.materials.push(test_material(cost))
+    building
+}
+
+/// Decode outcome label and detail: `ok` with the design digest, `invalid`
+/// or `unsupported` with the typed message, `other` for any other failure
+/// variant. A corrupt input is proved typed by matching `invalid` /
+/// `unsupported` AND its message, never by a bare non-ok count.
+fn outcome(bytes: [u8]) -> (str, str) {
+    let attempt: Result<scarpa.model.Building, scarpa.model.ModelError> = try { scarpa.model.Building.from_scmb(bytes)? }
+    match attempt {
+        .Ok(building) => ("ok", building.design_hash()),
+        .Err(error) => match error {
+            .InvalidModel { detail } => ("invalid", detail.clone()),
+            .Unsupported { feature, detail } => ("unsupported", "${feature}: ${detail}"),
+            .UnknownId { kind, id } => ("other", "unknown $kind: $id"),
+            .InvalidSequence { expected, found } => ("other", "sequence $expected $found"),
+            .NonMonotonicTick { previous, found } => ("other", "tick $previous $found"),
+        },
+    }
+}
+
+fn outcome_kind(bytes: [u8]) -> str {
+    let (kind, _detail) = outcome(bytes)
+    kind
+}
+
+fn outcome_detail(bytes: [u8]) -> str {
+    let (_kind, detail) = outcome(bytes)
+    detail
+}
+
+/// Assert a corrupt input is a typed refusal whose message names the rule;
+/// `want_kind` is `invalid` (InvalidModel) or `unsupported` (Unsupported).
+fn refused(kind: str, detail: str, want_kind: str, want_text: str) {
+    assert kind == want_kind
+    assert detail.contains(want_text)
+}
+
+// ------------------------------------------------------------- sha256 -----
+// Standard SHA-256 over arbitrary bytes, lowercase hex: the file-identity pin
+// of each committed binary (the header carries CRC-32C; the design hash is
+// blake3 over the typed model, never the file bytes).
+
+@overflow(wrap)
+fn sha256_rotr32(value: u32, shift: u32) -> u32 {
+    (value >> shift) | (value << (32u32 - shift))
+}
+
+fn sha256_k(index: u64) -> u32 {
+    let table: [u32] = [
+        0x428a2f98u32, 0x71374491u32, 0xb5c0fbcfu32, 0xe9b5dba5u32, 0x3956c25bu32, 0x59f111f1u32, 0x923f82a4u32, 0xab1c5ed5u32,
+        0xd807aa98u32, 0x12835b01u32, 0x243185beu32, 0x550c7dc3u32, 0x72be5d74u32, 0x80deb1feu32, 0x9bdc06a7u32, 0xc19bf174u32,
+        0xe49b69c1u32, 0xefbe4786u32, 0x0fc19dc6u32, 0x240ca1ccu32, 0x2de92c6fu32, 0x4a7484aau32, 0x5cb0a9dcu32, 0x76f988dau32,
+        0x983e5152u32, 0xa831c66du32, 0xb00327c8u32, 0xbf597fc7u32, 0xc6e00bf3u32, 0xd5a79147u32, 0x06ca6351u32, 0x14292967u32,
+        0x27b70a85u32, 0x2e1b2138u32, 0x4d2c6dfcu32, 0x53380d13u32, 0x650a7354u32, 0x766a0abbu32, 0x81c2c92eu32, 0x92722c85u32,
+        0xa2bfe8a1u32, 0xa81a664bu32, 0xc24b8b70u32, 0xc76c51a3u32, 0xd192e819u32, 0xd6990624u32, 0xf40e3585u32, 0x106aa070u32,
+        0x19a4c116u32, 0x1e376c08u32, 0x2748774cu32, 0x34b0bcb5u32, 0x391c0cb3u32, 0x4ed8aa4au32, 0x5b9cca4fu32, 0x682e6ff3u32,
+        0x748f82eeu32, 0x78a5636fu32, 0x84c87814u32, 0x8cc70208u32, 0x90befffau32, 0xa4506cebu32, 0xbef9a3f7u32, 0xc67178f2u32,
+    ]
+    table[index]
+}
+
+@overflow(wrap)
+fn sha256_compress(mut state: Vec<u32>, block: [u8]) -> () {
+    let w: Vec<u32> = Vec.filled(64, 0u32)
+    for i in 0..16 {
+        let base = i * 4u64
+        w[i] = (block[base].to_u32() << 24) | (block[base + 1u64].to_u32() << 16) | (block[base + 2u64].to_u32() << 8) | block[base + 3u64].to_u32()
+    }
+    for i in 16..64u64 {
+        let s0 = sha256_rotr32(w[i - 15u64], 7) ^ sha256_rotr32(w[i - 15u64], 18) ^ (w[i - 15u64] >> 3u32)
+        let s1 = sha256_rotr32(w[i - 2u64], 17) ^ sha256_rotr32(w[i - 2u64], 19) ^ (w[i - 2u64] >> 10u32)
+        w[i] = w[i - 16u64] + s0 + w[i - 7u64] + s1
+    }
+    let a = state[0]
+    let b = state[1]
+    let c = state[2]
+    let d = state[3]
+    let e = state[4]
+    let f = state[5]
+    let g = state[6]
+    let h = state[7]
+    for i in 0..64u64 {
+        let s1 = sha256_rotr32(e, 6) ^ sha256_rotr32(e, 11) ^ sha256_rotr32(e, 25)
+        let ch = (e & f) ^ ((e ^ 4_294_967_295u32) & g)
+        let temp1 = h + s1 + ch + sha256_k(i) + w[i]
+        let s0 = sha256_rotr32(a, 2) ^ sha256_rotr32(a, 13) ^ sha256_rotr32(a, 22)
+        let maj = (a & b) ^ (a & c) ^ (b & c)
+        let temp2 = s0 + maj
+        h = g
+        g = f
+        f = e
+        e = d + temp1
+        d = c
+        c = b
+        b = a
+        a = temp1 + temp2
+    }
+    state[0] = state[0] + a
+    state[1] = state[1] + b
+    state[2] = state[2] + c
+    state[3] = state[3] + d
+    state[4] = state[4] + e
+    state[5] = state[5] + f
+    state[6] = state[6] + g
+    state[7] = state[7] + h
+}
+
+fn hex_nibble_text(nibble: u8) -> str {
+    match nibble {
+        0 => "0", 1 => "1", 2 => "2", 3 => "3", 4 => "4", 5 => "5", 6 => "6", 7 => "7",
+        8 => "8", 9 => "9", 10 => "a", 11 => "b", 12 => "c", 13 => "d", 14 => "e", _ => "f",
+    }
+}
+
+fn hex_byte_text(byte: u8) -> str {
+    let out: str = ""
+    out.push(hex_nibble_text(byte >> 4u8))
+    out.push(hex_nibble_text(byte & 15u8))
+    out
+}
+
+fn sha256_bytes_hex(bytes: [u8]) -> str {
+    let state: Vec<u32> = [0x6a09e667u32, 0xbb67ae85u32, 0x3c6ef372u32, 0xa54ff53au32, 0x510e527fu32, 0x9b05688cu32, 0x1f83d9abu32, 0x5be0cd19u32]
+    let len = bytes.len()
+    let full_blocks = len / 64u64
+    for block_index in 0..full_blocks {
+        let block: Vec<u8> = Vec.with_capacity(64)
+        let start = block_index * 64u64
+        for i in 0..64u64 { block.push(bytes[start + i]) }
+        sha256_compress(mut state, block)
+    }
+    let rest_len = len - full_blocks * 64u64
+    let tail: Vec<u8> = Vec.with_capacity(128)
+    for i in 0..rest_len { tail.push(bytes[full_blocks * 64u64 + i]) }
+    tail.push(0x80u8)
+    while tail.len() % 64u64 != 56u64 { tail.push(0u8) }
+    let bit_len: u64 = len * 8u64
+    for shift in [56u64, 48u64, 40u64, 32u64, 24u64, 16u64, 8u64, 0u64] {
+        tail.push(((bit_len >> shift) & 255u64).to_u8())
+    }
+    let tail_blocks = tail.len() / 64u64
+    for block_index in 0..tail_blocks {
+        let block: Vec<u8> = Vec.with_capacity(64)
+        let start = block_index * 64u64
+        for i in 0..64u64 { block.push(tail[start + i]) }
+        sha256_compress(mut state, block)
+    }
+    let out: str = ""
+    for i in 0..8u64 {
+        out.push(hex_byte_text((state[i] >> 24u32).to_u8()))
+        out.push(hex_byte_text((state[i] >> 16u32).to_u8()))
+        out.push(hex_byte_text((state[i] >> 8u32).to_u8()))
+        out.push(hex_byte_text(state[i].to_u8()))
+    }
+    out
+}
+
+// ------------------------------------------------------------- tests -------
+
+test "SCMB committed binaries round-trip: decode(encode(b)) == b, encode(decode(x)) == x, and JSON-loaded == binary-loaded bytes" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let fixtures = fixtures()
+        assert fixtures.len() == 20
+        for fixture in fixtures {
+            let bytes = read_bytes(fixture.scarpa)?
+            // Positive control: the committed bytes decode to a validated model.
+            let (kind, digest) = outcome(bytes.view_of())
+            assert kind == "ok"
+            let building = scarpa.model.Building.from_scmb(bytes.view_of())?
+            assert digest == building.design_hash()
+            if fixture.digest.len() > 0 {
+                assert building.design_hash()[0..12].clone() == fixture.digest
+            }
+            // encode(decode(x)) == x: the one canonical form re-encodes to the same bytes.
+            let encoded = building.to_scmb()?
+            assert bytes_equal(encoded.view_of(), bytes.view_of())
+            // encode twice is byte-identical.
+            let encoded_again = building.to_scmb()?
+            assert bytes_equal(encoded.view_of(), encoded_again.view_of())
+            // decode(encode(b)) == b field for field.
+            let reread = scarpa.model.Building.from_scmb(encoded.view_of())?
+            assert reread == building
+            // The legacy JSON reader loads the same fixture to the same model,
+            // and the JSON-loaded model encodes to the identical bytes.
+            let from_json = scarpa.model.Building.from_json(read_text(fixture.json)?)?
+            assert from_json == building
+            let json_bytes = from_json.to_scmb()?
+            assert bytes_equal(json_bytes.view_of(), bytes.view_of())
+            assert from_json.design_hash() == building.design_hash()
+        }
+    }
+}
+
+test "SCMB pins the SHA-256 of every committed binary (a deliberate layout change re-pins here with a note)" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        for fixture in fixtures() {
+            let bytes = read_bytes(fixture.scarpa)?
+            let hash = sha256_bytes_hex(bytes.view_of())
+            assert hash == fixture.sha256
+        }
+        // The pin really is the hash of the file bytes (positive control: a
+        // one-byte change changes the hash).
+        let bytes = read_bytes("examples/insulated-wall.scarpa")?
+        let changed = patched(bytes.view_of(), 10u64, 33u8)
+        assert sha256_bytes_hex(changed.view_of()) != fixtures()[0].sha256
+    }
+}
+
+test "SCMB the 13 design digests are unchanged from binary-loaded models" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let pins = [
+            ("examples/insulated-wall.scarpa", "6b222819a37c"),
+            ("examples/wave-field-roof.scarpa", "7577213a4a30"),
+            ("examples/core-v2-fixtures/layered-wall.v2.scarpa", "12c091dbb8d0"),
+            ("examples/core-v2-fixtures/highrise-topology.v2.scarpa", "eb6bdb1c8aa1"),
+            ("examples/ordinary-house.scarpa", "13be9e55ca69"),
+            ("examples/hapco-house-26-4.scarpa", "5edc9313d1a6"),
+            ("examples/school-archetype.scarpa", "4f44c95cbe1a"),
+            ("examples/office-archetype.scarpa", "5fe6c2ea5e38"),
+            ("examples/office-archetype-families.scarpa", "a968fd79f198"),
+            ("examples/office-archetype-families-materials.scarpa", "68bb92cbe527"),
+            ("examples/office-archetype-families-materials-edited.scarpa", "b2d33cbd2e55"),
+            ("examples/archdetail-detail.scarpa", "ff82289109f3"),
+            ("examples/archdetail-detail-edited.scarpa", "c70e51e7cc26"),
+        ]
+        assert pins.len() == 13
+        for pin in pins {
+            let bytes = read_bytes(pin.0)?
+            let building = scarpa.model.Building.from_scmb(bytes.view_of())?
+            assert building.design_hash()[0..12].clone() == pin.1
+            // The design hash is blake3 over the typed model, never the file bytes.
+            assert building.design_hash() != sha256_bytes_hex(bytes.view_of())
+        }
+    }
+}
+
+test "SCMB every example generator and edit reproduces its committed binary byte for byte" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let generated = [
+            ("examples/wave-field-roof.scarpa", scarpa.examples.wave_field_roof()?),
+            ("examples/ordinary-house.scarpa", scarpa.examples.ordinary_house()?),
+            ("examples/hapco-house-26-4.scarpa", scarpa.examples.hapco_house_26_4()?),
+            ("examples/school-archetype.scarpa", scarpa.examples.school_archetype()?),
+            ("examples/office-archetype.scarpa", scarpa.examples.office_archetype()?),
+            ("examples/office-archetype-families.scarpa", scarpa.examples.office_archetype_families()?),
+            ("examples/office-archetype-families-materials.scarpa", scarpa.examples.office_archetype_families_materials()?),
+            ("examples/archdetail-detail.scarpa", scarpa.examples.archdetail_detail()?),
+        ]
+        for entry in generated {
+            let bytes = read_bytes(entry.0)?
+            let encoded = entry.1.to_scmb()?
+            assert bytes_equal(encoded.view_of(), bytes.view_of())
+        }
+        // The edited states are the library edits of the committed base binaries.
+        let materials_base = scarpa.model.Building.from_scmb(read_bytes("examples/office-archetype-families-materials.scarpa")?.view_of())?
+        let materials_edited = scarpa.assemblies.set_layer_thickness(materials_base, "external-wall", 1, 100_000)?
+        assert bytes_equal(materials_edited.to_scmb()?.view_of(), read_bytes("examples/office-archetype-families-materials-edited.scarpa")?.view_of())
+        let detail_base = scarpa.model.Building.from_scmb(read_bytes("examples/archdetail-detail.scarpa")?.view_of())?
+        let detail_edited = scarpa.assemblies.set_layer_thickness(detail_base, "wall-external", 1, 120_000)?
+        assert bytes_equal(detail_edited.to_scmb()?.view_of(), read_bytes("examples/archdetail-detail-edited.scarpa")?.view_of())
+        // The legacy-migrated fixtures: the JSON reader's model encodes to the committed binary.
+        for pair in [
+            ("examples/insulated-wall.scarpa.json", "examples/insulated-wall.scarpa"),
+            ("examples/core-v2-fixtures/layered-wall.v2.json", "examples/core-v2-fixtures/layered-wall.v2.scarpa"),
+            ("examples/core-v2-fixtures/highrise-topology.v2.json", "examples/core-v2-fixtures/highrise-topology.v2.scarpa"),
+        ] {
+            let model = scarpa.model.Building.from_json(read_text(pair.0)?)?
+            assert bytes_equal(model.to_scmb()?.view_of(), read_bytes(pair.1)?.view_of())
+        }
+    }
+}
+
+test "SCMB header, section table and string table match the byte-level spec (wall binary)" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let bytes = read_bytes("examples/insulated-wall.scarpa")?
+        let total = bytes.len()
+        assert total == 1602u64
+        // Header: magic, format_version 1, schema_version 6, flags 0,
+        // header_size 32, payload_length, CRC-32C over the payload,
+        // section_count 20, file_length.
+        assert byte_at(bytes.view_of(), 0u64) == 83u8 && byte_at(bytes.view_of(), 1u64) == 67u8
+        assert byte_at(bytes.view_of(), 2u64) == 77u8 && byte_at(bytes.view_of(), 3u64) == 66u8
+        assert u16_at(bytes.view_of(), 4u64) == 1u16
+        assert u16_at(bytes.view_of(), 6u64) == 6u16
+        assert u16_at(bytes.view_of(), 8u64) == 0u16
+        assert u16_at(bytes.view_of(), 10u64) == 32u16
+        assert u32_at(bytes.view_of(), 12u64).to_u64() == total - 32u64
+        assert u32_at(bytes.view_of(), 20u64) == 20u32
+        assert u64_at(bytes.view_of(), 24u64) == total
+        assert u32_at(bytes.view_of(), 16u64) == std.hash.crc32c(bytes.view_of()[32u64..total])
+        // Section table: 20 contiguous 12-byte entries, ids 1..20 in ascending
+        // order, flags 0, absolute offsets, the first at 32 + 240 = 272.
+        let expected_offset = 272u64
+        let id: u16 = 1u16
+        while id <= 20u16 {
+            let at = 32u64 + id.to_u64() * 12u64 - 12u64
+            assert u16_at(bytes.view_of(), at) == id
+            assert u16_at(bytes.view_of(), at + 2u64) == 0u16
+            assert u32_at(bytes.view_of(), at + 4u64).to_u64() == expected_offset
+            expected_offset += u32_at(bytes.view_of(), at + 8u64).to_u64()
+            id += 1u16
+        }
+        assert expected_offset == total
+        // String table: count u32, n+1 u32 offsets, UTF-8 blob; index 0 = "".
+        let st = string_table_of(bytes.view_of())
+        let count = u32_at(st.view_of(), 0u64).to_u64()
+        assert count >= 2u64
+        assert u32_at(st.view_of(), 4u64) == 0u32
+        assert u32_at(st.view_of(), 8u64) == 0u32
+        let blob_len = u32_at(st.view_of(), 4u64 + count * 4u64).to_u64()
+        assert st.len() == 4u64 + (count + 1u64) * 4u64 + blob_len
+        let first = st[4u64 + (count + 1u64) * 4u64..4u64 + (count + 1u64) * 4u64 + 12u64]
+        assert std.text.from_utf8_slice(first)? == "scarpa-small"
+    }
+}
+
+test "SCMB sniffing classifies SCMB magic, legacy JSON with BOM/whitespace and unknown bytes" {
+    assert scarpa.scmb.sniff([83u8, 67u8, 77u8, 66u8, 1u8]) == scarpa.scmb.ModelFileKind.Scmb
+    assert scarpa.scmb.sniff([123u8, 125u8]) == scarpa.scmb.ModelFileKind.Json
+    assert scarpa.scmb.sniff([32u8, 10u8, 9u8, 123u8]) == scarpa.scmb.ModelFileKind.Json
+    assert scarpa.scmb.sniff([239u8, 187u8, 191u8, 32u8, 123u8]) == scarpa.scmb.ModelFileKind.Json
+    assert scarpa.scmb.sniff([]) == scarpa.scmb.ModelFileKind.Unknown
+    assert scarpa.scmb.sniff([83u8, 67u8]) == scarpa.scmb.ModelFileKind.Unknown
+    assert scarpa.scmb.sniff([83u8, 67u8, 77u8, 88u8]) == scarpa.scmb.ModelFileKind.Unknown
+    assert scarpa.scmb.sniff([239u8, 187u8, 191u8, 83u8, 67u8, 77u8, 66u8]) == scarpa.scmb.ModelFileKind.Unknown
+    assert scarpa.scmb.sniff([32u8, 32u8]) == scarpa.scmb.ModelFileKind.Unknown
+    provide { std.sys.SystemFs, std.sys.SystemStdio, scarpa.viewer_host.ViewerHost } {
+        // Positive controls: binary and legacy JSON bytes both load through from_bytes.
+        let binary = read_bytes("examples/insulated-wall.scarpa")?
+        let from_binary = scarpa.model.Building.from_bytes(binary.view_of())?
+        assert from_binary.design_hash()[0..12].clone() == "6b222819a37c"
+        let text = read_text("examples/insulated-wall.scarpa.json")?
+        let json_bytes = std.bytes.of_str(text)
+        let from_json = scarpa.model.Building.from_bytes(json_bytes.view_of())?
+        assert from_json == from_binary
+        // Not a model file: from_bytes refuses typed, never a model.
+        let attempt: Option<scarpa.model.Building> = try { scarpa.model.Building.from_bytes([104u8, 105u8])? }
+        assert attempt.is_none()
+        // The binary decoder names the refusal: not a Scarpa model file.
+        let (text_kind, text_detail) = outcome(json_bytes.view_of())
+        refused(text_kind, text_detail, "unsupported", "not a Scarpa model file")
+        let (short_kind, short_detail) = outcome([104u8, 105u8])
+        refused(short_kind, short_detail, "unsupported", "not a Scarpa model file")
+    }
+}
+
+/// A raw copy of `bytes` with one byte replaced, WITHOUT resealing the CRC
+/// (for the checksum-mismatch negative).
+fn copied_patched(bytes: [u8], at: u64, value: u8) -> Vec<u8> {
+    let copy: Vec<u8> = []
+    for b in bytes { copy.push(b) }
+    std.bytes.set_byte(mut copy, at, value)
+    copy
+}
+
+/// Hand-built string table bytes (count u32, n+1 u32 offsets, UTF-8 blob)
+/// with no deduplication, so negative tests can craft non-canonical tables.
+fn raw_string_table(strings: Vec<str>) -> Vec<u8> {
+    let st = std.bytes.Bytes.with_capacity(64)
+    st.push_u32_le(strings.len().to_u32())
+    let at: u64 = 0
+    for s in strings {
+        st.push_u32_le(at.to_u32())
+        at += s.len()
+    }
+    st.push_u32_le(at.to_u32())
+    for s in strings { st.push_str(s) }
+    st.into_vec()
+}
+
+/// `bytes` with the header schema_version and the decoded schema_version
+/// section both set to `schema` (and the CRC resealed).
+fn with_schema(bytes: [u8], schema: u16) -> Vec<u8> {
+    let copy: Vec<u8> = []
+    for b in bytes { copy.push(b) }
+    let at = section_offset(bytes, 2u16)
+    std.bytes.set_byte(mut copy, at, schema.to_u8())
+    std.bytes.set_byte(mut copy, 6u64, (schema & 255u16).to_u8())
+    std.bytes.set_byte(mut copy, 7u64, (schema >> 8u16).to_u8())
+    reseal(copy)
+}
+
+/// The file with header schema_version `header` and section 2's value `cell`
+/// (a one-byte varint), CRC resealed.
+fn with_header_only_schema(bytes: [u8], header: u16, cell: u8) -> Vec<u8> {
+    let copy: Vec<u8> = []
+    for b in bytes { copy.push(b) }
+    std.bytes.set_byte(mut copy, 6u64, (header & 255u16).to_u8())
+    std.bytes.set_byte(mut copy, 7u64, (header >> 8u16).to_u8())
+    std.bytes.set_byte(mut copy, section_offset(bytes, 2u16), cell)
+    reseal(copy)
+}
+
+fn tiny_parts() -> (Vec<Vec<u8>>, Vec<u8>) fails { scarpa.model.ModelError } {
+    let bytes = empty_building().to_scmb()?
+    let sections = sections_of(bytes.view_of())
+    let st = string_table_of(bytes.view_of())
+    (sections, st)
+}
+
+fn replaced(sections: Vec<Vec<u8>>, index: u64, payload: Vec<u8>) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for i in 0..sections.len() {
+        if i == index { out.push(payload.clone()) } else { out.push(sections[i].clone()) }
+    }
+    out
+}
+
+test "SCMB header corruptions are typed refusals (bad magic, versions, flags, lengths, checksum)" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let bytes = read_bytes("examples/insulated-wall.scarpa")?
+        let view = bytes.view_of()
+        let total = bytes.len()
+        // Positive control: the untouched bytes decode to the pinned model.
+        let (ok_kind, ok_digest) = outcome(view)
+        assert ok_kind == "ok" && ok_digest[0..12].clone() == "6b222819a37c"
+
+        // Bad magic: every flavour is `not a Scarpa model file` (Unsupported).
+        let (k, d) = outcome(patched(view, 0u64, 88u8).view_of())
+        refused(k, d, "unsupported", "not a Scarpa model file")
+        let (k, d) = outcome(patched(view, 3u64, 33u8).view_of())
+        refused(k, d, "unsupported", "not a Scarpa model file")
+        let (k, d) = outcome([])
+        refused(k, d, "unsupported", "not a Scarpa model file")
+        let (k, d) = outcome([83u8, 67u8, 77u8, 66u8])
+        refused(k, d, "invalid", "shorter than the 32-byte SCMB header")
+        // A UTF-8 BOM before the magic is not an SCMB file.
+        let (k, d) = outcome(appended([239u8, 187u8, 191u8], view).view_of())
+        refused(k, d, "unsupported", "not a Scarpa model file")
+
+        // format_version: newer refused (Unsupported), zero invalid.
+        let (k, d) = outcome(patched_u16(view, 4u64, 2u16).view_of())
+        refused(k, d, "unsupported", "newer than this reader")
+        let (k, d) = outcome(patched_u16(view, 4u64, 0u16).view_of())
+        refused(k, d, "invalid", "format_version 0")
+
+        // schema_version: newer refused (Unsupported), 1 refused (legacy JSON only), 0 invalid.
+        let (k, d) = outcome(patched_u16(view, 6u64, 7u16).view_of())
+        refused(k, d, "unsupported", "schema_version 7 is newer")
+        let (k, d) = outcome(patched_u16(view, 6u64, 1u16).view_of())
+        refused(k, d, "unsupported", "schema_version 1 is the legacy JSON building shape")
+        let (k, d) = outcome(patched_u16(view, 6u64, 0u16).view_of())
+        refused(k, d, "invalid", "schema_version 0")
+
+        // flags: bit 0 is the reserved compression bit; any flag is refused.
+        let (k, d) = outcome(patched_u16(view, 8u64, 1u16).view_of())
+        refused(k, d, "unsupported", "reserved bit 0 (whole-body compression)")
+        let (k, d) = outcome(patched_u16(view, 8u64, 4u16).view_of())
+        refused(k, d, "unsupported", "are unknown in format_version 1")
+
+        // header_size must be the 32 a format_version 1 header has.
+        let (k, d) = outcome(patched_u16(view, 10u64, 40u16).view_of())
+        refused(k, d, "invalid", "header_size 40")
+
+        // file_length: longer than the file is truncation, shorter is trailing bytes.
+        let (k, d) = outcome(patched_u64(view, 24u64, total + 1u64).view_of())
+        refused(k, d, "invalid", "truncated: file_length declares")
+        let (k, d) = outcome(patched_u64(view, 24u64, total - 1u64).view_of())
+        refused(k, d, "invalid", "trailing bytes: file_length declares")
+        let (k, d) = outcome(appended(view, [0u8]).view_of())
+        refused(k, d, "invalid", "trailing bytes")
+
+        // payload_length and file_length must satisfy the header identity.
+        let (k, d) = outcome(patched_u32(view, 12u64, u32_at(view, 12u64) - 1u32).view_of())
+        refused(k, d, "invalid", "do not satisfy file_length == header_size + payload_length")
+
+        // CRC-32C mismatch: one payload byte flipped without resealing.
+        let flipped = copied_patched(view, total - 1u64, byte_at(view, total - 1u64) ^ 1u8)
+        let (k, d) = outcome(flipped.view_of())
+        refused(k, d, "invalid", "CRC-32C checksum mismatch")
+
+        // section_count and the section table: v1 fixes the count at 20, so
+        // 0 and 19 get the same typed message (expected 20, found N).
+        let (k, d) = outcome(patched_u32(view, 20u64, 0u32).view_of())
+        refused(k, d, "invalid", "expected 20 sections (ids 1..20), found 0")
+        let (k, d) = outcome(patched_u32(view, 20u64, 19u32).view_of())
+        refused(k, d, "invalid", "expected 20 sections (ids 1..20), found 19")
+        // An unknown section id (21) is Unsupported, never skipped.
+        let (k, d) = outcome(patched_u16(view, 32u64 + 19u64 * 12u64, 21u16).view_of())
+        refused(k, d, "unsupported", "unknown section id 21")
+        // Section flags must be zero.
+        let (k, d) = outcome(patched_u16(view, 32u64 + 2u64, 1u16).view_of())
+        refused(k, d, "invalid", "section flags must be 0")
+        // Offset gap / overlap: the second section no longer starts where the first ends.
+        let second = 32u64 + 12u64
+        let off2 = u32_at(view, second + 4u64)
+        let (k, d) = outcome(patched_u32(view, second + 4u64, off2 + 1u32).view_of())
+        refused(k, d, "invalid", "not contiguous")
+        let (k, d) = outcome(patched_u32(view, second + 4u64, off2 - 1u32).view_of())
+        refused(k, d, "invalid", "not contiguous")
+        // Unsorted ids: section 2's entry carries id 3.
+        let (k, d) = outcome(patched_u16(view, second, 3u16).view_of())
+        refused(k, d, "invalid", "ascending order without gaps; expected 2, found 3")
+        // A section that runs past file_length.
+        let last = 32u64 + 19u64 * 12u64
+        let (k, d) = outcome(patched_u32(view, last + 8u64, u32_at(view, last + 8u64) + 1u32).view_of())
+        refused(k, d, "invalid", "runs past file_length")
+    }
+}
+
+test "SCMB truncation at every section boundary and at sampled offsets is a typed refusal" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let bytes = read_bytes("examples/insulated-wall.scarpa")?
+        let view = bytes.view_of()
+        let total = bytes.len()
+        assert outcome_kind(view) == "ok"
+        // Every section boundary (and the header edge): truncating there loses
+        // the declared sections, bytes or the magic.
+        let cuts: Vec<u64> = [0u64, 1u64, 3u64, 4u64, 31u64, 32u64, 271u64, 272u64]
+        let id: u16 = 1u16
+        while id <= 20u16 {
+            cuts.push(section_offset(view, id))
+            cuts.push(section_offset(view, id) + section_length(view, id))
+            id += 1u16
+        }
+        for cut in cuts {
+            if cut >= total { continue }
+            let short = truncated(view, cut)
+            let (kind, detail) = outcome(short.view_of())
+            assert kind == "invalid" || kind == "unsupported"
+            if cut < 4u64 {
+                assert detail.contains("not a Scarpa model file")
+            } else if cut < 32u64 {
+                assert detail.contains("shorter than the 32-byte SCMB header")
+            } else {
+                assert detail.contains("truncated")
+            }
+        }
+        // Sampled interior offsets (a deterministic sweep over the payload).
+        let at: u64 = 33u64
+        let checked: u64 = 0
+        while at < total {
+            let (kind, detail) = outcome(truncated(view, at).view_of())
+            assert kind == "invalid" && detail.contains("truncated")
+            checked += 1u64
+            at += 97u64
+        }
+        assert checked >= 15u64
+        // The last byte missing is still a refusal (file_length > file).
+        let (k, d) = outcome(truncated(view, total - 1u64).view_of())
+        refused(k, d, "invalid", "truncated")
+    }
+}
+
+test "SCMB string table corruptions are typed refusals (offset order, index 0, UTF-8, bounds, first-use order)" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let bytes = read_bytes("examples/insulated-wall.scarpa")?
+        let sections = sections_of(bytes.view_of())
+        let st = string_table_of(bytes.view_of())
+        // Positive control: rebuilding from the raw parts reproduces the file.
+        let rebuilt = raw_file(6u16, 0u16, sections, st)
+        assert bytes_equal(rebuilt.view_of(), bytes.view_of())
+
+        // A string table shorter than a count and two offsets.
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, [0u8]).view_of())
+        refused(k, d, "invalid", "too short for a count and two offsets")
+        // count 0: index 0 is always the empty string.
+        let zero_st: Vec<u8> = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, zero_st).view_of())
+        refused(k, d, "invalid", "count must be at least 1")
+        // An absurd count is refused before any allocation.
+        let st_big = copied_patched(st.view_of(), 0u64, 255u8)
+        let st_big = copied_patched(st_big.view_of(), 1u64, 255u8)
+        let st_big = copied_patched(st_big.view_of(), 2u64, 255u8)
+        let st_big = copied_patched(st_big.view_of(), 3u64, 255u8)
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, st_big).view_of())
+        refused(k, d, "invalid", "do not fit in the section length")
+        // offsets[0] must be 0.
+        let off0 = copied_patched(st.view_of(), 4u64, 1u8)
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, off0).view_of())
+        refused(k, d, "invalid", "offsets[0] must be 0")
+        // index 0 must be the empty string (offsets[1] = 0).
+        let off1 = copied_patched(st.view_of(), 8u64, 1u8)
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, off1).view_of())
+        refused(k, d, "invalid", "index 0 must be the empty string")
+        // Duplicate non-empty strings: repeated offsets (the table is deduplicated).
+        let dup = raw_string_table(["", "a", ""])
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, dup).view_of())
+        refused(k, d, "invalid", "does not increase")
+        // Duplicate content at two distinct offsets: the same text listed under
+        // two indices is refused too (the table is deduplicated by content as
+        // well as by offset, so a second accepted byte sequence for one model
+        // cannot exist: encode(decode(x)) == x holds on read).
+        let dup_text = raw_string_table(["", "aa", "aa"])
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, dup_text).view_of())
+        refused(k, d, "invalid", "string index 2 repeats the text of index 1 (the table is deduplicated)")
+        // Non-monotone offsets.
+        let mono = std.bytes.Bytes.with_capacity(32)
+        mono.push_u32_le(3u32)
+        mono.push_u32_le(0u32)
+        mono.push_u32_le(0u32)
+        mono.push_u32_le(3u32)
+        mono.push_u32_le(1u32)
+        mono.push_str("abc")
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, mono.into_vec()).view_of())
+        refused(k, d, "invalid", "does not increase")
+        // The last offset must be the blob length.
+        let short_blob = raw_string_table(["", "ab"])
+        let st_len_mismatch = copied_patched(short_blob.view_of(), 12u64, 1u8)
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, st_len_mismatch).view_of())
+        refused(k, d, "invalid", "the last offset is 1 but the section holds 2 blob byte(s)")
+        // Invalid UTF-8 in the blob.
+        let bad_utf8 = copied_patched(short_blob.view_of(), 17u64, 255u8)
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, bad_utf8).view_of())
+        refused(k, d, "invalid", "not valid UTF-8")
+
+        // The tiny model: raw parts rebuild its bytes; then first-use order
+        // and index-range negatives on the small sections.
+        let tiny = empty_building().to_scmb()?
+        let (tiny_sections, tiny_st) = tiny_parts()?
+        let tiny_rebuilt = raw_file(6u16, 0u16, tiny_sections, tiny_st)
+        assert bytes_equal(tiny_rebuilt.view_of(), tiny.view_of())
+        // Positive control: the tiny rebuilt file decodes.
+        assert outcome_kind(tiny.view_of()) == "ok"
+        // Positive control for content deduplication: a model whose id and name
+        // are the same text encodes that text once (the writer interns by
+        // content) and decodes back to the same model.
+        let same = empty_building()
+        same.name = same.id.clone()
+        let same_bytes = same.to_scmb()?
+        let same_st = string_table_of(same_bytes.view_of())
+        let plain_st = string_table_of(tiny.view_of())
+        assert u32_at(same_st.view_of(), 0u64) == u32_at(plain_st.view_of(), 0u64) - 1u32
+        let same_reread = scarpa.model.Building.from_scmb(same_bytes.view_of())?
+        assert same_reread == same
+        // An unused string (the table lists a string no section references).
+        let spare = raw_string_table(["", "scmb-empty", "SCMB test building", "scmb test site", "zzz"])
+        let (k, d) = outcome(raw_file(6u16, 0u16, tiny_sections, spare).view_of())
+        refused(k, d, "invalid", "5 strings are listed but only 3 are referenced")
+        // A string referenced before its first-use turn: section 3 (id) points
+        // at index 2 instead of 1 (a valid index, not the next first use).
+        let out_of_order = replaced(tiny_sections, 1u64, [2u8])
+        let (k, d) = outcome(raw_file(6u16, 0u16, out_of_order, tiny_st).view_of())
+        refused(k, d, "invalid", "string index 2 is not the next first use (1)")
+        // A string index beyond the table.
+        let out_of_range = replaced(tiny_sections, 1u64, [63u8])
+        let (k, d) = outcome(raw_file(6u16, 0u16, out_of_range, tiny_st).view_of())
+        refused(k, d, "invalid", "string index 63 is out of range (the string table has 4 strings)")
+    }
+}
+
+test "SCMB payload corruptions: varints, counts, tags, bools, section tails and truncation" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let tiny = empty_building().to_scmb()?
+        let (tiny_sections, tiny_st) = tiny_parts()?
+        assert outcome_kind(tiny.view_of()) == "ok"
+        // Overlong varint (0x86 0x00 is not minimal for 6).
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(tiny_sections, 0u64, [0x86u8, 0x00u8]), tiny_st).view_of())
+        refused(k, d, "invalid", "is overlong (not minimal LEB128)")
+        // A varint longer than 10 bytes.
+        let overlong_bytes: Vec<u8> = [0x81u8, 0x81u8, 0x81u8, 0x81u8, 0x81u8, 0x81u8, 0x81u8, 0x81u8, 0x81u8, 0x81u8, 0x81u8, 0x01u8]
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(tiny_sections, 0u64, overlong_bytes), tiny_st).view_of())
+        refused(k, d, "invalid", "longer than 10 bytes")
+        // A 10-byte varint whose top byte overflows u64.
+        let overflow_bytes: Vec<u8> = [0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x02u8]
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(tiny_sections, 0u64, overflow_bytes), tiny_st).view_of())
+        refused(k, d, "invalid", "overflows u64")
+        // An absurd count is refused against the remaining bytes before any allocation.
+        let huge_count: Vec<u8> = [0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 0x7Fu8]
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(tiny_sections, 3u64, huge_count), tiny_st).view_of())
+        refused(k, d, "invalid", "for Building.materials exceeds the 0 remaining byte(s) of the section")
+        // A truncated varint / truncated count.
+        let empty_section: Vec<u8> = []
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(tiny_sections, 3u64, empty_section), tiny_st).view_of())
+        refused(k, d, "invalid", "truncated varint for Building.materials")
+        // Trailing bytes inside a section are refused.
+        let trailing: Vec<u8> = [0x06u8, 0x00u8]
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(tiny_sections, 0u64, trailing), tiny_st).view_of())
+        refused(k, d, "invalid", "trailing byte(s) after its declared value")
+        // Unknown Option presence tag (only 0 and 1).
+        let bad_presence: Vec<u8> = [0x02u8]
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(tiny_sections, 18u64, bad_presence), tiny_st).view_of())
+        refused(k, d, "invalid", "Option presence tag 2 for Building.import_source is unknown")
+        // Unknown enum variant tag.
+        let site = tiny_sections[5].clone()
+        let bad_site = copied_patched(site.view_of(), 4u64, 9u8)
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(tiny_sections, 5u64, bad_site), tiny_st).view_of())
+        refused(k, d, "invalid", "unknown AzimuthConvention variant tag 9")
+        // A bool byte that is neither 0 nor 1.
+        let bad_bool: Vec<u8> = [0x01u8, 0x01u8, 0x02u8, 0x00u8]
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(tiny_sections, 14u64, bad_bool), tiny_st).view_of())
+        refused(k, d, "invalid", "bool byte 2 must be 0 or 1")
+        // A section schema_version that disagrees with the header.
+        let mismatch = with_header_only_schema(tiny.view_of(), 6u16, 5u8)
+        let (k, d) = outcome(mismatch.view_of())
+        refused(k, d, "invalid", "the model schema_version 5 differs from the header's schema_version 6")
+        // A truncated f64 inside a material.
+        let with_material = building_with_cost(1.0).to_scmb()?
+        let material_sections = sections_of(with_material.view_of())
+        let material_st = string_table_of(with_material.view_of())
+        let cut_material = truncated(material_sections[3].view_of(), 6u64)
+        let (k, d) = outcome(raw_file(6u16, 0u16, replaced(material_sections, 3u64, cut_material), material_st).view_of())
+        refused(k, d, "invalid", "truncated f64 for material.conductivity_w_mk")
+    }
+}
+
+test "SCMB float rules: NaN, +inf, -inf and -0.0 refused on read; -0.0 written as +0.0" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let bytes = building_with_cost(1.0).to_scmb()?
+        let view = bytes.view_of()
+        assert outcome_kind(view) == "ok"
+        // materials section: count 1, id ref, name ref, then the f64 leaves in
+        // declared order (conductivity, cost, embodied carbon).
+        let materials_at = section_offset(view, 5u16)
+        let conductivity_at = materials_at + 3u64
+        let cost_at = materials_at + 11u64
+        let (k, d) = outcome(patched_u64(view, conductivity_at, 0x7FF8_0000_0000_0000u64).view_of())
+        refused(k, d, "invalid", "f64 for material.conductivity_w_mk is not finite")
+        let (k, d) = outcome(patched_u64(view, conductivity_at, 0x7FF0_0000_0000_0000u64).view_of())
+        refused(k, d, "invalid", "is not finite")
+        let (k, d) = outcome(patched_u64(view, conductivity_at, 0xFFF0_0000_0000_0000u64).view_of())
+        refused(k, d, "invalid", "is not finite")
+        let (k, d) = outcome(patched_u64(view, cost_at, 0x8000_0000_0000_0000u64).view_of())
+        refused(k, d, "invalid", "f64 for material.cost_per_m2 is -0.0; only +0.0 is a canonical zero")
+        // +0.0 is a canonical zero: the same field with all-zero bits decodes.
+        assert outcome_kind(patched_u64(view, cost_at, 0u64).view_of()) == "ok"
+        // The encoder writes -0.0 as +0.0.
+        let minus = building_with_cost(-0.0).to_scmb()?
+        let plus = building_with_cost(0.0).to_scmb()?
+        assert bytes_equal(minus.view_of(), plus.view_of())
+        assert u64_at(minus.view_of(), cost_at) == 0u64
+        // The writer refuses a non-finite float typed (never writes NaN bits).
+        let enc = scarpa.scmb.Enc.new()
+        let attempt: Result<(), scarpa.model.ModelError> = try { enc.put_f64(std.f64.NAN)? }
+        match attempt {
+            .Ok(_) => assert false,
+            .Err(error) => match error {
+                .InvalidModel { detail } => assert detail.contains("non-finite f64 cannot be written"),
+                _ => assert false,
+            },
+        }
+    }
+}
+
+test "SCMB older binary schemas migrate through the same typed chain to the same model" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let bytes = read_bytes("examples/insulated-wall.scarpa")?
+        let view = bytes.view_of()
+        assert outcome_kind(view) == "ok"
+        // This is the relabel test (docs/scmb-format.md §7): SCMB v1 begins at
+        // schema 6 and the 20-section registry is fixed over the v6 Building,
+        // so no genuine schema-5-or-earlier binary exists. The same canonical
+        // v6 payload with the header's and section 2's schema_version
+        // relabelled to 5, 4, 3 or 2 runs migrate_v2_to_v3 .. migrate_v5_to_v6
+        // (never through JSON) and lands on the same v6 model and bytes.
+        for schema in [5u16, 4u16, 3u16, 2u16] {
+            let older = with_schema(view, schema)
+            let building = scarpa.model.Building.from_scmb(older.view_of())?
+            assert building.schema_version == 6
+            assert building.design_hash()[0..12].clone() == "6b222819a37c"
+            assert bytes_equal(building.to_scmb()?.view_of(), view)
+        }
+        // The legacy JSON-only schema 1 cannot be a binary file.
+        let (k, d) = outcome(patched_u16(view, 6u64, 1u16).view_of())
+        refused(k, d, "unsupported", "schema_version 1 is the legacy JSON building shape; SCMB v1 begins at schema_version 6")
+        // Header and section 2 disagreeing is refused.
+        let mismatch = with_header_only_schema(view, 6u16, 5u8)
+        let (k, d) = outcome(mismatch.view_of())
+        refused(k, d, "invalid", "the model schema_version 5 differs from the header's schema_version 6")
+    }
+}
+
+test "SCMB legacy JSON fixtures (v1, v2, v6) load, migrate and round-trip through binary to the same digest" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let legacy = [
+            "examples/insulated-wall.scarpa.json",
+            "examples/core-v2-fixtures/layered-wall.v2.json",
+            "examples/core-v2-fixtures/highrise-topology.v2.json",
+            "examples/core-v2-fixtures/legacy-wall.v1.json",
+            "examples/core-v2-fixtures/legacy-inspection.v1.json",
+        ]
+        for path in legacy {
+            let from_json = scarpa.model.Building.from_json(read_text(path)?)?
+            let bytes = from_json.to_scmb()?
+            let from_binary = scarpa.model.Building.from_scmb(bytes.view_of())?
+            assert from_binary == from_json
+            assert from_binary.design_hash() == from_json.design_hash()
+            assert bytes_equal(from_binary.to_scmb()?.view_of(), bytes.view_of())
+        }
+    }
+}
+
+test "SCMB run and replay from binary models keep JSON journals and byte-identical replay" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let json_model = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
+        let bin_model = scarpa.cli.load("examples/insulated-wall.scarpa")?
+        assert json_model == bin_model
+        let run_json = scarpa.sim.run(json_model, 6)?
+        let run_bin = scarpa.sim.run(bin_model, 6)?
+        assert run_json.journal == run_bin.journal
+        assert scarpa.sim.Journal.to_json(run_json.journal)? == scarpa.sim.Journal.to_json(run_bin.journal)?
+        // CLI: an inspection run from the binary writes a JSON journal and an
+        // SCMB binary saved model; the journal is JSON text (an audit artefact).
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["run", "examples/insulated-wall.scarpa", "build/scmb-run-journal.json", "build/scmb-run-saved.scarpa"])? == 0
+        let journal_text = read_text("build/scmb-run-journal.json")?
+        assert journal_text.starts_with("{\n")
+        assert journal_text == scarpa.sim.Journal.to_json(run_bin.journal)?
+        let saved_bytes = read_bytes("build/scmb-run-saved.scarpa")?
+        assert scarpa.scmb.sniff(saved_bytes.view_of()) == scarpa.scmb.ModelFileKind.Scmb
+        let saved = scarpa.model.Building.from_scmb(saved_bytes.view_of())?
+        assert saved == run_bin.building
+        // Replay from the binary with the JSON journal: same journal, same model.
+        assert scarpa.cli.dispatch(["replay", "examples/insulated-wall.scarpa", "build/scmb-run-journal.json", "build/scmb-replay-journal.json", "build/scmb-replay-saved.scarpa"])? == 0
+        assert read_text("build/scmb-replay-journal.json")? == journal_text
+        assert bytes_equal(read_bytes("build/scmb-replay-saved.scarpa")?.view_of(), saved_bytes.view_of())
+    }
+}
+
+test "SCMB evaluated geometry, quantities, schedules and rendered bytes are identical from binary and JSON models" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let house_bin = scarpa.cli.load("examples/ordinary-house.scarpa")?
+        let house_json = scarpa.cli.load("examples/ordinary-house.scarpa.json")?
+        assert house_bin == house_json
+        assert scarpa.render.render_building(house_bin, .Axonometric)?.svg == scarpa.render.render_building(house_json, .Axonometric)?.svg
+        assert scarpa.schedules.render_schedule_text(house_bin, .Takeoff)? == scarpa.schedules.render_schedule_text(house_json, .Takeoff)?
+        assert scarpa.schedules.render_schedule_svg(house_bin, .Openings)? == scarpa.schedules.render_schedule_svg(house_json, .Openings)?
+        let panels: Vec<scarpa.sheet.SheetPanel> = [
+            scarpa.sheet.SheetPanel.View { view: .PlanCut { level_id: "ground", cut_height_um: 1_200_000 }, scale_denominator: 100 },
+            scarpa.sheet.SheetPanel.Schedule { kind: .Openings },
+        ]
+        let spec = scarpa.sheet.SheetSpec { sheet_id: "A101", title: "General arrangement: plan and door/window schedule", panels: panels }
+        assert scarpa.sheet.render_sheet(house_bin, spec)?.svg == scarpa.sheet.render_sheet(house_json, spec)?.svg
+        // Quantities: element reports and material schedules agree.
+        let detail_bin = scarpa.cli.load("examples/archdetail-detail.scarpa")?
+        let detail_json = scarpa.cli.load("examples/archdetail-detail.scarpa.json")?
+        assert scarpa.quantities.element_report(detail_bin, "wall-external")? == scarpa.quantities.element_report(detail_json, "wall-external")?
+        let materials_bin = scarpa.cli.load("examples/office-archetype-families-materials-edited.scarpa")?
+        let materials_json = scarpa.cli.load("examples/office-archetype-families-materials-edited.scarpa.json")?
+        assert materials_bin == materials_json
+        assert scarpa.schedules.render_schedule_text(materials_bin, .Materials)? == scarpa.schedules.render_schedule_text(materials_json, .Materials)?
+    }
+}
+
+test "SCMB CLI writes binary only: example, load, export-json round-trip the digest, and a corrupt input refuses typed with nothing written" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        // example writes the committed binary, byte for byte.
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["example", "wave-field-roof", "build/scmb-wave.scarpa"])? == 0
+        assert bytes_equal(read_bytes("build/scmb-wave.scarpa")?.view_of(), read_bytes("examples/wave-field-roof.scarpa")?.view_of())
+        // load re-saves the same binary (sniffed, not extension-driven).
+        assert scarpa.cli.dispatch(["load", "examples/ordinary-house.scarpa", "build/scmb-house-copy.scarpa"])? == 0
+        assert bytes_equal(read_bytes("build/scmb-house-copy.scarpa")?.view_of(), read_bytes("examples/ordinary-house.scarpa")?.view_of())
+        // export-json: the JSON debug export re-reads to the same design digest
+        // and equals the committed JSON of the same model.
+        std.sys.Stdio.Capture.clear_stdout()
+        assert scarpa.cli.dispatch(["export-json", "examples/archdetail-detail.scarpa", "build/scmb-archdetail.json"])? == 0
+        let export_line = std.sys.Stdio.Capture.stdout_text()?
+        assert export_line.contains("JSON debug export") && export_line.contains("design ff82289109f3")
+        let exported = read_text("build/scmb-archdetail.json")?
+        assert exported == read_text("examples/archdetail-detail.scarpa.json")?
+        let reread = scarpa.model.Building.from_json(exported)?
+        assert reread.design_hash()[0..12].clone() == "ff82289109f3"
+        assert bytes_equal(reread.to_scmb()?.view_of(), read_bytes("examples/archdetail-detail.scarpa")?.view_of())
+        // A legacy JSON input exports and round-trips the same way.
+        assert scarpa.cli.dispatch(["export-json", "examples/insulated-wall.scarpa.json", "build/scmb-wall.json"])? == 0
+        let wall_reread = scarpa.model.Building.from_json(read_text("build/scmb-wall.json")?)?
+        assert wall_reread.design_hash()[0..12].clone() == "6b222819a37c"
+        // export-json usage error exits 2.
+        assert scarpa.cli.dispatch(["export-json", "examples/insulated-wall.scarpa"])? == 2
+        // Corrupt input: typed refusal on stderr, exit 1 path (dispatch fails), nothing written.
+        let good = read_bytes("examples/insulated-wall.scarpa")?
+        let short = truncated(good.view_of(), 20u64)
+        std.sys.Fs.write("build/scmb-truncated.scarpa", short)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let attempted: Option<u8> = try { scarpa.cli.dispatch(["load", "build/scmb-truncated.scarpa", "build/scmb-should-not-exist.scarpa"])? }
+        assert attempted.is_none()
+        let diagnostic = std.sys.Stdio.Capture.stderr_text()?
+        assert diagnostic.contains("scarpa invalid model in build/scmb-truncated.scarpa: SCMB header")
+        assert !std.sys.Fs.exists("build/scmb-should-not-exist.scarpa")?
+        // A file that is neither binary nor JSON is the typed `not a Scarpa model file`.
+        std.sys.write_text("build/scmb-garbage.scarpa", "hello")?
+        std.sys.Stdio.Capture.clear_stderr()
+        let garbage: Option<u8> = try { scarpa.cli.dispatch(["build/scmb-garbage.scarpa"])? }
+        assert garbage.is_none()
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("not a Scarpa model file")
+    }
+}
+
+test "SCMB writer self-check and atomic save: save_building writes checked bytes and leaves an existing file untouched on refusal" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let model = empty_building()
+        // encode_checked is the checked encode: same bytes as to_scmb for a valid model.
+        assert bytes_equal(scarpa.scmb.encode_checked(model)?.view_of(), model.to_scmb()?.view_of())
+        // save_building writes those bytes and says so.
+        std.sys.Stdio.Capture.clear_stdout()
+        scarpa.cli.save_building("build/scmb-atomic.scarpa", model)?
+        assert std.sys.Stdio.Capture.stdout_text()? == "Saved scmb-empty to build/scmb-atomic.scarpa (validated)\n"
+        let before = read_bytes("build/scmb-atomic.scarpa")?
+        assert bytes_equal(before.view_of(), model.to_scmb()?.view_of())
+        // An invalid model is refused typed before any byte is written: the
+        // existing file keeps its bytes (atomic temp + rename, no partial file).
+        let invalid = empty_building()
+        invalid.id = ""
+        std.sys.Stdio.Capture.clear_stderr()
+        let save_attempt: Option<()> = try { scarpa.cli.save_building("build/scmb-atomic.scarpa", invalid)? }
+        assert save_attempt.is_none()
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("scarpa save validation for build/scmb-atomic.scarpa:")
+        let after = read_bytes("build/scmb-atomic.scarpa")?
+        assert bytes_equal(before.view_of(), after.view_of())
+        // to_scmb and encode_checked both refuse the invalid model typed.
+        let encode_attempt: Result<Vec<u8>, scarpa.model.ModelError> = try { invalid.to_scmb()? }
+        match encode_attempt {
+            .Ok(_) => assert false,
+            .Err(error) => match error {
+                .InvalidModel { .. } => {},
+                _ => assert false,
+            },
+        }
+        let checked_attempt: Result<Vec<u8>, scarpa.model.ModelError> = try { scarpa.scmb.encode_checked(invalid)? }
+        match checked_attempt {
+            .Ok(_) => assert false,
+            .Err(error) => match error {
+                .InvalidModel { .. } => {},
+                _ => assert false,
+            },
+        }
+    }
+}

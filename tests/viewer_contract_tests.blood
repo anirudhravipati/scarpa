@@ -758,7 +758,7 @@ test "CLI view: interactive mode validates the token and the model, then refuses
         let code = scarpa.cli.dispatch(["view", "examples/office-archetype.scarpa.json"])?
         let err = captured_stderr()
         assert code == 1
-        assert err.contains("scarpa view for examples/office-archetype.scarpa.json: interactive viewer window not implemented yet (the capture path is available: scarpa view BUILDING.json --capture-png OUT.png --state STATE.json)")
+        assert err.contains("scarpa view for examples/office-archetype.scarpa.json: interactive viewer window not implemented yet (the capture path is available: scarpa view BUILDING --capture-png OUT.png --state STATE.json)")
         std.sys.Stdio.Capture.clear_stderr()
         let code_bad_view = scarpa.cli.dispatch(["view", "examples/office-archetype.scarpa.json", "front"])?
         let err_bad_view = captured_stderr()

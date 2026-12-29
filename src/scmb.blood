@@ -1,0 +1,771 @@
+/// SCMB v1 — the authored Scarpa model file: a flat, typed, Scarpa-owned
+/// binary envelope (docs/scmb-format.md is the byte-level spec).
+///
+/// Layout (little-endian, packed, no padding):
+///   header   32 bytes: magic "SCMB" | format_version u16 = 1 |
+///            schema_version u16 = 6 | flags u16 = 0 | header_size u16 = 32 |
+///            payload_length u32 | CRC-32C checksum u32 over the payload |
+///            section_count u32 = 20 | file_length u64;
+///   table    20 x 12 bytes: { id u16, flags u16, offset u32, length u32 },
+///            absolute offsets, contiguous sections in ascending id order;
+///   payload  section 1 the string table (count u32, n+1 u32 offsets, UTF-8
+///            blob; index 0 = ""), then sections 2..20: one per declared
+///            `Building` field in declared order (the derived `Store.index`
+///            tables are not stored; the decoder rebuilds them).
+///
+/// Payload values (schema-fixed, no keys): declared field order; u8/bool one
+/// byte; u64 minimal LEB128; i64 zigzag minimal LEB128; f64 IEEE-754
+/// binary64 little-endian, finite only (-0.0 writes as +0.0 and is refused on
+/// read); str a minimal-LEB128 string-table index; Vec<T> a minimal-LEB128
+/// count then the items; Option<T> a one-byte presence tag (0 | 1);
+/// enum = one-byte variant tag + the variant's fields. Unknown tags, overlong
+/// varints, out-of-range indices, non-finite floats, non-monotone string
+/// offsets, a nonzero section flag, an unsorted/overlapping section table,
+/// trailing bytes and a checksum mismatch are typed refusals; the decoder
+/// never returns a partial or defaulted model.
+///
+/// The same Building always encodes to the same bytes: encode(decode(x)) == x
+/// is enforced on read (string table first-use order, minimal varints,
+/// +0.0-only zeros, canonical section table).
+namespace scarpa.scmb
+
+pub const MAGIC: str = "SCMB"
+pub const FORMAT_VERSION: u16 = 1
+pub const SCHEMA_VERSION: u16 = 6
+pub const HEADER_BYTES: u16 = 32
+pub const SECTION_ENTRY_BYTES: u32 = 12
+/// Section 1 is the string table; sections 2..20 are the 19 declared
+/// `Building` fields in declared order (see docs/scmb-format.md).
+pub const SECTION_COUNT: u32 = 20
+pub const STRING_TABLE_SECTION: u16 = 1
+/// Declared maximum file size (256 MiB): checked from the header before any
+/// value is decoded.
+pub const MAX_FILE_BYTES: u64 = 268_435_456
+
+@derive(std.Eq, Copy, std.Show)
+pub enum ModelFileKind {
+    Scmb,
+    Json,
+    Unknown,
+}
+
+/// How a committed model file is classified by its leading bytes: the SCMB
+/// magic is binary; an optional UTF-8 BOM and ASCII whitespace followed by
+/// `{` is the legacy JSON reader; anything else is not a Scarpa model file.
+pub fn sniff(bytes: [u8]) -> ModelFileKind {
+    if bytes.len() >= 4u64 && bytes[0] == 83u8 && bytes[1] == 67u8 && bytes[2] == 77u8 && bytes[3] == 66u8 {
+        return .Scmb
+    }
+    let at: u64 = 0
+    if bytes.len() >= 3u64 && bytes[0] == 239u8 && bytes[1] == 187u8 && bytes[2] == 191u8 { at = 3u64 }
+    let scanning = true
+    while at < bytes.len() && scanning {
+        let b = bytes[at]
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { at += 1 } else { scanning = false }
+    }
+    if at < bytes.len() && bytes[at] == 123u8 { .Json } else { .Unknown }
+}
+
+/// The section label used in typed error messages: `section <id> (<name>)`.
+pub fn section_label(id: u16) -> str {
+    match id {
+        1u16 => "section 1 (string table)",
+        2u16 => "section 2 (schema_version)",
+        3u16 => "section 3 (id)",
+        4u16 => "section 4 (name)",
+        5u16 => "section 5 (materials)",
+        6u16 => "section 6 (entities)",
+        7u16 => "section 7 (site)",
+        8u16 => "section 8 (scenarios)",
+        9u16 => "section 9 (solver_runs)",
+        10u16 => "section 10 (budget)",
+        11u16 => "section 11 (levels)",
+        12u16 => "section 12 (grids)",
+        13u16 => "section 13 (source_facts)",
+        14u16 => "section 14 (dimensions)",
+        15u16 => "section 15 (view_markers)",
+        16u16 => "section 16 (door_swings)",
+        17u16 => "section 17 (leaders)",
+        18u16 => "section 18 (types)",
+        19u16 => "section 19 (instances)",
+        20u16 => "section 20 (import_source)",
+        _ => "section $id",
+    }
+}
+
+fn header_err(at: u64, detail: str) -> scarpa.model.ModelError {
+    .InvalidModel { detail: "SCMB header at byte $at: $detail" }
+}
+
+fn not_a_model_file() -> scarpa.model.ModelError {
+    .Unsupported { feature: "model file", detail: "not a Scarpa model file: the leading bytes are not the SCMB magic" }
+}
+
+// --------------------------------------------------------------- encoding ---
+
+/// Signed-to-unsigned zigzag mapping: 0, -1, 1, -2, 2, ... -> 0, 1, 2, 3, 4, ...
+@overflow(wrap)
+fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)).to_u64()
+}
+
+/// Inverse zigzag: an unsigned LEB128 value back to i64.
+@overflow(wrap)
+fn unzigzag(u: u64) -> i64 {
+    ((u >> 1).to_i64()) ^ ((0u64 - (u & 1u64)).to_i64())
+}
+
+/// The payload writer: the body bytes (sections 2..20 concatenated), the
+/// deduplicated string table in first-use order (index 0 = ""), and the
+/// current section id for error messages.
+pub struct Enc {
+    priv out: Vec<u8>,
+    priv strings: Vec<str>,
+    priv index: Map<str, u64>,
+    priv sec: u16,
+}
+
+pub fn Enc.new() -> Enc {
+    Enc { out: [], strings: [""], index: Map.new(), sec: 0u16 }
+}
+
+/// Mark the section being written (its id) for typed error messages.
+pub fn Enc.begin(mut e: Enc, id: u16) {
+    e.sec = id
+}
+
+/// The body bytes written so far (the section table records each field's end).
+pub fn Enc.len(e: Enc) -> u64 {
+    e.out.len()
+}
+
+pub fn Enc.put_u8(mut e: Enc, v: u8) {
+    e.out.push(v)
+}
+
+pub fn Enc.put_flag(mut e: Enc, v: bool) {
+    if v { e.out.push(1u8) } else { e.out.push(0u8) }
+}
+
+/// Minimal unsigned LEB128 (1..10 bytes for u64).
+pub fn Enc.put_u64(mut e: Enc, v: u64) {
+    let x = v
+    let more = x >= 128u64
+    while more {
+        e.out.push(((x & 127u64) | 128u64).to_u8())
+        x = x >> 7
+        more = x >= 128u64
+    }
+    e.out.push(x.to_u8())
+}
+
+/// Zigzag then minimal unsigned LEB128.
+pub fn Enc.put_i64(mut e: Enc, v: i64) {
+    e.put_u64(zigzag(v))
+}
+
+/// IEEE-754 binary64 little-endian; finite only; -0.0 is written as +0.0.
+pub fn Enc.put_f64(mut e: Enc, v: f64) -> () fails { scarpa.model.ModelError } {
+    if !std.f64.is_finite(v) {
+        fail .InvalidModel { detail: "SCMB encode ${section_label(e.sec)}: a non-finite f64 cannot be written (finite IEEE-754 binary64 only)" }
+    }
+    let x = if v == 0.0 { 0.0 } else { v }
+    let bits = std.f64.to_bits(x)
+    let i: u32 = 0
+    while i < 8u32 {
+        e.out.push(((bits >> (i * 8u32)) & 255u64).to_u8())
+        i += 1u32
+    }
+}
+
+/// A string reference: minimal LEB128 index into the dedicated string table.
+pub fn Enc.put_str(mut e: Enc, s: str) {
+    let idx = e.intern(s)
+    e.put_u64(idx)
+}
+
+/// Intern a string in first-use order with index 0 fixed to "".
+fn Enc.intern(mut e: Enc, s: str) -> u64 {
+    match e.index.lookup(s) {
+        .Some(found) => found,
+        .None => {
+            let next = e.strings.len()
+            e.strings.push(s.clone())
+            e.index.insert(s.clone(), next)
+            next
+        },
+    }
+}
+
+fn build_string_table(strings: Vec<str>) -> Vec<u8> {
+    let count = strings.len()
+    let st = std.bytes.Bytes.with_capacity(4u64 + 4u64 * (count + 1u64) + 1u64)
+    st.push_u32_le(count.to_u32())
+    let at: u64 = 0
+    for s in strings {
+        st.push_u32_le(at.to_u32())
+        at += s.len()
+    }
+    st.push_u32_le(at.to_u32())
+    for s in strings { st.push_str(s) }
+    st.into_vec()
+}
+
+/// Encode a validated building as canonical SCMB v1 bytes: validate first
+/// (typed refusal, nothing written), write the declared projection (the
+/// instance-derived store entries are generated by resolution and never
+/// written, exactly as the JSON projection omits them), then assemble the
+/// header, the section table, the string table and the 19 field sections.
+/// The same Building always produces the same bytes.
+pub fn encode_building(building: scarpa.model.Building) -> Vec<u8> fails { scarpa.model.ModelError } {
+    building.validate()?
+    let projected = building.clone()
+    let declared = scarpa.families.declared_store(building)
+    declared.reindex()?
+    projected.entities = declared
+
+    let e = Enc.new()
+    let ends: Vec<u64> = []
+    enc_building_body(mut e, projected, mut ends)?
+
+    let strings = e.strings
+    let body = e.out
+
+    // Section 1: the string table (built after the body, because strings are
+    // interned as they are first used).
+    let string_table = build_string_table(strings)
+    let string_length = string_table.len()
+    let table_bytes = SECTION_COUNT.to_u64() * SECTION_ENTRY_BYTES.to_u64()
+    let sections_length = table_bytes + string_length + body.len()
+    let file_length = HEADER_BYTES.to_u64() + sections_length
+    if file_length > MAX_FILE_BYTES {
+        fail .InvalidModel { detail: "SCMB encode: the model is $file_length bytes, above the SCMB v1 maximum of $MAX_FILE_BYTES bytes" }
+    }
+
+    // Section table: absolute offsets, contiguous, ascending ids 1..20.
+    let table = std.bytes.Bytes.with_capacity(table_bytes)
+    table.push_u16_le(1u16)
+    table.push_u16_le(0u16)
+    table.push_u32_le((HEADER_BYTES.to_u64() + table_bytes).to_u32())
+    table.push_u32_le(string_length.to_u32())
+    let body_start = HEADER_BYTES.to_u64() + table_bytes + string_length
+    let previous_end: u64 = 0
+    for i in 0..ends.len() {
+        let end = ends[i]
+        table.push_u16_le((i.to_u32() + 2u32).to_u16())
+        table.push_u16_le(0u16)
+        table.push_u32_le((body_start + previous_end).to_u32())
+        table.push_u32_le((end - previous_end).to_u32())
+        previous_end = end
+    }
+
+    let payload = std.bytes.Bytes.with_capacity(sections_length)
+    payload.push_bytes(table.view_of())
+    payload.push_bytes(string_table.view_of())
+    payload.push_bytes(body.view_of())
+    let checksum = std.hash.crc32c(payload.view_of())
+
+    let file = std.bytes.Bytes.with_capacity(file_length)
+    file.resize(HEADER_BYTES.to_u64(), 0u8)
+    file.put_u32_le(0u64, 1_112_359_763u32)
+    file.put_u16_le(4u64, FORMAT_VERSION)
+    file.put_u16_le(6u64, SCHEMA_VERSION)
+    file.put_u16_le(8u64, 0u16)
+    file.put_u16_le(10u64, HEADER_BYTES)
+    file.put_u32_le(12u64, sections_length.to_u32())
+    file.put_u32_le(16u64, checksum)
+    file.put_u32_le(20u64, SECTION_COUNT)
+    file.put_u64_le(24u64, file_length)
+    file.push_bytes(payload.view_of())
+    file.into_vec()
+}
+
+/// The writer's self-check: encode (validate first), decode the bytes again
+/// and require the same design digest and the same typed model before the
+/// bytes are returned. A mismatch is a typed refusal and nothing is written.
+pub fn encode_checked(building: scarpa.model.Building) -> Vec<u8> fails { scarpa.model.ModelError } {
+    let bytes = encode_building(building)?
+    let reread = decode_building(bytes)?
+    if reread.design_hash() != building.design_hash() {
+        fail .InvalidModel { detail: "SCMB self-check failed: the encoded bytes re-read to design ${reread.design_hash()} instead of ${building.design_hash()}; nothing was written" }
+    }
+    if reread != building {
+        fail .InvalidModel { detail: "SCMB self-check failed: the encoded bytes re-read to a different model; nothing was written" }
+    }
+    bytes
+}
+
+// --------------------------------------------------------------- decoding ---
+
+/// The payload reader: a position over the whole file bounded by the current
+/// section's end, the decoded string table and the next string index expected
+/// to be first-used (canonical first-use order check).
+pub struct Dec {
+    priv bytes: [u8],
+    priv pos: u64,
+    priv end: u64,
+    priv sec: u16,
+    priv strings: Vec<str>,
+    priv next_first_use: u64,
+}
+
+/// A typed error naming the section and the absolute byte offset.
+pub fn Dec.err(d: Dec, detail: str) -> scarpa.model.ModelError {
+    .InvalidModel { detail: "SCMB ${section_label(d.sec)} at byte ${d.pos}: $detail" }
+}
+
+pub fn Dec.err_at(d: Dec, at: u64, detail: str) -> scarpa.model.ModelError {
+    .InvalidModel { detail: "SCMB ${section_label(d.sec)} at byte $at: $detail" }
+}
+
+/// Enter section `id` occupying `[offset, offset + length)`.
+pub fn Dec.enter(mut d: Dec, offset: u64, length: u64, id: u16) {
+    d.pos = offset
+    d.end = offset + length
+    d.sec = id
+}
+
+/// Every section must be consumed exactly (no trailing bytes inside it).
+pub fn Dec.finish_section(d: Dec) -> () fails { scarpa.model.ModelError } {
+    if d.pos != d.end {
+        fail d.err("section has ${d.end - d.pos} trailing byte(s) after its declared value")
+    }
+}
+
+pub fn Dec.get_u8(mut d: Dec) -> u8 fails { scarpa.model.ModelError } {
+    if d.pos >= d.end { fail d.err("truncated: the section ended where a value was expected") }
+    let b = d.bytes[d.pos]
+    d.pos += 1u64
+    b
+}
+
+/// A bool is exactly one byte, 0 or 1.
+pub fn Dec.get_flag(mut d: Dec) -> bool fails { scarpa.model.ModelError } {
+    let at = d.pos
+    let b = d.get_u8()?
+    if b == 0u8 { false } else if b == 1u8 { true } else { fail d.err_at(at, "bool byte $b must be 0 or 1") }
+}
+
+/// An Option presence tag: exactly one byte, 0 (absent) or 1 (present).
+pub fn Dec.get_presence(mut d: Dec, what: str) -> u8 fails { scarpa.model.ModelError } {
+    let at = d.pos
+    let b = d.get_u8()?
+    if b > 1u8 { fail d.err_at(at, "Option presence tag $b for $what is unknown (0 or 1 only)") }
+    b
+}
+
+/// Minimal unsigned LEB128: at most 10 bytes, overflow-checked, and the last
+/// byte of a multi-byte varint must be nonzero (an overlong encoding is a
+/// typed error, so one value has one byte sequence).
+pub fn Dec.get_u64(mut d: Dec, what: str) -> u64 fails { scarpa.model.ModelError } {
+    let start = d.pos
+    let result: u64 = 0
+    let shift: u32 = 0
+    let count: u64 = 0
+    let done = false
+    while !done {
+        if d.pos >= d.end { fail d.err_at(start, "truncated varint for $what") }
+        let b = d.bytes[d.pos]
+        d.pos += 1u64
+        count += 1u64
+        if count > 10u64 { fail d.err_at(start, "varint for $what is longer than 10 bytes") }
+        if count == 10u64 {
+            if b >= 128u8 { fail d.err_at(start, "varint for $what is longer than 10 bytes") }
+            if b > 1u8 { fail d.err_at(start, "varint for $what overflows u64") }
+        }
+        result = result | ((b & 127u8).to_u64() << shift)
+        shift += 7u32
+        if b < 128u8 {
+            if count > 1u64 && b == 0u8 { fail d.err_at(start, "varint for $what is overlong (not minimal LEB128)") }
+            done = true
+        }
+    }
+    result
+}
+
+/// A count of items: checked against the remaining bytes of the section
+/// before any allocation (every item is at least one byte).
+pub fn Dec.get_count(mut d: Dec, what: str) -> u64 fails { scarpa.model.ModelError } {
+    let start = d.pos
+    let n = d.get_u64(what)?
+    let remaining = d.end - d.pos
+    if n > remaining {
+        fail d.err_at(start, "count $n for $what exceeds the $remaining remaining byte(s) of the section")
+    }
+    n
+}
+
+/// Zigzag-inverse of a minimal unsigned LEB128.
+pub fn Dec.get_i64(mut d: Dec, what: str) -> i64 fails { scarpa.model.ModelError } {
+    let u = d.get_u64(what)?
+    unzigzag(u)
+}
+
+/// IEEE-754 binary64 little-endian; NaN, +/-inf and -0.0 are typed refusals
+/// (only +0.0 is a canonical zero).
+pub fn Dec.get_f64(mut d: Dec, what: str) -> f64 fails { scarpa.model.ModelError } {
+    let at = d.pos
+    if d.pos + 8u64 > d.end { fail d.err_at(at, "truncated f64 for $what") }
+    let bits = std.bytes.load_u64_le(d.bytes, d.pos)
+    d.pos += 8u64
+    if bits == 9_223_372_036_854_775_808u64 {
+        fail d.err_at(at, "f64 for $what is -0.0; only +0.0 is a canonical zero")
+    }
+    let x = std.f64.from_bits(bits)
+    if !std.f64.is_finite(x) {
+        fail d.err_at(at, "f64 for $what is not finite (NaN and +/-inf are refused)")
+    }
+    x
+}
+
+/// A string reference: a varint index below the string-table count, in
+/// canonical first-use order (a new string index must be the next one).
+pub fn Dec.get_str(mut d: Dec) -> str fails { scarpa.model.ModelError } {
+    let at = d.pos
+    let idx = d.get_u64("string index")?
+    if idx >= d.strings.len() {
+        fail d.err_at(at, "string index $idx is out of range (the string table has ${d.strings.len()} strings)")
+    }
+    if idx > 0u64 {
+        if idx == d.next_first_use {
+            d.next_first_use += 1u64
+        } else if idx > d.next_first_use {
+            fail d.err_at(at, "string index $idx is not the next first use (${d.next_first_use}): the string table is not in first-use order")
+        }
+    }
+    d.strings[idx].clone()
+}
+
+fn string_err(at: u64, detail: str) -> scarpa.model.ModelError {
+    .InvalidModel { detail: "SCMB section 1 (string table) at byte $at: $detail" }
+}
+
+/// Parse the string table section: count u32 (n >= 1), n+1 u32 offsets, the
+/// UTF-8 blob. offsets[0] = 0 and offsets[1] = 0 (index 0 is ""); every later
+/// string is non-empty (strictly increasing offsets); no two indices hold the
+/// same text (the table is deduplicated by content and by offset); the last
+/// offset is the blob length; the blob is valid UTF-8 and UTF-8 only.
+fn decode_string_table(bytes: [u8], offset: u64, length: u64) -> Vec<str> fails { scarpa.model.ModelError } {
+    if length < 8u64 {
+        fail string_err(offset, "section is $length bytes, too short for a count and two offsets")
+    }
+    let count = std.bytes.load_u32_le(bytes, offset).to_u64()
+    if count == 0u64 {
+        fail string_err(offset, "count must be at least 1 (index 0 is the empty string)")
+    }
+    let offsets_at = offset + 4u64
+    if count > (length - 8u64) / 4u64 {
+        fail string_err(offset + 4u64, "count $count offsets do not fit in the section length $length")
+    }
+    let offs: Vec<u64> = Vec.with_capacity(count + 1u64)
+    let prev: u64 = 0
+    let k: u64 = 0
+    while k <= count {
+        let at = offsets_at + k * 4u64
+        let o = std.bytes.load_u32_le(bytes, at).to_u64()
+        if k == 0u64 {
+            if o != 0u64 { fail string_err(at, "offsets[0] must be 0, found $o") }
+        } else if k == 1u64 {
+            if o != 0u64 { fail string_err(at, "index 0 must be the empty string: offsets[1] = $o") }
+        } else if o <= prev {
+            fail string_err(at, "offsets[$k] = $o does not increase on offsets[${k - 1u64}] = $prev (every string after index 0 is non-empty and the table is deduplicated)")
+        }
+        offs.push(o)
+        prev = o
+        k += 1u64
+    }
+    let blob_at = offsets_at + (count + 1u64) * 4u64
+    let blob_length = prev
+    if blob_at + blob_length != offset + length {
+        fail string_err(blob_at, "the last offset is $blob_length but the section holds ${offset + length - blob_at} blob byte(s)")
+    }
+    let blob = bytes[blob_at..blob_at + blob_length]
+    std.bytes.validate_utf8(blob) catch {
+        std.Malformed { at } => fail string_err(blob_at + at, "the string table blob is not valid UTF-8"),
+    }
+    let strings: Vec<str> = Vec.with_capacity(count)
+    // Content deduplication: a text already listed under an earlier index is a
+    // typed refusal, so one model has one string table (and one byte sequence).
+    let seen = Map.new<str, u64>()
+    let i: u64 = 0
+    while i < count {
+        let from = blob_at + offs[i]
+        let to = blob_at + offs[i + 1u64]
+        let piece = bytes[from..to]
+        let text = std.text.from_utf8_slice(piece) catch {
+            std.Malformed { .. } => fail string_err(from, "the string table blob is not valid UTF-8"),
+        }
+        match seen.lookup(text) {
+            .Some(earlier) => fail string_err(from, "string index $i repeats the text of index $earlier (the table is deduplicated)"),
+            .None => {},
+        }
+        seen.insert(text.clone(), i)
+        strings.push(text)
+        i += 1u64
+    }
+    strings
+}
+
+/// Decode an SCMB v1 file into a validated `Building`. Refusals are typed and
+/// never return a partial or defaulted model: bad magic is
+/// `not a Scarpa model file`; a newer format or schema version, a nonzero
+/// section flag or an unknown section id is `Unsupported`; truncation,
+/// trailing bytes, a checksum mismatch, a corrupt section table or string
+/// table, an unknown tag, an overlong varint, an out-of-range index and a
+/// non-finite or -0.0 float are `InvalidModel` naming the section and byte
+/// offset. SCMB v1 begins at schema_version 6: older models arrive as legacy
+/// JSON and migrate to it through the JSON reader. The decoder's
+/// schema_version 2..5 branch is a relabel test of the same v6 payload (it
+/// runs the same typed migration functions, never through JSON); no writer
+/// emits schema_version below 6.
+pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let length = bytes.len()
+    if length < 4u64 || bytes[0] != 83u8 || bytes[1] != 67u8 || bytes[2] != 77u8 || bytes[3] != 66u8 {
+        fail not_a_model_file()
+    }
+    if length < HEADER_BYTES.to_u64() {
+        fail header_err(length, "the file is $length bytes, shorter than the 32-byte SCMB header")
+    }
+    if length > MAX_FILE_BYTES {
+        fail .Unsupported { feature: "SCMB file size", detail: "the file is $length bytes, above the SCMB v1 maximum of $MAX_FILE_BYTES bytes" }
+    }
+    let format_version = std.bytes.load_u16_le(bytes, 4u64)
+    let schema_version = std.bytes.load_u16_le(bytes, 6u64)
+    let flags = std.bytes.load_u16_le(bytes, 8u64)
+    let header_size = std.bytes.load_u16_le(bytes, 10u64)
+    let payload_length = std.bytes.load_u32_le(bytes, 12u64)
+    let checksum = std.bytes.load_u32_le(bytes, 16u64)
+    let section_count = std.bytes.load_u32_le(bytes, 20u64)
+    let file_length = std.bytes.load_u64_le(bytes, 24u64)
+
+    if format_version != FORMAT_VERSION {
+        if format_version > FORMAT_VERSION {
+            fail .Unsupported { feature: "SCMB format_version", detail: "SCMB format_version $format_version is newer than this reader's $FORMAT_VERSION; upgrade Scarpa to read the file" }
+        }
+        fail header_err(4u64, "format_version 0 is not a valid SCMB layout")
+    }
+    if schema_version == 0u16 {
+        fail header_err(6u64, "schema_version 0 is not a valid model schema")
+    }
+    if schema_version > SCHEMA_VERSION {
+        fail .Unsupported { feature: "SCMB schema_version", detail: "SCMB schema_version $schema_version is newer than this reader's $SCHEMA_VERSION; upgrade Scarpa to read the file" }
+    }
+    if schema_version == 1u16 {
+        fail .Unsupported { feature: "SCMB schema_version", detail: "SCMB schema_version 1 is the legacy JSON building shape; SCMB v1 begins at schema_version 6 (older models arrive as legacy JSON and migrate to it)" }
+    }
+    if flags != 0u16 {
+        if (flags & 1u16) == 1u16 {
+            fail .Unsupported { feature: "SCMB flags", detail: "SCMB flags $flags set reserved bit 0 (whole-body compression), which is not used in format_version 1" }
+        }
+        fail .Unsupported { feature: "SCMB flags", detail: "SCMB flags $flags are unknown in format_version 1" }
+    }
+    if header_size != HEADER_BYTES {
+        fail header_err(10u64, "header_size $header_size; format_version 1 fixes the header at 32 bytes")
+    }
+    if file_length != length {
+        if file_length < length {
+            fail header_err(24u64, "trailing bytes: file_length declares $file_length but the file is $length bytes")
+        }
+        fail header_err(24u64, "truncated: file_length declares $file_length but the file is $length bytes")
+    }
+    if file_length != header_size.to_u64() + payload_length.to_u64() {
+        fail header_err(12u64, "payload_length $payload_length and file_length $file_length do not satisfy file_length == header_size + payload_length")
+    }
+    if HEADER_BYTES.to_u64() + section_count.to_u64() * SECTION_ENTRY_BYTES.to_u64() > file_length {
+        fail header_err(20u64, "section_count $section_count does not fit in the $payload_length-byte payload")
+    }
+    if section_count < SECTION_COUNT {
+        fail header_err(20u64, "section_count $section_count: expected $SECTION_COUNT sections (ids 1..20), found $section_count — a required section is missing")
+    }
+    let computed = std.hash.crc32c(bytes[header_size.to_u64()..file_length])
+    if computed != checksum {
+        fail header_err(16u64, "CRC-32C checksum mismatch: the header holds $checksum, the payload computes $computed")
+    }
+
+    // The section table: 12-byte entries { id u16, flags u16, offset u32,
+    // length u32 }, absolute offsets, ids 1..20 ascending, contiguous.
+    let table_end = header_size.to_u64() + section_count.to_u64() * SECTION_ENTRY_BYTES.to_u64()
+    let sec_offsets: Vec<u64> = []
+    let sec_lengths: Vec<u64> = []
+    let expected_offset = table_end
+    let i: u32 = 0
+    while i < section_count {
+        let at = header_size.to_u64() + i.to_u64() * SECTION_ENTRY_BYTES.to_u64()
+        let id = std.bytes.load_u16_le(bytes, at)
+        let sflags = std.bytes.load_u16_le(bytes, at + 2u64)
+        let offset = std.bytes.load_u32_le(bytes, at + 4u64)
+        let slength = std.bytes.load_u32_le(bytes, at + 8u64)
+        let want_id = (i + 1u32).to_u16()
+        if id != want_id {
+            if id > SECTION_COUNT.to_u16() {
+                fail .Unsupported { feature: "SCMB section", detail: "unknown section id $id in format_version 1 (sections are 1..20)" }
+            }
+            fail .InvalidModel { detail: "SCMB section table at byte $at: ids must be 1..20 in ascending order without gaps; expected $want_id, found $id" }
+        }
+        if sflags != 0u16 {
+            fail .InvalidModel { detail: "SCMB section $id at byte $at: section flags must be 0 in format_version 1, found $sflags" }
+        }
+        if offset.to_u64() != expected_offset {
+            fail .InvalidModel { detail: "SCMB section $id at byte $at: offset $offset is not contiguous (expected $expected_offset) — the section table is unsorted, gapped or overlapping" }
+        }
+        let end_offset = offset.to_u64() + slength.to_u64()
+        if end_offset > file_length {
+            fail .InvalidModel { detail: "SCMB section $id at byte $at: offset $offset + length $slength runs past file_length $file_length" }
+        }
+        sec_offsets.push(offset.to_u64())
+        sec_lengths.push(slength.to_u64())
+        expected_offset = end_offset
+        i += 1u32
+    }
+    if section_count != SECTION_COUNT {
+        fail .InvalidModel { detail: "SCMB section table at byte ${header_size.to_u64() + 20u64}: expected $SECTION_COUNT sections (ids 1..20), found $section_count — a required section is missing" }
+    }
+    if expected_offset != file_length {
+        fail .InvalidModel { detail: "SCMB section table: the last section ends at byte $expected_offset but file_length is $file_length (trailing bytes)" }
+    }
+
+    let strings = decode_string_table(bytes, sec_offsets[0], sec_lengths[0])?
+    let d = Dec { bytes: bytes, pos: 0u64, end: 0u64, sec: STRING_TABLE_SECTION, strings: strings, next_first_use: 1u64 }
+
+    d.enter(sec_offsets[1], sec_lengths[1], 2u16)
+    let decoded_schema = dec_f_schema_version(mut d)?
+    d.finish_section()?
+    if decoded_schema != schema_version.to_u64() {
+        fail d.err_at(sec_offsets[1], "the model schema_version $decoded_schema differs from the header's schema_version $schema_version")
+    }
+
+    d.enter(sec_offsets[2], sec_lengths[2], 3u16)
+    let id = dec_f_id(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[3], sec_lengths[3], 4u16)
+    let name = dec_f_name(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[4], sec_lengths[4], 5u16)
+    let materials = dec_f_materials(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[5], sec_lengths[5], 6u16)
+    let entities = dec_f_entities(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[6], sec_lengths[6], 7u16)
+    let site = dec_f_site(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[7], sec_lengths[7], 8u16)
+    let scenarios = dec_f_scenarios(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[8], sec_lengths[8], 9u16)
+    let solver_runs = dec_f_solver_runs(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[9], sec_lengths[9], 10u16)
+    let budget = dec_f_budget(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[10], sec_lengths[10], 11u16)
+    let levels = dec_f_levels(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[11], sec_lengths[11], 12u16)
+    let grids = dec_f_grids(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[12], sec_lengths[12], 13u16)
+    let source_facts = dec_f_source_facts(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[13], sec_lengths[13], 14u16)
+    let dimensions = dec_f_dimensions(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[14], sec_lengths[14], 15u16)
+    let view_markers = dec_f_view_markers(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[15], sec_lengths[15], 16u16)
+    let door_swings = dec_f_door_swings(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[16], sec_lengths[16], 17u16)
+    let leaders = dec_f_leaders(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[17], sec_lengths[17], 18u16)
+    let types = dec_f_types(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[18], sec_lengths[18], 19u16)
+    let instances = dec_f_instances(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[19], sec_lengths[19], 20u16)
+    let import_source = dec_f_import_source(mut d)?
+    d.finish_section()?
+
+    // Canonical form: every string in the table is used, in first-use order.
+    if d.next_first_use != d.strings.len() {
+        let used = d.next_first_use - 1u64
+        fail .InvalidModel { detail: "SCMB section 1 (string table) at byte ${sec_offsets[0]}: ${d.strings.len()} strings are listed but only $used are referenced (first-use order, no unused strings)" }
+    }
+
+    let staged = scarpa.model.Building {
+        schema_version: schema_version.to_u64(),
+        id: id,
+        name: name,
+        materials: materials,
+        entities: entities,
+        site: site,
+        scenarios: scenarios,
+        solver_runs: solver_runs,
+        budget: budget,
+        levels: levels,
+        grids: grids,
+        source_facts: source_facts,
+        dimensions: dimensions,
+        view_markers: view_markers,
+        door_swings: door_swings,
+        leaders: leaders,
+        types: types,
+        instances: instances,
+        import_source: import_source,
+    }
+
+    let current: scarpa.model.Building = if schema_version == SCHEMA_VERSION {
+        staged
+    } else if schema_version == 5u16 {
+        scarpa.model.migrate_v5_to_v6(staged)?
+    } else if schema_version == 4u16 {
+        let v5 = scarpa.model.migrate_v4_to_v5(staged)?
+        scarpa.model.migrate_v5_to_v6(v5)?
+    } else if schema_version == 3u16 {
+        let v4 = scarpa.model.migrate_v3_to_v4(staged)?
+        let v5 = scarpa.model.migrate_v4_to_v5(v4)?
+        scarpa.model.migrate_v5_to_v6(v5)?
+    } else {
+        let v3 = scarpa.model.migrate_v2_to_v3(staged)?
+        let v4 = scarpa.model.migrate_v3_to_v4(v3)?
+        let v5 = scarpa.model.migrate_v4_to_v5(v4)?
+        scarpa.model.migrate_v5_to_v6(v5)?
+    }
+
+    // A declared v6 model never carries resolved instance-derived entries:
+    // they are rebuilt from the declarations on load. A hand-written marker
+    // in the sections is refused typed rather than stripped silently (the
+    // same rule as the JSON reader).
+    if schema_version == SCHEMA_VERSION {
+        for entity in current.entities.entities {
+            if entity.family_instance_id is .Some(_) {
+                fail .InvalidModel { detail: "declared model carries the instance-derived marker on entity ${entity.id}; instance-derived elements are generated by resolution and are never part of a declared model" }
+            }
+        }
+    }
+
+    let resolved = scarpa.families.resolve(move current)?
+    resolved.entities.reindex()?
+    resolved.validate()?
+    resolved
+}

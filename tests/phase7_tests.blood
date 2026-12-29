@@ -23,8 +23,10 @@ fn close_rel(actual: f64, expected: f64, relative: f64) -> bool {
     std.f64.abs(actual - expected) <= relative * std.f64.abs(expected)
 }
 
+// Reads either authoring format through the leading-byte sniffer (SCMB
+// binary or legacy JSON) — the same reader the CLI uses.
 fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+    scarpa.cli.load(path)?
 }
 
 fn opt_f64(value: Option<f64>) -> f64 {
@@ -422,22 +424,26 @@ test "element-target edit-layer on a legacy building through the CLI: repeat edi
     provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         std.sys.Stdio.Capture.clear_stdout()
-        let out_a = "build/phase7-wall-edited-a.json"
+        let out_a = "build/phase7-wall-edited-a.scarpa"
         assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "thickness", "200000", out_a.clone()])? == 0
         let line = std.sys.Stdio.Capture.stdout_text()?
         assert line.contains("Edited scarpa-small: element wall-south layer 1 thickness 150000 -> 200000 um; 0 affected instances")
         assert line.contains("design 6b222819a37c -> ")
-        // The saved candidate equals the library edit's declared projection.
+        // The saved candidate is the SCMB binary of the library edit's declared projection.
         let edited = scarpa.assemblies.set_layer_thickness(load(WALL_JSON)?, "wall-south", 1, 200_000)?
-        assert std.sys.Fs.read_text(out_a)? == edited.to_json()?
+        let written_a = std.sys.Fs.read(out_a)?
+        let expected_bytes = edited.to_scmb()?
+        assert std.bytes.eq(written_a.view_of(), expected_bytes.view_of())
         // A second CLI run is byte-identical.
-        let out_b = "build/phase7-wall-edited-b.json"
+        let out_b = "build/phase7-wall-edited-b.scarpa"
         assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "thickness", "200000", out_b.clone()])? == 0
-        assert std.sys.Fs.read_text(out_a)? == std.sys.Fs.read_text(out_b)?
+        let written_b = std.sys.Fs.read(out_b)?
+        assert std.bytes.eq(written_a.view_of(), written_b.view_of())
         // Re-editing the edited output to the same value is byte-identical.
-        let out_c = "build/phase7-wall-edited-c.json"
+        let out_c = "build/phase7-wall-edited-c.scarpa"
         assert scarpa.cli.dispatch(["edit-layer", out_a.clone(), "wall-south", "1", "thickness", "200000", out_c.clone()])? == 0
-        assert std.sys.Fs.read_text(out_a)? == std.sys.Fs.read_text(out_c)?
+        let written_c = std.sys.Fs.read(out_c)?
+        assert std.bytes.eq(written_a.view_of(), written_c.view_of())
         // The committed legacy fixture is untouched.
         let wall_text = std.sys.Fs.read_text(WALL_JSON)?
         assert wall_text.starts_with("{\n  \"schema_version\": 1,")
@@ -674,17 +680,20 @@ test "families type-target edit-layer CLI: external-wall edit twice is byte-iden
     provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
         create_build_dir()
         std.sys.Stdio.Capture.clear_stdout()
-        assert scarpa.cli.dispatch(["edit-layer", FAMILIES_JSON, "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-a.json"])? == 0
+        assert scarpa.cli.dispatch(["edit-layer", FAMILIES_JSON, "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-a.scarpa"])? == 0
         let line = std.sys.Stdio.Capture.stdout_text()?
         assert line.contains("Edited office-archetype-families: type external-wall layer 1 thickness 75000 -> 100000 um; 14 affected instances")
         assert line.contains("design a968fd79f198 -> 5cbad119c428")
-        assert scarpa.cli.dispatch(["edit-layer", FAMILIES_JSON, "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-b.json"])? == 0
-        assert std.sys.Fs.read_text("build/phase7-fam-edited-a.json")? == std.sys.Fs.read_text("build/phase7-fam-edited-b.json")?
-        let edited = load("build/phase7-fam-edited-a.json")?
+        assert scarpa.cli.dispatch(["edit-layer", FAMILIES_JSON, "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-b.scarpa"])? == 0
+        let fam_a = std.sys.Fs.read("build/phase7-fam-edited-a.scarpa")?
+        let fam_b = std.sys.Fs.read("build/phase7-fam-edited-b.scarpa")?
+        assert std.bytes.eq(fam_a.view_of(), fam_b.view_of())
+        let edited = load("build/phase7-fam-edited-a.scarpa")?
         assert edited.design_hash()[0..12].clone() == "5cbad119c428"
         // Repeat edit on the edited output.
-        assert scarpa.cli.dispatch(["edit-layer", "build/phase7-fam-edited-a.json", "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-c.json"])? == 0
-        assert std.sys.Fs.read_text("build/phase7-fam-edited-a.json")? == std.sys.Fs.read_text("build/phase7-fam-edited-c.json")?
+        assert scarpa.cli.dispatch(["edit-layer", "build/phase7-fam-edited-a.scarpa", "external-wall", "1", "thickness", "100000", "build/phase7-fam-edited-c.scarpa"])? == 0
+        let fam_c = std.sys.Fs.read("build/phase7-fam-edited-c.scarpa")?
+        assert std.bytes.eq(fam_a.view_of(), fam_c.view_of())
         // The committed families fixture is untouched.
         assert load(FAMILIES_JSON)?.to_json()? == std.sys.Fs.read_text(FAMILIES_JSON)?
     }
@@ -1392,10 +1401,12 @@ test "edit-layer SDK v1: preview and commit records, capabilities, budget and CL
         // CLI material edit prints the material change record and writes the
         // same bytes as the library edit.
         std.sys.Stdio.Capture.clear_stdout()
-        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "material", "brick", "build/phase7-wall-brick.json"])? == 0
+        assert scarpa.cli.dispatch(["edit-layer", WALL_JSON, "wall-south", "1", "material", "brick", "build/phase7-wall-brick.scarpa"])? == 0
         assert std.sys.Stdio.Capture.stdout_text()?.contains("Edited scarpa-small: element wall-south layer 1 material insulation-wool -> brick; 0 affected instances")
         let brick_edit = scarpa.assemblies.set_layer_material(load(WALL_JSON)?, "wall-south", 1, "brick")?
-        assert std.sys.Fs.read_text("build/phase7-wall-brick.json")? == brick_edit.to_json()?
+        let brick_bytes = std.sys.Fs.read("build/phase7-wall-brick.scarpa")?
+        let brick_expected = brick_edit.to_scmb()?
+        assert std.bytes.eq(brick_bytes.view_of(), brick_expected.view_of())
     }
 }
 

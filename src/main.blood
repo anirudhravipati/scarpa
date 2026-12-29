@@ -5,15 +5,28 @@ fn emit_line(line: str) -> () needs { std.sys.Stdio } fails { std.sys.IoError } 
     std.sys.Stdio.write_out("$line\n")?
 }
 
+/// Read a model file: the leading bytes decide — `SCMB` is the binary
+/// decoder, an optional BOM/whitespace then `{` is the legacy JSON reader.
 pub fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let text = std.sys.Fs.read_text(path)?
-    scarpa.model.Building.from_json(text)?
+    let bytes = std.sys.Fs.read(path)?
+    scarpa.model.Building.from_bytes(bytes)?
+}
+
+/// Write a validated model as canonical SCMB v1 bytes: validate, encode,
+/// decode the bytes again and compare the design digest (the writer's
+/// self-check), then replace the file atomically (sibling temp file + rename,
+/// leaving no partial file on failure). Nothing is written on a typed failure;
+/// there is no JSON fallback.
+fn write_model(path: str, building: scarpa.model.Building) -> () needs { std.sys.Fs } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let bytes = scarpa.scmb.encode_checked(building)?
+    std.sys.Fs.write_atomic(path, bytes.view_of())?
 }
 
 pub fn save_building(path: str, building: scarpa.model.Building) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, scarpa.model.ModelError } {
-    let encoded = try { scarpa.model.Building.to_json(building)? }
+    let encoded = try { scarpa.scmb.encode_checked(building)? }
     if encoded is .Err(error) { std.sys.Stdio.eprintln("scarpa save validation for $path: ${model_error_detail(error)}") }
-    std.sys.write_text(path, encoded?)?
+    let bytes = encoded?
+    std.sys.Fs.write_atomic(path, bytes.view_of())?
     emit_line("Saved ${building.id} to $path (validated)")?
 }
 
@@ -172,25 +185,27 @@ fn example_building(name: str) -> scarpa.model.Building needs { std.sys.Stdio } 
 
 priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("scarpa-core: one primitive store, derived quantities, deterministic effects")?
-    emit_line("  scarpa [BUILDING.json]                         report (default: bundled example)")?
-    emit_line("  scarpa load BUILDING.json [SAVED.json]         validate, apply optional save")?
-    emit_line("  scarpa example wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials|archdetail-detail SAVED.json  generate a bounded example")?
-    emit_line("  scarpa run BUILDING.json JOURNAL.json SAVED.json    six-tick atomic assembly inspection")?
-    emit_line("  scarpa replay BUILDING.json JOURNAL.json REPLAYED.json SAVED.json")?
-    emit_line("  scarpa render BUILDING.json OUTPUT.svg [VIEW] deterministic orthographic SVG")?
+    emit_line("  Authored model files are SCMB v1 binary (.scarpa); a legacy *.scarpa.json is read as import only")?
+    emit_line("  scarpa [BUILDING]                         report (default: bundled example)")?
+    emit_line("  scarpa load BUILDING [SAVED.scarpa]         validate, apply optional save (SCMB binary)")?
+    emit_line("  scarpa example wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials|archdetail-detail SAVED.scarpa  generate a bounded example")?
+    emit_line("  scarpa export-json FILE OUT.json             debug export of a model as pretty JSON (re-reads to the same design digest)")?
+    emit_line("  scarpa run BUILDING JOURNAL.json SAVED.scarpa    six-tick atomic assembly inspection")?
+    emit_line("  scarpa replay BUILDING JOURNAL.json REPLAYED.json SAVED.scarpa")?
+    emit_line("  scarpa render BUILDING OUTPUT.svg [VIEW] deterministic orthographic SVG")?
     emit_line("    VIEW: axonometric | top | elevation[:<+x|-x|+y|-y>] | plan:<level_id>[:<cut_height_mm>] | section:<x|y>:<offset_mm>:<+x|-x|+y|-y>")?
-    emit_line("  scarpa schedule BUILDING.json OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances|materials   model-derived schedule table")?
-    emit_line("  scarpa sheet BUILDING.json OUTPUT.svg SHEET_ID TITLE PANEL...   sheet with titleblock and register line")?
+    emit_line("  scarpa schedule BUILDING OUTPUT.(txt|svg) spaces|openings|takeoff|types|instances|materials   model-derived schedule table")?
+    emit_line("  scarpa sheet BUILDING OUTPUT.svg SHEET_ID TITLE PANEL...   sheet with titleblock and register line")?
     emit_line("    PANEL: VIEW[@<scale_denominator>] (default 100 = 1:100) or schedule:spaces|openings|takeoff|types|instances|materials")?
-    emit_line("  scarpa edit-type BUILDING.json TYPE_ID PARAMETER VALUE_UM OUT.json  edit one family type parameter and re-resolve every instance")?
+    emit_line("  scarpa edit-type BUILDING TYPE_ID PARAMETER VALUE_UM OUT.scarpa  edit one family type parameter and re-resolve every instance")?
     emit_line("    PARAMETER: length|width|depth|height|sill (integer micrometres; types/instances are schema v6)")?
-    emit_line("  scarpa edit-layer BUILDING.json TARGET_ID LAYER_INDEX thickness VALUE_UM OUT.json   set one coupled layer thickness (micrometres) and move its geometry")?
-    emit_line("  scarpa edit-layer BUILDING.json TARGET_ID LAYER_INDEX material MATERIAL_ID OUT.json   swap one coupled layer material")?
+    emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX thickness VALUE_UM OUT.scarpa   set one coupled layer thickness (micrometres) and move its geometry")?
+    emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX material MATERIAL_ID OUT.scarpa   swap one coupled layer material")?
     emit_line("    TARGET_ID: a wall/column/slab type id (every instance re-resolves) or an authored EnvelopeCoupled element id")?
-    emit_line("  scarpa import-ifc FILE.ifc SAVED.json [REPORT.txt]  read-only IFC2X3/IFC4 subset import to a schema v6 building + disposition report")?
+    emit_line("  scarpa import-ifc FILE.ifc SAVED.scarpa [REPORT.txt]  read-only IFC2X3/IFC4 subset import to a schema v6 building + disposition report")?
     emit_line("    subset: IfcProject/IfcSite/IfcBuilding/IfcBuildingStorey/IfcSpace, walls, slabs, roofs, columns, doors, windows, openings; no IFC export")?
-    emit_line("  scarpa view BUILDING.json [VIEW]               open the interactive viewer window (default VIEW axonometric)")?
-    emit_line("  scarpa view BUILDING.json --capture-png OUT.png --state STATE.json [--capture-manifest PATH] [--capture-layout PATH]")?
+    emit_line("  scarpa view BUILDING [VIEW]                    open the interactive viewer window (default VIEW axonometric)")?
+    emit_line("  scarpa view BUILDING --capture-png OUT.png --state STATE.json [--capture-manifest PATH] [--capture-layout PATH]")?
     emit_line("                              [--capture-picks PATH] [--size WxH] [--dpr N] [--adapter auto|cpu|gpu] [--frames N]")?
     emit_line("    capture is headless (wgpu offscreen via scarpa_viewer.dll); the state JSON is the only camera source")?
     emit_line("    scarpa view --adapter-probe                    list the DX12 adapters (name, backend, device type)")?
@@ -367,15 +382,18 @@ pub fn render_diagnostic(path: str, building: scarpa.model.Building, view: scarp
 }
 
 fn render_input(path: str) -> scarpa.model.Building needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let text = std.sys.Fs.read_text(path) catch {
+    let bytes = std.sys.Fs.read(path) catch {
         std.sys.IoError { kind, path: io_path } => {
             let error = std.sys.IoError { kind: kind, path: io_path.clone() }
             std.sys.Stdio.eprintln("scarpa render for $path: cannot read building input: ${std.text.show(error)} at $io_path")
             fail error
         },
-        _ => ?,
     }
-    scarpa.model.Building.from_json(text) catch {
+    scarpa.model.Building.from_bytes(bytes) catch {
+        std.Malformed { at } => {
+            std.sys.Stdio.eprintln("scarpa render for $path: invalid building text at byte $at")
+            fail std.Malformed { at: at }
+        },
         std.json.Bad { at, field, expected, found } => {
             let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
             std.sys.Stdio.eprintln("scarpa render for $path: invalid building JSON at byte $at: ${std.text.show(error.clone())}")
@@ -417,23 +435,26 @@ priv fn render_command(arguments: Vec<str>, view: scarpa.render.View) -> () need
 /// Building input for the schedule/sheet commands: same typed diagnostics as
 /// the render command, prefixed with the command name.
 fn document_input(command: str, path: str) -> scarpa.model.Building needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let text = std.sys.Fs.read_text(path) catch {
+    let bytes = std.sys.Fs.read(path) catch {
         std.sys.IoError { kind, path: io_path } => {
             let error = std.sys.IoError { kind: kind, path: io_path.clone() }
             std.sys.Stdio.eprintln("scarpa ${command} for ${path}: cannot read building input: ${std.text.show(error)} at $io_path")
             fail error
         },
-        _ => ?,
     }
-    scarpa.model.Building.from_json(text) catch {
-        std.json.Bad { at, field, expected, found } => {
-            let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
-            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: invalid building JSON at byte $at: ${std.text.show(error.clone())}")
-            fail error
+    scarpa.model.Building.from_bytes(bytes) catch {
+        std.Malformed { at } => {
+            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: invalid building text at byte $at")
+            fail std.Malformed { at: at }
         },
         scarpa.model.ModelError.InvalidModel { detail } => {
             std.sys.Stdio.eprintln("scarpa ${command} for ${path}: invalid model: $detail")
             fail scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+        },
+        std.json.Bad { at, field, expected, found } => {
+            let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
+            std.sys.Stdio.eprintln("scarpa ${command} for ${path}: invalid building JSON at byte $at: ${std.text.show(error.clone())}")
+            fail error
         },
         scarpa.model.ModelError.UnknownId { kind, id } => {
             std.sys.Stdio.eprintln("scarpa ${command} for ${path}: unknown $kind: $id")
@@ -685,8 +706,7 @@ fn edit_type_command(arguments: Vec<str>, parameter: scarpa.families.TypeParamet
                 },
                 _ => {},
             }
-            let encoded = scarpa.model.Building.to_json(result.building)?
-            std.sys.write_text(out_path, encoded)?
+            write_model(out_path, result.building)?
             emit_line("Edited ${result.building.id}: type ${type_id} ${parameter.key()} ${before_value} -> ${after_value} um; ${affected} affected instances; design ${hash12(result.record.before_design_hash)} -> ${hash12(result.record.after_design_hash)}; wrote ${out_path}")?
         },
         .Err(error) => fail_document("edit-type", path, sdk_error_model(error))?,
@@ -735,8 +755,7 @@ fn edit_layer_command(arguments: Vec<str>, field: str, command: scarpa.sdk.Comma
                 },
                 _ => {},
             }
-            let encoded = scarpa.model.Building.to_json(result.building)?
-            std.sys.write_text(out_path, encoded)?
+            write_model(out_path, result.building)?
             if field == "thickness" {
                 emit_line("Edited ${result.building.id}: ${target_kind} ${target_id} layer ${edited_layer} thickness ${before} -> ${after} um; ${affected} affected instances; design ${hash12(result.record.before_design_hash)} -> ${hash12(result.record.after_design_hash)}; wrote ${out_path}")?
             } else {
@@ -767,11 +786,11 @@ fn import_ifc_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Std
     let attempt = try { scarpa.ifc.import_ifc(text, path)? }
     match attempt {
         .Ok(outcome) => {
-            let encoded_attempt = try { scarpa.model.Building.to_json(outcome.building)? }
+            let encoded_attempt = try { scarpa.scmb.encode_checked(outcome.building)? }
             match encoded_attempt {
                 .Ok(encoded) => {
                     let report_text = scarpa.ifc.render_report(outcome.report.clone())
-                    std.sys.write_text(out_path, encoded)?
+                    std.sys.Fs.write_atomic(out_path, encoded.view_of())?
                     let report_part = if arguments.len() == 4 {
                         std.sys.write_text(arguments[3], report_text)?
                         " and report ${arguments[3]}"
@@ -783,6 +802,48 @@ fn import_ifc_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Std
         },
         .Err(error) => fail_document("import-ifc", path, error)?,
     }
+}
+
+/// `export-json`: the legacy JSON debug export of a model file (SCMB binary or
+/// legacy JSON input). The exported text is re-read before anything is written
+/// and must come back as the same typed model with the same design digest.
+pub fn export_json_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let out_path = arguments[2].clone()
+    let building = document_input("export-json", path)?
+    let encoded = scarpa.model.Building.to_json(building)?
+    let reread = scarpa.model.Building.from_json(encoded) catch {
+        std.json.Bad { at, field, expected, found } => {
+            let error = std.json.Bad { at, field: field.clone(), expected: expected.clone(), found }
+            std.sys.Stdio.eprintln("scarpa export-json for ${path}: the debug export did not re-read as JSON at byte $at: ${std.text.show(error.clone())}")
+            fail error
+        },
+        scarpa.model.ModelError.InvalidModel { detail } => {
+            std.sys.Stdio.eprintln("scarpa export-json for ${path}: the debug export did not re-read as a valid model: $detail")
+            fail scarpa.model.ModelError.InvalidModel { detail: detail.clone() }
+        },
+        scarpa.model.ModelError.UnknownId { kind, id } => {
+            std.sys.Stdio.eprintln("scarpa export-json for ${path}: the debug export did not re-read: unknown $kind: $id")
+            fail scarpa.model.ModelError.UnknownId { kind: kind.clone(), id: id.clone() }
+        },
+        scarpa.model.ModelError.InvalidSequence { expected, found } => {
+            std.sys.Stdio.eprintln("scarpa export-json for ${path}: the debug export did not re-read: invalid sequence expected $expected found $found")
+            fail scarpa.model.ModelError.InvalidSequence { expected, found }
+        },
+        scarpa.model.ModelError.NonMonotonicTick { previous, found } => {
+            std.sys.Stdio.eprintln("scarpa export-json for ${path}: the debug export did not re-read: non-monotonic tick $previous then $found")
+            fail scarpa.model.ModelError.NonMonotonicTick { previous, found }
+        },
+        scarpa.model.ModelError.Unsupported { feature, detail } => {
+            std.sys.Stdio.eprintln("scarpa export-json for ${path}: the debug export did not re-read: unsupported $feature: $detail")
+            fail scarpa.model.ModelError.Unsupported { feature: feature.clone(), detail: detail.clone() }
+        },
+    }
+    if reread != building || reread.design_hash() != building.design_hash() {
+        fail_document("export-json", path, scarpa.model.ModelError.InvalidModel { detail: "the JSON debug export re-reads to a different model or design digest; nothing was written" })?
+    }
+    std.sys.write_text(out_path, encoded)?
+    emit_line("Exported ${building.id} to ${out_path}: JSON debug export, ${encoded.len()} bytes, design ${hash12(building.design_hash())} (re-read to the same digest)")?
 }
 
 fn parse_plain_u64(text: str) -> Option<u64> {
@@ -907,8 +968,8 @@ fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
         if probe_code == 0 { return 0 }
         return 1
     }
-    if positionals.len() == 0 { return reject_input("view needs BUILDING.json [VIEW], or BUILDING.json --capture-png OUT.png --state STATE.json ...") }
-    if positionals.len() > 2 { return reject_input("view takes BUILDING.json and at most one VIEW token") }
+    if positionals.len() == 0 { return reject_input("view needs BUILDING [VIEW], or BUILDING --capture-png OUT.png --state STATE.json ...") }
+    if positionals.len() > 2 { return reject_input("view takes BUILDING and at most one VIEW token") }
     let building_path = positionals[0].clone()
     let view_token: Option<str> = if positionals.len() == 2 { .Some(positionals[1].clone()) } else { .None }
     let capture_mode = false
@@ -1037,22 +1098,26 @@ fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
 }
 
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa.json")?)?; 0 }
+    if arguments.len() == 0 { report(load_diagnostic("examples/insulated-wall.scarpa")?)?; 0 }
     else if arguments[0] == "help" && arguments.len() == 1 { usage()? }
     else if arguments[0] == "load" {
-        if arguments.len() < 2 || arguments.len() > 3 { reject_input("load needs BUILDING.json and optional SAVED.json") }
+        if arguments.len() < 2 || arguments.len() > 3 { reject_input("load needs BUILDING and optional SAVED.scarpa") }
         else { load_command(arguments)?; 0 }
+    }
+    else if arguments[0] == "export-json" {
+        if arguments.len() != 3 { reject_input("export-json needs FILE and OUT.json") }
+        else { export_json_command(arguments)?; 0 }
     }
     else if arguments[0] == "example" {
         if arguments.len() != 3 || (arguments[1] != "wave-field-roof" && arguments[1] != "ordinary-house" && arguments[1] != "hapco-house-26-4" && arguments[1] != "school-archetype" && arguments[1] != "office-archetype" && arguments[1] != "office-archetype-families" && arguments[1] != "office-archetype-families-materials" && arguments[1] != "archdetail-detail") {
-            reject_input("example needs wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials|archdetail-detail SAVED.json")
+            reject_input("example needs wave-field-roof|ordinary-house|hapco-house-26-4|school-archetype|office-archetype|office-archetype-families|office-archetype-families-materials|archdetail-detail SAVED.scarpa")
         } else {
             example_command(arguments)?
             0
         }
     }
     else if arguments[0] == "run" {
-        if arguments.len() != 4 { reject_input("run needs BUILDING.json, JOURNAL.json and SAVED.json") }
+        if arguments.len() != 4 { reject_input("run needs BUILDING, JOURNAL.json and SAVED.scarpa") }
         else { run_command(arguments)?; 0 }
     }
     else if arguments[0] == "replay" {
@@ -1061,7 +1126,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
     }
     else if arguments[0] == "render" {
         if arguments.len() < 3 || arguments.len() > 4 {
-            reject_input("render needs BUILDING.json, OUTPUT.svg and optional view VIEW")
+            reject_input("render needs BUILDING, OUTPUT.svg and optional view VIEW")
         } else if arguments.len() == 4 {
             match scarpa.render.parse_view_spec(arguments[3]) {
                 .Some(view) => { render_command(arguments, view)?; 0 },
@@ -1074,7 +1139,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
     }
     else if arguments[0] == "schedule" {
         if arguments.len() != 4 {
-            reject_input("schedule needs BUILDING.json, OUTPUT.(txt|svg) and spaces|openings|takeoff|types|instances|materials")
+            reject_input("schedule needs BUILDING, OUTPUT.(txt|svg) and spaces|openings|takeoff|types|instances|materials")
         } else if !(arguments[2].ends_with(".txt") || arguments[2].ends_with(".svg") || arguments[2].ends_with(".pdf")) {
             reject_input("schedule output must end with .txt (text table), .svg (SVG table) or .pdf (vector PDF)")
         } else {
@@ -1086,7 +1151,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
     }
     else if arguments[0] == "sheet" {
         if arguments.len() < 6 {
-            reject_input("sheet needs BUILDING.json, OUTPUT.svg, SHEET_ID, TITLE and 1..6 panels (VIEW[@<scale_denominator>] or schedule:spaces|openings|takeoff|types|instances|materials)")
+            reject_input("sheet needs BUILDING, OUTPUT.svg, SHEET_ID, TITLE and 1..6 panels (VIEW[@<scale_denominator>] or schedule:spaces|openings|takeoff|types|instances|materials)")
         } else if !(arguments[2].ends_with(".svg") || arguments[2].ends_with(".pdf")) {
             reject_input("sheet output must end with .svg (vector SVG sheet) or .pdf (vector PDF sheet)")
         } else {
@@ -1125,7 +1190,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
     }
     else if arguments[0] == "edit-type" {
         if arguments.len() != 6 {
-            reject_input("edit-type needs BUILDING.json, TYPE_ID, PARAMETER, VALUE_UM and OUT.json")
+            reject_input("edit-type needs BUILDING, TYPE_ID, PARAMETER, VALUE_UM and OUT.scarpa")
         } else {
             match scarpa.families.parse_type_parameter(arguments[3]) {
                 .Some(parameter) => match parse_i64_text(arguments[4]) {
@@ -1138,7 +1203,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
     }
     else if arguments[0] == "edit-layer" {
         if arguments.len() != 7 {
-            reject_input("edit-layer needs BUILDING.json, TARGET_ID, LAYER_INDEX, thickness|material, VALUE and OUT.json")
+            reject_input("edit-layer needs BUILDING, TARGET_ID, LAYER_INDEX, thickness|material, VALUE and OUT.scarpa")
         } else if !(arguments[4] == "thickness" || arguments[4] == "material") {
             reject_input("edit-layer FIELD must be thickness (VALUE_UM integer micrometres) or material (MATERIAL_ID)")
         } else {
@@ -1169,7 +1234,7 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
     }
     else if arguments[0] == "import-ifc" {
         if arguments.len() < 3 || arguments.len() > 4 {
-            reject_input("import-ifc needs FILE.ifc, SAVED.json and optional REPORT.txt")
+            reject_input("import-ifc needs FILE.ifc, SAVED.scarpa and optional REPORT.txt")
         } else {
             import_ifc_command(arguments)?
             0

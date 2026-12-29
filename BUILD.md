@@ -59,71 +59,79 @@ blood lint src tests
 # Native CLI.
 New-Item -ItemType Directory -Force build
 blood build -o build/scarpa-phase8.exe
+
+# SCMB v1 D7 measurement entry (encode/decode p50 per fixture, 21 runs each).
+blood build scarpa.scmb_bench.main -o build/scmb_bench.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\performance-scmb.ps1 -Exe build\scmb_bench.exe -Label scmb -OutCsv build\perf-scmb.csv
 ```
 
 Do not substitute the VM test engine for the native suite: this branch uses host-backed shared world state and deterministic native effects. WebAssembly and other compiler/toolchain versions are not part of the validation claim.
 
 ## CLI
 
-The commands operate on building JSON. Version-1 rectangular inputs and version-2/3/4/5 buildings are migrated explicitly (v1 → v2 → v3 → v4 → v5 → v6, with the explicit `migrate_v2_to_v3`, `migrate_v3_to_v4`, `migrate_v4_to_v5` and `migrate_v5_to_v6` steps); saved buildings are schema version 6, which adds the optional declared element `types` and family `instances` (omitted from JSON when absent, so pre-v6 designs persist without them and keep their design hashes). A `Building` value in memory is resolved: instance-derived entries are rebuilt from the declarations on load and stripped again when saved; the schema-v5 `source_facts` provenance ledger and `DocumentedReconstruction` representation persist unchanged.
+The authored model file is **SCMB v1 binary** (`*.scarpa`; the byte-level spec is [docs/scmb-format.md](docs/scmb-format.md)): every command that saves a model writes the canonical binary through the self-checked encoder and an atomic temp+rename write, and every command that reads a model sniffs the leading bytes (`SCMB` → binary decoder, optional BOM/whitespace then `{` → the legacy JSON reader). **JSON stays as legacy import and debug export only**: `*.scarpa.json` fixtures still load and migrate explicitly (v1 → v2 → v3 → v4 → v5 → v6 through the same typed migration functions, and a binary file declaring an older `schema_version` runs the same chain), `scarpa export-json FILE OUT.json` writes a pretty JSON debug export that re-reads to the same design digest, and the `run`/`replay` journals plus the viewer manifest/layout/picks stay JSON audit artefacts. Version-1 rectangular inputs and version-2/3/4/5 buildings are migrated explicitly (v1 → v2 → v3 → v4 → v5 → v6, with the explicit `migrate_v2_to_v3`, `migrate_v3_to_v4`, `migrate_v4_to_v5` and `migrate_v5_to_v6` steps); saved buildings are schema version 6, which adds the optional declared element `types` and family `instances` (omitted from JSON when absent, so pre-v6 designs persist without them and keep their design hashes). A `Building` value in memory is resolved: instance-derived entries are rebuilt from the declarations on load and stripped again when saved; the schema-v5 `source_facts` provenance ledger and `DocumentedReconstruction` representation persist unchanged.
 
 ```powershell
-# Report the bundled v1 wall after explicit migration.
-blood run -- examples/insulated-wall.scarpa.json
+# Report the bundled wall (read from the committed SCMB binary; the legacy
+# v1 JSON examples/insulated-wall.scarpa.json remains loadable as import).
+blood run -- examples/insulated-wall.scarpa
 
 # Use the built executable.
 .\build\scarpa-phase2.exe help
-.\build\scarpa-phase2.exe load examples\insulated-wall.scarpa.json build\wall-v2.scarpa.json
+.\build\scarpa-phase2.exe load examples\insulated-wall.scarpa.json build\wall.scarpa
+# Inspect the SCMB binary as the legacy JSON debug form (re-reads to the same digest).
+.\build\scarpa-phase2.exe export-json build\wall.scarpa build\wall.json
 
 # Six-event inspection: Sense, Move, Wait, metric, atomic assembly edit, Sense.
-.\build\scarpa-phase2.exe run examples\insulated-wall.scarpa.json build\journal.scarpa.json build\after.scarpa.json
+# The journal is JSON (an audit artefact); the saved models are SCMB binaries.
+.\build\scarpa-phase2.exe run examples\insulated-wall.scarpa build\journal.json build\after.scarpa
 
 # Re-solve from the original building and compare the complete replay.
-.\build\scarpa-phase2.exe replay build\wall-v2.scarpa.json build\journal.scarpa.json build\replayed-journal.scarpa.json build\replayed-after.scarpa.json
+.\build\scarpa-phase2.exe replay build\wall.scarpa build\journal.json build\replayed-journal.json build\replayed-after.scarpa
 
 # Generate and then reload the synthetic wave-field roof fixture (rectangle + wave/material fields).
-.\build\scarpa-phase2.exe example wave-field-roof examples\wave-field-roof.scarpa.json
-.\build\scarpa-phase2.exe examples\wave-field-roof.scarpa.json
+.\build\scarpa-phase2.exe example wave-field-roof examples\wave-field-roof.scarpa
+.\build\scarpa-phase2.exe examples\wave-field-roof.scarpa
 
 # Generate and reload the authored ordinary-house example (profiles, arcs, holes, arbitrary yaw, levels, grids, declared spaces).
-.\build\scarpa-phase2.exe example ordinary-house examples\ordinary-house.scarpa.json
-.\build\scarpa-phase2.exe render examples\ordinary-house.scarpa.json build\house-plan.svg plan:ground:1200
-.\build\scarpa-phase2.exe render examples\ordinary-house.scarpa.json build\house-section.svg section:x:6000:-x
+.\build\scarpa-phase2.exe example ordinary-house examples\ordinary-house.scarpa
+.\build\scarpa-phase2.exe render examples\ordinary-house.scarpa build\house-plan.svg plan:ground:1200
+.\build\scarpa-phase2.exe render examples\ordinary-house.scarpa build\house-section.svg section:x:6000:-x
 
 # Phase 2 schedules (text or SVG by output extension) and an A2 documentation sheet.
-.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json build\house-spaces.txt spaces
-.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json build\house-openings.svg openings
-.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa.json build\house-takeoff.txt takeoff
-.\build\scarpa-phase2.exe sheet examples\ordinary-house.scarpa.json build\house-sheet-a101.svg A101 "General arrangement: plan, section, door/window schedule" plan:ground:1200@100 section:x:6000:-x@100 schedule:openings
+.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa build\house-spaces.txt spaces
+.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa build\house-openings.svg openings
+.\build\scarpa-phase2.exe schedule examples\ordinary-house.scarpa build\house-takeoff.txt takeoff
+.\build\scarpa-phase2.exe sheet examples\ordinary-house.scarpa build\house-sheet-a101.svg A101 "General arrangement: plan, section, door/window schedule" plan:ground:1200@100 section:x:6000:-x@100 schedule:openings
 
 # Phase 6 families: generate the re-expressed office fixture, query its type
 # schedule and instance list, and edit one type parameter (re-resolving every
 # instance through the SDK edit-type v1 command).
-.\build\scarpa-phase6.exe example office-archetype-families examples\office-archetype-families.scarpa.json
-.\build\scarpa-phase6.exe schedule examples\office-archetype-families.scarpa.json build\families-types.txt types
-.\build\scarpa-phase6.exe schedule examples\office-archetype-families.scarpa.json build\families-instances.txt instances
-.\build\scarpa-phase6.exe edit-type examples\office-archetype-families.scarpa.json meeting-room width 6500000 build\families-edited.json
+.\build\scarpa-phase6.exe example office-archetype-families examples\office-archetype-families.scarpa
+.\build\scarpa-phase6.exe schedule examples\office-archetype-families.scarpa build\families-types.txt types
+.\build\scarpa-phase6.exe schedule examples\office-archetype-families.scarpa build\families-instances.txt instances
+.\build\scarpa-phase6.exe edit-type examples\office-archetype-families.scarpa meeting-room width 6500000 build\families-edited.scarpa
 
 # Phase 7 assemblies and materials depth: generate the materials fixture (the
 # families fixture with worked example densities), take off its materials, and
 # edit one coupled layer (insulation wool 75 -> 100 mm on the external-wall type).
-.\build\scarpa-phase7.exe example office-archetype-families-materials examples\office-archetype-families-materials.scarpa.json
-.\build\scarpa-phase7.exe schedule examples\office-archetype-families-materials.scarpa.json build\materials.txt materials
-.\build\scarpa-phase7.exe edit-layer examples\office-archetype-families-materials.scarpa.json external-wall 1 thickness 100000 build\materials-edited.json
-.\build\scarpa-phase7.exe edit-layer examples\insulated-wall.scarpa.json wall-south 1 thickness 200000 build\wall-edited.json
-.\build\scarpa-phase7.exe edit-layer examples\insulated-wall.scarpa.json wall-south 1 material brick build\wall-brick.json
+.\build\scarpa-phase7.exe example office-archetype-families-materials examples\office-archetype-families-materials.scarpa
+.\build\scarpa-phase7.exe schedule examples\office-archetype-families-materials.scarpa build\materials.txt materials
+.\build\scarpa-phase7.exe edit-layer examples\office-archetype-families-materials.scarpa external-wall 1 thickness 100000 build\materials-edited.scarpa
+.\build\scarpa-phase7.exe edit-layer examples\insulated-wall.scarpa wall-south 1 thickness 200000 build\wall-edited.scarpa
+.\build\scarpa-phase7.exe edit-layer examples\insulated-wall.scarpa wall-south 1 material brick build\wall-brick.scarpa
 
 # Phase 8 read-only IFC import: synthetic IFC4 fixture to a schema-v6 building
 # plus a deterministic disposition report (no IFC export).
-.\build\scarpa-phase8.exe import-ifc examples\ifc\synthetic-ifc4.ifc build\g1.json build\g1-report.txt
-.\build\scarpa-phase8.exe import-ifc examples\ifc\synthetic-ifc4-mm.ifc build\g1-mm.json build\g1-mm-report.txt
+.\build\scarpa-phase8.exe import-ifc examples\ifc\synthetic-ifc4.ifc build\g1.scarpa build\g1-report.txt
+.\build\scarpa-phase8.exe import-ifc examples\ifc\synthetic-ifc4-mm.ifc build\g1-mm.scarpa build\g1-mm-report.txt
 
 # Deterministic orthographic SVG diagnostic of the evaluated model on the core Scene.
-.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-axonometric.svg
-.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-top.svg top
-.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa.json build\wall-elevation.svg elevation
-.\build\scarpa-phase2.exe render build\after.scarpa.json build\wall-after-axonometric.svg axonometric
-.\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa.json build\wave-field-axonometric.svg
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa build\wall-axonometric.svg
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa build\wall-top.svg top
+.\build\scarpa-phase2.exe render examples\insulated-wall.scarpa build\wall-elevation.svg elevation
+.\build\scarpa-phase2.exe render build\after.scarpa build\wall-after-axonometric.svg axonometric
+.\build\scarpa-phase2.exe render examples\wave-field-roof.scarpa build\wave-field-axonometric.svg
 ```
 
 `import-ifc FILE.ifc SAVED.json [REPORT.txt]` is a read-only IFC2X3/IFC4 subset import: an ISO 10303-21 STEP tokenizer plus the bounded entity/geometry subset emits an ordinary validated schema-v6 building saved to `SAVED.json` and a deterministic text disposition report saved to `REPORT.txt` when given. It imports `IfcProject`/`IfcSite`/`IfcBuilding`/`IfcBuildingStorey` levels, `IfcSpace` declarations with optional footprints from FootPrint curves or horizontal SweptSolid profiles, space `NetFloorArea`/`GrossFloorArea` quantities from `BaseQuantities`-named quantity sets, axis-aligned rectangular vertical `IfcExtrudedAreaSolid` walls/slabs/roofs/columns, and `IfcDoor`/`IfcWindow`-filled `IfcOpeningElement` cuts on unrotated X-running wall hosts; every other in-scope entity is a typed `Unsupported(reason)` disposition, recognised out-of-scope product types (beams, stairs, railings, furnishings, coverings, members, footings, MEP, …) are counted `Skipped(out of scope)`, and units are metre / millimetre / centimetre to exact micrometres. There is no IFC export; arbitrary yaws are frames and openings on rotated hosts are Unsupported; no conductivity or density is claimed from IFC (one labelled placeholder opening material only). Non-IFC2X3/IFC4 schemas and malformed STEP fail typed (`scarpa import-ifc for <path>: …`, exit 1, no output file); usage errors exit 2. See [docs/phase8-ifc-import.md](docs/phase8-ifc-import.md) for the readonly/import-export boundary, loss map, QA gates and corpus NOTICE.
@@ -1387,3 +1395,134 @@ See [docs/phase10-viewer.md](docs/phase10-viewer.md) for the as-built
 architecture, spike 0 results, the render-quality pass, the harness checks,
 the honest limits and what remains NOT IMPLEMENTED; the D7 numbers are in
 [docs/performance.md](docs/performance.md).
+
+
+## SCMB v1 — the binary model file (schema v6, digests unchanged)
+
+**Commits on `feature/scarpa-scmb-v1`** (base merged main `574b9d9`):
+`19183bfd09339fe0f28c2ddeb2d959211c8c484b` — SCMB v1 code, tests and the 20
+committed `.scarpa` binaries; `b5548ec3a7562f974d23afd01ea0814523a539e2` —
+docs (this section, `docs/scmb-format.md`, `docs/performance.md`); and the
+successor commit — the generated §4a payload-schema appendix, the schema-6
+wording and the aligned `section_count` refusal message (no codec layout
+change; the same 321 tests re-run green at the successor head). The
+validation numbers below were recorded at `19183bfd` and re-confirmed at the
+successor head. Branch state:
+
+- **What the file is.** The authored model file is **SCMB v1** — a flat, typed,
+  Scarpa-owned binary (`.scarpa`, magic `SCMB`): 32-byte header (`format_version
+  1`, `schema_version 6`, `flags 0`, `header_size 32`, `payload_length`, CRC-32C
+  over the payload, `section_count 20`, `file_length`), 20 × 12-byte section
+  table (ids 1..20 ascending, contiguous absolute offsets), section 1 the
+  deduplicated UTF-8 string table (count u32, n+1 u32 offsets, blob; index 0 =
+  `""`; first-use order), sections 2..20 the declared `Building` fields in
+  declared order with no keys: minimal LEB128 varints (zigzag for signed µm),
+  finite IEEE-754 f64 little-endian only (−0.0 written as +0.0, refused on
+  read), one typed tag for enums, one presence tag for every `Option`
+  (unknown tags refused), `Store.index` derived and rebuilt on decode. One
+  canonical form: `encode(decode(x)) == x` is enforced on read (minimal
+  varints, first-use string order, +0.0-only zeros, canonical section table,
+  no trailing bytes, CRC-32C). Bad magic is the typed `not a Scarpa model
+  file`; `format_version > 1`, `schema_version > 6`, nonzero flags and unknown
+  section ids are typed `Unsupported`; **SCMB v1 begins at schema 6** (older
+  models arrive as legacy JSON and migrate through the JSON reader; the
+  decoder's binary `schema_version` 2..5 branch is only the relabel test of
+  the same v6 payload); every payload error names the section and the
+  absolute byte offset. `docs/scmb-format.md` §4a is the generated payload
+  record schema (ordered fields and enum variants, from the same declared
+  records as the codec). Byte-level spec:
+  [docs/scmb-format.md](docs/scmb-format.md).
+- **Code.** `src/scmb.blood` (envelope, varints, string table, header/table
+  assembly, `encode_building` / `encode_checked` / `decode_building`,
+  leading-byte sniffing) and `src/scmb_types.blood` (the typed payload codec,
+  generated from the declared model records by `scripts/scmb_codegen.py` —
+  `python scripts/scmb_codegen.py src/scmb_types.blood`; never edit by hand).
+  `Building.to_scmb` / `from_scmb` / `from_bytes` live in `src/model.blood`.
+  `src/scmb_bench.blood` is the D7 timing entry (`blood build
+  scarpa.scmb_bench.main -o build/scmb_bench.exe`).
+- **CLI and storage.** `scarpa example`, `load … SAVED.scarpa`, `run`/`replay`
+  saved models, `import-ifc`, `edit-layer`, `edit-type` write **binary only**
+  through `encode_checked` (validate → encode → decode again → compare the
+  design digest and the model) and an atomic sibling-temp + rename write; a
+  typed failure writes nothing and leaves an existing file untouched. Readers
+  sniff the leading bytes (`SCMB` vs optional BOM/whitespace `{`); legacy
+  `*.scarpa.json` files still load and migrate (v1…v6) through the JSON
+  reader. `scarpa export-json FILE OUT.json` is the only JSON writer (it
+  re-reads the exported text and requires the same digest); `run`/`replay`
+  journals and viewer manifest/layout/picks files stay JSON. The default
+  `scarpa` report reads `examples/insulated-wall.scarpa`.
+- **Committed binaries.** 20 `.scarpa` files under `examples/` — the 8
+  `src/examples.blood` generators (`scarpa example`), the 2 `edit-layer`
+  states, the migrated `insulated-wall`, `layered-wall.v2` and
+  `highrise-topology.v2`, and the 7 design-eval stress fixtures — each pinned
+  by SHA-256 and design digest in `tests/scmb_tests.blood`; the tests
+  re-generate every binary from the code and compare byte for byte.
+  Regeneration commands: [docs/scmb-format.md](docs/scmb-format.md) §11.
+  (`examples/core-v2-fixtures/nordic-envelope.v2.json` has no `.scarpa`:
+  `scarpa load` refuses its unsupported discrete scenario at the report before
+  saving.)
+- **Invariance.** The design hash is blake3 over the typed model, never the
+  file bytes. All 13 digests unchanged from binary-loaded models and equal to
+  the JSON-loaded models (wall `6b222819a37c`, wave `7577213a4a30`, layered
+  `12c091dbb8d0`, highrise `eb6bdb1c8aa1`, ordinary-house `13be9e55ca69`,
+  HAPCo `5edc9313d1a6`, school `4f44c95cbe1a`, office `5fe6c2ea5e38`, families
+  `a968fd79f198`, families-materials `68bb92cbe527`, materials-edited
+  `b2d33cbd2e55`, archdetail `ff82289109f3`, archdetail-edited
+  `c70e51e7cc26`); rendered bytes, schedules, sheets, element reports and
+  run/replay journals are identical from binary and JSON (tested directly, and
+  `from_json == from_scmb` and `to_scmb` byte-identical for every fixture).
+- **Sizes.** [docs/scmb-format.md](docs/scmb-format.md) §10 and the D7 table in
+  [docs/performance.md](docs/performance.md) § SCMB v1 D7: office-archetype
+  1 383 325 → 57 972 B (23.86×), dense-openings 23.85×, school 24.19×,
+  ordinary-house 19.89×, archdetail-detail 11.48×, families 7.79×, materials
+  7.84×, hapco 7.54×, wave 12.58×, layered 11.90×, highrise 10.60×; the
+  design-eval stress fixtures 18.5–20.0× except the two near-empty ones
+  (`empty-building` 3.90×, `long-names-empty` 2.24×). **The size floors are a
+  large-file claim** (≥ 3× for models whose JSON ≥ ~4 KB), measured
+  like-for-like against the same schema's JSON: `insulated-wall` is
+  **10.81×** (v6 JSON 17 314 B → 1 602 B) and **1.63×** only against the
+  committed *legacy v1* JSON (2 606 B — a different, smaller shape), a
+  small-file exception: 585 B of authored text + 605 B of the 19 field
+  sections = 1 190 B of text + body; with the 140 B count/offsets and the
+  272 B header + section table the file is 1 602 B (272 + 725 + 605);
+  `long-names-empty` 1 527 → 682 B (2.24×) and `empty-building` 3 870 → 993 B
+  (3.90×) are near-empty stress fixtures. Absolute savings are reported in
+  `docs/scmb-format.md` §10.
+- **Corrupt-input census** (`tests/scmb_tests.blood`; every negative has its
+  positive control and asserts the typed kind and message): 26 header/section
+  table mutations (bad magic, BOM, versions, flags, header_size, file_length,
+  payload_length, CRC, section_count, unknown section id, section flags,
+  offsets, unsorted ids, section past EOF), 65 truncations (47 section-boundary
+  cuts + 17 sampled interior offsets + the last byte), 12 string-table
+  (offset order, index 0, duplicates, last offset, UTF-8, count 0, absurd
+  count, unused, out-of-order, out-of-range), 11 payload (overlong / >10-byte
+  / overflowing varint, absurd count, truncated varint, section tail, unknown
+  Option tag, unknown enum tag, bad bool, schema mismatch, truncated f64),
+  4 float reads (NaN, +inf, −inf, −0.0) + 1 writer refusal, 2 older-schema
+  refusals, 2 CLI corrupt files, 3 encoder refusals — about 126 negative cases.
+- **Validation at `19183bfd09339fe0f28c2ddeb2d959211c8c484b`.**
+  `blood check --all-errors` ok; `blood lint src tests` → **0 findings**;
+  `BLOOD_TEST_COHORT=0` + `build/` on PATH, `blood test --all-reaching
+  --engine native --timeout 600` → **321 of 321 passed** (exit 0, 743 s; the
+  304 existing tests, with the JSON-loading CLI tests updated to compare the
+  binary saves, + 17 new `tests/scmb_tests.blood` tests);
+  `blood build -o build\scarpa-phase10.exe` ok (sha256 `b523f3f7…aa65d`);
+  `design-eval.ps1 -Out … -SkipBuild -SkipViewerBuild -Commit 19183bf` →
+  **55 checks, 54 PASS, 0 FAIL, 1 NOT IMPLEMENTED (`P10-06` legend), overall
+  INCOMPLETE (NOT IMPLEMENTED checks)** — the same 55 check ids with the same
+  results as the committed baseline `docs/design-eval/phase10/report.json`
+  (the 43 Phase 9/9b checks unchanged and green; the brief's 56/55 count does
+  not match the baseline report, which records 55 = 54 PASS + 1 NOT
+  IMPLEMENTED).
+- **Measurement.** [docs/performance.md](docs/performance.md) § SCMB v1 D7
+  (`scripts/performance-scmb.ps1`, `build/scmb_bench.exe`, 21 runs per
+  fixture, one host, not a benchmark): office-archetype decode 9.1 ms p50 /
+  encode 10.3 ms p50 / 2.6 MB peak WS; families 11.8 / 11.0 ms; school
+  15.3 / 15.8 ms; ordinary-house 0.91 / 0.93 ms; archdetail 0.082 / 0.087 ms;
+  insulated-wall 0.070 / 0.077 ms; process wall p50 includes start-up
+  (29–763 ms).
+- **Honest limits.** No compression in v1 (flags bit 0 is reserved and
+  refused when set); no unknown forward-compatible sections (an unknown id is
+  refused); no binary schema 1 (the legacy v1 shape is JSON-only); no random
+  access (the whole file is decoded and validated); `Store.index` is derived
+  and rebuilt on decode.

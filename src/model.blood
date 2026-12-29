@@ -742,3 +742,39 @@ pub fn Building.to_json(b: Building) -> str fails { ModelError } {
     out.entities = declared
     std.json.encode_pretty(out)
 }
+
+/// Encode the validated resolved building as canonical SCMB v1 bytes — the
+/// authored model file (docs/scmb-format.md). The declared projection is
+/// written (instance-derived entries are never encoded; resolution regenerates
+/// them on load), the same Building always encodes to the same bytes, and an
+/// invalid model or a non-finite float is a typed refusal before any byte is
+/// produced. Writers go through `scarpa.scmb.encode_checked`, which decodes
+/// the bytes again and compares the design digest before anything is saved.
+pub fn Building.to_scmb(b: Building) -> Vec<u8> fails { ModelError } {
+    scarpa.scmb.encode_building(b)?
+}
+
+/// Decode an SCMB v1 binary model file. The decoder validates before it
+/// returns a Building (format/schema version, checksum, section table, string
+/// table, every varint and float, then the same resolve/reindex/validate
+/// contract as the JSON reader); a corrupt file, an unknown tag or section, a
+/// newer format or schema version, a shorter or longer-than-declared file is
+/// a typed refusal and no model. SCMB v1 begins at schema_version 6: older
+/// models arrive as legacy JSON and migrate to it through `Building.from_json`.
+/// The binary schema_version 2..5 branch is a relabel test of the same v6
+/// payload (the same typed migration functions, never through JSON).
+pub fn Building.from_scmb(bytes: [u8]) -> Building fails { ModelError } {
+    scarpa.scmb.decode_building(bytes)?
+}
+
+/// Read a model from file bytes, sniffing the leading bytes: the SCMB magic
+/// is the binary decoder; an optional UTF-8 BOM and whitespace then `{` is
+/// the legacy JSON reader; anything else is the typed `not a Scarpa model
+/// file` refusal.
+pub fn Building.from_bytes(bytes: [u8]) -> Building fails { std.Malformed, std.json.Bad, ModelError } {
+    match scarpa.scmb.sniff(bytes) {
+        .Scmb => scarpa.scmb.decode_building(bytes)?,
+        .Json => scarpa.model.Building.from_json(std.text.from_utf8_slice(bytes)?)?,
+        .Unknown => fail .Unsupported { feature: "model file", detail: "not a Scarpa model file: neither the SCMB binary magic nor a JSON object (after optional BOM/whitespace)" },
+    }
+}
