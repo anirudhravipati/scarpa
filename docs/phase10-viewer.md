@@ -22,14 +22,21 @@ window is not implemented** — the capture path and the renderer are
 - **Tests:** 322 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
   `PATH` — §2; `tests/viewer_contract_tests.blood` is 18 of them); `blood
   check` ok, `blood lint` 0 findings.
-- **Harness:** 56 of 56 checks pass — 42 other checks (22 P9/EV/TY/CO + 20 AD)
-  + P10-CLI + 13 P10 checks (P10-01..P10-13): **P10-06 (legend) is PASS**
-  (the legend panel returns in V1: open overlay, 18 swatches, collapsed chip,
-  legend-region goldens, controls) and **P10-13 (hover pick latency, RQ-142)**
-  is PASS — **bench mechanism only**: the viewer DLL's development entry
-  `scarpa_viewer_bench` resolves an async pick in one frame; the product
-  `scarpa view` capture path still reads picks synchronously and no window /
-  hover path is built (RQ-037). Details in §6.
+- **Harness:** at the committed report head (69ee523) 56 of 56 checks pass —
+  42 other checks (22 P9/EV/TY/CO + 20 AD) + P10-CLI + 13 P10 checks
+  (P10-01..P10-13): **P10-06 (legend) is PASS** (the legend panel returns in
+  V1: open overlay, 18 swatches, collapsed chip, legend-region goldens,
+  controls) and **P10-13 (hover pick latency, RQ-142)** is PASS — **bench
+  mechanism only**: the viewer DLL's development entry `scarpa_viewer_bench`
+  resolves an async pick in one frame; the product `scarpa view` capture path
+  still reads picks synchronously and no window / hover path is built
+  (RQ-037). **P10-14 (linework card, RQ-172)** is new and PASS on a run at
+  base 5972f7b: the 720 × 480 linework card compared against the Rust f64
+  CPU supersampled reference (N = 128), coverage ≤ 0.0075 px, channel
+  ≤ 1/255, both controls flagged, golden within 0.10 %. That run counts 57
+  checks and reports 55 passed / 2 failed: **P10-06 and P10-09 fail at base
+  5972f7b itself** — identical in a baseline run without RQ-172 (see the note
+  under the P10 table and §9). Details in §6 and §9.
 - **Design digests unchanged**, every committed SVG/PDF/schedule/golden
   byte-identical (`P9-14`, `AD-E1`), schema still v6.
 
@@ -292,9 +299,22 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 | P10-11 | PASS | S4 cut-cap pixels equal Scene cut material colours ±2 (neutral share 0 %), clip_active + plane text, no picks beyond x = 6 m, no clip elsewhere, empty-clip typed message rendered; control: clip text removed flagged |
 | P10-12 | PASS | big fixture B1 fit-all and ×10 zoom B2: gpu == cpu on every non-edge sample; fit margins, ×10 ratio, cull threshold 1 px² declared / 0 culled; **two B1 timings recorded and labelled**: steady state (`--frames 120`, 10 warm-up frames excluded, RTX 4050) p50/p95 sub-millisecond (reported from `viewer.perf.rows`), and the single-frame golden run's **cold first frame** (~1 s, includes first-frame pipeline work) — never quoted as the steady-state number; controls: 0.9× fit and 10 % dropped agreement flagged |
 | P10-13 | PASS | **bench mechanism only** — hover pick latency (RQ-142) through the viewer DLL's development entry `scarpa_viewer_bench` (`viewer/src/bench.rs`, called in-process by the harness; the product CLI never calls it): 1 000 008 triangles (83 334 boxes), 1600×1000 DPR 1, GPU NVIDIA GeForce RTX 4050 (dx12), 120 frames after 10 warm-up: pick latency p50 4.992 / p95 5.882 ms over 120 resolved picks, latency **1 frame** max (`pick_latency_frames_max` — the max of `wait_frames`, not a p95), **0 blocking readback waits** (`sync_readback_count` 0 on the async path; the loop does block once per frame on the previous frame's fence — the headless analogue of present/vsync, pacing, not a readback wait); async readback from the previous frame (4-slot map ring); control: the same bench with `sync_readback: true` blocks on this frame's own map, 130 waits → flagged. **Scope: the DLL bench only** — the product `scarpa view` capture path still reads picks synchronously and there is no window / hover path (RQ-037); CPU pick agreement is P10-05, goldens P10-09 |
+| P10-14 | PASS | **RQ-172 `linework-card-v1`** (DLL bench mode `linework`, WARP): the synthetic linework card (720×480, DPR 1, 96 dpi → 3.779528 px/paper mm at 1:100; four ISO pen weights 0.13/0.18/0.25/0.35 mm = 0.491/0.680/0.945/1.323 px; 16 straight strokes at horizontal/vertical/45°/135°, 8 circular arcs at radii 44 and 22 px, two hatched regions at 6 px spacing — the hatch face stays hard-edged, stated limit) rendered with single-pass analytic fragment-shader coverage (`sample_count 1`, one draw call, no history) versus the Rust f64 CPU supersampled reference at N = 128 (16 384 samples/px): per weight coverage error ≤ 0.0075 px over **all** compared pixels (AA edge pixels included, limit 0.5 px) and channel error ≤ 1/255 with ±1 px around hatch polygon boundaries excluded (limit 2); positive controls 4× hardware MSAA (`msaa_only`, flat alpha 1) and 1-bit quantised coverage (`defect`) both **flagged**; WARP golden `linework-card-v1.png` within 0.10 % / tol 2; two WARP runs byte-identical. See §9 |
 
-Overall at the PR head: **56 checks — 56 passed, 0 failed, 0 NOT IMPLEMENTED — PASS**.
+Overall at the committed report head (69ee523): **56 checks — 56 passed, 0 failed, 0 NOT IMPLEMENTED — PASS**.
 The 42 Phase 9 / 9b checks (22 P9/EV/TY/CO + 20 AD) are unchanged and green.
+
+**With P10-14 added (base 5972f7b + RQ-172) the harness counts 57 checks — 55
+passed, 2 failed: P10-14 PASS, and P10-06 / P10-09 fail at base 5972f7b
+itself.** A baseline run at 5972f7b without the RQ-172 change gives the
+identical two failures (56 checks, 54 passed): P10-06 (16 problems — the S14
+row-pitch assert added at 5972f7b expects a 20 px single-line pitch where the
+committed S14 layout and the layout the binary emits are both 36 px for every
+row) and P10-09 (18 problems — the 17 state golden manifests still record
+`draw_calls 4` without the `instanced_*` count fields the renderer from
+365fdb3 emits, and E1's PNG differs by 0.3123 %). RQ-172 adds P10-14 and
+changes neither; fixing them belongs to the v1b legend / golden work on
+`feature/scarpa-viewer-v1b`.
 
 ## 7. Adapters and measured numbers (one host, not a benchmark)
 
@@ -370,6 +390,153 @@ window).
   `PATH` (§2).
 - **Not a drawing:** the viewer never claims scale/dimensions; register
   wording is core-owned.
+
+---
+
+## 9. Linework card v1 (RQ-172)
+
+**What it is.** RQ-172 asks for a CPU-supersampled reference card for
+linework: a synthetic test card rendered offscreen through the viewer DLL's
+development entry `scarpa_viewer_bench` (mode `linework`, `viewer/src/linework.rs`,
+`viewer/src/bench.rs` dispatch) and compared pixel by pixel against a CPU
+supersampled reference computed in Rust from the same distance functions. It
+answers "does a 0.13 mm pen read as 0.13 mm, and does it land on the right
+pixels?" — it is not a picture of a building. The harness check is **P10-14**.
+The raw bench record is committed under
+`docs/design-eval/phase10/v1b/linework/`.
+
+**The card** (`720 × 480` device px, DPR 1; every choice is declared in the
+bench JSON under `card`):
+
+- **Declared paper-to-pixel mapping:** 96 dpi at DPR 1 → **3.779528 px per
+  paper mm**; the card is drawn at **1:100** (1 mm on paper = 100 mm in the
+  model). A 0.25 mm pen draws a 25 mm wide line in the model.
+- **The four ISO pen weights**, paper mm → px → model mm at 1:100:
+  0.13 → 0.491339 px → 13 mm · 0.18 → 0.680315 px → 18 mm · 0.25 → 0.944882 px
+  → 25 mm · 0.35 → 1.322835 px → 35 mm. Three of the four are **thinner than
+  one pixel** at DPR 1.
+- **Geometry — 26 primitives, compared regions pairwise disjoint with a 2 px
+  margin:** 16 straight strokes (each weight at horizontal, vertical, 45° and
+  135°); 8 circular arcs (radii 44 px and 22 px × the four weights — the
+  0.13 mm arcs are sub-pixel too); 2 hatched fill regions — `hatch-45` (one
+  family at 45°) and `hatch-cross-90` (two families at 45° and 135°), hatch
+  spacing **6 px**, hatch pen 0.13 mm = 0.491339 px.
+- **Colours:** field `#F7F5EF` (247, 245, 239) · ink `#1B2126` (27, 33, 38) ·
+  hatch face `#E4DED0` (228, 222, 208). Coverage is recovered from the
+  rendered image on the **R channel**: `cov = (base − pixel) / (base − ink)`
+  with base = field for strokes and arcs, base = hatch face inside a hatch
+  region (R carries the largest contrast: 220 levels on strokes, 201 on hatch).
+- **Stated limit — faces stay hard-edged.** A hatch region's face is filled by
+  a point-in-polygon test at the pixel centre, coverage 0 or 1, **no
+  anti-aliasing on the polygon boundary**. Only strokes, arcs and the hatch
+  lines are analytically covered.
+
+**GPU path (the good path).** One render pass, `sample_count 1`, one draw
+call (`metrics.good.draw_calls` 1; `draw_calls_with_controls` 3 counts the
+good render plus the two control renders). Thin-line, arc and hatch coverage is computed analytically in the
+fragment shader from exact geometry: strokes and hatch lines from the distance
+to the centreline, arcs from the distance to the true circular arc (radial
+distance inside the angular span, distance to the nearest endpoint outside
+it — not a tessellated polyline), hatch fills from the exact distance to the
+nearest line of the repeating lattice clipped by the polygon. This is
+**single-pass analytic coverage only**: no temporal accumulation, no TAA, no
+feedback between frames, no MSAA reliance, no textures of previous frames
+("fixed-function fragment shader no history"). MSAA is never enabled on the
+good path.
+
+**CPU reference.** Computed in Rust in f64 at **N = 128 samples per axis →
+16 384 samples per pixel** from the same geometric definitions (the same
+distance functions), yielding per-pixel coverage for strokes, arcs and
+hatches; faces are hard-edged (point-in-polygon at the sample, coverage 0 or
+1 per sample). The reference is rendered to the same colours so channel
+errors can be measured. The measured channel residual of the card against
+this grid shrinks with N: 8/255 at N = 16, 2/255 at N = 64, 1/255 at N = 128
+— so at the declared N = 128 the 2/255 criterion is decided by the renderer, not
+by the reference grid.
+
+**The two metrics, with their exact pixel inclusion rules.** A pixel belongs
+to a weight when its centre lies in the 2 px-expanded geometry bounding box of
+that weight's primitives; the boxes are pairwise disjoint, so no pixel is
+counted twice (64 080 compared pixels in total).
+
+1. **Coverage error (headline, limit ≤ 0.5 px):** per pixel
+   `|cov_gpu − cov_ref| × line_width_px` of that weight; the **maximum over
+   ALL compared pixels — AA edge pixels and hatch polygon-boundary pixels
+   included; no edge exclusion of any kind**. JSON key
+   `coverage_err_all_px` (the same value with polygon-boundary pixels excluded
+   is reported as `coverage_err_polygon_edge_excluded_px`; it is equal here
+   because hatch faces are hard-edged in both the shader and the reference).
+2. **Channel error (limit ≤ 2/255):** max per-channel `|gpu − cpu_rendered|`
+   in 0..255 units, the rendered image versus the CPU reference rendered to
+   the same colours. **Pixels whose centre is within 1.0 px of a hard-edged
+   polygon (hatch face) boundary are excluded** — the same ±1 px edge band as
+   P10-04; 2 880 compared pixels are excluded and declared
+   (`excluded_polygon_edge_px`). JSON key
+   `channel_err_polygon_edge_excluded`; the all-pixel value without that
+   exclusion is reported as `channel_err_all`.
+
+**Measured on WARP** (Microsoft Basic Render Driver, dx12, adapter `cpu`,
+driver 10.0.26100.10248; in-process through `scarpa_viewer_bench`; 720×480,
+DPR 1, N = 128; one bench is reference 4 555 ms + GPU 16 395 ms = 21 035 ms
+for the card plus both controls — software rasterisation, not a performance
+claim):
+
+| Weight (paper mm) | Width px | Coverage err, all px (px) | Channel err, all px | Channel err, polygon edges excluded |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.13 | 0.491339 | 0.0034 | 1 | 1 |
+| 0.18 | 0.680315 | 0.0037 | 1 | 1 |
+| 0.25 | 0.944882 | 0.0051 | 1 | 1 |
+| 0.35 | 1.322835 | 0.0075 | 1 | 1 |
+
+Overall: coverage error **0.007537 px** (worst, weight 0.35 at pixel 639, 222;
+limit 0.5 px) · channel error **1/255** (limit 2) · 64 080 compared pixels,
+2 880 excluded (polygon-edge band) · predicate **PASS**. The worst channel
+difference of 1/255 matches the coverage residual: 0.0075 px ÷ 1.323 px × 220
+levels ≈ 1.25/255, rounded to 1 in 8-bit RGB.
+
+**Controls** (real code paths in the same bench, same metrics, same
+reference; both must be flagged by the same predicate):
+
+| Control | What it is | Coverage err, all px (px) | Channel err (polygon edges excluded) | Flagged |
+| --- | --- | ---: | ---: | :---: |
+| `msaa_only` | the same card geometry tessellated into triangles, 4× hardware MSAA (`sample_count: 4`, resolved to a 1-sample target), flat alpha 1 inside the geometry — no analytic coverage in the fragment shader | 0.319647 (per weight 0.1965 / 0.1954 / 0.2707 / 0.3196) | 80 (per weight 80 / 63 / 63 / 53) | **yes** |
+| `defect` | analytic coverage quantised to 1 bit (`cov >= 0.5 → 1`, else 0), `sample_count 1` | 0.662144 (per weight 0.2459 / 0.3322 / 0.4733 / 0.6621) | 110 (per weight 110 / 107 / 110 / 110) | **yes** |
+
+MSAA-only misses because 4× hardware coverage cannot place a 0.491 px line on
+the right fraction of each pixel (0.32 px coverage error, 80/255 channel),
+and 1-bit coverage misses by construction (0.66 px, 110/255). Only the
+analytic single-pass shader passes both thresholds at every weight.
+
+**Golden.** `docs/design-eval/goldens/viewer/linework-card-v1.png` — the good
+path card rendered on WARP: 40 351 bytes, sha256
+`09904a0c0215238dcc2c51be3d89dff2a714dd141dfdd5926bdf0ba855db84bf`. Compared by
+P10-14 with the same **≤ 0.10 % differing pixels at per-channel tolerance 2**
+as the P10-09 state goldens. Two WARP bench runs in the same harness run are
+byte-identical (`linework-bench-run1.json` vs `linework-bench-run2.json`:
+same PNG sha256, 40 351 bytes). **No existing golden was re-pinned**: the 17
+state goldens and the 16 legend crops are unchanged; the linework PNG is a new
+file.
+
+**Harness result (base 5972f7b + RQ-172).** The harness run reports 57
+checks — 55 passed, 2 failed: **P10-14 PASS** (0 problems; golden changed
+0 px, `deterministic_png` true), and the two failures are the base's, not
+RQ-172's. **P10-06** (16 problems): the S14 row-pitch assert added at
+5972f7b expects a 20 px single-line pitch; the committed S14 golden layout
+and the layout the binary emits are both 36 px for every row. **P10-09**
+(18 problems): the 17 state golden manifests still record `draw_calls 4`
+without the `instanced_*` count fields the renderer from 365fdb3 emits, and
+E1's PNG differs by 4 997 px (0.3123 %). A baseline run at 5972f7b **without**
+the RQ-172 change gives the identical two failures (56 checks, 54 passed,
+P10-06 16 problems, P10-09 18 problems), so RQ-172 adds P10-14 and regresses
+nothing. Fixing those belongs to the v1b legend / golden work on
+`feature/scarpa-viewer-v1b`, not to this card.
+
+**What is not claimed.** No window, no interactive path, no performance
+claim (WARP software rasterisation, ~21 s per bench on this host); the card is
+one fixed 720×480 DPR 1 composition at 96 dpi, 1:100 — other scales, DPRs and
+weights are outside this card (the four ISO weights are the same distance
+functions for any width, but only these four are measured). Faces stay
+hard-edged (stated limit).
 
 ---
 

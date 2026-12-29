@@ -601,6 +601,31 @@ harness on your own host for comparable numbers. The interactive window is not
 built, so there is no window frame-time figure; the pick-latency bench
 (P10-13) is the DLL mechanism only (RQ-037).
 
+**RQ-172 linework card v1 (P10-14 — correctness instrument, not a performance
+claim).** Measured 2026-12-29 in-process through the viewer DLL development
+entry `scarpa_viewer_bench` (mode `linework`), adapter **WARP** (Microsoft
+Basic Render Driver, dx12, adapter kind `cpu`, driver 10.0.26100.10248),
+720×480 device px, DPR 1, 96 dpi → 3.779528 px/paper mm at 1:100, CPU
+reference N = 128 (16 384 samples/px). One bench call renders the card three
+times (good path, 4× MSAA control, 1-bit control) at `sample_count 1` for
+the good path and the 1-bit control:
+
+| Part | Time ms |
+| --- | ---: |
+| CPU f64 supersampled reference (N = 128, 16 384 samples/px, 720×480) | 4 554.6 |
+| GPU renders (good path + `msaa_only` + `defect`) on WARP | 16 395.3 |
+| whole bench call | 21 035.1 |
+
+Software rasterisation; the figures say what a harness check costs, not how
+fast the renderer is. Result on the same run: coverage error max 0.007537 px
+(worst weight 0.35 mm; 0.0034 / 0.0037 / 0.0051 / 0.0075 px for 0.13 / 0.18 /
+0.25 / 0.35 mm; limit 0.5 px, all 64 080 compared pixels, no edge exclusion)
+and channel error max 1/255 (limit 2/255, 2 880 polygon-edge pixels excluded);
+controls `msaa_only` 0.319647 px / 80 per 255 and `defect` 0.662144 px / 110
+per 255, both flagged. Raw record:
+`docs/design-eval/phase10/v1b/linework/linework-bench-run1.json`; details in
+`docs/phase10-viewer.md` §9.
+
 
 ## SCMB v1 D7 — the binary model file (schema v6, digests unchanged)
 

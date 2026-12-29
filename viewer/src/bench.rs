@@ -205,6 +205,7 @@ pub fn run(request_bytes: &[u8]) -> i32 {
         "cull" => run_cull_bench(&spec),
         "gpucull" => run_gpucull_bench(&spec),
         "compare" => run_compare_bench(&spec),
+        "linework" => crate::linework::run_linework_bench(&spec),
         other => Err(format!("bench mode {other} unsupported")),
     };
     match result {

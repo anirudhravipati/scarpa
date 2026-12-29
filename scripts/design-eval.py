@@ -2965,6 +2965,144 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                  'bench mechanism PASS; window/product hover path pending RQ-037: pick latency <= 16.7 ms and <= 1 frame (max); zero synchronous readback waits (0 blocking readback waits, one frame-fence wait per frame); control with blocking readback flagged',
                  '<= 16.7 ms; <= 1 frame (max of wait_frames); zero synchronous readback waits (one frame-fence wait per frame is pacing, not a readback wait); control flagged', pick_ok, 'metrics/viewer.json:P10-13')
 
+    # -------------------------------------------------------------- P10-14 --
+    # RQ-172 "linework-card-v1": a synthetic linework card rendered through the
+    # viewer DLL bench (mode "linework") on WARP (adapter cpu) with single-pass
+    # analytic fragment-shader coverage (no history, no MSAA, sample_count 1)
+    # for the four ISO pen weights 0.13 / 0.18 / 0.25 / 0.35 mm on paper at
+    # 1:100 (96 dpi, DPR 1 => 0.491 / 0.680 / 0.945 / 1.323 px): straight
+    # strokes, circular arcs, two hatched fill regions (the hatch face stays
+    # hard-edged — stated limit). Compared against the Rust f64 CPU
+    # supersampled reference (N = 128 => 16 384 samples/px) from the same distance
+    # functions. Coverage: |cov_gpu - cov_ref| * line_width_px, maximum over
+    # ALL compared pixels (AA edge pixels and polygon-boundary pixels
+    # included) <= 0.5 px. Channel: max |gpu - cpu_rendered| in 0..255 units,
+    # pixels whose centre is within 1.0 px of a hard-edged polygon boundary
+    # excluded, <= 2. Positive controls: 4x hardware MSAA with flat alpha 1
+    # (no analytic coverage) and 1-bit quantised coverage — both must be
+    # flagged by the same predicate. Golden: WARP card PNG under
+    # docs/design-eval/goldens/viewer/linework-card-v1.png at the same
+    # <= 0.10 % / tol 2 budget as P10-09.
+    lw_problems = []
+    lw_doc = None
+    lw_doc2 = None
+    lw_golden = {}
+    lw_dir = os.path.join(out, 'viewer')
+    try:
+        lw_lib = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(exe)), 'scarpa_viewer.dll'))
+        lw_lib.scarpa_viewer_bench.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+        lw_lib.scarpa_viewer_bench.restype = ctypes.c_int
+
+        def viewer_linework_bench(tag):
+            jpath = os.path.join(lw_dir, 'linework-bench-%s.json' % tag)
+            spec = {'schema': 'scarpa.view.bench/1', 'mode': 'linework', 'adapter': 'cpu', 'controls': True,
+                    'png': os.path.join(lw_dir, 'linework-card-v1-%s.png' % tag),
+                    'png_reference': os.path.join(lw_dir, 'linework-card-v1-reference.png'),
+                    'png_msaa_only': os.path.join(lw_dir, 'linework-card-v1-msaa-only.png'),
+                    'png_defect': os.path.join(lw_dir, 'linework-card-v1-defect.png'),
+                    'out': jpath}
+            payload = json.dumps(spec).encode('utf-8')
+            rc = lw_lib.scarpa_viewer_bench(payload, len(payload))
+            if rc != 0 or not os.path.exists(jpath):
+                return None
+            with open(jpath, 'r', encoding='utf-8') as fh:
+                return json.load(fh)
+
+        lw_doc = viewer_linework_bench('run1')
+        lw_doc2 = viewer_linework_bench('run2')
+    except Exception as exc:  # noqa: BLE001 — the check reports the failure
+        lw_problems.append('linework bench failed: %s' % exc)
+
+    def lw_weight_ok(row):
+        """The RQ-172 per-weight predicate: coverage error over ALL compared
+        pixels <= 0.5 px, channel error with polygon-boundary pixels excluded
+        <= 2/255."""
+        return (row.get('coverage_err_all_px') is not None and row['coverage_err_all_px'] <= 0.5
+                and row.get('channel_err_polygon_edge_excluded') is not None
+                and row['channel_err_polygon_edge_excluded'] <= 2)
+
+    lw_rows = []
+    lw_controls_read = {}
+    if lw_doc is None:
+        lw_problems.append('linework bench produced no record')
+    else:
+        lw_rows = ((lw_doc.get('metrics') or {}).get('good') or {}).get('per_weight') or []
+        lw_controls_read = lw_doc.get('controls') or {}
+        if lw_doc.get('mode') != 'linework':
+            lw_problems.append('bench record mode is not linework')
+        if (lw_doc.get('adapter') or {}).get('kind') != 'cpu':
+            lw_problems.append('linework card was not rendered on WARP (adapter kind %s)' % (lw_doc.get('adapter') or {}).get('kind'))
+        if len(lw_rows) != 4:
+            lw_problems.append('linework card has %d weights, expected 4' % len(lw_rows))
+        for row in lw_rows:
+            if not lw_weight_ok(row):
+                lw_problems.append('weight %.2f mm: coverage %s px / channel %s outside 0.5 px / 2' % (
+                    row.get('paper_mm', 0), row.get('coverage_err_all_px'), row.get('channel_err_polygon_edge_excluded')))
+        if not (((lw_doc.get('metrics') or {}).get('good') or {}).get('overall') or {}).get('predicate_pass'):
+            lw_problems.append('good path failed the bench predicate')
+        if (lw_doc.get('predicate') or {}).get('pass') is not True:
+            lw_problems.append('bench predicate not satisfied')
+        if ((lw_doc.get('card') or {}).get('primitives') or {}).get('boxes_disjoint') is not True:
+            lw_problems.append('linework card compared regions are not pairwise disjoint')
+        for cname in ('msaa_only', 'defect'):
+            c = lw_controls_read.get(cname)
+            if not c:
+                lw_problems.append('control %s missing' % cname)
+                continue
+            if c.get('flagged') is not True:
+                lw_problems.append('control %s was NOT flagged' % cname)
+            if c.get('predicate_pass') is not False:
+                lw_problems.append('control %s passed the good predicate (not a positive control)' % cname)
+        lw_golden['deterministic_png'] = False
+        if lw_doc2 is not None:
+            if (lw_doc.get('png') or {}).get('sha256') and lw_doc['png'].get('sha256') == (lw_doc2.get('png') or {}).get('sha256'):
+                lw_golden['deterministic_png'] = True
+                lw_golden['png_sha256'] = lw_doc['png']['sha256']
+                lw_golden['png_bytes'] = lw_doc['png'].get('bytes')
+            else:
+                lw_problems.append('linework card PNG differs between two WARP runs')
+        else:
+            lw_problems.append('linework bench repeat run produced no record')
+        lw_golden['golden'] = os.path.join(VIEWER_GOLDENS, 'linework-card-v1.png')
+        run_png = (lw_doc.get('png') or {}).get('path')
+        if run_png and os.path.exists(run_png):
+            if not os.path.exists(lw_golden['golden']):
+                if update_goldens:
+                    shutil.copyfile(run_png, lw_golden['golden'])
+                    lw_golden['written'] = True
+                else:
+                    lw_problems.append('golden PNG missing for linework-card-v1')
+            else:
+                changed, total, pct, _ = viewer_png_diff(lw_golden['golden'], run_png, tol=2)
+                lw_golden['changed_px'] = changed
+                lw_golden['total_px'] = total
+                lw_golden['pct'] = round(pct, 4)
+                lw_golden['budget_ok'] = changed >= 0 and pct <= 0.10
+                if not lw_golden['budget_ok'] and not update_goldens:
+                    lw_problems.append('linework golden differs by %d px (%.4f %%) > 0.10 %% budget' % (changed, pct))
+                if update_goldens and changed != 0:
+                    shutil.copyfile(run_png, lw_golden['golden'])
+                    lw_golden['updated'] = True
+        else:
+            lw_problems.append('linework card PNG was not written')
+    lw_ok = bool(lw_doc is not None and not lw_problems)
+    lw_weights_txt = ', '.join('%.2f mm (%.3f px): cov %.4f px / ch %d' % (
+        r.get('paper_mm', 0), r.get('px', 0), r.get('coverage_err_all_px', -1), r.get('channel_err_polygon_edge_excluded', -1)) for r in lw_rows)
+    lw_ctrl_txt = '; '.join('%s flagged=%s (cov %.4f px / ch %d)' % (
+        k, v.get('flagged'), (v.get('overall') or {}).get('coverage_err_all_px', -1),
+        (v.get('overall') or {}).get('channel_err_polygon_edge_excluded', -1)) for k, v in lw_controls_read.items())
+    lw_good = (((lw_doc.get('metrics') or {}).get('good') or {}).get('overall') or {}) if lw_doc else {}
+    viewer['artefacts']['P10-14'] = {'bench': lw_doc, 'repeat': lw_doc2, 'golden': lw_golden, 'problems': lw_problems}
+    counts_check(checks, 'P10-14', 'P10-14 linework-card-v1 (RQ-172): synthetic linework card (four ISO pen weights 0.13/0.18/0.25/0.35 mm at 1:100 => 0.491/0.680/0.945/1.323 px at 96 dpi DPR 1; straight strokes, circular arcs, 45 deg single hatch and 90 deg cross hatch; hatch faces hard-edged — stated limit) rendered on WARP through the viewer DLL bench mode linework with single-pass analytic fragment-shader coverage (no history, sample_count 1) and compared against the Rust f64 CPU supersampled reference (N = 128, 16 384 samples/px); coverage error |cov_gpu - cov_ref| * line_width_px <= 0.5 px over ALL compared pixels; channel error <= 2/255 with ±1 px around hatch polygon boundaries excluded; positive controls 4x hardware MSAA (flat alpha 1) and 1-bit quantised coverage both flagged; WARP golden linework-card-v1.png within the <= 0.10 % / tol 2 budget; two WARP runs byte-identical',
+                 'linework card %s %s (%s, %s), %s DPR 1, N=%s: %s; overall cov %.4f px (all px) / ch %d (polygon edges excluded), compared %s px, excluded %s; controls: %s; golden changed %s px (%.4f %%) deterministic_png=%s; %d problems' % (
+                     (lw_doc or {}).get('card', {}).get('resolution_px'), (lw_doc or {}).get('adapter', {}).get('name'), (lw_doc or {}).get('adapter', {}).get('backend'), (lw_doc or {}).get('adapter', {}).get('kind'), 1,
+                     (lw_doc or {}).get('card', {}).get('supersample_n'), lw_weights_txt,
+                     lw_good.get('coverage_err_all_px', -1), lw_good.get('channel_err_polygon_edge_excluded', -1),
+                     lw_good.get('compared_px', -1), lw_good.get('excluded_polygon_edge_px', -1), lw_ctrl_txt,
+                     lw_golden.get('changed_px', -1), lw_golden.get('pct', -1), lw_golden.get('deterministic_png'), len(lw_problems)),
+                 'every weight coverage error <= 0.5 px (all compared pixels, AA edge pixels included) and channel error <= 2/255 (polygon-boundary pixels excluded); msaa_only and defect controls flagged; golden within 0.10 % at tol 2; repeat run byte-identical',
+                 '<= 0.5 px coverage; <= 2/255 channel; 0.10 % golden budget, tol 2', lw_ok, 'metrics/viewer.json:P10-14')
+
     # RQ-171 measured baseline (artefact, not a P10 check): steady-state frame
     # time on the synthetic box grid through the DLL bench (mode "frame") at
     # 100 000 instances (1 200 000 triangles) and 83 334 instances (1 000 008

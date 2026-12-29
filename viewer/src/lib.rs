@@ -18,6 +18,7 @@ mod camera;
 mod gpucull;
 mod hover;
 mod instancing;
+mod linework;
 mod render;
 mod request;
 mod scn1;

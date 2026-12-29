@@ -53,6 +53,16 @@ label wraps) — so the masked rect follows each state's panel.
 The picks JSON (`<id>.picks.json`) is regenerated and byte-compared by the
 harness rather than committed here.
 
+**Linework card golden** (`linework-card-v1.png`, 720 × 480, 40 351 bytes,
+sha256 `09904a0c…84bf`): not a capture state — the RQ-172 synthetic linework
+card rendered on WARP through the viewer DLL bench mode `linework`
+(`viewer/src/linework.rs`), good path only (single-pass analytic coverage).
+P10-14 compares it with the same **0.10 % / tolerance 2** budget as P10-09
+and additionally requires two WARP bench runs in the same harness run to be
+byte-identical. It was added as a new file without touching or re-pinning any
+state golden or legend crop; `-UpdateGoldens` re-pins it only when the card
+definition changes on purpose.
+
 Golden comparison budget (enforced by `P10-09`): 0.10 % differing pixels at
 DPR 1, per-channel tolerance 2; a state whose camera moved by 1° exceeds the
 budget (the harness control moves S1's yaw by 1° and measures 10.62 % of
