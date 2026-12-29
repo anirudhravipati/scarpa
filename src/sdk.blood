@@ -314,6 +314,8 @@ pub const COMMAND_EDIT_TYPE: str = "edit-type"
 pub const COMMAND_EDIT_TYPE_VERSION: u64 = 1
 pub const COMMAND_EDIT_LAYER: str = "edit-layer"
 pub const COMMAND_EDIT_LAYER_VERSION: u64 = 1
+pub const COMMAND_MOVE_INSTANCE: str = "move-instance"
+pub const COMMAND_MOVE_INSTANCE_VERSION: u64 = 1
 
 /// One geometry formula edit addressed by stable geometry node id.
 @derive(std.Eq)
@@ -362,6 +364,18 @@ pub enum EditLayer {
     Material { target_id: str, layer_index: u64, material_id: str },
 }
 
+/// Command (e) `move-instance` v1: translates one declared family instance's
+/// placement frame by an exact integer-micrometre offset and re-resolves the
+/// model through a validated candidate building. Undoing the edit is the same
+/// named command with the negated offset; the design hash returns byte-for-byte.
+@derive(std.Eq)
+pub struct MoveInstance {
+    pub instance_id: str,
+    pub dx_um: i64,
+    pub dy_um: i64,
+    pub dz_um: i64,
+}
+
 /// Typed command. Names and versions are part of the replayable contract.
 @derive(std.Eq)
 pub enum Command {
@@ -369,6 +383,7 @@ pub enum Command {
     RenameBuilding { edit: RenameBuilding },
     EditType { edit: EditType },
     EditLayer { edit: EditLayer },
+    MoveInstance { edit: MoveInstance },
 }
 
 pub fn Command.name(command: Command) -> str {
@@ -377,6 +392,7 @@ pub fn Command.name(command: Command) -> str {
         .RenameBuilding { .. } => COMMAND_RENAME_BUILDING,
         .EditType { .. } => COMMAND_EDIT_TYPE,
         .EditLayer { .. } => COMMAND_EDIT_LAYER,
+        .MoveInstance { .. } => COMMAND_MOVE_INSTANCE,
     }
 }
 
@@ -386,6 +402,7 @@ pub fn Command.version(command: Command) -> u64 {
         .RenameBuilding { .. } => COMMAND_RENAME_BUILDING_VERSION,
         .EditType { .. } => COMMAND_EDIT_TYPE_VERSION,
         .EditLayer { .. } => COMMAND_EDIT_LAYER_VERSION,
+        .MoveInstance { .. } => COMMAND_MOVE_INSTANCE_VERSION,
     }
 }
 
@@ -423,6 +440,13 @@ pub enum ChangeDetail {
         before: str,
         after: str,
         affected_instances: u64,
+    },
+    /// One instance move: the declared placement-frame origin before and after
+    /// the offset, in exact integer micrometres.
+    MoveInstance {
+        instance_id: str,
+        before_origin: scarpa.model.Point3,
+        after_origin: scarpa.model.Point3,
     },
 }
 
@@ -508,6 +532,11 @@ fn preflight_command(command: Command) -> () fails { SdkError } {
         },
         .EditType { .. } => {},
         .EditLayer { .. } => {},
+        .MoveInstance { edit } => {
+            if edit.instance_id.trim().is_empty() {
+                fail .InvalidCommand { command: COMMAND_MOVE_INSTANCE, detail: "instance_id must be nonempty and not whitespace-only" }
+            }
+        },
     }
 }
 
@@ -637,6 +666,36 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                     after: after_text,
                     affected_instances: scarpa.assemblies.affected_instance_count(candidate, target_id),
                 },
+            }
+            (candidate, summary)
+        },
+        .MoveInstance { edit } => {
+            let before_origin = scarpa.model.Point3 { x_um: 0i64, y_um: 0i64, z_um: 0i64 }
+            let found = false
+            for instance in building.instances {
+                if instance.id == edit.instance_id {
+                    before_origin = instance.frame.origin_um
+                    found = true
+                }
+            }
+            if !found { fail .UnknownId { kind: "instance", id: edit.instance_id.clone() } }
+            let candidate = scarpa.families.move_instance(building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)?
+            candidate.validate()?
+            let after_origin = scarpa.model.Point3 {
+                x_um: scarpa.geometry.checked_add_um(before_origin.x_um, edit.dx_um)?,
+                y_um: scarpa.geometry.checked_add_um(before_origin.y_um, edit.dy_um)?,
+                z_um: scarpa.geometry.checked_add_um(before_origin.z_um, edit.dz_um)?,
+            }
+            let after = candidate.design_hash()
+            let changed = after != before
+            let summary = ChangeSummary {
+                command: command_name,
+                command_version: command_version,
+                target_id: edit.instance_id.clone(),
+                before_design_hash: before,
+                after_design_hash: after,
+                design_hash_changed: changed,
+                detail: .MoveInstance { instance_id: edit.instance_id.clone(), before_origin: before_origin, after_origin: after_origin },
             }
             (candidate, summary)
         },

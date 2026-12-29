@@ -1164,6 +1164,35 @@ pub fn set_type_parameter(building: scarpa.model.Building, type_id: str, paramet
     resolve(move candidate)?
 }
 
+/// Move one declared family instance by an exact integer-micrometre offset:
+/// translate its declared placement frame origin (each axis bounded
+/// ±1e15 micrometres through `checked_add_um`) and re-resolve the model so the
+/// derived element, its reports and views move with it. The input building is
+/// not mutated; an unknown instance id fails typed `UnknownId { kind: "instance" }`.
+pub fn move_instance(building: scarpa.model.Building, instance_id: str, dx_um: i64, dy_um: i64, dz_um: i64) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let found = false
+    let instances: Vec<FamilyInstance> = []
+    for instance in building.instances {
+        if instance.id == instance_id {
+            found = true
+            let origin = scarpa.model.Point3 {
+                x_um: scarpa.geometry.checked_add_um(instance.frame.origin_um.x_um, dx_um)?,
+                y_um: scarpa.geometry.checked_add_um(instance.frame.origin_um.y_um, dy_um)?,
+                z_um: scarpa.geometry.checked_add_um(instance.frame.origin_um.z_um, dz_um)?,
+            }
+            let moved = instance.clone()
+            moved.frame = PlacementFrame { origin_um: origin, yaw_millidegrees: instance.frame.yaw_millidegrees }
+            instances.push(moved)
+        } else {
+            instances.push(instance.clone())
+        }
+    }
+    if !found { fail unknown("instance", instance_id) }
+    let candidate = building.clone()
+    candidate.instances = instances
+    resolve(move candidate)?
+}
+
 /// Number of declared instances of one type id (0 when the type exists with
 /// no instances).
 pub fn instance_count_of(building: scarpa.model.Building, type_id: str) -> u64 {

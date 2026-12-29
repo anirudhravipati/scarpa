@@ -199,6 +199,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("    PANEL: VIEW[@<scale_denominator>] (default 100 = 1:100) or schedule:spaces|openings|takeoff|types|instances|materials")?
     emit_line("  scarpa edit-type BUILDING TYPE_ID PARAMETER VALUE_UM OUT.scarpa  edit one family type parameter and re-resolve every instance")?
     emit_line("    PARAMETER: length|width|depth|height|sill (integer micrometres; types/instances are schema v6)")?
+    emit_line("  scarpa move-instance BUILDING INSTANCE_ID DX_UM DY_UM DZ_UM OUT.scarpa  move one family instance's placement frame and re-resolve")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX thickness VALUE_UM OUT.scarpa   set one coupled layer thickness (micrometres) and move its geometry")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX material MATERIAL_ID OUT.scarpa   swap one coupled layer material")?
     emit_line("    TARGET_ID: a wall/column/slab type id (every instance re-resolves) or an authored EnvelopeCoupled element id")?
@@ -713,6 +714,36 @@ fn edit_type_command(arguments: Vec<str>, parameter: scarpa.families.TypeParamet
     }
 }
 
+/// `move-instance` v1 through the public SDK command: translate one declared
+/// family instance's placement frame by an exact integer-micrometre offset
+/// (the "move one wall" edit), re-resolve through the validated candidate and
+/// save the declared projection. Nothing is written on a typed failure.
+fn move_instance_command(arguments: Vec<str>, dx_um: i64, dy_um: i64, dz_um: i64) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let out_path = arguments[6].clone()
+    let instance_id = arguments[2].clone()
+    let building = document_input("move-instance", path)?
+    let caps = scarpa.sdk.Capabilities.committing(building.budget)
+    let command = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: instance_id.clone(), dx_um: dx_um, dy_um: dy_um, dz_um: dz_um } }
+    let attempt = try { scarpa.sdk.commit(caps, building, command)? }
+    match attempt {
+        .Ok(result) => {
+            let before_origin = scarpa.model.Point3 { x_um: 0i64, y_um: 0i64, z_um: 0i64 }
+            let after_origin = scarpa.model.Point3 { x_um: 0i64, y_um: 0i64, z_um: 0i64 }
+            match result.record.detail {
+                .MoveInstance { before_origin: before, after_origin: after, .. } => {
+                    before_origin = before
+                    after_origin = after
+                },
+                _ => {},
+            }
+            write_model(out_path, result.building)?
+            emit_line("Moved ${result.building.id}: instance ${instance_id} by (${dx_um}, ${dy_um}, ${dz_um}) um; origin (${before_origin.x_um}, ${before_origin.y_um}, ${before_origin.z_um}) -> (${after_origin.x_um}, ${after_origin.y_um}, ${after_origin.z_um}); design ${hash12(result.record.before_design_hash)} -> ${hash12(result.record.after_design_hash)}; wrote ${out_path}")?
+        },
+        .Err(error) => fail_document("move-instance", path, sdk_error_model(error))?,
+    }
+}
+
 fn parse_layer_index(text: str) -> Option<u64> {
     let trimmed = text.trim()
     if trimmed.is_empty() { return .None }
@@ -1198,6 +1229,22 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
                     .None => reject_input("edit-type VALUE_UM must be an integer number of micrometres within +/-1e15"),
                 },
                 .None => reject_input("edit-type PARAMETER must be length, width, depth, height or sill"),
+            }
+        }
+    }
+    else if arguments[0] == "move-instance" {
+        if arguments.len() != 7 {
+            reject_input("move-instance needs BUILDING, INSTANCE_ID, DX_UM, DY_UM, DZ_UM and OUT.scarpa")
+        } else {
+            match parse_i64_text(arguments[3]) {
+                .Some(dx_um) => match parse_i64_text(arguments[4]) {
+                    .Some(dy_um) => match parse_i64_text(arguments[5]) {
+                        .Some(dz_um) => { move_instance_command(arguments, dx_um, dy_um, dz_um)?; 0 },
+                        .None => reject_input("move-instance DZ_UM must be an integer number of micrometres within +/-1e15"),
+                    },
+                    .None => reject_input("move-instance DY_UM must be an integer number of micrometres within +/-1e15"),
+                },
+                .None => reject_input("move-instance DX_UM must be an integer number of micrometres within +/-1e15"),
             }
         }
     }
