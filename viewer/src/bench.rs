@@ -202,6 +202,8 @@ pub fn run(request_bytes: &[u8]) -> i32 {
     let result = match mode {
         "pick" => run_pick_bench(&spec),
         "frame" => run_frame_bench(&spec),
+        "cull" => run_cull_bench(&spec),
+        "compare" => run_compare_bench(&spec),
         other => Err(format!("bench mode {other} unsupported")),
     };
     match result {
@@ -221,6 +223,91 @@ pub fn run(request_bytes: &[u8]) -> i32 {
 
 fn rnd3(v: f64) -> f64 {
     (v * 1000.0).round() / 1000.0
+}
+
+/// RQ-171 golden clause: the instanced/LOD path against the merged-mesh
+/// reference of the same model, on the requested adapter (the harness uses
+/// WARP, `--adapter cpu`). Both images come from `PreparedRender::render`,
+/// the capture path's own paint function: the instanced run is built from
+/// `build_inst_types` + `build_mesh_masked`, the reference from `build_mesh`
+/// with no types at all. Reports byte identity, the largest channel
+/// difference and the changed-pixel share.
+fn run_compare_bench(spec: &Value) -> Result<Value, String> {
+    let width = spec.get("width").and_then(|v| v.as_u64()).unwrap_or(1600) as u32;
+    let height = spec.get("height").and_then(|v| v.as_u64()).unwrap_or(1000) as u32;
+    let adapter = spec.get("adapter").and_then(|v| v.as_str()).unwrap_or("cpu");
+    let instances = spec.get("instances").and_then(|v| v.as_u64()).unwrap_or(10_000) as usize;
+    let fonts = crate::text::Fonts::load().map_err(|e| format!("fonts: {e}"))?;
+    let atlas = crate::text::GlyphAtlas::build(&fonts, &[]).map_err(|e| format!("atlas: {e}"))?;
+    let start = Instant::now();
+    let scn1 = synth_boxes(instances);
+    let req = bench_request(width, height, 1, adapter, &scn1, 1, None);
+    let cam = camera::Camera {
+        projection: Projection::Ortho,
+        target: req.effective_camera.target_m,
+        yaw_deg: req.effective_camera.yaw_deg,
+        pitch_deg: req.effective_camera.pitch_deg,
+        distance_m: req.effective_camera.distance_m,
+        ortho_height_m: req.effective_camera.ortho_height_m.unwrap_or(1.0),
+        fov_deg: 45.0,
+    };
+    let projector: camera::Projector = camera::projector(&cam, scn1.origin_m, width as f64, height as f64, &scn1.rel_m);
+    let (types, mask) = crate::instancing::build_inst_types(&scn1, &req);
+    let mesh_i = render::build_mesh_masked(&scn1, &req, Some(&mask));
+    let (prep_i, _) = render::prepare_render(&req, &scn1, &projector, &mesh_i, &types, &[], &atlas.pixels, crate::text::ATLAS_W, crate::text::ATLAS_H, adapter, start).map_err(|f| f.message())?;
+    let out_i = prep_i.render(1, 0).map_err(|f| f.message())?;
+    let mesh_m = render::build_mesh(&scn1, &req);
+    let (prep_m, _) = render::prepare_render(&req, &scn1, &projector, &mesh_m, &[], &[], &atlas.pixels, crate::text::ATLAS_W, crate::text::ATLAS_H, adapter, start).map_err(|f| f.message())?;
+    let out_m = prep_m.render(1, 0).map_err(|f| f.message())?;
+    let n = out_i.rgba.len().min(out_m.rgba.len());
+    let mut max_diff: i32 = 0;
+    let mut changed_px: u64 = 0;
+    let mut changed: Vec<[u32; 2]> = Vec::new();
+    for px in 0..(n / 4) {
+        let mut hit = false;
+        for k in 0..4 {
+            let d = (out_i.rgba[px * 4 + k] as i32 - out_m.rgba[px * 4 + k] as i32).abs();
+            if d > max_diff {
+                max_diff = d;
+            }
+            if d > 0 {
+                hit = true;
+            }
+        }
+        if hit {
+            changed_px += 1;
+            if changed.len() < 12 {
+                changed.push([(px as u32) % width, (px as u32) / width]);
+            }
+        }
+    }
+    let total_px = (n / 4) as u64;
+    let id_equal = out_i.ids == out_m.ids;
+    let id_diff: u64 = out_i.ids.iter().zip(out_m.ids.iter()).filter(|(a, b)| a != b).count() as u64;
+    Ok(json!({
+        "schema": "scarpa.view.bench/1",
+        "mode": "compare",
+        "adapter": render::adapter_kind_name(prep_i.info.device_type),
+        "adapter_name": prep_i.info.name,
+        "backend": render::backend_name(prep_i.info.backend),
+        "width": width,
+        "height": height,
+        "instances": instances,
+        "triangles": scn1.triangles.len(),
+        "instanced_types": prep_i.instanced_types,
+        "instanced_visible_instances": prep_i.instanced_instances,
+        "instanced_draws": prep_i.instanced_draws,
+        "reference_draws": prep_m.draw_calls,
+        "rgba_bytes": n,
+        "rgba_identical": max_diff == 0 && out_i.rgba.len() == out_m.rgba.len(),
+        "max_channel_diff": max_diff,
+        "changed_px": changed_px,
+        "changed_pct": if total_px > 0 { (changed_px as f64) * 100.0 / (total_px as f64) } else { 0.0 },
+        "changed_sample_px": changed,
+        "id_identical": id_equal,
+        "id_changed": id_diff,
+        "id_pixels": out_i.ids.len(),
+    }))
 }
 
 fn pct_ms(vals: &[f64], p: f64) -> f64 {
@@ -249,7 +336,7 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
         .get("instances")
         .and_then(|v| v.as_array())
         .map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect())
-        .unwrap_or_else(|| vec![83_334usize, 416_667usize]);
+        .unwrap_or_else(|| vec![10_000usize, 83_334usize, 416_667usize]);
     let fonts = crate::text::Fonts::load().map_err(|e| format!("fonts: {e}"))?;
     let atlas = crate::text::GlyphAtlas::build(&fonts, &[]).map_err(|e| format!("atlas: {e}"))?;
     let mut rows: Vec<Value> = Vec::new();
@@ -271,15 +358,21 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
         };
         let build_start = Instant::now();
         let projector: camera::Projector = camera::projector(&cam, scn1.origin_m, width as f64, height as f64, &scn1.rel_m);
-        let mesh = render::build_mesh(&scn1, &req);
+        let (types, instanced_mask) = crate::instancing::build_inst_types(&scn1, &req);
+        let mesh = render::build_mesh_masked(&scn1, &req, Some(&instanced_mask));
         let mesh_ms = build_start.elapsed().as_secs_f64() * 1000.0;
-        let (prepared, load_ms) = render::prepare_render(&req, &scn1, &projector, &mesh, &[], &atlas.pixels, crate::text::ATLAS_W, crate::text::ATLAS_H, adapter, start).map_err(|f| f.message())?;
+        let (prepared, load_ms) = render::prepare_render(&req, &scn1, &projector, &mesh, &types, &[], &atlas.pixels, crate::text::ATLAS_W, crate::text::ATLAS_H, adapter, start).map_err(|f| f.message())?;
         let mut times: Vec<f64> = Vec::with_capacity(frames as usize);
+        let mut first_frame_ms = 0.0f64;
         for f in 0..(warmup + frames) {
             let t0 = Instant::now();
             let cmd = prepared.encode_frame(false);
             prepared.queue.submit(std::iter::once(cmd));
             let _ = prepared.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+            if f == 0 {
+                // Model -> first rendered frame on the device (RQ-171: <= 1 s).
+                first_frame_ms = start.elapsed().as_secs_f64() * 1000.0;
+            }
             if f >= warmup {
                 times.push(t0.elapsed().as_secs_f64() * 1000.0);
             }
@@ -297,6 +390,9 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
             "triangles": triangles,
             "edges": edges,
             "draw_calls": prepared.draw_calls,
+            "instanced_types": prepared.instanced_types,
+            "instanced_visible_instances": prepared.instanced_instances,
+            "instanced_draws": prepared.instanced_draws,
             "frames": frames,
             "warmup": warmup,
             "frame_p50_ms": rnd3(pct_ms(&times, 0.50)),
@@ -304,6 +400,7 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
             "frame_max_ms": rnd3(max),
             "mesh_build_ms": rnd3(mesh_ms),
             "load_to_first_frame_ms": rnd3(load_ms),
+            "first_frame_ms": rnd3(first_frame_ms),
             "model_to_first_frame_ms": rnd3(start.elapsed().as_secs_f64() * 1000.0),
         }));
     }
@@ -460,9 +557,10 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
     };
     let build_start = Instant::now();
     let projector: camera::Projector = camera::projector(&cam, scn1.origin_m, width as f64, height as f64, &scn1.rel_m);
-    let mesh = render::build_mesh(&scn1, &req);
+    let (types, instanced_mask) = crate::instancing::build_inst_types(&scn1, &req);
+    let mesh = render::build_mesh_masked(&scn1, &req, Some(&instanced_mask));
     let mesh_ms = build_start.elapsed().as_secs_f64() * 1000.0;
-    let (prepared, _load_ms) = render::prepare_render(&req, &scn1, &projector, &mesh, &[], &atlas.pixels, crate::text::ATLAS_W, crate::text::ATLAS_H, adapter, start).map_err(|f| f.message())?;
+    let (prepared, _load_ms) = render::prepare_render(&req, &scn1, &projector, &mesh, &types, &[], &atlas.pixels, crate::text::ATLAS_W, crate::text::ATLAS_H, adapter, start).map_err(|f| f.message())?;
     let load_to_first_frame_ms = start.elapsed().as_secs_f64() * 1000.0;
 
     // Readback ring over the viewport id texture: four MAP_READ staging
@@ -577,5 +675,132 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
         "sync_readback_count": sync_waits,
         "mesh_build_ms": r3(mesh_ms),
         "load_to_first_frame_ms": r3(load_to_first_frame_ms),
+    }))
+}
+
+/// RQ-171 CPU frustum-cull cost and the sub-pixel omission control. Builds
+/// the instanced types of the synthetic box grid at each instance count,
+/// classifies them with `instancing::Culler` (the same clip test, area floor
+/// and shell choice the GPU compute cull would run), and times the CPU cull.
+/// `control_max_culled_area_px2` is the same cull with the deliberate
+/// omission switched on: an instance at >= 4 px2 is dropped and its area
+/// recorded, so a predicate can flag it.
+fn run_cull_bench(spec: &Value) -> Result<Value, String> {
+    let width = spec.get("width").and_then(|v| v.as_u64()).unwrap_or(1600) as u32;
+    let height = spec.get("height").and_then(|v| v.as_u64()).unwrap_or(1000) as u32;
+    let frames = spec.get("frames").and_then(|v| v.as_u64()).unwrap_or(30) as u32;
+    let sizes: Vec<usize> = spec
+        .get("instances")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect())
+        .unwrap_or_else(|| vec![10_000usize, 100_000usize, 416_667usize]);
+    let mut rows: Vec<Value> = Vec::new();
+    for instances in sizes {
+        let scn1 = synth_boxes(instances);
+        let req = bench_request(width, height, 1, "cpu", &scn1, 1, None);
+        let cam = camera::Camera {
+            projection: Projection::Ortho,
+            target: req.effective_camera.target_m,
+            yaw_deg: req.effective_camera.yaw_deg,
+            pitch_deg: req.effective_camera.pitch_deg,
+            distance_m: req.effective_camera.distance_m,
+            ortho_height_m: req.effective_camera.ortho_height_m.unwrap_or(1.0),
+            fov_deg: 45.0,
+        };
+        let projector: camera::Projector = camera::projector(&cam, scn1.origin_m, width as f64, height as f64, &scn1.rel_m);
+        let (types, _mask) = crate::instancing::build_inst_types(&scn1, &req);
+        let culler = crate::instancing::Culler::new(&projector, width, height);
+        let mut vis: [Vec<crate::instancing::Inst>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let mut times: Vec<f64> = Vec::with_capacity(frames as usize);
+        let mut stats = crate::instancing::CullStats::default();
+        for f in 0..(frames + 5) {
+            let t0 = Instant::now();
+            let mut frame_stats = crate::instancing::CullStats::default();
+            for ty in &types {
+                frame_stats.add(&crate::instancing::cull_type_cpu(&culler, ty, &mut vis, false));
+            }
+            if f >= 5 {
+                times.push(t0.elapsed().as_secs_f64() * 1000.0);
+                stats = frame_stats;
+            }
+        }
+        let mut ctrl = crate::instancing::CullStats::default();
+        for ty in &types {
+            ctrl.add(&crate::instancing::cull_type_cpu(&culler, ty, &mut vis, true));
+        }
+        rows.push(json!({
+            "instances": instances,
+            "types": types.len(),
+            "cull_p50_ms": rnd3(pct_ms(&times, 0.50)),
+            "cull_p95_ms": rnd3(pct_ms(&times, 0.95)),
+            "cull_max_ms": rnd3(times.iter().cloned().fold(0.0f64, f64::max)),
+            "visible": stats.visible,
+            "culled_outside": stats.culled_outside,
+            "culled_subpixel": stats.culled_subpixel,
+            "max_culled_area_px2": rnd3(stats.max_culled_area_px2),
+            "control_max_culled_area_px2": rnd3(ctrl.max_culled_area_px2),
+            "control_flags": ctrl.max_culled_area_px2 >= 4.0,
+            "frames": frames,
+        }));
+    }
+    // Large-count sweep on the cylinder LOD type (no SCN1 needed): the
+    // instance count at which the CPU frustum cull first exceeds one 60 Hz
+    // frame (instancing::CPU_CULL_BUDGET_MS) is the declared compute-cull
+    // threshold for RQ-171.
+    let type_sizes: Vec<usize> = spec
+        .get("type_instances")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect())
+        .unwrap_or_else(|| vec![65_536usize, 262_144, 1_048_576, 4_194_304]);
+    let base = synth_boxes(1024);
+    let breq = bench_request(width, height, 1, "cpu", &base, 1, None);
+    let bcam = camera::Camera {
+        projection: Projection::Ortho,
+        target: breq.effective_camera.target_m,
+        yaw_deg: breq.effective_camera.yaw_deg,
+        pitch_deg: breq.effective_camera.pitch_deg,
+        distance_m: breq.effective_camera.distance_m,
+        ortho_height_m: breq.effective_camera.ortho_height_m.unwrap_or(1.0),
+        fov_deg: 45.0,
+    };
+    let bproj: camera::Projector = camera::projector(&bcam, base.origin_m, width as f64, height as f64, &base.rel_m);
+    let bculler = crate::instancing::Culler::new(&bproj, width, height);
+    let mut type_rows: Vec<Value> = Vec::new();
+    let budget = crate::instancing::CPU_CULL_BUDGET_MS;
+    for instances in type_sizes {
+        let ty = crate::instancing::cylinder_lod_type(instances);
+        let mut vis: [Vec<crate::instancing::Inst>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let mut times: Vec<f64> = Vec::with_capacity(frames as usize);
+        let mut stats = crate::instancing::CullStats::default();
+        for f in 0..(frames + 5) {
+            let t0 = Instant::now();
+            let st = crate::instancing::cull_type_cpu(&bculler, &ty, &mut vis, false);
+            if f >= 5 {
+                times.push(t0.elapsed().as_secs_f64() * 1000.0);
+                stats = st;
+            }
+        }
+        let p50 = pct_ms(&times, 0.50);
+        type_rows.push(json!({
+            "instances": instances,
+            "shells": ty.shells.len(),
+            "cull_p50_ms": rnd3(p50),
+            "cull_p95_ms": rnd3(pct_ms(&times, 0.95)),
+            "over_frame_budget": p50 > budget,
+            "visible": stats.visible,
+            "culled_outside": stats.culled_outside,
+            "culled_subpixel": stats.culled_subpixel,
+            "max_culled_area_px2": rnd3(stats.max_culled_area_px2),
+            "frames": frames,
+        }));
+    }
+    Ok(json!({
+        "schema": "scarpa.view.bench/1",
+        "mode": "cull",
+        "width": width,
+        "height": height,
+        "budget_ms": budget,
+        "rows": rows,
+        "type_rows": type_rows,
     }))
 }

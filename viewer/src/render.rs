@@ -4,6 +4,7 @@
 //! the neighbour faces away), hover/selected/clip indicators, chrome overlay.
 
 use crate::camera::Projector;
+use crate::instancing::{cull_type_cpu, Culler, EdgeTpl, Inst, InstType};
 use crate::request::Request;
 use crate::scn1::{face_group_name, is_cut_role, Scn1};
 use crate::text::{hex_f32, UiVertex};
@@ -56,7 +57,7 @@ struct TriOut {
     @location(3) @interpolate(flat) item: u32,
 };
 
-@vertex fn vs_tri(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) item: u32) -> TriOut {
+fn tri_vertex(p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, item: u32) -> TriOut {
     var o: TriOut;
     o.pos = G.view_proj * vec4<f32>(p, 1.0);
     o.normal = n;
@@ -64,6 +65,17 @@ struct TriOut {
     o.colour = c;
     o.item = item;
     return o;
+}
+
+@vertex fn vs_tri(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) item: u32) -> TriOut {
+    return tri_vertex(p, n, c, item);
+}
+
+// RQ-171 instanced triangle: the type geometry is per vertex (locations 0-3),
+// the instance origin and item index come from the instance-rate buffer
+// (locations 4-5).
+@vertex fn vs_tri_inst(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) item: u32, @location(4) origin: vec3<f32>, @location(5) inst_item: u32) -> TriOut {
+    return tri_vertex(p + origin, n, c, inst_item);
 }
 
 @fragment fn fs_tri(i: TriOut) -> @location(0) vec4<f32> {
@@ -94,9 +106,7 @@ struct EdgeOut {
     @location(8) @interpolate(flat) half_px: f32,
 };
 
-@vertex fn vs_edge(@builtin(vertex_index) vi: u32,
-    @location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) normal: vec3<f32>, @location(3) seam: vec3<f32>,
-    @location(4) colour: vec4<f32>, @location(5) width_px: f32, @location(6) item: u32, @location(7) flags: u32) -> EdgeOut {
+fn edge_vertex(vi: u32, a: vec3<f32>, b: vec3<f32>, normal: vec3<f32>, seam: vec3<f32>, colour: vec4<f32>, width_px: f32, item: u32, flags: u32) -> EdgeOut {
     var along_arr = array<f32, 6>(0.0, 1.0, 1.0, 0.0, 1.0, 0.0);
     var side_arr = array<f32, 6>(1.0, 1.0, -1.0, 1.0, -1.0, -1.0);
     let along = along_arr[vi];
@@ -156,6 +166,35 @@ struct EdgeOut {
     o.seg_b = pb;
     o.half_px = width_px * 0.5;
     return o;
+}
+
+@vertex fn vs_edge(@builtin(vertex_index) vi: u32,
+    @location(0) a: vec3<f32>, @location(1) b: vec3<f32>, @location(2) normal: vec3<f32>, @location(3) seam: vec3<f32>,
+    @location(4) colour: vec4<f32>, @location(5) width_px: f32, @location(6) item: u32, @location(7) flags: u32) -> EdgeOut {
+    return edge_vertex(vi, a, b, normal, seam, colour, width_px, item, flags);
+}
+
+// RQ-171 instanced edge: the edge template comes from the storage buffer (one
+// array of templates per shell), the object instance from the instance-rate
+// vertex buffer (locations 4-5). Vertex index k*6+corner walks template k.
+struct EdgeTpl {
+    a: vec4<f32>,
+    b: vec4<f32>,
+    normal: vec4<f32>,
+    seam: vec4<f32>,
+    colour: vec4<f32>,
+    width_px: f32,
+    item: u32,
+    flags: u32,
+    pad: u32,
+};
+@group(1) @binding(3) var<storage, read> edge_tpl: array<EdgeTpl>;
+
+@vertex fn vs_edge_inst(@builtin(vertex_index) vi: u32, @location(4) origin: vec3<f32>, @location(5) inst_item: u32) -> EdgeOut {
+    let k = vi / 6u;
+    let corner = vi % 6u;
+    let t = edge_tpl[k];
+    return edge_vertex(corner, t.a.xyz + origin, t.b.xyz + origin, t.normal.xyz, t.seam.xyz, t.colour, t.width_px, inst_item, t.flags);
 }
 
 @fragment fn fs_edge(i: EdgeOut) -> @location(0) vec4<f32> {
@@ -279,6 +318,12 @@ pub fn role_weight_px(role: u8, face_group: u8, cut_active: bool) -> f32 {
 /// Build the vertex data from SCN1 and the state (hover pick, selected ids,
 /// clip active). Hover/selected items get a fill tint and an outline overlay.
 pub fn build_mesh(scn1: &Scn1, req: &Request) -> MeshData {
+    build_mesh_masked(scn1, req, None)
+}
+
+/// RQ-171: `skip` marks items that the instanced path draws, so they leave
+/// the merged mesh; every other item is built exactly as before.
+pub fn build_mesh_masked(scn1: &Scn1, req: &Request, skip: Option<&[bool]>) -> MeshData {
     let dpr = req.dpr as f32;
     let cut_active = req.scene.cut_active;
     let hover_id: Option<&str> = req.hover.as_ref().map(|h| h.item_id.as_str());
@@ -296,6 +341,9 @@ pub fn build_mesh(scn1: &Scn1, req: &Request) -> MeshData {
         triangles: scn1.triangles.len(),
     };
     for t in &scn1.triangles {
+        if skip.map(|m| m[t.item as usize]).unwrap_or(false) {
+            continue;
+        }
         let it = &scn1.items[t.item as usize];
         let n = item_normals[t.item as usize];
         let col = [it.colour[0] as f32 / 255.0, it.colour[1] as f32 / 255.0, it.colour[2] as f32 / 255.0, 1.0];
@@ -329,6 +377,9 @@ pub fn build_mesh(scn1: &Scn1, req: &Request) -> MeshData {
         }
     };
     for e in &scn1.edges {
+        if skip.map(|m| m[e.item as usize]).unwrap_or(false) {
+            continue;
+        }
         let it = &scn1.items[e.item as usize];
         let is_sel = selected.iter().any(|s| *s == it.item_id);
         let is_hov = hover_id.map(|h| h == it.item_id).unwrap_or(false);
@@ -449,8 +500,12 @@ struct Pipelines {
     tint: wgpu::RenderPipeline,
     edge: wgpu::RenderPipeline,
     ui: wgpu::RenderPipeline,
+    tri_inst_colour: wgpu::RenderPipeline,
+    tri_inst_id: wgpu::RenderPipeline,
+    edge_inst: wgpu::RenderPipeline,
     globals_layout: wgpu::BindGroupLayout,
     ui_layout: wgpu::BindGroupLayout,
+    inst_layout: wgpu::BindGroupLayout,
 }
 
 const TRI_ATTRS: [wgpu::VertexAttribute; 4] = [
@@ -468,6 +523,10 @@ const EDGE_ATTRS: [wgpu::VertexAttribute; 8] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 64, shader_location: 5 },
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 68, shader_location: 6 },
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 72, shader_location: 7 },
+];
+const INST_ATTRS: [wgpu::VertexAttribute; 2] = [
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 4 },
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 12, shader_location: 5 },
 ];
 const UI_ATTRS: [wgpu::VertexAttribute; 3] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 0 },
@@ -502,9 +561,28 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule) -> Pipeli
             },
         ],
     });
+    let inst_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("inst-layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 3,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        }],
+    });
     let globals_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("globals-pl"),
         bind_group_layouts: &[Some(&globals_layout)],
+        immediate_size: 0,
+    });
+    let inst_pl_tri = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("inst-pl-tri"),
+        bind_group_layouts: &[Some(&globals_layout)],
+        immediate_size: 0,
+    });
+    let inst_pl_edge = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("inst-pl-edge"),
+        bind_group_layouts: &[Some(&globals_layout), Some(&inst_layout)],
         immediate_size: 0,
     });
     let ui_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -515,6 +593,7 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule) -> Pipeli
     let tri_layout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<TriVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &TRI_ATTRS };
     let edge_layout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<EdgeInst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &EDGE_ATTRS };
     let ui_layout_vb = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<UiVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &UI_ATTRS };
+    let inst_vb = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Inst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &INST_ATTRS };
     let depth = |write: bool, compare: wgpu::CompareFunction| wgpu::DepthStencilState {
         format: wgpu::TextureFormat::Depth32Float,
         depth_write_enabled: Some(write),
@@ -543,7 +622,13 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule) -> Pipeli
     let tri_buf = [Some(tri_layout.clone())];
     let edge_buf = [Some(edge_layout)];
     let ui_buf = [Some(ui_layout_vb)];
+    let tri_inst_buf = [Some(tri_layout.clone()), Some(inst_vb.clone())];
+    let edge_inst_buf = [Some(inst_vb)];
     Pipelines {
+        tri_inst_colour: pipeline("tri-inst-colour", &inst_pl_tri, &tri_inst_buf, "vs_tri_inst", "fs_tri", wgpu::TextureFormat::Rgba8Unorm, None, Some(depth(true, wgpu::CompareFunction::Less))),
+        tri_inst_id: pipeline("tri-inst-id", &inst_pl_tri, &tri_inst_buf, "vs_tri_inst", "fs_id", wgpu::TextureFormat::R32Uint, None, Some(depth(true, wgpu::CompareFunction::Less))),
+        edge_inst: pipeline("edge-inst", &inst_pl_edge, &edge_inst_buf, "vs_edge_inst", "fs_edge", wgpu::TextureFormat::Rgba8Unorm, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(true, wgpu::CompareFunction::Less))),
+        inst_layout,
         tri_colour: pipeline("tri-colour", &globals_pl, &tri_buf, "vs_tri", "fs_tri", wgpu::TextureFormat::Rgba8Unorm, None, Some(depth(true, wgpu::CompareFunction::Less))),
         tri_id: pipeline("tri-id", &globals_pl, &tri_buf, "vs_tri", "fs_id", wgpu::TextureFormat::R32Uint, None, Some(depth(true, wgpu::CompareFunction::Less))),
         tint: pipeline("tri-tint", &globals_pl, &tri_buf, "vs_tri", "fs_tint", wgpu::TextureFormat::Rgba8Unorm, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(false, wgpu::CompareFunction::LessEqual))),
@@ -552,6 +637,15 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule) -> Pipeli
         globals_layout,
         ui_layout,
     }
+}
+
+/// One (type, LOD shell) drawn instanced: the shell's geometry once, the
+/// visible instances as a per-instance vertex buffer (RQ-171).
+pub struct InstShellDraw {
+    pub tri: Option<(wgpu::Buffer, u32)>,
+    pub edge: Option<(wgpu::Buffer, u32, wgpu::BindGroup)>,
+    pub inst: Option<(wgpu::Buffer, u32)>,
+    pub visible_count: u32,
 }
 
 /// One prepared capture ready to render frames.
@@ -581,6 +675,10 @@ pub struct PreparedRender {
     pub edge_hov_buf: Option<(wgpu::Buffer, u32)>,
     pub ui_buf: Option<(wgpu::Buffer, u32)>,
     pub ui_vertex_count: u32,
+    pub inst_shells: Vec<InstShellDraw>,
+    pub instanced_types: usize,
+    pub instanced_instances: u64,
+    pub instanced_draws: u64,
     pub draw_calls: u64,
 }
 
@@ -607,6 +705,7 @@ pub fn prepare_render(
     _scn1: &Scn1,
     projector: &Projector,
     mesh: &MeshData,
+    types: &[InstType],
     ui_verts: &[UiVertex],
     atlas_pixels: &[u8],
     atlas_w: u32,
@@ -774,7 +873,51 @@ pub fn prepare_render(
     let edge_sel_buf = if mesh.edge_sel.is_empty() { None } else { Some((make_buf(&device, &queue, "edge-sel", vbuf, bytemuck::cast_slice(&mesh.edge_sel)), mesh.edge_sel.len() as u32)) };
     let edge_hov_buf = if mesh.edge_hov.is_empty() { None } else { Some((make_buf(&device, &queue, "edge-hov", vbuf, bytemuck::cast_slice(&mesh.edge_hov)), mesh.edge_hov.len() as u32)) };
     let ui_buf = if ui_verts.is_empty() { None } else { Some((make_buf(&device, &queue, "ui", vbuf, bytemuck::cast_slice(ui_verts)), ui_verts.len() as u32)) };
-    let mut draw_calls: u64 = 0;
+    // ---- RQ-171 instanced draws: CPU frustum cull per type, one draw per LOD
+    // shell of visible instances; everything else stays in the merged mesh.
+    let mut inst_shells: Vec<InstShellDraw> = Vec::new();
+    let mut instanced_instances: u64 = 0;
+    let mut instanced_draws: u64 = 0;
+    if !types.is_empty() {
+        let culler = Culler::new(projector, vp_w_px, vp_h_px);
+        for ty in types {
+            let mut vis: [Vec<Inst>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+            cull_type_cpu(&culler, ty, &mut vis, false);
+            for (si, shell) in ty.shells.iter().enumerate() {
+                let list = &vis[si];
+                if list.is_empty() {
+                    continue;
+                }
+                let tri = if shell.tri_verts.is_empty() {
+                    None
+                } else {
+                    Some((make_buf(&device, &queue, "inst-tri", vbuf, bytemuck::cast_slice(&shell.tri_verts)), shell.tri_verts.len() as u32))
+                };
+                let edge = if shell.edge_base.is_empty() {
+                    None
+                } else {
+                    let tpl: Vec<EdgeTpl> = shell.edge_base.iter().map(EdgeTpl::from_inst).collect();
+                    let eb = make_buf(&device, &queue, "inst-edge-tpl", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&tpl));
+                    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("inst-edge-bg"),
+                        layout: &pipelines.inst_layout,
+                        entries: &[wgpu::BindGroupEntry { binding: 3, resource: eb.as_entire_binding() }],
+                    });
+                    Some((eb, (shell.edge_base.len() * 6) as u32, bg))
+                };
+                let ib = make_buf(&device, &queue, "inst-origin", vbuf, bytemuck::cast_slice(list));
+                if tri.is_some() {
+                    instanced_draws += 2;
+                }
+                if edge.is_some() {
+                    instanced_draws += 1;
+                }
+                instanced_instances += list.len() as u64;
+                inst_shells.push(InstShellDraw { tri, edge, inst: Some((ib, list.len() as u32)), visible_count: list.len() as u32 });
+            }
+        }
+    }
+    let mut draw_calls: u64 = instanced_draws;
     if tri_buf.is_some() { draw_calls += 1; }
     if sel_tint_buf.is_some() { draw_calls += 1; }
     if hov_tint_buf.is_some() { draw_calls += 1; }
@@ -809,6 +952,10 @@ pub fn prepare_render(
         edge_hov_buf,
         ui_buf,
         ui_vertex_count: ui_verts.len() as u32,
+        inst_shells,
+        instanced_types: types.len(),
+        instanced_instances,
+        instanced_draws,
         draw_calls,
     };
     let load_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -834,7 +981,7 @@ impl PreparedRender {
     pub fn encode_frame(&self, write: bool) -> wgpu::CommandBuffer {
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         // ---- id pass (viewport-sized, R32Uint, item index + 1, 0 = none) ----
-        if let Some(tb) = &self.tri_buf {
+        if self.tri_buf.is_some() || !self.inst_shells.is_empty() {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("id-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -848,10 +995,20 @@ impl PreparedRender {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipelines.tri_id);
             pass.set_bind_group(0, &self.globals_bg, &[]);
-            pass.set_vertex_buffer(0, tb.slice(..));
-            pass.draw(0..self.tri_count, 0..1);
+            if let Some(tb) = &self.tri_buf {
+                pass.set_pipeline(&self.pipelines.tri_id);
+                pass.set_vertex_buffer(0, tb.slice(..));
+                pass.draw(0..self.tri_count, 0..1);
+            }
+            for sd in &self.inst_shells {
+                if let (Some((tb, vc)), Some((ib, n))) = (&sd.tri, &sd.inst) {
+                    pass.set_pipeline(&self.pipelines.tri_inst_id);
+                    pass.set_vertex_buffer(0, tb.slice(..));
+                    pass.set_vertex_buffer(1, ib.slice(..));
+                    pass.draw(0..*vc, 0..*n);
+                }
+            }
         }
         // ---- colour pass: clear to the field colour, 3D into the viewport ----
         let field = crate::text::parse_hex_colour("#F1EEE7");
@@ -873,9 +1030,10 @@ impl PreparedRender {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.globals_bg, &[]);
-            if let Some(tb) = &self.tri_buf {
+            if self.tri_buf.is_some() || !self.inst_shells.is_empty() {
                 pass.set_viewport(self.vp_px[0] as f32, self.vp_px[1] as f32, self.vp_px[2] as f32, self.vp_px[3] as f32, 0.0, 1.0);
                 pass.set_scissor_rect(self.vp_px[0], self.vp_px[1], self.vp_px[2], self.vp_px[3]);
+                if let Some(tb) = &self.tri_buf {
                 pass.set_pipeline(&self.pipelines.tri_colour);
                 pass.set_vertex_buffer(0, tb.slice(..));
                 pass.draw(0..self.tri_count, 0..1);
@@ -900,6 +1058,21 @@ impl PreparedRender {
                 if let Some((b, n)) = &self.edge_hov_buf {
                     pass.set_vertex_buffer(0, b.slice(..));
                     pass.draw(0..6, 0..*n);
+                }
+                }
+                for sd in &self.inst_shells {
+                    if let (Some((tb, vc)), Some((ib, n))) = (&sd.tri, &sd.inst) {
+                        pass.set_pipeline(&self.pipelines.tri_inst_colour);
+                        pass.set_vertex_buffer(0, tb.slice(..));
+                        pass.set_vertex_buffer(1, ib.slice(..));
+                        pass.draw(0..*vc, 0..*n);
+                    }
+                    if let (Some((_, vc, bg)), Some((ib, n))) = (&sd.edge, &sd.inst) {
+                        pass.set_pipeline(&self.pipelines.edge_inst);
+                        pass.set_bind_group(1, bg, &[]);
+                        pass.set_vertex_buffer(0, ib.slice(..));
+                        pass.draw(0..*vc, 0..*n);
+                    }
                 }
                 pass.set_scissor_rect(0, 0, self.width_px, self.height_px);
             }
