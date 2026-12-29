@@ -203,6 +203,7 @@ pub fn run(request_bytes: &[u8]) -> i32 {
         "pick" => run_pick_bench(&spec),
         "frame" => run_frame_bench(&spec),
         "cull" => run_cull_bench(&spec),
+        "gpucull" => run_gpucull_bench(&spec),
         "compare" => run_compare_bench(&spec),
         other => Err(format!("bench mode {other} unsupported")),
     };
@@ -714,5 +715,444 @@ fn run_cull_bench(spec: &Value) -> Result<Value, String> {
         "budget_ms": budget,
         "rows": rows,
         "type_rows": type_rows,
+    }))
+}
+
+fn empty_scn1() -> Scn1 {
+    Scn1 {
+        origin_um: [0, 0, 0],
+        origin_m: [0.0, 0.0, 0.0],
+        rel_m: vec![[0.0, 0.0, 0.0]],
+        triangles: Vec::new(),
+        edges: Vec::new(),
+        items: Vec::new(),
+        materials: Vec::new(),
+        colours: Vec::new(),
+        total_bytes: 0,
+        checksum: 0,
+    }
+}
+
+fn empty_mesh() -> render::MeshData {
+    render::MeshData { tri_verts: Vec::new(), tint_sel: Vec::new(), tint_hov: Vec::new(), edge_base: Vec::new(), edge_sel: Vec::new(), edge_hov: Vec::new(), triangles: 0 }
+}
+
+fn stats_visible(idx: &[Vec<u32>; 3]) -> [u64; 3] {
+    [idx[0].len() as u64, idx[1].len() as u64, idx[2].len() as u64]
+}
+
+/// RQ-171 measured compute-cull threshold + GPU compaction verification.
+///
+/// Part 1 (`rows`): sweeps instance counts of the synthetic cylinder LOD type
+/// and times one CPU frustum cull (`instancing::cull_type_cpu`) per frame
+/// in-process on the calling thread, 1600x1000 dpr 1, under the same fixed
+/// ortho camera bench mode "cull" uses for its type sweep (fitted to a
+/// 1024-box reference grid; the type's grid grows past the fixed view). The
+/// frame budget is one 60 Hz frame (`instancing::CPU_CULL_BUDGET_MS` = 16.667
+/// ms); `threshold_instances` is the first sweep count whose p50 cull time
+/// exceeds it, `largest_within_budget` the largest sweep count below it.
+///
+/// Part 2 (`gpu_rows`): for each count in `gpu_instances` builds the same
+/// type three ways through `render::prepare_render_cull`: forced CPU cull +
+/// direct instanced draw, forced GPU compute compaction + indirect draw, and
+/// the product `CullPath::Auto` (GPU only at or above the declared threshold).
+/// Compares the GPU compacted visible instance indices against the CPU cull set
+/// per shell, compares the rendered frames (RGBA bytes and the id buffer) and
+/// checks the omit rule: no instance at >= 4 px² may be absent from the drawn
+/// set. The positive control culls an instance at >= 4 px² on purpose and
+/// reports its area so the predicate flags it.
+fn run_gpucull_bench(spec: &Value) -> Result<Value, String> {
+    let width = spec.get("width").and_then(|v| v.as_u64()).unwrap_or(1600) as u32;
+    let height = spec.get("height").and_then(|v| v.as_u64()).unwrap_or(1000) as u32;
+    let frames = spec.get("frames").and_then(|v| v.as_u64()).unwrap_or(30) as u32;
+    let warmup = spec.get("warmup").and_then(|v| v.as_u64()).unwrap_or(5) as u32;
+    let adapter = spec.get("adapter").and_then(|v| v.as_str()).unwrap_or("gpu");
+    let sizes: Vec<usize> = spec
+        .get("instances")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect())
+        .unwrap_or_else(|| vec![10_000usize, 83_334, 100_000, 416_667, 1_000_000, 1_250_000, 1_500_000, 2_000_000, 2_500_000, 3_000_000, 4_000_000, 5_000_000]);
+    let gpu_sizes: Vec<usize> = spec
+        .get("gpu_instances")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as usize).collect())
+        .unwrap_or_else(|| vec![10_000usize, 100_000, 1_500_000, 3_000_000, 5_000_000]);
+
+    // ---- Part 1: CPU frustum-cull cost per frame vs instance count ----
+    let base = synth_boxes(1024);
+    let breq = bench_request(width, height, 1, adapter, &base, 1, None);
+    let bcam = camera::Camera {
+        projection: Projection::Ortho,
+        target: breq.effective_camera.target_m,
+        yaw_deg: breq.effective_camera.yaw_deg,
+        pitch_deg: breq.effective_camera.pitch_deg,
+        distance_m: breq.effective_camera.distance_m,
+        ortho_height_m: breq.effective_camera.ortho_height_m.unwrap_or(1.0),
+        fov_deg: 45.0,
+    };
+    let bproj: camera::Projector = camera::projector(&bcam, base.origin_m, width as f64, height as f64, &base.rel_m);
+    let bculler = crate::instancing::Culler::new(&bproj, width, height);
+    let budget = crate::instancing::CPU_CULL_BUDGET_MS;
+    let mut rows: Vec<Value> = Vec::new();
+    for &instances in &sizes {
+        let ty = crate::instancing::cylinder_lod_type(instances);
+        let mut vis: [Vec<crate::instancing::Inst>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let mut times: Vec<f64> = Vec::with_capacity(frames as usize);
+        let mut first_ms = 0.0f64;
+        let mut stats = crate::instancing::CullStats::default();
+        for f in 0..(frames + warmup) {
+            let t0 = Instant::now();
+            let st = crate::instancing::cull_type_cpu(&bculler, &ty, &mut vis, false);
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            if f == 0 {
+                first_ms = ms;
+            }
+            if f >= warmup {
+                times.push(ms);
+                stats = st;
+            }
+        }
+        let p50 = pct_ms(&times, 0.50);
+        let over = p50 > budget;
+        // Positive control: the cull drops the first visible instance at
+        // >= 4 px² on purpose and records its area so the predicate flags it.
+        let ctrl = crate::instancing::cull_type_cpu(&bculler, &ty, &mut vis, true);
+        rows.push(json!({
+            "instances": instances,
+            "shells": ty.shells.len(),
+            "triangles_finest": ty.tri_total,
+            "cull_first_ms": rnd3(first_ms),
+            "cull_p50_ms": rnd3(p50),
+            "cull_p95_ms": rnd3(pct_ms(&times, 0.95)),
+            "cull_max_ms": rnd3(times.iter().cloned().fold(0.0f64, f64::max)),
+            "over_frame_budget": over,
+            "visible": stats.visible,
+            "culled_outside": stats.culled_outside,
+            "culled_subpixel": stats.culled_subpixel,
+            "max_culled_area_px2": rnd3(stats.max_culled_area_px2),
+            "omits_nothing_ge_4px2": stats.max_culled_area_px2 < 4.0,
+            "control_max_culled_area_px2": rnd3(ctrl.max_culled_area_px2),
+            "control_flags": ctrl.max_culled_area_px2 >= 4.0,
+            "frames": frames,
+            "warmup": warmup,
+        }));
+    }
+    let threshold_measured: Option<usize> = rows
+        .iter()
+        .find(|r| r["over_frame_budget"].as_bool().unwrap_or(false))
+        .and_then(|r| r["instances"].as_u64())
+        .map(|v| v as usize);
+    let largest_within: Option<usize> = rows
+        .iter()
+        .filter(|r| !r["over_frame_budget"].as_bool().unwrap_or(true))
+        .filter(|r| threshold_measured.map(|t| (r["instances"].as_u64().unwrap_or(u64::MAX) as usize) < t).unwrap_or(true))
+        .filter_map(|r| r["instances"].as_u64())
+        .max()
+        .map(|v| v as usize);
+    let declared = crate::instancing::GPU_CULL_THRESHOLD;
+
+    // ---- Part 2: GPU compaction + indirect draw vs CPU cull, per count ----
+    let cam_spec = spec.get("camera");
+    let cam_proj = cam_spec.and_then(|c| c.get("projection")).and_then(|v| v.as_str()).unwrap_or("perspective").to_string();
+    let cam_yaw = cam_spec.and_then(|c| c.get("yaw_deg")).and_then(|v| v.as_f64()).unwrap_or(35.0);
+    let cam_pitch = cam_spec.and_then(|c| c.get("pitch_deg")).and_then(|v| v.as_f64()).unwrap_or(25.0);
+    let cam_dist = cam_spec.and_then(|c| c.get("distance_m")).and_then(|v| v.as_f64()).unwrap_or(60.0);
+    let cam_ortho = cam_spec.and_then(|c| c.get("ortho_height_m")).and_then(|v| v.as_f64()).unwrap_or(40.0);
+    let cam_fov = cam_spec.and_then(|c| c.get("fov_deg")).and_then(|v| v.as_f64()).unwrap_or(45.0);
+    let atlas = [0u8; 1];
+    let scn1 = empty_scn1();
+    let mesh = empty_mesh();
+    let mut gpu_rows: Vec<Value> = Vec::new();
+    let mut device_doc = Value::Null;
+    let mut all_equal = true;
+    for &instances in &gpu_sizes {
+        let ty = crate::instancing::cylinder_lod_type(instances);
+        let side = (instances as f64).sqrt().ceil().max(1.0);
+        let pitch_m = 2.0f64;
+        let c = (side - 1.0) * pitch_m * 0.5 + 0.5;
+        let target = [c, c, 0.5];
+        let cam = camera::Camera {
+            projection: if cam_proj == "ortho" { Projection::Ortho } else { Projection::Perspective },
+            target,
+            yaw_deg: cam_yaw,
+            pitch_deg: cam_pitch,
+            distance_m: cam_dist,
+            ortho_height_m: cam_ortho,
+            fov_deg: cam_fov,
+        };
+        let ext = (side - 1.0) * pitch_m + 1.0;
+        let pts = [[0.0, 0.0, 0.0], [ext, 0.0, 0.0], [0.0, ext, 0.0], [ext, ext, 0.0], [0.0, 0.0, 1.0], [ext, 0.0, 1.0], [0.0, ext, 1.0], [ext, ext, 1.0]];
+        let projector: camera::Projector = camera::projector(&cam, [0.0, 0.0, 0.0], width as f64, height as f64, &pts);
+        let culler = crate::instancing::Culler::new(&projector, width, height);
+        let req = bench_request(width, height, 1, adapter, &scn1, 1, None);
+        let shells = ty.shells.len();
+        // CPU cull reference: the visible instance indices per shell, and the
+        // largest projected area of an instance the sub-pixel floor culled.
+        let mut cpu_idx: [Vec<u32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let mut max_culled_area = 0.0f64;
+        let mut culled_outside = 0u64;
+        let mut culled_subpixel = 0u64;
+        for (i, inst) in ty.instances.iter().enumerate() {
+            match culler.classify(inst.origin, ty.centre, ty.radius, shells) {
+                crate::instancing::Class::Outside => culled_outside += 1,
+                crate::instancing::Class::SubPixel(a) => {
+                    culled_subpixel += 1;
+                    if a > max_culled_area {
+                        max_culled_area = a;
+                    }
+                }
+                crate::instancing::Class::Visible(_, sh) => cpu_idx[sh as usize].push(i as u32),
+            }
+        }
+        let mut ctrl_vis: [Vec<crate::instancing::Inst>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let ctrl = crate::instancing::cull_type_cpu(&culler, &ty, &mut ctrl_vis, true);
+
+        // Reference: CPU cull + direct instanced draw.
+        let start = Instant::now();
+        let (prep_c, _) = render::prepare_render_cull(&req, &scn1, &projector, &mesh, std::slice::from_ref(&ty), &[], &atlas, 1, 1, adapter, start, render::CullPath::ForceCpu).map_err(|f| f.message())?;
+        let out_c = prep_c.render(1, 1).map_err(|f| f.message())?;
+        let cpu_draw_calls = prep_c.draw_calls;
+        let cpu_gpu_types = prep_c.gpu_types;
+        drop(prep_c);
+
+        // GPU compute compaction + indirect draw.
+        let start = Instant::now();
+        let (prep_g, _) = render::prepare_render_cull(&req, &scn1, &projector, &mesh, std::slice::from_ref(&ty), &[], &atlas, 1, 1, adapter, start, render::CullPath::ForceGpu).map_err(|f| f.message())?;
+        let out_g = prep_g.render(1, 1).map_err(|f| f.message())?;
+        let gpu_draw_calls = prep_g.draw_calls;
+        let gpu_types = prep_g.gpu_types;
+        let rb = prep_g.read_gpu_cull().map_err(|f| f.message())?;
+        let info = &prep_g.info;
+        let adapter_doc = json!({
+            "kind": render::adapter_kind_name(info.device_type),
+            "name": info.name,
+            "backend": render::backend_name(info.backend),
+            "driver": info.driver,
+        });
+        if device_doc.is_null() {
+            device_doc = adapter_doc.clone();
+        }
+        drop(prep_g);
+
+        // Compacted visible-instance comparison, per shell.
+        let mut shell_docs: Vec<Value> = Vec::new();
+        let mut sets_equal = rb.len() == 1;
+        let mut args_counts_ok = rb.len() == 1;
+        let mut gpu_visible: [Vec<u32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        if let Some(r) = rb.first() {
+            for si in 0..3 {
+                let gv = &r.visible[si];
+                let c = r.args.get(si * 8 + 1).copied().unwrap_or(u32::MAX) as usize;
+                let vc_tri = r.args.get(si * 8).copied().unwrap_or(0);
+                let vc_edge = r.args.get(si * 8 + 4).copied().unwrap_or(0);
+                if si < shells {
+                    let want_tri = if ty.shells[si].tri_verts.is_empty() { 0 } else { ty.shells[si].tri_verts.len() as u32 };
+                    let want_edge = (ty.shells[si].edge_base.len() * 6) as u32;
+                    if vc_tri != want_tri || vc_edge != want_edge {
+                        args_counts_ok = false;
+                    }
+                } else if c != 0 {
+                    args_counts_ok = false;
+                }
+                let mut a = cpu_idx[si].clone();
+                a.sort_unstable();
+                let mut b = gv.clone();
+                b.sort_unstable();
+                let in_range = b.iter().all(|&x| (x as usize) < instances);
+                let dup_free = b.windows(2).all(|w| w[0] != w[1]);
+                let equal = a == b && c == b.len() && in_range;
+                let order_equal = &cpu_idx[si] == gv;
+                sets_equal &= equal && order_equal;
+                gpu_visible[si] = gv.clone();
+                shell_docs.push(json!({
+                    "shell": si,
+                    "cpu_visible": a.len(),
+                    "gpu_visible": b.len(),
+                    "args_instance_count": c,
+                    "indices_equal": equal,
+                    "order_equal_cpu": order_equal,
+                    "in_range": in_range,
+                    "duplicate_free": dup_free,
+                }));
+            }
+        } else {
+            sets_equal = false;
+            args_counts_ok = false;
+        }
+
+        // Omit rule on the GPU set: an instance the classify rule says is
+        // visible (>= 1 px²) and is absent from the compacted lists.
+        let mut present = vec![false; instances];
+        for si in 0..3 {
+            for &ix in &gpu_visible[si] {
+                if (ix as usize) < instances {
+                    present[ix as usize] = true;
+                }
+            }
+        }
+        let mut gpu_omitted_visible = 0u64;
+        let mut gpu_max_omitted_area = 0.0f64;
+        for (i, inst) in ty.instances.iter().enumerate() {
+            if let crate::instancing::Class::Visible(area, _) = culler.classify(inst.origin, ty.centre, ty.radius, shells) {
+                if !present[i] {
+                    gpu_omitted_visible += 1;
+                    if area > gpu_max_omitted_area {
+                        gpu_max_omitted_area = area;
+                    }
+                }
+            }
+        }
+
+        // Frame comparison: colour RGBA bytes + the viewport id buffer.
+        let frame_cmp = |a: &render::RenderOutput, b: &render::RenderOutput| -> Value {
+            let n = a.rgba.len().min(b.rgba.len());
+            let mut max_diff = 0i32;
+            let mut changed_px = 0u64;
+            for px in 0..(n / 4) {
+                let mut hit = false;
+                for k in 0..4 {
+                    let d = (a.rgba[px * 4 + k] as i32 - b.rgba[px * 4 + k] as i32).abs();
+                    if d > max_diff {
+                        max_diff = d;
+                    }
+                    if d > 0 {
+                        hit = true;
+                    }
+                }
+                if hit {
+                    changed_px += 1;
+                }
+            }
+            let total_px = (n / 4) as u64;
+            let id_changed = a.ids.iter().zip(b.ids.iter()).filter(|(x, y)| x != y).count() as u64;
+            json!({
+                "rgba_bytes": n,
+                "rgba_identical": max_diff == 0 && a.rgba.len() == b.rgba.len(),
+                "max_channel_diff": max_diff,
+                "changed_px": changed_px,
+                "changed_pct": if total_px > 0 { (changed_px as f64) * 100.0 / (total_px as f64) } else { 0.0 },
+                "id_identical": a.ids == b.ids,
+                "id_changed": id_changed,
+                "id_pixels": a.ids.len(),
+            })
+        };
+        let gpu_vs_cpu = frame_cmp(&out_c, &out_g);
+
+        // The product path: CullPath::Auto must pick GPU only at/above the
+        // declared threshold and render exactly the CPU-path frame.
+        let start = Instant::now();
+        let (prep_a, _) = render::prepare_render_cull(&req, &scn1, &projector, &mesh, std::slice::from_ref(&ty), &[], &atlas, 1, 1, adapter, start, render::CullPath::Auto).map_err(|f| f.message())?;
+        let auto_gpu_types = prep_a.gpu_types;
+        let auto_draw_calls = prep_a.draw_calls;
+        let out_a = prep_a.render(1, 1).map_err(|f| f.message())?;
+        drop(prep_a);
+        let auto_vs_cpu = frame_cmp(&out_c, &out_a);
+        let expect_gpu = instances >= declared;
+        let auto_uses_gpu = auto_gpu_types > 0;
+        let auto_switch_ok = auto_uses_gpu == expect_gpu && gpu_types > 0 && cpu_gpu_types == 0;
+
+        drop(out_a);
+        drop(out_g);
+        drop(out_c);
+
+        let gpu_rgba_eq = gpu_vs_cpu["rgba_identical"].as_bool().unwrap_or(false);
+        let gpu_id_eq = gpu_vs_cpu["id_identical"].as_bool().unwrap_or(false);
+        let auto_rgba_eq = auto_vs_cpu["rgba_identical"].as_bool().unwrap_or(false);
+        let auto_id_eq = auto_vs_cpu["id_identical"].as_bool().unwrap_or(false);
+        let row_equal = sets_equal
+            && args_counts_ok
+            && gpu_rgba_eq
+            && gpu_id_eq
+            && auto_switch_ok
+            && auto_rgba_eq
+            && auto_id_eq
+            && gpu_max_omitted_area < 4.0
+            && max_culled_area < 4.0;
+        all_equal &= row_equal;
+        gpu_rows.push(json!({
+            "instances": instances,
+            "triangles_finest": ty.tri_total,
+            "shells": shells,
+            "adapter": adapter_doc,
+            "camera": {
+                "projection": cam_proj,
+                "target_m": target,
+                "yaw_deg": cam_yaw,
+                "pitch_deg": cam_pitch,
+                "distance_m": cam_dist,
+                "ortho_height_m": cam_ortho,
+                "fov_deg": cam_fov,
+            },
+            "cpu_path": {
+                "draw_calls": cpu_draw_calls,
+                "gpu_types": cpu_gpu_types,
+                "visible": stats_visible(&cpu_idx),
+                "culled_outside": culled_outside,
+                "culled_subpixel": culled_subpixel,
+                "max_culled_area_px2": rnd3(max_culled_area),
+                "control_max_culled_area_px2": rnd3(ctrl.max_culled_area_px2),
+                "control_flags": ctrl.max_culled_area_px2 >= 4.0,
+                "omits_nothing_ge_4px2": max_culled_area < 4.0,
+            },
+            "gpu_path": {
+                "draw_calls": gpu_draw_calls,
+                "gpu_types": gpu_types,
+                "args_vertex_counts_ok": args_counts_ok,
+                "gpu_omitted_visible": gpu_omitted_visible,
+                "gpu_max_omitted_visible_area_px2": rnd3(gpu_max_omitted_area),
+                "omits_nothing_ge_4px2": gpu_max_omitted_area < 4.0 && sets_equal,
+            },
+            "visible_sets": {
+                "all_equal": sets_equal,
+                "shells": shell_docs,
+            },
+            "frame_gpu_vs_cpu": gpu_vs_cpu,
+            "auto": {
+                "gpu_types": auto_gpu_types,
+                "draw_calls": auto_draw_calls,
+                "uses_gpu": auto_uses_gpu,
+                "expected_uses_gpu": expect_gpu,
+                "switch_ok": auto_switch_ok,
+                "frame_vs_cpu": auto_vs_cpu,
+            },
+            "row_equal": row_equal,
+        }));
+    }
+
+    Ok(json!({
+        "schema": "scarpa.view.bench/1",
+        "mode": "gpucull",
+        "instrument": {
+            "method": "in-process; one CPU frustum cull (instancing::cull_type_cpu) per frame on the calling thread for the sweep; frames rendered headless through PreparedRender::render(1, 1) for the GPU rows",
+            "adapter": adapter,
+            "adapter_device": device_doc,
+            "width": width,
+            "height": height,
+            "dpr": 1,
+            "viewport_px": [width, height],
+            "frames": frames,
+            "warmup": warmup,
+            "budget_ms": budget,
+            "budget_note": "one 60 Hz frame = 16.7 ms",
+            "host_logical_cpus": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
+            "sweep_model": "instancing::cylinder_lod_type: 3 pre-tessellated shells (32/12/6 sides), radius 0.5 m, height 1 m, grid pitch 2 m",
+            "sweep_camera": {
+                "projection": "ortho",
+                "yaw_deg": bcam.yaw_deg,
+                "pitch_deg": bcam.pitch_deg,
+                "distance_m": bcam.distance_m,
+                "ortho_height_m": bcam.ortho_height_m,
+                "fitted_to": "a 1024-box (63 m) reference grid, the same fixed camera as bench mode cull's type sweep; the type grid grows past the fixed view",
+            },
+        },
+        "budget_ms": budget,
+        "threshold_basis": "p50 of the CPU frustum-cull ms per frame over the sweep's instance counts exceeds budget_ms",
+        "threshold_instances": threshold_measured,
+        "largest_within_budget": largest_within,
+        "declared_gpu_cull_threshold": declared,
+        "declared_matches_measured": threshold_measured.map(|t| t == declared).unwrap_or(false),
+        "rows": rows,
+        "gpu_rows": gpu_rows,
+        "all_gpu_rows_equal": all_equal,
     }))
 }

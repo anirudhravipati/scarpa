@@ -15,6 +15,7 @@
 
 mod bench;
 mod camera;
+mod gpucull;
 mod hover;
 mod instancing;
 mod render;

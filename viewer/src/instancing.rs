@@ -32,17 +32,24 @@ pub const LOD_MIN_PX: [f32; 2] = [48.0, 12.0];
 /// device resolution) may be culled. RQ-171: nothing >= 4 px² is ever omitted.
 pub const CULL_MAX_AREA_PX2: f64 = 1.0;
 /// The budget that sets the compute-cull threshold: the CPU frustum cull of a
-/// whole frame's instances must stay within one frame at 60 Hz. The harness
-/// sweeps the instance count with bench mode "cull" and records the count at
-/// which the CPU cull first exceeds this (RQ-171).
+/// whole frame's instances must stay within one frame at 60 Hz. Bench mode
+/// "gpucull" sweeps the instance count of one type, times the CPU cull per
+/// frame and records the count at which the CPU cull first exceeds this
+/// (RQ-171).
 pub const CPU_CULL_BUDGET_MS: f64 = 16.667;
-/// Declared switch to a GPU compute compaction + indirect draw path: the
-/// instance count at which the measured CPU cull first exceeded
-/// `CPU_CULL_BUDGET_MS`. The measured value is recorded in
-/// `docs/phase10-viewer.md` and `docs/performance.md`; the largest target
-/// model (5M triangles = 416 667 boxes) is below it, so no build path above
-/// the threshold exists — see the bench's cull sweep.
-pub const CPU_CULL_MAX_INSTANCES: usize = 4_194_304;
+/// Declared switch to the GPU compute compaction + indirect draw path
+/// (RQ-171): the first instance count in the "gpucull" bench sweep at which
+/// the CPU frustum cull of one type exceeded `CPU_CULL_BUDGET_MS` (p50 over
+/// `frames` frames, in-process, warm-up frames excluded). Measured on the
+/// Windows host of the v1b evidence run (1600x1000 dpr 1, 30 frames after 5
+/// warm-up, RTX 4050 host): the largest count within budget was 2 500 000
+/// (p50 14.5 ms) and the first count over was 3 000 000 (p50 18.2 ms)
+/// (docs/design-eval/phase10/v1b/bench-gpucull-gpu.json). An earlier sweep
+/// under heavy GPU/host contention put the crossing at 1 500 000; the
+/// threshold is the quieter-host measurement. A type whose instance count
+/// is at or above this threshold is culled on the GPU; below it the CPU
+/// cull + direct instanced draw stays in use.
+pub const GPU_CULL_THRESHOLD: usize = 3_000_000;
 
 /// One instance of a type: its origin (relative metres, the translation the
 /// type geometry is offset by) and the item index (for the id buffer).

@@ -197,6 +197,31 @@ struct EdgeTpl {
     return edge_vertex(corner, t.a.xyz + origin, t.b.xyz + origin, t.normal.xyz, t.seam.xyz, t.colour, t.width_px, inst_item, t.flags);
 }
 
+// RQ-171 GPU cull path (types above the measured CPU-cull threshold): the
+// compute shader compacts the visible instance indices per shell into `vis_g`
+// and writes the indirect draw arguments; these vertex shaders read the
+// object instance through that indirection (inst_g[vis_g[instance_index]]).
+struct InstG {
+    origin: vec3<f32>,
+    item: u32,
+};
+@group(1) @binding(0) var<storage, read> inst_g: array<InstG>;
+@group(1) @binding(1) var<storage, read> vis_g: array<u32>;
+@group(1) @binding(2) var<storage, read> edge_tpl_g: array<EdgeTpl>;
+
+@vertex fn vs_tri_inst_gpu(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) item: u32, @builtin(instance_index) ii: u32) -> TriOut {
+    let inst = inst_g[vis_g[ii]];
+    return tri_vertex(p + inst.origin, n, c, inst.item);
+}
+
+@vertex fn vs_edge_inst_gpu(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> EdgeOut {
+    let inst = inst_g[vis_g[ii]];
+    let k = vi / 6u;
+    let corner = vi % 6u;
+    let t = edge_tpl_g[k];
+    return edge_vertex(corner, t.a.xyz + inst.origin, t.b.xyz + inst.origin, t.normal.xyz, t.seam.xyz, t.colour, t.width_px, inst.item, t.flags);
+}
+
 @fragment fn fs_edge(i: EdgeOut) -> @location(0) vec4<f32> {
     let to_eye = to_eye_at(i.world);
     if (dot(normalize(i.normal), to_eye) <= 0.0) { discard; }
@@ -503,9 +528,19 @@ struct Pipelines {
     tri_inst_colour: wgpu::RenderPipeline,
     tri_inst_id: wgpu::RenderPipeline,
     edge_inst: wgpu::RenderPipeline,
+    // RQ-171 GPU cull path pipelines (compact + indirect).
+    tri_inst_gpu_colour: wgpu::RenderPipeline,
+    tri_inst_gpu_id: wgpu::RenderPipeline,
+    edge_inst_gpu: wgpu::RenderPipeline,
+    cull_classify: wgpu::ComputePipeline,
+    cull_scan: wgpu::ComputePipeline,
+    cull_scatter: wgpu::ComputePipeline,
+    cull_finish: wgpu::ComputePipeline,
     globals_layout: wgpu::BindGroupLayout,
     ui_layout: wgpu::BindGroupLayout,
     inst_layout: wgpu::BindGroupLayout,
+    gpu_inst_layout: wgpu::BindGroupLayout,
+    cull_layout: wgpu::BindGroupLayout,
 }
 
 const TRI_ATTRS: [wgpu::VertexAttribute; 4] = [
@@ -534,7 +569,7 @@ const UI_ATTRS: [wgpu::VertexAttribute; 3] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 2 },
 ];
 
-fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule) -> Pipelines {
+fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, cull_shader: &wgpu::ShaderModule) -> Pipelines {
     let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("globals-layout"),
         entries: &[wgpu::BindGroupLayoutEntry {
@@ -569,6 +604,101 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule) -> Pipeli
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
             count: None,
         }],
+    });
+    // RQ-171 GPU cull path: group(1) carries the instance storage buffer (0),
+    // the compacted visible-instance index list of one shell (1) and that
+    // shell's edge templates (2) — all read-only storage.
+    let gpu_inst_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("gpu-inst-layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+        ],
+    });
+    let cull_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("cull-layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 7,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 8,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+        ],
+    });
+    let gpu_inst_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("gpu-inst-pl"),
+        bind_group_layouts: &[Some(&globals_layout), Some(&gpu_inst_layout)],
+        immediate_size: 0,
+    });
+    let cull_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("cull-pl"),
+        bind_group_layouts: &[Some(&cull_layout)],
+        immediate_size: 0,
     });
     let globals_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("globals-pl"),
@@ -624,10 +754,30 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule) -> Pipeli
     let ui_buf = [Some(ui_layout_vb)];
     let tri_inst_buf = [Some(tri_layout.clone()), Some(inst_vb.clone())];
     let edge_inst_buf = [Some(inst_vb)];
+    let tri_gpu_buf = [Some(tri_layout.clone())];
+    let compute = |label: &str, entry: &str| -> wgpu::ComputePipeline {
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(label),
+            layout: Some(&cull_pl),
+            module: cull_shader,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        })
+    };
     Pipelines {
         tri_inst_colour: pipeline("tri-inst-colour", &inst_pl_tri, &tri_inst_buf, "vs_tri_inst", "fs_tri", wgpu::TextureFormat::Rgba8Unorm, None, Some(depth(true, wgpu::CompareFunction::Less))),
         tri_inst_id: pipeline("tri-inst-id", &inst_pl_tri, &tri_inst_buf, "vs_tri_inst", "fs_id", wgpu::TextureFormat::R32Uint, None, Some(depth(true, wgpu::CompareFunction::Less))),
         edge_inst: pipeline("edge-inst", &inst_pl_edge, &edge_inst_buf, "vs_edge_inst", "fs_edge", wgpu::TextureFormat::Rgba8Unorm, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(true, wgpu::CompareFunction::Less))),
+        tri_inst_gpu_colour: pipeline("tri-inst-gpu-colour", &gpu_inst_pl, &tri_gpu_buf, "vs_tri_inst_gpu", "fs_tri", wgpu::TextureFormat::Rgba8Unorm, None, Some(depth(true, wgpu::CompareFunction::Less))),
+        tri_inst_gpu_id: pipeline("tri-inst-gpu-id", &gpu_inst_pl, &tri_gpu_buf, "vs_tri_inst_gpu", "fs_id", wgpu::TextureFormat::R32Uint, None, Some(depth(true, wgpu::CompareFunction::Less))),
+        edge_inst_gpu: pipeline("edge-inst-gpu", &gpu_inst_pl, &[], "vs_edge_inst_gpu", "fs_edge", wgpu::TextureFormat::Rgba8Unorm, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(true, wgpu::CompareFunction::Less))),
+        cull_classify: compute("cull-classify", "cs_classify"),
+        cull_scan: compute("cull-scan", "cs_scan"),
+        cull_scatter: compute("cull-scatter", "cs_scatter"),
+        cull_finish: compute("cull-finish", "cs_finish"),
+        gpu_inst_layout,
+        cull_layout,
         inst_layout,
         tri_colour: pipeline("tri-colour", &globals_pl, &tri_buf, "vs_tri", "fs_tri", wgpu::TextureFormat::Rgba8Unorm, None, Some(depth(true, wgpu::CompareFunction::Less))),
         tri_id: pipeline("tri-id", &globals_pl, &tri_buf, "vs_tri", "fs_id", wgpu::TextureFormat::R32Uint, None, Some(depth(true, wgpu::CompareFunction::Less))),
@@ -646,6 +796,54 @@ pub struct InstShellDraw {
     pub edge: Option<(wgpu::Buffer, u32, wgpu::BindGroup)>,
     pub inst: Option<(wgpu::Buffer, u32)>,
     pub visible_count: u32,
+}
+
+/// One LOD shell of a type whose cull runs on the GPU: the shell geometry,
+/// the compacted visible-instance list the compute shader fills, and the
+/// group(1) bind group that exposes the instance storage buffer, that list
+/// and the shell's edge templates to the vertex shaders.
+pub struct InstGpuShell {
+    pub tri: Option<(wgpu::Buffer, u32)>,
+    pub edge: Option<(wgpu::Buffer, u32)>,
+    pub vis: wgpu::Buffer,
+    pub bg: wgpu::BindGroup,
+}
+
+/// One instanced type whose frustum cull, compaction and indirect arguments
+/// run in the compute shader (RQ-171: a type at or above the measured
+/// `instancing::GPU_CULL_THRESHOLD` instances).
+pub struct InstGpuType {
+    pub insts: wgpu::Buffer,
+    pub n: u32,
+    pub shells: Vec<InstGpuShell>,
+    /// 3 shells x [tri record, edge record] x 4 u32 indirect words (96 bytes).
+    pub args: wgpu::Buffer,
+    pub tmp: wgpu::Buffer,
+    /// Per-workgroup per-shell visible counts (4 u32 per workgroup).
+    pub counts: wgpu::Buffer,
+    /// Exclusive block offsets per shell plus the totals row.
+    pub offsets: wgpu::Buffer,
+    pub uniform: wgpu::Buffer,
+    pub cull_bg: wgpu::BindGroup,
+}
+
+/// Readback of one GPU-culled type after a frame.
+pub struct InstGpuReadback {
+    pub args: [u32; 24],
+    pub visible: [Vec<u32>; 3],
+}
+
+/// How `prepare_render_cull` picks the cull path per instanced type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CullPath {
+    /// RQ-171 default: the compute cull only for types with at least
+    /// `instancing::GPU_CULL_THRESHOLD` instances, CPU cull below it.
+    Auto,
+    /// Force the CPU frustum cull + direct instanced draw at every count
+    /// (the reference the bench compares the GPU path against).
+    ForceCpu,
+    /// Force the compute cull + indirect draw at every count.
+    ForceGpu,
 }
 
 /// One prepared capture ready to render frames.
@@ -676,9 +874,15 @@ pub struct PreparedRender {
     pub ui_buf: Option<(wgpu::Buffer, u32)>,
     pub ui_vertex_count: u32,
     pub inst_shells: Vec<InstShellDraw>,
+    pub inst_gpu: Vec<InstGpuType>,
     pub instanced_types: usize,
     pub instanced_instances: u64,
     pub instanced_draws: u64,
+    /// Types (and their input instance count) drawn through the compute cull
+    /// + indirect draw path, and the draw calls they issue.
+    pub gpu_types: usize,
+    pub gpu_instances: u64,
+    pub gpu_draws: u64,
     pub draw_calls: u64,
 }
 
@@ -695,12 +899,139 @@ fn make_buf(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, usage: wgpu
     buf
 }
 
+/// RQ-171 GPU cull path: build the instance storage buffer, the per-shell
+/// compacted-index buffers, the indirect arguments buffer and the compute
+/// bind group of one type. Returns the type's GPU resources and the number of
+/// draw calls its indirect draws add (triangle: id + colour, edge: colour).
+fn build_gpu_type(device: &wgpu::Device, queue: &wgpu::Queue, pipelines: &Pipelines, culler: &Culler, ty: &InstType) -> (InstGpuType, u64) {
+    let n = ty.instances.len() as u32;
+    let insts = make_buf(device, queue, "gpu-insts", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&ty.instances));
+    let nshells = ty.shells.len().min(3);
+    let mut vc_tri = [0u32; 4];
+    let mut vc_edge = [0u32; 4];
+    for (si, shell) in ty.shells.iter().enumerate().take(3) {
+        vc_tri[si] = shell.tri_verts.len() as u32;
+        vc_edge[si] = (shell.edge_base.len() * 6) as u32;
+    }
+    let mut vis_bufs: Vec<wgpu::Buffer> = Vec::with_capacity(3);
+    for si in 0..3 {
+        let size = if si < nshells { (n as u64) * 4 } else { 4 };
+        vis_bufs.push(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("gpu-vis"),
+            size: size.max(4),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        }));
+    }
+    let args = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("gpu-args"),
+        size: crate::gpucull::ARGS_BYTES,
+        usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let tmp = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("gpu-cull-tmp"),
+        size: crate::gpucull::tmp_bytes(n).max(4),
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
+    let counts = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("gpu-cull-counts"),
+        size: crate::gpucull::counts_bytes(n),
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
+    let offsets = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("gpu-cull-offsets"),
+        size: crate::gpucull::offsets_bytes(n),
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
+    let u = crate::gpucull::CullU::new(culler, ty, nshells as u32, vc_tri, vc_edge);
+    let uniform = make_buf(device, queue, "gpu-cull-u", wgpu::BufferUsages::UNIFORM, bytemuck::bytes_of(&u));
+    let cull_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("gpu-cull-bg"),
+        layout: &pipelines.cull_layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: insts.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: vis_bufs[0].as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: vis_bufs[1].as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: vis_bufs[2].as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 5, resource: args.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 6, resource: tmp.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 7, resource: counts.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 8, resource: offsets.as_entire_binding() },
+        ],
+    });
+    // A shell without edges still binds a storage buffer at binding 2 (unused
+    // by the triangle vertex shader; a type with edges binds its templates).
+    let dummy = make_buf(device, queue, "gpu-edge-dummy", wgpu::BufferUsages::STORAGE, &[0u8; 96]);
+    let mut shells: Vec<InstGpuShell> = Vec::with_capacity(nshells);
+    let mut draws: u64 = 0;
+    for (si, shell) in ty.shells.iter().enumerate().take(3) {
+        let tri = if shell.tri_verts.is_empty() {
+            None
+        } else {
+            Some((make_buf(device, queue, "gpu-inst-tri", vbuf_usage(), bytemuck::cast_slice(&shell.tri_verts)), shell.tri_verts.len() as u32))
+        };
+        let (edge, edge_buf) = if shell.edge_base.is_empty() {
+            (None, None)
+        } else {
+            let tpl: Vec<EdgeTpl> = shell.edge_base.iter().map(EdgeTpl::from_inst).collect();
+            let eb = make_buf(device, queue, "gpu-inst-edge-tpl", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&tpl));
+            (Some((eb.clone(), (shell.edge_base.len() * 6) as u32)), Some(eb))
+        };
+        let tpl_ref = edge_buf.as_ref().unwrap_or(&dummy);
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("gpu-inst-bg"),
+            layout: &pipelines.gpu_inst_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: insts.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: vis_bufs[si].as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: tpl_ref.as_entire_binding() },
+            ],
+        });
+        if tri.is_some() {
+            draws += 2;
+        }
+        if edge.is_some() {
+            draws += 1;
+        }
+        shells.push(InstGpuShell { tri, edge, vis: vis_bufs[si].clone(), bg });
+    }
+    (InstGpuType { insts, n, shells, args, tmp, counts, offsets, uniform, cull_bg }, draws)
+}
+
+fn vbuf_usage() -> wgpu::BufferUsages {
+    wgpu::BufferUsages::VERTEX
+}
+
 pub struct FrameTargets<'a> {
     pub globals: Globals,
     pub adapter_kind: &'a str,
 }
 
 pub fn prepare_render(
+    req: &Request,
+    scn1: &Scn1,
+    projector: &Projector,
+    mesh: &MeshData,
+    types: &[InstType],
+    ui_verts: &[UiVertex],
+    atlas_pixels: &[u8],
+    atlas_w: u32,
+    atlas_h: u32,
+    adapter_want: &str,
+    start: Instant,
+) -> Result<(PreparedRender, f64), RenderFailure> {
+    prepare_render_cull(req, scn1, projector, mesh, types, ui_verts, atlas_pixels, atlas_w, atlas_h, adapter_want, start, CullPath::Auto)
+}
+
+/// RQ-171: `cull_path` selects the CPU or GPU cull per instanced type; the
+/// product path is `CullPath::Auto` (GPU compute cull + indirect draw only at
+/// or above the measured `instancing::GPU_CULL_THRESHOLD` instances).
+pub fn prepare_render_cull(
     req: &Request,
     _scn1: &Scn1,
     projector: &Projector,
@@ -712,6 +1043,7 @@ pub fn prepare_render(
     atlas_h: u32,
     adapter_want: &str,
     start: Instant,
+    cull_path: CullPath,
 ) -> Result<(PreparedRender, f64), RenderFailure> {
     let instance = new_instance();
     let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
@@ -814,7 +1146,19 @@ pub fn prepare_render(
         if let Some(e) = scope_err { msg.push_str(&format!("{e}")); }
         return Err(RenderFailure::Failed(format!("shader compile failed: {msg}")));
     }
-    let pipelines = build_pipelines(&device, &shader);
+    let cull_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let cull_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("scarpa-viewer-cull"), source: wgpu::ShaderSource::Wgsl(crate::gpucull::CULL_SHADER.into()) });
+    let cull_info = pollster::block_on(cull_shader.get_compilation_info());
+    let cull_scope_err = pollster::block_on(cull_scope.pop());
+    if !cull_info.messages.is_empty() || cull_scope_err.is_some() {
+        let mut msg = String::new();
+        for m in &cull_info.messages {
+            msg.push_str(&format!("[{:?} {:?}] {}; ", m.message_type, m.location, m.message));
+        }
+        if let Some(e) = cull_scope_err { msg.push_str(&format!("{e}")); }
+        return Err(RenderFailure::Failed(format!("cull shader compile failed: {msg}")));
+    }
+    let pipelines = build_pipelines(&device, &shader, &cull_shader);
 
     let colour_to_linear = |c: [u8; 4]| -> [f32; 4] { [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0] };
     let field = colour_to_linear(crate::text::parse_hex_colour("#F1EEE7"));
@@ -875,12 +1219,29 @@ pub fn prepare_render(
     let ui_buf = if ui_verts.is_empty() { None } else { Some((make_buf(&device, &queue, "ui", vbuf, bytemuck::cast_slice(ui_verts)), ui_verts.len() as u32)) };
     // ---- RQ-171 instanced draws: CPU frustum cull per type, one draw per LOD
     // shell of visible instances; everything else stays in the merged mesh.
+    // Types at or above the measured GPU_CULL_THRESHOLD (or forced by the
+    // bench) take the compute cull + indirect draw path instead.
     let mut inst_shells: Vec<InstShellDraw> = Vec::new();
+    let mut inst_gpu: Vec<InstGpuType> = Vec::new();
     let mut instanced_instances: u64 = 0;
     let mut instanced_draws: u64 = 0;
+    let mut gpu_instances: u64 = 0;
+    let mut gpu_draws: u64 = 0;
     if !types.is_empty() {
         let culler = Culler::new(projector, vp_w_px, vp_h_px);
         for ty in types {
+            let use_gpu = match cull_path {
+                CullPath::ForceGpu => true,
+                CullPath::ForceCpu => false,
+                CullPath::Auto => ty.instances.len() >= crate::instancing::GPU_CULL_THRESHOLD,
+            };
+            if use_gpu && !ty.instances.is_empty() {
+                let (gt, draws) = build_gpu_type(&device, &queue, &pipelines, &culler, ty);
+                gpu_instances += ty.instances.len() as u64;
+                gpu_draws += draws;
+                inst_gpu.push(gt);
+                continue;
+            }
             let mut vis: [Vec<Inst>; 3] = [Vec::new(), Vec::new(), Vec::new()];
             cull_type_cpu(&culler, ty, &mut vis, false);
             for (si, shell) in ty.shells.iter().enumerate() {
@@ -917,7 +1278,7 @@ pub fn prepare_render(
             }
         }
     }
-    let mut draw_calls: u64 = instanced_draws;
+    let mut draw_calls: u64 = instanced_draws + gpu_draws;
     if tri_buf.is_some() { draw_calls += 1; }
     if sel_tint_buf.is_some() { draw_calls += 1; }
     if hov_tint_buf.is_some() { draw_calls += 1; }
@@ -953,9 +1314,13 @@ pub fn prepare_render(
         ui_buf,
         ui_vertex_count: ui_verts.len() as u32,
         inst_shells,
+        gpu_types: inst_gpu.len(),
+        inst_gpu,
         instanced_types: types.len(),
         instanced_instances,
         instanced_draws,
+        gpu_instances,
+        gpu_draws,
         draw_calls,
     };
     let load_ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -980,8 +1345,48 @@ fn layout_viewport(req: &Request) -> [f64; 4] {
 impl PreparedRender {
     pub fn encode_frame(&self, write: bool) -> wgpu::CommandBuffer {
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        // ---- RQ-171 GPU cull passes: zero counters, classify + compact every
+        // instance of each GPU-path type, write the indirect draw arguments.
+        // Four passes so the storage writes of one stage are ordered before
+        // the next stage reads them: classify (per-instance shell + per-block
+        // counts), scan (block offsets and totals), scatter (compacted,
+        // ascending-index lists), finish (indirect arguments).
+        if !self.inst_gpu.is_empty() {
+            {
+                let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("cull-classify"), timestamp_writes: None });
+                cp.set_pipeline(&self.pipelines.cull_classify);
+                for gt in &self.inst_gpu {
+                    cp.set_bind_group(0, &gt.cull_bg, &[]);
+                    cp.dispatch_workgroups(crate::gpucull::blocks(gt.n), 1, 1);
+                }
+            }
+            {
+                let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("cull-scan"), timestamp_writes: None });
+                cp.set_pipeline(&self.pipelines.cull_scan);
+                for gt in &self.inst_gpu {
+                    cp.set_bind_group(0, &gt.cull_bg, &[]);
+                    cp.dispatch_workgroups(1, 1, 1);
+                }
+            }
+            {
+                let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("cull-scatter"), timestamp_writes: None });
+                cp.set_pipeline(&self.pipelines.cull_scatter);
+                for gt in &self.inst_gpu {
+                    cp.set_bind_group(0, &gt.cull_bg, &[]);
+                    cp.dispatch_workgroups(crate::gpucull::blocks(gt.n), 1, 1);
+                }
+            }
+            {
+                let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("cull-finish"), timestamp_writes: None });
+                cp.set_pipeline(&self.pipelines.cull_finish);
+                for gt in &self.inst_gpu {
+                    cp.set_bind_group(0, &gt.cull_bg, &[]);
+                    cp.dispatch_workgroups(1, 1, 1);
+                }
+            }
+        }
         // ---- id pass (viewport-sized, R32Uint, item index + 1, 0 = none) ----
-        if self.tri_buf.is_some() || !self.inst_shells.is_empty() {
+        if self.tri_buf.is_some() || !self.inst_shells.is_empty() || !self.inst_gpu.is_empty() {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("id-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1009,6 +1414,16 @@ impl PreparedRender {
                     pass.draw(0..*vc, 0..*n);
                 }
             }
+            for gt in &self.inst_gpu {
+                for (si, sh) in gt.shells.iter().enumerate() {
+                    if let Some((tb, _)) = &sh.tri {
+                        pass.set_pipeline(&self.pipelines.tri_inst_gpu_id);
+                        pass.set_bind_group(1, &sh.bg, &[]);
+                        pass.set_vertex_buffer(0, tb.slice(..));
+                        pass.draw_indirect(&gt.args, (si * 32) as u64);
+                    }
+                }
+            }
         }
         // ---- colour pass: clear to the field colour, 3D into the viewport ----
         let field = crate::text::parse_hex_colour("#F1EEE7");
@@ -1030,7 +1445,7 @@ impl PreparedRender {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.globals_bg, &[]);
-            if self.tri_buf.is_some() || !self.inst_shells.is_empty() {
+            if self.tri_buf.is_some() || !self.inst_shells.is_empty() || !self.inst_gpu.is_empty() {
                 pass.set_viewport(self.vp_px[0] as f32, self.vp_px[1] as f32, self.vp_px[2] as f32, self.vp_px[3] as f32, 0.0, 1.0);
                 pass.set_scissor_rect(self.vp_px[0], self.vp_px[1], self.vp_px[2], self.vp_px[3]);
                 if let Some(tb) = &self.tri_buf {
@@ -1074,6 +1489,24 @@ impl PreparedRender {
                         pass.draw(0..*vc, 0..*n);
                     }
                 }
+                // RQ-171 GPU cull path: one indirect draw per (type, shell)
+                // triangle set and edge set; the instance count and range are
+                // the compacted arguments the compute shader wrote.
+                for gt in &self.inst_gpu {
+                    for (si, sh) in gt.shells.iter().enumerate() {
+                        if let Some((tb, _)) = &sh.tri {
+                            pass.set_pipeline(&self.pipelines.tri_inst_gpu_colour);
+                            pass.set_bind_group(1, &sh.bg, &[]);
+                            pass.set_vertex_buffer(0, tb.slice(..));
+                            pass.draw_indirect(&gt.args, (si * 32) as u64);
+                        }
+                        if sh.edge.is_some() {
+                            pass.set_pipeline(&self.pipelines.edge_inst_gpu);
+                            pass.set_bind_group(1, &sh.bg, &[]);
+                            pass.draw_indirect(&gt.args, (si * 32 + 16) as u64);
+                        }
+                    }
+                }
                 pass.set_scissor_rect(0, 0, self.width_px, self.height_px);
             }
         }
@@ -1100,6 +1533,27 @@ impl PreparedRender {
         }
         let _ = write;
         enc.finish()
+    }
+
+    /// RQ-171: read back the indirect arguments and the compacted visible
+    /// instance indices of every GPU-culled type. Call after a frame has been
+    /// submitted and awaited so the compute cull results are in the buffers.
+    pub fn read_gpu_cull(&self) -> Result<Vec<InstGpuReadback>, RenderFailure> {
+        let mut out: Vec<InstGpuReadback> = Vec::with_capacity(self.inst_gpu.len());
+        for gt in &self.inst_gpu {
+            let words = crate::gpucull::read_u32(&self.device, &self.queue, &gt.args, 0, 24).map_err(RenderFailure::Failed)?;
+            let mut args = [0u32; 24];
+            args[..words.len().min(24)].copy_from_slice(&words[..words.len().min(24)]);
+            let mut visible: [Vec<u32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+            for si in 0..gt.shells.len().min(3) {
+                let c = args[si * 8 + 1] as usize;
+                if c > 0 {
+                    visible[si] = crate::gpucull::read_u32(&self.device, &self.queue, &gt.shells[si].vis, 0, c).map_err(RenderFailure::Failed)?;
+                }
+            }
+            out.push(InstGpuReadback { args, visible });
+        }
+        Ok(out)
     }
 
     /// Render `frames` recorded frames after 10 warm-up frames; the last frame
