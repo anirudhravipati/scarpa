@@ -78,12 +78,12 @@ Fixture: `examples/ordinary-house.scarpa` (building `ordinary-house`), view
 | SC-NOTES | 18 | 0.18 | notes | 1 |
 | 0 | -3 (Default) | — | DXF layer 0 | 0 |
 
-  The 0.50 mm entry of RQ-009's declared table is not used by this plan's sheet output (in `src/render.blood` it appears only on the screen-only path; sheet weights are 0.13 / 0.18 / 0.25 / 0.35).
+  The 0.50 mm sheet-border weight is not used by a view-only DXF (no sheet frame is written); it belongs to sheet output (`src/sheet.blood` draws the sheet page border at 0.50 mm; `docs/phase9-issuable-set.md` records "border 0.50"). `src/render.blood`'s screen path uses 1.2 px; the sheet view weights are 0.13 / 0.18 / 0.25 / 0.35.
 - **Entities** (284): `LINE` 30, `LWPOLYLINE` 227, `ARC` 2, `CIRCLE` 7, `TEXT` 18.
   - plan polygons (227) → closed LWPOLYLINE on the role layer: section-layer 35, projected-field 1, cut-poche 191;
-  - grid axes (7) → LINE on `DASHED`, grid bubbles (7) → CIRCLE r=280 mm + centred TEXT (2.8 mm at 1:100);
+  - grid axes (7) → LINE on `DASHED`, grid bubbles (7) → CIRCLE r=280 mm (2.8 mm at 1:100) + centred TEXT at 2.5 mm;
   - door swings (2) → LINE + ARC (r = leaf length, turn in XDATA); window reveals (2) → LINEs; space tags (3) → centred TEXT; view markers (5) → LINE + TEXT; dimensions (2) → LINE + TEXT linework; register clause → one TEXT on `SC-NOTES` below the plan.
-  - Text height 250 mm (2.5 mm at 1:100); style `Standard`, font `txt`.
+  - Text height 250 mm (2.5 mm at 1:100) for all 18 TEXT entities, bubble labels included; one `STYLE` record: `Standard`, font `txt`, default height 2.5 mm (group 42 = 2.500).
 - **XDATA** (`APPID SCARPA`, one per entity, 2155 values): polygons carry `role`, `face`, `entity`, `item`, `material`, `colour`, `hatch`, `hatch_class`, `outline_hidden`; annotations carry `kind`, `label`, `opening`, `turn`; the notes TEXT carries the provenance DXF has no field for: `building`, `view`, `level`, `design_hash`, `design_digest`, `register`, `register_line`, `exact_prismatic`, `arc_count`. Longest value 76 chars (group 1000 allows 255 bytes; the writer chunks at 200).
 - **Non-ASCII text** (`m²`, `—`) is written as `\U+XXXX` escapes — the AC1015 code-page convention; ezdxf and FreeCAD both decode it.
 
@@ -137,7 +137,7 @@ on both sides: LINE 30, LWPOLYLINE 227, ARC 2, CIRCLE 7, TEXT 18.
 entities; 18 declared layers with the weights above (ezdxf additionally shows
 a `Defpoints` layer it materialises itself — there is no Defpoints record in
 the file); 18 texts decode, 4 of them (`3 × m²`, `1 × —`) carried as
-`\U+XXXX`; 2155 XDATA values, longest 76 chars.
+`\U+XXXX` — 5 escape tokens in the file in all, the fifth being `register_line=` in the notes XDATA; 2155 XDATA values, longest 76 chars.
 
 **FreeCAD 26.3.0** (`logs/freecad.log`): reads AC1015, cp1252,
 `File units: Millimeters (from $INSUNITS)`, 284 entities (ARC 2, CIRCLE 7,
@@ -167,6 +167,7 @@ LINE 30, LWPOLYLINE 227, TEXT 18), 266 `Part::Feature` + 18 text objects +
 | Dimensions | LINE + TEXT linework on `SC-ANNO-DIMENSION` | **not** associative `DIMENSION` entities / DIMSTYLE / blocks; not editable as dimensions |
 | Blocks / symbols | none (grid bubbles are CIRCLE + TEXT) | no reusable BLOCK/INSERT definitions |
 | Line types | only Continuous + one hard-coded DASHED (2 / −1 mm) | no declared linetype table; hidden/centre lines not modelled |
+| Typography | one `STYLE Standard`, font `txt` (default height 2.5 mm); all 18 `TEXT` at height 250 (the 7 bubble `CIRCLE` radii are 280); no titleblock | no declared sheet font stack (`'Segoe UI', 'Helvetica Neue', Arial, sans-serif`) and no titleblock / type hierarchy (2.5 / 3.0 / 3.5 / 6.0 / 9.0 mm) — a DXF reader substitutes fonts |
 | Sheets, paper space, plot settings | none (model space only) | no layouts, no page setup, no plot-style table (consistent with RQ-009) |
 | 3D content, other views, schedules, boxes, regions | not written | one DXF is one plan view; nothing else |
 | References / xrefs (RQ-131) | not written | out of scope of this spike |
