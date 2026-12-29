@@ -4,7 +4,7 @@
 //! the neighbour faces away), hover/selected/clip indicators, chrome overlay.
 
 use crate::camera::Projector;
-use crate::instancing::{cull_type_cpu, Culler, EdgeTpl, Inst, InstType};
+use crate::instancing::{cull_type_cpu, Culler, Inst, InstType};
 use crate::request::Request;
 use crate::scn1::{face_group_name, is_cut_role, Scn1};
 use crate::text::{hex_f32, UiVertex};
@@ -49,6 +49,30 @@ fn depth_of_t(t: f32) -> f32 {
     return (t - G.params.y) / (G.params.z - G.params.y);
 }
 
+// RQ-171 exact world reconstruction. A type template stores each vertex
+// offset from the exemplar origin as a double-float (hi + lo, 48 bits), and
+// every instance stores its origin the same way. The double-double sum below
+// rounds to f32 once and reproduces the merged-mesh vertex position bit for
+// bit (fl32(rel_m) for the item's own vertex), so an instanced draw
+// rasterises to the same pixels as the same triangle in the merged buffer.
+fn two_sum(a: f32, b: f32) -> vec2<f32> {
+    let s = a + b;
+    let bb = s - a;
+    let e = (a - (s - bb)) + (b - bb);
+    return vec2<f32>(s, e);
+}
+
+fn dd_add(hi: f32, lo: f32, ohi: f32, olo: f32) -> f32 {
+    let p = two_sum(hi, ohi);
+    let q = two_sum(lo, olo);
+    let r = two_sum(p.x, q.x);
+    return r.x + (r.y + (p.y + q.y));
+}
+
+fn dd_vec(hi: vec3<f32>, lo: vec3<f32>, ohi: vec3<f32>, olo: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(dd_add(hi.x, lo.x, ohi.x, olo.x), dd_add(hi.y, lo.y, ohi.y, olo.y), dd_add(hi.z, lo.z, ohi.z, olo.z));
+}
+
 struct TriOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) normal: vec3<f32>,
@@ -74,8 +98,8 @@ fn tri_vertex(p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, item: u32) -> TriOut {
 // RQ-171 instanced triangle: the type geometry is per vertex (locations 0-3),
 // the instance origin and item index come from the instance-rate buffer
 // (locations 4-5).
-@vertex fn vs_tri_inst(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) item: u32, @location(4) origin: vec3<f32>, @location(5) inst_item: u32) -> TriOut {
-    return tri_vertex(p + origin, n, c, inst_item);
+@vertex fn vs_tri_inst(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) item: u32, @location(6) p_lo: vec3<f32>, @location(4) origin: vec3<f32>, @location(5) inst_item: u32, @location(7) origin_lo: vec3<f32>) -> TriOut {
+    return tri_vertex(dd_vec(p, p_lo, origin, origin_lo), n, c, inst_item);
 }
 
 @fragment fn fs_tri(i: TriOut) -> @location(0) vec4<f32> {
@@ -180,6 +204,8 @@ fn edge_vertex(vi: u32, a: vec3<f32>, b: vec3<f32>, normal: vec3<f32>, seam: vec
 struct EdgeTpl {
     a: vec4<f32>,
     b: vec4<f32>,
+    a_lo: vec4<f32>,
+    b_lo: vec4<f32>,
     normal: vec4<f32>,
     seam: vec4<f32>,
     colour: vec4<f32>,
@@ -190,11 +216,13 @@ struct EdgeTpl {
 };
 @group(1) @binding(3) var<storage, read> edge_tpl: array<EdgeTpl>;
 
-@vertex fn vs_edge_inst(@builtin(vertex_index) vi: u32, @location(4) origin: vec3<f32>, @location(5) inst_item: u32) -> EdgeOut {
+@vertex fn vs_edge_inst(@builtin(vertex_index) vi: u32, @location(4) origin: vec3<f32>, @location(5) inst_item: u32, @location(7) origin_lo: vec3<f32>) -> EdgeOut {
     let k = vi / 6u;
     let corner = vi % 6u;
     let t = edge_tpl[k];
-    return edge_vertex(corner, t.a.xyz + origin, t.b.xyz + origin, t.normal.xyz, t.seam.xyz, t.colour, t.width_px, inst_item, t.flags);
+    let a = dd_vec(t.a.xyz, t.a_lo.xyz, origin, origin_lo);
+    let b = dd_vec(t.b.xyz, t.b_lo.xyz, origin, origin_lo);
+    return edge_vertex(corner, a, b, t.normal.xyz, t.seam.xyz, t.colour, t.width_px, inst_item, t.flags);
 }
 
 // RQ-171 GPU cull path (types above the measured CPU-cull threshold): the
@@ -204,14 +232,16 @@ struct EdgeTpl {
 struct InstG {
     origin: vec3<f32>,
     item: u32,
+    origin_lo: vec3<f32>,
+    pad: u32,
 };
 @group(1) @binding(0) var<storage, read> inst_g: array<InstG>;
 @group(1) @binding(1) var<storage, read> vis_g: array<u32>;
 @group(1) @binding(2) var<storage, read> edge_tpl_g: array<EdgeTpl>;
 
-@vertex fn vs_tri_inst_gpu(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) item: u32, @builtin(instance_index) ii: u32) -> TriOut {
+@vertex fn vs_tri_inst_gpu(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) item: u32, @location(6) p_lo: vec3<f32>, @builtin(instance_index) ii: u32) -> TriOut {
     let inst = inst_g[vis_g[ii]];
-    return tri_vertex(p + inst.origin, n, c, inst.item);
+    return tri_vertex(dd_vec(p, p_lo, inst.origin, inst.origin_lo), n, c, inst.item);
 }
 
 @vertex fn vs_edge_inst_gpu(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> EdgeOut {
@@ -219,7 +249,9 @@ struct InstG {
     let k = vi / 6u;
     let corner = vi % 6u;
     let t = edge_tpl_g[k];
-    return edge_vertex(corner, t.a.xyz + inst.origin, t.b.xyz + inst.origin, t.normal.xyz, t.seam.xyz, t.colour, t.width_px, inst.item, t.flags);
+    let a = dd_vec(t.a.xyz, t.a_lo.xyz, inst.origin, inst.origin_lo);
+    let b = dd_vec(t.b.xyz, t.b_lo.xyz, inst.origin, inst.origin_lo);
+    return edge_vertex(corner, a, b, t.normal.xyz, t.seam.xyz, t.colour, t.width_px, inst.item, t.flags);
 }
 
 @fragment fn fs_edge(i: EdgeOut) -> @location(0) vec4<f32> {
@@ -293,6 +325,9 @@ pub struct TriVertex {
     pub colour: [f32; 4],
     pub item: u32,
     pub pad: u32,
+    /// RQ-171: low part of a type template's local position (double-float
+    /// with `pos`); zero for merged-mesh vertices, which are absolute.
+    pub pos_lo: [f32; 3],
 }
 
 #[repr(C)]
@@ -317,6 +352,12 @@ pub struct MeshData {
     pub edge_sel: Vec<EdgeInst>,
     pub edge_hov: Vec<EdgeInst>,
     pub triangles: usize,
+    /// RQ-171: true when `edge_base` holds every item's edges (in item
+    /// order), so the instanced shells build no edge resources of their own
+    /// (see `PreparedRender::merged_edges_cover`). False only for a synthetic
+    /// mesh that has no edges at all (the scale bench), whose instances are
+    /// therefore drawn with their instanced edge templates.
+    pub edges_all_items: bool,
 }
 
 fn unit3(m: [i64; 3]) -> [f32; 3] {
@@ -346,8 +387,11 @@ pub fn build_mesh(scn1: &Scn1, req: &Request) -> MeshData {
     build_mesh_masked(scn1, req, None)
 }
 
-/// RQ-171: `skip` marks items that the instanced path draws, so they leave
-/// the merged mesh; every other item is built exactly as before.
+/// RQ-171: `skip` marks items whose triangles the instanced path draws, so
+/// their triangles leave the merged mesh; every other item is built exactly
+/// as before. Edges are never skipped: they stay in the merged buffer for
+/// every item in item order, which is the order the pre-instancing reference
+/// drew them in, so coincident edges blend exactly as the reference does.
 pub fn build_mesh_masked(scn1: &Scn1, req: &Request, skip: Option<&[bool]>) -> MeshData {
     let dpr = req.dpr as f32;
     let cut_active = req.scene.cut_active;
@@ -364,6 +408,7 @@ pub fn build_mesh_masked(scn1: &Scn1, req: &Request, skip: Option<&[bool]>) -> M
         edge_sel: Vec::new(),
         edge_hov: Vec::new(),
         triangles: scn1.triangles.len(),
+        edges_all_items: true,
     };
     for t in &scn1.triangles {
         if skip.map(|m| m[t.item as usize]).unwrap_or(false) {
@@ -376,7 +421,7 @@ pub fn build_mesh_masked(scn1: &Scn1, req: &Request, skip: Option<&[bool]>) -> M
         let is_hov = hover_id.map(|h| h == it.item_id).unwrap_or(false);
         for k in 0..3 {
             let p = scn1.rel_m[t.v[k] as usize];
-            let v = TriVertex { pos: [p[0] as f32, p[1] as f32, p[2] as f32], normal: n, colour: col, item: t.item, pad: 0 };
+            let v = TriVertex { pos: [p[0] as f32, p[1] as f32, p[2] as f32], normal: n, colour: col, item: t.item, pad: 0, pos_lo: [0.0, 0.0, 0.0] };
             mesh.tri_verts.push(v);
             if is_sel {
                 mesh.tint_sel.push(TriVertex { colour: sel_rgb, ..v });
@@ -402,9 +447,6 @@ pub fn build_mesh_masked(scn1: &Scn1, req: &Request, skip: Option<&[bool]>) -> M
         }
     };
     for e in &scn1.edges {
-        if skip.map(|m| m[e.item as usize]).unwrap_or(false) {
-            continue;
-        }
         let it = &scn1.items[e.item as usize];
         let is_sel = selected.iter().any(|s| *s == it.item_id);
         let is_hov = hover_id.map(|h| h == it.item_id).unwrap_or(false);
@@ -559,9 +601,19 @@ const EDGE_ATTRS: [wgpu::VertexAttribute; 8] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 68, shader_location: 6 },
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 72, shader_location: 7 },
 ];
-const INST_ATTRS: [wgpu::VertexAttribute; 2] = [
+/// RQ-171: type-template triangles also carry the low part of the local
+/// position at location 6 (the merged pipelines above never read it).
+const TRI_TPL_ATTRS: [wgpu::VertexAttribute; 5] = [
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 24, shader_location: 2 },
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 40, shader_location: 3 },
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 48, shader_location: 6 },
+];
+const INST_ATTRS: [wgpu::VertexAttribute; 3] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 4 },
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 12, shader_location: 5 },
+    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 16, shader_location: 7 },
 ];
 const UI_ATTRS: [wgpu::VertexAttribute; 3] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 0 },
@@ -749,12 +801,13 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, cull_shad
             cache: None,
         })
     };
-    let tri_buf = [Some(tri_layout.clone())];
+    let tri_tpl_layout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<TriVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &TRI_TPL_ATTRS };
+    let tri_buf = [Some(tri_layout)];
     let edge_buf = [Some(edge_layout)];
     let ui_buf = [Some(ui_layout_vb)];
-    let tri_inst_buf = [Some(tri_layout.clone()), Some(inst_vb.clone())];
+    let tri_inst_buf = [Some(tri_tpl_layout.clone()), Some(inst_vb.clone())];
     let edge_inst_buf = [Some(inst_vb)];
-    let tri_gpu_buf = [Some(tri_layout.clone())];
+    let tri_gpu_buf = [Some(tri_tpl_layout)];
     let compute = |label: &str, entry: &str| -> wgpu::ComputePipeline {
         device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(label),
@@ -793,6 +846,8 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, cull_shad
 /// visible instances as a per-instance vertex buffer (RQ-171).
 pub struct InstShellDraw {
     pub tri: Option<(wgpu::Buffer, u32)>,
+    /// Edge template + draw range + bind group; always `None` when the merged
+    /// edge buffer covers every item (see `PreparedRender::merged_edges_cover`).
     pub edge: Option<(wgpu::Buffer, u32, wgpu::BindGroup)>,
     pub inst: Option<(wgpu::Buffer, u32)>,
     pub visible_count: u32,
@@ -875,6 +930,12 @@ pub struct PreparedRender {
     pub ui_vertex_count: u32,
     pub inst_shells: Vec<InstShellDraw>,
     pub inst_gpu: Vec<InstGpuType>,
+    /// RQ-171: true when the merged edge buffer holds every item's edges in
+    /// item order (`MeshData::edges_all_items`). Instanced edge resources are
+    /// then not built or drawn at all: the merged edge draw already paints
+    /// every edge once, in the reference order (an instanced edge draw on
+    /// top would blend coincident edges a second time and change pixels).
+    pub merged_edges_cover: bool,
     pub instanced_types: usize,
     pub instanced_instances: u64,
     pub instanced_draws: u64,
@@ -903,7 +964,7 @@ fn make_buf(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, usage: wgpu
 /// compacted-index buffers, the indirect arguments buffer and the compute
 /// bind group of one type. Returns the type's GPU resources and the number of
 /// draw calls its indirect draws add (triangle: id + colour, edge: colour).
-fn build_gpu_type(device: &wgpu::Device, queue: &wgpu::Queue, pipelines: &Pipelines, culler: &Culler, ty: &InstType) -> (InstGpuType, u64) {
+fn build_gpu_type(device: &wgpu::Device, queue: &wgpu::Queue, pipelines: &Pipelines, culler: &Culler, ty: &InstType, with_edges: bool) -> (InstGpuType, u64) {
     let n = ty.instances.len() as u32;
     let insts = make_buf(device, queue, "gpu-insts", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&ty.instances));
     let nshells = ty.shells.len().min(3);
@@ -911,7 +972,9 @@ fn build_gpu_type(device: &wgpu::Device, queue: &wgpu::Queue, pipelines: &Pipeli
     let mut vc_edge = [0u32; 4];
     for (si, shell) in ty.shells.iter().enumerate().take(3) {
         vc_tri[si] = shell.tri_verts.len() as u32;
-        vc_edge[si] = (shell.edge_base.len() * 6) as u32;
+        if with_edges {
+            vc_edge[si] = (shell.edge_tpl.len() * 6) as u32;
+        }
     }
     let mut vis_bufs: Vec<wgpu::Buffer> = Vec::with_capacity(3);
     for si in 0..3 {
@@ -966,7 +1029,7 @@ fn build_gpu_type(device: &wgpu::Device, queue: &wgpu::Queue, pipelines: &Pipeli
     });
     // A shell without edges still binds a storage buffer at binding 2 (unused
     // by the triangle vertex shader; a type with edges binds its templates).
-    let dummy = make_buf(device, queue, "gpu-edge-dummy", wgpu::BufferUsages::STORAGE, &[0u8; 96]);
+    let dummy = make_buf(device, queue, "gpu-edge-dummy", wgpu::BufferUsages::STORAGE, &[0u8; 128]);
     let mut shells: Vec<InstGpuShell> = Vec::with_capacity(nshells);
     let mut draws: u64 = 0;
     for (si, shell) in ty.shells.iter().enumerate().take(3) {
@@ -975,12 +1038,11 @@ fn build_gpu_type(device: &wgpu::Device, queue: &wgpu::Queue, pipelines: &Pipeli
         } else {
             Some((make_buf(device, queue, "gpu-inst-tri", vbuf_usage(), bytemuck::cast_slice(&shell.tri_verts)), shell.tri_verts.len() as u32))
         };
-        let (edge, edge_buf) = if shell.edge_base.is_empty() {
+        let (edge, edge_buf) = if !with_edges || shell.edge_tpl.is_empty() {
             (None, None)
         } else {
-            let tpl: Vec<EdgeTpl> = shell.edge_base.iter().map(EdgeTpl::from_inst).collect();
-            let eb = make_buf(device, queue, "gpu-inst-edge-tpl", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&tpl));
-            (Some((eb.clone(), (shell.edge_base.len() * 6) as u32)), Some(eb))
+            let eb = make_buf(device, queue, "gpu-inst-edge-tpl", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&shell.edge_tpl));
+            (Some((eb.clone(), (shell.edge_tpl.len() * 6) as u32)), Some(eb))
         };
         let tpl_ref = edge_buf.as_ref().unwrap_or(&dummy);
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1236,7 +1298,7 @@ pub fn prepare_render_cull(
                 CullPath::Auto => ty.instances.len() >= crate::instancing::GPU_CULL_THRESHOLD,
             };
             if use_gpu && !ty.instances.is_empty() {
-                let (gt, draws) = build_gpu_type(&device, &queue, &pipelines, &culler, ty);
+                let (gt, draws) = build_gpu_type(&device, &queue, &pipelines, &culler, ty, !mesh.edges_all_items);
                 gpu_instances += ty.instances.len() as u64;
                 gpu_draws += draws;
                 inst_gpu.push(gt);
@@ -1254,17 +1316,16 @@ pub fn prepare_render_cull(
                 } else {
                     Some((make_buf(&device, &queue, "inst-tri", vbuf, bytemuck::cast_slice(&shell.tri_verts)), shell.tri_verts.len() as u32))
                 };
-                let edge = if shell.edge_base.is_empty() {
+                let edge = if mesh.edges_all_items || shell.edge_tpl.is_empty() {
                     None
                 } else {
-                    let tpl: Vec<EdgeTpl> = shell.edge_base.iter().map(EdgeTpl::from_inst).collect();
-                    let eb = make_buf(&device, &queue, "inst-edge-tpl", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&tpl));
+                    let eb = make_buf(&device, &queue, "inst-edge-tpl", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&shell.edge_tpl));
                     let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("inst-edge-bg"),
                         layout: &pipelines.inst_layout,
                         entries: &[wgpu::BindGroupEntry { binding: 3, resource: eb.as_entire_binding() }],
                     });
-                    Some((eb, (shell.edge_base.len() * 6) as u32, bg))
+                    Some((eb, (shell.edge_tpl.len() * 6) as u32, bg))
                 };
                 let ib = make_buf(&device, &queue, "inst-origin", vbuf, bytemuck::cast_slice(list));
                 if tri.is_some() {
@@ -1316,6 +1377,7 @@ pub fn prepare_render_cull(
         inst_shells,
         gpu_types: inst_gpu.len(),
         inst_gpu,
+        merged_edges_cover: mesh.edges_all_items,
         instanced_types: types.len(),
         instanced_instances,
         instanced_draws,
@@ -1326,6 +1388,7 @@ pub fn prepare_render_cull(
     let load_ms = start.elapsed().as_secs_f64() * 1000.0;
     Ok((prepared, load_ms))
 }
+
 
 fn layout_viewport(req: &Request) -> [f64; 4] {
     if let Some(regions) = req.layout.get("regions").and_then(|v| v.as_array()) {
@@ -1448,44 +1511,25 @@ impl PreparedRender {
             if self.tri_buf.is_some() || !self.inst_shells.is_empty() || !self.inst_gpu.is_empty() {
                 pass.set_viewport(self.vp_px[0] as f32, self.vp_px[1] as f32, self.vp_px[2] as f32, self.vp_px[3] as f32, 0.0, 1.0);
                 pass.set_scissor_rect(self.vp_px[0], self.vp_px[1], self.vp_px[2], self.vp_px[3]);
+                // RQ-171: the instanced draws run in the same phases as the
+                // merged mesh they replace — every triangle fill (merged,
+                // then instanced exact / LOD shells, then the indirect GPU
+                // path), then the selected/hover tints, then every edge
+                // (merged, then instanced, then indirect). Drawing an
+                // instanced fill after the merged edges, as the first cut of
+                // RQ-171 did, lets a merged edge's depth reject the fill
+                // underneath it and shows the clear colour where the
+                // reference shows the fill.
                 if let Some(tb) = &self.tri_buf {
-                pass.set_pipeline(&self.pipelines.tri_colour);
-                pass.set_vertex_buffer(0, tb.slice(..));
-                pass.draw(0..self.tri_count, 0..1);
-                pass.set_pipeline(&self.pipelines.tint);
-                if let Some((b, n)) = &self.sel_tint_buf {
-                    pass.set_vertex_buffer(0, b.slice(..));
-                    pass.draw(0..*n, 0..1);
-                }
-                if let Some((b, n)) = &self.hov_tint_buf {
-                    pass.set_vertex_buffer(0, b.slice(..));
-                    pass.draw(0..*n, 0..1);
-                }
-                pass.set_pipeline(&self.pipelines.edge);
-                if let Some((b, n)) = &self.edge_base_buf {
-                    pass.set_vertex_buffer(0, b.slice(..));
-                    pass.draw(0..6, 0..*n);
-                }
-                if let Some((b, n)) = &self.edge_sel_buf {
-                    pass.set_vertex_buffer(0, b.slice(..));
-                    pass.draw(0..6, 0..*n);
-                }
-                if let Some((b, n)) = &self.edge_hov_buf {
-                    pass.set_vertex_buffer(0, b.slice(..));
-                    pass.draw(0..6, 0..*n);
-                }
+                    pass.set_pipeline(&self.pipelines.tri_colour);
+                    pass.set_vertex_buffer(0, tb.slice(..));
+                    pass.draw(0..self.tri_count, 0..1);
                 }
                 for sd in &self.inst_shells {
                     if let (Some((tb, vc)), Some((ib, n))) = (&sd.tri, &sd.inst) {
                         pass.set_pipeline(&self.pipelines.tri_inst_colour);
                         pass.set_vertex_buffer(0, tb.slice(..));
                         pass.set_vertex_buffer(1, ib.slice(..));
-                        pass.draw(0..*vc, 0..*n);
-                    }
-                    if let (Some((_, vc, bg)), Some((ib, n))) = (&sd.edge, &sd.inst) {
-                        pass.set_pipeline(&self.pipelines.edge_inst);
-                        pass.set_bind_group(1, bg, &[]);
-                        pass.set_vertex_buffer(0, ib.slice(..));
                         pass.draw(0..*vc, 0..*n);
                     }
                 }
@@ -1500,10 +1544,54 @@ impl PreparedRender {
                             pass.set_vertex_buffer(0, tb.slice(..));
                             pass.draw_indirect(&gt.args, (si * 32) as u64);
                         }
-                        if sh.edge.is_some() {
-                            pass.set_pipeline(&self.pipelines.edge_inst_gpu);
-                            pass.set_bind_group(1, &sh.bg, &[]);
-                            pass.draw_indirect(&gt.args, (si * 32 + 16) as u64);
+                    }
+                }
+                if self.sel_tint_buf.is_some() || self.hov_tint_buf.is_some() {
+                    pass.set_pipeline(&self.pipelines.tint);
+                    if let Some((b, n)) = &self.sel_tint_buf {
+                        pass.set_vertex_buffer(0, b.slice(..));
+                        pass.draw(0..*n, 0..1);
+                    }
+                    if let Some((b, n)) = &self.hov_tint_buf {
+                        pass.set_vertex_buffer(0, b.slice(..));
+                        pass.draw(0..*n, 0..1);
+                    }
+                }
+                if self.edge_base_buf.is_some() || self.edge_sel_buf.is_some() || self.edge_hov_buf.is_some() {
+                    pass.set_pipeline(&self.pipelines.edge);
+                    if let Some((b, n)) = &self.edge_base_buf {
+                        pass.set_vertex_buffer(0, b.slice(..));
+                        pass.draw(0..6, 0..*n);
+                    }
+                    if let Some((b, n)) = &self.edge_sel_buf {
+                        pass.set_vertex_buffer(0, b.slice(..));
+                        pass.draw(0..6, 0..*n);
+                    }
+                    if let Some((b, n)) = &self.edge_hov_buf {
+                        pass.set_vertex_buffer(0, b.slice(..));
+                        pass.draw(0..6, 0..*n);
+                    }
+                }
+                // Instanced edges exist only when the merged edge buffer does
+                // not cover the items (synthetic scale bench, see
+                // `merged_edges_cover`); the product path draws every edge
+                // once from the merged buffer.
+                if !self.merged_edges_cover {
+                    for sd in &self.inst_shells {
+                        if let (Some((_, vc, bg)), Some((ib, n))) = (&sd.edge, &sd.inst) {
+                            pass.set_pipeline(&self.pipelines.edge_inst);
+                            pass.set_bind_group(1, bg, &[]);
+                            pass.set_vertex_buffer(0, ib.slice(..));
+                            pass.draw(0..*vc, 0..*n);
+                        }
+                    }
+                    for gt in &self.inst_gpu {
+                        for (si, sh) in gt.shells.iter().enumerate() {
+                            if sh.edge.is_some() {
+                                pass.set_pipeline(&self.pipelines.edge_inst_gpu);
+                                pass.set_bind_group(1, &sh.bg, &[]);
+                                pass.draw_indirect(&gt.args, (si * 32 + 16) as u64);
+                            }
                         }
                     }
                 }

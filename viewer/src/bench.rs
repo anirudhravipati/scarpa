@@ -735,7 +735,7 @@ fn empty_scn1() -> Scn1 {
 }
 
 fn empty_mesh() -> render::MeshData {
-    render::MeshData { tri_verts: Vec::new(), tint_sel: Vec::new(), tint_hov: Vec::new(), edge_base: Vec::new(), edge_sel: Vec::new(), edge_hov: Vec::new(), triangles: 0 }
+    render::MeshData { tri_verts: Vec::new(), tint_sel: Vec::new(), tint_hov: Vec::new(), edge_base: Vec::new(), edge_sel: Vec::new(), edge_hov: Vec::new(), triangles: 0, edges_all_items: false }
 }
 
 fn stats_visible(idx: &[Vec<u32>; 3]) -> [u64; 3] {
@@ -948,7 +948,7 @@ fn run_gpucull_bench(spec: &Value) -> Result<Value, String> {
                 let vc_edge = r.args.get(si * 8 + 4).copied().unwrap_or(0);
                 if si < shells {
                     let want_tri = if ty.shells[si].tri_verts.is_empty() { 0 } else { ty.shells[si].tri_verts.len() as u32 };
-                    let want_edge = (ty.shells[si].edge_base.len() * 6) as u32;
+                    let want_edge = (ty.shells[si].edge_tpl.len() * 6) as u32;
                     if vc_tri != want_tri || vc_edge != want_edge {
                         args_counts_ok = false;
                     }

@@ -1047,9 +1047,14 @@ def viewer_contrast_rgb(a, b):
 
 
 def viewer_stable_manifest(man):
-    """The stable part of the manifest: everything except `measured` (never
-    byte-compared) and `binary_sha256` (differs per rebuilt binary, so it is
-    compared only when the binary is the same)."""
+    """The stable part of the manifest: everything except `measured` (timings,
+    never byte-compared) and `binary_sha256` (the sha256 of the `scarpa`
+    executable that made the capture — differs for every rebuild, so it is
+    recorded-but-excluded: the manifest golden comparison strips both keys on
+    both sides and never compares either). Every other key, including the
+    full `counts` object (`visible_items`, `triangles`, `draw_calls` and the
+    RQ-171 `instanced_types` / `instanced_visible_instances` /
+    `instanced_draws` fields), is compared byte-for-byte."""
     return {k: v for k, v in man.items() if k not in ('measured', 'binary_sha256')}
 
 
@@ -1238,8 +1243,14 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             if abs(sw['rect_px'][2] - 14.0) > 0.01 or abs(sw['rect_px'][3] - 14.0) > 0.01:
                 out.append('%s: swatch %s is not 14x14' % (rec['id'], mats[i]))
         # Carry (v1b): the legend panel is 264 px wide and the rows sit at a
-        # measured pitch — 20 px for a single-line label, 36 px when the label
-        # wraps to two lines (S14).
+        # measured, uniform pitch — 20 px (`row_h = max(14, 16) + 4`) when
+        # every label fits on one line, 36 px (`2 x 16 + 4`) for every row of
+        # a state in which any label wraps to two lines (S14); the Blood
+        # layout sizes the whole panel at `max(label lines over palette)` so
+        # one wrapped label makes every row 36 px tall (viewer_layout.blood,
+        # docs/phase10-viewer.md section 4).
+        wrapped_any = any(find_text(layout, 'legend.name.%s[1]' % m) is not None for m in mats)
+        want_pitch = 36.0 if wrapped_any else 20.0
         reg = find_region(layout, 'legend')
         if reg is None:
             out.append('%s: open legend state has no legend region' % rec['id'])
@@ -1248,11 +1259,10 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         for i in range(len(layout['swatches']) - 1):
             y0 = layout['swatches'][i]['rect_px'][1]
             y1 = layout['swatches'][i + 1]['rect_px'][1]
-            wrapped = find_text(layout, 'legend.name.%s[1]' % mats[i]) is not None
-            want = 36.0 if wrapped else 20.0
-            if abs((y1 - y0) - want) > 0.01:
+            if abs((y1 - y0) - want_pitch) > 0.01:
                 out.append('%s: row pitch after %s is %.2f px, expected %.0f px (%s)' % (
-                    rec['id'], mats[i], y1 - y0, want, 'wrapped label' if wrapped else 'single line'))
+                    rec['id'], mats[i], y1 - y0, want_pitch,
+                    'a label wraps to two lines, every row 36 px' if wrapped_any else 'single-line rows, 20 px'))
         return out
 
     # ------------------------------------------------------------------ CLI --
@@ -2235,6 +2245,10 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     legend_control('collapsed legend still lists swatches', s9, lambda L: L['swatches'].append(dict(s8['layout']['swatches'][0]) if s8 and s8['layout'] else {}))
     legend_control('missing swatch', s8, lambda L: L['swatches'].pop())
     legend_control('legend panel width != 264 px', s8, lambda L: find_region(L, 'legend')['rect_px'].__setitem__(2, 265.0))
+    # Carry (v1b): the measured row-pitch asserts (20 px single-line, 36 px
+    # when any label wraps) must flag a tampered pitch on both branches.
+    legend_control('single-line row pitch != 20 px (S8 row 1 moved 1 px)', s8, lambda L: L['swatches'][1]['rect_px'].__setitem__(1, L['swatches'][1]['rect_px'][1] + 1.0))
+    legend_control('wrapped row pitch != 36 px (S14 rows squeezed to 20 px)', s14, lambda L: [L['swatches'][i]['rect_px'].__setitem__(1, L['swatches'][0]['rect_px'][1] + 20.0 * i) for i in range(1, len(L['swatches']))])
     # Carry (v1b): positive control for the hidden-legend branch — inject a
     # legend region into the S10 empty state and assert the hidden predicate
     # flags it (the real S10 has no legend region, asserted above).

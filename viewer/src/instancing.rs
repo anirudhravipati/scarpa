@@ -16,7 +16,7 @@
 //! which shell its projected diameter selects.
 
 use crate::camera::Projector;
-use crate::render::{role_weight_px, EdgeInst, TriVertex, CLIP_COLOUR, EDGE_INK};
+use crate::render::{role_weight_px, TriVertex, CLIP_COLOUR, EDGE_INK};
 use crate::request::Request;
 use crate::scn1::{fnv1a64, is_cut_role, Scn1};
 use crate::text::hex_f32;
@@ -52,19 +52,43 @@ pub const CPU_CULL_BUDGET_MS: f64 = 16.667;
 pub const GPU_CULL_THRESHOLD: usize = 3_000_000;
 
 /// One instance of a type: its origin (relative metres, the translation the
-/// type geometry is offset by) and the item index (for the id buffer).
+/// type geometry is offset by) as a double-float (`origin` + `origin_lo`,
+/// 48 bits) and the item index (for the id buffer). The shader adds the
+/// template offset to both parts and rounds once, which reproduces the
+/// merged-mesh vertex position bit for bit (see `dd_vec` in render.rs).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable, PartialEq)]
 pub struct Inst {
     pub origin: [f32; 3],
     pub item: u32,
+    pub origin_lo: [f32; 3],
+    pub pad: u32,
 }
 
-/// One pre-tessellated shell of a type: triangles (per vertex) and the edge
-/// template (per edge instance, laid out as an `EdgeTpl`).
+/// One pre-tessellated shell of a type: triangles (per vertex, local offsets
+/// as double-float `pos` + `pos_lo`) and the edge template.
 pub struct InstShell {
     pub tri_verts: Vec<TriVertex>,
-    pub edge_base: Vec<EdgeInst>,
+    pub edge_tpl: Vec<EdgeTpl>,
+}
+
+/// Split a value into a double-float: `hi` is the nearest f32, `lo` the
+/// nearest f32 to the remainder, so `hi + lo` holds 48 bits of `x`.
+fn dd(x: f64) -> (f32, f32) {
+    let hi = x as f32;
+    let lo = (x - hi as f64) as f32;
+    (hi, lo)
+}
+
+fn dd3(p: [f64; 3]) -> ([f32; 3], [f32; 3]) {
+    let (x0, x1) = dd(p[0]);
+    let (y0, y1) = dd(p[1]);
+    let (z0, z1) = dd(p[2]);
+    ([x0, y0, z0], [x1, y1, z1])
+}
+
+fn local_dd(p: [f64; 3], origin: [f64; 3]) -> ([f32; 3], [f32; 3]) {
+    dd3([p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]])
 }
 
 pub struct InstType {
@@ -77,12 +101,16 @@ pub struct InstType {
     pub tri_total: u64,
 }
 
-/// The 96-byte storage-buffer form of `EdgeInst` (vec4-aligned for WGSL).
+/// The 128-byte storage-buffer form of an instanced edge (vec4-aligned for
+/// WGSL): endpoints as double-float local offsets (`a` + `a_lo`, `b` +
+/// `b_lo`), the flat normal, seam direction, colour, width and flags.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct EdgeTpl {
     pub a: [f32; 4],
     pub b: [f32; 4],
+    pub a_lo: [f32; 4],
+    pub b_lo: [f32; 4],
     pub normal: [f32; 4],
     pub seam: [f32; 4],
     pub colour: [f32; 4],
@@ -90,22 +118,6 @@ pub struct EdgeTpl {
     pub item: u32,
     pub flags: u32,
     pub pad: u32,
-}
-
-impl EdgeTpl {
-    pub fn from_inst(e: &EdgeInst) -> EdgeTpl {
-        EdgeTpl {
-            a: [e.a[0], e.a[1], e.a[2], 0.0],
-            b: [e.b[0], e.b[1], e.b[2], 0.0],
-            normal: [e.normal[0], e.normal[1], e.normal[2], 0.0],
-            seam: [e.seam[0], e.seam[1], e.seam[2], 0.0],
-            colour: e.colour,
-            width_px: e.width_px,
-            item: e.item,
-            flags: e.flags,
-            pad: 0,
-        }
-    }
 }
 
 /// The uniform the compute cull reads per type.
@@ -306,21 +318,27 @@ pub fn build_inst_types(scn1: &Scn1, req: &Request) -> (Vec<InstType>, Vec<bool>
         for k in 0..3 {
             buf.extend_from_slice(&it.normal_milli[k].to_le_bytes());
         }
-        let push_mm = |buf: &mut Vec<u8>, p: [f64; 3]| {
+        // Exact relative offset in micrometres (the SCN1 grid): two items
+        // share a type only when their geometry is identical after
+        // translation, so the exemplar's template is exact for every member.
+        let push_um = |buf: &mut Vec<u8>, p: [f64; 3]| {
             for k in 0..3 {
-                let mm = ((p[k] - origin[k]) * 1000.0).round() as i64;
-                buf.extend_from_slice(&mm.to_le_bytes());
+                let um = ((p[k] - origin[k]) * 1_000_000.0).round() as i64;
+                buf.extend_from_slice(&um.to_le_bytes());
             }
         };
         for t in &scn1.triangles[it.tri_start as usize..it.tri_start as usize + it.tri_count as usize] {
             for k in 0..3 {
-                push_mm(&mut buf, scn1.rel_m[t.v[k] as usize]);
+                push_um(&mut buf, scn1.rel_m[t.v[k] as usize]);
             }
         }
         for e in &scn1.edges[it.edge_start as usize..it.edge_start as usize + it.edge_count as usize] {
             buf.push(e.kind);
-            push_mm(&mut buf, scn1.rel_m[e.a as usize]);
-            push_mm(&mut buf, scn1.rel_m[e.b as usize]);
+            for k in 0..3 {
+                buf.extend_from_slice(&e.seam_milli[k].to_le_bytes());
+            }
+            push_um(&mut buf, scn1.rel_m[e.a as usize]);
+            push_um(&mut buf, scn1.rel_m[e.b as usize]);
         }
         let h = fnv1a64(&buf);
         key_of[i] = h;
@@ -345,24 +363,29 @@ pub fn build_inst_types(scn1: &Scn1, req: &Request) -> (Vec<InstType>, Vec<bool>
         for t in &scn1.triangles[ex.tri_start as usize..ex.tri_start as usize + ex.tri_count as usize] {
             for k in 0..3 {
                 let p = scn1.rel_m[t.v[k] as usize];
-                let local = [(p[0] - origin[0]) as f32, (p[1] - origin[1]) as f32, (p[2] - origin[2]) as f32];
+                let (local, local_lo) = local_dd(p, origin);
                 for a in 0..3 {
                     mn[a] = mn[a].min(local[a]);
                     mx[a] = mx[a].max(local[a]);
                 }
-                tri_verts.push(TriVertex { pos: local, normal, colour: col, item: 0, pad: 0 });
+                tri_verts.push(TriVertex { pos: local, normal, colour: col, item: 0, pad: 0, pos_lo: local_lo });
             }
         }
         let width = role_weight_px(ex.role, ex.face_group, cut_active) * dpr;
-        let mut edge_base = Vec::with_capacity(ex.edge_count as usize);
+        let mut edge_tpl = Vec::with_capacity(ex.edge_count as usize);
         for e in &scn1.edges[ex.edge_start as usize..ex.edge_start as usize + ex.edge_count as usize] {
             let pa = scn1.rel_m[e.a as usize];
             let pb = scn1.rel_m[e.b as usize];
-            edge_base.push(EdgeInst {
-                a: [(pa[0] - origin[0]) as f32, (pa[1] - origin[1]) as f32, (pa[2] - origin[2]) as f32],
-                b: [(pb[0] - origin[0]) as f32, (pb[1] - origin[1]) as f32, (pb[2] - origin[2]) as f32],
-                normal,
-                seam: unit3(e.seam_milli),
+            let (a_hi, a_lo) = local_dd(pa, origin);
+            let (b_hi, b_lo) = local_dd(pb, origin);
+            let seam = unit3(e.seam_milli);
+            edge_tpl.push(EdgeTpl {
+                a: [a_hi[0], a_hi[1], a_hi[2], 0.0],
+                b: [b_hi[0], b_hi[1], b_hi[2], 0.0],
+                a_lo: [a_lo[0], a_lo[1], a_lo[2], 0.0],
+                b_lo: [b_lo[0], b_lo[1], b_lo[2], 0.0],
+                normal: [normal[0], normal[1], normal[2], 0.0],
+                seam: [seam[0], seam[1], seam[2], 0.0],
                 colour: hex_f32(EDGE_INK, 1.0),
                 width_px: width,
                 item: 0,
@@ -375,11 +398,12 @@ pub fn build_inst_types(scn1: &Scn1, req: &Request) -> (Vec<InstType>, Vec<bool>
         let mut instances = Vec::with_capacity(members.len());
         for &m in members {
             let o = origin_of[m as usize];
-            instances.push(Inst { origin: [o[0] as f32, o[1] as f32, o[2] as f32], item: m });
+            let (o_hi, o_lo) = dd3(o);
+            instances.push(Inst { origin: o_hi, item: m, origin_lo: o_lo, pad: 0 });
             instanced[m as usize] = true;
         }
         let tri_total = ex.tri_count as u64 * instances.len() as u64;
-        let mut shells = vec![InstShell { tri_verts, edge_base }];
+        let mut shells = vec![InstShell { tri_verts, edge_tpl }];
         // RQ-171 LOD: a type whose exact shell is more than a box also carries
         // a pre-tessellated AABB shell (12 triangles, 12 edges), drawn when the
         // instance projects below LOD_MIN_PX[0] px. A box type has no coarser
@@ -420,14 +444,26 @@ fn box_shell(mn: [f32; 3], mx: [f32; 3], col: [f32; 4], width_px: f32) -> InstSh
     ];
     for (n, q) in faces.iter() {
         for idx in [0usize, 1, 2, 0, 2, 3] {
-            tri_verts.push(TriVertex { pos: corners[q[idx]], normal: *n, colour: col, item: 0, pad: 0 });
+            tri_verts.push(TriVertex { pos: corners[q[idx]], normal: *n, colour: col, item: 0, pad: 0, pos_lo: [0.0, 0.0, 0.0] });
         }
     }
-    let mut edge_base = Vec::with_capacity(12);
+    let mut edge_tpl = Vec::with_capacity(12);
     for (a, b, n) in [(0usize, 1usize, [0.0, -1.0, 0.0]), (1, 2, [1.0, 0.0, 0.0]), (2, 3, [0.0, 1.0, 0.0]), (3, 0, [-1.0, 0.0, 0.0]), (4, 5, [0.0, -1.0, 0.0]), (5, 6, [1.0, 0.0, 0.0]), (6, 7, [0.0, 1.0, 0.0]), (7, 4, [-1.0, 0.0, 0.0]), (0, 4, [-1.0, 0.0, 0.0]), (1, 5, [1.0, 0.0, 0.0]), (2, 6, [1.0, 0.0, 0.0]), (3, 7, [-1.0, 0.0, 0.0])] {
-        edge_base.push(EdgeInst { a: corners[a], b: corners[b], normal: n, seam: [0.0, 0.0, 0.0], colour: hex_f32(EDGE_INK, 1.0), width_px, item: 0, flags: 0, pad: 0 });
+        edge_tpl.push(EdgeTpl {
+            a: [corners[a][0], corners[a][1], corners[a][2], 0.0],
+            b: [corners[b][0], corners[b][1], corners[b][2], 0.0],
+            a_lo: [0.0; 4],
+            b_lo: [0.0; 4],
+            normal: [n[0], n[1], n[2], 0.0],
+            seam: [0.0; 4],
+            colour: hex_f32(EDGE_INK, 1.0),
+            width_px,
+            item: 0,
+            flags: 0,
+            pad: 0,
+        });
     }
-    InstShell { tri_verts, edge_base }
+    InstShell { tri_verts, edge_tpl }
 }
 
 fn unit3(m: [i64; 3]) -> [f32; 3] {
@@ -449,7 +485,7 @@ pub fn cylinder_lod_type(instances: usize) -> InstType {
     for idx in 0..instances {
         let gx = (idx % side) as f32;
         let gy = (idx / side) as f32;
-        inst.push(Inst { origin: [gx * pitch as f32 + 0.5, gy * pitch as f32 + 0.5, 0.0], item: idx as u32 });
+        inst.push(Inst { origin: [gx * pitch as f32 + 0.5, gy * pitch as f32 + 0.5, 0.0], item: idx as u32, origin_lo: [0.0; 3], pad: 0 });
     }
     let shells: Vec<InstShell> = [32usize, 12, 6].iter().map(|&s| cylinder_shell(s)).collect();
     InstType {
@@ -482,17 +518,17 @@ pub fn cylinder_shell(s: usize) -> InstShell {
         let l = (mid[0] * mid[0] + mid[1] * mid[1]).sqrt().max(1e-6);
         let n = [mid[0] / l, mid[1] / l, 0.0];
         for p in [a0, b0, a1, a1, b0, b1] {
-            tri_verts.push(TriVertex { pos: p, normal: n, colour: col, item: 0, pad: 0 });
+            tri_verts.push(TriVertex { pos: p, normal: n, colour: col, item: 0, pad: 0, pos_lo: [0.0; 3] });
         }
         // top cap (normal +z), bottom cap (normal -z)
         for (p, nz) in [(pt(0, 1.0), 1.0), (b0, 1.0), (b1, 1.0), (pt(0, 0.0), -1.0), (a1, -1.0), (a0, -1.0)] {
-            tri_verts.push(TriVertex { pos: p, normal: [0.0, 0.0, nz], colour: col, item: 0, pad: 0 });
+            tri_verts.push(TriVertex { pos: p, normal: [0.0, 0.0, nz], colour: col, item: 0, pad: 0, pos_lo: [0.0; 3] });
         }
         for (pa, pb) in [(a0, b0), (b0, b1), (a0, a1)] {
-            edges.push(EdgeInst { a: pa, b: pb, normal: n, seam: [0.0, 0.0, 0.0], colour: hex_f32(EDGE_INK, 1.0), width_px: width, item: 0, flags: 0, pad: 0 });
+            edges.push(EdgeTpl { a: [pa[0], pa[1], pa[2], 0.0], b: [pb[0], pb[1], pb[2], 0.0], a_lo: [0.0; 4], b_lo: [0.0; 4], normal: [n[0], n[1], n[2], 0.0], seam: [0.0; 4], colour: hex_f32(EDGE_INK, 1.0), width_px: width, item: 0, flags: 0, pad: 0 });
         }
     }
-    InstShell { tri_verts, edge_base: edges }
+    InstShell { tri_verts, edge_tpl: edges }
 }
 
 /// Convenience: colour of a cut item edge (kept here so the clip branch in

@@ -37,9 +37,13 @@ pub const BLOCK: u32 = 256;
 /// The arithmetic in `classify` is the same operation order as
 /// `Culler::classify` so the visible set is identical to the CPU cull.
 pub const CULL_SHADER: &str = r#"
+// Same layout as `instancing::Inst` (32 bytes): the origin double-float
+// (`origin` + `origin_lo`) and the item index; the cull reads `origin` only.
 struct InstG {
     origin: vec3<f32>,
     item: u32,
+    origin_lo: vec3<f32>,
+    pad: u32,
 };
 
 struct CullU {
