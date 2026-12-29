@@ -200,6 +200,8 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("  scarpa edit-type BUILDING TYPE_ID PARAMETER VALUE_UM OUT.scarpa  edit one family type parameter and re-resolve every instance")?
     emit_line("    PARAMETER: length|width|depth|height|sill (integer micrometres; types/instances are schema v6)")?
     emit_line("  scarpa move-instance BUILDING INSTANCE_ID DX_UM DY_UM DZ_UM OUT.scarpa  move one family instance's placement frame and re-resolve")?
+    emit_line("  scarpa open BUILDING                   read and validate a model, print one register line")?
+    emit_line("  scarpa bench BUILDING WORKLOAD ...     in-process timing: open | edit-type TYPE_ID PARAM VALUE_UM | move-instance ID DX DY DZ")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX thickness VALUE_UM OUT.scarpa   set one coupled layer thickness (micrometres) and move its geometry")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX material MATERIAL_ID OUT.scarpa   swap one coupled layer material")?
     emit_line("    TARGET_ID: a wall/column/slab type id (every instance re-resolves) or an authored EnvelopeCoupled element id")?
@@ -744,6 +746,92 @@ fn move_instance_command(arguments: Vec<str>, dx_um: i64, dy_um: i64, dz_um: i64
     }
 }
 
+/// `open` v1: read, validate and report one register line about a model — the
+/// spine harness's "open" workload with no per-element report.
+fn open_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = document_input("open", arguments[1])?
+    emit_line("Opened ${building.id}: ${building.instances.len()} declared instances; ${building.entities.entities.len()} entities; design ${hash12(building.design_hash())}")?
+}
+
+fn bench_tenths(ns: u64) -> str {
+    let tenths = ns / 100_000u64
+    let whole = tenths / 10u64
+    let frac = tenths % 10u64
+    "${whole}.${frac}"
+}
+
+fn bench_report(label: str, samples: Vec<u64>) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let sorted = samples.clone()
+    sorted.sort()
+    let n = sorted.len()
+    let p50 = sorted[(n - 1u64) / 2u64]
+    emit_line("bench ${label}: p50 ${bench_tenths(p50)} ms; min ${bench_tenths(sorted[0])} ms; max ${bench_tenths(sorted[n - 1u64])} ms; runs ${n}")?
+}
+
+/// `bench` v1: the in-process instrument. Loads the model once (except for the
+/// `open` workload, which times the load itself), runs the named workload 9
+/// times after one warm-up inside this process and prints the p50 wall time
+/// read from the monotonic clock (`std.sys.Clock.now()`, nanoseconds).
+/// Workloads: open | edit-type TYPE_ID PARAMETER VALUE_UM |
+/// move-instance INSTANCE_ID DX_UM DY_UM DZ_UM.
+fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let workload = arguments[2].clone()
+    let runs: u64 = 9u64
+    let warmup: u64 = 1u64
+    if workload == "open" {
+        let samples: Vec<u64> = []
+        let i: u64 = 0
+        while i < warmup + runs {
+            let start = std.sys.Clock.now()
+            let building = load_diagnostic(path)?
+            let end = std.sys.Clock.now()
+            if i >= warmup { samples.push(end - start) }
+            i += 1u64
+        }
+        bench_report("open", samples)?
+        return
+    }
+    let building = load_diagnostic(path)?
+    let caps = scarpa.sdk.Capabilities.committing(building.budget)
+    let command: scarpa.sdk.Command = if workload == "edit-type" {
+        if arguments.len() != 6 {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type needs TYPE_ID PARAMETER VALUE_UM" }
+        }
+        let .Some(parameter) = scarpa.families.parse_type_parameter(arguments[4]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type PARAMETER must be length|width|depth|height|sill" }
+        }
+        let .Some(value_um) = parse_i64_text(arguments[5]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type VALUE_UM must be an integer number of micrometres within +/-1e15" }
+        }
+        scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: arguments[3].clone(), parameter: parameter, value_um: value_um } }
+    } else if workload == "move-instance" {
+        if arguments.len() != 7 {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance needs INSTANCE_ID DX_UM DY_UM DZ_UM" }
+        }
+        let .Some(dx_um) = parse_i64_text(arguments[4]) else { fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance DX_UM must be an integer" } }
+        let .Some(dy_um) = parse_i64_text(arguments[5]) else { fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance DY_UM must be an integer" } }
+        let .Some(dz_um) = parse_i64_text(arguments[6]) else { fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance DZ_UM must be an integer" } }
+        scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: arguments[3].clone(), dx_um: dx_um, dy_um: dy_um, dz_um: dz_um } }
+    } else {
+        fail scarpa.model.ModelError.InvalidModel { detail: "bench workload must be open, edit-type or move-instance" }
+    }
+    let samples: Vec<u64> = []
+    let i: u64 = 0
+    while i < warmup + runs {
+        let start = std.sys.Clock.now()
+        let attempt = try { scarpa.sdk.commit(caps, building, command.clone())? }
+        let end = std.sys.Clock.now()
+        match attempt {
+            .Ok { .. } => {},
+            .Err { error } => fail_document("bench", path, sdk_error_model(error))?,
+        }
+        if i >= warmup { samples.push(end - start) }
+        i += 1u64
+    }
+    bench_report(workload, samples)?
+}
+
 fn parse_layer_index(text: str) -> Option<u64> {
     let trimmed = text.trim()
     if trimmed.is_empty() { return .None }
@@ -1232,6 +1320,13 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
             }
         }
     }
+    else if arguments[0] == "open" {
+        if arguments.len() != 2 { reject_input("open needs BUILDING") }
+        else { open_command(arguments)?; 0 }
+    }
+    else if arguments[0] == "bench" {
+        reject_input("bench is timed in-process by the executable entry point (scarpa bench BUILDING WORKLOAD ...); it is not part of dispatch")
+    }
     else if arguments[0] == "move-instance" {
         if arguments.len() != 7 {
             reject_input("move-instance needs BUILDING, INSTANCE_ID, DX_UM, DY_UM, DZ_UM and OUT.scarpa")
@@ -1295,8 +1390,13 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, scarpa.viewer_host.ViewerHost } {
-        dispatch(std.os.args())?
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.Clock.Live, scarpa.viewer_host.ViewerHost } {
+        let arguments = std.os.args()
+        if arguments.len() >= 1 && arguments[0] == "bench" {
+            if arguments.len() < 3 {
+                reject_input("bench needs BUILDING WORKLOAD (open | edit-type TYPE_ID PARAMETER VALUE_UM | move-instance INSTANCE_ID DX_UM DY_UM DZ_UM)")
+            } else { bench_command(arguments)?; 0 }
+        } else { dispatch(arguments)? }
     }
 }
 
