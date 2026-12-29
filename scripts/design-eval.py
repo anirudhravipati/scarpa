@@ -2261,12 +2261,12 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                                      'legend_region_goldens': legend_gold_rows,
                                      'legend_region_golden_problems': legend_gold_problems,
                                      'legend_region_golden_control_flagged': legend_gold_ctrl}
-    counts_check(checks, 'P10-06', 'P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count',
-                 '%d legend states open + %d collapsed + hidden on every unloaded state; %d problems; S8: %d swatches for %d materials; S14: 60-char id verbatim over %d wrapped lines; legend-region goldens: %d checked (%d problems); positive controls flagged=%s (%s) + legend crop tamper=%s' % (
+    counts_check(checks, 'P10-06', 'P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count, open overlay on the right edge 264 px wide at content height (header + shown rows x row pitch + 8 px pad, clamped to the viewport inset), hidden on every state with no loaded materials (S10 empty, S11 error, L1 loading, E2 empty: no legend region, no chip, no legend.* text, 0 swatches)',
+                 '%d legend states open + %d collapsed + hidden (no region, no chip, 0 swatches) on every state with no loaded materials; %d problems; S8: %d swatches for %d materials; S14: 60-char id verbatim over %d wrapped lines; legend-region goldens: %d checked (%d problems); positive controls flagged=%s (%s) + legend crop tamper=%s' % (
                      legend_open_states, legend_collapsed_states, len(legend_problems), s8_swatches, s8_mats, s14_lines,
                      len([g for g in legend_gold_rows if 'changed_px' in g]), len(legend_gold_problems), legend_ctrl_ok,
                      ', '.join('%s=%s' % (n, ok) for n, ok in legend_controls), legend_gold_ctrl),
-                 'open legend: one 14x14 swatch per Scene material in canonical order, fill == Scene palette, hatch == declared signature, ink keyline >= 3:1, label verbatim; collapsed: `Materials (n)` chip and no swatches; hidden with no loaded materials; legend-region pixels pinned exactly; controls flagged',
+                 'open legend: one 14x14 swatch per Scene material in canonical order (20 px row pitch, 36 px rows when a label wraps), 264 px wide panel at content height (clamped to the viewport inset), fill == Scene palette, hatch == declared signature, ink keyline >= 3:1, label verbatim; collapsed: `Materials (n)` chip and no swatches; hidden with no loaded materials (S10, S11, L1, E2: no legend region at all); legend-region pixels pinned exactly; controls flagged',
                  'exact match; 18 of 18; <= 2 wrapped lines; contrast >= 3:1', legend_ok, 'metrics/viewer.json:P10-06')
 
     # -------------------------------------------------------------- P10-07 --
@@ -2885,12 +2885,13 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
 
     def pick_flagged(doc):
         """The RQ-142 predicate over one bench record: one frame of latency at
-        1M triangles, zero blocking readbacks, picks resolved and non-empty."""
+        1M triangles, zero synchronous readback waits (blocking readbacks),
+        picks resolved and non-empty."""
         if not doc:
             return False
         return (doc.get('sync_readback_count') == 0
                 and doc.get('pick_latency_p95_ms') is not None and doc['pick_latency_p95_ms'] <= 16.667
-                and doc.get('pick_latency_frames_p95') is not None and doc['pick_latency_frames_p95'] <= 1
+                and doc.get('pick_latency_frames_max') is not None and doc['pick_latency_frames_max'] <= 1
                 and doc.get('picks_resolved', 0) > 0 and doc.get('picks_nonzero', 0) > 0
                 and doc.get('triangles', 0) >= 1000000)
 
@@ -2898,9 +2899,9 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         if pick_async.get('triangles', 0) < 1000000:
             pick_problems.append('bench scene has %s triangles (< 1 000 000)' % pick_async.get('triangles'))
         if pick_async.get('sync_readback_count') != 0:
-            pick_problems.append('async path took %s blocking device waits' % pick_async.get('sync_readback_count'))
-        if pick_async.get('pick_latency_frames_p95', 9) > 1:
-            pick_problems.append('pick latency %s frames (> 1 frame)' % pick_async.get('pick_latency_frames_p95'))
+            pick_problems.append('async path took %s synchronous readback waits' % pick_async.get('sync_readback_count'))
+        if pick_async.get('pick_latency_frames_max', 9) > 1:
+            pick_problems.append('pick latency %s frame(s) max (> 1 frame)' % pick_async.get('pick_latency_frames_max'))
         if pick_async.get('pick_latency_p95_ms', 1e9) > 16.667:
             pick_problems.append('pick latency p95 %.3f ms (> 16.7 ms)' % pick_async.get('pick_latency_p95_ms'))
         if pick_async.get('picks_resolved', 0) <= 0 or pick_async.get('picks_nonzero', 0) <= 0:
@@ -2914,20 +2915,20 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     pick_ok = bool(pick_async and pick_flagged(pick_async) and pick_control_flagged and not pick_problems)
     viewer['artefacts']['P10-13'] = {'async': pick_async, 'control_sync': pick_control,
                                      'control_flagged': pick_control_flagged, 'problems': pick_problems}
-    counts_check(checks, 'P10-13', 'P10-13 hover pick latency (RQ-142): hover pick <= 1 frame (16.7 ms) at 1M triangles, async readback from the previous frame, zero synchronous readback; control flags a synchronous readback; CPU pick agreement 100 % non-edge (P10-05) and goldens byte-identical on --adapter cpu (P10-09)',
-                 'bench (mode pick, %s, %s): %s triangles (%s boxes), 1600x1000 DPR 1, %s frames after %s warm-up: pick latency p50 %s / p95 %s ms over %s resolved picks (picked id %s, %s non-zero), latency %s frame(s); frame p50 %s / p95 %s ms; synchronous readback waits %s; control (sync readback) waits %s -> flagged=%s' % (
+    counts_check(checks, 'P10-13', 'P10-13 hover pick latency (RQ-142) — bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hover pick <= 1 frame (16.7 ms) at 1M triangles, async readback from the previous frame, zero blocking readback waits; scope: DLL bench only — the product `scarpa view` capture path still reads picks synchronously and no window / product hover path is built (RQ-037); control flags a synchronous readback; CPU pick agreement 100 % non-edge (P10-05) and goldens byte-identical on --adapter cpu (P10-09)',
+                 'bench mechanism PASS (mode pick, %s, %s): %s triangles (%s boxes), 1600x1000 DPR 1, %s frames after %s warm-up; frame-fence pacing: the loop waits once per frame on the previous frame\'s fence (headless vsync analogue, not a readback wait); pick latency p50 %s / p95 %s ms over %s resolved picks (picked id %s, %s non-zero), latency %s frame(s) max (`pick_latency_frames_max`, the max of wait_frames); frame p50 %s / p95 %s ms; 0 blocking readback waits on the async path (sync_readback_count %s); control (sync readback) blocking waits %s -> flagged=%s; window/product hover path pending RQ-037' % (
                      pick_async.get('adapter', {}).get('name') if pick_async else None,
                      pick_async.get('adapter', {}).get('backend') if pick_async else None,
                      pick_async.get('triangles', 0) if pick_async else 0, pick_async.get('instances', 0) if pick_async else 0,
                      pick_async.get('frames', 0) if pick_async else 0, pick_async.get('warmup', 0) if pick_async else 0,
                      pick_async.get('pick_latency_p50_ms', 0) if pick_async else 0, pick_async.get('pick_latency_p95_ms', 0) if pick_async else 0,
                      pick_async.get('picks_resolved', 0) if pick_async else 0, pick_async.get('last_picked_id', 0) if pick_async else 0,
-                     pick_async.get('picks_nonzero', 0) if pick_async else 0, pick_async.get('pick_latency_frames_p95', 0) if pick_async else 0,
+                     pick_async.get('picks_nonzero', 0) if pick_async else 0, pick_async.get('pick_latency_frames_max', 0) if pick_async else 0,
                      pick_async.get('frame_time_p50_ms', 0) if pick_async else 0, pick_async.get('frame_time_p95_ms', 0) if pick_async else 0,
                      pick_async.get('sync_readback_count', -1) if pick_async else -1,
                      pick_control.get('sync_readback_count', -1) if pick_control else -1, pick_control_flagged),
-                 'pick latency <= 16.7 ms and <= 1 frame; sync_readback_count == 0; control with blocking readback flagged',
-                 '<= 16.7 ms; <= 1 frame; 0 blocking waits', pick_ok, 'metrics/viewer.json:P10-13')
+                 'bench mechanism PASS; window/product hover path pending RQ-037: pick latency <= 16.7 ms and <= 1 frame (max); zero synchronous readback waits (0 blocking readback waits, one frame-fence wait per frame); control with blocking readback flagged',
+                 '<= 16.7 ms; <= 1 frame (max of wait_frames); zero synchronous readback waits (one frame-fence wait per frame is pacing, not a readback wait); control flagged', pick_ok, 'metrics/viewer.json:P10-13')
 
     # RQ-171 measured baseline (artefact, not a P10 check): steady-state frame
     # time on the synthetic box grid through the DLL bench (mode "frame") at

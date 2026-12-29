@@ -8,7 +8,10 @@
 //! The request is the JSON built by `src/viewer_host.blood`; the scene is the
 //! SCN1 v1 buffer packed by `src/scene_pack.blood`. Return 0 = every requested
 //! file written; 1 = typed failure (stderr carries `scarpa view for <path>:
-//! <reason>`, no partial files remain).
+//! <reason>`, no partial files remain); 2 = usage / request-shape error (stderr
+//! `scarpa view: <reason>` — unknown or malformed request, null request
+//! pointer) — the same split `scarpa view` uses on the CLI (2 before the
+//! viewer is reached, 1 once a typed failure is in hand).
 
 mod bench;
 mod camera;

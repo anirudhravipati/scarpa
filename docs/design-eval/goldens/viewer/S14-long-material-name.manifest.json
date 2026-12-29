@@ -1,6 +1,6 @@
 {
   "schema": "scarpa.view.manifest/1",
-  "binary_sha256": "2b6d27542def4974fdcaa6cee3632a1777027ce3244bdf6930bdc9375b60f57f",
+  "binary_sha256": "3e5288b28437e083b949a412fac8c280744affc138b2bc0846a05c50325ef63b",
   "blood_version": "blood 0.0.23",
   "toolchain": "rustc 1.101.0 (4fe83d837 2026-12-22); cargo 1.101.0 (6b5fa4792 2026-12-16)",
   "scene": {
@@ -85,13 +85,13 @@
   },
   "measured": {
     "frame_times_ms": [
-      774.094
+      654.145
     ],
-    "frame_time_p50_ms": 774.094,
-    "frame_time_p95_ms": 774.094,
-    "frame_time_p99_ms": 774.094,
-    "capture_ms": 3114.805,
-    "load_to_first_frame_ms": 2277.539,
+    "frame_time_p50_ms": 654.145,
+    "frame_time_p95_ms": 654.145,
+    "frame_time_p99_ms": 654.145,
+    "capture_ms": 3029.345,
+    "load_to_first_frame_ms": 2319.841,
     "warmup_frames": 0
   }
 }

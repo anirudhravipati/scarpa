@@ -428,11 +428,13 @@ impl PickRing {
 }
 
 /// RQ-142 hover pick-latency bench. Renders `frames` frames of the synthetic
-/// model, copying the id buffer into a 2-slot readback ring and mapping it
+/// model, copying the id buffer into a 4-slot readback ring and mapping it
 /// asynchronously. The hover pick requested at frame N is read from the slot
 /// when its map callback fires — normally during frame N+1, so one frame of
-/// latency and **no** synchronous wait. `sync_readback: true` runs the same
-/// loop with a blocking wait each frame: the control the harness must flag.
+/// latency and no synchronous readback wait. The loop still blocks once per
+/// frame on the previous submission's fence (the headless analogue of
+/// present/vsync — pacing, not a readback wait); `sync_readback: true` blocks
+/// on this frame's own map instead: the control the harness must flag.
 fn run_pick_bench(spec: &Value) -> Result<Value, String> {
     let instances = spec.get("instances").and_then(|v| v.as_u64()).unwrap_or(83_334) as usize;
     let width = spec.get("width").and_then(|v| v.as_u64()).unwrap_or(1600) as u32;
@@ -484,7 +486,7 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
             // GPU (the frame fence, never the readback map). When it returns,
             // the previous frame's id copy is done and its map callback has
             // fired, so the answer is read on this loop turn: one frame of
-            // latency, zero blocking readback waits.
+            // latency, zero blocking readback waits (one fence wait per frame is pacing).
             if let Some(prev) = last_submit.take() {
                 let _ = prepared.device.poll(wgpu::PollType::Wait { submission_index: Some(prev), timeout: None });
             }
@@ -565,7 +567,10 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
         "pick_latency_p50_ms": r3(pct(&latencies, 0.50)),
         "pick_latency_p95_ms": r3(pct(&latencies, 0.95)),
         "pick_latency_max_ms": r3(latencies.iter().cloned().fold(0.0, f64::max)),
-        "pick_latency_frames_p95": wait_frames.iter().cloned().max().unwrap_or(0),
+        // `pick_latency_frames_max` is the max over the 120 recorded frames
+        // of `wait_frames` (frames between the request and the resolved
+        // readback), one frame on the async path. It is a maximum, not a p95.
+        "pick_latency_frames_max": wait_frames.iter().cloned().max().unwrap_or(0),
         "picks_resolved": resolved,
         "picks_nonzero": picks_nonzero,
         "last_picked_id": last_pick,

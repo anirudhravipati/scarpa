@@ -1357,19 +1357,23 @@ with the PNG + three sidecars (`<png>.manifest.json`, `.layout.json`,
 files left (partials removed), 2 on usage/state errors with nothing written;
 `scarpa view --adapter-probe` lists the DX12 adapters.
 
-Fixtures: `examples/design-eval/viewer/` S1–S13 plus `E1-elevation-minus-x-office`
+Fixtures: `examples/design-eval/viewer/` S1–S14 plus `E1-elevation-minus-x-office`
 (the reversed-quad SCN1 path), `E2-empty-long-names`, `L1-loading-office`,
 `B1-fit-families`, `B2-zoom10-families` and `manifest.json`. PNG + manifest +
 layout goldens are committed under `docs/design-eval/goldens/viewer/` (captured
 on WARP with `--adapter cpu`; performance and WARP↔GPU parity use
-`--adapter gpu`). Harness (`scripts\design-eval.ps1` + `scripts\design-eval.py`):
-`P10-CLI` (17 cases) and `P10-01`..`P10-12`, each with a positive control —
-**55 checks: 54 PASS, 0 FAIL, 1 NOT IMPLEMENTED (`P10-06` legend cut for V0),
-overall INCOMPLETE (NOT IMPLEMENTED checks)**; the 43 Phase 9 / 9b checks are
-unchanged and PASS. Report: `docs/design-eval/phase10/report.{md,json}`.
-Tests: **304 native Blood tests** (`tests/phase10_tests.blood`,
-`tests/viewer_contract_tests.blood`, `tests/scene_pack_tests.blood` and the
-rest) and 2 Rust camera unit tests (`cargo test --manifest-path
+`--adapter gpu`), plus 16 legend-region crops under `goldens/viewer/legend/`.
+Harness (`scripts\design-eval.ps1` + `scripts\design-eval.py`):
+`P10-CLI` (17 cases) and `P10-01`..`P10-13`, each with a positive control —
+**56 checks: 56 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**; the 42 other
+Phase 9 / 9b checks (22 + 20 AD) are unchanged and PASS. Report:
+`docs/design-eval/phase10/report.{md,json}`. `P10-13` (hover pick latency,
+RQ-142) is the DLL development entry `scarpa_viewer_bench` only: the product
+capture path still reads picks synchronously, no window / hover path yet
+(pending RQ-037).
+Tests: **322 native Blood tests** (`tests/phase10_tests.blood`,
+`tests/viewer_contract_tests.blood` — 18 tests, `tests/scene_pack_tests.blood`
+and the rest) and 2 Rust camera unit tests (`cargo test --manifest-path
 viewer/Cargo.toml --lib`). With the package `ffi` link a `blood test` cohort
 that mixes a DLL-importing test with a pure test fails the pure lane (exit 53)
 — run the native gate with `BLOOD_TEST_COHORT=0` and `build/` on `PATH`.

@@ -255,14 +255,21 @@ test "layout (V0): S1 carries the top strip tokens, register line, status bar an
                 assert reg.rect.x == 1328.0
                 assert reg.rect.y == 64.0
                 assert reg.rect.w == 264.0
-                assert reg.rect.h == 896.0
+                // Content height: header 40 + 7 rows x 20 + pad 8 = 188,
+                // grid-snapped up to 192 (NOT the full viewport inset 896).
+                assert reg.rect.h == 192.0
+                assert reg.rect.y + reg.rect.h == 256.0
                 assert layout.viewport.w == 1600.0 && layout.viewport.y == 56.0
                 assert layout.viewport.h == 912.0
             },
             .None => assert false,
         }
-        // One 14x14 swatch per Scene material (office-archetype: 7).
+        // One 14x14 swatch per Scene material (office-archetype: 7), one row
+        // pitch apart: lh_primary 16 + 4 = 20 px (the pin the docs quote).
         assert layout.swatches.len() == 7
+        for i in 1..layout.swatches.len() {
+            assert layout.swatches[i].rect.y - layout.swatches[i - 1].rect.y == 20.0
+        }
         match find_text(layout, "legend.title") { .Some(t) => assert t.text == "Materials (7)", .None => assert false }
         assert layout.hit_targets.len() == 1
         assert layout.hit_targets[0].id == "legend-toggle"
@@ -326,9 +333,16 @@ test "layout (V1): the open legend lists all 18 materials in canonical order; co
         match find_text(open, "legend.name.extra-material-09") { .Some(t) => assert t.text == "extra-material-09", .None => assert false }
         assert count_text_with_prefix(open, "legend.name.") == 18
         // The legend panel overlays the viewport edge: viewport rect unchanged.
+        // Content height: header 40 + 18 rows x 20 + pad 8 = 408 -> 472 bottom.
         match find_region(open, "legend") {
-            .Some(reg) => assert reg.rect.x + reg.rect.w == 1592.0 && reg.rect.h == 896.0,
+            .Some(reg) => {
+                assert reg.rect.x + reg.rect.w == 1592.0 && reg.rect.h == 408.0
+                assert reg.rect.y == 64.0 && reg.rect.y + reg.rect.h == 472.0
+            },
             .None => assert false,
+        }
+        for i in 1..open.swatches.len() {
+            assert open.swatches[i].rect.y - open.swatches[i - 1].rect.y == 20.0
         }
         // Collapsed: no swatches, one `Materials (18)` chip in the top strip.
         let shut = s9.layout
@@ -374,6 +388,18 @@ test "layout (V1): the legend is hidden with no loaded Scene; long material name
         let lay = long.layout
         assert lay.swatches.len() == 18
         assert all_texts_inside_their_regions(lay)
+        // A wrapped label makes every row two lines tall: row_h = 2 x 16 + 4
+        // = 36 px, and the panel follows (header 40 + 18 x 36 + 8 = 696).
+        for i in 1..lay.swatches.len() {
+            assert lay.swatches[i].rect.y - lay.swatches[i - 1].rect.y == 36.0
+        }
+        match find_region(lay, "legend") {
+            .Some(reg) => {
+                assert reg.rect.h == 696.0
+                assert reg.rect.y + reg.rect.h == 760.0
+            },
+            .None => assert false,
+        }
         let long_id = "fire-resistant-acoustic-insulation-board-with-foil-facing-01"
         let line0 = find_text(lay, "legend.name.${long_id}[0]")
         let line1 = find_text(lay, "legend.name.${long_id}[1]")

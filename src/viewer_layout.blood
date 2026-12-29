@@ -413,10 +413,12 @@ pub fn build_layout(input: LayoutInput) -> Layout {
         let panel_w = snap8(std.f64.min(264.0 * s, std.f64.max(w, 24.0)))
         let panel_x = std.f64.max(snap8(w - p8 - panel_w), 0.0)
         let panel_y = top_h + p8
-        let mut_panel_h = floor8(mut_vp_h - p16)
-        if mut_panel_h < 32.0 { mut_panel_h = 32.0 }
-        let panel_h = mut_panel_h
-        regions.push(Region { id: "legend", rect: Rect { x: panel_x, y: panel_y, w: panel_w, h: panel_h }, role: "chrome" })
+        // The panel is sized to its content (header + one row per shown
+        // material + p8 bottom pad, snapped up to the 8 px grid) and clamped
+        // to the viewport inset — it does not blanket the right-hand column
+        // of the picture.
+        let mut_max_panel_h = floor8(mut_vp_h - p16)
+        if mut_max_panel_h < 32.0 { mut_max_panel_h = 32.0 }
         push_text(mut texts, "legend.title", title_text, panel_x + p8, panel_y + p8, f_title, 600, ink, "title")
         let toggle_text = "Hide (L)"
         let toggle_w = std.f64.max(24.0, ceil8(text_width(toggle_text, f_primary) + 16.0 * s))
@@ -428,6 +430,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
         let mut_header_bottom = panel_y + p8 + lh_title
         if toggle_y + toggle_h > mut_header_bottom { mut_header_bottom = toggle_y + toggle_h }
         let rows_y = mut_header_bottom + p8
+        let header_h = rows_y - panel_y
         let label_x = panel_x + p8 + swatch_px + p8
         let label_avail = std.f64.max(panel_x + panel_w - p8 - label_x, 48.0)
         let mut_label_lines: u64 = 1
@@ -436,7 +439,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
             if wl > mut_label_lines { mut_label_lines = wl }
         }
         let row_h = std.f64.max(swatch_px, mut_label_lines.to_f64() * lh_primary) + round_half(4.0 * s)
-        let avail = std.f64.max(panel_y + panel_h - p8 - rows_y, 0.0)
+        let avail = std.f64.max(mut_max_panel_h - header_h - p8, 0.0)
         let mut_rows_fit = std.f64.floor(avail / row_h).to_i64()
         if mut_rows_fit < 0 { mut_rows_fit = 0 }
         let mut_shown = mut_mat_count
@@ -448,6 +451,12 @@ pub fn build_layout(input: LayoutInput) -> Layout {
             mut_shown = room.to_u64()
             mut_omitted = mut_mat_count - mut_shown
         }
+        let mut_content_h = header_h + mut_shown.to_f64() * row_h + p8
+        if mut_omitted > 0 { mut_content_h += row_h }
+        let mut_panel_h = ceil8(mut_content_h)
+        if mut_panel_h > mut_max_panel_h { mut_panel_h = mut_max_panel_h }
+        let panel_h = mut_panel_h
+        regions.push(Region { id: "legend", rect: Rect { x: panel_x, y: panel_y, w: panel_w, h: panel_h }, role: "chrome" })
         for i in 0..mut_shown {
             let m = input.palette[i]
             let row_y_i = rows_y + i.to_f64() * row_h
