@@ -806,7 +806,7 @@ fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, s
         let i: u64 = 0
         while i < warmup + runs {
             let start = std.sys.Clock.now()
-            let building = load_diagnostic(path)?
+            let _building = load_diagnostic(path)?
             let end = std.sys.Clock.now()
             if i >= warmup { samples.push(end - start) }
             i += 1u64
@@ -855,7 +855,7 @@ fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, s
     let i: u64 = 0
     while i < warmup + runs {
         let start = std.sys.Clock.now()
-        let attempt = try { scarpa.sdk.commit(caps, building, command.clone())? }
+        let attempt = try { scarpa.sdk.commit(caps, building, command)? }
         let end = std.sys.Clock.now()
         match attempt {
             .Ok { .. } => {},

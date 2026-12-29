@@ -1,6 +1,6 @@
 Scarpa schedule — door/window openings [openings]
 Building: ordinary-house — Two-storey house with garden room (authored synthetic example, not a surveyed building)
-Model: schema v6 | design 13be9e55ca69 | units: m, m2, m3 | values printed to 0.001
+Model: schema v7 | design 13be9e55ca69 | units: m, m2, m3 | values printed to 0.001
 Register: FACTS 0 / DERIVED 33 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
 Basis: declared door/window openings on declared hosts; width and height are the declared host-frame cut rectangles; area = width x height; sill and
 head are measured from the host's evaluated base z. No frame, sill, head, jamb or reveal is modelled.

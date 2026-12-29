@@ -3015,7 +3015,7 @@
 <text x="460.00" y="85.53" font-size="2.5" fill="#1B222A">ordinary-house — Two-storey house with garden room (authored synthetic example, not a</text>
 <text x="460.00" y="88.93" font-size="2.5" fill="#1B222A">surveyed building)</text>
 <text x="460.00" y="110.65" font-size="2.5" fill="#4B5560">Model</text>
-<text x="460.00" y="114.05" font-size="2.5" fill="#1B222A">schema v6 | design 13be9e55ca69 | units: m, m2, m3 | nominal source, not a surveyed</text>
+<text x="460.00" y="114.05" font-size="2.5" fill="#1B222A">schema v7 | design 13be9e55ca69 | units: m, m2, m3 | nominal source, not a surveyed</text>
 <text x="460.00" y="117.45" font-size="2.5" fill="#1B222A">building</text>
 <text x="460.00" y="139.16" font-size="2.5" fill="#4B5560">Scales</text>
 <text x="460.00" y="142.56" font-size="2.5" fill="#1B222A">exact scale 1:100 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>

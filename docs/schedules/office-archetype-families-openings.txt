@@ -1,6 +1,6 @@
 Scarpa schedule — door/window openings [openings]
 Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)
-Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001
+Model: schema v7 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001
 Register: FACTS 0 / DERIVED 729 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
 Basis: declared door/window openings on declared hosts; width and height are the declared host-frame cut rectangles; area = width x height; sill and
 head are measured from the host's evaluated base z. No frame, sill, head, jamb or reveal is modelled.

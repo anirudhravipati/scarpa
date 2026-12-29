@@ -590,28 +590,28 @@ test "documented reconstruction validation fails closed and schema v5 round-trip
             .Err(scarpa.model.ModelError.InvalidModel { detail }) => assert detail.contains("nonempty published-source citation"),
             _ => assert false,
         }
-        // Schema v6 round trip (the v5 ledger and representation persist): the
+        // Schema v7 round trip (the v5 ledger and representation persist): the
         // design hash covers the ledger; a v4-labelled text migrates without
         // adding a ledger and keeps its hash.
         let recon = reconstruction_probe()?
         let recon_json = recon.to_json()?
-        assert recon_json.contains("\"schema_version\": 6")
+        assert recon_json.contains("\"schema_version\": 7")
         assert recon_json.contains("\"source_facts\"") && recon_json.contains("DocumentedReconstruction") && recon_json.contains("PublishedFact") && recon_json.contains("Estimate")
         let reloaded = scarpa.model.Building.from_json(recon_json)?
-        assert reloaded == recon && reloaded.schema_version == 6
+        assert reloaded == recon && reloaded.schema_version == 7
         assert scarpa.model.source_fact_counts(reloaded).0 == 2 && scarpa.model.source_fact_counts(reloaded).1 == 1
         assert recon.design_hash() != four_sided_probe()?.design_hash()
         let nominal_text = four_sided_probe()?.to_json()?
         assert !nominal_text.contains("\"source_facts\"") && !nominal_text.contains("DocumentedReconstruction")
-        let v4_text = nominal_text.replace("\"schema_version\": 6", "\"schema_version\": 4")
+        let v4_text = nominal_text.replace("\"schema_version\": 7", "\"schema_version\": 4")
         let migrated = scarpa.model.Building.from_json(v4_text)?
-        assert migrated.schema_version == 6 && migrated.source_facts.len() == 0
+        assert migrated.schema_version == 7 && migrated.source_facts.len() == 0
         assert migrated.design_hash() == four_sided_probe()?.design_hash()
         // The legacy digests stay unchanged by schema v6.
         assert load("examples/insulated-wall.scarpa.json")?.design_hash()[0..12].clone() == "6b222819a37c"
         assert scarpa.examples.wave_field_roof()?.design_hash()[0..12].clone() == "7577213a4a30"
         assert scarpa.examples.ordinary_house()?.design_hash()[0..12].clone() == "13be9e55ca69"
-        assert scarpa.examples.ordinary_house()?.schema_version == 6
+        assert scarpa.examples.ordinary_house()?.schema_version == 7
         assert load("examples/core-v2-fixtures/layered-wall.v2.json")?.design_hash()[0..12].clone() == "12c091dbb8d0"
         assert load("examples/core-v2-fixtures/highrise-topology.v2.json")?.design_hash()[0..12].clone() == "eb6bdb1c8aa1"
     }
@@ -638,7 +638,7 @@ fn outer_extrusion(building: scarpa.model.Building, entity_id: str) -> (i64, i64
 test "GP-01b HAPCo fixture: envelope facts, derived levels and zones match the printed HABS HI-547 strings" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let hapco = hapco_house()?
-        assert hapco.schema_version == 6
+        assert hapco.schema_version == 7
         assert hapco.id == "hapco-house-26-4"
         // Source-fact corrections 2026-12-28 (Archivist HI-547 sign-off): the
         // record is "HAPCo House, 644 Lanai Avenue" ("No. 26-4" is not on
@@ -847,7 +847,9 @@ fn hapco_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
 test "GP-01b committed HAPCo model, renders, schedules and sheets are byte-identical to regenerated output" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let hapco = scarpa.examples.hapco_house_26_4()?
-        assert std.sys.Fs.read_text(HAPCO_JSON)? == hapco.to_json()?
+        // The committed JSON fixture stays schema 6 (the migration source); the
+        // in-memory example exports schema 7, differing only in that leaf.
+        assert std.text.replace(std.sys.Fs.read_text(HAPCO_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,") == hapco.to_json()?
         assert load(HAPCO_JSON)?.design_hash() == hapco.design_hash()
         // Renders: plan cut, two sections and the four principal elevations.
         assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-plan-living.svg")? == scarpa.render.render_building(hapco, .PlanCut { level_id: "living", cut_height_um: 1_200_000 })?.svg
@@ -869,7 +871,7 @@ test "GP-01b committed HAPCo model, renders, schedules and sheets are byte-ident
         assert std.sys.Fs.read_text("docs/renders/hapco-house-26-4-sheet-a201.svg")? == scarpa.sheet.render_sheet(hapco, hapco_sheet_a201_spec())?.svg
         // The example command produces the committed model too.
         let generated = scarpa.examples.hapco_house_26_4()?
-        assert generated.to_json()? == std.sys.Fs.read_text(HAPCO_JSON)?
+        assert generated.to_json()? == std.text.replace(std.sys.Fs.read_text(HAPCO_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,")
     }
 }
 

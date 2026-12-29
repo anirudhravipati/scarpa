@@ -423,21 +423,21 @@ test "unsupported profile geometry fails typed instead of approximating" {
 
 // -------------------------------------------------------------- schema v3 ----
 
-test "v2 buildings migrate explicitly through schema v3, v4 and v5 to v6 with unchanged geometry and hashes" {
+test "v2 buildings migrate explicitly through schema v3, v4, v5 and v6 to v7 with unchanged geometry and hashes" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let v2_text = std.sys.Fs.read_text("examples/core-v2-fixtures/layered-wall.v2.json")?
         let migrated = scarpa.model.Building.from_json(v2_text)?
-        assert migrated.schema_version == 6
+        assert migrated.schema_version == 7
         assert migrated.levels.len() == 0 && migrated.grids.len() == 0
         let encoded = migrated.to_json()?
-        assert encoded.contains("\"schema_version\": 6")
+        assert encoded.contains("\"schema_version\": 7")
         assert !encoded.contains("\"levels\"") && !encoded.contains("\"grids\"")
         assert !encoded.contains("\"source_facts\"")
         assert !encoded.contains("\"types\"") && !encoded.contains("family_instance_id")
         assert !encoded.contains("level_refs") && !encoded.contains("grid_refs")
         // Reloading the migrated JSON is stable and equal.
         let reloaded = scarpa.model.Building.from_json(encoded)?
-        assert reloaded == migrated && reloaded.schema_version == 6
+        assert reloaded == migrated && reloaded.schema_version == 7
         // Design hash ignores the optional empty datum, space and provenance
         // fields and the schema tag (compare on canonically reindexed stores:
         // index map order follows table order after reindex, and the migrated
@@ -455,15 +455,18 @@ test "v2 buildings migrate explicitly through schema v3, v4 and v5 to v6 with un
         let direct_v5 = scarpa.model.migrate_v4_to_v5(direct_v4)?
         assert direct_v5.schema_version == 5 && direct_v5.design_hash() == raw_v2.design_hash()
         let direct_v6 = scarpa.model.migrate_v5_to_v6(direct_v5)?
-        assert direct_v6.schema_version == 6 && direct_v6.design_hash() == raw_v2.design_hash() && direct_v6 == migrated
+        assert direct_v6.schema_version == 6 && direct_v6.design_hash() == raw_v2.design_hash()
+        let direct_v7 = scarpa.model.migrate_v6_to_v7(direct_v6)?
+        assert direct_v7.schema_version == 7 && direct_v7.design_hash() == raw_v2.design_hash() && direct_v7 == migrated
         // Each migration entry requires its own schema input.
         assert (try { scarpa.model.migrate_v3_to_v4(migrated)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
         assert (try { scarpa.model.migrate_v4_to_v5(migrated)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
         assert (try { scarpa.model.migrate_v5_to_v6(migrated)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
+        assert (try { scarpa.model.migrate_v6_to_v7(migrated)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
         assert (try { scarpa.model.migrate_v4_to_v5(direct)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
         // A v1 JSON without levels/grids/spaces decodes through migration.
         let legacy = scarpa.model.Building.from_json(std.sys.Fs.read_text("examples/insulated-wall.scarpa.json")?)?
-        assert legacy.schema_version == 6
+        assert legacy.schema_version == 7
     }
 }
 
@@ -473,7 +476,7 @@ test "ordinary house example carries levels, grids, profiles and is deterministi
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         house.validate()?
-        assert house.schema_version == 6
+        assert house.schema_version == 7
         assert house.levels.len() == 3 && house.grids.len() == 2
         assert house.entities.level_refs.len() > 0 && house.entities.grid_refs.len() > 0
         assert house.id == "ordinary-house"
@@ -901,7 +904,10 @@ test "committed ordinary-house example and Phase 1 renders are byte-identical to
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let house = scarpa.examples.ordinary_house()?
         let committed_json = std.sys.Fs.read_text("examples/ordinary-house.scarpa.json")?
-        assert committed_json == house.to_json()?
+        // The authored JSON fixture stays schema 6 (the migration source); the
+        // in-memory example exports schema 7. Only the top-level schema leaf
+        // differs between the two texts.
+        assert std.text.replace(committed_json, "\"schema_version\": 6", "\"schema_version\": 7") == house.to_json()?
         assert std.sys.Fs.read_text("docs/renders/ordinary-house-axonometric.svg")? == scarpa.render.render_building(house, .Axonometric)?.svg
         assert std.sys.Fs.read_text("docs/renders/ordinary-house-top.svg")? == scarpa.render.render_building(house, .Top)?.svg
         assert std.sys.Fs.read_text("docs/renders/ordinary-house-elevation.svg")? == scarpa.render.render_building(house, .Elevation)?.svg
@@ -913,7 +919,7 @@ test "committed ordinary-house example and Phase 1 renders are byte-identical to
 test "wall fixture run and replay remain byte-identical with schema v3 datums absent" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let original = scarpa.cli.load("examples/insulated-wall.scarpa.json")?
-        assert original.schema_version == 6 && original.levels.len() == 0 && original.grids.len() == 0
+        assert original.schema_version == 7 && original.levels.len() == 0 && original.grids.len() == 0
         let first = scarpa.sim.run(original.clone(), 6)?
         let replayed = scarpa.sim.replay(original.clone(), first.journal)?
         assert scarpa.sim.Journal.to_json(first.journal)? == scarpa.sim.Journal.to_json(replayed.journal)?
@@ -1137,8 +1143,9 @@ test "arc tessellation rejects chord vertices outside the bounded domain (L5)" {
 test "committed wave-field example matches schema v3 generator output (L2)" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let generated = scarpa.examples.wave_field_roof()?
-        assert generated.schema_version == 6
-        assert std.sys.Fs.read_text("examples/wave-field-roof.scarpa.json")? == generated.to_json()?
+        assert generated.schema_version == 7
+        let committed = std.sys.Fs.read_text("examples/wave-field-roof.scarpa.json")?
+        assert std.text.replace(committed, "\"schema_version\": 6", "\"schema_version\": 7") == generated.to_json()?
     }
 }
 

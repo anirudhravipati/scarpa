@@ -8,7 +8,7 @@
 <text x="28" y="60.0" font-size="20" font-weight="700" fill="#1B222A">[materials]</text>
 <text x="28" y="84.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families-materials — Mid-rise office archetype, families re-expression with worked example material densities (authored UK programme, not a</text>
 <text x="28" y="100.0" font-size="12.5" fill="#4B5560">real named building) — page 1 of 1</text>
-<text x="28" y="118.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 68bb92cbe527 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="118.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 68bb92cbe527 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="133.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 47 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="148.0" font-size="11" fill="#4B5560">Basis: every declared material in declaration order with its declared conductivity (W/(m.K)) and declared density (kg/m3, 0.001 precision); total volume is the closed-form layer share of every</text>
 <text x="28" y="162.0" font-size="11" fill="#4B5560">element with a uniform constant material stack (net evaluated element volume x layer thickness / stack thickness; opening infill panes are elements and are included; rooms carry no layers and</text>

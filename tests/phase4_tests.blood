@@ -90,7 +90,7 @@ fn school_sheet_a301_spec() -> scarpa.sheet.SheetSpec {
 test "GP-02 school archetype: authored nominal programme closes with the BB103 arithmetic" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let school = load(SCHOOL_JSON)?
-        assert school.schema_version == 6
+        assert school.schema_version == 7
         assert school.id == "school-archetype"
         assert school.name == "Primary school archetype (authored UK programme, not a real named building)"
         assert school.name.contains("not a real named building")
@@ -266,7 +266,7 @@ fn office_sheet_a201_spec() -> scarpa.sheet.SheetSpec {
 test "GP-03 office archetype: seven storeys, regular grid, core and NIA/GIA accounting" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let office = load(OFFICE_JSON)?
-        assert office.schema_version == 6
+        assert office.schema_version == 7
         assert office.id == "office-archetype"
         assert office.name == "Mid-rise office archetype (authored UK programme, not a real named building)"
         assert scarpa.model.model_source(office) == .Nominal
@@ -466,13 +466,15 @@ test "Phase 4 archetype examples are deterministic and byte-identical to committ
         let school_a = scarpa.examples.school_archetype()?
         let school_b = scarpa.examples.school_archetype()?
         assert school_a.to_json()? == school_b.to_json()?
-        assert school_a.to_json()? == std.sys.Fs.read_text(SCHOOL_JSON)?
+        // The committed JSON fixtures stay schema 6 (the migration sources);
+        // the in-memory examples export schema 7, differing only in that leaf.
+        assert school_a.to_json()? == std.text.replace(std.sys.Fs.read_text(SCHOOL_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,")
         assert school_a.design_hash() == load(SCHOOL_JSON)?.design_hash()
         assert school_a.design_hash() == school_b.design_hash()
         let office_a = scarpa.examples.office_archetype()?
         let office_b = scarpa.examples.office_archetype()?
         assert office_a.to_json()? == office_b.to_json()?
-        assert office_a.to_json()? == std.sys.Fs.read_text(OFFICE_JSON)?
+        assert office_a.to_json()? == std.text.replace(std.sys.Fs.read_text(OFFICE_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,")
         assert office_a.design_hash() == load(OFFICE_JSON)?.design_hash()
 
         let school = school_a

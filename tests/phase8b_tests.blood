@@ -252,7 +252,7 @@ test "N1: the Phase 7 external-wall edit now grows inward on all four sides and 
         // The committed edited fixture is the one-command edit of the committed
         // materials fixture.
         let recomputed = scarpa.assemblies.set_layer_thickness(materials, "external-wall", 1, 100_000)?
-        assert recomputed.to_json()? == std.sys.Fs.read_text(MATERIALS_EDITED_JSON)?
+        assert recomputed.to_json()? == std.text.replace(std.sys.Fs.read_text(MATERIALS_EDITED_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,")
         // wall-s grows inward (+y) 0..0.325; wall-n grows inward (-y)
         // 37.675..38.0 (no protrusion past the 38 m plate); the return walls
         // are untouched (x 0..0.3 and 37.7..38.0, y 0.3..37.7).

@@ -6,7 +6,7 @@
 <rect x="16" y="16" width="1088" height="759.919" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — declared spaces (floor areas) [spaces]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: school-archetype — Primary school archetype (authored UK programme, not a real named building) — page 1 of 2</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 4f44c95cbe1a | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 4f44c95cbe1a | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 97 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: floor area and floor perimeter are closed-form measurements of each space&apos;s authored 2D footprint profile; a declared space is not an inferred room. Spaces without a declared footprint</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">report no area.</text>
@@ -208,7 +208,7 @@
 <rect x="16" y="16" width="1088" height="759.919" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — declared spaces (floor areas) [spaces]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: school-archetype — Primary school archetype (authored UK programme, not a real named building) — page 2 of 2</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 4f44c95cbe1a | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 4f44c95cbe1a | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 97 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: floor area and floor perimeter are closed-form measurements of each space&apos;s authored 2D footprint profile; a declared space is not an inferred room. Spaces without a declared footprint</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">report no area.</text>

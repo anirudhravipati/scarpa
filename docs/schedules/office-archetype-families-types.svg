@@ -6,7 +6,7 @@
 <rect x="16" y="16" width="1428" height="1000.323" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element types (instances, total area and volume) [types]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building) — page 1 of 2</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 119 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: each declared element type in declaration order with its instance count and the closed-form totals over its resolved instances; the area and volume basis is stated on every row and differ</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">by type kind, so no cross-kind sum is printed. Totals come from the same evaluated element reports, declared space footprints and opening cut volumes the other schedules use.</text>
@@ -286,7 +286,7 @@
 <rect x="16" y="16" width="1428" height="1000.323" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element types (instances, total area and volume) [types]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building) — page 2 of 2</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 119 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: each declared element type in declaration order with its instance count and the closed-form totals over its resolved instances; the area and volume basis is stated on every row and differ</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">by type kind, so no cross-kind sum is printed. Totals come from the same evaluated element reports, declared space footprints and opening cut volumes the other schedules use.</text>

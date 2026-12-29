@@ -3393,6 +3393,81 @@ priv fn dec_elevation_side(mut d: Dec) -> scarpa.scene.ElevationSide fails { sca
     }
 }
 
+priv fn enc_annotation_kind(mut e: Enc, v: scarpa.scmb.AnnotationKind) -> () {
+    match v {
+        .Dimension { spec: g_spec } => {
+            e.put_u8(0u8)
+            enc_dimension_spec(mut e, g_spec)
+        },
+        .ViewMarker { spec: g_spec } => {
+            e.put_u8(1u8)
+            enc_view_marker_spec(mut e, g_spec)
+        },
+        .DoorSwing { spec: g_spec } => {
+            e.put_u8(2u8)
+            enc_door_swing_spec(mut e, g_spec)
+        },
+        .Leader { spec: g_spec } => {
+            e.put_u8(3u8)
+            enc_leader_spec(mut e, g_spec)
+        },
+    }
+}
+
+priv fn dec_annotation_kind(mut d: Dec) -> scarpa.scmb.AnnotationKind fails { scarpa.model.ModelError } {
+    let tag = d.get_u8()?
+    match tag {
+        0u8 => {
+            let f_spec = dec_dimension_spec(mut d)?
+            scarpa.scmb.AnnotationKind.Dimension { spec: f_spec }
+        },
+        1u8 => {
+            let f_spec = dec_view_marker_spec(mut d)?
+            scarpa.scmb.AnnotationKind.ViewMarker { spec: f_spec }
+        },
+        2u8 => {
+            let f_spec = dec_door_swing_spec(mut d)?
+            scarpa.scmb.AnnotationKind.DoorSwing { spec: f_spec }
+        },
+        3u8 => {
+            let f_spec = dec_leader_spec(mut d)?
+            scarpa.scmb.AnnotationKind.Leader { spec: f_spec }
+        },
+        _ => fail d.err("unknown AnnotationKind variant tag $tag"),
+    }
+}
+
+priv fn enc_annotation_record(mut e: Enc, v: scarpa.scmb.AnnotationRecord) -> () {
+    e.put_str(v.id)
+    enc_annotation_kind(mut e, v.kind)
+}
+
+priv fn dec_annotation_record(mut d: Dec) -> scarpa.scmb.AnnotationRecord fails { scarpa.model.ModelError } {
+    let f_id = d.get_str()?
+    let f_kind = dec_annotation_kind(mut d)?
+    scarpa.scmb.AnnotationRecord { id: f_id, kind: f_kind }
+}
+
+priv fn enc_identity_flags(mut e: Enc, v: scarpa.scmb.IdentityFlags) -> () {
+    e.put_u8(v.bits)
+}
+
+priv fn dec_identity_flags(mut d: Dec) -> scarpa.scmb.IdentityFlags fails { scarpa.model.ModelError } {
+    let f_bits = d.get_u8()?
+    scarpa.scmb.IdentityFlags { bits: f_bits }
+}
+
+priv fn enc_identity_record(mut e: Enc, v: scarpa.scmb.IdentityRecord) -> () {
+    e.put_str(v.element_id)
+    enc_identity_flags(mut e, v.flags)
+}
+
+priv fn dec_identity_record(mut d: Dec) -> scarpa.scmb.IdentityRecord fails { scarpa.model.ModelError } {
+    let f_element_id = d.get_str()?
+    let f_flags = dec_identity_flags(mut d)?
+    scarpa.scmb.IdentityRecord { element_id: f_element_id, flags: f_flags }
+}
+
 // ---------------------------------------------------- Building field sections
 
 priv fn enc_f_schema_version(mut e: Enc, v: u64) -> () {
@@ -3552,10 +3627,10 @@ priv fn dec_f_source_facts(mut d: Dec) -> Vec<scarpa.model.SourceFact> fails { s
 }
 
 priv fn enc_f_dimensions(mut e: Enc, v: Vec<scarpa.annotations.DimensionSpec>) -> () {
-    e.put_u64(v.len())
-    for item_1 in v {
-        enc_dimension_spec(mut e, item_1)
-    }
+    // Retired in schema 7: section 14 stays in the section table for id
+    // stability and is always empty (annotations are section 21).
+    let _ = v
+    e.put_u64(0u64)
 }
 
 priv fn dec_f_dimensions(mut d: Dec) -> Vec<scarpa.annotations.DimensionSpec> fails { scarpa.model.ModelError } {
@@ -3569,10 +3644,10 @@ priv fn dec_f_dimensions(mut d: Dec) -> Vec<scarpa.annotations.DimensionSpec> fa
 }
 
 priv fn enc_f_view_markers(mut e: Enc, v: Vec<scarpa.annotations.ViewMarkerSpec>) -> () {
-    e.put_u64(v.len())
-    for item_1 in v {
-        enc_view_marker_spec(mut e, item_1)
-    }
+    // Retired in schema 7: section 15 stays in the section table for id
+    // stability and is always empty (annotations are section 21).
+    let _ = v
+    e.put_u64(0u64)
 }
 
 priv fn dec_f_view_markers(mut d: Dec) -> Vec<scarpa.annotations.ViewMarkerSpec> fails { scarpa.model.ModelError } {
@@ -3586,10 +3661,10 @@ priv fn dec_f_view_markers(mut d: Dec) -> Vec<scarpa.annotations.ViewMarkerSpec>
 }
 
 priv fn enc_f_door_swings(mut e: Enc, v: Vec<scarpa.annotations.DoorSwingSpec>) -> () {
-    e.put_u64(v.len())
-    for item_1 in v {
-        enc_door_swing_spec(mut e, item_1)
-    }
+    // Retired in schema 7: section 16 stays in the section table for id
+    // stability and is always empty (annotations are section 21).
+    let _ = v
+    e.put_u64(0u64)
 }
 
 priv fn dec_f_door_swings(mut d: Dec) -> Vec<scarpa.annotations.DoorSwingSpec> fails { scarpa.model.ModelError } {
@@ -3603,10 +3678,10 @@ priv fn dec_f_door_swings(mut d: Dec) -> Vec<scarpa.annotations.DoorSwingSpec> f
 }
 
 priv fn enc_f_leaders(mut e: Enc, v: Vec<scarpa.annotations.LeaderSpec>) -> () {
-    e.put_u64(v.len())
-    for item_1 in v {
-        enc_leader_spec(mut e, item_1)
-    }
+    // Retired in schema 7: section 17 stays in the section table for id
+    // stability and is always empty (annotations are section 21).
+    let _ = v
+    e.put_u64(0u64)
 }
 
 priv fn dec_f_leaders(mut d: Dec) -> Vec<scarpa.annotations.LeaderSpec> fails { scarpa.model.ModelError } {
@@ -3674,9 +3749,45 @@ priv fn dec_f_import_source(mut d: Dec) -> Option<scarpa.model.ImportSource> fai
     v
 }
 
+priv fn enc_f_annotations(mut e: Enc, v: Vec<scarpa.scmb.AnnotationRecord>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_annotation_record(mut e, item_1)
+    }
+}
+
+priv fn dec_f_annotations(mut d: Dec) -> Vec<scarpa.scmb.AnnotationRecord> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.annotations")?
+    let v: Vec<scarpa.scmb.AnnotationRecord> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_annotation_record(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
+priv fn enc_f_identity(mut e: Enc, v: Vec<scarpa.scmb.IdentityRecord>) -> () {
+    e.put_u64(v.len())
+    for item_1 in v {
+        enc_identity_record(mut e, item_1)
+    }
+}
+
+priv fn dec_f_identity(mut d: Dec) -> Vec<scarpa.scmb.IdentityRecord> fails { scarpa.model.ModelError } {
+    let n_1 = d.get_count("Building.identity")?
+    let v: Vec<scarpa.scmb.IdentityRecord> = []
+    for _ in 0..n_1 {
+        let item_1 = dec_identity_record(mut d)?
+        v.push(item_1)
+    }
+    v
+}
+
 // ---------------------------------------------------- Building encoder body
 
 priv fn enc_building_body(mut e: Enc, v: scarpa.model.Building, mut ends: Vec<u64>) -> () fails { scarpa.model.ModelError } {
+    let record_list_annotations = annotation_records(v)
+    let record_list_identity = identity_records(v)
     e.begin(2u16)
     enc_f_schema_version(mut e, v.schema_version)
     ends.push(e.len())
@@ -3733,6 +3844,12 @@ priv fn enc_building_body(mut e: Enc, v: scarpa.model.Building, mut ends: Vec<u6
     ends.push(e.len())
     e.begin(20u16)
     enc_f_import_source(mut e, v.import_source)
+    ends.push(e.len())
+    e.begin(21u16)
+    enc_f_annotations(mut e, record_list_annotations)
+    ends.push(e.len())
+    e.begin(22u16)
+    enc_f_identity(mut e, record_list_identity)
     ends.push(e.len())
 }
 

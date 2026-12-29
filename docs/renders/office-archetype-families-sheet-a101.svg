@@ -14723,7 +14723,7 @@
 <text x="460.00" y="89.05" font-size="2.5" fill="#1B222A">office-archetype-families — Mid-rise office archetype, families re-expression (authored UK</text>
 <text x="460.00" y="92.45" font-size="2.5" fill="#1B222A">programme, not a real named building)</text>
 <text x="460.00" y="113.57" font-size="2.5" fill="#4B5560">Model</text>
-<text x="460.00" y="116.97" font-size="2.5" fill="#1B222A">schema v6 | design a968fd79f198 | units: m, m2, m3 | nominal source, not a surveyed</text>
+<text x="460.00" y="116.97" font-size="2.5" fill="#1B222A">schema v7 | design a968fd79f198 | units: m, m2, m3 | nominal source, not a surveyed</text>
 <text x="460.00" y="120.37" font-size="2.5" fill="#1B222A">building</text>
 <text x="460.00" y="141.49" font-size="2.5" fill="#4B5560">Scales</text>
 <text x="460.00" y="144.89" font-size="2.5" fill="#1B222A">exact scale 1:250 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>

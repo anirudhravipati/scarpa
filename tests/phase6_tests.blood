@@ -175,22 +175,22 @@ test "schema v6: every pre-v6 digest is unchanged and the v5 to v6 migration is 
         assert load("examples/hapco-house-26-4.scarpa.json")?.design_hash()[0..12].clone() == "5edc9313d1a6"
         assert load("examples/school-archetype.scarpa.json")?.design_hash()[0..12].clone() == "4f44c95cbe1a"
         assert load(OFFICE_JSON)?.design_hash()[0..12].clone() == "5fe6c2ea5e38"
-        // Every pre-v6 model loads at schema 6 with no type and no instance,
+        // Every pre-v6 model loads at schema 7 with no type and no instance,
         // and resolution is the identity for it.
         let office = load(OFFICE_JSON)?
-        assert office.schema_version == 6 && office.types.len() == 0 && office.instances.len() == 0
+        assert office.schema_version == 7 && office.types.len() == 0 && office.instances.len() == 0
         assert scarpa.families.resolve(office.clone())? == office
         // Idempotent: resolving an already resolved building is the identity too.
         assert scarpa.families.resolve(scarpa.families.resolve(office.clone())?)? == office
         let office_text = office.to_json()?
-        assert office_text.contains("\"schema_version\": 6")
+        assert office_text.contains("\"schema_version\": 7")
         assert !office_text.contains("\"types\"") && !office_text.contains("family_instance_id")
-        // Explicit v5 -> v6: relabel the committed office JSON as schema 5;
-        // loading migrates it to schema 6 with the same digest and geometry.
-        let v5_text = office_text.replace("\"schema_version\": 6", "\"schema_version\": 5")
+        // Explicit v5 -> v6 -> v7: relabel the office JSON as schema 5;
+        // loading migrates it to schema 7 with the same digest and geometry.
+        let v5_text = office_text.replace("\"schema_version\": 7", "\"schema_version\": 5")
         assert v5_text != office_text
         let migrated = scarpa.model.Building.from_json(v5_text)?
-        assert migrated.schema_version == 6 && migrated.design_hash() == office.design_hash()
+        assert migrated.schema_version == 7 && migrated.design_hash() == office.design_hash()
         assert migrated.entities.entities.len() == office.entities.entities.len()
         let raw_v5 = std.json.decode<scarpa.model.Building>(v5_text)?
         assert raw_v5.schema_version == 5
@@ -198,6 +198,8 @@ test "schema v6: every pre-v6 digest is unchanged and the v5 to v6 migration is 
         let stepped = scarpa.model.migrate_v5_to_v6(raw_v5)?
         assert stepped.schema_version == 6 && stepped.design_hash() == office.design_hash()
         assert stepped.types.len() == 0 && stepped.instances.len() == 0
+        let stepped_v7 = scarpa.model.migrate_v6_to_v7(stepped)?
+        assert stepped_v7.schema_version == 7 && stepped_v7.design_hash() == office.design_hash()
         // Each migration entry requires its own schema input.
         let wrong_entry = try { scarpa.model.migrate_v5_to_v6(office)? }
         match wrong_entry {
@@ -208,11 +210,18 @@ test "schema v6: every pre-v6 digest is unchanged and the v5 to v6 migration is 
             .Ok(_) => assert false,
         }
         assert (try { scarpa.model.migrate_v4_to_v5(office)? }) is .Err(scarpa.model.ModelError.InvalidModel { .. })
-        // The version dispatch has no future arm: a schema-7 (or any unknown)
-        // text fails typed, so a pre-v6 binary refuses a schema-6 model with
-        // exactly "unsupported building schema_version 6".
-        let future_text = office_text.replace("\"schema_version\": 6", "\"schema_version\": 7")
-        assert from_json_outcome(future_text) == "InvalidModel :: unsupported building schema_version 7"
+        let wrong_v7 = try { scarpa.model.migrate_v6_to_v7(office)? }
+        match wrong_v7 {
+            .Err(error) => match error {
+                .InvalidModel { detail } => assert detail.contains("v6 to v7 migration requires schema_version 6 input"),
+                _ => assert false,
+            },
+            .Ok(_) => assert false,
+        }
+        // The version dispatch has no future arm: a schema-8 (or any unknown)
+        // text fails typed with exactly "unsupported building schema_version 8".
+        let future_text = office_text.replace("\"schema_version\": 7", "\"schema_version\": 8")
+        assert from_json_outcome(future_text) == "InvalidModel :: unsupported building schema_version 8"
     }
 }
 
@@ -222,7 +231,7 @@ test "GP-03 families re-expression reproduces the authored office schedules row-
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let office = load(OFFICE_JSON)?
         let families = load(FAMILIES_JSON)?
-        assert families.schema_version == 6
+        assert families.schema_version == 7
         assert families.id == "office-archetype-families"
         assert families.name == "Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)"
         assert scarpa.model.model_source(families) == .Nominal
@@ -1186,7 +1195,11 @@ test "family declarations serialize as a declared projection and round-trip dete
         let families_b = scarpa.examples.office_archetype_families()?
         assert families.to_json()? == families_b.to_json()?
         let committed = std.sys.Fs.read_text(FAMILIES_JSON)?
-        assert families.to_json()? == committed
+        assert committed.contains("\"schema_version\": 6,")
+        // The committed JSON fixture stays schema 6 (the migration source); the
+        // in-memory example exports schema 7, differing only in that leaf.
+        let committed_v7 = std.text.replace(committed, "\"schema_version\": 6,", "\"schema_version\": 7,")
+        assert families.to_json()? == committed_v7
         // The serialized model is the declared projection: types and
         // instances only, with no instance-derived entity tables and no
         // resolution marker.
@@ -1210,7 +1223,7 @@ test "family declarations serialize as a declared projection and round-trip dete
         // digest; a second save is byte-identical.
         let reloaded = load(FAMILIES_JSON)?
         assert reloaded == families && reloaded.design_hash() == families.design_hash()
-        assert reloaded.to_json()? == committed
+        assert reloaded.to_json()? == committed_v7
         // The committed authored office fixture is unchanged by the new
         // fixture (its own JSON is the authored element model, schema v6).
         let office_text = std.sys.Fs.read_text(OFFICE_JSON)?
@@ -1274,7 +1287,7 @@ test "committed families artifacts are byte-identical to regeneration; rows equa
             let text = scarpa.schedules.render_schedule_text(families, kind)?
             assert std.sys.Fs.read_text("docs/schedules/${prefix}-${key}.txt")? == text
             assert std.sys.Fs.read_text("docs/schedules/${prefix}-${key}.svg")? == scarpa.schedules.render_schedule_svg(families, kind)?
-            assert text.contains("Model: schema v6 | design ")
+            assert text.contains("Model: schema v7 | design ")
             assert text.contains("FACTS 0 / DERIVED ")
             assert text.contains("/ ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building")
             // Determinism: the second call is byte-identical.
@@ -1381,7 +1394,7 @@ test "type schedule and instance list are SDK queries and CLI schedule kinds; ed
         assert close(space_area(edited, "ground-meet-1")?, 6.5 * 4.7, 0.000_001)
         assert close(scarpa.schedules.space_schedule(edited)?.total_floor_area_m2, 9559.6725, 0.000_001)
         // The original committed fixture is untouched by the edit.
-        assert std.sys.Fs.read_text(FAMILIES_JSON)? == scarpa.examples.office_archetype_families()?.to_json()?
+        assert std.text.replace(std.sys.Fs.read_text(FAMILIES_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,") == scarpa.examples.office_archetype_families()?.to_json()?
         // CLI usage errors for edit-type.
         assert scarpa.cli.dispatch(["edit-type", FAMILIES_JSON, "meeting-room", "thickness", "100000", "build/phase6-bad.json"])? == 2
         std.sys.Stdio.Capture.clear_stderr()

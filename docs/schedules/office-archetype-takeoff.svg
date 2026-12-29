@@ -6,7 +6,7 @@
 <rect x="16" y="16" width="1184" height="827.798" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype — Mid-rise office archetype (authored UK programme, not a real named building) — page 1 of 9</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
@@ -379,7 +379,7 @@
 <rect x="16" y="16" width="1184" height="827.798" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype — Mid-rise office archetype (authored UK programme, not a real named building) — page 2 of 9</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
@@ -752,7 +752,7 @@
 <rect x="16" y="16" width="1184" height="827.798" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype — Mid-rise office archetype (authored UK programme, not a real named building) — page 3 of 9</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
@@ -1125,7 +1125,7 @@
 <rect x="16" y="16" width="1184" height="827.798" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype — Mid-rise office archetype (authored UK programme, not a real named building) — page 4 of 9</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
@@ -1498,7 +1498,7 @@
 <rect x="16" y="16" width="1184" height="827.798" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype — Mid-rise office archetype (authored UK programme, not a real named building) — page 5 of 9</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
@@ -1871,7 +1871,7 @@
 <rect x="16" y="16" width="1184" height="827.798" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype — Mid-rise office archetype (authored UK programme, not a real named building) — page 6 of 9</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
@@ -2244,7 +2244,7 @@
 <rect x="16" y="16" width="1184" height="827.798" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype — Mid-rise office archetype (authored UK programme, not a real named building) — page 7 of 9</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
@@ -2617,7 +2617,7 @@
 <rect x="16" y="16" width="1184" height="827.798" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype — Mid-rise office archetype (authored UK programme, not a real named building) — page 8 of 9</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
@@ -2990,7 +2990,7 @@
 <rect x="16" y="16" width="1184" height="827.798" fill="#FBFAF7" stroke="#857F72" stroke-width="1"/>
 <text x="28" y="36.0" font-size="20" font-weight="700" fill="#1B222A">Scarpa schedule — element takeoff (elevation area and volumes) [takeoff]</text>
 <text x="28" y="60.0" font-size="12.5" fill="#4B5560">Building: office-archetype — Mid-rise office archetype (authored UK programme, not a real named building) — page 9 of 9</text>
-<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v6 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
+<text x="28" y="78.0" font-size="11.5" fill="#4B5560">Model: schema v7 | design 5fe6c2ea5e38 | units: m, m2, m3 | values printed to 0.001</text>
 <text x="28" y="93.0" font-size="11.5" fill="#4B5560">FACTS 0 / DERIVED 1840 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building</text>
 <text x="28" y="108.0" font-size="11" fill="#4B5560">Basis: gross elevation area is the largest vertical outer face of a rectangular vertical outer leaf (walls and partitions only); net elevation deducts declared openings and full-height profile cuts;</text>
 <text x="28" y="122.0" font-size="11" fill="#4B5560">volumes and plan area come from the evaluated element report. Elements without a flat elevation face report no elevation area.</text>
