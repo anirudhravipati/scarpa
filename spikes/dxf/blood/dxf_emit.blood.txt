@@ -1,0 +1,872 @@
+/// Scarpa DXF spike — plan view to ASCII DXF records and text (target
+/// AC1015 / R2000 ASCII, $INSUNITS = 4 millimetres).
+///
+/// Every input coordinate is an exact integer micrometre; the writer emits
+/// millimetres with 3 decimals (exact at 1 um and back) and never rounds a
+/// source coordinate. No timestamps, no random ids, no locale-dependent
+/// formatting: two runs over the same Scene produce byte-identical text.
+namespace dxf.emit
+
+/// Sheet-millimetre times 100 (the default 1:100 sheet scale): the model
+/// millimetre sizes the renderer's sheet panel style uses for annotations
+/// (src/render.blood panel_style: font 2.5, bubble_r 2.8, tick 0.8).
+const TEXT_HEIGHT_UM: i64 = 250_000
+const BUBBLE_FONT_UM: i64 = 250_000
+/// Grid bubble radius: the renderer's sheet `bubble_r` is 2.8 mm at the
+/// default 1:100 sheet scale, so 280 mm in model space. The Scene leaves a
+/// GridBubble annotation's `radius_um` at 0 (the radius is a sheet style
+/// constant, not a declared model dimension); this spike declares the same
+/// 1:100 conversion here and says so.
+const BUBBLE_R_UM: i64 = 280_000
+const TICK_UM: i64 = 80_000
+const RT3: f64 = 1.732_050_807_568_877_2
+
+/// Fixed handles of the minimal R2000 skeleton (same scheme as ezdxf's
+/// published minimal DXF example): tables, table records, blocks, dictionaries.
+const H_BLOCK_RECORD_TABLE: u64 = 1
+const H_LAYER_TABLE: u64 = 2
+const H_STYLE_TABLE: u64 = 3
+const H_LTYPE_TABLE: u64 = 5
+const H_VIEW_TABLE: u64 = 6
+const H_UCS_TABLE: u64 = 7
+const H_VPORT_TABLE: u64 = 8
+const H_APPID_TABLE: u64 = 9
+const H_DIMSTYLE_TABLE: u64 = 10
+const H_LAYER_ZERO: u64 = 16
+const H_APPID_ACAD: u64 = 18
+const H_APPID_SCARPA: u64 = 19
+const H_BLOCK_RECORD_PAPER: u64 = 30
+const H_BLOCK_RECORD_MODEL: u64 = 31
+const H_LTYPE_BYBLOCK: u64 = 20
+const H_LTYPE_BYLAYER: u64 = 21
+const H_LTYPE_CONTINUOUS: u64 = 22
+const H_LTYPE_DASHED: u64 = 23
+const H_VPORT_ACTIVE: u64 = 49
+const H_STYLE_STANDARD: u64 = 69
+const H_DIMSTYLE_STANDARD: u64 = 70
+const H_BLOCK_PAPER: u64 = 28
+const H_ENDBLK_PAPER: u64 = 29
+const H_BLOCK_MODEL: u64 = 32
+const H_ENDBLK_MODEL: u64 = 33
+const H_DICT_ROOT: u64 = 12
+const H_DICT_GROUP: u64 = 13
+const H_LAYER_FIRST_ROLE: u64 = 80
+const H_ENTITY_FIRST: u64 = 256
+
+const MODEL_SPACE_OWNER: str = "1F"
+
+fn num_mm(um: i64) -> str {
+    scarpa.scene.fmt_fixed(um.to_f64() / 1000.0, 3)
+}
+
+fn handle_hex(value: u64) -> str {
+    if value == 0 { return "0" }
+    let digits: Vec<u64> = []
+    let v = value
+    while v > 0 {
+        digits.push(v % 16)
+        v = v / 16
+    }
+    let out = ""
+    let i = digits.len()
+    while i > 0 {
+        i = i - 1
+        let d = digits[i]
+        if d < 10 { out.push("$d") } else if d == 10 { out.push("A") } else if d == 11 { out.push("B") } else if d == 12 { out.push("C") } else if d == 13 { out.push("D") } else if d == 14 { out.push("E") } else { out.push("F") }
+    }
+    out
+}
+
+fn hex_digit_char(v: u32) -> str {
+    if v < 10u32 { "${v}" } else if v == 10u32 { "A" } else if v == 11u32 { "B" } else if v == 12u32 { "C" } else if v == 13u32 { "D" } else if v == 14u32 { "E" } else { "F" }
+}
+
+fn hex4(cp: u32) -> str {
+    let out = ""
+    let v = cp
+    let d: u32 = 4096u32
+    while d >= 1u32 {
+        let q = v / d
+        out.push(hex_digit_char(q))
+        v = v - q * d
+        d = d / 16u32
+    }
+    out
+}
+
+fn hex8(cp: u32) -> str {
+    let out = ""
+    let v = cp
+    let d: u32 = 268435456u32
+    while d >= 1u32 {
+        let q = v / d
+        out.push(hex_digit_char(q))
+        v = v - q * d
+        d = d / 16u32
+    }
+    out
+}
+
+/// AC1015 ASCII DXF is codepage-bound ($DWGCODEPAGE ANSI_1252), so any
+/// non-ASCII character is written as the DXF unicode escape \U+XXXX
+/// (4 hex digits for the BMP, 8 for higher planes) instead of raw UTF-8
+/// bytes. Pure-ASCII text returns unchanged (the common case).
+fn escape(s: str) -> str {
+    let plain = true
+    let j: u64 = 0
+    while j < s.len() {
+        if s.byte(j) >= 128u8 { plain = false }
+        j = j + 1
+    }
+    if plain { return s.clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let b = s.byte(at)
+        if b < 128u8 {
+            out.push(s[at..at + 1].clone())
+            at = at + 1
+        } else {
+            let extra: u64 = if b < 224u8 { 1 } else if b < 240u8 { 2 } else { 3 }
+            let mask: u8 = if extra == 1 { 31u8 } else if extra == 2 { 15u8 } else { 7u8 }
+            let cp: u32 = (b & mask).to_u32()
+            let k: u64 = 1
+            while k <= extra && at + k < s.len() {
+                let cont = s.byte(at + k) & 63u8
+                cp = cp * 64u32 + cont.to_u32()
+                k = k + 1
+            }
+            out.push(r"\U+")
+            if cp <= 65535u32 { out.push(hex4(cp)) } else { out.push(hex8(cp)) }
+            at = at + extra + 1
+        }
+    }
+    out
+}
+
+fn g(mut out: Vec<str>, code: i64, value: str) -> () {
+    out.push("$code")
+    out.push(value.clone())
+}
+
+fn angle_mdeg(dx: f64, dy: f64) -> i64 {
+    let deg = std.f64.atan2(dy, dx) * 180.0 / 3.141592653589793
+    if deg < 0.0 { deg = deg + 360.0 }
+    (deg * 1000.0).round().to_i64()
+}
+
+fn i64_of(value: f64) -> i64 {
+    value.round().to_i64()
+}
+
+// ------------------------------------------------------- plan -> records ---
+
+fn outline_hidden(outline: Vec<bool>) -> u64 {
+    let hidden: u64 = 0
+    for flag in outline {
+        if !flag { hidden = hidden + 1 }
+    }
+    hidden
+}
+
+fn polygon_record(p: scarpa.scene.ScenePolygon) -> dxf.model.DxfEntity {
+    let pts: Vec<(i64, i64)> = []
+    for v in p.vertices {
+        pts.push((v.x_um, v.y_um))
+    }
+    let xd: Vec<str> = []
+    xd.push("role=${p.role.key()}")
+    xd.push("face=${p.face_group.key()}")
+    xd.push("entity=${p.entity_id}")
+    xd.push("item=${p.item_id}")
+    xd.push("material=${p.material_id}")
+    xd.push("colour=${p.colour}")
+    xd.push("hatch=${dxf.model.hatch_key(scarpa.scene.hatch_family_for_colour(p.colour))}")
+    xd.push("hatch_class=${scarpa.scene.hatch_class_for_colour(p.colour)}")
+    xd.push("outline_hidden=${outline_hidden(p.edge_outline)}")
+    dxf.model.DxfEntity.Polyline { layer: dxf.model.role_layer(p.role), closed: true, points: pts, xdata: xd }
+}
+
+fn plain_line(layer: str, linetype: str, x1_um: i64, y1_um: i64, x2_um: i64, y2_um: i64, xdata: Vec<str>) -> dxf.model.DxfEntity {
+    dxf.model.DxfEntity.Line { layer: layer.clone(), linetype: linetype.clone(), x1_um: x1_um, y1_um: y1_um, x2_um: x2_um, y2_um: y2_um, xdata: xdata.clone() }
+}
+
+fn annotation_records(a: scarpa.scene.SceneAnnotation, mut out: Vec<dxf.model.DxfEntity>) -> () {
+    let layer = dxf.model.anno_layer(a.kind)
+    match a.kind {
+        .GridAxis => {
+            let xd: Vec<str> = []
+            xd.push("kind=grid-axis")
+            xd.push("label=${a.label}")
+            out.push(plain_line(layer, "DASHED", a.a.x_um, a.a.y_um, a.b.x_um, a.b.y_um, xd))
+        },
+        .GridBubble => {
+            let ax = a.a.x_um.to_f64()
+            let ay = a.a.y_um.to_f64()
+            let dx = a.b.x_um.to_f64() - ax
+            let dy = a.b.y_um.to_f64() - ay
+            let len = std.f64.hypot(dx, dy)
+            let radius_um = if a.radius_um > 0 { a.radius_um } else { BUBBLE_R_UM }
+            let r = radius_um.to_f64()
+            let cx_um = if len > 0.000_001 { i64_of(ax - dx / len * r) } else { a.a.x_um }
+            let cy_um = if len > 0.000_001 { i64_of(ay - dy / len * r) } else { a.a.y_um }
+            let cd: Vec<str> = []
+            cd.push("kind=grid-bubble")
+            cd.push("label=${a.label}")
+            out.push(dxf.model.DxfEntity.Circle { layer: layer.clone(), cx_um: cx_um, cy_um: cy_um, r_um: radius_um, xdata: cd })
+            let td: Vec<str> = []
+            td.push("kind=grid-bubble-label")
+            out.push(dxf.model.DxfEntity.Text { layer: layer.clone(), x_um: cx_um, y_um: cy_um, height_um: BUBBLE_FONT_UM, centred: true, text: a.label.clone(), xdata: td })
+        },
+        .DoorSwing => {
+            let xd: Vec<str> = []
+            xd.push("kind=door-swing")
+            xd.push("opening=${a.detail}")
+            out.push(plain_line(layer.clone(), "", a.a.x_um, a.a.y_um, a.c.x_um, a.c.y_um, xd))
+            let dx = a.b.x_um.to_f64() - a.a.x_um.to_f64()
+            let dy = a.b.y_um.to_f64() - a.a.y_um.to_f64()
+            let r_um = i64_of(std.f64.hypot(dx, dy))
+            let ang_b = angle_mdeg(dx, dy)
+            let ang_c = angle_mdeg(a.c.x_um.to_f64() - a.a.x_um.to_f64(), a.c.y_um.to_f64() - a.a.y_um.to_f64())
+            let start = if a.arc_turn > 0 { ang_b } else { ang_c }
+            let end = if a.arc_turn > 0 { ang_c } else { ang_b }
+            let ad: Vec<str> = []
+            ad.push("kind=door-swing-arc")
+            ad.push("opening=${a.detail}")
+            ad.push("turn=${a.arc_turn}")
+            out.push(dxf.model.DxfEntity.Arc { layer: layer.clone(), cx_um: a.a.x_um, cy_um: a.a.y_um, r_um: r_um, start_mdeg: start, end_mdeg: end, xdata: ad })
+        },
+        .WindowReveal => {
+            let xd: Vec<str> = []
+            xd.push("kind=window-reveal")
+            xd.push("opening=${a.detail}")
+            out.push(plain_line(layer.clone(), "", a.a.x_um, a.a.y_um, a.b.x_um, a.b.y_um, xd))
+            let xd2: Vec<str> = []
+            xd2.push("kind=window-reveal")
+            xd2.push("opening=${a.detail}")
+            out.push(plain_line(layer.clone(), "", a.c.x_um, a.c.y_um, a.d.x_um, a.d.y_um, xd2))
+        },
+        .SpaceTag => {
+            let xd: Vec<str> = []
+            xd.push("kind=space-tag")
+            xd.push("detail=${a.detail}")
+            xd.push("span_u_um=${a.span_u_um}")
+            xd.push("span_v_um=${a.span_v_um}")
+            out.push(dxf.model.DxfEntity.Text { layer: layer.clone(), x_um: a.a.x_um, y_um: a.a.y_um, height_um: TEXT_HEIGHT_UM, centred: true, text: a.label.clone(), xdata: xd })
+        },
+        .ViewMarker => {
+            let section = a.c.x_um != 0 || a.c.y_um != 0 || a.c.z_um != 0 || a.d.x_um != 0 || a.d.y_um != 0 || a.d.z_um != 0
+            let xd: Vec<str> = []
+            xd.push("kind=view-marker-cut")
+            xd.push("label=${a.label}")
+            if section {
+                out.push(plain_line(layer.clone(), "DASHED", a.a.x_um, a.a.y_um, a.b.x_um, a.b.y_um, xd))
+                let ld: Vec<str> = []
+                ld.push("kind=view-marker-look")
+                ld.push("label=${a.label}")
+                out.push(plain_line(layer.clone(), "", a.a.x_um, a.a.y_um, a.c.x_um, a.c.y_um, ld))
+                let rd: Vec<str> = []
+                rd.push("kind=view-marker-look")
+                rd.push("label=${a.label}")
+                out.push(plain_line(layer.clone(), "", a.b.x_um, a.b.y_um, a.d.x_um, a.d.y_um, rd))
+            } else {
+                out.push(plain_line(layer.clone(), "", a.a.x_um, a.a.y_um, a.b.x_um, a.b.y_um, xd))
+            }
+            let td: Vec<str> = []
+            td.push("kind=view-marker-label")
+            let mx = (a.a.x_um + a.b.x_um) / 2
+            let my = (a.a.y_um + a.b.y_um) / 2
+            out.push(dxf.model.DxfEntity.Text { layer: layer.clone(), x_um: mx, y_um: my, height_um: TEXT_HEIGHT_UM, centred: true, text: a.label.clone(), xdata: td })
+        },
+        .Dimension => {
+            let xd: Vec<str> = []
+            xd.push("kind=dimension-line")
+            xd.push("detail=${a.detail}")
+            xd.push("value_um=${a.value_um}")
+            out.push(plain_line(layer.clone(), "", a.a.x_um, a.a.y_um, a.b.x_um, a.b.y_um, xd))
+            let dx = a.b.x_um.to_f64() - a.a.x_um.to_f64()
+            let dy = a.b.y_um.to_f64() - a.a.y_um.to_f64()
+            let len = std.f64.hypot(dx, dy)
+            let nx = if len > 0.000_001 { -dy / len * TICK_UM.to_f64() } else { 0.0 }
+            let ny = if len > 0.000_001 { dx / len * TICK_UM.to_f64() } else { 0.0 }
+            let ta: Vec<str> = []
+            ta.push("kind=dimension-tick")
+            out.push(plain_line(layer.clone(), "", i64_of(a.a.x_um.to_f64() - nx), i64_of(a.a.y_um.to_f64() - ny), i64_of(a.a.x_um.to_f64() + nx), i64_of(a.a.y_um.to_f64() + ny), ta))
+            let tb: Vec<str> = []
+            tb.push("kind=dimension-tick")
+            out.push(plain_line(layer.clone(), "", i64_of(a.b.x_um.to_f64() - nx), i64_of(a.b.y_um.to_f64() - ny), i64_of(a.b.x_um.to_f64() + nx), i64_of(a.b.y_um.to_f64() + ny), tb))
+            if a.c.x_um != 0 || a.c.y_um != 0 {
+                let wc: Vec<str> = []
+                wc.push("kind=dimension-witness")
+                out.push(plain_line(layer.clone(), "", a.c.x_um, a.c.y_um, a.a.x_um, a.a.y_um, wc))
+            }
+            if a.d.x_um != 0 || a.d.y_um != 0 {
+                let wd: Vec<str> = []
+                wd.push("kind=dimension-witness")
+                out.push(plain_line(layer.clone(), "", a.d.x_um, a.d.y_um, a.b.x_um, a.b.y_um, wd))
+            }
+            let td: Vec<str> = []
+            td.push("kind=dimension-label")
+            td.push("detail=${a.detail}")
+            let mx = i64_of((a.a.x_um.to_f64() + a.b.x_um.to_f64()) * 0.5 + nx)
+            let my = i64_of((a.a.y_um.to_f64() + a.b.y_um.to_f64()) * 0.5 + ny)
+            out.push(dxf.model.DxfEntity.Text { layer: layer.clone(), x_um: mx, y_um: my, height_um: TEXT_HEIGHT_UM, centred: true, text: a.label.clone(), xdata: td })
+        },
+        .LevelDatum => {
+            let xd: Vec<str> = []
+            xd.push("kind=level-datum")
+            xd.push("label=${a.label}")
+            out.push(plain_line(layer.clone(), "DASHED", a.a.x_um, a.a.y_um, a.b.x_um, a.b.y_um, xd))
+            let td: Vec<str> = []
+            td.push("kind=level-datum-label")
+            out.push(dxf.model.DxfEntity.Text { layer: layer.clone(), x_um: a.a.x_um, y_um: a.a.y_um, height_um: TEXT_HEIGHT_UM, centred: false, text: a.label.clone(), xdata: td })
+        },
+        .Leader => {
+            let xd: Vec<str> = []
+            xd.push("kind=leader")
+            xd.push("label=${a.label}")
+            out.push(plain_line(layer.clone(), "", a.a.x_um, a.a.y_um, a.b.x_um, a.b.y_um, xd))
+            let td: Vec<str> = []
+            td.push("kind=leader-note")
+            out.push(dxf.model.DxfEntity.Text { layer: layer.clone(), x_um: a.b.x_um, y_um: a.b.y_um, height_um: TEXT_HEIGHT_UM, centred: false, text: a.label.clone(), xdata: td })
+        },
+    }
+}
+
+/// The notes record: the Scene's register clause as one plain TEXT on
+/// SC-NOTES below the plan, with the provenance the DXF cannot otherwise
+/// carry (design hash/digest, building id, view, level, register, accuracy)
+/// in XDATA under APPID SCARPA.
+fn notes_record(scene: scarpa.scene.Scene, view_id: str, level_id: str) -> dxf.model.DxfEntity {
+    let clause = scarpa.scene.register_clause(scene.facts)
+    let xd: Vec<str> = []
+    xd.push("kind=notes")
+    xd.push("building=${scene.facts.building_id}")
+    xd.push("view=${view_id}")
+    xd.push("level=${level_id}")
+    xd.push("design_hash=${scene.facts.design_hash}")
+    xd.push("design_digest=${scene.facts.design_digest}")
+    xd.push("register=${dxf.model.register_key(scene.register)}")
+    xd.push("register_line=${clause}")
+    xd.push("exact_prismatic=${scene.accuracy.exact_prismatic}")
+    xd.push("arc_count=${scene.accuracy.arc_count}")
+    dxf.model.DxfEntity.Text { layer: "SC-NOTES", x_um: scene.bounds.min_x_um, y_um: scene.bounds.min_y_um - 1_000_000, height_um: TEXT_HEIGHT_UM, centred: false, text: clause, xdata: xd }
+}
+
+/// Every DXF record of one plan view, in emission order: the cut/field
+/// polygons, the view annotations, then the notes record.
+pub fn plan_records(scene: scarpa.scene.Scene, draw: scarpa.scene.ViewDraw, view_id: str, level_id: str) -> Vec<dxf.model.DxfEntity> {
+    let out: Vec<dxf.model.DxfEntity> = []
+    for p in draw.polygons {
+        out.push(polygon_record(p))
+    }
+    for a in draw.annotations {
+        annotation_records(a, mut out)
+    }
+    out.push(notes_record(scene, view_id, level_id))
+    out
+}
+
+// ------------------------------------------------------------ serialize ---
+
+fn push_xdata(mut out: Vec<str>, xdata: Vec<str>) -> () {
+    if xdata.len() == 0 { return }
+    g(mut out, 1001, "SCARPA")
+    for item in xdata {
+        // XDATA string values are limited to 255 bytes: escape first (pure
+        // ASCII by then), then chunk at 200.
+        let text = escape(item)
+        let at: u64 = 0
+        while at < text.len() {
+            let end = if text.len() - at > 200 { at + 200 } else { text.len() }
+            g(mut out, 1000, text[at..end].clone())
+            at = end
+        }
+    }
+}
+
+fn entity_groups(mut out: Vec<str>, handle: u64, e: dxf.model.DxfEntity) -> () {
+    let h = handle_hex(handle)
+    match e {
+        .Line { layer, linetype, x1_um, y1_um, x2_um, y2_um, xdata } => {
+            g(mut out, 0, "LINE")
+            g(mut out, 5, h)
+            g(mut out, 330, MODEL_SPACE_OWNER)
+            g(mut out, 100, "AcDbEntity")
+            g(mut out, 8, layer)
+            if !linetype.is_empty() { g(mut out, 6, linetype) }
+            g(mut out, 100, "AcDbLine")
+            g(mut out, 10, num_mm(x1_um))
+            g(mut out, 20, num_mm(y1_um))
+            g(mut out, 30, "0.000")
+            g(mut out, 11, num_mm(x2_um))
+            g(mut out, 21, num_mm(y2_um))
+            g(mut out, 31, "0.000")
+            push_xdata(mut out, xdata)
+        },
+        .Polyline { layer, closed, points, xdata } => {
+            g(mut out, 0, "LWPOLYLINE")
+            g(mut out, 5, h)
+            g(mut out, 330, MODEL_SPACE_OWNER)
+            g(mut out, 100, "AcDbEntity")
+            g(mut out, 8, layer)
+            g(mut out, 100, "AcDbPolyline")
+            g(mut out, 90, "${points.len()}")
+            g(mut out, 70, if closed { "1" } else { "0" })
+            for p in points {
+                g(mut out, 10, num_mm(p.0))
+                g(mut out, 20, num_mm(p.1))
+            }
+            push_xdata(mut out, xdata)
+        },
+        .Arc { layer, cx_um, cy_um, r_um, start_mdeg, end_mdeg, xdata } => {
+            g(mut out, 0, "ARC")
+            g(mut out, 5, h)
+            g(mut out, 330, MODEL_SPACE_OWNER)
+            g(mut out, 100, "AcDbEntity")
+            g(mut out, 8, layer)
+            g(mut out, 100, "AcDbCircle")
+            g(mut out, 10, num_mm(cx_um))
+            g(mut out, 20, num_mm(cy_um))
+            g(mut out, 30, "0.000")
+            g(mut out, 40, num_mm(r_um))
+            g(mut out, 100, "AcDbArc")
+            g(mut out, 50, scarpa.scene.fmt_fixed(start_mdeg.to_f64() / 1000.0, 3))
+            g(mut out, 51, scarpa.scene.fmt_fixed(end_mdeg.to_f64() / 1000.0, 3))
+            push_xdata(mut out, xdata)
+        },
+        .Circle { layer, cx_um, cy_um, r_um, xdata } => {
+            g(mut out, 0, "CIRCLE")
+            g(mut out, 5, h)
+            g(mut out, 330, MODEL_SPACE_OWNER)
+            g(mut out, 100, "AcDbEntity")
+            g(mut out, 8, layer)
+            g(mut out, 100, "AcDbCircle")
+            g(mut out, 10, num_mm(cx_um))
+            g(mut out, 20, num_mm(cy_um))
+            g(mut out, 30, "0.000")
+            g(mut out, 40, num_mm(r_um))
+            push_xdata(mut out, xdata)
+        },
+        .Text { layer, x_um, y_um, height_um, centred, text, xdata } => {
+            g(mut out, 0, "TEXT")
+            g(mut out, 5, h)
+            g(mut out, 330, MODEL_SPACE_OWNER)
+            g(mut out, 100, "AcDbEntity")
+            g(mut out, 8, layer)
+            g(mut out, 100, "AcDbText")
+            g(mut out, 10, num_mm(x_um))
+            g(mut out, 20, num_mm(y_um))
+            g(mut out, 30, "0.000")
+            g(mut out, 40, num_mm(height_um))
+            g(mut out, 1, escape(text))
+            g(mut out, 50, "0.000")
+            g(mut out, 7, "Standard")
+            g(mut out, 72, if centred { "1" } else { "0" })
+            g(mut out, 11, num_mm(x_um))
+            g(mut out, 21, num_mm(y_um))
+            g(mut out, 31, "0.000")
+            g(mut out, 73, if centred { "2" } else { "0" })
+            g(mut out, 100, "AcDbText")
+            push_xdata(mut out, xdata)
+        },
+    }
+}
+
+fn extent_of(e: dxf.model.DxfEntity, mut lo_x: i64, mut lo_y: i64, mut hi_x: i64, mut hi_y: i64) -> () {
+    match e {
+        .Line { layer: _, linetype: _, x1_um, y1_um, x2_um, y2_um, xdata: _ } => {
+            if x1_um < lo_x { lo_x = x1_um }
+            if x1_um > hi_x { hi_x = x1_um }
+            if y1_um < lo_y { lo_y = y1_um }
+            if y1_um > hi_y { hi_y = y1_um }
+            if x2_um < lo_x { lo_x = x2_um }
+            if x2_um > hi_x { hi_x = x2_um }
+            if y2_um < lo_y { lo_y = y2_um }
+            if y2_um > hi_y { hi_y = y2_um }
+        },
+        .Polyline { layer: _, closed: _, points, xdata: _ } => {
+            for p in points {
+                if p.0 < lo_x { lo_x = p.0 }
+                if p.0 > hi_x { hi_x = p.0 }
+                if p.1 < lo_y { lo_y = p.1 }
+                if p.1 > hi_y { hi_y = p.1 }
+            }
+        },
+        .Arc { layer: _, cx_um, cy_um, r_um, start_mdeg: _, end_mdeg: _, xdata: _ } => {
+            if cx_um - r_um < lo_x { lo_x = cx_um - r_um }
+            if cx_um + r_um > hi_x { hi_x = cx_um + r_um }
+            if cy_um - r_um < lo_y { lo_y = cy_um - r_um }
+            if cy_um + r_um > hi_y { hi_y = cy_um + r_um }
+        },
+        .Circle { layer: _, cx_um, cy_um, r_um, xdata: _ } => {
+            if cx_um - r_um < lo_x { lo_x = cx_um - r_um }
+            if cx_um + r_um > hi_x { hi_x = cx_um + r_um }
+            if cy_um - r_um < lo_y { lo_y = cy_um - r_um }
+            if cy_um + r_um > hi_y { hi_y = cy_um + r_um }
+        },
+        .Text { layer: _, x_um, y_um, height_um, centred, text, xdata: _ } => {
+            let width = height_um * (text.len().to_i64() * 3 / 5 + 1)
+            let x0 = if centred { x_um - width / 2 } else { x_um }
+            let x1 = if centred { x_um + width / 2 } else { x_um + width }
+            if x0 < lo_x { lo_x = x0 }
+            if x1 > hi_x { hi_x = x1 }
+            if y_um < lo_y { lo_y = y_um }
+            if y_um + height_um > hi_y { hi_y = y_um + height_um }
+        },
+    }
+}
+
+fn ltype_record(mut out: Vec<str>, handle: u64, name: str, description: str, pattern: Vec<f64>) -> () {
+    g(mut out, 0, "LTYPE")
+    g(mut out, 5, handle_hex(handle))
+    g(mut out, 330, handle_hex(H_LTYPE_TABLE))
+    g(mut out, 100, "AcDbSymbolTableRecord")
+    g(mut out, 100, "AcDbLinetypeTableRecord")
+    g(mut out, 2, name)
+    g(mut out, 70, "0")
+    g(mut out, 3, description)
+    g(mut out, 72, "65")
+    g(mut out, 73, "${pattern.len()}")
+    let total: f64 = 0.0
+    for piece in pattern {
+        total = total + piece
+    }
+    g(mut out, 40, scarpa.scene.fmt_fixed(if total < 0.0 { -total } else { total }, 3))
+    for piece in pattern {
+        g(mut out, 49, scarpa.scene.fmt_fixed(piece, 3))
+        g(mut out, 74, "0")
+    }
+}
+
+fn layer_record(mut out: Vec<str>, handle: u64, name: str, weight_centimm: i64, colour: i64) -> () {
+    g(mut out, 0, "LAYER")
+    g(mut out, 5, handle_hex(handle))
+    g(mut out, 330, handle_hex(H_LAYER_TABLE))
+    g(mut out, 100, "AcDbSymbolTableRecord")
+    g(mut out, 100, "AcDbLayerTableRecord")
+    g(mut out, 2, name)
+    g(mut out, 70, "0")
+    g(mut out, 62, "$colour")
+    g(mut out, 6, "Continuous")
+    g(mut out, 370, "$weight_centimm")
+}
+
+/// Serialize the records as a complete minimal R2000 (AC1015) ASCII DXF:
+/// HEADER, CLASSES, TABLES (VPORT, LTYPE, LAYER, STYLE, VIEW, UCS, APPID,
+/// DIMSTYLE, BLOCK_RECORD), BLOCKS, ENTITIES, OBJECTS, EOF. Byte-identical
+/// on every run: fixed handles, fixed order, no timestamp.
+pub fn serialize(records: Vec<dxf.model.DxfEntity>) -> str {
+    let lo_x: i64 = 0
+    let lo_y: i64 = 0
+    let hi_x: i64 = 0
+    let hi_y: i64 = 0
+    let first = true
+    for e in records {
+        if first {
+            // Seed the extent from the first record through the same routine.
+            let probe_lo_x: i64 = 9_000_000_000_000_000_000
+            let probe_lo_y: i64 = 9_000_000_000_000_000_000
+            let probe_hi_x: i64 = -9_000_000_000_000_000_000
+            let probe_hi_y: i64 = -9_000_000_000_000_000_000
+            extent_of(e.clone(), mut probe_lo_x, mut probe_lo_y, mut probe_hi_x, mut probe_hi_y)
+            lo_x = probe_lo_x
+            lo_y = probe_lo_y
+            hi_x = probe_hi_x
+            hi_y = probe_hi_y
+            first = false
+        } else {
+            extent_of(e.clone(), mut lo_x, mut lo_y, mut hi_x, mut hi_y)
+        }
+    }
+    let out: Vec<str> = []
+    let handseed = handle_hex(H_ENTITY_FIRST + records.len())
+
+    // ---- HEADER
+    g(mut out, 0, "SECTION")
+    g(mut out, 2, "HEADER")
+    g(mut out, 9, "$$ACADVER")
+    g(mut out, 1, "AC1015")
+    g(mut out, 9, "$$DWGCODEPAGE")
+    g(mut out, 3, "ANSI_1252")
+    g(mut out, 9, "$$INSUNITS")
+    g(mut out, 70, "4")
+    g(mut out, 9, "$$MEASUREMENT")
+    g(mut out, 70, "1")
+    g(mut out, 9, "$$LUNITS")
+    g(mut out, 70, "2")
+    g(mut out, 9, "$$LUPREC")
+    g(mut out, 70, "3")
+    g(mut out, 9, "$$EXTMIN")
+    g(mut out, 10, num_mm(lo_x))
+    g(mut out, 20, num_mm(lo_y))
+    g(mut out, 30, "0.000")
+    g(mut out, 9, "$$EXTMAX")
+    g(mut out, 10, num_mm(hi_x))
+    g(mut out, 20, num_mm(hi_y))
+    g(mut out, 30, "0.000")
+    g(mut out, 9, "$$HANDSEED")
+    g(mut out, 5, handseed)
+    g(mut out, 0, "ENDSEC")
+
+    // ---- CLASSES (empty)
+    g(mut out, 0, "SECTION")
+    g(mut out, 2, "CLASSES")
+    g(mut out, 0, "ENDSEC")
+
+    // ---- TABLES
+    g(mut out, 0, "SECTION")
+    g(mut out, 2, "TABLES")
+
+    g(mut out, 0, "TABLE")
+    g(mut out, 2, "VPORT")
+    g(mut out, 5, handle_hex(H_VPORT_TABLE))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbSymbolTable")
+    g(mut out, 70, "1")
+    g(mut out, 0, "VPORT")
+    g(mut out, 5, handle_hex(H_VPORT_ACTIVE))
+    g(mut out, 330, handle_hex(H_VPORT_TABLE))
+    g(mut out, 100, "AcDbSymbolTableRecord")
+    g(mut out, 100, "AcDbViewportTableRecord")
+    g(mut out, 2, "*Active")
+    g(mut out, 70, "0")
+    g(mut out, 10, "0.000")
+    g(mut out, 20, "0.000")
+    g(mut out, 11, "1.000")
+    g(mut out, 21, "1.000")
+    g(mut out, 12, "0.000")
+    g(mut out, 22, "0.000")
+    g(mut out, 13, "0.000")
+    g(mut out, 23, "0.000")
+    g(mut out, 14, "10.000")
+    g(mut out, 24, "10.000")
+    g(mut out, 15, "10.000")
+    g(mut out, 25, "10.000")
+    g(mut out, 16, "0.000")
+    g(mut out, 26, "0.000")
+    g(mut out, 36, "1.000")
+    g(mut out, 17, "0.000")
+    g(mut out, 27, "0.000")
+    g(mut out, 37, "0.000")
+    g(mut out, 40, "100.000")
+    g(mut out, 41, "1.500")
+    g(mut out, 42, "50.000")
+    g(mut out, 43, "0.000")
+    g(mut out, 44, "0.000")
+    g(mut out, 50, "0.000")
+    g(mut out, 51, "0.000")
+    g(mut out, 71, "0")
+    g(mut out, 72, "100")
+    g(mut out, 73, "1")
+    g(mut out, 74, "3")
+    g(mut out, 75, "0")
+    g(mut out, 76, "0")
+    g(mut out, 77, "0")
+    g(mut out, 78, "0")
+    g(mut out, 0, "ENDTAB")
+
+    g(mut out, 0, "TABLE")
+    g(mut out, 2, "LTYPE")
+    g(mut out, 5, handle_hex(H_LTYPE_TABLE))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbSymbolTable")
+    g(mut out, 70, "4")
+    ltype_record(mut out, H_LTYPE_BYBLOCK, "ByBlock", "", [])
+    ltype_record(mut out, H_LTYPE_BYLAYER, "ByLayer", "", [])
+    ltype_record(mut out, H_LTYPE_CONTINUOUS, "Continuous", "Solid line", [])
+    ltype_record(mut out, H_LTYPE_DASHED, "DASHED", "Dashed __ __ __ __", [2.0, -1.0])
+    g(mut out, 0, "ENDTAB")
+
+    let layers = dxf.model.declared_layers()
+    g(mut out, 0, "TABLE")
+    g(mut out, 2, "LAYER")
+    g(mut out, 5, handle_hex(H_LAYER_TABLE))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbSymbolTable")
+    g(mut out, 70, "${layers.len()}")
+    let layer_index: u64 = 0
+    for spec in layers {
+        let handle = if layer_index == 0 { H_LAYER_ZERO } else { H_LAYER_FIRST_ROLE + layer_index - 1 }
+        layer_record(mut out, handle, spec.name.clone(), spec.weight_centimm, spec.colour)
+        layer_index = layer_index + 1
+    }
+    g(mut out, 0, "ENDTAB")
+
+    g(mut out, 0, "TABLE")
+    g(mut out, 2, "STYLE")
+    g(mut out, 5, handle_hex(H_STYLE_TABLE))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbSymbolTable")
+    g(mut out, 70, "1")
+    g(mut out, 0, "STYLE")
+    g(mut out, 5, handle_hex(H_STYLE_STANDARD))
+    g(mut out, 330, handle_hex(H_STYLE_TABLE))
+    g(mut out, 100, "AcDbSymbolTableRecord")
+    g(mut out, 100, "AcDbTextStyleTableRecord")
+    g(mut out, 2, "Standard")
+    g(mut out, 70, "0")
+    g(mut out, 40, "0.000")
+    g(mut out, 41, "1.000")
+    g(mut out, 50, "0.000")
+    g(mut out, 71, "0")
+    g(mut out, 42, "2.500")
+    g(mut out, 3, "txt")
+    g(mut out, 4, "")
+    g(mut out, 0, "ENDTAB")
+
+    g(mut out, 0, "TABLE")
+    g(mut out, 2, "VIEW")
+    g(mut out, 5, handle_hex(H_VIEW_TABLE))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbSymbolTable")
+    g(mut out, 70, "0")
+    g(mut out, 0, "ENDTAB")
+
+    g(mut out, 0, "TABLE")
+    g(mut out, 2, "UCS")
+    g(mut out, 5, handle_hex(H_UCS_TABLE))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbSymbolTable")
+    g(mut out, 70, "0")
+    g(mut out, 0, "ENDTAB")
+
+    g(mut out, 0, "TABLE")
+    g(mut out, 2, "APPID")
+    g(mut out, 5, handle_hex(H_APPID_TABLE))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbSymbolTable")
+    g(mut out, 70, "2")
+    g(mut out, 0, "APPID")
+    g(mut out, 5, handle_hex(H_APPID_ACAD))
+    g(mut out, 330, handle_hex(H_APPID_TABLE))
+    g(mut out, 100, "AcDbSymbolTableRecord")
+    g(mut out, 100, "AcDbRegAppTableRecord")
+    g(mut out, 2, "ACAD")
+    g(mut out, 70, "0")
+    g(mut out, 0, "APPID")
+    g(mut out, 5, handle_hex(H_APPID_SCARPA))
+    g(mut out, 330, handle_hex(H_APPID_TABLE))
+    g(mut out, 100, "AcDbSymbolTableRecord")
+    g(mut out, 100, "AcDbRegAppTableRecord")
+    g(mut out, 2, "SCARPA")
+    g(mut out, 70, "0")
+    g(mut out, 0, "ENDTAB")
+
+    g(mut out, 0, "TABLE")
+    g(mut out, 2, "DIMSTYLE")
+    g(mut out, 5, handle_hex(H_DIMSTYLE_TABLE))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbSymbolTable")
+    g(mut out, 70, "1")
+    g(mut out, 100, "AcDbDimStyleTable")
+    g(mut out, 71, "1")
+    g(mut out, 0, "DIMSTYLE")
+    g(mut out, 105, handle_hex(H_DIMSTYLE_STANDARD))
+    g(mut out, 330, handle_hex(H_DIMSTYLE_TABLE))
+    g(mut out, 100, "AcDbSymbolTableRecord")
+    g(mut out, 100, "AcDbDimStyleTableRecord")
+    g(mut out, 2, "Standard")
+    g(mut out, 70, "0")
+    g(mut out, 0, "ENDTAB")
+
+    g(mut out, 0, "TABLE")
+    g(mut out, 2, "BLOCK_RECORD")
+    g(mut out, 5, handle_hex(H_BLOCK_RECORD_TABLE))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbSymbolTable")
+    g(mut out, 70, "2")
+    g(mut out, 0, "BLOCK_RECORD")
+    g(mut out, 5, handle_hex(H_BLOCK_RECORD_MODEL))
+    g(mut out, 330, handle_hex(H_BLOCK_RECORD_TABLE))
+    g(mut out, 100, "AcDbSymbolTableRecord")
+    g(mut out, 100, "AcDbBlockTableRecord")
+    g(mut out, 2, "*Model_Space")
+    g(mut out, 0, "BLOCK_RECORD")
+    g(mut out, 5, handle_hex(H_BLOCK_RECORD_PAPER))
+    g(mut out, 330, handle_hex(H_BLOCK_RECORD_TABLE))
+    g(mut out, 100, "AcDbSymbolTableRecord")
+    g(mut out, 100, "AcDbBlockTableRecord")
+    g(mut out, 2, "*Paper_Space")
+    g(mut out, 0, "ENDTAB")
+
+    g(mut out, 0, "ENDSEC")
+
+    // ---- BLOCKS
+    g(mut out, 0, "SECTION")
+    g(mut out, 2, "BLOCKS")
+    g(mut out, 0, "BLOCK")
+    g(mut out, 5, handle_hex(H_BLOCK_MODEL))
+    g(mut out, 330, handle_hex(H_BLOCK_RECORD_MODEL))
+    g(mut out, 100, "AcDbEntity")
+    g(mut out, 8, "0")
+    g(mut out, 100, "AcDbBlockBegin")
+    g(mut out, 2, "*Model_Space")
+    g(mut out, 70, "0")
+    g(mut out, 10, "0.000")
+    g(mut out, 20, "0.000")
+    g(mut out, 30, "0.000")
+    g(mut out, 3, "*Model_Space")
+    g(mut out, 1, "")
+    g(mut out, 0, "ENDBLK")
+    g(mut out, 5, handle_hex(H_ENDBLK_MODEL))
+    g(mut out, 330, handle_hex(H_BLOCK_RECORD_MODEL))
+    g(mut out, 100, "AcDbEntity")
+    g(mut out, 8, "0")
+    g(mut out, 100, "AcDbBlockEnd")
+    g(mut out, 0, "BLOCK")
+    g(mut out, 5, handle_hex(H_BLOCK_PAPER))
+    g(mut out, 330, handle_hex(H_BLOCK_RECORD_PAPER))
+    g(mut out, 100, "AcDbEntity")
+    g(mut out, 8, "0")
+    g(mut out, 100, "AcDbBlockBegin")
+    g(mut out, 2, "*Paper_Space")
+    g(mut out, 70, "0")
+    g(mut out, 10, "0.000")
+    g(mut out, 20, "0.000")
+    g(mut out, 30, "0.000")
+    g(mut out, 3, "*Paper_Space")
+    g(mut out, 1, "")
+    g(mut out, 0, "ENDBLK")
+    g(mut out, 5, handle_hex(H_ENDBLK_PAPER))
+    g(mut out, 330, handle_hex(H_BLOCK_RECORD_PAPER))
+    g(mut out, 100, "AcDbEntity")
+    g(mut out, 8, "0")
+    g(mut out, 100, "AcDbBlockEnd")
+    g(mut out, 0, "ENDSEC")
+
+    // ---- ENTITIES
+    g(mut out, 0, "SECTION")
+    g(mut out, 2, "ENTITIES")
+    let handle = H_ENTITY_FIRST
+    for e in records {
+        entity_groups(mut out, handle, e)
+        handle = handle + 1
+    }
+    g(mut out, 0, "ENDSEC")
+
+    // ---- OBJECTS
+    g(mut out, 0, "SECTION")
+    g(mut out, 2, "OBJECTS")
+    g(mut out, 0, "DICTIONARY")
+    g(mut out, 5, handle_hex(H_DICT_ROOT))
+    g(mut out, 330, "0")
+    g(mut out, 100, "AcDbDictionary")
+    g(mut out, 281, "1")
+    g(mut out, 3, "ACAD_GROUP")
+    g(mut out, 350, handle_hex(H_DICT_GROUP))
+    g(mut out, 0, "DICTIONARY")
+    g(mut out, 5, handle_hex(H_DICT_GROUP))
+    g(mut out, 330, handle_hex(H_DICT_ROOT))
+    g(mut out, 100, "AcDbDictionary")
+    g(mut out, 281, "1")
+    g(mut out, 0, "ENDSEC")
+    g(mut out, 0, "EOF")
+
+    let text = ""
+    for line in out {
+        text.push(line.clone())
+        text.push("\r\n")
+    }
+    text
+}
