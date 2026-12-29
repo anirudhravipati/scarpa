@@ -738,9 +738,10 @@ test "SCMB header corruptions are typed refusals (bad magic, versions, flags, le
         let (k, d) = outcome(flipped.view_of())
         refused(k, d, "invalid", "CRC-32C checksum mismatch")
 
-        // section_count and the section table.
+        // section_count and the section table: v1 fixes the count at 20, so
+        // 0 and 19 get the same typed message (expected 20, found N).
         let (k, d) = outcome(patched_u32(view, 20u64, 0u32).view_of())
-        refused(k, d, "invalid", "section_count must be at least 1")
+        refused(k, d, "invalid", "expected 20 sections (ids 1..20), found 0")
         let (k, d) = outcome(patched_u32(view, 20u64, 19u32).view_of())
         refused(k, d, "invalid", "expected 20 sections (ids 1..20), found 19")
         // An unknown section id (21) is Unsupported, never skipped.
@@ -845,6 +846,13 @@ test "SCMB string table corruptions are typed refusals (offset order, index 0, U
         let dup = raw_string_table(["", "a", ""])
         let (k, d) = outcome(raw_file(6u16, 0u16, sections, dup).view_of())
         refused(k, d, "invalid", "does not increase")
+        // Duplicate content at two distinct offsets: the same text listed under
+        // two indices is refused too (the table is deduplicated by content as
+        // well as by offset, so a second accepted byte sequence for one model
+        // cannot exist: encode(decode(x)) == x holds on read).
+        let dup_text = raw_string_table(["", "aa", "aa"])
+        let (k, d) = outcome(raw_file(6u16, 0u16, sections, dup_text).view_of())
+        refused(k, d, "invalid", "string index 2 repeats the text of index 1 (the table is deduplicated)")
         // Non-monotone offsets.
         let mono = std.bytes.Bytes.with_capacity(32)
         mono.push_u32_le(3u32)
@@ -873,6 +881,17 @@ test "SCMB string table corruptions are typed refusals (offset order, index 0, U
         assert bytes_equal(tiny_rebuilt.view_of(), tiny.view_of())
         // Positive control: the tiny rebuilt file decodes.
         assert outcome_kind(tiny.view_of()) == "ok"
+        // Positive control for content deduplication: a model whose id and name
+        // are the same text encodes that text once (the writer interns by
+        // content) and decodes back to the same model.
+        let same = empty_building()
+        same.name = same.id.clone()
+        let same_bytes = same.to_scmb()?
+        let same_st = string_table_of(same_bytes.view_of())
+        let plain_st = string_table_of(tiny.view_of())
+        assert u32_at(same_st.view_of(), 0u64) == u32_at(plain_st.view_of(), 0u64) - 1u32
+        let same_reread = scarpa.model.Building.from_scmb(same_bytes.view_of())?
+        assert same_reread == same
         // An unused string (the table lists a string no section references).
         let spare = raw_string_table(["", "scmb-empty", "SCMB test building", "scmb test site", "zzz"])
         let (k, d) = outcome(raw_file(6u16, 0u16, tiny_sections, spare).view_of())
@@ -987,8 +1006,12 @@ test "SCMB older binary schemas migrate through the same typed chain to the same
         let bytes = read_bytes("examples/insulated-wall.scarpa")?
         let view = bytes.view_of()
         assert outcome_kind(view) == "ok"
-        // A binary file whose header and schema section declare schema 2..5
-        // runs migrate_v2_to_v3 .. migrate_v5_to_v6 and lands on the v6 model.
+        // This is the relabel test (docs/scmb-format.md §7): SCMB v1 begins at
+        // schema 6 and the 20-section registry is fixed over the v6 Building,
+        // so no genuine schema-5-or-earlier binary exists. The same canonical
+        // v6 payload with the header's and section 2's schema_version
+        // relabelled to 5, 4, 3 or 2 runs migrate_v2_to_v3 .. migrate_v5_to_v6
+        // (never through JSON) and lands on the same v6 model and bytes.
         for schema in [5u16, 4u16, 3u16, 2u16] {
             let older = with_schema(view, schema)
             let building = scarpa.model.Building.from_scmb(older.view_of())?
@@ -998,7 +1021,7 @@ test "SCMB older binary schemas migrate through the same typed chain to the same
         }
         // The legacy JSON-only schema 1 cannot be a binary file.
         let (k, d) = outcome(patched_u16(view, 6u64, 1u16).view_of())
-        refused(k, d, "unsupported", "schema_version 1 is the legacy JSON building shape")
+        refused(k, d, "unsupported", "schema_version 1 is the legacy JSON building shape; SCMB v1 begins at schema_version 6")
         // Header and section 2 disagreeing is refused.
         let mismatch = with_header_only_schema(view, 6u16, 5u8)
         let (k, d) = outcome(mismatch.view_of())

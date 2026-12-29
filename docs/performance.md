@@ -654,12 +654,15 @@ office-archetype 1 383 325 → 57 972 (**23.86×**), dense-openings 1 383 349 �
 5 607 (19.89×), archdetail-detail 40 696 → 3 546 (11.48×),
 office-archetype-families 207 185 → 26 586 (7.79×),
 office-archetype-families-materials 210 276 → 26 807 (7.84×),
-insulated-wall 2 606 → 1 602 (1.63× against the legacy v1 JSON; 10.81×
-against the same model's v6 JSON, 17 314 B — the ≥ 3× floor is not reachable
-against the pre-migration v1 JSON without dropping declared fields), and the
-near-empty design-eval stress fixtures long-names-empty 1 527 → 682 (2.24×)
-and empty-building 3 870 → 993 (3.90×), where the fixed 272 B header + section
-table and the long-name string table dominate. **Caveats.** p50 is the median
+insulated-wall is **10.81× like-for-like** (the migrated v6 JSON, 17 314 B →
+1 602 B; 1.63× only against the *legacy v1* JSON, 2 606 B — a different,
+smaller shape) — a small-file exception where 997 B of the 1 602 B is the
+fixed preamble (272 B header + table, 725 B string table) and 605 B the 19
+field sections; and the near-empty design-eval stress fixtures
+long-names-empty 1 527 → 682 (2.24×) and empty-building 3 870 → 993 (3.90×),
+where the fixed preamble and the long-name string table dominate. The size
+floors are a large-file claim (≥ 3× for models whose JSON is ≥ ~4 KB).
+**Caveats.** p50 is the median
 of 21 process medians; timings were taken on a machine that was also running
 other work (the busiest samples of a fixture vary by ~10–20 %); re-run the
 harness on your own host for comparable numbers. The full size table with the

@@ -442,7 +442,8 @@ fn string_err(at: u64, detail: str) -> scarpa.model.ModelError {
 
 /// Parse the string table section: count u32 (n >= 1), n+1 u32 offsets, the
 /// UTF-8 blob. offsets[0] = 0 and offsets[1] = 0 (index 0 is ""); every later
-/// string is non-empty (strictly increasing offsets, deduplicated); the last
+/// string is non-empty (strictly increasing offsets); no two indices hold the
+/// same text (the table is deduplicated by content and by offset); the last
 /// offset is the blob length; the blob is valid UTF-8 and UTF-8 only.
 fn decode_string_table(bytes: [u8], offset: u64, length: u64) -> Vec<str> fails { scarpa.model.ModelError } {
     if length < 8u64 {
@@ -483,6 +484,9 @@ fn decode_string_table(bytes: [u8], offset: u64, length: u64) -> Vec<str> fails 
         std.Malformed { at } => fail string_err(blob_at + at, "the string table blob is not valid UTF-8"),
     }
     let strings: Vec<str> = Vec.with_capacity(count)
+    // Content deduplication: a text already listed under an earlier index is a
+    // typed refusal, so one model has one string table (and one byte sequence).
+    let seen = Map.new<str, u64>()
     let i: u64 = 0
     while i < count {
         let from = blob_at + offs[i]
@@ -491,6 +495,11 @@ fn decode_string_table(bytes: [u8], offset: u64, length: u64) -> Vec<str> fails 
         let text = std.text.from_utf8_slice(piece) catch {
             std.Malformed { .. } => fail string_err(from, "the string table blob is not valid UTF-8"),
         }
+        match seen.lookup(text) {
+            .Some(earlier) => fail string_err(from, "string index $i repeats the text of index $earlier (the table is deduplicated)"),
+            .None => {},
+        }
+        seen.insert(text.clone(), i)
         strings.push(text)
         i += 1u64
     }
@@ -504,8 +513,11 @@ fn decode_string_table(bytes: [u8], offset: u64, length: u64) -> Vec<str> fails 
 /// trailing bytes, a checksum mismatch, a corrupt section table or string
 /// table, an unknown tag, an overlong varint, an out-of-range index and a
 /// non-finite or -0.0 float are `InvalidModel` naming the section and byte
-/// offset. A binary file with schema_version 2..5 runs the same typed
-/// migration functions as the JSON reader; schema_version 6 is current.
+/// offset. SCMB v1 begins at schema_version 6: older models arrive as legacy
+/// JSON and migrate to it through the JSON reader. The decoder's
+/// schema_version 2..5 branch is a relabel test of the same v6 payload (it
+/// runs the same typed migration functions, never through JSON); no writer
+/// emits schema_version below 6.
 pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.model.ModelError } {
     let length = bytes.len()
     if length < 4u64 || bytes[0] != 83u8 || bytes[1] != 67u8 || bytes[2] != 77u8 || bytes[3] != 66u8 {
@@ -539,7 +551,7 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
         fail .Unsupported { feature: "SCMB schema_version", detail: "SCMB schema_version $schema_version is newer than this reader's $SCHEMA_VERSION; upgrade Scarpa to read the file" }
     }
     if schema_version == 1u16 {
-        fail .Unsupported { feature: "SCMB schema_version", detail: "SCMB schema_version 1 is the legacy JSON building shape; SCMB v1 files start at schema_version 2" }
+        fail .Unsupported { feature: "SCMB schema_version", detail: "SCMB schema_version 1 is the legacy JSON building shape; SCMB v1 begins at schema_version 6 (older models arrive as legacy JSON and migrate to it)" }
     }
     if flags != 0u16 {
         if (flags & 1u16) == 1u16 {
@@ -558,9 +570,6 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
     }
     if file_length != header_size.to_u64() + payload_length.to_u64() {
         fail header_err(12u64, "payload_length $payload_length and file_length $file_length do not satisfy file_length == header_size + payload_length")
-    }
-    if section_count == 0u32 {
-        fail header_err(20u64, "section_count must be at least 1 (the string table section)")
     }
     if HEADER_BYTES.to_u64() + section_count.to_u64() * SECTION_ENTRY_BYTES.to_u64() > file_length {
         fail header_err(20u64, "section_count $section_count does not fit in the $payload_length-byte payload")

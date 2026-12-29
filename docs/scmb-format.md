@@ -19,8 +19,9 @@ canonical form only.
   loading the same model from SCMB and from the legacy JSON gives the same
   digest and the same evaluated geometry, quantities, schedules and rendered
   bytes.
-- **JSON stays only as legacy import and debug export**: a `*.scarpa.json`
-  file still loads (v1…v6 migrate exactly as before) and
+- **JSON stays only as legacy import and debug export**: every legacy
+  `*.scarpa.json` file is an **import-only** input — it still loads (v1…v6
+  migrate exactly as before) and no command ever writes it — and
   `scarpa export-json FILE OUT.json` writes a pretty JSON debug export that
   re-reads to the same design digest. Every command that authors or saves a
   model (`scarpa example`, `load … SAVED`, `import-ifc`, `edit-layer`,
@@ -41,13 +42,25 @@ Little-endian, packed, no padding. Offsets are from byte 0 of the file.
 | ---: | ---: | --- | --- |
 | 0 | 4 | `magic` | ASCII `SCMB` (`53 43 4D 42`) |
 | 4 | 2 | `format_version` u16 | `1` — the layout contract. `> 1` is a typed `Unsupported` (`never read a newer layout`); `0` is `InvalidModel` |
-| 6 | 2 | `schema_version` u16 | the model schema number: `6` today. `> 6` is a typed `Unsupported`; `2..5` run the typed migration chain; `1` is refused (the legacy v1 shape is JSON-only); `0` is `InvalidModel` |
+| 6 | 2 | `schema_version` u16 | the model schema number: `6` today — **SCMB v1 begins at schema 6**. `> 6` is a typed `Unsupported`; `1` is refused (the legacy v1 shape is JSON-only); `0` is `InvalidModel`. The decoder's `2..5` branch is a relabel test of the same v6 payload, not a second binary format (§7) |
 | 8 | 2 | `flags` u16 | `0`. Bit 0 is reserved for whole-body compression (unused in v1); any bit set is a typed `Unsupported` |
 | 10 | 2 | `header_size` u16 | `32` — readers locate the payload with this field; a v1 file must say 32 |
 | 12 | 4 | `payload_length` u32 | bytes after the header: `file_length − header_size` |
 | 16 | 4 | `checksum` u32 | CRC-32C (Castagnoli, RFC 3720; `std.hash.crc32c`) over the payload bytes `[header_size, file_length)` — the section table plus every section |
 | 20 | 4 | `section_count` u32 | `20` — the string table plus the 19 field sections (below) |
 | 24 | 8 | `file_length` u64 | `header_size + payload_length`; must equal the actual file size (a shorter file is truncated, a longer one has trailing bytes, both refused) |
+
+**The header itself is not CRC-covered.** The CRC-32C covers the payload bytes
+`[header_size, file_length)` — the section table and every section. Every
+header field is instead cross-checked structurally before any payload value is
+decoded: the magic; `format_version == 1`; `schema_version` in `6` (plus the
+`2..5` relabel branch and the refusals above) and equal to section 2's decoded
+value; `flags == 0`; `header_size == 32`; `file_length` equal to the actual
+file size and to `header_size + payload_length`; `section_count == 20`; and
+every section's `offset + length` inside `file_length`. No header field is
+taken on trust; the 4-byte checksum is the only redundancy over the payload.
+The file is a corruption/truncation detector, not an authentication mechanism
+— file identity is the SHA-256 pin in `tests/scmb_tests.blood`.
 
 There is no blake3 in the header: the design hash already covers the typed
 model, and a file-identity hash (SHA-256) lives in tests (the pinned hashes
@@ -105,8 +118,15 @@ One section per declared `Building` field, in declared field order:
 
 Every section is always present and at least one byte long (an empty vector
 is a one-byte count 0, an absent option a one-byte presence tag 0), so a v1
-file has exactly 20 sections. Adding a model field is a schema change with a
-new section id (`schema_version` bump); an existing id is never renumbered.
+file has exactly 20 sections.
+
+**Adding a model field** bumps `schema_version` and adds a section id (the
+next free id; an existing id is never renumbered). The header's `section_count`
+is what makes that readable: a v1 reader sees 20, refuses a newer
+`schema_version > 6` typed before the table is walked, and refuses an extra
+id as the typed `Unsupported` `unknown section id N`. The declared field
+records behind every section type are the generated appendix in §4a, emitted
+from the same declared records as the codec.
 
 ## 4. String table — section 1
 
@@ -123,16 +143,1102 @@ The section holds exactly `4 + 4(n+1) + offsets[n]` bytes (no trailing
 bytes). `n` is checked against the section length before anything is
 allocated. Strings are listed in **first-use order** of the encoder's declared
 traversal and referenced by a varint index (`§5`). The decoder enforces the
-canonical table: a new string index must be the next one
-(`next_first_use`), and at the end every listed string must have been
-referenced — an out-of-order, out-of-range or unused string is a typed
-`InvalidModel`.
+canonical table: **no two indices hold the same text** — a repeated offset
+(`offsets[k] <= offsets[k-1]`) or the same text again at a later offset is
+the typed refusal `string index K repeats the text of index J (the table is
+deduplicated)`, so the table is deduplicated by content as well as by offset
+(one model has one string table and one byte sequence); a new string index
+must be the next one (`next_first_use`), and at the end every listed string
+must have been referenced — an out-of-order, out-of-range or unused string is
+a typed `InvalidModel`.
+
+## 4a. Payload record schema (normative, generated)
+
+<!-- BEGIN GENERATED: scmb-payload-schema -->
+
+Generated by `scripts/scmb_codegen.py` from the same declared model records in `src/*.blood` as the codec (`src/scmb_types.blood`) — do not edit by hand; regenerate codec and appendix together:
+
+```powershell
+python scripts/scmb_codegen.py src/scmb_types.blood --doc docs/scmb-format.md
+```
+
+**Composition rules.** A **struct** is its fields in the declared order shown, each encoded by §5; no field name and no field tag is written. An **enum** starts with one `u8` tag equal to the variant's row number below (0-based), then the variant's fields in the declared order shown; a unit variant writes nothing after the tag, and a tag with no row is a typed refusal (§7). `Option<T>` writes one presence byte (`0` | `1`) then `T` when present; `Vec<T>` writes its minimal-LEB128 count then the items in order; `Entry<T>` writes `entity_id: str` then `value: T`; `str` is a string-table index (§4). The primitive kinds (`u8`, `bool`, `u64`, `i64`, `f64`, `str`) and the bytes of each kind are §5.
+
+**Not encoded.** `scarpa.ecs.Store` declares `index: StoreIndex` (the derived tables built by `StoreIndex.build`); the field is omitted from the payload — the remaining fields stay in the declared order — and the decoder rebuilds it with `reindex`. `Building` is the root record: its 19 declared fields are sections 2..20 in the order below.
+
+**`Entry<T>` instances used by the payload** (each encoded as `entity_id: str`, then `value: T`): `scarpa.ecs.Entry<scarpa.model.AgentState>`, `scarpa.ecs.Entry<scarpa.contracts.Assembly>`, `scarpa.ecs.Entry<scarpa.geometry.Component>`, `scarpa.ecs.Entry<scarpa.ecs.Custom>`, `scarpa.ecs.Entry<scarpa.datums.GridRef>`, `scarpa.ecs.Entry<scarpa.contracts.InstanceField>`, `scarpa.ecs.Entry<scarpa.fields.MaterialStack>`, `scarpa.ecs.Entry<scarpa.ecs.Opening>`, `scarpa.ecs.Entry<scarpa.ecs.Optics>`, `scarpa.ecs.Entry<scarpa.contracts.Space>`, `scarpa.ecs.Entry<scarpa.ecs.Structure>`, `scarpa.ecs.Entry<scarpa.ecs.Thermal>`, `scarpa.ecs.Entry<str>`.
+
+### `scarpa.model.Building` — the root record (sections 2..20)
+
+| section | field | kind |
+| ---: | --- | --- |
+| 2 | `schema_version` | `u64` |
+| 3 | `id` | `str` |
+| 4 | `name` | `str` |
+| 5 | `materials` | `Vec<scarpa.fields.Material>` |
+| 6 | `entities` | `scarpa.ecs.Store` |
+| 7 | `site` | `scarpa.analysis.Site` |
+| 8 | `scenarios` | `Vec<scarpa.analysis.Scenario>` |
+| 9 | `solver_runs` | `Vec<scarpa.analysis.SolverRun>` |
+| 10 | `budget` | `scarpa.analysis.ResourceBudget` |
+| 11 | `levels` | `Vec<scarpa.datums.Level>` |
+| 12 | `grids` | `Vec<scarpa.datums.Grid>` |
+| 13 | `source_facts` | `Vec<scarpa.model.SourceFact>` |
+| 14 | `dimensions` | `Vec<scarpa.annotations.DimensionSpec>` |
+| 15 | `view_markers` | `Vec<scarpa.annotations.ViewMarkerSpec>` |
+| 16 | `door_swings` | `Vec<scarpa.annotations.DoorSwingSpec>` |
+| 17 | `leaders` | `Vec<scarpa.annotations.LeaderSpec>` |
+| 18 | `types` | `Vec<scarpa.families.ElementType>` |
+| 19 | `instances` | `Vec<scarpa.families.FamilyInstance>` |
+| 20 | `import_source` | `Option<scarpa.model.ImportSource>` |
+
+### namespace `scarpa.analysis`
+
+#### `scarpa.analysis.AnalysisGraph` — struct, 1 field
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `nodes` | `Vec<scarpa.analysis.AnalysisNode>` |
+
+#### `scarpa.analysis.AnalysisKind` — enum, 5 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Steady` | *(unit)* |
+| 1 | `PeriodicSteady` | *(unit)* |
+| 2 | `DesignLoadCase` | *(unit)* |
+| 3 | `QuasiSteadyTimeSeries` | *(unit)* |
+| 4 | `Transient` | *(unit)* |
+
+#### `scarpa.analysis.AnalysisNode` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `kernel` | `str` |
+| 2 | `depends_on` | `Vec<str>` |
+| 3 | `solver_version` | `str` |
+| 4 | `time_step_seconds` | `Option<i64>` |
+| 5 | `tolerance` | `scarpa.analysis.NumericTolerance` |
+
+#### `scarpa.analysis.BoundaryCondition` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `sample` | `scarpa.analysis.BoundarySample` |
+| 2 | `provenance` | `scarpa.analysis.InputProvenance` |
+
+#### `scarpa.analysis.BoundarySample` — struct, 14 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `indoor_air_temperature_millic` | `Option<i64>` |
+| 1 | `outdoor_air_temperature_millic` | `Option<i64>` |
+| 2 | `ground_temperature_millic` | `Option<i64>` |
+| 3 | `outdoor_relative_humidity_ppm` | `Option<u64>` |
+| 4 | `direct_normal_irradiance_w_m2` | `Option<f64>` |
+| 5 | `diffuse_horizontal_irradiance_w_m2` | `Option<f64>` |
+| 6 | `longwave_sky_irradiance_w_m2` | `Option<f64>` |
+| 7 | `wind_pressure_pa` | `Option<f64>` |
+| 8 | `wind_direction_millidegrees` | `Option<i64>` |
+| 9 | `rain_rate_mm_h` | `Option<f64>` |
+| 10 | `snow_load_pa` | `Option<f64>` |
+| 11 | `surface_wetness_fraction` | `Option<f64>` |
+| 12 | `dust_extinction_fraction` | `Option<f64>` |
+| 13 | `occupancy_gain_w_m2` | `Option<f64>` |
+
+#### `scarpa.analysis.IndexedBoundarySample` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `index` | `u64` |
+| 1 | `sample` | `scarpa.analysis.BoundarySample` |
+
+#### `scarpa.analysis.IndexedTimeSeries` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `schema_version` | `u64` |
+| 1 | `id` | `str` |
+| 2 | `units` | `scarpa.analysis.UnitSystem` |
+| 3 | `interpolation` | `scarpa.analysis.TimeInterpolation` |
+| 4 | `provenance` | `scarpa.analysis.InputProvenance` |
+| 5 | `samples` | `Vec<scarpa.analysis.IndexedBoundarySample>` |
+
+#### `scarpa.analysis.InputProvenance` — struct, 4 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `source` | `str` |
+| 1 | `revision` | `str` |
+| 2 | `applicability` | `str` |
+| 3 | `uncertainty_fraction` | `Option<f64>` |
+
+#### `scarpa.analysis.NumericTolerance` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `absolute` | `f64` |
+| 1 | `relative` | `f64` |
+| 2 | `units` | `str` |
+
+#### `scarpa.analysis.ResourceBudget` — struct, 5 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `max_entities` | `u64` |
+| 1 | `max_component_records` | `u64` |
+| 2 | `max_recipe_nodes` | `u64` |
+| 3 | `max_evaluated_solids` | `u64` |
+| 4 | `max_material_patch_evaluations` | `u64` |
+
+#### `scarpa.analysis.RunState` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `owner_id` | `str` |
+| 1 | `owner_index` | `Option<u64>` |
+| 2 | `node_index` | `Option<u64>` |
+| 3 | `depth_um` | `Option<i64>` |
+| 4 | `field` | `scarpa.analysis.StateField` |
+| 5 | `value` | `scarpa.analysis.StateValue` |
+
+#### `scarpa.analysis.RunStatus` — enum, 4 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Defined` | *(unit)* |
+| 1 | `Resumable` | *(unit)* |
+| 2 | `Completed` | *(unit)* |
+| 3 | `Unsupported` | `detail: str` |
+
+#### `scarpa.analysis.Scenario` — struct, 8 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `schema_version` | `u64` |
+| 1 | `id` | `str` |
+| 2 | `units` | `scarpa.analysis.UnitSystem` |
+| 3 | `kind` | `scarpa.analysis.AnalysisKind` |
+| 4 | `time` | `scarpa.analysis.TimeAxis` |
+| 5 | `conditions` | `Vec<scarpa.analysis.BoundaryCondition>` |
+| 6 | `time_series` | `Option<scarpa.analysis.IndexedTimeSeries>` |
+| 7 | `graph` | `scarpa.analysis.AnalysisGraph` |
+
+#### `scarpa.analysis.Site` — struct, 5 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `location` | `str` |
+| 1 | `latitude_microdegrees` | `i64` |
+| 2 | `longitude_microdegrees` | `i64` |
+| 3 | `north_azimuth_millidegrees` | `i64` |
+| 4 | `azimuth_convention` | `scarpa.contracts.AzimuthConvention` |
+
+#### `scarpa.analysis.SolverRun` — struct, 14 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `schema_version` | `u64` |
+| 1 | `id` | `str` |
+| 2 | `scenario_id` | `str` |
+| 3 | `design_hash` | `str` |
+| 4 | `scenario_hash` | `str` |
+| 5 | `solver_version` | `str` |
+| 6 | `discretization` | `str` |
+| 7 | `kind` | `scarpa.analysis.AnalysisKind` |
+| 8 | `status` | `scarpa.analysis.RunStatus` |
+| 9 | `checkpoint_step` | `Option<u64>` |
+| 10 | `iteration` | `Option<u64>` |
+| 11 | `integrator_history` | `Vec<str>` |
+| 12 | `states` | `Vec<scarpa.analysis.RunState>` |
+| 13 | `complete_checkpoint` | `bool` |
+
+#### `scarpa.analysis.StateField` — enum, 10 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `LayerTemperature` | *(unit)* |
+| 1 | `LayerMoisture` | *(unit)* |
+| 2 | `FrostState` | *(unit)* |
+| 3 | `ControllerMode` | *(unit)* |
+| 4 | `CreepStrain` | *(unit)* |
+| 5 | `ShrinkageStrain` | *(unit)* |
+| 6 | `OpeningPosition` | *(unit)* |
+| 7 | `BlindPosition` | *(unit)* |
+| 8 | `Load` | *(unit)* |
+| 9 | `Pressure` | *(unit)* |
+
+#### `scarpa.analysis.StateValue` — enum, 5 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Int` | `value: i64` |
+| 1 | `Float` | `value: f64` |
+| 2 | `Bool` | `value: bool` |
+| 3 | `Text` | `value: str` |
+| 4 | `Unit` | `value: f64`, `unit: str` |
+
+#### `scarpa.analysis.TimeAxis` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Instant` | `utc_epoch_seconds: i64` |
+| 1 | `Discrete` | `start_utc_epoch_seconds: i64`, `duration_seconds: i64`, `step_seconds: i64`, `timezone: str`, `dst_rule: str` |
+
+#### `scarpa.analysis.TimeInterpolation` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Step` | *(unit)* |
+| 1 | `Linear` | *(unit)* |
+
+#### `scarpa.analysis.UnitSystem` — enum, 1 variant
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `SI_v1` | *(unit)* |
+
+### namespace `scarpa.annotations`
+
+#### `scarpa.annotations.DimensionAnchor` — enum, 5 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `EntityFace` | `entity_id: str`, `face: scarpa.contracts.ReferenceFace` |
+| 1 | `Grid` | `grid_id: str`, `axis_label: str` |
+| 2 | `LevelDatum` | `level_id: str` |
+| 3 | `Port` | `port_id: str` |
+| 4 | `LayerBoundary` | `entity_id: str`, `boundary: u64` |
+
+#### `scarpa.annotations.DimensionSpec` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `from` | `scarpa.annotations.DimensionAnchor` |
+| 2 | `to` | `scarpa.annotations.DimensionAnchor` |
+| 3 | `direction` | `u8` |
+| 4 | `offset_um` | `i64` |
+| 5 | `view` | `Option<str>` |
+
+#### `scarpa.annotations.DoorSwingSpec` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `opening_id` | `str` |
+| 1 | `hinge_at_max_u` | `bool` |
+| 2 | `toward_positive_y` | `bool` |
+
+#### `scarpa.annotations.LeaderAnchor` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `LayerBand` | `entity_id: str`, `layer_index: u64` |
+| 1 | `EntityFace` | `entity_id: str`, `face: scarpa.contracts.ReferenceFace` |
+
+#### `scarpa.annotations.LeaderSpec` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `anchor` | `scarpa.annotations.LeaderAnchor` |
+| 2 | `text` | `str` |
+
+#### `scarpa.annotations.MarkerView` — enum, 3 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Elevation` | `side: scarpa.scene.ElevationSide` |
+| 1 | `Section` | `axis: u8`, `position_um: i64`, `look: scarpa.scene.CutLook` |
+| 2 | `PlanCut` | `level_id: str`, `cut_height_um: i64` |
+
+#### `scarpa.annotations.ViewMarkerSpec` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `view` | `scarpa.annotations.MarkerView` |
+
+### namespace `scarpa.contracts`
+
+#### `scarpa.contracts.Assembly` — struct, 5 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `schema_version` | `u64` |
+| 1 | `substrate_id` | `str` |
+| 2 | `layers` | `Vec<scarpa.contracts.LayerReference>` |
+| 3 | `policy` | `scarpa.contracts.LayerPolicy` |
+| 4 | `environment` | `Option<scarpa.contracts.Environment>` |
+
+#### `scarpa.contracts.AzimuthConvention` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `CounterclockwiseFromLocalX` | *(unit)* |
+| 1 | `ClockwiseFromNorth` | *(unit)* |
+
+#### `scarpa.contracts.Environment` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Exterior` | *(unit)* |
+| 1 | `Interior` | *(unit)* |
+
+#### `scarpa.contracts.Frame` — struct, 5 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `convention` | `scarpa.contracts.WorldConvention` |
+| 2 | `azimuth_convention` | `scarpa.contracts.AzimuthConvention` |
+| 3 | `yaw_millidegrees` | `i64` |
+| 4 | `origin_um` | `scarpa.model.Point3` |
+
+#### `scarpa.contracts.InstanceBounds` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `min_um` | `scarpa.model.Point3` |
+| 1 | `max_um` | `scarpa.model.Point3` |
+
+#### `scarpa.contracts.InstanceField` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `schema_version` | `u64` |
+| 1 | `id` | `str` |
+| 2 | `host` | `scarpa.geometry.SourceRecipe` |
+| 3 | `detail` | `scarpa.geometry.SourceRecipe` |
+| 4 | `grid` | `scarpa.contracts.PatternGrid` |
+| 5 | `detail_acceleration_bounds_um` | `scarpa.contracts.InstanceBounds` |
+
+#### `scarpa.contracts.LayerAttachment` — enum, 4 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Substrate` | *(unit)* |
+| 1 | `Bonded` | *(unit)* |
+| 2 | `Attached` | *(unit)* |
+| 3 | `ExplicitAirGap` | *(unit)* |
+
+#### `scarpa.contracts.LayerBuildUp` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `EnvelopeCoupled` | *(unit)* |
+| 1 | `FixedEnvelope` | *(unit)* |
+
+#### `scarpa.contracts.LayerGrowth` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Inward` | *(unit)* |
+| 1 | `Outward` | *(unit)* |
+
+#### `scarpa.contracts.LayerPolicy` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `datum` | `scarpa.contracts.ReferenceFace` |
+| 1 | `growth` | `scarpa.contracts.LayerGrowth` |
+| 2 | `build_up` | `scarpa.contracts.LayerBuildUp` |
+
+#### `scarpa.contracts.LayerReference` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `layer_index` | `u64` |
+| 1 | `material_id` | `str` |
+| 2 | `attachment` | `scarpa.contracts.LayerAttachment` |
+
+#### `scarpa.contracts.Normal` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `x_milli` | `i64` |
+| 1 | `y_milli` | `i64` |
+| 2 | `z_milli` | `i64` |
+
+#### `scarpa.contracts.PatternGrid` — struct, 5 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `rows` | `u64` |
+| 1 | `columns` | `u64` |
+| 2 | `origin_um` | `scarpa.model.Point3` |
+| 3 | `row_step_um` | `scarpa.model.Point3` |
+| 4 | `column_step_um` | `scarpa.model.Point3` |
+
+#### `scarpa.contracts.Port` — struct, 7 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `owner_id` | `str` |
+| 2 | `kind` | `scarpa.contracts.PortKind` |
+| 3 | `reference_face` | `scarpa.contracts.ReferenceFace` |
+| 4 | `position` | `scarpa.model.Point3` |
+| 5 | `outward_normal` | `scarpa.contracts.Normal` |
+| 6 | `frame` | `scarpa.contracts.Frame` |
+
+#### `scarpa.contracts.PortKind` — enum, 6 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Structural` | *(unit)* |
+| 1 | `Thermal` | *(unit)* |
+| 2 | `Air` | *(unit)* |
+| 3 | `Water` | *(unit)* |
+| 4 | `Electrical` | *(unit)* |
+| 5 | `Data` | *(unit)* |
+
+#### `scarpa.contracts.ReferenceFace` — enum, 6 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `NegativeX` | *(unit)* |
+| 1 | `PositiveX` | *(unit)* |
+| 2 | `NegativeY` | *(unit)* |
+| 3 | `PositiveY` | *(unit)* |
+| 4 | `NegativeZ` | *(unit)* |
+| 5 | `PositiveZ` | *(unit)* |
+
+#### `scarpa.contracts.Relation` — struct, 5 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `kind` | `scarpa.contracts.RelationKind` |
+| 2 | `from_port` | `str` |
+| 3 | `to_port` | `str` |
+| 4 | `schema_version` | `u64` |
+
+#### `scarpa.contracts.RelationKind` — enum, 6 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Hosts` | *(unit)* |
+| 1 | `Connects` | *(unit)* |
+| 2 | `Bounds` | *(unit)* |
+| 3 | `AdjacentTo` | *(unit)* |
+| 4 | `AttachedTo` | *(unit)* |
+| 5 | `FlowsTo` | *(unit)* |
+
+#### `scarpa.contracts.Space` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `name` | `str` |
+| 2 | `boundary_ids` | `Vec<str>` |
+| 3 | `closure` | `scarpa.contracts.SpaceClosure` |
+| 4 | `footprint` | `Option<scarpa.profile.Profile2D>` |
+| 5 | `level_id` | `Option<str>` |
+
+#### `scarpa.contracts.SpaceClosure` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `DeclaredBoundaries` | *(unit)* |
+| 1 | `AuthoredVolume` | `recipe: scarpa.geometry.SourceRecipe` |
+
+#### `scarpa.contracts.WorldConvention` — enum, 1 variant
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `RightHandedZUp` | *(unit)* |
+
+### namespace `scarpa.datums`
+
+#### `scarpa.datums.Grid` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `name` | `str` |
+| 2 | `direction_millidegrees` | `i64` |
+| 3 | `origin_um` | `scarpa.model.Point2` |
+| 4 | `spacing_um` | `Option<i64>` |
+| 5 | `axes` | `Vec<scarpa.datums.GridAxis>` |
+
+#### `scarpa.datums.GridAxis` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `label` | `str` |
+| 1 | `offset_um` | `i64` |
+
+#### `scarpa.datums.GridRef` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `grid_id` | `str` |
+| 1 | `axis_label` | `str` |
+
+#### `scarpa.datums.Level` — struct, 5 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `name` | `str` |
+| 2 | `elevation_um` | `i64` |
+| 3 | `storey_height_um` | `Option<i64>` |
+| 4 | `kind` | `Option<scarpa.datums.LevelKind>` |
+
+#### `scarpa.datums.LevelKind` — enum, 1 variant
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `RoofTopOfStructure` | *(unit)* |
+
+### namespace `scarpa.ecs`
+
+#### `scarpa.ecs.Custom` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `r#namespace` | `str` |
+| 1 | `name` | `str` |
+| 2 | `value` | `scarpa.ecs.CustomValue` |
+
+#### `scarpa.ecs.CustomValue` — enum, 5 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Int` | `value: i64` |
+| 1 | `Float` | `value: f64` |
+| 2 | `Bool` | `value: bool` |
+| 3 | `Text` | `value: str` |
+| 4 | `Unit` | `value: f64`, `unit: str` |
+
+#### `scarpa.ecs.Entity` — struct, 4 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `kind` | `scarpa.ecs.EntityKind` |
+| 2 | `kernels` | `Vec<scarpa.ecs.Kernel>` |
+| 3 | `family_instance_id` | `Option<str>` |
+
+#### `scarpa.ecs.EntityKind` — enum, 5 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Boundary` | `kind: scarpa.model.BoundaryKind` |
+| 1 | `Opening` | *(unit)* |
+| 2 | `Agent` | *(unit)* |
+| 3 | `Space` | *(unit)* |
+| 4 | `Custom` | *(unit)* |
+
+#### `scarpa.ecs.Kernel` — enum, 7 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Geometry` | *(unit)* |
+| 1 | `Quantities` | *(unit)* |
+| 2 | `Energy` | *(unit)* |
+| 3 | `Appearance` | *(unit)* |
+| 4 | `Structure` | *(unit)* |
+| 5 | `Openings` | *(unit)* |
+| 6 | `Agents` | *(unit)* |
+
+#### `scarpa.ecs.Opening` — struct, 8 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `host_entity_id` | `str` |
+| 1 | `kind` | `scarpa.model.OpeningKind` |
+| 2 | `placement_policy` | `scarpa.ecs.OpeningPlacement` |
+| 3 | `cut_node_id` | `Option<u64>` |
+| 4 | `min_u_um` | `i64` |
+| 5 | `min_v_um` | `i64` |
+| 6 | `width_um` | `i64` |
+| 7 | `height_um` | `i64` |
+
+#### `scarpa.ecs.OpeningPlacement` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `LegacyOriginDefault` | *(unit)* |
+| 1 | `AbsoluteInHostFrame` | *(unit)* |
+
+#### `scarpa.ecs.Optics` — struct, 4 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `visible_transmittance` | `f64` |
+| 1 | `solar_transmittance` | `f64` |
+| 2 | `visible_reflectance` | `f64` |
+| 3 | `roughness` | `f64` |
+
+#### `scarpa.ecs.Store` — struct, 17 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `entities` | `Vec<scarpa.ecs.Entity>` |
+| 1 | `geometry` | `Vec<scarpa.ecs.Entry<scarpa.geometry.Component>>` |
+| 2 | `material_stacks` | `Vec<scarpa.ecs.Entry<scarpa.fields.MaterialStack>>` |
+| 3 | `optics` | `Vec<scarpa.ecs.Entry<scarpa.ecs.Optics>>` |
+| 4 | `thermal` | `Vec<scarpa.ecs.Entry<scarpa.ecs.Thermal>>` |
+| 5 | `structure` | `Vec<scarpa.ecs.Entry<scarpa.ecs.Structure>>` |
+| 6 | `openings` | `Vec<scarpa.ecs.Entry<scarpa.ecs.Opening>>` |
+| 7 | `agents` | `Vec<scarpa.ecs.Entry<scarpa.model.AgentState>>` |
+| 8 | `spaces` | `Vec<scarpa.ecs.Entry<scarpa.contracts.Space>>` |
+| 9 | `assemblies` | `Vec<scarpa.ecs.Entry<scarpa.contracts.Assembly>>` |
+| 10 | `ports` | `Vec<scarpa.contracts.Port>` |
+| 11 | `relations` | `Vec<scarpa.contracts.Relation>` |
+| 12 | `instances` | `Vec<scarpa.ecs.Entry<scarpa.contracts.InstanceField>>` |
+| 13 | `custom` | `Vec<scarpa.ecs.Entry<scarpa.ecs.Custom>>` |
+| 14 | `index` | *(not encoded — derived `StoreIndex`, rebuilt on decode)* |
+| 15 | `level_refs` | `Vec<scarpa.ecs.Entry<str>>` |
+| 16 | `grid_refs` | `Vec<scarpa.ecs.Entry<scarpa.datums.GridRef>>` |
+
+#### `scarpa.ecs.Structure` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `elastic_modulus_mpa` | `f64` |
+| 1 | `compressive_strength_mpa` | `f64` |
+| 2 | `density_kg_m3` | `f64` |
+
+#### `scarpa.ecs.Thermal` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `interior_resistance_m2k_w` | `f64` |
+| 1 | `exterior_resistance_m2k_w` | `f64` |
+| 2 | `condition_id` | `Option<str>` |
+
+### namespace `scarpa.families`
+
+#### `scarpa.families.ColumnType` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `thickness_um` | `i64` |
+| 2 | `height_um` | `i64` |
+| 3 | `layers` | `Vec<scarpa.families.TypeLayer>` |
+| 4 | `datum` | `scarpa.families.TypeDatum` |
+| 5 | `environment` | `Option<scarpa.contracts.Environment>` |
+
+#### `scarpa.families.ElementType` — enum, 5 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Wall` | `value: scarpa.families.WallType` |
+| 1 | `Column` | `value: scarpa.families.ColumnType` |
+| 2 | `Slab` | `value: scarpa.families.SlabType` |
+| 3 | `Opening` | `value: scarpa.families.OpeningType` |
+| 4 | `Room` | `value: scarpa.families.RoomType` |
+
+#### `scarpa.families.FamilyInstance` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `type_id` | `str` |
+| 2 | `level_id` | `str` |
+| 3 | `frame` | `scarpa.families.PlacementFrame` |
+| 4 | `host_id` | `Option<str>` |
+| 5 | `overrides` | `Option<scarpa.families.InstanceOverrides>` |
+
+#### `scarpa.families.InstanceOverrides` — struct, 8 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `length_um` | `Option<i64>` |
+| 1 | `width_um` | `Option<i64>` |
+| 2 | `depth_um` | `Option<i64>` |
+| 3 | `height_um` | `Option<i64>` |
+| 4 | `thickness_um` | `Option<i64>` |
+| 5 | `sill_um` | `Option<i64>` |
+| 6 | `name` | `Option<str>` |
+| 7 | `boundary_ids` | `Option<Vec<str>>` |
+
+#### `scarpa.families.OpeningType` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `kind` | `scarpa.model.OpeningKind` |
+| 2 | `width_um` | `i64` |
+| 3 | `height_um` | `i64` |
+| 4 | `sill_um` | `i64` |
+| 5 | `infill` | `Vec<scarpa.families.TypeLayer>` |
+
+#### `scarpa.families.PlacementFrame` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `origin_um` | `scarpa.model.Point3` |
+| 1 | `yaw_millidegrees` | `i64` |
+
+#### `scarpa.families.RoomType` — struct, 6 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `width_um` | `i64` |
+| 2 | `depth_um` | `i64` |
+| 3 | `height_um` | `i64` |
+| 4 | `name` | `str` |
+| 5 | `profile` | `Option<scarpa.profile.Profile2D>` |
+
+#### `scarpa.families.SlabType` — struct, 8 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `kind` | `scarpa.model.BoundaryKind` |
+| 2 | `thickness_um` | `i64` |
+| 3 | `width_um` | `i64` |
+| 4 | `depth_um` | `i64` |
+| 5 | `layers` | `Vec<scarpa.families.TypeLayer>` |
+| 6 | `datum` | `scarpa.families.TypeDatum` |
+| 7 | `environment` | `Option<scarpa.contracts.Environment>` |
+
+#### `scarpa.families.TypeDatum` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `LevelBase` | *(unit)* |
+| 1 | `LevelTop` | *(unit)* |
+
+#### `scarpa.families.TypeLayer` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `material_id` | `str` |
+| 1 | `thickness_um` | `i64` |
+
+#### `scarpa.families.WallType` — struct, 8 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `kind` | `scarpa.model.BoundaryKind` |
+| 2 | `length_um` | `i64` |
+| 3 | `thickness_um` | `i64` |
+| 4 | `height_um` | `i64` |
+| 5 | `layers` | `Vec<scarpa.families.TypeLayer>` |
+| 6 | `datum` | `scarpa.families.TypeDatum` |
+| 7 | `environment` | `Option<scarpa.contracts.Environment>` |
+
+### namespace `scarpa.fields`
+
+#### `scarpa.fields.Expression` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `program_version` | `u64` |
+| 1 | `nodes` | `Vec<scarpa.fields.ScalarNode>` |
+| 2 | `root` | `u64` |
+
+#### `scarpa.fields.FieldLayer` — struct, 4 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `base` | `scarpa.fields.MaterialLayer` |
+| 1 | `thickness_um` | `Option<scarpa.fields.Expression>` |
+| 2 | `material` | `Option<scarpa.fields.MaterialDistribution>` |
+| 3 | `properties` | `Vec<scarpa.fields.PropertyDistribution>` |
+
+#### `scarpa.fields.Material` — struct, 9 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `name` | `str` |
+| 2 | `conductivity_w_mk` | `f64` |
+| 3 | `cost_per_m2` | `f64` |
+| 4 | `embodied_carbon_kg_co2e_per_m2` | `f64` |
+| 5 | `density_kg_m3` | `Option<f64>` |
+| 6 | `classification` | `Option<str>` |
+| 7 | `schema_version` | `u64` |
+| 8 | `properties` | `Vec<scarpa.fields.PropertyMetadata>` |
+
+#### `scarpa.fields.MaterialDistribution` — enum, 1 variant
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Striped` | `first: str`, `second: str`, `frequency_u: f64` |
+
+#### `scarpa.fields.MaterialLayer` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `material_id` | `str` |
+| 1 | `thickness_um` | `i64` |
+
+#### `scarpa.fields.MaterialProperty` — enum, 4 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Conductivity` | *(unit)* |
+| 1 | `Cost` | *(unit)* |
+| 2 | `EmbodiedCarbon` | *(unit)* |
+| 3 | `Density` | *(unit)* |
+
+#### `scarpa.fields.MaterialStack` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `layers` | `Vec<scarpa.fields.FieldLayer>` |
+| 1 | `patch_u` | `u64` |
+| 2 | `patch_v` | `u64` |
+
+#### `scarpa.fields.PropertyDistribution` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `property` | `scarpa.fields.MaterialProperty` |
+| 1 | `expression` | `scarpa.fields.Expression` |
+
+#### `scarpa.fields.PropertyMetadata` — struct, 4 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `schema_version` | `u64` |
+| 1 | `property` | `scarpa.fields.MaterialProperty` |
+| 2 | `units` | `str` |
+| 3 | `provenance` | `scarpa.analysis.InputProvenance` |
+
+#### `scarpa.fields.ScalarNode` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `u64` |
+| 1 | `operation` | `scarpa.fields.ScalarOperation` |
+
+#### `scarpa.fields.ScalarOperation` — enum, 10 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Constant` | `value: f64` |
+| 1 | `U` | *(unit)* |
+| 2 | `V` | *(unit)* |
+| 3 | `Add` | `left: u64`, `right: u64` |
+| 4 | `Subtract` | `left: u64`, `right: u64` |
+| 5 | `Multiply` | `left: u64`, `right: u64` |
+| 6 | `Divide` | `left: u64`, `right: u64` |
+| 7 | `Sine` | `input: u64` |
+| 8 | `Fract` | `input: u64` |
+| 9 | `LessThan` | `left: u64`, `right: u64` |
+
+### namespace `scarpa.geometry`
+
+#### `scarpa.geometry.Component` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `source` | `scarpa.geometry.SourceRecipe` |
+| 1 | `surface` | `scarpa.geometry.Surface` |
+
+#### `scarpa.geometry.ExtrudeAxis` — enum, 3 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `VerticalZ` | *(unit)* |
+| 1 | `HorizontalX` | *(unit)* |
+| 2 | `HorizontalY` | *(unit)* |
+
+#### `scarpa.geometry.Node` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `u64` |
+| 1 | `operation` | `scarpa.geometry.Operation` |
+
+#### `scarpa.geometry.Operation` — enum, 9 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `SphericalPatch` | `center: scarpa.model.Point3`, `radius_um: i64`, `longitude_min_microrad: i64`, `longitude_max_microrad: i64`, `latitude_min_microrad: i64`, `latitude_max_microrad: i64` |
+| 1 | `Extrusion` | `rectangle: scarpa.geometry.Rect2`, `base_z_um: i64`, `height_um: i64` |
+| 2 | `ProfileExtrusion` | `profile: scarpa.profile.Profile2D`, `axis: scarpa.geometry.ExtrudeAxis`, `base_um: i64`, `length_um: i64` |
+| 3 | `Mesh` | `triangles: Vec<scarpa.geometry.Triangle>` |
+| 4 | `ParametricSurface` | `rectangle: scarpa.geometry.Rect2`, `base_z_um: i64`, `height_um: scarpa.fields.Expression`, `cells_u: u64`, `cells_v: u64` |
+| 5 | `Union` | `left: u64`, `right: u64` |
+| 6 | `Subtract` | `left: u64`, `right: u64` |
+| 7 | `Intersect` | `left: u64`, `right: u64` |
+| 8 | `Wave` | `input: u64`, `amplitude_um: i64`, `period_um: i64`, `cells_u: u64`, `cells_v: u64` |
+
+#### `scarpa.geometry.Rect2` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `min` | `scarpa.model.Point2` |
+| 1 | `max` | `scarpa.model.Point2` |
+
+#### `scarpa.geometry.Representation` — enum, 3 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Nominal` | *(unit)* |
+| 1 | `AsBuilt` | `survey_id: str`, `observed_at_utc_epoch_seconds: i64`, `provenance: scarpa.analysis.InputProvenance` |
+| 2 | `DocumentedReconstruction` | `source: str` |
+
+#### `scarpa.geometry.SourceRecipe` — struct, 4 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `tree` | `scarpa.geometry.Tree` |
+| 1 | `frame` | `scarpa.contracts.Frame` |
+| 2 | `datum` | `scarpa.contracts.ReferenceFace` |
+| 3 | `representation` | `scarpa.geometry.Representation` |
+
+#### `scarpa.geometry.Surface` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Vertical` | *(unit)* |
+| 1 | `Plan` | *(unit)* |
+
+#### `scarpa.geometry.Tree` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `program_version` | `u64` |
+| 1 | `nodes` | `Vec<scarpa.geometry.Node>` |
+| 2 | `root` | `u64` |
+
+#### `scarpa.geometry.Triangle` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `a` | `scarpa.model.Point3` |
+| 1 | `b` | `scarpa.model.Point3` |
+| 2 | `c` | `scarpa.model.Point3` |
+
+### namespace `scarpa.model`
+
+#### `scarpa.model.AgentState` — struct, 4 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `space_id` | `str` |
+| 1 | `position` | `scarpa.model.Point3` |
+| 2 | `goal` | `str` |
+| 3 | `behavior` | `scarpa.model.Behavior` |
+
+#### `scarpa.model.Behavior` — enum, 1 variant
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `InspectionRound` | `boundary_id: str`, `added_insulation_um: i64` |
+
+#### `scarpa.model.BoundaryKind` — enum, 6 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Wall` | *(unit)* |
+| 1 | `Slab` | *(unit)* |
+| 2 | `Roof` | *(unit)* |
+| 3 | `Partition` | *(unit)* |
+| 4 | `Column` | *(unit)* |
+| 5 | `Beam` | *(unit)* |
+
+#### `scarpa.model.FactBasis` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `PublishedFact` | *(unit)* |
+| 1 | `Estimate` | *(unit)* |
+
+#### `scarpa.model.ImportSource` — struct, 4 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `file` | `str` |
+| 1 | `sha256` | `str` |
+| 2 | `schema` | `str` |
+| 3 | `exporter` | `str` |
+
+#### `scarpa.model.OpeningKind` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Door` | *(unit)* |
+| 1 | `Window` | *(unit)* |
+
+#### `scarpa.model.Point2` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `x_um` | `i64` |
+| 1 | `y_um` | `i64` |
+
+#### `scarpa.model.Point3` — struct, 3 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `x_um` | `i64` |
+| 1 | `y_um` | `i64` |
+| 2 | `z_um` | `i64` |
+
+#### `scarpa.model.SourceFact` — struct, 5 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `id` | `str` |
+| 1 | `description` | `str` |
+| 2 | `value` | `str` |
+| 3 | `basis` | `scarpa.model.FactBasis` |
+| 4 | `source` | `str` |
+
+### namespace `scarpa.profile`
+
+#### `scarpa.profile.Profile2D` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `outer` | `scarpa.profile.ProfileRing` |
+| 1 | `holes` | `Vec<scarpa.profile.ProfileRing>` |
+
+#### `scarpa.profile.ProfileRing` — struct, 2 fields
+
+| # | field | kind |
+| ---: | --- | --- |
+| 0 | `start` | `scarpa.model.Point2` |
+| 1 | `segments` | `Vec<scarpa.profile.RingSegment>` |
+
+#### `scarpa.profile.RingSegment` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `Line` | `to: scarpa.model.Point2` |
+| 1 | `Arc` | `to: scarpa.model.Point2`, `sweep_millidegrees: i64` |
+
+### namespace `scarpa.scene`
+
+#### `scarpa.scene.CutLook` — enum, 2 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `TowardNegativeAxis` | *(unit)* |
+| 1 | `TowardPositiveAxis` | *(unit)* |
+
+#### `scarpa.scene.ElevationSide` — enum, 4 variants
+
+| tag | variant | fields (declared order) |
+| ---: | --- | --- |
+| 0 | `NegativeX` | *(unit)* |
+| 1 | `PositiveX` | *(unit)* |
+| 2 | `NegativeY` | *(unit)* |
+| 3 | `PositiveY` | *(unit)* |
+
+<!-- END GENERATED: scmb-payload-schema -->
 
 ## 5. Payload values
 
 Sections hold the typed values in declared field order with no keys and no
-field tags. Tags exist only where the model has a variant, an option or an
-enum:
+field tags — the ordered fields and enum variants of every record are the
+generated appendix, §4a. Tags exist only where the model has a variant, an
+option or an enum:
 
 | model type | bytes |
 | --- | --- |
@@ -170,7 +1276,8 @@ by rejecting every deviation on read:
 - `+0.0` only for zero floats; finite floats only;
 - bools are exactly 0 or 1; Option presence tags are exactly 0 or 1; enum
   tags are within the variant list;
-- the string table is index-0-empty, deduplicated, strictly increasing,
+- the string table is index-0-empty, deduplicated **by content and by
+  offset** (equal text at two indices is refused), strictly increasing,
   exactly bounded, valid UTF-8, first-use ordered and fully referenced;
 - the section table is ids 1..20 ascending, flags 0, contiguous, absolute,
   ending exactly at `file_length`;
@@ -191,14 +1298,13 @@ number. Reading a binary file:
 | `format_version > 1` | `Unsupported` `SCMB format_version` | `SCMB format_version N is newer than this reader's 1; upgrade Scarpa to read the file` |
 | `format_version == 0` | `InvalidModel` | `SCMB header at byte 4: format_version 0 is not a valid SCMB layout` |
 | `schema_version > 6` | `Unsupported` `SCMB schema_version` | `SCMB schema_version N is newer than this reader's 6; upgrade Scarpa to read the file` |
-| `schema_version == 1` | `Unsupported` `SCMB schema_version` | `SCMB schema_version 1 is the legacy JSON building shape; SCMB v1 files start at schema_version 2` |
+| `schema_version == 1` | `Unsupported` `SCMB schema_version` | `SCMB schema_version 1 is the legacy JSON building shape; SCMB v1 begins at schema_version 6` |
 | `schema_version == 0` | `InvalidModel` | `SCMB header at byte 6: schema_version 0 is not a valid model schema` |
 | `flags != 0` | `Unsupported` `SCMB flags` | reserved bit 0 (whole-body compression) / unknown flags |
 | `header_size != 32` | `InvalidModel` | `SCMB header at byte 10: header_size N; format_version 1 fixes the header at 32 bytes` |
 | `file_length < actual size` | `InvalidModel` | `SCMB header at byte 24: trailing bytes: …` |
 | `file_length > actual size` | `InvalidModel` | `SCMB header at byte 24: truncated: …` |
 | `file_length != header_size + payload_length` | `InvalidModel` | `SCMB header at byte 12: … do not satisfy file_length == header_size + payload_length` |
-| `section_count == 0` | `InvalidModel` | `SCMB header at byte 20: section_count must be at least 1 …` |
 | table does not fit the payload | `InvalidModel` | `SCMB header at byte 20: section_count N does not fit …` |
 | CRC-32C mismatch | `InvalidModel` | `SCMB header at byte 16: CRC-32C checksum mismatch: the header holds X, the payload computes Y` |
 | file above 256 MiB | `Unsupported` `SCMB file size` | `the file is N bytes, above the SCMB v1 maximum of 268435456 bytes` |
@@ -207,11 +1313,12 @@ number. Reading a binary file:
 | ids not 1..20 ascending | `InvalidModel` | `SCMB section table at byte A: ids must be 1..20 in ascending order without gaps; expected X, found Y` |
 | offset gap or overlap | `InvalidModel` | `SCMB section N at byte A: offset O is not contiguous (expected E) — the section table is unsorted, gapped or overlapping` |
 | section runs past `file_length` | `InvalidModel` | `SCMB section N at byte A: offset O + length L runs past file_length F` |
-| fewer than 20 sections | `InvalidModel` | `SCMB header at byte 20: section_count N: expected 20 sections (ids 1..20), found N — a required section is missing` |
+| fewer than 20 sections (including `0`) | `InvalidModel` | `SCMB header at byte 20: section_count N: expected 20 sections (ids 1..20), found N — a required section is missing` |
 | last section ends before `file_length` | `InvalidModel` | `SCMB section table: the last section ends at byte X but file_length is F (trailing bytes)` |
 | section 2 value ≠ header `schema_version` | `InvalidModel` | `SCMB section 2 (schema_version) at byte A: the model schema_version X differs from the header's schema_version Y` |
 | string table layout, offsets, UTF-8, bounds | `InvalidModel` | `SCMB section 1 (string table) at byte A: …` |
 | string index out of range / out of first-use order | `InvalidModel` | `SCMB section K (name) at byte A: string index …` |
+| the same text at two string indices (different offsets) | `InvalidModel` | `SCMB section 1 (string table) at byte A: string index K repeats the text of index J (the table is deduplicated)` |
 | unused strings in the table | `InvalidModel` | `SCMB section 1 (string table) at byte A: N strings are listed but only M are referenced (first-use order, no unused strings)` |
 | overlong / >10-byte / overflowing varint | `InvalidModel` | `SCMB section K (name) at byte A: varint for W is …` |
 | count above the remaining bytes | `InvalidModel` | `SCMB section K (name) at byte A: count N for W exceeds the R remaining byte(s) of the section` |
@@ -224,18 +1331,32 @@ Every payload error names the section (`section <id> (<name>)`) and the
 absolute byte offset where the offending value starts; the JSON reader's
 messages are unchanged.
 
-**Schema migration from a binary file.** A binary file with `schema_version`
-2…5 is decoded into the typed `Building` and then runs the same explicit
-migration functions the JSON reader uses — `migrate_v2_to_v3`,
-`migrate_v3_to_v4`, `migrate_v4_to_v5`, `migrate_v5_to_v6` — never through
-JSON. Schema 7 and later are refused typed until a reader carries the
-migration; a new layout decision bumps `format_version`.
+**SCMB v1 begins at schema 6 — there are no SCMB v1 binaries of schemas 1–5.**
+The 20-section registry is fixed over the schema-6 `Building` (it includes
+`types` and `instances`, added in v6), so an older model reaches SCMB by the
+existing path: it arrives as legacy JSON (`*.scarpa.json`, schema 1…6), the
+JSON reader migrates it through `migrate_v2_to_v3`, `migrate_v3_to_v4`,
+`migrate_v4_to_v5`, `migrate_v5_to_v6` to the current schema, and the result
+encodes to SCMB. The decoder's `schema_version` 2…5 branch exists for one
+reason only — a **relabel test** (pinned in `tests/scmb_tests.blood`): the
+same canonical v6 payload with the header's and section 2's `schema_version`
+relabelled to 5, 4, 3 or 2 decodes into the typed `Building` and runs the
+same typed migration functions (never through JSON), landing on the same v6
+model and the same bytes. It proves the shared migration chain accepts a
+decoded typed model; it is not a definition of any schema-5-or-earlier binary
+layout, and no writer emits `schema_version` below 6.
+
+Schema 7 and later are refused typed until a reader carries the v7 section
+list and its migration. **Adding a field** is a `schema_version` bump plus a
+new section id (§3 — the header's `section_count` shows it); a change to the
+container rules themselves is a new `format_version`.
 
 ## 8. Reading and writing
 
 **Reader.** `Building.from_scmb(bytes)` → `scarpa.scmb.decode_building`:
-header → section table → CRC → string table → the 19 sections → migrations
-(if older) → the instance-marker refusal → `families.resolve` → `reindex` →
+header → section table → CRC → string table → the 19 sections → the typed
+migration chain for a relabelled `schema_version` 2..5 header (the relabel
+test, §7) → the instance-marker refusal → `families.resolve` → `reindex` →
 `validate`. It validates before returning a `Building`; a typed refusal
 returns **no model**, never a partial or defaulted one.
 `Building.from_bytes(bytes)` sniffs the leading bytes (§1) and calls
@@ -273,7 +1394,12 @@ through the sniffer.
 - **Counts:** every count/length is checked against the remaining bytes of
   its section before allocation (an absurd count allocates nothing).
 - **Strings:** `n ≤ (section_length − 8) / 4`; the blob is validated as UTF-8
-  before the strings are built.
+  before the strings are built. That bound is what makes a crafted table's
+  allocation explicit: a maximal 256 MiB file may hold up to ~67 M offsets
+  (`(n+1) × 8 B` in the decoder's offset vector, plus a `Vec<str>` of `n`
+  entries) before any string is built — bounded, never unbounded, and no
+  crash was reachable; a string table larger than its section can hold is
+  refused before allocation.
 - **Sections:** exactly 20, ids 1..20; unknown ids refused; no compression
   (flags bit 0 reserved); no padding or alignment; no random access — the
   whole file is decoded and validated.
@@ -284,8 +1410,11 @@ through the sniffer.
 
 One host, the committed fixtures, `scripts/performance-scmb.ps1` (see
 [docs/performance.md](performance.md) for the D7 table with timings). JSON
-bytes are the committed `*.scarpa.json` fixture of the same model (for the
-legacy v1/v2 fixtures, the committed legacy JSON).
+bytes are the committed `*.scarpa.json` fixture of the same model; for the
+three migrated fixtures (`insulated-wall` v1, `layered-wall.v2`,
+`highrise-topology.v2` v2) the table shows the committed *legacy* JSON —
+a different, smaller shape than the schema the binary holds — and the
+like-for-like figure against the same schema's JSON is noted below.
 
 | fixture | JSON B | SCMB B | ratio |
 | --- | ---: | ---: | ---: |
@@ -310,27 +1439,39 @@ legacy v1/v2 fixtures, the committed legacy JSON).
 | `examples/insulated-wall` | 2 606 | 1 602 | 1.63× |
 | `examples/design-eval/long-names-empty` | 1 527 | 682 | 2.24× |
 
-**Against the size targets:** the generator-backed example fixtures are all
-**≥ 7.5×** smaller (office-archetype 23.86× and dense-openings 23.85× against
-the ≥ 8× floor for the 1.38 MB fixtures); `archdetail-detail` is 11.48×
-against the ≥ 3× floor for fixtures under 5 KB. Two committed fixtures sit
-below the ≥ 3× floor, and the reasons are measured, not waived:
+**The size floors are a large-file claim:** the targets are ≥ 5× overall,
+≥ 8× for the 1.38 MB fixtures and ≥ 3× for models whose JSON is about 4 KB or
+larger, measured **like-for-like against the same schema's JSON** (the v6 JSON
+the binary decodes to — the committed v6 `*.scarpa.json` fixture; for the
+migrated fixtures the v1/v2 JSON after migration). Every such model clears
+its floor: office-archetype 23.86× and dense-openings 23.85× (≥ 8×),
+school 24.19×, ordinary-house 19.89×, `archdetail-detail` (JSON 40 696 B)
+11.48×, `office-archetype-families` 7.79×, `office-archetype-families-materials`
+7.84×, hapco 7.54×, wave-field-roof 12.58×; `layered-wall.v2` is 12.15×
+(21 941 B v6 JSON → 1 805 B), `highrise-topology.v2` 10.99× (21 834 B v6 JSON
+→ 1 987 B), and every generator-backed example is ≥ 7.5×.
 
-- **`examples/insulated-wall` — 1.63×** against the committed legacy v1 JSON
-  (2 606 B → 1 602 B). The decision's expectation (750–850 B) came from the
-  survey's data floor, which was counted on the *v1 JSON's own fields*; the
-  typed v6 model the binary encodes is the **migrated** model (33 strings —
-  585 B of authored text, 136 B of string offsets, 4 materials with property
-  metadata and provenance, the legacy steady scenario with two 14-field
-  boundary samples, two geometry trees, 20 × 12 B section table + 32 B
-  header): content alone is 1 190 B. The same model's JSON (v6) is 17 314 B →
-  **10.81×**. No v1-format encoding without compression can reach 3× against
-  the v1 JSON without dropping declared fields.
-- **`examples/design-eval/long-names-empty` — 2.24×** (1 527 B → 682 B) and
-  **`empty-building` — 3.90×**: both are Phase 9 stress fixtures of a nearly
-  empty building; the fixed 272 B header + section table and the long-name
-  string table dominate a 1.5–3.9 KB file. These are stress fixtures, not
-  generator examples.
+**Small fixtures (JSON under 5 KB) are flagged as a small-file exception,
+with the absolute saving reported** — the fixed preamble (32 B header +
+20 × 12 B section table + the string table, `4 + 4(n+1) + blob`) dominates a
+file that small:
+
+- **`examples/insulated-wall`** — like-for-like **10.81×** (the migrated v6
+  JSON, 17 314 B → 1 602 B). Against the *legacy v1*
+  `insulated-wall.scarpa.json` (2 606 B) the ratio is **1.63×** — that file
+  is a different, smaller shape (the v1 JSON carries no `types`/`instances`,
+  no levels/grids, no v6 material property metadata and no migrated steady
+  scenario), so it is not a like-for-like measure. **The arithmetic:** 585 B
+  of authored text + 605 B of the 19 field sections = 1 190 B of text + body;
+  with the 140 B count + offsets (4 B count + 136 B of `u32` offsets) and the
+  272 B header + section table the file is 1 602 B (272 + 725 + 605; the
+  725 B string table = 4 + 136 + 585). Absolute saving against the legacy v1
+  JSON: 1 004 B.
+- **`examples/design-eval/long-names-empty`** — 2.24× (1 527 B → 682 B;
+  absolute saving 845 B); **`examples/design-eval/empty-building`** — 3.90×
+  (3 870 B → 993 B; absolute saving 2 877 B): Phase 9 stress fixtures of a
+  nearly empty building with a long-name string table. These are stress
+  fixtures, not generator examples.
 
 ## 11. Committed binaries and regeneration
 
@@ -373,8 +1514,8 @@ a layout change; the file hash is exactly what detects one).
 JSON-loaded == binary-loaded bytes), the 13 design digests from binary-loaded
 models, generator byte-equality, the pinned SHA-256 set, the byte-level layout
 of one committed binary, the corrupt-input census (each negative with its
-positive control and a typed message assertion), the float rules, older
-binary schema migration, `run`/`replay` with JSON journals, rendered/scheduled
+positive control and a typed message assertion), the float rules, the binary
+schema 2..5 relabel test, `run`/`replay` with JSON journals, rendered/scheduled
 outputs identical from both formats, the CLI binary-only write path,
 `export-json` round-trips, and the atomic save. The D7 table (JSON bytes /
 binary bytes / ratio / encode p50 / decode p50 / peak WS, 21 runs) is in
@@ -387,8 +1528,9 @@ binary bytes / ratio / encode p50 / decode p50 / peak WS, 21 runs) is in
   library/version, so compression is a later, explicitly versioned decision.
 - **No forward-compatible sections**: an unknown section id is refused, by
   design (fail-closed). New fields arrive with a schema bump and a new id.
-- **No binary schema 1**: the legacy v1 building shape is JSON-only; a binary
-  claiming schema_version 1 is refused typed.
+- **No binary schema 1–5**: SCMB v1 begins at schema 6 (§7); the legacy
+  v1–v5 shapes are JSON-only and migrate through the JSON reader. A binary
+  claiming schema_version 1 is refused typed; 2..5 run the relabel test only.
 - **No random access / lazy tables**: the whole file is decoded and validated
   (sizes are 0.7 KB – 58 KB today).
 - **`Store.index` is derived** and rebuilt on decode; it is not a persisted

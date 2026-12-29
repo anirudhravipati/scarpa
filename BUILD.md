@@ -1399,9 +1399,15 @@ the honest limits and what remains NOT IMPLEMENTED; the D7 numbers are in
 
 ## SCMB v1 — the binary model file (schema v6, digests unchanged)
 
-**Code SHA `19183bfd09339fe0f28c2ddeb2d959211c8c484b`** (`feature/scarpa-scmb-v1`,
-one commit on merged main `574b9d9`; this section and the other docs follow in
-the docs commit). Branch state:
+**Commits on `feature/scarpa-scmb-v1`** (base merged main `574b9d9`):
+`19183bfd09339fe0f28c2ddeb2d959211c8c484b` — SCMB v1 code, tests and the 20
+committed `.scarpa` binaries; `b5548ec3a7562f974d23afd01ea0814523a539e2` —
+docs (this section, `docs/scmb-format.md`, `docs/performance.md`); and the
+successor commit — the generated §4a payload-schema appendix, the schema-6
+wording and the aligned `section_count` refusal message (no codec layout
+change; the same 321 tests re-run green at the successor head). The
+validation numbers below were recorded at `19183bfd` and re-confirmed at the
+successor head. Branch state:
 
 - **What the file is.** The authored model file is **SCMB v1** — a flat, typed,
   Scarpa-owned binary (`.scarpa`, magic `SCMB`): 32-byte header (`format_version
@@ -1418,9 +1424,13 @@ the docs commit). Branch state:
   varints, first-use string order, +0.0-only zeros, canonical section table,
   no trailing bytes, CRC-32C). Bad magic is the typed `not a Scarpa model
   file`; `format_version > 1`, `schema_version > 6`, nonzero flags and unknown
-  section ids are typed `Unsupported`; binary `schema_version` 2..5 runs the
-  same typed migration chain as JSON; every payload error names the section
-  and the absolute byte offset. Byte-level spec:
+  section ids are typed `Unsupported`; **SCMB v1 begins at schema 6** (older
+  models arrive as legacy JSON and migrate through the JSON reader; the
+  decoder's binary `schema_version` 2..5 branch is only the relabel test of
+  the same v6 payload); every payload error names the section and the
+  absolute byte offset. `docs/scmb-format.md` §4a is the generated payload
+  record schema (ordered fields and enum variants, from the same declared
+  records as the codec). Byte-level spec:
   [docs/scmb-format.md](docs/scmb-format.md).
 - **Code.** `src/scmb.blood` (envelope, varints, string table, header/table
   assembly, `encode_building` / `encode_checked` / `decode_building`,
@@ -1467,17 +1477,17 @@ the docs commit). Branch state:
   ordinary-house 19.89×, archdetail-detail 11.48×, families 7.79×, materials
   7.84×, hapco 7.54×, wave 12.58×, layered 11.90×, highrise 10.60×; the
   design-eval stress fixtures 18.5–20.0× except the two near-empty ones
-  (`empty-building` 3.90×, `long-names-empty` 2.24×). **Two fixtures sit below
-  the ≥ 3× floor:** `insulated-wall` 2 606 → 1 602 B is **1.63×** against the
-  committed legacy v1 JSON (10.81× against the same model's v6 JSON, 17 314 B)
-  — the survey's 750–850 B floor was counted on the v1 JSON's own fields while
-  the binary encodes the migrated v6 model (33 strings, 585 B of authored text,
-  4 materials with property metadata, a steady scenario with two 14-field
-  boundary samples, two geometry trees): content alone is 1 190 B before the
-  272 B header + table, so the ≥ 3× floor is not reachable against the
-  pre-migration v1 JSON without dropping declared fields; and `long-names-empty`
-  1 527 → 682 B (2.24×) is a near-empty stress fixture dominated by the fixed
-  272 B header + table and its long-name string table.
+  (`empty-building` 3.90×, `long-names-empty` 2.24×). **The size floors are a
+  large-file claim** (≥ 3× for models whose JSON ≥ ~4 KB), measured
+  like-for-like against the same schema's JSON: `insulated-wall` is
+  **10.81×** (v6 JSON 17 314 B → 1 602 B) and **1.63×** only against the
+  committed *legacy v1* JSON (2 606 B — a different, smaller shape), a
+  small-file exception: 585 B of authored text + 605 B of the 19 field
+  sections = 1 190 B of text + body; with the 140 B count/offsets and the
+  272 B header + section table the file is 1 602 B (272 + 725 + 605);
+  `long-names-empty` 1 527 → 682 B (2.24×) and `empty-building` 3 870 → 993 B
+  (3.90×) are near-empty stress fixtures. Absolute savings are reported in
+  `docs/scmb-format.md` §10.
 - **Corrupt-input census** (`tests/scmb_tests.blood`; every negative has its
   positive control and asserts the typed kind and message): 26 header/section
   table mutations (bad magic, BOM, versions, flags, header_size, file_length,

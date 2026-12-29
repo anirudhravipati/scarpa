@@ -759,8 +759,10 @@ pub fn Building.to_scmb(b: Building) -> Vec<u8> fails { ModelError } {
 /// table, every varint and float, then the same resolve/reindex/validate
 /// contract as the JSON reader); a corrupt file, an unknown tag or section, a
 /// newer format or schema version, a shorter or longer-than-declared file is
-/// a typed refusal and no model. A binary file with schema_version 2..5 runs
-/// the same typed migration chain as `Building.from_json`.
+/// a typed refusal and no model. SCMB v1 begins at schema_version 6: older
+/// models arrive as legacy JSON and migrate to it through `Building.from_json`.
+/// The binary schema_version 2..5 branch is a relabel test of the same v6
+/// payload (the same typed migration functions, never through JSON).
 pub fn Building.from_scmb(bytes: [u8]) -> Building fails { ModelError } {
     scarpa.scmb.decode_building(bytes)?
 }

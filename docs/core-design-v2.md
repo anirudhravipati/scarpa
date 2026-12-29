@@ -441,7 +441,9 @@ is in [docs/phase7-assemblies.md](phase7-assemblies.md); in short:
 The authored model file is **SCMB v1** (Scarpa Compact Model Binary, extension
 `.scarpa`): a flat, typed, Scarpa-owned binary envelope with one canonical
 byte form. [docs/scmb-format.md](scmb-format.md) is the byte-level
-specification. What this section fixes as contract:
+specification; its §4a is the generated payload record schema (every struct's
+ordered fields and enum variants) emitted by `scripts/scmb_codegen.py` from
+the same declared records as the codec. What this section fixes as contract:
 
 - **Header and layout.** A 32-byte little-endian header (`SCMB` magic,
   `format_version 1`, `schema_version 6`, `flags 0`, `header_size 32`,
@@ -465,8 +467,10 @@ specification. What this section fixes as contract:
   model; every error names the section and the absolute byte offset. Bad
   magic is the typed `not a Scarpa model file`; `format_version > 1`,
   `schema_version > 6`, unknown flags and unknown section ids are typed
-  `Unsupported`; a binary file with `schema_version` 2..5 runs the same typed
-  migration functions as the JSON reader (never through JSON).
+  `Unsupported`; **SCMB v1 begins at schema 6** — older models arrive as
+  legacy JSON and migrate to it through the JSON reader; the decoder's
+  binary `schema_version` 2..5 branch is a relabel test of the same v6
+  payload (it runs the same typed migration functions, never through JSON).
 - **JSON stays as legacy import and debug export only.** `*.scarpa.json`
   trees and fields keep loading through `Building.from_json` with the v1…v6
   migration chain, and `scarpa export-json FILE OUT.json` writes a pretty JSON

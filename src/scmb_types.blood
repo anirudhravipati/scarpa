@@ -9,7 +9,11 @@
 /// finite only (-0.0 normalised to +0.0, -0.0 refused on read); str a
 /// minimal-LEB128 index into the string table. The derived `Store.index`
 /// tables are not written (the decoder rebuilds them with `reindex`, exactly
-/// as the JSON reader does; see docs/scmb.md).
+/// as the JSON reader does; see docs/scmb-format.md, whose section 4a is the
+/// generated payload record schema emitted by the same script).
+///
+/// Regenerate codec and appendix together:
+///   python scripts/scmb_codegen.py src/scmb_types.blood --doc docs/scmb-format.md
 namespace scarpa.scmb
 
 
