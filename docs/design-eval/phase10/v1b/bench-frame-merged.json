@@ -1,0 +1,73 @@
+{
+  "schema": "scarpa.view.bench/1",
+  "mode": "frame",
+  "path": "merged",
+  "adapter": {
+    "kind": "gpu",
+    "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "backend": "dx12",
+    "driver": "32.0.16.1719"
+  },
+  "width": 1600,
+  "height": 1000,
+  "dpr": 1,
+  "rows": [
+    {
+      "instances": 10000,
+      "triangles": 120000,
+      "edges": 120000,
+      "path": "merged",
+      "draw_calls": 3,
+      "instanced_types": 0,
+      "instanced_visible_instances": 0,
+      "instanced_draws": 0,
+      "frames": 20,
+      "warmup": 5,
+      "frame_p50_ms": 41.716,
+      "frame_p95_ms": 58.82,
+      "frame_max_ms": 71.44,
+      "mesh_build_ms": 20.617,
+      "load_to_first_frame_ms": 1396.616,
+      "first_frame_ms": 1511.392,
+      "model_to_first_frame_ms": 2558.004
+    },
+    {
+      "instances": 83334,
+      "triangles": 1000008,
+      "edges": 1000008,
+      "path": "merged",
+      "draw_calls": 3,
+      "instanced_types": 0,
+      "instanced_visible_instances": 0,
+      "instanced_draws": 0,
+      "frames": 20,
+      "warmup": 5,
+      "frame_p50_ms": 219.552,
+      "frame_p95_ms": 312.65,
+      "frame_max_ms": 336.532,
+      "mesh_build_ms": 191.798,
+      "load_to_first_frame_ms": 1877.953,
+      "first_frame_ms": 2334.309,
+      "model_to_first_frame_ms": 7577.048
+    },
+    {
+      "instances": 100000,
+      "triangles": 1200000,
+      "edges": 1200000,
+      "path": "merged",
+      "draw_calls": 3,
+      "instanced_types": 0,
+      "instanced_visible_instances": 0,
+      "instanced_draws": 0,
+      "frames": 20,
+      "warmup": 5,
+      "frame_p50_ms": 108.709,
+      "frame_p95_ms": 115.237,
+      "frame_max_ms": 115.343,
+      "mesh_build_ms": 166.271,
+      "load_to_first_frame_ms": 1274.721,
+      "first_frame_ms": 1522.933,
+      "model_to_first_frame_ms": 4140.685
+    }
+  ]
+}

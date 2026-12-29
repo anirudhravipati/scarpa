@@ -1237,6 +1237,22 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 out.append('%s: legend label for %s missing or not verbatim' % (rec['id'], mats[i]))
             if abs(sw['rect_px'][2] - 14.0) > 0.01 or abs(sw['rect_px'][3] - 14.0) > 0.01:
                 out.append('%s: swatch %s is not 14x14' % (rec['id'], mats[i]))
+        # Carry (v1b): the legend panel is 264 px wide and the rows sit at a
+        # measured pitch — 20 px for a single-line label, 36 px when the label
+        # wraps to two lines (S14).
+        reg = find_region(layout, 'legend')
+        if reg is None:
+            out.append('%s: open legend state has no legend region' % rec['id'])
+        elif abs(reg['rect_px'][2] - 264.0) > 0.01:
+            out.append('%s: legend panel width %.2f px != 264 px' % (rec['id'], reg['rect_px'][2]))
+        for i in range(len(layout['swatches']) - 1):
+            y0 = layout['swatches'][i]['rect_px'][1]
+            y1 = layout['swatches'][i + 1]['rect_px'][1]
+            wrapped = find_text(layout, 'legend.name.%s[1]' % mats[i]) is not None
+            want = 36.0 if wrapped else 20.0
+            if abs((y1 - y0) - want) > 0.01:
+                out.append('%s: row pitch after %s is %.2f px, expected %.0f px (%s)' % (
+                    rec['id'], mats[i], y1 - y0, want, 'wrapped label' if wrapped else 'single line'))
         return out
 
     # ------------------------------------------------------------------ CLI --
@@ -2140,6 +2156,19 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     def legend_applies(rec):
         return rec['state_json'].get('phase', 'ready') == 'ready' and len(rec['building_json'].get('materials', [])) >= 1
 
+    def legend_hidden_problems(rec):
+        """The hidden-legend branch: a state with no loaded materials must show
+        no legend region, no swatches and no legend.* text (S10 empty, S11
+        error, L1 loading, E2 empty)."""
+        out = []
+        if find_region(rec['layout'], 'legend') is not None:
+            out.append('%s: legend region shown for a state with no loaded materials (%s)' % (rec['id'], rec['state_json'].get('phase')))
+        if rec['layout']['swatches']:
+            out.append('%s: %d swatch(es) shown for a state with no loaded materials' % (rec['id'], len(rec['layout']['swatches'])))
+        if any(t['id'].startswith('legend.') for t in rec['layout']['texts']):
+            out.append('%s: legend text shown for a state with no loaded materials' % rec['id'])
+        return out
+
     legend_problems = []
     legend_rows = []
     legend_open_states = 0
@@ -2150,12 +2179,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             continue
         collapsed = r['state_json'].get('legend', 'open') == 'collapsed'
         if not legend_applies(r):
-            if find_region(r['layout'], 'legend') is not None:
-                legend_problems.append('%s: legend region shown for a state with no loaded materials (%s)' % (r['id'], r['state_json'].get('phase')))
-            if r['layout']['swatches']:
-                legend_problems.append('%s: %d swatch(es) shown for a state with no loaded materials' % (r['id'], len(r['layout']['swatches'])))
-            if any(t['id'].startswith('legend.') for t in r['layout']['texts']):
-                legend_problems.append('%s: legend text shown for a state with no loaded materials' % r['id'])
+            legend_problems += legend_hidden_problems(r)
             legend_rows.append({'id': r['id'], 'legend': 'hidden', 'problems': []})
             continue
         probs = legend_problems_for(r)
@@ -2210,6 +2234,17 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     legend_control('collapsed chip count', s9, lambda L: [t.__setitem__('text', 'Materials (17)') for t in L['texts'] if t['id'] == 'legend.chip'])
     legend_control('collapsed legend still lists swatches', s9, lambda L: L['swatches'].append(dict(s8['layout']['swatches'][0]) if s8 and s8['layout'] else {}))
     legend_control('missing swatch', s8, lambda L: L['swatches'].pop())
+    legend_control('legend panel width != 264 px', s8, lambda L: find_region(L, 'legend')['rect_px'].__setitem__(2, 265.0))
+    # Carry (v1b): positive control for the hidden-legend branch — inject a
+    # legend region into the S10 empty state and assert the hidden predicate
+    # flags it (the real S10 has no legend region, asserted above).
+    s10_legend = state_by_id('S10-empty-building')
+    if s10_legend and s10_legend['layout']:
+        fake_hidden = {'id': s10_legend['id'], 'layout': json.loads(json.dumps(s10_legend['layout'])), 'state_json': s10_legend['state_json']}
+        fake_hidden['layout']['regions'].append({'id': 'legend', 'role': 'chrome', 'rect_px': [1328, 64, 264, 40]})
+        legend_controls.append(('hidden legend region injected into S10', bool(legend_hidden_problems(fake_hidden))))
+    else:
+        legend_controls.append(('hidden legend region injected into S10', False))
     legend_ctrl_ok = all(ok for _, ok in legend_controls)
     # Pinned legend-region golden: the V0 state goldens predate the legend and
     # their legend area is excluded from the PNG comparison (P10-09), so the
