@@ -222,6 +222,29 @@ fn push_text(mut texts: Vec<TextRun>, id: str, body: str, x: f64, y: f64, font_p
     })
 }
 
+fn hatch_family_key(family: scarpa.scene.HatchFamily) -> str {
+    match family {
+        .None => "none",
+        .Horizontal => "horizontal",
+        .Vertical => "vertical",
+        .Diagonal45 => "diagonal45",
+        .Diagonal135 => "diagonal135",
+        .Cross => "cross",
+    }
+}
+
+/// Swatch hatch signature for a Scene material colour: the Phase 9 declared
+/// convention (palette slot % 6 family, slot / 6 spacing class). `none` prints
+/// the fill only. Keyed by the colour, never by classification or density.
+pub fn hatch_key(colour: str) -> str {
+    let family = scarpa.scene.hatch_family_for_colour(colour)
+    if family == .None {
+        "none"
+    } else {
+        "${hatch_family_key(family)}:${scarpa.scene.hatch_class_for_colour(colour)}"
+    }
+}
+
 fn axis_text(axis: u8) -> str {
     if axis == 0 { "x" } else if axis == 1 { "y" } else { "z" }
 }
@@ -257,8 +280,33 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     // Line 1: view token · projection · model id · design prefix (the CLI
     // vocabulary). Line 2: the register line — the core-owned register clause
     // verbatim plus the viewer's own half, wrapped, never truncated.
+    // ---- legend geometry (V1: P10-06, the legend returns per the layout doc) --
+    // Collapsed: a `Materials (n)` chip sits at the right end of the top strip
+    // (chrome space — never over the viewport, so the pick grid stays exact),
+    // and the chip is the `legend-toggle` hit target.
+    // Open: a 264 px right panel overlaid on the viewport's right edge, inset
+    // 8 px from the top strip and the right edge, carries every Scene material
+    // in canonical order; the viewport rect itself is unchanged.
+    let legend_collapsed = input.state.legend_collapsed
+    // The legend describes the loaded Scene. An error state draws no model (a
+    // legend of an invalid model would claim materials the viewer says it
+    // cannot read), a loading state has not read the model yet, and an empty
+    // Scene has no materials to list: none of them shows a legend, open or
+    // collapsed (the collapsed chip's count would be `Materials (0)`).
+    let mut_mat_count = input.palette.len()
+    let legend_visible = input.state.phase != .Error && input.state.phase != .Loading && mut_mat_count > 0
+    let swatch_px = swatch_size_px() * s
+    let mut_chip_w: f64 = 0.0
+    let mut_chip_h: f64 = 0.0
+    let mut_top_reserve: f64 = 0.0
+    if legend_collapsed && legend_visible {
+        mut_chip_w = std.f64.max(24.0, ceil8(text_width("Materials (${mut_mat_count})", f_primary) + 16.0 * s))
+        mut_chip_h = std.f64.max(24.0, snap8(24.0 * s))
+        mut_top_reserve = mut_chip_w + p8
+    }
+
     let row_y = p8
-    let row_avail = std.f64.max(w - p16 - p16, 80.0)
+    let row_avail = std.f64.max(w - p16 - p16 - mut_top_reserve, 80.0)
     let proj_token = if input.state.camera.projection == .Ortho { "ortho" } else { "persp" }
     let line1_text = "${input.state.view} · ${proj_token} · ${input.building_id} · design ${input.design_prefix}"
     let mut_row_bottom = row_y
@@ -282,8 +330,20 @@ pub fn build_layout(input: LayoutInput) -> Layout {
         push_text(mut texts, line_id, body, p16, line_y, f_secondary, 400, muted, "body")
         if line_y + lh_secondary > mut_row_bottom { mut_row_bottom = line_y + lh_secondary }
     }
-    let top_h = snap8(mut_row_bottom + p8)
+    let mut_top_h = snap8(mut_row_bottom + p8)
+    if legend_collapsed && legend_visible {
+        if mut_top_h < snap8(p8 + mut_chip_h + p8) { mut_top_h = snap8(p8 + mut_chip_h + p8) }
+    }
+    let top_h = mut_top_h
     regions.push(Region { id: "top-strip", rect: Rect { x: 0.0, y: 0.0, w: w, h: top_h }, role: "chrome" })
+    if legend_collapsed && legend_visible {
+        // The collapsed legend: the count chip, `Materials (n)` — the count is
+        // never dropped, so the picture stays decodable with the panel shut.
+        let chip_x = snap8(w - p8 - mut_chip_w)
+        regions.push(Region { id: "legend", rect: Rect { x: chip_x, y: p8, w: mut_chip_w, h: mut_chip_h }, role: "chrome" })
+        push_text(mut texts, "legend.chip", "Materials (${mut_mat_count})", chip_x + p8, p8 + round_half(4.0 * s), f_primary, 400, ink, "label")
+        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: chip_x, y: p8, w: mut_chip_w, h: mut_chip_h } })
+    }
 
     // ---- status bar --------------------------------------------------------
     let units_text = "units: m"
@@ -339,11 +399,79 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     // ---- viewport (content): between the strips ----------------------------
     let mut_vp_h = h - top_h - status_h
     if mut_vp_h < 0.0 { mut_vp_h = 0.0 }
-    let viewport = Rect { x: 0.0, y: top_h, w: w, h: mut_vp_h }
+    let mut_vp_w = w
+    if !legend_collapsed && legend_visible {
+        // Right legend panel (V1: P10-06): the Scene's materials in canonical
+        // `Scene.palette` order — 14x14 swatch (fill + hatch signature + 1 px
+        // ink keyline) and the material id verbatim, one row each. Header
+        // `legend.title` carries the count; a `legend-toggle` button
+        // (`Hide (L)`) is the hit target that folds the panel to its chip.
+        // The panel is an overlay on the viewport's right edge (like the
+        // tooltip and the clip control): the viewport rect is unchanged, so
+        // the camera fit and the model picture stay as they are.
+        let title_text = "Materials (${mut_mat_count})"
+        let panel_w = snap8(std.f64.min(264.0 * s, std.f64.max(w, 24.0)))
+        let panel_x = std.f64.max(snap8(w - p8 - panel_w), 0.0)
+        let panel_y = top_h + p8
+        let mut_panel_h = floor8(mut_vp_h - p16)
+        if mut_panel_h < 32.0 { mut_panel_h = 32.0 }
+        let panel_h = mut_panel_h
+        regions.push(Region { id: "legend", rect: Rect { x: panel_x, y: panel_y, w: panel_w, h: panel_h }, role: "chrome" })
+        push_text(mut texts, "legend.title", title_text, panel_x + p8, panel_y + p8, f_title, 600, ink, "title")
+        let toggle_text = "Hide (L)"
+        let toggle_w = std.f64.max(24.0, ceil8(text_width(toggle_text, f_primary) + 16.0 * s))
+        let toggle_h = std.f64.max(24.0, snap8(24.0 * s))
+        let toggle_x = panel_x + panel_w - p8 - toggle_w
+        let toggle_y = panel_y + p8
+        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: toggle_x, y: toggle_y, w: toggle_w, h: toggle_h } })
+        push_text(mut texts, "legend.toggle", toggle_text, toggle_x + p8, toggle_y + round_half(4.0 * s), f_primary, 400, ink, "label")
+        let mut_header_bottom = panel_y + p8 + lh_title
+        if toggle_y + toggle_h > mut_header_bottom { mut_header_bottom = toggle_y + toggle_h }
+        let rows_y = mut_header_bottom + p8
+        let label_x = panel_x + p8 + swatch_px + p8
+        let label_avail = std.f64.max(panel_x + panel_w - p8 - label_x, 48.0)
+        let mut_label_lines: u64 = 1
+        for m in input.palette {
+            let wl = wrap_px(m.id, f_primary, label_avail).len()
+            if wl > mut_label_lines { mut_label_lines = wl }
+        }
+        let row_h = std.f64.max(swatch_px, mut_label_lines.to_f64() * lh_primary) + round_half(4.0 * s)
+        let avail = std.f64.max(panel_y + panel_h - p8 - rows_y, 0.0)
+        let mut_rows_fit = std.f64.floor(avail / row_h).to_i64()
+        if mut_rows_fit < 0 { mut_rows_fit = 0 }
+        let mut_shown = mut_mat_count
+        let mut_omitted: u64 = 0
+        if mut_mat_count > mut_rows_fit.to_u64() {
+            // One row is reserved for the omitted-count run, so the count is
+            // never dropped: `legend.more` names how many rows did not fit.
+            let room = if mut_rows_fit > 0 { mut_rows_fit - 1 } else { 0 }
+            mut_shown = room.to_u64()
+            mut_omitted = mut_mat_count - mut_shown
+        }
+        for i in 0..mut_shown {
+            let m = input.palette[i]
+            let row_y_i = rows_y + i.to_f64() * row_h
+            let sw_y = row_y_i + std.f64.max((row_h - swatch_px) * 0.5, 0.0)
+            swatches.push(Swatch { material_id: m.id.clone(), fill: m.colour.clone(), hatch: hatch_key(m.colour), rect: Rect { x: panel_x + p8, y: sw_y, w: swatch_px, h: swatch_px }, keyline_colour: ink.clone(), keyline_width_px: keyline_width_px() })
+            let lines = wrap_px(m.id, f_primary, label_avail)
+            if lines.len() <= 1 {
+                push_text(mut texts, "legend.name.${m.id}", m.id, label_x, row_y_i, f_primary, 400, ink, "label")
+            } else {
+                for k in 0..lines.len() {
+                    push_text(mut texts, "legend.name.${m.id}[${k}]", lines[k].clone(), label_x, row_y_i + k.to_f64() * lh_primary, f_primary, 400, ink, "label")
+                }
+            }
+        }
+        if mut_omitted > 0 {
+            let more_y = rows_y + mut_shown.to_f64() * row_h
+            push_text(mut texts, "legend.more", "… ${mut_omitted} more not shown (${mut_mat_count} materials)", panel_x + p8, more_y, f_secondary, 400, muted, "label")
+        }
+    }
+    let viewport = Rect { x: 0.0, y: top_h, w: mut_vp_w, h: mut_vp_h }
     regions.push(Region { id: "viewport", rect: viewport, role: "content" })
 
     // ---- viewport state messages (error / loading / empty) ------------------
-    let vp_text_avail = std.f64.max(w - p16 - p16, 80.0)
+    let vp_text_avail = std.f64.max(mut_vp_w - p16 - p16, 80.0)
     let mut_vp_text_y = top_h + p16
     if input.state.phase == .Error {
         // The error state draws no model: the field + the message on a solid
@@ -355,7 +483,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
             let lw = text_width(lines[k], f_title)
             if lw > mut_band_w { mut_band_w = lw }
         }
-        let band_w = std.f64.min(ceil8(mut_band_w + 32.0 * s), w)
+        let band_w = std.f64.min(ceil8(mut_band_w + 32.0 * s), mut_vp_w)
         let band_h = snap8(16.0 * s + (if lines.len() == 0 { 1 } else { lines.len() }).to_f64() * lh_title + 16.0 * s)
         regions.push(Region { id: "error-band", rect: Rect { x: 0.0, y: top_h, w: band_w, h: band_h }, role: "chrome" })
         for k in 0..lines.len() {
@@ -427,7 +555,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
             let tip_ids: Vec<str> = []
             let tip_roles: Vec<str> = []
             let tip_colours: Vec<str> = []
-            let tip_text_avail = std.f64.min(360.0 * s, std.f64.max(w - p16 - p16 - p16, 80.0))
+            let tip_text_avail = std.f64.min(360.0 * s, std.f64.max(mut_vp_w - p16 - p16 - p16, 80.0))
             let material_text = if hit.material_id.is_empty() { "material: not claimed" } else { "material: ${hit.material_id}" }
             let level_text = if input.hover_entity_level.is_empty() && mut_label_level.is_empty() { "level: not claimed" } else if mut_label_level.is_empty() { "level: not claimed" } else { "level: ${mut_label_level}" }
             let entity_lines = wrap_px("${mut_label_prefix}: ${hit.entity_id}", f_primary, tip_text_avail)
@@ -462,10 +590,10 @@ pub fn build_layout(input: LayoutInput) -> Layout {
             let offset = p16
             let mut_ax = cursor_x + offset
             let mut_ay = cursor_y + offset
-            if mut_ax + tip_w > w - p8 { mut_ax = cursor_x - offset - tip_w }
+            if mut_ax + tip_w > mut_vp_w - p8 { mut_ax = cursor_x - offset - tip_w }
             if mut_ax < p8 { mut_ax = p8 }
             mut_ax = floor8(mut_ax)
-            if mut_ax + tip_w > w { mut_ax = std.f64.max(0.0, floor8(w - tip_w)) }
+            if mut_ax + tip_w > mut_vp_w { mut_ax = std.f64.max(0.0, floor8(mut_vp_w - tip_w)) }
             if mut_ax < 0.0 { mut_ax = 0.0 }
             if mut_ay + tip_h > h - p8 { mut_ay = cursor_y - offset - tip_h }
             if mut_ay < p8 { mut_ay = p8 }

@@ -21,12 +21,11 @@ window is not implemented** — the capture path and the renderer are
   `viewer/lib/scarpa_viewer.lib` (committed).
 - **Tests:** 304 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
   `PATH` — §2); `blood check` ok, `blood lint` 0 findings.
-- **Harness:** 54 of 54 implemented checks pass (43 Phase 9/9b + P10-CLI + 10
-  of 11 P10 checks). **P10-06 (legend)** is **NOT IMPLEMENTED** — the legend
-  panel is cut from V0 by the principal's direction (the hover label carries
-  the material id; the palette colour is on the picture); the overall harness
-  result is `INCOMPLETE (NOT IMPLEMENTED checks)` until the legend returns in
-  V1. Details in §6 and `docs/design-eval/phase10/report.md`.
+- **Harness:** 56 of 56 implemented checks pass (43 Phase 9/9b + P10-CLI + 12
+  P10 checks): **P10-06 (legend) is PASS** (the legend panel returns in V1:
+  open overlay, 18 swatches, collapsed chip, legend-region goldens, controls)
+  and **P10-13 (hover pick latency, RQ-142)** is PASS (async readback bench,
+  zero synchronous readback, sync-readback control flagged). Details in §6.
 - **Design digests unchanged**, every committed SVG/PDF/schedule/golden
   byte-identical (`P9-14`, `AD-E1`), schema still v6.
 
@@ -199,11 +198,22 @@ the hover/pinned label; full-bleed viewport between them. Empty (S10):
 materials — nothing to draw.` Error (S11): the CLI wording family verbatim.
 Loading: `Loading model… 40 %`. Error (S11): the model is **not drawn** on `phase: "error"` — the field plus the message on a solid panel band (`error-band`, panel `#FFFFFF` + keyline `#857F72`, the same inset as the tooltip), so the message never sits on geometry it says is invalid.
 
-**Cut from V0** (present in the DC's full v1 contract, deferred): the Materials
-legend panel (swatches, hatch signatures, count chip) — the material id is in
-the hover label and the face colour is on the picture; the legend-toggle hit
-target and its focus ring; the search palette, property strip, tabs, view
-presets, settings, any editing/tools/tree/forms/sheets/save. Tokens kept:
+**Returned in V1 (P10-06)**: the Materials legend. Open: an overlay panel at
+the viewport's right edge (264 px wide, 8 px from the right edge, top 64 and
+896 tall), white panel + keyline `#857F72`, header `legend.title`
+`Materials (18)`, a `Hide (L)` toggle (`legend-toggle` hit target, 72×24),
+one 14×14 swatch per Scene material in canonical `Scene.palette` order at a
+24 px row pitch — fill == palette, declared hatch signature, ink keyline 1 px
+`#1B222A` — and the material id verbatim (`legend.name.<id>`) wrapped at the
+222 px label width (S14's 60-char id wraps to 2 lines and joins back to the
+id). Collapsed: a chip in the top strip at the right (`legend-chip`,
+`legend.toggle` only, 0 swatches — `Materials (18)`). Empty building S10
+still shows the shell (`Materials (0)`, 0 swatches). The viewport region stays
+the full content rect (the legend overlays it); the legend rect is masked in
+the V0 golden compare and pinned separately as
+`docs/design-eval/goldens/viewer/legend/<state>.legend.png`.
+Still **cut from V1**: the search palette, property strip, tabs, view presets,
+settings, any editing/tools/tree/forms/sheets/save. Tokens kept:
 ink `#1B222A`, muted `#4B5560`, field `#F1EEE7`, panel `#FFFFFF`, keyline
 `#857F72`, hover `#2F7FD1`, selected `#8E2A1E`, clip `#7C3AED` (≥ 3:1, hover
 ≠ selected in luminance 0.204 / 0.075, outline width 2 vs 3 px and text),
@@ -220,9 +230,10 @@ gradients/shadows/glass/ambient motion.
 ## 5. Render-quality pass (the pictures, honestly)
 
 Captures: `docs/design-eval/goldens/viewer/S*.png` (WARP, `--adapter cpu`) —
-S1 default, S2 perspective, S3 top zoom, S4 clip, S5 hover, S6 selected
-(pinned label), S7 multi-select, S8/S9 (no legend in V0), S10 empty, S11
-error, S12 long names, S13 DPR 2 ×2. GPU parity captures in the harness
+S1 default (legend open), S2 perspective, S3 top zoom, S4 clip, S5 hover, S6 selected
+(pinned label), S7 multi-select, S8 legend open (18 swatches), S9 legend
+collapsed (chip), S10 empty, S11 error, S12 long names, S13 DPR 2 ×2, S14
+long material name (60-char id, legend open). GPU parity captures in the harness
 output; frame numbers in §6.
 
 | Item | Finding | Verdict / fix |
@@ -237,7 +248,7 @@ output; frame numbers in §6.
 | Clip cap look | S4 (`clip x = 6.0 m, keep negative`): cut faces are drawn from the Scene cut data as layer bands (concrete, insulation, screed colours), cap neutral share 0 %, beyond-cut geometry fades 55 % toward white; clip edges are outlined `#7C3AED` | Pass |
 | Background / calm | Full-bleed field `#F1EEE7`, two thin panel strips, no shadow/glass/gradient; the model is the only object | Pass |
 | Hover / selected distinction | Hover = `#2F7FD1` 2 px outline + 30 % fill; selected = `#8E2A1E` 3 px outline + 30 % fill + pinned label + `selection:` text; both ≥ 3:1; distinguishable in greyscale (luminance 0.204 vs 0.075) | Pass |
-| What is **not yet good enough** | (1) The **legend is cut** — material colour needs the label or a legend to decode; a pinned label carries the id. (2) **No window / orbit / click yet** — the eye and finger exist as data + unit tests, driven by the capture state only. (3) **No shadows/AO/lighting** — flat colours by design (DC §4). (4) The S4/S12 thin faces show hairline slivers where BSP keeps a sub-pixel face — inherent to the axis-aligned Scene, not a renderer defect. (5) `winit` is unbuilt | Stated, deferred to V1 |
+| What is **not yet good enough** | (1) **No window / orbit / click yet** — the eye and finger exist as data + unit tests, driven by the capture state only; `winit` is **not** a dependency of the viewer crate (the V1 legend is drawn into the capture and pinned in the legend-crop goldens). (2) **No shadows/AO/lighting** — flat colours by design (DC §4). (3) The S4/S12 thin faces show hairline slivers where BSP keeps a sub-pixel face — inherent to the axis-aligned Scene, not a renderer defect. (4) RQ-171 instancing/LOD and the RQ-172 linework card are not built | Stated |
 
 Extra captures beside S1–S13 (goldens committed too): **E1** `elevation:-x` on office-archetype — exercises the **reversed-quad** SCN1 path (the −X face winding is reversed; 853 items, 1706 triangles, 639/639 non-edge pick agreement, included in P10-04 depth/palette and parity); **E2** empty state with the long-names fixture (the 227-char CJK/emoji building name wraps to ≤ 2 lines inside the field, asserted by P10-07).
 
@@ -256,7 +267,7 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 | P10-03 | PASS | GPU (`--adapter gpu`) `--frames 120` captures on S1/S4/S6: p95 ≤ 16.7 ms (0.39–0.70 ms on the committed report run; p50 0.25–0.46 ms — see `viewer.perf.rows` for the exact run), 10 warm-up frames excluded, 120 frame times recorded, adapter recorded, big fixture B1 p50/p95 reported; control: synthetic p95 list rejected |
 | P10-04 | PASS | 361 non-edge grid samples over S1/S2/S4 equal the nearest face's Scene colour ±2/channel (2 same-colour edge blends; beyond-cut fade included); ≥ 20 interior palette pixels per drawn material (±2); WARP↔GPU parity ≤ 0.5 % (0.038 % worst); controls: ±2 tolerance, tampered wrong-face colour flagged |
 | P10-05 | PASS | 19 captures × 640 samples: every non-edge sample gpu == cpu (all non-edge samples across the 19 states), ids exist, manifest pick == tooltip == status cursor, the label's first-line prefix names its source (`hover:` only when `hover` is set, `selected:` for the selection pin — S6/S7/S13-dpr2-s6), S5 highlight all within the picked element mask + 2 px (outline half-width 1 px + AA), hover ≠ selected (luminance, 2 vs 3 px outline, text), multi-select count; control: camera panned 2 px — shifted id buffer disagrees |
-| P10-06 | **NOT IMPLEMENTED** | legend cut from V0 (principal direction 2026-12-29); S8/S9 still captured without a legend. Deferred to V1 with the window |
+| P10-06 | PASS | legend geometry + content on every captured state: open overlay on the right edge (264 px), 18 swatches for 18 materials at a 24 px pitch, fill == Scene palette, hatch signature, ink keyline ≥ 3:1, label verbatim (S14's 60-char id over 2 wrapped lines, joined == id), collapsed chip (1 hit target, 0 swatches, no texts beyond `legend.toggle`), no legend region on unloaded states (S2–S5, S7, S13), empty S10 `Materials (0)` with 0 swatches; legend-region goldens `docs/design-eval/goldens/viewer/legend/<state>.legend.png` (16 crops, 0 changed px allowed; tolerance 2); the V0 full-frame goldens are compared with the legend rect masked (changed pixels 0 on every state); positive controls: swatch fill / hatch / keyline contrast / label / collapsed-chip / missing-swatch / legend-crop tampering all flagged |
 | P10-07 | PASS | S1–S13 + E1/E2 captured (PNG + goldens); S10 empty shows identity + why-empty text and non-background pixels; S11 error: text lies inside its `error-band` backing region, is rendered pixels, and the capture has **0 model-coloured pixels** (the error state draws no model — field + panel band message only); E2 long name wraps ≤ 2 lines, not truncated; L1 loading shows progress; controls: empty state with viewport texts stripped flagged, a model drawn under the error message flagged |
 | P10-08 | PASS | V0 top strip line 1 = view · projection · model id · design prefix; register line = clause verbatim + ` · a view, not the issued drawing`; status units m, cursor 3 dp == CPU pick `world_m`; selection summary; controls: register removed and view token tampered flagged |
 | P10-09 | PASS | two runs byte-identical (stable manifest, layout, picks, PNG on WARP); 16 golden triples (S1–S13 + E1 + E2) within 0.10 % / ±2; control: flipped byte; 1° yaw control exceeds the budget |
@@ -302,9 +313,13 @@ window).
   BUILDING.json [VIEW]` exits 1 typed `interactive viewer window not
   implemented yet (the capture path is available: …)`); orbit/pan/zoom input
   events, click-to-pin, keyboard `F/R/P/L/Esc`, focus ring interaction;
-  scripted-input window transitions; the legend panel (P10-06) and any other
-  v1 chrome the principal cut (palette, property strip, tabs, presets);
-  `--adapter` name-substring override (only `auto|cpu|gpu`).
+  scripted-input window transitions; v1 chrome still cut (palette, property
+  strip, tabs, presets); `--adapter` name-substring override (only
+  `auto|cpu|gpu`); the **RQ-171 instanced renderer** (instanced draws per
+  type, CPU frustum cull, compute compaction + indirect draws above a
+  measured threshold, projected-pixel LOD shells, streamed SCN1 chunks) —
+  the renderer is still a monolithic merged mesh; the **RQ-172
+  `linework-card-v1`** CPU-supersampled reference card and its comparison.
 - **The camera math + session input map** (`src/viewer_camera.blood`,
   `src/viewer_session.blood`) are implemented and unit-tested; a capture state
   sets the pose; the window would drive them.
