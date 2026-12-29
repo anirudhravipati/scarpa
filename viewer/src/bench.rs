@@ -1,4 +1,4 @@
-//! Development measurement entry points for the viewer backend (never part of
+﻿//! Development measurement entry points for the viewer backend (never part of
 //! the product CLI): the hover pick-latency bench (RQ-142) and the scale bench
 //! (RQ-171). The design-eval harness calls `scarpa_viewer_bench(request.json)`
 //! in-process through the DLL and reads the JSON it writes.
@@ -332,6 +332,10 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
     let frames = spec.get("frames").and_then(|v| v.as_u64()).unwrap_or(60) as u32;
     let warmup = spec.get("warmup").and_then(|v| v.as_u64()).unwrap_or(10) as u32;
     let adapter = spec.get("adapter").and_then(|v| v.as_str()).unwrap_or("gpu");
+    // "merged": true renders the same model through the pre-RQ-171 merged
+    // mesh (no instanced types) so the two paths can be measured back to back
+    // on the same host conditions.
+    let merged_path = spec.get("merged").and_then(|v| v.as_bool()).unwrap_or(false);
     let sizes: Vec<usize> = spec
         .get("instances")
         .and_then(|v| v.as_array())
@@ -358,8 +362,12 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
         };
         let build_start = Instant::now();
         let projector: camera::Projector = camera::projector(&cam, scn1.origin_m, width as f64, height as f64, &scn1.rel_m);
-        let (types, instanced_mask) = crate::instancing::build_inst_types(&scn1, &req);
-        let mesh = render::build_mesh_masked(&scn1, &req, Some(&instanced_mask));
+        let (types, instanced_mask) = if merged_path {
+            (Vec::new(), vec![false; scn1.items.len()])
+        } else {
+            crate::instancing::build_inst_types(&scn1, &req)
+        };
+        let mesh = render::build_mesh_masked(&scn1, &req, if merged_path { None } else { Some(&instanced_mask) });
         let mesh_ms = build_start.elapsed().as_secs_f64() * 1000.0;
         let (prepared, load_ms) = render::prepare_render(&req, &scn1, &projector, &mesh, &types, &[], &atlas.pixels, crate::text::ATLAS_W, crate::text::ATLAS_H, adapter, start).map_err(|f| f.message())?;
         let mut times: Vec<f64> = Vec::with_capacity(frames as usize);
@@ -389,6 +397,7 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
             "instances": instances,
             "triangles": triangles,
             "edges": edges,
+            "path": if merged_path { "merged" } else { "instanced" },
             "draw_calls": prepared.draw_calls,
             "instanced_types": prepared.instanced_types,
             "instanced_visible_instances": prepared.instanced_instances,
@@ -407,6 +416,7 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
     Ok(json!({
         "schema": "scarpa.view.bench/1",
         "mode": "frame",
+        "path": if merged_path { "merged" } else { "instanced" },
         "adapter": adapter_doc,
         "width": width,
         "height": height,
@@ -420,110 +430,6 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
 /// asynchronous map; `drain` reads every slot whose callback fired, unmaps it
 /// and records the latency from request to readable. Nothing in `map` or
 /// `drain` blocks.
-struct PickRing {
-    bufs: Vec<wgpu::Buffer>,
-    bpr: u32,
-    w: u32,
-    h: u32,
-    px: u32,
-    py: u32,
-    tx: std::sync::mpsc::Sender<usize>,
-    rx: std::sync::mpsc::Receiver<usize>,
-    /// Per slot: (request instant, request frame) while its map is in flight.
-    pending: Vec<Option<(Instant, u32)>>,
-    resolved: u64,
-    picks_nonzero: u64,
-    last_pick: u32,
-    latencies: Vec<f64>,
-    wait_frames: Vec<u32>,
-    sync_waits: u64,
-}
-
-impl PickRing {
-    fn new(device: &wgpu::Device, w: u32, h: u32, slots: usize, px: u32, py: u32) -> PickRing {
-        let bpr = ((w * 4 + 255) / 256) * 256;
-        let mut bufs = Vec::with_capacity(slots);
-        for i in 0..slots {
-            bufs.push(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("pick-ring-{i}")),
-                size: (bpr as u64) * (h as u64),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            }));
-        }
-        let (tx, rx) = std::sync::mpsc::channel::<usize>();
-        PickRing {
-            bufs,
-            bpr,
-            w,
-            h,
-            px: px.min(w.saturating_sub(1)),
-            py: py.min(h.saturating_sub(1)),
-            tx,
-            rx,
-            pending: vec![None; slots],
-            resolved: 0,
-            picks_nonzero: 0,
-            last_pick: 0,
-            latencies: Vec::new(),
-            wait_frames: Vec::new(),
-            sync_waits: 0,
-        }
-    }
-
-    fn in_flight(&self, slot: usize) -> bool {
-        self.pending[slot].is_some()
-    }
-
-    fn copy_into(&self, encoder: &mut wgpu::CommandEncoder, id_tex: &wgpu::Texture, slot: usize) {
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: id_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &self.bufs[slot], layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.bpr), rows_per_image: Some(self.h) } },
-            wgpu::Extent3d { width: self.w, height: self.h, depth_or_array_layers: 1 },
-        );
-    }
-
-    /// Register the map for the copy that was just submitted. Never waits.
-    fn map(&mut self, slot: usize, frame: u32) {
-        self.pending[slot] = Some((Instant::now(), frame));
-        let tx = self.tx.clone();
-        let slice = self.bufs[slot].slice(..);
-        slice.map_async(wgpu::MapMode::Read, move |r| {
-            if r.is_ok() {
-                let _ = tx.send(slot);
-            }
-        });
-    }
-
-    /// Read every completed slot: copy the picked pixel out, unmap the slot and
-    /// record the latency. Answers read during warm-up are dropped.
-    fn drain(&mut self, now_frame: u32, warmup: u32) {
-        while let Ok(done) = self.rx.try_recv() {
-            let Some((t_req, f_req)) = self.pending[done].take() else { continue };
-            let value = {
-                let slice = self.bufs[done].slice(..);
-                match slice.get_mapped_range() {
-                    Ok(data) => {
-                        let off = self.py as usize * self.bpr as usize + self.px as usize * 4;
-                        u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
-                    }
-                    Err(_) => 0,
-                }
-            };
-            self.bufs[done].unmap();
-            self.last_pick = value;
-            if now_frame >= warmup {
-                self.resolved += 1;
-                if value != 0 {
-                    self.picks_nonzero += 1;
-                }
-                self.latencies.push((Instant::now() - t_req).as_secs_f64() * 1000.0);
-                self.wait_frames.push(now_frame.saturating_sub(f_req));
-            }
-        }
-    }
-}
-
 /// RQ-142 hover pick-latency bench. Renders `frames` frames of the synthetic
 /// model, copying the id buffer into a 4-slot readback ring and mapping it
 /// asynchronously. The hover pick requested at frame N is read from the slot
@@ -572,7 +478,11 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
     let w = prepared.vp_px[2];
     let h = prepared.vp_px[3];
     // The hover point: the viewport centre (the model's centre projects there).
-    let mut ring = PickRing::new(&prepared.device, w, h, SLOTS, w / 2, h / 2);
+    // The picker is the product type (`crate::hover::HoverPicker`) the
+    // interactive window uses: it copies a 5 x 5 texel tile around the pick
+    // point into a 1 280-byte staging buffer, never the whole 6.4 MB id texture.
+    let (pick_px, pick_py) = (w / 2, h / 2);
+    let mut ring = crate::hover::HoverPicker::new(&prepared.device, SLOTS);
     let mut frame_times: Vec<f64> = Vec::with_capacity(frames as usize);
     let mut last_submit: Option<wgpu::SubmissionIndex> = None;
     for f in 0..(warmup + frames) {
@@ -604,10 +514,10 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
         }
         let cmd = prepared.encode_frame(false);
         let mut enc = prepared.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pick-copy") });
-        ring.copy_into(&mut enc, &prepared.id_tex, slot);
+        let (col, row) = ring.copy_at(&mut enc, &prepared.id_tex, w, h, pick_px, pick_py, slot);
         let copy = enc.finish();
         let submitted = prepared.queue.submit([cmd, copy]);
-        ring.map(slot, f);
+        ring.map(slot, f, col, row);
         if sync_mode {
             // Control: block until this frame's map has fired, then read it
             // (the synchronous same-frame readback the predicate flags).
@@ -629,9 +539,9 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
     }
     let resolved = ring.resolved;
     let picks_nonzero = ring.picks_nonzero;
-    let last_pick = ring.last_pick;
+    let last_pick = ring.last_item;
     let sync_waits = ring.sync_waits;
-    let latencies = ring.latencies.clone();
+    let latencies = ring.latencies_ms.clone();
     let wait_frames = ring.wait_frames.clone();
 
     let info = &prepared.info;
@@ -671,6 +581,8 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
         "pick_latency_frames_max": wait_frames.iter().cloned().max().unwrap_or(0),
         "picks_resolved": resolved,
         "picks_nonzero": picks_nonzero,
+        "readback_tile_px": [crate::hover::TILE, crate::hover::TILE],
+        "readback_bytes_per_pick": ring.bytes_per_pick(),
         "last_picked_id": last_pick,
         "sync_readback_count": sync_waits,
         "mesh_build_ms": r3(mesh_ms),

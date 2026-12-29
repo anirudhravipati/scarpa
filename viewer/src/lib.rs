@@ -15,6 +15,7 @@
 
 mod bench;
 mod camera;
+mod hover;
 mod instancing;
 mod render;
 mod request;
