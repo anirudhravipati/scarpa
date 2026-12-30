@@ -1,0 +1,172 @@
+# RQ-083 views leg evidence (incremental view maintenance of the building-level views)
+timestamp_local=2026-12-30 17:08:02 host=RAVIPATIANIRUDH branch=feature/rq083-views head=382e1c9 worktree_dirty_files=2
+exe=build\scarpa-spine.exe built from this worktree; fixture=examples\spine\spine-10k.scarpa
+instrument=in-process std.sys.Clock.now around Session.apply and ViewCache.update per edit (bench views) and per phase (bench views-breakdown); host shared with other workers
+quiet criterion: cpu_load_pct before and after the run <= 25 and no foreign blood process; every attempt is recorded, a load-limited run is labelled as such and is not used for the quiet-host numbers
+not in this leg (quoted spike floors, not maintained here): quantities.element_report per changed row 0.025 ms/row (about 248 ms for 9542 rows; geometry mesh/volume hash), scene.build_scene about 1065 ms, render.render_building about 13657 ms (GPU/render side)
+
+## views attempt 1
+cpu_load_pct=80 blood_processes=0 python_processes=1
+gpu_before: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 71, 6141, 43 | gpu memory counters unavailable: counter sample not valid after 3 tries | GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa views
+exe_wall_ms=9040.2 exit_code=0
+  bench views session-open 129.8 ms (one-time; scarpa.spine.Session.open: dependency graph + fingerprint fragment cache + building clone)
+  bench views cache-build 2167.5 ms (one-time; ViewCache.build: the seven from-scratch views + per-row facts cache + boundary bounds; not in the 20 ms leg)
+  bench views facts-equality: rows=9881 lean=9832 fallback=49 all equal to element_report (except the two geometry hashes): yes; 299.6 ms one-time check, not in the 20 ms leg
+  bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor = about 248 ms for 9542 rows; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here
+  bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded
+  bench views-20 equality after-edit-type: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20 equality after-move-instance: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20: p50 4.0 ms; p95 26.1 ms (nearest-rank); max 30.4 ms; runs 20
+  bench views-20-edit-type: p50 18.9 ms; p95 30.4 ms (nearest-rank); max 30.4 ms; runs 10
+  bench views-20-move-instance: p50 1.1 ms; p95 4.0 ms (nearest-rank); max 4.0 ms; runs 10
+  bench views-20-apply: p50 30.6 ms; p95 126.4 ms (nearest-rank); max 134.2 ms; runs 20
+  bench views-20-apply-edit-type: p50 114.2 ms; p95 134.2 ms (nearest-rank); max 134.2 ms; runs 10
+  bench views-20-apply-move-instance: p50 23.0 ms; p95 30.6 ms (nearest-rank); max 30.6 ms; runs 10
+  bench views-20 equality: all views equal from-scratch: yes
+  views-20 design 35b6dcd368a4; last edit-type affected instances 9542; last move-instance affected instances 1; applied 20; cached digest matches session: yes
+cpu_load_pct_after=99 blood_processes=0
+gpu_after: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 207, 6141, 44 | gpu memory by process (top 8): |  |   Pid Process  DedicatedMB |   --- -------  ----------- |  2360 dwm              593 |  9336 explorer         104 | 29364 firefox           55 |  |  |  | GPU QUIET - fine to take a timing number."
+verdict=LOAD-LIMITED (cpu load above 25% before or after, or GPU busy) - not used for the quiet-host numbers
+
+## views attempt 2
+cpu_load_pct=99 blood_processes=0 python_processes=1
+gpu_before: exit=1 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 70, 10, 37, 6141, 49 | gpu memory by process (top 8): |  |   Pid Process  DedicatedMB |   --- -------  ----------- |  2360 dwm              593 | 35180 python           175 |  9336 explorer         104 | 29364 firefox           55 |  |  |  | GPU BUSY - a timing number taken now may be load-limited: re-run when quiet, or record the load and say so."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa views
+exe_wall_ms=8419.9 exit_code=0
+  bench views session-open 77.1 ms (one-time; scarpa.spine.Session.open: dependency graph + fingerprint fragment cache + building clone)
+  bench views cache-build 1873.5 ms (one-time; ViewCache.build: the seven from-scratch views + per-row facts cache + boundary bounds; not in the 20 ms leg)
+  bench views facts-equality: rows=9881 lean=9832 fallback=49 all equal to element_report (except the two geometry hashes): yes; 391.7 ms one-time check, not in the 20 ms leg
+  bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor = about 248 ms for 9542 rows; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here
+  bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded
+  bench views-20 equality after-edit-type: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20 equality after-move-instance: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20: p50 1.7 ms; p95 27.0 ms (nearest-rank); max 32.9 ms; runs 20
+  bench views-20-edit-type: p50 17.9 ms; p95 32.9 ms (nearest-rank); max 32.9 ms; runs 10
+  bench views-20-move-instance: p50 0.9 ms; p95 1.7 ms (nearest-rank); max 1.7 ms; runs 10
+  bench views-20-apply: p50 36.6 ms; p95 127.0 ms (nearest-rank); max 578.1 ms; runs 20
+  bench views-20-apply-edit-type: p50 109.6 ms; p95 578.1 ms (nearest-rank); max 578.1 ms; runs 10
+  bench views-20-apply-move-instance: p50 20.5 ms; p95 36.6 ms (nearest-rank); max 36.6 ms; runs 10
+  bench views-20 equality: all views equal from-scratch: yes
+  views-20 design 35b6dcd368a4; last edit-type affected instances 9542; last move-instance affected instances 1; applied 20; cached digest matches session: yes
+cpu_load_pct_after=87 blood_processes=0
+gpu_after: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 47 | gpu memory by process (top 8): |  |   Pid Process  DedicatedMB |   --- -------  ----------- |  2360 dwm              591 |  9336 explorer         104 | 29364 firefox           55 |  |  |  | GPU QUIET - fine to take a timing number."
+verdict=LOAD-LIMITED (cpu load above 25% before or after, or GPU busy) - not used for the quiet-host numbers
+
+## views attempt 3
+cpu_load_pct=54 blood_processes=0 python_processes=1
+gpu_before: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 46 | gpu memory by process (top 8): |  |   Pid Process  DedicatedMB |   --- -------  ----------- |  2360 dwm              591 |  9336 explorer         104 | 29364 firefox           55 |  |  |  | GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa views
+exe_wall_ms=10962 exit_code=0
+  bench views session-open 85.6 ms (one-time; scarpa.spine.Session.open: dependency graph + fingerprint fragment cache + building clone)
+  bench views cache-build 3344.4 ms (one-time; ViewCache.build: the seven from-scratch views + per-row facts cache + boundary bounds; not in the 20 ms leg)
+  bench views facts-equality: rows=9881 lean=9832 fallback=49 all equal to element_report (except the two geometry hashes): yes; 405.0 ms one-time check, not in the 20 ms leg
+  bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor = about 248 ms for 9542 rows; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here
+  bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded
+  bench views-20 equality after-edit-type: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20 equality after-move-instance: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20: p50 2.4 ms; p95 21.0 ms (nearest-rank); max 23.9 ms; runs 20
+  bench views-20-edit-type: p50 18.4 ms; p95 23.9 ms (nearest-rank); max 23.9 ms; runs 10
+  bench views-20-move-instance: p50 1.2 ms; p95 2.4 ms (nearest-rank); max 2.4 ms; runs 10
+  bench views-20-apply: p50 47.6 ms; p95 186.1 ms (nearest-rank); max 231.5 ms; runs 20
+  bench views-20-apply-edit-type: p50 137.9 ms; p95 231.5 ms (nearest-rank); max 231.5 ms; runs 10
+  bench views-20-apply-move-instance: p50 23.0 ms; p95 47.6 ms (nearest-rank); max 47.6 ms; runs 10
+  bench views-20 equality: all views equal from-scratch: yes
+  views-20 design 35b6dcd368a4; last edit-type affected instances 9542; last move-instance affected instances 1; applied 20; cached digest matches session: yes
+cpu_load_pct_after=83 blood_processes=0
+gpu_after: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 45 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    591 |  9336 explorer               104 | 29364 firefox                 39 | 16292 msedgewebview2          34 |  |  |  | GPU QUIET - fine to take a timing number."
+verdict=LOAD-LIMITED (cpu load above 25% before or after, or GPU busy) - not used for the quiet-host numbers
+
+## views attempt 4
+cpu_load_pct=100 blood_processes=0 python_processes=1
+gpu_before: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 45 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    591 |  9336 explorer               104 | 16292 msedgewebview2          43 | 29364 firefox                 39 |  |  |  | GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa views
+exe_wall_ms=5590.7 exit_code=0
+  bench views session-open 62.3 ms (one-time; scarpa.spine.Session.open: dependency graph + fingerprint fragment cache + building clone)
+  bench views cache-build 1451.8 ms (one-time; ViewCache.build: the seven from-scratch views + per-row facts cache + boundary bounds; not in the 20 ms leg)
+  bench views facts-equality: rows=9881 lean=9832 fallback=49 all equal to element_report (except the two geometry hashes): yes; 192.3 ms one-time check, not in the 20 ms leg
+  bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor = about 248 ms for 9542 rows; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here
+  bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded
+  bench views-20 equality after-edit-type: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20 equality after-move-instance: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20: p50 2.1 ms; p95 12.2 ms (nearest-rank); max 13.5 ms; runs 20
+  bench views-20-edit-type: p50 11.6 ms; p95 13.5 ms (nearest-rank); max 13.5 ms; runs 10
+  bench views-20-move-instance: p50 0.7 ms; p95 2.1 ms (nearest-rank); max 2.1 ms; runs 10
+  bench views-20-apply: p50 17.8 ms; p95 79.7 ms (nearest-rank); max 79.8 ms; runs 20
+  bench views-20-apply-edit-type: p50 69.3 ms; p95 79.8 ms (nearest-rank); max 79.8 ms; runs 10
+  bench views-20-apply-move-instance: p50 13.7 ms; p95 17.8 ms (nearest-rank); max 17.8 ms; runs 10
+  bench views-20 equality: all views equal from-scratch: yes
+  views-20 design 35b6dcd368a4; last edit-type affected instances 9542; last move-instance affected instances 1; applied 20; cached digest matches session: yes
+cpu_load_pct_after=2 blood_processes=0
+gpu_after: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 45 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    591 |  9336 explorer               104 | 16292 msedgewebview2          48 | 29364 firefox                 39 |  |  |  | GPU QUIET - fine to take a timing number."
+verdict=LOAD-LIMITED (cpu load above 25% before or after, or GPU busy) - not used for the quiet-host numbers
+
+## views attempt 5
+cpu_load_pct=4 blood_processes=0 python_processes=1
+gpu_before: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 44 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    591 |  9336 explorer               104 | 16292 msedgewebview2          61 | 29364 firefox                 39 |  |  |  | GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa views
+exe_wall_ms=5641.9 exit_code=0
+  bench views session-open 58.3 ms (one-time; scarpa.spine.Session.open: dependency graph + fingerprint fragment cache + building clone)
+  bench views cache-build 1435.2 ms (one-time; ViewCache.build: the seven from-scratch views + per-row facts cache + boundary bounds; not in the 20 ms leg)
+  bench views facts-equality: rows=9881 lean=9832 fallback=49 all equal to element_report (except the two geometry hashes): yes; 202.8 ms one-time check, not in the 20 ms leg
+  bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor = about 248 ms for 9542 rows; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here
+  bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded
+  bench views-20 equality after-edit-type: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20 equality after-move-instance: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20: p50 2.3 ms; p95 12.4 ms (nearest-rank); max 14.9 ms; runs 20
+  bench views-20-edit-type: p50 10.5 ms; p95 14.9 ms (nearest-rank); max 14.9 ms; runs 10
+  bench views-20-move-instance: p50 0.9 ms; p95 2.3 ms (nearest-rank); max 2.3 ms; runs 10
+  bench views-20-apply: p50 16.4 ms; p95 86.1 ms (nearest-rank); max 123.5 ms; runs 20
+  bench views-20-apply-edit-type: p50 74.8 ms; p95 123.5 ms (nearest-rank); max 123.5 ms; runs 10
+  bench views-20-apply-move-instance: p50 14.4 ms; p95 16.4 ms (nearest-rank); max 16.4 ms; runs 10
+  bench views-20 equality: all views equal from-scratch: yes
+  views-20 design 35b6dcd368a4; last edit-type affected instances 9542; last move-instance affected instances 1; applied 20; cached digest matches session: yes
+cpu_load_pct_after=0 blood_processes=0
+gpu_after: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 43 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    591 |  9336 explorer               104 | 16292 msedgewebview2          56 | 29364 firefox                 38 |  |  |  | GPU QUIET - fine to take a timing number."
+verdict=QUIET (cpu load <= 25% before and after; GPU quiet before and after)
+
+## views attempt 6
+cpu_load_pct=0 blood_processes=0 python_processes=0
+gpu_before: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 43 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    591 |  9336 explorer               104 | 16292 msedgewebview2          51 | 29364 firefox                 38 |  |  |  | GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa views
+exe_wall_ms=5308.6 exit_code=0
+  bench views session-open 58.1 ms (one-time; scarpa.spine.Session.open: dependency graph + fingerprint fragment cache + building clone)
+  bench views cache-build 1296.2 ms (one-time; ViewCache.build: the seven from-scratch views + per-row facts cache + boundary bounds; not in the 20 ms leg)
+  bench views facts-equality: rows=9881 lean=9832 fallback=49 all equal to element_report (except the two geometry hashes): yes; 184.5 ms one-time check, not in the 20 ms leg
+  bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor = about 248 ms for 9542 rows; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here
+  bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded
+  bench views-20 equality after-edit-type: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20 equality after-move-instance: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+  bench views-20: p50 1.8 ms; p95 10.6 ms (nearest-rank); max 11.6 ms; runs 20
+  bench views-20-edit-type: p50 8.8 ms; p95 11.6 ms (nearest-rank); max 11.6 ms; runs 10
+  bench views-20-move-instance: p50 0.8 ms; p95 1.8 ms (nearest-rank); max 1.8 ms; runs 10
+  bench views-20-apply: p50 19.2 ms; p95 74.9 ms (nearest-rank); max 83.1 ms; runs 20
+  bench views-20-apply-edit-type: p50 70.5 ms; p95 83.1 ms (nearest-rank); max 83.1 ms; runs 10
+  bench views-20-apply-move-instance: p50 13.4 ms; p95 19.2 ms (nearest-rank); max 19.2 ms; runs 10
+  bench views-20 equality: all views equal from-scratch: yes
+  views-20 design 35b6dcd368a4; last edit-type affected instances 9542; last move-instance affected instances 1; applied 20; cached digest matches session: yes
+cpu_load_pct_after=4 blood_processes=0
+gpu_after: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 42 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    591 |  9336 explorer               104 | 16292 msedgewebview2          49 | 29364 firefox                 38 |  |  |  | GPU QUIET - fine to take a timing number."
+verdict=QUIET (cpu load <= 25% before and after; GPU quiet before and after)
+
+## views-breakdown
+cpu_load_pct=3 blood_processes=0 python_processes=0
+gpu_before: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 42 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    591 |  9336 explorer               104 | 16292 msedgewebview2          41 | 29364 firefox                 38 |  |  |  | GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa views-breakdown
+exe_wall_ms=1868.9 exit_code=0
+  breakdown-views open 74.4 ms (one-time: scarpa.spine.Session.open)
+  breakdown-views build 1476.1 ms (one-time: ViewCache.build from-scratch)
+  breakdown-views edit-type affected 9542 instances; Session.apply 63.0 ms (excluded from the views phases below)
+  breakdown-views classify 0.9 ms (9542 affected ids -> 9542 instances, 9542 geometry rows, 1 type rows, 0 opening rows, 0 direct space rows, 21 boundary bounds)
+  breakdown-views facts 2.9 ms (9542 geometry rows recomputed: lean facts or element_report fallback; 21 boundary bounds)
+  breakdown-views spaces 0.0 ms (0 rows recomputed, 21 containment checks; totals re-summed over 119 rows)
+  breakdown-views openings 0.0 ms (0 opening rows replaced; counts and total area re-summed)
+  breakdown-views instance-views-and-list 1.7 ms (9542 instance rows replaced in instance_views and at their instance_list positions)
+  breakdown-views type-schedule 0.0 ms (1 type rows re-summed over all instances of the type in declaration order)
+  breakdown-views takeoff 1.6 ms (9542 takeoff rows replaced + level totals re-summed over 9760 rows in 8 buckets)
+  breakdown-views materials 1.4 ms (9542 material facts recomputed; schedule re-summed over 9881 geometry rows)
+  breakdown-views total 8.8 ms (one edit-type views update, in-process std.sys.Clock.now)
+cpu_load_pct_after=0 blood_processes=0
+gpu_after: exit=0 verdict="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 43 | gpu memory by process (top 8): |  |   Pid Process        DedicatedMB |   --- -------        ----------- |  2360 dwm                    591 |  9336 explorer               104 | 16292 msedgewebview2          45 | 29364 firefox                 38 |  |  |  | GPU QUIET - fine to take a timing number."
+verdict=QUIET (cpu load <= 25% before and after; GPU quiet before and after)
+

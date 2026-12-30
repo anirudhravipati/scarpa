@@ -2,7 +2,9 @@
 /// resolved model kept equal to their from-scratch functions after an edit,
 /// without re-evaluating the whole building.
 ///
-/// The affected views (all six are maintained here):
+/// The affected views (the brief's six bullets, listed here as seven view
+/// functions because `instance_views` and `instance_list` are maintained as
+/// two outputs):
 ///
 /// 1. `scarpa.families.instance_views(building)` — the per-instance rows in
 ///    declaration order.
