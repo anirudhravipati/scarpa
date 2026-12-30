@@ -48,7 +48,18 @@ pub struct HoverPicker {
     pub picks_nonzero: u64,
     pub latencies_ms: Vec<f64>,
     pub wait_frames: Vec<u32>,
+    /// Synchronous readback waits: blocking waits taken to obtain a pick
+    /// answer in the same frame as its copy (the bench's control path; the
+    /// product window and scripted hosts keep this at 0 — the answer always
+    /// arrives through the map callback channel on a later frame).
     pub sync_waits: u64,
+    /// Pacing fence waits: bounded `poll(Wait)` calls the host issues at the
+    /// frame start for the previous submission to complete (the headless
+    /// analogue of vsync; the scripted host waits once per frame after the
+    /// first, the window host only while a pick copy is in flight). A fence
+    /// wait is not a readback wait: it never reads the map — the callback
+    /// delivers the answer.
+    pub fence_waits: u64,
 }
 
 impl HoverPicker {
@@ -77,6 +88,7 @@ impl HoverPicker {
             latencies_ms: Vec::new(),
             wait_frames: Vec::new(),
             sync_waits: 0,
+            fence_waits: 0,
         }
     }
 

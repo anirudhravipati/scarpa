@@ -24,13 +24,25 @@ supersedes them.
   `scripts/build-viewer.ps1` builds the crate and installs
   `build/scarpa_viewer.dll` and the package-internal import library
   `viewer/lib/scarpa_viewer.lib` (committed).
-- **Tests:** 322 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
+- **Tests (viewer-window pass, PR #26, head `23effb7`):** **349 native Blood tests**, 19 of them `tests/viewer_contract_tests.blood`; `blood check` ok, `blood lint` 0 findings; `cargo test --lib` 6 passed. The window pass touches Blood sources (`src/viewer_window.blood` new, `src/viewer_layout.blood`, `src/viewer_host.blood`, `src/viewer.blood`, `src/main.blood`) and adds `winit 0.31.0-beta.5` (a pre-release, pinned in `viewer/Cargo.lock`) to `viewer/Cargo.toml`; the import library is now 4 464 B, sha256 `f30986a2...09d7`.
+- **Tests (v1b record):** 322 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
   `PATH` — §2; `tests/viewer_contract_tests.blood` is 18 of them); `blood
   check` ok, `blood lint` 0 findings. Blood sources are unchanged in v1b
   (all v1b work is in `viewer/src/`, the harness and docs;
   `viewer/Cargo.toml` and `viewer/Cargo.lock` are unchanged against
   `69ee523` — winit was added and dropped within the branch).
-- **Harness (v1b branch head):** 57 checks — **57 passed, 0 failed, 0
+- **Harness (viewer-window pass, code commit `05851b0`):** 58 checks — **58
+  passed, 0 failed, 0 NOT IMPLEMENTED — PASS** (59 with `-SensitivityProbe`):
+  the 42 Phase 9/9b checks + P10-CLI + P10-01..P10-15. The window pass adds
+  **P10-15 (scripted viewer mode, §10.2)**: two byte-identical scripted smoke
+  runs, observers complete (state, measured layout, pick, event log, offscreen
+  shot + `scarpa.view.shot/1` sidecar saying `presented: false`), the ten
+  focused scenarios pass, a tampered expect fails closed (exit 1, no
+  artefacts), `sync_waits` 0 with `fence_waits` counted. P10-13 stays PASS
+  (its wording now names the window loop as the product hover path). The 15
+  sheet goldens, the 17 viewer goldens, the legend crops and P9-14 145/145
+  are unchanged. Committed report: `docs/design-eval/phase10/report.{md,json}`.
+- **Harness (v1b record, branch head):** 57 checks — **57 passed, 0 failed, 0
   NOT IMPLEMENTED — PASS** (`docs/design-eval/phase10/report.{md,json}`):
   42 Phase 9/9b checks unchanged + P10-CLI + P10-01..P10-14. v1b adds
   **P10-14 (linework card, RQ-172)**; **P10-06 (legend)** is PASS at base
@@ -75,7 +87,7 @@ supersedes them.
 | --- | --- |
 | Rust toolchain | `rustc 1.101.0 (4fe83d837 2026-12-22)`, `cargo 1.101.0 (6b5fa4792 2026-12-16)`, stable-x86_64-pc-windows-msvc; `rustup.exe` is not in `%USERPROFILE%\.cargo\bin` (only `cargo`/`rustc` binaries); `viewer/rust-toolchain.toml` pins 1.101.0 |
 | Rust cdylib → Blood | **verified**: `#[no_mangle] pub extern "C" fn scarpa_viewer_run(request: *const u8, request_len: usize, scene: *const u8, scene_len: usize) -> i32` (+ `scarpa_viewer_probe`) linked from a Blood package with `ffi: .Some { value: Ffi { symbols: ["scarpa_viewer_*"], windows: Link { lib_dirs: ["viewer/lib"], libs: ["scarpa_viewer"] } } }` and `extern service ViewerHost { fn run(…) = "scarpa_viewer_run" }` |
-| Import library | `cargo build --release` emits `scarpa_viewer.dll.lib`; copied to `viewer/lib/scarpa_viewer.lib` (package-internal, committed, 2,348 bytes, sha256 `fb80db9a…b6d6`) |
+| Import library | `cargo build --release` emits `scarpa_viewer.dll.lib`; copied to `viewer/lib/scarpa_viewer.lib` (package-internal, committed): v1b 2,348 bytes sha256 `fb80db9a…b6d6`; viewer-window pass 4,464 bytes sha256 `f30986a273a294a48bdeaf2e95cf626c5c9fe812cc69807b9bd20648755909d7` |
 | wgpu adapter list (`scarpa view --adapter-probe`) | **3 DX12 adapters**: `AMD Radeon 780M Graphics` (integrated, driver 32.0.31033.3) · `NVIDIA GeForce RTX 4050 Laptop GPU` (discrete, 32.0.16.1719) · `Microsoft Basic Render Driver` (cpu = WARP, 10.0.26100.10248). `auto`/`gpu` prefer discrete → integrated; `cpu` picks WARP |
 | wgpu offscreen | **verified**: DX12 instance (`wgpu 31.0.1`, `default-features = false`, features `dx12`, `wgsl`, `std`), offscreen texture at `--size × --dpr`, `copy_texture_to_buffer` readback, `png` encode. WARP and RTX 4050 both render the canonical captures |
 | winit window | **built in the viewer-window pass** (§10): `winit 0.31.0-beta.5` in `viewer/Cargo.toml`, `viewer/src/window.rs`, `src/viewer_window.blood`; in v1b it was not built |
@@ -236,9 +248,9 @@ scarpa_viewer.dll  (Rust: wgpu + fontdue + png + serde; cdylib)  → renders off
 `wgpu 31.0.1` (wgpu-core/hal/types/naga 31.0.1; features `dx12`, `wgsl`, `std`
 only) · `png 0.18.1` · `serde 1.0.230` · `serde_json 1.0.157`
 (`preserve_order`) · `fontdue 0.9.5` · `bytemuck 1.25.2` · `pollster 0.4.0` ·
-`sha2 0.10.9`. `winit` is **not** a dependency (no window is built; the
-placeholder entry added in the v1b WIP commit was removed when the window was
-left unbuilt).
+`sha2 0.10.9`. In v1b `winit` was **not** a dependency (no window was built;
+winit was added and dropped within that branch); the viewer-window pass adds
+`winit 0.31.0-beta.5` (pre-release, pinned in `viewer/Cargo.lock`) — §10.
 
 ### The `blood test` caveat (cohort runner + DLL)
 
@@ -415,7 +427,9 @@ driver 32.0.16.1719), AMD Radeon 780M Graphics (integrated, 32.0.31033.3) and
 WARP (Microsoft Basic Render Driver, 10.0.26100.10248). Goldens: **WARP**
 (`--adapter cpu`). Performance: **RTX 4050** (`--adapter gpu`).
 
-**Built DLL:** `build/scarpa_viewer.dll` — the **sha256 recorded for this build is not a reproducible identity**: the Rust cdylib is not byte-reproducible (each rebuild gives a new hash), so the DLL is identified by its **source commit**; the goldens are enforced by the pixel comparison in P10-09 and the manifest records the `scarpa` executable's `binary_sha256`. The committed `viewer/lib/scarpa_viewer.lib` (2,348 bytes, sha256 `fb80db9a…b6d6`) is the Blood link dependency.
+**Built DLL:** `build/scarpa_viewer.dll` — the **sha256 recorded for this build is not a reproducible identity**: the Rust cdylib is not byte-reproducible (each rebuild gives a new hash), so the DLL is identified by its **source commit**; the goldens are enforced by the pixel comparison in P10-09 and the manifest records the `scarpa` executable's `binary_sha256`. The committed `viewer/lib/scarpa_viewer.lib` (v1b: 2,348 bytes, sha256 `fb80db9a…b6d6`; viewer-window pass: 4,464 bytes, sha256 `f30986a2…09d7`) is the Blood link dependency.
+
+**Which run the table below is.** It is the **v1b recording on a quiet host** (RTX 4050). The committed harness report at the viewer-window-pass code commit `05851b0` (`docs/design-eval/phase10/report.{md,json}`) ran on a shared host under load and records S1 **p50 8.985 ms / p95 12.642 ms** with `load_to_first_frame_ms` **2733.4 ms** — the same capture path, slower host; the pass/fail verdicts are identical.
 
 | `--frames 120`, 10 warm-up excluded, 1600×1000 DPR 1, `--adapter gpu` | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls | triangles |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -433,8 +447,9 @@ first milestone). **Pack (`SCN1`)** (`scarpa.viewer_bench`, 5 repeats):
 office-archetype 4.6 min / 5.5 mean ms, 916 659 B (2323 items) ·
 ordinary-house 1.0 / 1.2 ms, 189 262 B (644) · many-materials and long-names
 same geometry · office-archetype-families 5.2 / 5.4 ms, 908 396 B (2274).
-Full D7 table: `docs/performance.md`. **Not measured:** window frame time (no
-window).
+Full D7 table: `docs/performance.md`. **Not measured:** window frame time on a
+hardware adapter (no window frame-time recording was taken); the WARP scripted
+frame numbers are in §10.3 and `docs/performance.md` (Window and scripted mode).
 
 ## 8. Honest limits and what is NOT IMPLEMENTED
 
@@ -525,7 +540,9 @@ window).
   vertex-bound and fill-light — it measures vertex throughput, not fill.
 - **The camera math + session input map** (`src/viewer_camera.blood`,
   `src/viewer_session.blood`) are implemented and unit-tested; a capture state
-  sets the pose; **nothing drives them from a window** (no window is built).
+  sets the pose. In v1b nothing drove them from a window (no window was built);
+  the viewer-window pass drives them from the real window and the scripted
+  mode through `viewer_window.handle_event` → `viewer_session.apply_input` (§10.1).
 - **Geometry:** only the evaluated Scene (prisms, flat height cells, profile
   polygons, cut bands); no curved tessellation beyond existing arc-chord
   polygons; `Unsupported` geometry fails typed.
@@ -764,9 +781,19 @@ the handler and every camera decision: raw window events become
 `viewer_session.Input` through `apply_input` (orbit 0.25°/px with pitch
 clamped ±89°, pan 1:1, cursor-anchored zoom 0.9ⁿ, F fit through the declared
 180 ms transition, R reset through the transition to the home pose, P toggle
-projection, L / hit-target click / Enter on focus toggle the legend, Esc or
-close ends the session, Tab moves keyboard focus to `legend-toggle`, resize
-recomputes the viewport and the home fit, pointer events update hover).
+projection, L / hit-target click / Enter on focus toggle the legend, Tab
+moves keyboard focus to `legend-toggle` (the layout shows its focus ring and
+the button's `role`/`name`), Esc clears a non-empty selection first and
+closes only when nothing is selected (`close`, the window's close button,
+always closes), resize recomputes the viewport and the home fit, pointer
+events update hover). The hit targets and the open legend panel shield the
+viewport: a pointer over them clears the hover (no pick, no tooltip) and the
+wheel there is ignored; the hover tooltip is never drawn over the open
+legend (it moves left of the panel, or is hidden when no room is left). The
+status bar's height does not depend on the hover text (the selection wrap
+reserves the widest cursor readout), so the viewport rect is constant for a
+given window size and selection and the CPU pick uses the same viewport the
+frame is drawn in.
 `viewer/src/window.rs` creates the winit 0.31 event loop, the window and the
 wgpu surface (created on the first pumped callback —
 `ApplicationHandler::can_create_surfaces`), translates window events into the
@@ -785,10 +812,17 @@ behind); `--script` never touches winit and always works headless.
 - **Hover is the async product path (RQ-142).** Each painted frame whose
 request asks for a pick copies a 5 × 5 texel tile of the viewport id texture
 around the hover point into a `MAP_READ` staging buffer and registers
-`map_async` in the same submission. The next `frame_begin` waits (bounded:
-`Wait { timeout }` loop) for the submitted work to complete, polls and
-drains: one frame of latency, `sync_waits` stays 0 — no blocking wait is ever
-taken to obtain a pick. The hovered item's identity is the GPU pick's face
+`map_async` in the same submission. The next `frame_begin` drains it: in
+window mode the host polls non-blockingly when nothing is in flight and
+waits (bounded, 2000 ms) on the previous submission's fence only while the
+tile copy is in flight (the Fifo swapchain paces the loop otherwise); in
+scripted mode the bounded fence wait runs on every frame after the first.
+One frame of latency on any frame time, and both waits are fence waits
+(pacing, counted in `fence_waits`): `sync_waits` — synchronous readback
+waits — stays 0, the answer arrives through the map callback's channel, and
+should a copy still be in flight after the wait expired the session keeps
+painting for up to three more frames to drain it (never stalling on the next
+input event). The hovered item's identity is the GPU pick's face
 (SCN1 item index); the world point in the status bar (`cursor: x, y, z m`,
 3 dp) is the CPU analytic ray hit at the same pixel, and the two agree on
 non-edge pixels (the same agreement rule the capture grid uses). A click
@@ -820,9 +854,10 @@ the window, with raw events pulled from the scenario, a virtual clock
 (`t_ms = frame × frame_ms`, never a wall clock) and a frame budget. The
 first scenarios live in `examples/design-eval/viewer/scripts/`:
 `smoke.scenario.json` (open, hover, click-select, orbit, zoom, toggle
-projection, legend, fit, reset, resize, close) and one focused scenario per
+projection, legend, fit, reset, resize, Esc clears the selection, Esc
+closes) and one focused scenario per
 behaviour (`orbit-drag`, `zoom-at-cursor`, `fit-reset`, `toggle-projection`,
-`hover-pick`, `click-select`, `legend-toggle`, `resize`, `close`); §8 of the
+`hover-pick`, `click-select`, `legend-toggle`, `focus`, `resize`, `close`); §8 of the
 contract documents every `op` (`tick`, `event`, `semantic`, `state`,
 `shot`), every `expect` key and every observer file. Artefacts written to
 `DIR`: `event-log.json` (one record per step: id, op, action, detail, event,
@@ -838,8 +873,10 @@ metrics, `rect_px` of every text run, regions, swatches, `hit_targets`,
 `focus`, `viewport.logical`/`dpr`) — the same document `--capture-layout`
 writes, read back from the host after the last paint. Regions carry their
 `role` (`chrome` / `content`), texts their `role` (`title`, `body`, `label`,
-`status`, `tooltip`, `error`), the toggle is the `legend-toggle` hit target:
-accessibility-shaped names where the layout has them, not a platform
+`status`, `tooltip`, `error`), and each hit target its accessibility shape:
+`role: "button"` and `name` (`"Hide legend"` when the panel is open,
+`"Show materials (n)"` on the collapsed chip) beside `id` and `rect_px`.
+That is accessibility-shaped data in the observer, not a platform
 accessibility tree (out of scope).
 - **`expect`** is fail-closed: an unknown key is a script error (exit 2); a
 mismatch exits 1 with `scarpa view for <path>: script step <n> (<id>):
@@ -866,6 +903,29 @@ never substitutes an offscreen frame.
 
 ### 10.3 What the scripted mode does not claim — no hidden state
 
+- **No committed golden observers or golden PNGs from the scenario runs.**
+Each `--script` run writes its observers (state, layout, pick, event log,
+shot PNG) to `--out DIR`; they are produced per run, not committed. What
+is committed is the scenario files with their `expect` values
+(`examples/design-eval/viewer/scripts/*.scenario.json`) and the harness
+check P10-15, which runs every scenario and asserts two runs are
+byte-identical in every artefact. RQ-181's "committed golden JSON and
+golden PNG at every step" is therefore **not made in this pass**; the
+committed goldens remain the capture goldens (`docs/design-eval/goldens/viewer/`).
+- **The presented-frame shot (key `S`) exists only in a real window and
+cannot be scripted.** It needs a swapchain to copy from; `run_script`
+handles only the offscreen `shot` op. A scripted `key` event with `S` is
+logged as `shot_window_only` and takes no shot.
+- **Esc is two-step in the product.** Esc with a selection clears the
+selection (`escape_clear_selection`); a second Esc (with nothing selected)
+closes. The window's close button (`close`) always closes. A scripted
+scenario can therefore drive the clear-then-close sequence with two `key`
+steps, as the smoke scenario does.
+- **The status bar wraps at narrow widths.** At a small window a long
+selection summary takes two lines (the reserved widest cursor readout makes
+that decision depend only on the window width and the selection text, never
+on the hover text); the viewport then shrinks to fit and stays there while
+the pointer moves.
 - **Not a presented frame.** The scripted pixels are the offscreen target;
 the sidecar says so. No swapchain, no window manager, no OS input queue:
 a scripted `resize` event is a size the window was never asked to have, and
@@ -895,9 +955,12 @@ host. `viewer_session`'s reduced-motion policy is not wired to an OS setting.
 window.** One session per process; selection is single-item (Shift+click is
 reserved for pan and is not a click); the clip is fixed by the view token.
 - **Frame time.** Scripted and window frames rebuild the mesh, atlas and
-buffers per frame; on WARP a 640 × 400 frame is ~0.2–0.9 s wall on the dev
-host, so a 38-frame smoke run is ~10–35 s. No 60 fps claim is made for
-WARP; the hardware-adapter window frame time is not measured here.
+buffers per frame. On WARP a 640 × 400 frame's GPU work is ~0.17–0.25 s (the
+trace-measured wait at the next frame start; the CPU build is 6–17 ms on top),
+and a whole 36-frame smoke run takes ~28–37 s of wall time in the harness runs
+(10.7 s in one quieter traced run) — the wall figure also carries process
+start, font load and device creation. No 60 fps claim is made for WARP; the
+hardware-adapter window frame time is not measured here.
 - **Out of scope (not built):** the generic E2E scenario runner,
 accessibility-tree goldens, the `scarpa shot` native-capture tool with its
 agreement check and native goldens, the 10k first-frame ≤ 1 s target, and
@@ -906,6 +969,12 @@ streamed SCN1 chunks.
 ---
 
 # Appendix — the pre-Rust contract text (historical, rev 18 PR)
+
+> Historical record of the pre-Rust half. Statements here that the interactive
+> window, the product hover path or the Rust backend "are not built" describe
+> the pre-Rust pass only; §10 (and the v1b notes above) supersede them. The
+> `scarpa.viewer.open_interactive` helper named in the old contract was
+> retired when the window host took over (`viewer_window.open_session`).
 
 
 **Status:** the pure-Blood, pre-Rust half of the Design Consultant's Phase 10

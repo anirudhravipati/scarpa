@@ -1,9 +1,9 @@
 {
   "schema": "scarpa.view.scenario/1",
   "name": "legend-toggle",
-  "description": "L toggles the legend; the legend-toggle hit target (the Materials chip when collapsed, Hide (L) when open) toggles it on a click; the legend panel is hit-tested before the viewport, so a click inside the open legend neither selects nor clears the selection.",
+  "description": "L toggles the legend; the legend-toggle hit target (the Materials chip when collapsed, Hide (L) when open) toggles it on a click; the legend panel is hit-tested before the viewport: a click inside the open legend neither selects nor clears the selection, a pointer over it clears the hover (no pick, no tooltip) and the wheel over it is ignored; the tooltip never overlaps the open legend.",
   "frame_ms": 16,
-  "frame_budget": 12,
+  "frame_budget": 16,
   "steps": [
     { "op": "tick", "frames": 2, "id": "l01-open", "observe": ["layout"], "expect": { "legend": "open", "selected": [] } },
     { "op": "event", "kind": "key", "key": "L", "pressed": true, "repeat": false, "id": "l02-l" },
@@ -11,12 +11,23 @@
     { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 584.0, "y_px": 20.0, "id": "l04-chip-down" },
     { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 584.0, "y_px": 20.0, "id": "l05-chip-up" },
     { "op": "tick", "frames": 1, "id": "l06-opened-by-click", "observe": ["layout"], "expect": { "legend": "open" } },
-    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 400.0, "y_px": 200.0, "id": "l07-panel-down" },
-    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 400.0, "y_px": 200.0, "id": "l08-panel-up" },
-    { "op": "tick", "frames": 1, "id": "l09-panel-click-ignored", "observe": ["layout"],
+    { "op": "event", "kind": "pointer_move", "x_px": 400.0, "y_px": 200.0, "id": "l07-hover-legend",
+      "expect": { "hover": null, "hover_item": null } },
+    { "op": "tick", "frames": 2, "id": "l08-hover-legend-layout", "observe": ["state", "layout", "pick"],
+      "expect": { "hover": null, "hover_item": null } },
+    { "op": "event", "kind": "wheel", "delta_y": 2.0, "x_px": 500.0, "y_px": 150.0, "id": "l09-wheel-legend",
+      "expect": { "camera": { "ortho_height_m": 64.809416 } } },
+    { "op": "tick", "frames": 1, "id": "l10-wheel-legend-state", "observe": ["state"],
+      "expect": { "camera": { "ortho_height_m": 64.809416, "yaw_deg": 45.0 } } },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 400.0, "y_px": 200.0, "id": "l11-panel-down" },
+    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 400.0, "y_px": 200.0, "id": "l12-panel-up" },
+    { "op": "tick", "frames": 1, "id": "l13-panel-click-ignored", "observe": ["layout"],
       "expect": { "legend": "open", "selected": [] } },
-    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 588.0, "y_px": 84.0, "id": "l10-hide-down" },
-    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 588.0, "y_px": 84.0, "id": "l11-hide-up" },
-    { "op": "tick", "frames": 1, "id": "l12-collapsed-by-click", "observe": ["layout"], "expect": { "legend": "collapsed" } }
+    { "op": "event", "kind": "pointer_move", "x_px": 360.0, "y_px": 200.0, "id": "l14-hover-viewport-edge" },
+    { "op": "tick", "frames": 2, "id": "l15-tooltip-shielded", "observe": ["layout"],
+      "expect": { "legend": "open" } },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 588.0, "y_px": 84.0, "id": "l16-hide-down" },
+    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 588.0, "y_px": 84.0, "id": "l17-hide-up" },
+    { "op": "tick", "frames": 1, "id": "l18-collapsed-by-click", "observe": ["layout"], "expect": { "legend": "collapsed" } }
   ]
 }

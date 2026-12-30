@@ -1,7 +1,7 @@
 {
   "schema": "scarpa.view.scenario/1",
   "name": "smoke",
-  "description": "The first scripted scenario of the viewer window: open (home fit), hover (async GPU pick resolving one frame later), click-select by Scene item id, orbit drag, zoom at the cursor, toggle projection, legend toggle, fit transition, reset transition, resize, close. Run with: scarpa view examples/office-archetype.scarpa.json axonometric --script smoke.scenario.json --out DIR --size 640x400 --dpr 1 --adapter cpu",
+  "description": "The first scripted scenario of the viewer window: open (home fit), hover (async GPU pick resolving one frame later), click-select by Scene item id, orbit drag, zoom at the cursor, toggle projection, legend toggle, fit transition, reset transition, resize, Esc clears the selection, Esc again closes. Run with: scarpa view examples/office-archetype.scarpa.json axonometric --script smoke.scenario.json --out DIR --size 640x400 --dpr 1 --adapter cpu",
   "frame_ms": 16,
   "frame_budget": 40,
   "steps": [
@@ -39,7 +39,10 @@
     { "op": "event", "kind": "resize", "width": 800, "height": 600, "dpr": 1, "id": "s22-resize" },
     { "op": "tick", "frames": 1, "id": "s23-resized", "observe": ["state", "layout"],
       "expect": { "camera": { "yaw_deg": 45.0 }, "legend": "collapsed" } },
-    { "op": "event", "kind": "key", "key": "Escape", "pressed": true, "repeat": false, "id": "s24-esc" },
+    { "op": "event", "kind": "key", "key": "Escape", "pressed": true, "repeat": false, "id": "s24-esc-clears-selection",
+      "expect": { "selected": [], "closed": false } },
+    { "op": "event", "kind": "key", "key": "Escape", "pressed": true, "repeat": false, "id": "s24b-esc-closes",
+      "expect": { "closed": true } },
     { "op": "tick", "frames": 1, "id": "s25-closed", "observe": ["state"],
       "expect": { "closed": true } }
   ]

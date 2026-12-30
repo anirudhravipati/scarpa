@@ -11,8 +11,15 @@
 //!   poll        pump winit events (window mode only, 16 ms timeout) and
 //!               translate them to the raw event vocabulary of
 //!               docs/phase10-window-contract.md §3;
-//!   frame_begin pace on the previous submission's fence, Poll + drain the
-//!               async HoverPicker and report the resolved pick;
+//!   frame_begin drain the async HoverPicker and report the resolved pick:
+//!               scripted mode waits (bounded) on the previous submission's
+//!               fence every frame after the first (the headless vsync
+//!               analogue); the window relies on the Fifo swapchain for
+//!               pacing and waits (bounded) on the fence only while a pick
+//!               copy is in flight, so the hover answer is drained on the
+//!               frame after its request on any frame time. Both waits are
+//!               fence waits (pacing, counted in `fence_waits`); readback
+//!               waits (`sync_waits`) stay 0 — the map callback delivers;
 //!   paint       build one frame (fonts cached, layout re-measured with the
 //!               renderer's font metrics, atlas/mesh/UI rebuilt) on the
 //!               session's `GpuContext` and paint it through the one
@@ -212,6 +219,12 @@ impl ApplicationHandler for WindowApp {
     }
 
     fn window_event(&mut self, _event_loop: &dyn ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
+        // A runtime DPI change carries the new scale in the event itself: refresh
+        // `scale` before translating it (and before the sidecar reads it), so
+        // resize translation and `dpi_scale` follow the OS scale factor.
+        if let WindowEvent::ScaleFactorChanged { scale_factor, .. } = &event {
+            self.scale = *scale_factor;
+        }
         if let Some(ev) = translate(&mut self.cursor, self.scale, &event) {
             self.events.push(ev);
         }
@@ -374,13 +387,14 @@ fn status_json(ring: &HoverPicker, frame: u32, dt_ms: f64) -> Value {
         "resolved_frame": resolved_frame,
         "item_index": ring.last_item,
         "sync_waits": ring.sync_waits,
+        "fence_waits": ring.fence_waits,
         "in_flight": (0..ring.slots()).any(|s| ring.in_flight(s)),
         "dt_ms": dt_ms,
     })
 }
 
 fn zero_status(frame: u32) -> Value {
-    json!({"frame": frame, "resolved": 0, "resolved_frame": -1, "item_index": 0, "sync_waits": 0, "in_flight": false, "dt_ms": 0.0})
+    json!({"frame": frame, "resolved": 0, "resolved_frame": -1, "item_index": 0, "sync_waits": 0, "fence_waits": 0, "in_flight": false, "dt_ms": 0.0})
 }
 
 // --------------------------------------------------------------- sidecar ---
@@ -460,9 +474,15 @@ impl OffscreenHost {
         // reads the answer. `Wait { submission_index: None, timeout }` is the
         // wait the capture path does per frame; the timeout bounds it so a
         // wedged device can never block the loop forever (a pick that misses
-        // its frame simply resolves on a later one).
+        // its frame simply resolves on a later one). Each Wait is a fence wait
+        // (pacing, counted in `fence_waits`), never a readback wait: the pick
+        // answer is read from the map callback's channel, not from a block on
+        // the map.
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
+            if self.frame > 0 {
+                self.ring.fence_waits += 1;
+            }
             let _ = self.ctx.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_millis(2000)) });
             self.ring.drain(self.frame, 0);
             let pending = (0..self.ring.slots()).any(|s| self.ring.in_flight(s));
@@ -583,12 +603,38 @@ impl WindowHost {
         let Some(ctx) = self.app.ctx.as_ref() else {
             return zero_status(self.frame);
         };
-        // Non-blocking: drain whatever the async picker has completed; an
-        // answer that is not ready yet arrives on a later pump cycle.
-        let _ = ctx.device.poll(wgpu::PollType::Poll);
+        // The Fifo swapchain's acquire/present paces the window loop. On top
+        // of that, when the async hover picker has a tile copy in flight, wait
+        // (bounded) on the previous submission's completion fence until its
+        // map callback has fired and `drain` reads the answer — the one-frame
+        // hover latency then holds on any frame time (a bare non-blocking
+        // `Poll` here left the highlight waiting for the next input event
+        // whenever a frame outran the 16 ms pump gap, e.g. on WARP).
+        // This is a fence wait (pacing, counted in `fence_waits`), never a
+        // readback wait: the answer is read from the map callback's channel.
+        // With nothing in flight the frame_begin does not block at all.
+        let mut fence_waited = false;
+        let deadline = Instant::now() + Duration::from_millis(2000);
+        loop {
+            let _ = ctx.device.poll(wgpu::PollType::Poll);
+            let pending = match self.ring.as_mut() {
+                Some(ring) => {
+                    ring.drain(self.frame, 0);
+                    (0..ring.slots()).any(|s| ring.in_flight(s))
+                }
+                None => false,
+            };
+            if !pending || Instant::now() > deadline {
+                break;
+            }
+            let _ = ctx.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_millis(50)) });
+            fence_waited = true;
+        }
         match self.ring.as_mut() {
             Some(ring) => {
-                ring.drain(self.frame, 0);
+                if fence_waited {
+                    ring.fence_waits += 1;
+                }
                 status_json(ring, self.frame, dt)
             }
             None => zero_status(self.frame),

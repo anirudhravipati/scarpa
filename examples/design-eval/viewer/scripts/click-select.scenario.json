@@ -1,21 +1,25 @@
 {
   "schema": "scarpa.view.scenario/1",
   "name": "click-select",
-  "description": "A left click selects the item named by the async pick requested at the click point (its Scene item id); a click on empty viewport clears the selection; the click is resolved on the frame after the click.",
+  "description": "A left click selects the item named by the async pick requested at the click point (its Scene item id); a click on empty viewport clears the selection; the click is resolved on the frame after the click; the viewport rect is constant while the pointer moves with a selection set (the status bar height does not depend on the hover text).",
   "frame_ms": 16,
-  "frame_budget": 12,
+  "frame_budget": 16,
   "steps": [
-    { "op": "tick", "frames": 2, "id": "c01-open", "expect": { "selected": [], "selected_count": 0 } },
+    { "op": "tick", "frames": 2, "id": "c01-open", "observe": ["layout"], "expect": { "selected": [], "selected_count": 0 } },
     { "op": "event", "kind": "pointer_move", "x_px": 320.0, "y_px": 260.0, "id": "c02-move" },
-    { "op": "tick", "frames": 2, "id": "c03-hover", "observe": ["pick"], "expect": { "hover_item": "wall-s-l5/s1/cut/a0+/section-layer/precast-concrete/0/0" } },
+    { "op": "tick", "frames": 2, "id": "c03-hover", "observe": ["pick", "layout"],
+      "expect": { "hover_item": "wall-s-l5/s1/cut/a0+/section-layer/precast-concrete/0/0" } },
     { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 320.0, "y_px": 260.0, "id": "c04-down" },
     { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 320.0, "y_px": 260.0, "id": "c05-up" },
     { "op": "tick", "frames": 2, "id": "c06-selected", "observe": ["state", "layout"],
       "expect": { "selected": ["wall-s-l5/s1/cut/a0+/section-layer/precast-concrete/0/0"], "selected_count": 1 } },
-    { "op": "event", "kind": "pointer_move", "x_px": 10.0, "y_px": 70.0, "id": "c07-move-empty" },
-    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 10.0, "y_px": 70.0, "id": "c08-down-empty" },
-    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 10.0, "y_px": 70.0, "id": "c09-up-empty" },
-    { "op": "tick", "frames": 2, "id": "c10-cleared", "observe": ["state", "pick"],
+    { "op": "event", "kind": "pointer_move", "x_px": 330.0, "y_px": 300.0, "id": "c07-move-with-selection" },
+    { "op": "tick", "frames": 2, "id": "c08-stable-viewport", "observe": ["layout"],
+      "expect": { "selected_count": 1 } },
+    { "op": "event", "kind": "pointer_move", "x_px": 10.0, "y_px": 70.0, "id": "c09-move-empty" },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 10.0, "y_px": 70.0, "id": "c10-down-empty" },
+    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 10.0, "y_px": 70.0, "id": "c11-up-empty" },
+    { "op": "tick", "frames": 2, "id": "c12-cleared", "observe": ["state", "pick", "layout"],
       "expect": { "selected": [], "selected_count": 0 } }
   ]
 }

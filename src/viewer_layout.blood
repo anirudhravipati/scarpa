@@ -90,6 +90,10 @@ pub struct Swatch {
 pub struct HitTarget {
     pub id: str,
     pub rect: Rect,
+    /// Accessibility shape: the control role ("button").
+    pub role: str,
+    /// Accessibility shape: the accessible name ("Hide legend" / "Show materials (7)").
+    pub name: str,
 }
 
 @derive(std.Eq)
@@ -342,7 +346,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
         let chip_x = snap8(w - p8 - mut_chip_w)
         regions.push(Region { id: "legend", rect: Rect { x: chip_x, y: p8, w: mut_chip_w, h: mut_chip_h }, role: "chrome" })
         push_text(mut texts, "legend.chip", "Materials (${mut_mat_count})", chip_x + p8, p8 + round_half(4.0 * s), f_primary, 400, ink, "label")
-        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: chip_x, y: p8, w: mut_chip_w, h: mut_chip_h } })
+        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: chip_x, y: p8, w: mut_chip_w, h: mut_chip_h }, role: "button", name: "Show materials (${mut_mat_count})" })
     }
 
     // ---- status bar --------------------------------------------------------
@@ -364,6 +368,14 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     }
     let w_units = text_width(units_text, f_secondary)
     let w_cursor = text_width(cursor_text, f_secondary)
+    // The status bar's HEIGHT must not depend on the hover readout text:
+    // the line-wrap decision for the selection reserves the widest cursor
+    // readout (a ten-kilometre domain with sign and 3 dp), so the viewport
+    // rect is constant for a given window size and selection whatever the
+    // pointer says — the pass-1 layout (no hover pick) and the final layout
+    // agree, the picture never rescales as the pointer moves, and the CPU
+    // pick uses the same viewport rect the frame is drawn in.
+    let w_cursor_reserved = text_width("cursor: -0000.000, -0000.000, -0000.000 m", f_secondary)
     let mut_clip_text = ""
     let mut_clip_region_w: f64 = 0.0
     match input.state.clip {
@@ -376,7 +388,8 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     }
     let right_reserve = if mut_clip_region_w > 0.0 { mut_clip_region_w + p16 } else { 0.0 }
     let sel_x = p16 + w_units + p16 + w_cursor + p16
-    let mut_sel_avail = w - p16 - sel_x - right_reserve
+    let sel_x_reserved = p16 + w_units + p16 + w_cursor_reserved + p16
+    let mut_sel_avail = w - p16 - sel_x_reserved - right_reserve
     if mut_sel_avail < 60.0 { mut_sel_avail = 60.0 }
     let sel_lines = wrap_px(mut_selection, f_secondary, mut_sel_avail)
     let sel_line_count = if sel_lines.len() == 0 { 1 } else { sel_lines.len() }
@@ -400,6 +413,8 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     let mut_vp_h = h - top_h - status_h
     if mut_vp_h < 0.0 { mut_vp_h = 0.0 }
     let mut_vp_w = w
+    // The open legend panel's rect, when shown: the hover tooltip never overlaps it.
+    let mut_legend_rect: Option<Rect> = .None
     if !legend_collapsed && legend_visible {
         // Right legend panel (V1: P10-06): the Scene's materials in canonical
         // `Scene.palette` order — 14x14 swatch (fill + hatch signature + 1 px
@@ -425,7 +440,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
         let toggle_h = std.f64.max(24.0, snap8(24.0 * s))
         let toggle_x = panel_x + panel_w - p8 - toggle_w
         let toggle_y = panel_y + p8
-        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: toggle_x, y: toggle_y, w: toggle_w, h: toggle_h } })
+        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: toggle_x, y: toggle_y, w: toggle_w, h: toggle_h }, role: "button", name: "Hide legend" })
         push_text(mut texts, "legend.toggle", toggle_text, toggle_x + p8, toggle_y + round_half(4.0 * s), f_primary, 400, ink, "label")
         let mut_header_bottom = panel_y + p8 + lh_title
         if toggle_y + toggle_h > mut_header_bottom { mut_header_bottom = toggle_y + toggle_h }
@@ -457,6 +472,7 @@ pub fn build_layout(input: LayoutInput) -> Layout {
         if mut_panel_h > mut_max_panel_h { mut_panel_h = mut_max_panel_h }
         let panel_h = mut_panel_h
         regions.push(Region { id: "legend", rect: Rect { x: panel_x, y: panel_y, w: panel_w, h: panel_h }, role: "chrome" })
+        mut_legend_rect = .Some(Rect { x: panel_x, y: panel_y, w: panel_w, h: panel_h })
         for i in 0..mut_shown {
             let m = input.palette[i]
             let row_y_i = rows_y + i.to_f64() * row_h
@@ -612,9 +628,31 @@ pub fn build_layout(input: LayoutInput) -> Layout {
             let tip_x = mut_ax
             let tip_y = mut_ay
             let tip_rect = Rect { x: tip_x, y: tip_y, w: tip_w, h: tip_h }
-            regions.push(Region { id: "tooltip", rect: tip_rect, role: "chrome" })
-            for k in 0..tip_lines.len() {
-                push_text(mut texts, tip_ids[k].clone(), tip_lines[k].clone(), tip_x + p8, tip_y + p8 + k.to_f64() * lh_primary, f_primary, if k == 0 { 600 } else { 400 }, tip_colours[k].clone(), tip_roles[k].clone())
+            // The tooltip never covers the open legend panel: when the clamped
+            // position overlaps it, the tooltip moves left of the panel; when
+            // there is no room left of it, the tooltip is hidden (a hidden
+            // tooltip is honest; one drawn over the material list is not).
+            let mut_tip_shown = true
+            match mut_legend_rect {
+                .Some(lr) => {
+                    let overlaps = tip_rect.x < lr.x + lr.w && tip_rect.x + tip_rect.w > lr.x && tip_rect.y < lr.y + lr.h && tip_rect.y + tip_rect.h > lr.y
+                    if overlaps {
+                        let left_x = lr.x - p8 - tip_w
+                        if left_x >= p8 {
+                            mut_ax = floor8(left_x)
+                        } else {
+                            mut_tip_shown = false
+                        }
+                    }
+                },
+                .None => {},
+            }
+            if mut_tip_shown {
+                let tip_rect2 = Rect { x: mut_ax, y: tip_y, w: tip_w, h: tip_h }
+                regions.push(Region { id: "tooltip", rect: tip_rect2, role: "chrome" })
+                for k in 0..tip_lines.len() {
+                    push_text(mut texts, tip_ids[k].clone(), tip_lines[k].clone(), mut_ax + p8, tip_y + p8 + k.to_f64() * lh_primary, f_primary, if k == 0 { 600 } else { 400 }, tip_colours[k].clone(), tip_roles[k].clone())
+                }
             }
         },
         .None => {},
@@ -693,7 +731,7 @@ pub fn layout_json(layout: Layout) -> str {
     out.push("  \"hit_targets\": [\n")
     for i in 0..layout.hit_targets.len() {
         let target = layout.hit_targets[i]
-        out.push("    { \"id\": ${scarpa.viewer_json.quote(target.id)}, \"rect_px\": ${rect_json(target.rect)} }")
+        out.push("    { \"id\": ${scarpa.viewer_json.quote(target.id)}, \"rect_px\": ${rect_json(target.rect)}, \"role\": ${scarpa.viewer_json.quote(target.role)}, \"name\": ${scarpa.viewer_json.quote(target.name)} }")
         out.push(if i + 1 < layout.hit_targets.len() { ",\n" } else { "\n" })
     }
     out.push("  ],\n")

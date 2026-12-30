@@ -1385,14 +1385,21 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         if not probs:
             d = a['dir']
             summary = read_json(d, 'summary.json')
-            info['smoke'] = {k: summary.get(k) for k in ('frames_used', 'sync_waits', 'picks_requested', 'picks_resolved', 'closed', 'steps', 'expects_checked')}
+            info['smoke'] = {k: summary.get(k) for k in ('frames_used', 'sync_waits', 'fence_waits', 'picks_requested', 'picks_resolved', 'closed', 'steps', 'expects_checked')}
             info['identical'] = a['files'] == b['files']
             if summary.get('schema') != 'scarpa.view.script/1':
                 probs.append('summary schema %r' % summary.get('schema'))
             if summary.get('frames_used') != 36:
                 probs.append('summary frames_used %r != 36' % summary.get('frames_used'))
+            # sync_waits is the synchronous-readback-wait counter: nothing on the product path
+            # increments it (the host never blocks on a map), so 0 is structural; the pacing
+            # waits the scripted host does per frame are counted separately in fence_waits,
+            # which must be present and match the frame count (frames after the first).
             if summary.get('sync_waits') != 0:
                 probs.append('summary sync_waits %r != 0 (a synchronous readback wait was taken)' % summary.get('sync_waits'))
+            fw = summary.get('fence_waits')
+            if not isinstance(fw, int) or fw < summary.get('frames_used', 0) - 1:
+                probs.append('summary fence_waits %r < frames_used-1 (%r): pacing waits are not counted' % (fw, summary.get('frames_used', 0) - 1))
             if summary.get('picks_requested', 0) < 5 or summary.get('picks_resolved', 0) < 5:
                 probs.append('async picker requests %r resolved %r (expected >= 5 resolved)' % (summary.get('picks_requested'), summary.get('picks_resolved')))
             if not summary.get('closed'):
@@ -1403,11 +1410,11 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 probs.append('final state.json does not carry the scripted selection/legend')
             # event log: one record per step, deterministic virtual clock, the actions named
             ev = read_json(d, 'event-log.json')
-            if ev.get('schema') != 'scarpa.view.eventlog/1' or len(ev.get('steps', [])) != 25:
+            if ev.get('schema') != 'scarpa.view.eventlog/1' or len(ev.get('steps', [])) != 26:
                 probs.append('event log schema/steps %r/%d' % (ev.get('schema'), len(ev.get('steps', []))))
             else:
                 acts = [st.get('action') for st in ev['steps']]
-                for want in ('tick', 'hover', 'click', 'orbit', 'zoom', 'toggle_projection', 'toggle_legend', 'fit', 'reset', 'escape', 'shot'):
+                for want in ('tick', 'hover', 'click', 'orbit', 'zoom', 'toggle_projection', 'toggle_legend', 'fit', 'reset', 'escape_clear_selection', 'escape', 'shot'):
                     if want not in acts:
                         probs.append('event log has no %s action' % want)
                 if [st.get('t_ms') for st in ev['steps']][:3] != [32, 32, 64]:
@@ -1470,7 +1477,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 probs.append('shot sidecar note does not say offscreen')
         # focused scenarios: one behaviour each
         focused = ['orbit-drag', 'zoom-at-cursor', 'fit-reset', 'toggle-projection', 'hover-pick',
-                   'click-select', 'legend-toggle', 'resize', 'close']
+                   'click-select', 'legend-toggle', 'focus', 'resize', 'close']
         for name in focused:
             path = os.path.join(script_dir, name + '.scenario.json')
             if not os.path.exists(path):
@@ -1490,6 +1497,51 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 regs5 = {x['id']: x for x in l5.get('regions', [])}
                 if regs5.get('viewport', {}).get('rect_px') != [0.0, 88.0, 400.0, 180.0]:
                     probs.append('resize: r05 viewport rect %r' % regs5.get('viewport', {}).get('rect_px'))
+            elif name == 'legend-toggle':
+                # W1 (design review): the open legend panel shields the viewport —
+                # hovering over it clears the hover and draws no tooltip; the
+                # wheel over it is ignored; a viewport hover near the panel is
+                # placed left of it, never on top.
+                l_hover = read_json(r['dir'], 'l08-hover-legend-layout.layout.json')
+                if any(x.get('id') == 'tooltip' for x in l_hover.get('regions', [])) or any(t.get('id', '').startswith('tooltip.') for t in l_hover.get('texts', [])):
+                    probs.append('legend-toggle: a tooltip is drawn while the pointer is over the legend panel')
+                l_edge = read_json(r['dir'], 'l15-tooltip-shielded.layout.json')
+                regs_e = {x['id']: x for x in l_edge.get('regions', [])}
+                if 'legend' not in regs_e:
+                    probs.append('legend-toggle: the open legend region is missing from l15')
+                elif 'tooltip' in regs_e:
+                    tr_ = regs_e['tooltip']['rect_px']; lr_ = regs_e['legend']['rect_px']
+                    overlap = tr_[0] < lr_[0] + lr_[2] and tr_[0] + tr_[2] > lr_[0] and tr_[1] < lr_[1] + lr_[3] and tr_[1] + tr_[3] > lr_[1]
+                    if overlap:
+                        probs.append('legend-toggle: the tooltip %r overlaps the legend %r' % (tr_, lr_))
+            elif name == 'click-select':
+                # W2/W3 (design review): the viewport rect does not depend on the
+                # hover text or the selection text width flip: it is the same with
+                # the pointer parked, hovered or moved with a selection set.
+                def vp_rect(lay):
+                    regs = {x['id']: x for x in lay.get('regions', [])}
+                    return regs.get('viewport', {}).get('rect_px')
+                l_open = read_json(r['dir'], 'c01-open.layout.json')
+                l_hover = read_json(r['dir'], 'c03-hover.layout.json')
+                l_sel = read_json(r['dir'], 'c06-selected.layout.json')
+                l_moved = read_json(r['dir'], 'c08-stable-viewport.layout.json')
+                if not (vp_rect(l_open) == vp_rect(l_hover)):
+                    probs.append('click-select: hover changed the viewport rect %r -> %r' % (vp_rect(l_open), vp_rect(l_hover)))
+                if not (vp_rect(l_sel) == vp_rect(l_moved)):
+                    probs.append('click-select: pointer move with a selection changed the viewport rect %r -> %r' % (vp_rect(l_sel), vp_rect(l_moved)))
+                l_pick = read_json(r['dir'], 'c03-hover.pick.json')
+                if l_pick.get('hover_agree') is not True:
+                    probs.append('click-select: hover pick does not agree with the CPU pick at the same viewport')
+            elif name == 'focus':
+                l_foc = read_json(r['dir'], 'k03-focused.layout.json')
+                if not (l_foc.get('focus') or {}).get('id') == 'legend-toggle':
+                    probs.append('focus: k03 layout focus ring %r' % (l_foc.get('focus'),))
+                hit = [h for h in l_foc.get('hit_targets', []) if h.get('id') == 'legend-toggle']
+                if not hit or hit[0].get('role') != 'button' or hit[0].get('name') != 'Hide legend':
+                    probs.append('focus: legend-toggle hit target role/name %r' % (hit[:1],))
+                l_unf = read_json(r['dir'], 'k09-unfocused.layout.json')
+                if l_unf.get('focus') is not None:
+                    probs.append('focus: k09 layout focus ring not cleared %r' % (l_unf.get('focus'),))
         # tampered-state control: one expected value changed -> exit 1 naming the step, nothing written
         tampered = os.path.join(base, 'tampered.scenario.json')
         smoke_text = open(smoke_script, encoding='utf-8').read()
@@ -1509,7 +1561,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
 
     scripted_ok, scripted_info = run_scripted_section()
     viewer['scripted'] = scripted_info
-    counts_check(checks, 'P10-15', 'P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (--adapter cpu WARP): raw window events in, per-step observers out (canonical state JSON, measured layout, pick, event log, offscreen shot + scarpa.view.shot/1 sidecar saying presented: false); two runs byte-identical; async hover pick resolves one frame later with sync_waits 0; focused scenarios (orbit-drag, zoom-at-cursor, fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, resize, close) pass; a tampered expect fails closed with exit 1 naming the step and writes nothing',
+    counts_check(checks, 'P10-15', 'P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (--adapter cpu WARP): raw window events in, per-step observers out (canonical state JSON, measured layout, pick, event log, offscreen shot + scarpa.view.shot/1 sidecar saying presented: false); two runs byte-identical; async hover pick resolves one frame later — `sync_waits` 0 (synchronous readback waits: 0 by construction on the product path, the counter is not incremented there) with the pacing waits counted in `fence_waits` (>= frames_used - 1) and the picks resolved within the budget; focused scenarios (orbit-drag, zoom-at-cursor, fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, focus, resize, close) pass — including the legend shielding hover and wheel, the tooltip never overlapping the open legend, the viewport rect constant across hover/pointer moves, the focus ring and the legend-toggle role/name; a tampered expect fails closed with exit 1 naming the step and writes nothing',
                  'smoke runs %s; byte-identical %r; smoke summary %s; focused scenarios exit codes %s; tampered control %s; problems %s' % (
                      scripted_info['runs'], scripted_info.get('identical'), scripted_info.get('smoke'),
                      {k: v['exit'] for k, v in scripted_info['scenarios'].items()}, scripted_info.get('tampered'),

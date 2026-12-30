@@ -319,7 +319,14 @@ pub struct WindowSession {
     pub frames_used: u64,
     pub t_ms: f64,
     pub frame_times_real: bool,
+    /// Synchronous readback waits reported by the host: 0 on the product
+    /// window and scripted paths (the pick answer arrives through the map
+    /// callback channel, never a block on the map); the bench's control path
+    /// is the only place that increments it.
     pub sync_waits: u64,
+    /// Pacing fence waits reported by the host (bounded `poll(Wait)` calls at
+    /// the frame start — the headless vsync analogue; not readback waits).
+    pub fence_waits: u64,
     pub picks_requested: u64,
     pub picks_resolved: u64,
     pub pick_requests: Vec<PickRequest>,
@@ -328,6 +335,9 @@ pub struct WindowSession {
     pub pending_click_x: f64,
     pub pending_click_y: f64,
     pub transition_elapsed_ms: f64,
+    /// Extra frames the loop keeps painting to drain a pick copy still in
+    /// flight after the frame that requested it (bounded: at most 3).
+    pub pick_drain_frames: u64,
     pub shots: u64,
 }
 
@@ -579,6 +589,20 @@ fn action_close(ws: WindowSession, action: str, detail: str) -> Handled {
     handled(out, action, detail)
 }
 
+/// Esc: with a selection, clears the selection first; with nothing selected,
+/// closes the session (the common convention — a stray Esc never ends the
+/// session while an item is selected). The close button (`close` event) always
+/// closes.
+fn action_escape(ws: WindowSession) -> Handled {
+    if ws.selected.len() > 0 {
+        let cleared = ws.clone()
+        cleared.selected = []
+        cleared.dirty = true
+        return handled(cleared, "escape_clear_selection", "selection cleared (Esc again closes)")
+    }
+    action_close(ws, "escape", "session closed")
+}
+
 fn action_focus(ws: WindowSession) -> Handled {
     let out = ws.clone()
     out.focus_id = if ws.focus_id == "legend-toggle" { "" } else { "legend-toggle" }
@@ -612,13 +636,23 @@ fn on_pointer_move(ws: WindowSession, scene: WindowScene, x: f64, y: f64) -> Han
                 out.session = scarpa.viewer_session.apply_input(base, .Pan { dx_px: dx, dy_px: dy })
             }
             out = camera_moved(out)
-            let moved = set_hover(out, viewport_point(out, x, y))
+            let moved = set_hover(out, hover_at(out, scene, x, y))
             let mode = ws.drag_mode.clone()
             return handled(moved, mode, "dx=${scarpa.viewer_json.number(dx)} dy=${scarpa.viewer_json.number(dy)}")
         }
     }
-    let moved = set_hover(out, viewport_point(ws, x, y))
+    let moved = set_hover(out, hover_at(out, scene, x, y))
     handled(moved, "hover", "at ${scarpa.viewer_json.number(x)}, ${scarpa.viewer_json.number(y)}")
+}
+
+/// The hover point under the pointer: only the viewport itself hovers. The
+/// hit targets and the open legend panel are chrome and shield the viewport —
+/// a pointer over them clears the hover (no pick request, no tooltip), so a
+/// face drawn underneath the legend is never picked through it.
+fn hover_at(ws: WindowSession, scene: WindowScene, x: f64, y: f64) -> Option<scarpa.viewer_state.HoverSpec> {
+    let layout = blank_layout(ws, scene)
+    let target = hit_test(layout, x, y)
+    if target == "viewport" { viewport_point(ws, x, y) } else { .None }
 }
 
 fn on_pointer_down(ws: WindowSession, scene: WindowScene, button: str, x: f64, y: f64) -> Handled {
@@ -676,8 +710,10 @@ fn on_pointer_up(ws: WindowSession, scene: WindowScene, button: str, x: f64, y: 
 }
 
 fn on_wheel(ws: WindowSession, scene: WindowScene, x: f64, y: f64, delta_y: f64) -> Handled {
-    if viewport_point(ws, x, y) is .None {
-        return handled(ws, "wheel_ignored", "outside the viewport")
+    let layout = blank_layout(ws, scene)
+    let target = hit_test(layout, x, y)
+    if target != "viewport" {
+        return handled(ws, "wheel_ignored", "not over the viewport (${target})")
     }
     let vx = x - ws.vp_x
     let vy = y - ws.vp_y
@@ -697,7 +733,7 @@ priv fn on_key(ws: WindowSession, scene: WindowScene, key: str, pressed: bool, r
     if key == "R" { return action_reset(ws) }
     if key == "P" { return action_toggle_projection(ws) }
     if key == "L" { return action_toggle_legend(ws) }
-    if key == "Escape" { return action_close(ws, "escape", "session closed") }
+    if key == "Escape" { return action_escape(ws) }
     if key == "Tab" { return action_focus(ws) }
     if key == "Enter" || key == "Space" { return action_activate(ws) }
     if key == "S" { return handled(ws, "shot", "presented shot requested") }
@@ -765,7 +801,7 @@ pub fn handle_semantic(ws: WindowSession, scene: WindowScene, action: str, f1: f
     if action == "reset" { return action_reset(ws) }
     if action == "toggle_projection" { return action_toggle_projection(ws) }
     if action == "toggle_legend" { return action_toggle_legend(ws) }
-    if action == "escape" { return action_close(ws, "escape", "session closed") }
+    if action == "escape" { return action_escape(ws) }
     if action == "focus_legend" {
         let out = ws.clone()
         out.focus_id = "legend-toggle"
@@ -804,12 +840,13 @@ pub struct FrameStatus {
     pub resolved_frame: i64,
     pub item_index: u64,
     pub sync_waits: u64,
+    pub fence_waits: u64,
     pub in_flight: bool,
     pub dt_ms: f64,
 }
 
 pub fn default_status() -> FrameStatus {
-    FrameStatus { frame: 0, resolved: 0, resolved_frame: -1, item_index: 0, sync_waits: 0, in_flight: false, dt_ms: 0.0 }
+    FrameStatus { frame: 0, resolved: 0, resolved_frame: -1, item_index: 0, sync_waits: 0, fence_waits: 0, in_flight: false, dt_ms: 0.0 }
 }
 
 fn find_pick_request(reqs: Vec<PickRequest>, frame: u64) -> Option<PickRequest> {
@@ -825,6 +862,7 @@ fn find_pick_request(reqs: Vec<PickRequest>, frame: u64) -> Option<PickRequest> 
 pub fn apply_status(ws: WindowSession, scene: WindowScene, st: FrameStatus, scripted: bool) -> WindowSession {
     let out = ws.clone()
     out.sync_waits = st.sync_waits
+    out.fence_waits = st.fence_waits
     if out.session.transition_progress < 1.0 && out.session.transition_ms > 0.0 {
         let dt = if scripted { out.frame_ms } else { st.dt_ms }
         out.transition_elapsed_ms += dt
@@ -960,6 +998,7 @@ fn parse_status(text: str) -> FrameStatus {
                 else if key == "resolved_frame" { st.resolved_frame = pull_i64(mut p) }
                 else if key == "item_index" { st.item_index = pull_u64(mut p) }
                 else if key == "sync_waits" { st.sync_waits = pull_u64(mut p) }
+                else if key == "fence_waits" { st.fence_waits = pull_u64(mut p) }
                 else if key == "in_flight" { st.in_flight = pull_bool(mut p) }
                 else if key == "dt_ms" { st.dt_ms = pull_f64(mut p) }
                 else { pull_skip(mut p) }
@@ -1100,6 +1139,7 @@ fn open_session(scene: WindowScene, building_path: str, view_token: str, window_
         t_ms: 0.0,
         frame_times_real: frame_times_real,
         sync_waits: 0,
+        fence_waits: 0,
         picks_requested: 0,
         picks_resolved: 0,
         pick_requests: [],
@@ -1107,6 +1147,7 @@ fn open_session(scene: WindowScene, building_path: str, view_token: str, window_
         pending_click_frame: -1,
         pending_click_x: 0.0, pending_click_y: 0.0,
         transition_elapsed_ms: 0.0,
+        pick_drain_frames: 0,
         shots: 0,
     }
     let pass1 = blank_layout(seed.clone(), scene)
@@ -1148,6 +1189,11 @@ fn frame_once(ws: WindowSession, scene: WindowScene, setup: FrameSetup, target: 
     let n64 = n.to_u64()
     let status_text = std.text.from_utf8_lossy(status_buf.view_of()[0..n64])
     let status = parse_status(status_text)
+    // A pick copy still in flight after the frame that requested it (the
+    // host's bounded wait timed out): keep the loop painting for at most three
+    // more frames so the next frame_begin drains the answer — the hover
+    // highlight then never waits for the next input event.
+    let drain_pending = status.in_flight
     out = apply_status(out, scene, status, setup.scripted)
     let request = request_text(out, scene, setup)
     let pick_wanted = out.pick_needed && out.hover_point is .Some(_)
@@ -1173,8 +1219,13 @@ fn frame_once(ws: WindowSession, scene: WindowScene, setup: FrameSetup, target: 
             out.pick_requests = kept
         }
         out.dirty = true
+        out.pick_drain_frames = 0
+    } else if drain_pending && out.pick_drain_frames < 3 {
+        out.dirty = true
+        out.pick_drain_frames += 1
     } else {
         out.dirty = false
+        out.pick_drain_frames = 0
     }
     out.frame += 1
     out.frames_used += 1
@@ -1977,6 +2028,13 @@ fn run_script_text(building_path: str, building: scarpa.model.Building, view_tok
             action = h.action.clone()
             detail = h.detail.clone()
             ev_text = event_json(step.event)
+            if h.action == "shot" {
+                // Key S exists only in a real window: the presented-frame shot
+                // needs a swapchain to copy from. A scripted S is logged and
+                // takes no shot (the scripted `shot` step is the offscreen one).
+                action = "shot_window_only"
+                detail = "presented shot exists only in a real window; the scripted shot op is offscreen"
+            }
         } else if step.op == "semantic" {
             let h = handle_semantic(ws, scene, step.action.clone(), step.e1, step.e2, step.e3)
             ws = h.ws
@@ -2106,7 +2164,7 @@ fn run_script_text(building_path: str, building: scarpa.model.Building, view_tok
         let layout_text = std.text.from_utf8_lossy(final_lbuf.view_of()[0..final_ln.to_u64()])
         files.push(OutFile { path: "${opts.out_dir}/layout.json", text: layout_text })
     }
-    let summary = "{\n  \"schema\": \"scarpa.view.script/1\",\n  \"name\": ${scarpa.viewer_json.quote(scenario.name)},\n  \"building\": ${scarpa.viewer_json.quote(building_path)},\n  \"view\": ${scarpa.viewer_json.quote(view_token)},\n  \"size\": [${opts.window_w}, ${opts.window_h}],\n  \"dpr\": ${opts.dpr},\n  \"adapter\": ${scarpa.viewer_json.quote(adapter_key_of(opts.adapter))},\n  \"frame_ms\": ${scarpa.viewer_json.number(scenario.frame_ms)},\n  \"frame_budget\": ${scenario.frame_budget},\n  \"frames_used\": ${ws.frames_used},\n  \"steps\": ${scenario.steps.len()},\n  \"expects_checked\": ${expects_checked},\n  \"sync_waits\": ${ws.sync_waits},\n  \"picks_requested\": ${ws.picks_requested},\n  \"picks_resolved\": ${ws.picks_resolved},\n  \"design_hash\": ${scarpa.viewer_json.quote(scene.design_hash)},\n  \"final_state_hash\": ${scarpa.viewer_json.quote(state_hash_of(ws))},\n  \"closed\": ${if ws.closed { "true" } else { "false" }}\n}\n"
+    let summary = "{\n  \"schema\": \"scarpa.view.script/1\",\n  \"name\": ${scarpa.viewer_json.quote(scenario.name)},\n  \"building\": ${scarpa.viewer_json.quote(building_path)},\n  \"view\": ${scarpa.viewer_json.quote(view_token)},\n  \"size\": [${opts.window_w}, ${opts.window_h}],\n  \"dpr\": ${opts.dpr},\n  \"adapter\": ${scarpa.viewer_json.quote(adapter_key_of(opts.adapter))},\n  \"frame_ms\": ${scarpa.viewer_json.number(scenario.frame_ms)},\n  \"frame_budget\": ${scenario.frame_budget},\n  \"frames_used\": ${ws.frames_used},\n  \"steps\": ${scenario.steps.len()},\n  \"expects_checked\": ${expects_checked},\n  \"sync_waits\": ${ws.sync_waits},\n  \"fence_waits\": ${ws.fence_waits},\n  \"picks_requested\": ${ws.picks_requested},\n  \"picks_resolved\": ${ws.picks_resolved},\n  \"design_hash\": ${scarpa.viewer_json.quote(scene.design_hash)},\n  \"final_state_hash\": ${scarpa.viewer_json.quote(state_hash_of(ws))},\n  \"closed\": ${if ws.closed { "true" } else { "false" }}\n}\n"
     files.push(OutFile { path: "${opts.out_dir}/summary.json", text: summary })
     for f in files {
         std.sys.Fs.write_atomic(f.path, f.text)? 

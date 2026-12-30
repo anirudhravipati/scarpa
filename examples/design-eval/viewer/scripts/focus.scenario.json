@@ -1,0 +1,26 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "focus",
+  "description": "Keyboard focus: Tab moves focus between the viewport (none) and the legend-toggle button (the layout shows its 2 px focus ring); Enter or Space activates the focused button (toggles the legend); with nothing focused Enter does nothing; the focused button's hit target carries role button and a name.",
+  "frame_ms": 16,
+  "frame_budget": 12,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "k01-open", "observe": ["layout"],
+      "expect": { "focus_id": null, "legend": "open" } },
+    { "op": "event", "kind": "key", "key": "Tab", "pressed": true, "repeat": false, "id": "k02-tab" },
+    { "op": "tick", "frames": 1, "id": "k03-focused", "observe": ["layout"],
+      "expect": { "focus_id": "legend-toggle", "legend": "open" } },
+    { "op": "event", "kind": "key", "key": "Enter", "pressed": true, "repeat": false, "id": "k04-enter" },
+    { "op": "tick", "frames": 1, "id": "k05-toggled", "observe": ["layout"],
+      "expect": { "focus_id": "legend-toggle", "legend": "collapsed" } },
+    { "op": "event", "kind": "key", "key": "Space", "pressed": true, "repeat": false, "id": "k06-space" },
+    { "op": "tick", "frames": 1, "id": "k07-toggled-back", "observe": ["layout"],
+      "expect": { "focus_id": "legend-toggle", "legend": "open" } },
+    { "op": "event", "kind": "key", "key": "Tab", "pressed": true, "repeat": false, "id": "k08-tab-away" },
+    { "op": "tick", "frames": 1, "id": "k09-unfocused", "observe": ["layout"],
+      "expect": { "focus_id": null, "legend": "open" } },
+    { "op": "event", "kind": "key", "key": "Enter", "pressed": true, "repeat": false, "id": "k10-enter-nothing" },
+    { "op": "tick", "frames": 1, "id": "k11-unchanged", "observe": ["layout"],
+      "expect": { "focus_id": null, "legend": "open" } }
+  ]
+}

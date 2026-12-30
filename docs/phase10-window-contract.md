@@ -6,6 +6,10 @@ notes live in [docs/phase10-viewer.md](phase10-viewer.md); this file is the inte
 
 ## 1. Shape: Blood drives, Rust pumps and paints
 
+**Dependency note:** the crate pins `winit 0.31.0-beta.5` (a pre-release, pinned in
+`viewer/Cargo.lock`); its event-loop API (`pump_events_ext`, `ActiveEventLoop`,
+`create_window`) is the 0.31 surface and may move at 0.31 final.
+
 - **Blood owns the handler and all camera/input decisions.** `src/viewer_window.blood`
   maps a raw window event to `scarpa.viewer_session.Input` and calls
   `scarpa.viewer_session.apply_input`; it owns the session (camera, home, hover point,
@@ -39,8 +43,10 @@ scarpa view --adapter-probe                                            (unchange
   with `--window` is a usage error.
 - `--size WxH` (within 320x200 .. 4096x2560) is the logical window size: in window mode
   the initial inner size of the window (1600x1000 default); in scripted mode the window
-  whose events the script drives. `--dpr 1|2` is the device pixel ratio (scripted default
-  1; window mode uses the window's scale factor rounded: `>= 1.5 -> 2` else `1`).
+  whose events the script drives. `--dpr 1|2` is the device pixel ratio in scripted mode
+  (default 1). In window mode `--dpr` is **ignored**: the OS scale factor decides
+  (`>= 1.5 -> 2` else `1`, read from the window once it exists; the sidecar records the
+  true `dpi_scale`).
   `--adapter` selects the DX12 adapter (`auto` prefers a hardware GPU, `cpu` is WARP —
   the scripted smoke runs on `cpu` so it is deterministic on any DX12 host).
 - `--frames` and `--state` (and the `--capture-*` paths) remain capture-only: giving
@@ -63,12 +69,12 @@ steps produce. Coordinates are logical window pixels, top-left origin. JSON obje
 | `pointer_down` | `button` (`left`\|`middle`\|`right`), `x_px`, `y_px` | `PointerButton` pressed | arm drag or click; hit target if over one |
 | `pointer_up` | `button`, `x_px`, `y_px` | `PointerButton` released | release drag; click if the pointer did not travel ≥ 4 px |
 | `wheel` | `delta_y` (notches, positive = zoom in), `x_px`, `y_px` | `MouseWheel` (`LineDelta(y)`; `PixelDelta` / 120 px) | `Zoom { notches, x_px, y_px }` in viewport coords |
-| `key` | `key` (`F`\|`R`\|`P`\|`L`\|`Escape`\|`Tab`\|`Enter`\|`Space`), `pressed`, `repeat` | `KeyboardInput` | F fit, R reset, P toggle projection, L legend, Esc close, Tab focus, Enter/Space activate |
+| `key` | `key` (`F`\|`R`\|`P`\|`L`\|`S`\|`Escape`\|`Tab`\|`Enter`\|`Space`), `pressed`, `repeat` | `KeyboardInput` (any A–Z letter or Backspace; unlisted keys are logged and ignored) | F fit, R reset, P toggle projection, L legend, **S presented shot (window mode only — a scripted S is logged as `shot_window_only` and takes no shot)**, Esc close, Tab focus, Enter/Space activate |
 | `modifiers` | `shift`, `ctrl`, `alt` | `ModifiersChanged` | Shift + left drag pans; Shift + click is not a click |
 | `resize` | `width`, `height` (logical), `dpr` | `SurfaceResized` / `ScaleFactorChanged` | window size, viewport, session viewport |
 | `focus` | `focused` (bool) | `Focused` | `window_focused` (status + observers) |
-| `close` | — | `CloseRequested` | close session (same as Esc) |
-| `redraw` | — | `RedrawRequested` | request one frame (tick) |
+| `close` | — | `CloseRequested` | close session (always closes; Esc clears a non-empty selection first and closes only when nothing is selected) |
+| `redraw` | — | `RedrawRequested` | request one frame (tick). The current host does not call `window.request_redraw()`, so a real window never emits it; the row is kept in the vocabulary so a later repaint scheduler can use it — Blood paints whenever the state is `dirty` |
 
 Handler rules (all in Blood, `src/viewer_window.blood`):
 
@@ -87,13 +93,29 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   ToggleProjection applies immediately.
 - **Legend:** L, or a click on the `legend-toggle` hit target, or Enter/Space while
   `legend-toggle` has keyboard focus: toggles `legend_collapsed`. Hit targets and the
-  legend region are tested **before** viewport picking, so a click on the legend never
-  selects or orbits.
-- **Hover:** while the pointer is inside the viewport, the hover point is the pointer's
-  viewport-local `(x_px, y_px)`; it is what the async picker samples (§5).
+  legend region are tested **before** viewport picking: a click on the legend never
+  selects or orbits, a **pointer move over the legend (or a hit target) clears the
+  hover** (no pick request), and the **wheel over it is ignored** (`wheel_ignored`) —
+  the open legend panel shields the viewport drawn beneath it. The hover tooltip is
+  never drawn over the open legend panel: when its clamped position would overlap the
+  panel it moves left of it, and when no room is left it is hidden. The hit target
+  carries its accessibility shape in the layout: `role: "button"` and `name`
+  (`"Hide legend"` when the panel is open, `"Show materials (n)"` on the collapsed
+  chip).
+- **Hover:** while the pointer is inside the viewport (and not over chrome), the hover
+  point is the pointer's viewport-local `(x_px, y_px)`; it is what the async picker
+  samples (§5).
 - **Click select:** a left click in the viewport (down+up, no drag ≥ 4 px, no Shift) on
   empty space clears the selection.
-- **Close:** Esc, `close` (close button), or the event loop exiting.
+- **Status bar:** `units: m`, the cursor coordinate (3 dp, equal to the CPU pick's
+  `world_m`, or `cursor: not claimed`), the selection summary and the clip text. The
+  bar's **height does not depend on the hover text**: the selection wrap reserves the
+  widest cursor readout, so the viewport rect is constant for a given window size and
+  selection (the pass-1 layout and the final layout agree and the pick is computed
+  against the same viewport the frame is drawn in).
+- **Close:** `close` (the window's close button) or the event loop exiting always
+  closes. **Esc clears a non-empty selection first** (`escape_clear_selection`); with
+  nothing selected Esc closes the session (`escape`).
 - **Focus:** Tab moves keyboard focus between the viewport (none) and `legend-toggle`;
   the layout's `focus` ring shows it (`FocusRing`).
 
@@ -108,8 +130,15 @@ extern service ViewerWindow {
     fn frame_begin(mut buf: [u8], cap: u32) -> i32 = "scarpa_viewer_window_frame_begin"
     fn paint(request: [u8], target: i32) -> i32 = "scarpa_viewer_window_paint"
     fn shot(png_path: [u8], sidecar_path: [u8], meta: [u8]) -> i32 = "scarpa_viewer_window_shot"
+    fn layout(mut buf: [u8], cap: u32) -> i32 = "scarpa_viewer_window_layout"
+    fn sha256(text: [u8], mut out: [u8], cap: u32) -> i32 = "scarpa_viewer_window_sha256"
     fn close() -> i32 = "scarpa_viewer_window_close"
 }
+```
+
+(`layout` returns the measured layout JSON of the last painted frame — the layout
+observer; `sha256` returns 64 hex characters of a text — the state hash in observers and
+sidecars. Both are `scarpa_viewer_window_*` exports too.)
 ```
 
 All exports are `scarpa_viewer_window_*` (covered by `package.blood`'s
@@ -130,14 +159,32 @@ runs one); a second `open` closes the first.
   `{"events":[...],"exit":false|true}` into `buf`; returns the byte count, `-1` when
   `cap` is too small, `-2` when the session is not a window session, `-3` on a pump
   failure (typed line printed). Offscreen sessions never call it.
-- `frame_begin(buf, cap)`: starts one frame. Window mode waits on the **previous**
-  submission's fence (frame pacing — the headless analogue of vsync; never a readback
-  wait), then `device.poll(PollType::Poll)` and drains the async `HoverPicker`.
-  Offscreen mode does the same fence wait. Writes the frame status JSON:
-  `{"frame":N,"resolved":R,"resolved_frame":F,"item_index":I,"sync_waits":W,"in_flight":B}`
+- `frame_begin(buf, cap)`: starts one frame and drains the async `HoverPicker`. The two
+  hosts pace differently and the contract states it plainly:
+  - **window mode** is paced by the window loop itself (the 16 ms winit pump and the
+    Fifo swapchain acquire/present). `frame_begin` polls non-blockingly
+    (`device.poll(PollType::Poll)`) and drains; **only while a pick tile copy is in
+    flight** (the frame after a pick request) it waits, bounded (2000 ms), with
+    `PollType::Wait { submission_index: None, timeout: 50 ms }` until the map callback
+    has fired and the answer is drained. That keeps the one-frame hover latency honest
+    on any frame time (on WARP or a slow GPU a bare `Poll` used to leave the hover
+    highlight waiting for the next input event). With nothing in flight it never blocks.
+  - **scripted (offscreen) mode** is headless and has no swapchain to pace it, so
+    `frame_begin` waits (bounded, 2000 ms `Wait` steps, 120 s deadline) on the previous
+    submission's fence every frame after the first — the headless analogue of vsync —
+    then drains.
+  Both waits are **fence waits** (pacing), never readback waits: the pick answer is read
+  from the map callback's channel (`drain`), never from a block on the map. Writes the
+  frame status JSON:
+  `{"frame":N,"resolved":R,"resolved_frame":F,"item_index":I,"sync_waits":W,"fence_waits":K,"in_flight":B,"dt_ms":D}`
   where `item_index` is the raw id-texture value of the latest resolved pick
   (`0` = nothing, `k` = drawn face `k - 1` of the view draw — quads then polygons, the
-  same order as the SCN1 items table), `resolved_frame` the frame whose pick it is.
+  same order as the SCN1 items table), `resolved_frame` the frame whose pick it is;
+  `sync_waits` counts **synchronous readback waits** (blocking waits taken to obtain an
+  answer in the same frame — the bench's control path only; structurally 0 on the
+  product window and scripted paths because no code there increments it), `fence_waits`
+  counts the pacing waits above, `in_flight` says whether a pick copy is still pending
+  (the session then keeps painting, at most 3 extra frames, to drain it).
   Returns the byte count, `-1`/`-2` as above.
 - `paint(request, target)`: builds one frame for `request` on the shared `GpuContext`
   (fonts cached; layout re-measured with the renderer's font metrics; atlas, projector,
@@ -168,11 +215,17 @@ runs one); a second `open` closes the first.
 The window loop uses `viewer/src/hover.rs`'s `HoverPicker` exactly as the pick bench
 paces it: each painted frame queues a `TILE x TILE` (5 x 5) id-texel copy centred on
 the hover point (`copy_at`) in the frame's submission, registers the asynchronous map
-(`map`), and the next `frame_begin` does the fence wait + `Poll` + `drain` and reports
-`item_index`/`resolved_frame`. Latency is one frame (two if the pointer moved between
-the request and the answer); `sync_waits` stays `0` — no `PollType::Wait` is ever issued
-to obtain a pick, only the previous-submission fence for pacing. The capture path
-(`--capture-*`) keeps its synchronous id-buffer readback unchanged.
+(`map`), and the next `frame_begin` drains and reports `item_index`/`resolved_frame`.
+In window mode that next `frame_begin` polls without blocking when nothing is in
+flight and waits (bounded) on the previous submission's fence only while the tile copy
+is in flight, so the map callback has fired before `drain`; in scripted mode the
+bounded fence wait covers every frame. Latency is one frame (two if the pointer moved
+between the request and the answer). `sync_waits` is the count of **synchronous readback
+waits** and stays `0` — it is incremented only by the bench's control path; the
+meaningful evidence on the product path is the bounded wait timeout, the `fence_waits`
+count and the `picks_resolved` count (P10-15 asserts a pick resolves within the
+scenario's frame budget with `sync_waits` 0). The capture path (`--capture-*`) keeps
+its synchronous id-buffer readback unchanged.
 
 Hover identity (the outlined item, the tooltip, the hover-id in the layout, the
 `hover` object in the request) is the item of the **async GPU pick** resolved for the
@@ -188,13 +241,16 @@ resolved on the next `frame_begin`); a click on empty space clears the selection
 ## 6. The per-frame request
 
 `src/viewer_host.blood` gains `window_request_json(prepared, options, building_path,
-binary_sha256, blood_version, window_mode, title)`: the same `scarpa.view.request/1`
+binary_sha256, blood_version, pick, window_mode, title)`: the same `scarpa.view.request/1`
 document `request_json` builds, with empty `picks.samples`, `paths` as empty strings,
 `frames: 1`, and one extra key:
 
 ```json
-"window": { "mode": "window" | "offscreen", "title": "<window title>" }
+"window": { "mode": "window" | "offscreen", "title": "<window title>", "pick": true | false }
 ```
+
+`pick` is whether this frame asks the host for a fresh async hover pick (true only when
+the session has a hover point and the pick state is waiting for one).
 
 `Request` gains `#[serde(default)] window: Option<WindowSpec>` (capture requests omit
 it). Blood builds a `PreparedCapture` value per frame from the session: stored scene
@@ -246,7 +302,7 @@ script may run (`frames_used > frame_budget` → exit 1 typed). Steps:
 |---|---|---|
 | `tick` | `frames` (default 1) | run N frames: `frame_begin` → resolve pending picks/transitions → layout → `paint(offscreen)` |
 | `event` | §3 event fields (`kind`, ...) | deliver one raw window event to the handler |
-| `semantic` | `action` (`fit`\|`reset`\|`toggle_projection`\|`toggle_legend`\|`escape`\|`focus_legend`) | the named handler action, same entry point as its key/click |
+| `semantic` | `action` (`fit`\|`reset`\|`toggle_projection`\|`toggle_legend`\|`escape`\|`focus_legend`\|`orbit`\|`pan`\|`zoom`), plus for the camera ones `dx_px`/`dy_px` (orbit, pan) or `notches`/`vp_x_px`/`vp_y_px` (zoom, viewport-local pixels) | the named handler action, same entry point as its key/click; the camera actions apply `viewer_session.Input` directly |
 | `state` | optional `inject: path` | dump (`<out>/<id>.state.json`) and/or inject a canonical state (§7) |
 | `shot` | — | one frame, then write `<out>/<id>.png` + `<out>/<id>.png.shot.json` on the offscreen target (§9) |
 
@@ -276,9 +332,13 @@ action, frame, t_ms, detail, ...}]}` — deterministic: `t_ms = frame * frame_ms
 clock), `<out>/state.json` (final canonical state), `<out>/layout.json` (final measured
 layout), `<out>/summary.json`
 (`{schema:"scarpa.view.script/1", name, building, view, size, dpr, adapter, frame_ms,
-frame_budget, frames_used, steps, expects_checked, sync_waits, picks:{requested,
-resolved}, strings...}`). Two runs of the same command are byte-identical in every
-one of these files and every PNG.
+frame_budget, frames_used, steps, expects_checked, sync_waits, fence_waits,
+picks_requested, picks_resolved, design_hash, final_state_hash, closed}` —
+`sync_waits` is the synchronous-readback-wait counter (0 on this path by
+construction: the host never blocks on a map; kept so the assertion cannot be
+silently dropped), `fence_waits` is the pacing-wait count (the bounded `Wait`
+steps of the scripted host's `frame_begin`)). Two runs of the same
+command are byte-identical in every one of these files and every PNG.
 
 ## 9. Shot sidecar `scarpa.view.shot/1`
 
@@ -314,6 +374,10 @@ Written beside every shot PNG as `<png>.shot.json`:
 `--script` drives the same handler and the same renderer, but it is not a pixel
 capture of a presented window and does not claim to be (the sidecar says so). Named
 differences: no swapchain, no window manager, no OS input queue, no wall-clock time;
-the frame pacing fence is the headless analogue of vsync; font fallback and adapter are
-the host's (`--adapter cpu` = WARP, the declared golden adapter). Everything the
-scripted mode cannot read or set is listed in docs/phase10-viewer.md §window.
+the scripted host's frame pacing is a bounded fence wait (the headless analogue of
+vsync; the real window is paced by its Fifo swapchain and only waits for the fence
+while a pick copy is in flight); font fallback and adapter are the host's
+(`--adapter cpu` = WARP, the declared golden adapter). The presented-frame shot (key
+`S`) exists only in a real window; a scripted `S` key is logged as `shot_window_only`
+and takes no shot. Everything the scripted mode cannot read or set is listed in
+docs/phase10-viewer.md §10.3.
