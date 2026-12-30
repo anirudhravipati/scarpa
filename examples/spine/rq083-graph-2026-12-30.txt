@@ -608,3 +608,6 @@ exe_wall_ms=5914.1 exit_code=0
   bench edits-20-move-instance-full-rebuild: p50 227.5 ms; p95 269.9 ms (nearest-rank); max 269.9 ms; runs 10
   edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
 cpu_load_pct_after=1 blood_or_cohort_processes=1
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+# ---- end pass 4 clean ----

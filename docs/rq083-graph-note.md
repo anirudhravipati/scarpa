@@ -198,13 +198,14 @@ QUIET before and after every run, `gpu_use.ps1` exit 0):
 - clean run 2 (cpu_load 3 % before, 0 % after): mixed p50 **12.5** / p95
   **37.8** ms; edit-type p50 **33.6** / p95 **41.8**; move-instance p50 **10.3**
   / p95 **12.5**; control p50 228.6 ms.
+- clean run 3 (cpu_load 1 % before, 1 % after): mixed p50 **13.4** / p95
+  **41.6** ms; edit-type p50 **33.7** / p95 **43.6**; move-instance p50 **11.7**
+  / p95 **13.4**; control p50 235.9 ms.
 
-<!-- PASS4_CLEAN_RUN3 -->
-
-Pass 4 against the RQ-083 targets: edit-type p95 40–42 ms (target ≤ 50 ms,
+Pass 4 against the RQ-083 targets: edit-type p95 40–44 ms (target ≤ 50 ms,
 comfortably under; p50 33–34 ms), move-instance p95 12–14 ms (target ≤ 20 ms),
-20-edit mixed p95 38–39 ms (target ≤ 100 ms; margin target ≤ 85 ms met by
-more than 2×). Equality unchanged: `edits-20 design 35b6dcd368a4 (equals full
+20-edit mixed p95 38–42 ms (target ≤ 100 ms; margin target ≤ 85 ms met by
+about 2×). Equality unchanged: `edits-20 design 35b6dcd368a4 (equals full
 rebuild: yes); first edit-type affected instances 9542; first move-instance
 affected instances 1; applied 20`. A first quiet-watcher attempt at 17:28
 recorded `SKIPPED` (host at 57–100 % from other workers' tests); no timing
@@ -288,7 +289,9 @@ Existing `tests/spine_edit_tests.blood` (4 tests) pass unchanged — the literal
 ## Gates
 
 `blood check --all-errors` ok; `blood lint src tests` 0 findings;
-`blood build -o build\scarpa-spine.exe` ok; targeted tests green (see above).
+`blood build -o build\scarpa-spine.exe` ok; targeted tests green (12/12
+tests/edit_graph_tests.blood at 8d1ac00, 4/4 tests/spine_edit_tests.blood
+unchanged).
 
 ## Not done / deferred
 
