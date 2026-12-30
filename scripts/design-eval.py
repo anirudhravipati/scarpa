@@ -1404,10 +1404,15 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 probs.append('async picker requests %r resolved %r (expected >= 5 resolved)' % (summary.get('picks_requested'), summary.get('picks_resolved')))
             if not summary.get('closed'):
                 probs.append('summary closed is not true after Escape')
-            # the canonical state document is the same one --state takes (fail-closed parse) and echoes the final state
+            # the canonical state document is the same one --state takes (fail-closed parse):
+            # the s06 observer carries the click selection, and the final state has it cleared
+            # by the first Esc (the second Esc closed the session) with the legend collapsed.
+            st6_text = open(os.path.join(d, 's06-click-resolved.state.json'), encoding='utf-8').read()
+            if ('"selected": ["%s"]' % want_item) not in st6_text:
+                probs.append('s06-click-resolved.state.json does not carry the click selection')
             final_state = open(os.path.join(d, 'state.json'), encoding='utf-8').read()
-            if '"legend": "collapsed"' not in final_state or '"selected": ["wall-s-l5/s1/cut/a0+/section-layer/precast-concrete/0/0"]' not in final_state:
-                probs.append('final state.json does not carry the scripted selection/legend')
+            if '"legend": "collapsed"' not in final_state or '"selected": []' not in final_state:
+                probs.append('final state.json does not carry the cleared selection (Esc) / collapsed legend')
             # event log: one record per step, deterministic virtual clock, the actions named
             ev = read_json(d, 'event-log.json')
             if ev.get('schema') != 'scarpa.view.eventlog/1' or len(ev.get('steps', [])) != 26:
