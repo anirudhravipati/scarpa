@@ -580,7 +580,7 @@ creation + font rasterisation + render + readback + PNG):
 | --- | ---: |
 | adapters enumerated (`--adapter-probe`) | AMD Radeon 780M Graphics (integrated, 32.0.31033.3) · NVIDIA GeForce RTX 4050 Laptop GPU (discrete, 32.0.16.1719) · Microsoft Basic Render Driver (cpu / WARP, 10.0.26100.10248) |
 | peak working set (S1, 120 frames) | 294 MB GPU · 175 MB WARP (first milestone measurement; not re-measured in the committed report) |
-| `build/scarpa_viewer.dll` (v1b recording from `ec86f62`; the DLL is not byte-reproducible) | sha256 `335fa7e934c744c68092ec679102726e73cf7b2ce1197a60c25b8ca265b60703`, 6 491 648 B. Viewer-window pass: 7 064 576 B sha256 `a8f0fb8d…` (build at `05851b0`), 7 065 088 B sha256 `faa21083…` (rebuild with the review fixes) |
+| `build/scarpa_viewer.dll` (v1b recording from `ec86f62`; the DLL is not byte-reproducible) | sha256 `335fa7e934c744c68092ec679102726e73cf7b2ce1197a60c25b8ca265b60703`, 6 491 648 B. Viewer-window pass: final review-fix build 7 065 088 B sha256 `faa21083…` (code commit `1147d48`; an earlier build at `05851b0` was 7 064 576 B sha256 `a8f0fb8d…`) |
 | `viewer/lib/scarpa_viewer.lib` | v1b: sha256 `fb80db9a8d29112cce26b86d50188b2d1d015e9d39e33d53cf3184490ff6b6d6`, 2 348 B. Viewer-window pass: sha256 `f30986a273a294a48bdeaf2e95cf626c5c9fe812cc69807b9bd20648755909d7`, 4 464 B |
 | GPU↔CPU pick agreement (non-edge samples, 20 captures) | 11 263 / 11 263 |
 | WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %; S1/S2/S4/S6/E1) | S1 0.0378 %, S2 0.0291 %, S4 0.0000 %, S6 0.0378 %, E1 0.0000 % |

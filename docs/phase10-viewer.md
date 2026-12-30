@@ -31,7 +31,7 @@ supersedes them.
   (all v1b work is in `viewer/src/`, the harness and docs;
   `viewer/Cargo.toml` and `viewer/Cargo.lock` are unchanged against
   `69ee523` — winit was added and dropped within the branch).
-- **Harness (viewer-window pass, code commit `05851b0`):** 58 checks — **58
+- **Harness (viewer-window pass, final code commit `1147d48`, review fixes included):** 58 checks — **58
   passed, 0 failed, 0 NOT IMPLEMENTED — PASS** (59 with `-SensitivityProbe`):
   the 42 Phase 9/9b checks + P10-CLI + P10-01..P10-15. The window pass adds
   **P10-15 (scripted viewer mode, §10.2)**: two byte-identical scripted smoke
@@ -429,7 +429,7 @@ WARP (Microsoft Basic Render Driver, 10.0.26100.10248). Goldens: **WARP**
 
 **Built DLL:** `build/scarpa_viewer.dll` — the **sha256 recorded for this build is not a reproducible identity**: the Rust cdylib is not byte-reproducible (each rebuild gives a new hash), so the DLL is identified by its **source commit**; the goldens are enforced by the pixel comparison in P10-09 and the manifest records the `scarpa` executable's `binary_sha256`. The committed `viewer/lib/scarpa_viewer.lib` (v1b: 2,348 bytes, sha256 `fb80db9a…b6d6`; viewer-window pass: 4,464 bytes, sha256 `f30986a2…09d7`) is the Blood link dependency.
 
-**Which run the table below is.** It is the **v1b recording on a quiet host** (RTX 4050). The committed harness report at the viewer-window-pass code commit `05851b0` (`docs/design-eval/phase10/report.{md,json}`) ran on a shared host under load and records S1 **p50 8.985 ms / p95 12.642 ms** with `load_to_first_frame_ms` **2733.4 ms** — the same capture path, slower host; the pass/fail verdicts are identical.
+**Which run the table below is.** It is the **v1b recording on a quiet host** (RTX 4050). The committed harness report at the viewer-window-pass final code commit `1147d48` (`docs/design-eval/phase10/report.{md,json}`, GPU quiet per `gpu_use.ps1` before and after) records S1 **p50 0.501 ms / p95 0.947 ms** (S4 0.259/0.396, S6 0.510/0.856, B1 0.407/0.587) with `load_to_first_frame_ms` **1797.6 ms** — the same capture path; an earlier report at `05851b0` on a loaded shared host recorded S1 8.985/12.642 ms and 2733.4 ms load (host load, not a code change).
 
 | `--frames 120`, 10 warm-up excluded, 1600×1000 DPR 1, `--adapter gpu` | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls | triangles |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
