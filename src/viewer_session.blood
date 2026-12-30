@@ -26,12 +26,18 @@ pub struct Session {
 }
 
 /// The v1 window input vocabulary (Design Consultant burst §3): left drag
-/// orbits, middle / Shift-drag pans, the wheel zooms anchored at the cursor,
-/// F fits all, R resets, P toggles ortho/perspective, and a transition is a
-/// deterministic progress through the declared curve (interruptible at any
-/// progress, never time-based in this module).
+/// orbits, middle / Shift-drag pans, the wheel zooms anchored at the cursor
+/// through the declared zoom-in limit (`Zoom` applies
+/// `viewer_camera.zoom_at_bounded`: the effective eye stops on the bounding
+/// box of the Scene's evaluated solid geometry grown by 1 % of its diagonal
+/// — at least 1 mm — in both projections, absorbing any notch that would
+/// cross it; zoom-out is never bounded; a session without bounds keeps the
+/// old absolute floors), F fits all, R resets, P toggles ortho/perspective,
+/// and a transition is a deterministic progress through the declared curve
+/// (interruptible at any progress, never time-based in this module).
 /// Evaluated Scene bounds handed to `open` (metres; `has_geometry` false for
-/// an empty model, where the session keeps the default 10 m view unfitted).
+/// an empty model, where the session keeps the default 10 m view unfitted
+/// and the zoom-in limit is not applied).
 @derive(std.Eq, Copy)
 pub struct BoundsRef {
     pub has_geometry: bool,
@@ -89,6 +95,10 @@ pub fn open(direction_x: f64, direction_y: f64, direction_z: f64, bounds: Bounds
 /// Apply one input event. Every handler returns a normalised camera; a
 /// transition interrupted at progress p restarts from the current mid-flight
 /// pose with no jump; `Progress` is the deterministic frame of the curve.
+/// `Zoom` is the one bounded camera step: `viewer_camera.zoom_at_bounded`
+/// with the session's viewport and bounds (the zoom-in limit; below the
+/// limit it is `zoom_at` exactly, at the limit a zoom-in notch leaves the
+/// camera unchanged).
 pub fn apply_input(session: Session, input: Input) -> Session {
     let out = session.clone()
     match input {
@@ -99,7 +109,7 @@ pub fn apply_input(session: Session, input: Input) -> Session {
             out.camera = scarpa.viewer_camera.pan(session.camera, dx_px, dy_px, session.viewport_h)
         },
         .Zoom { notches, x_px, y_px } => {
-            out.camera = scarpa.viewer_camera.zoom_at(session.camera, notches, x_px, y_px, session.viewport_w, session.viewport_h)
+            out.camera = scarpa.viewer_camera.zoom_at_bounded(session.camera, notches, x_px, y_px, session.viewport_w, session.viewport_h, session.has_bounds, session.bounds_lo, session.bounds_hi).camera
         },
         .Fit => {
             if session.has_bounds {

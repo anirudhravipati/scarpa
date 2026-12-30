@@ -469,14 +469,18 @@ fn travel_to(base: scarpa.viewer_session.Session, target: scarpa.viewer_camera.C
 }
 
 /// Any camera motion: cancel a transition at the current pose, drop the
-/// hover identity (its pick refers to the old camera) and ask for a fresh
-/// pick at the hover point.
+/// hover identity (its pick refers to the old camera), ask for a fresh
+/// pick at the hover point and mark the window dirty so the changed view is
+/// painted (a wheel notch, fit, reset and the projection toggle all reach
+/// the window through here; without the mark the real window painted no
+/// frame after a wheel notch or a key until the pointer moved).
 fn camera_moved(ws: WindowSession) -> WindowSession {
     let out = ws.clone()
     out.hover_item = .None
     out.hover_pick = .None
     out.hover_agree = false
     out.transition_elapsed_ms = 0.0
+    out.dirty = true
     match out.hover_point {
         .Some(_) => { out.pick_needed = true },
         .None => { out.pick_needed = false },
@@ -719,13 +723,38 @@ fn on_wheel(ws: WindowSession, scene: WindowScene, x: f64, y: f64, delta_y: f64)
     }
     let vx = x - ws.vp_x
     let vy = y - ws.vp_y
-    let base = cancelled(ws.session)
     let out = ws.clone()
     out.cursor_x = x
     out.cursor_y = y
-    out.session = scarpa.viewer_session.apply_input(base, .Zoom { notches: delta_y, x_px: vx, y_px: vy })
-    out = camera_moved(out)
-    handled(out, "zoom", "notches=${scarpa.viewer_json.number(delta_y)} at ${scarpa.viewer_json.number(vx)}, ${scarpa.viewer_json.number(vy)}")
+    apply_zoom(out, delta_y, vx, vy)
+}
+
+/// The one zoom step shared by the wheel over the viewport and the semantic
+/// `zoom` action: the session input goes through `apply_input(.Zoom)`, which
+/// applies `viewer_camera.zoom_at_bounded` — and the same bounded step is
+/// computed here for the typed log line. Outcomes:
+/// - a zoom-in notch absorbed at the zoom-in limit (the eye is already at
+///   the bounding box of the Scene's evaluated solid geometry grown by 1 %
+///   of its diagonal): the camera is unchanged and the action is the typed
+///   `zoom_at_bound`, detail `notches=<n> at <vx>, <vy> absorbed at the zoom limit`;
+/// - a zoom-in notch that moved and stopped on the box face: action `zoom`,
+///   detail `notches=<n> at <vx>, <vy> (stopped at the zoom limit)`;
+/// - every other step (below the limit, zoom-out, no bounds): action `zoom`,
+///   detail `notches=<n> at <vx>, <vy>` as before.
+fn apply_zoom(ws: WindowSession, notches: f64, vx: f64, vy: f64) -> Handled {
+    let base = cancelled(ws.session)
+    let out = ws.clone()
+    out.session = scarpa.viewer_session.apply_input(base.clone(), .Zoom { notches: notches, x_px: vx, y_px: vy })
+    let step = scarpa.viewer_camera.zoom_at_bounded(base.camera, notches, vx, vy, ws.session.viewport_w, ws.session.viewport_h, ws.session.has_bounds, ws.session.bounds_lo, ws.session.bounds_hi)
+    let detail = "notches=${scarpa.viewer_json.number(notches)} at ${scarpa.viewer_json.number(vx)}, ${scarpa.viewer_json.number(vy)}"
+    let moved = camera_moved(out)
+    if step.absorbed {
+        return handled(moved, "zoom_at_bound", "${detail} absorbed at the zoom limit")
+    }
+    if step.clamped {
+        return handled(moved, "zoom", "${detail} (stopped at the zoom limit)")
+    }
+    handled(moved, "zoom", detail)
 }
 
 priv fn on_key(ws: WindowSession, scene: WindowScene, key: str, pressed: bool, repeat: bool) -> Handled {
@@ -823,12 +852,9 @@ pub fn handle_semantic(ws: WindowSession, scene: WindowScene, action: str, f1: f
         return handled(moved, action, "dx=${scarpa.viewer_json.number(f1)} dy=${scarpa.viewer_json.number(f2)}")
     }
     if action == "zoom" {
-        let base = cancelled(ws.session)
         let out = ws.clone()
-        out.session = scarpa.viewer_session.apply_input(base, .Zoom { notches: f1, x_px: f2, y_px: f3 })
         out.dirty = true
-        let moved = camera_moved(out)
-        return handled(moved, action, "notches=${scarpa.viewer_json.number(f1)} at ${scarpa.viewer_json.number(f2)}, ${scarpa.viewer_json.number(f3)}")
+        return apply_zoom(out, f1, f2, f3)
     }
     handled(ws, "unknown_action", action)
 }
@@ -2482,6 +2508,19 @@ fn smoke_pump(ws: WindowSession, scene: WindowScene, setup: FrameSetup, want_eve
 /// on stdout. Any winit/wgpu/surface failure exits 1 with the typed
 /// `scarpa view for <path>: cannot open window: <reason>` wording and claims
 /// nothing presented.
+///
+/// Before the shot it posts real Win32 input messages to the window HWND and
+/// asserts the view and state changed: a left-drag orbit, a wheel notch, key
+/// P (projection toggle), key L (legend), a left click that selects, and then
+/// (step 7, RQ-037 / P10-17) the principal's zoom-in action: 16 posted wheel
+/// messages in perspective at the viewport centre (one posted
+/// WM_MOUSEWHEEL(120) arrives as three wheel lines, so about 48 notches — the
+/// zoom-in limit at this pose is reached well before the last message), then
+/// one more posted message that must leave the canonical state unchanged. The
+/// smoke asserts the camera stopped at the zoom-in limit (`zoom_in_bound` at
+/// the same local point, computed at runtime), the effective eye is not
+/// inside the Scene bounds (the bounding box of the evaluated solid
+/// geometry), and the extra message was absorbed.
 pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, view_token: str, definition: scarpa.scene.ViewDefinition, opts: WindowOptions) -> u8 needs { std.sys.Stdio, scarpa.viewer_window.ViewerWindow } fails { std.sys.IoError } {
     let scene_attempt = try { window_scene(building, building_path, view_token, definition)? }
     let scene = match scene_attempt {
@@ -2656,17 +2695,61 @@ pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, vie
         inter_code = p7.code
     }
     let selected_after = ws.selected.len()
+    // 7. P10-17 / RQ-037 zoom-in limit (the principal's action: P, then the
+    //    wheel in at a point on the house). After step 6 the projection is
+    //    perspective. One posted WM_MOUSEWHEEL(120) arrives at the handler as
+    //    three wheel lines (measured: 0.9^3 per posted message), so 16 posted
+    //    messages are about 48 notches — far more than the ~14 notches it
+    //    takes to reach the limit at the viewport centre on this pose (~5.4 m
+    //    against ~21 m before). The limit itself is computed at runtime from
+    //    zoom_in_bound at the same local point the handler saw, never
+    //    hard-coded; then one more posted wheel message must leave the
+    //    canonical state unchanged (the notch is absorbed).
+    let persp_zoom_before_m = ws.session.camera.distance_m
+    let persp_zoom_lx = std.f64.round((ws.vp_x + ws.vp_w * 0.5) * dpr_f) / dpr_f - ws.vp_x
+    let persp_zoom_ly = std.f64.round((ws.vp_y + ws.vp_h * 0.5) * dpr_f) / dpr_f - ws.vp_y
+    let persp_zoom_group: u64 = 0
+    while persp_zoom_group < 4 && exit_code == 0 && inter_code == 0 {
+        let persp_zoom_i: u64 = 0
+        while persp_zoom_i < 4 {
+            if ViewerWindow.input(4, cx, cy, 120) == 0 { posted += 1 } else { post_errors += 1 }
+            persp_zoom_i += 1
+        }
+        let pz = smoke_pump(ws, scene, setup, 4, 1, 40)
+        ws = pz.ws
+        inter_events += pz.events
+        inter_painted += pz.painted
+        inter_code = pz.code
+        persp_zoom_group += 1
+    }
+    let persp_zoom_after_m = ws.session.camera.distance_m
+    let persp_zoom_bound_m = scarpa.viewer_camera.zoom_in_bound(ws.session.camera, persp_zoom_lx, persp_zoom_ly, ws.vp_w, ws.vp_h, ws.session.has_bounds, ws.session.bounds_lo, ws.session.bounds_hi)
+    let persp_zoom_eye = scarpa.viewer_camera.zoom_effective_eye(ws.session.camera)
+    let persp_zoom_eye_inside = persp_zoom_eye.x > ws.session.bounds_lo.x && persp_zoom_eye.x < ws.session.bounds_hi.x && persp_zoom_eye.y > ws.session.bounds_lo.y && persp_zoom_eye.y < ws.session.bounds_hi.y && persp_zoom_eye.z > ws.session.bounds_lo.z && persp_zoom_eye.z < ws.session.bounds_hi.z
+    let persp_zoom_hash = state_hash_of(ws)
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(4, cx, cy, 120) == 0 { posted += 1 } else { post_errors += 1 }
+        let p8 = smoke_pump(ws, scene, setup, 1, 1, 30)
+        ws = p8.ws
+        inter_events += p8.events
+        inter_painted += p8.painted
+        inter_code = p8.code
+    }
+    let persp_zoom_extra_notch_noop = state_hash_of(ws) == persp_zoom_hash
+    let persp_zoom_at_bound = scarpa.viewer_camera.zoom_at_bound(ws.session.camera, persp_zoom_lx, persp_zoom_ly, ws.vp_w, ws.vp_h, ws.session.has_bounds, ws.session.bounds_lo, ws.session.bounds_hi)
+    let persp_zoom_converged = std.f64.abs(persp_zoom_after_m - persp_zoom_bound_m) <= 0.001
+    let persp_zoom_ok = persp_zoom_after_m >= persp_zoom_bound_m - 0.001 && persp_zoom_converged && persp_zoom_at_bound && !persp_zoom_eye_inside && persp_zoom_extra_notch_noop && persp_zoom_after_m < persp_zoom_before_m
     let hash_after = state_hash_of(ws)
     let dyaw = yaw_after - yaw_before
     let dyaw_abs = if dyaw < 0.0 { -dyaw } else { dyaw }
     let dortho = ortho_before - ortho_after_wheel
     let legend_toggled = legend_after != legend_before
-    let interaction_ok = inter_code == 0 && post_errors == 0 && dyaw_abs >= 5.0 && dortho > 0.0 && proj_after != proj_before && legend_toggled
+    let interaction_ok = inter_code == 0 && post_errors == 0 && dyaw_abs >= 5.0 && dortho > 0.0 && proj_after != proj_before && legend_toggled && persp_zoom_ok
     if exit_code == 0 && !interaction_ok {
-        std.sys.Stdio.eprintln("scarpa view for ${building_path}: window-smoke interaction: the posted Win32 input did not change the view as expected (yaw ${scarpa.viewer_json.number(yaw_before)} -> ${scarpa.viewer_json.number(yaw_after)}, ortho ${scarpa.viewer_json.number(ortho_before)} -> ${scarpa.viewer_json.number(ortho_after_wheel)}, projection ${proj_before} -> ${proj_after}, legend collapsed ${legend_before} -> ${legend_after}, posted ${posted}, post_errors ${post_errors}, events ${inter_events}, painted ${inter_painted}, code ${inter_code})")
+        std.sys.Stdio.eprintln("scarpa view for ${building_path}: window-smoke interaction: the posted Win32 input did not change the view as expected (yaw ${scarpa.viewer_json.number(yaw_before)} -> ${scarpa.viewer_json.number(yaw_after)}, ortho ${scarpa.viewer_json.number(ortho_before)} -> ${scarpa.viewer_json.number(ortho_after_wheel)}, projection ${proj_before} -> ${proj_after}, legend collapsed ${legend_before} -> ${legend_after}, posted ${posted}, post_errors ${post_errors}, events ${inter_events}, painted ${inter_painted}, code ${inter_code}, persp zoom ${scarpa.viewer_json.number(persp_zoom_before_m)} -> ${scarpa.viewer_json.number(persp_zoom_after_m)} limit ${scarpa.viewer_json.number(persp_zoom_bound_m)} at_bound ${persp_zoom_at_bound} converged ${persp_zoom_converged} eye_inside ${persp_zoom_eye_inside} extra_notch_noop ${persp_zoom_extra_notch_noop})")
         exit_code = 1
     }
-    let interaction_json = "{\"ok\": ${if interaction_ok { "true" } else { "false" }}, \"posted\": ${posted}, \"post_errors\": ${post_errors}, \"events\": ${inter_events}, \"painted\": ${inter_painted}, \"yaw_before_deg\": ${scarpa.viewer_json.number(yaw_before)}, \"yaw_after_deg\": ${scarpa.viewer_json.number(yaw_after)}, \"pitch_before_deg\": ${scarpa.viewer_json.number(pitch_before)}, \"pitch_after_deg\": ${scarpa.viewer_json.number(pitch_after_drag)}, \"ortho_before_m\": ${scarpa.viewer_json.number(ortho_before)}, \"ortho_after_wheel_m\": ${scarpa.viewer_json.number(ortho_after_wheel)}, \"projection_before\": ${scarpa.viewer_json.quote(proj_before)}, \"projection_after\": ${scarpa.viewer_json.quote(proj_after)}, \"legend_collapsed_before\": ${if legend_before { "true" } else { "false" }}, \"legend_collapsed_after\": ${if legend_after { "true" } else { "false" }}, \"selected_after\": ${selected_after}, \"state_hash_before\": ${scarpa.viewer_json.quote(hash_before)}, \"state_hash_after\": ${scarpa.viewer_json.quote(hash_after)}}"
+    let interaction_json = "{\"ok\": ${if interaction_ok { "true" } else { "false" }}, \"posted\": ${posted}, \"post_errors\": ${post_errors}, \"events\": ${inter_events}, \"painted\": ${inter_painted}, \"yaw_before_deg\": ${scarpa.viewer_json.number(yaw_before)}, \"yaw_after_deg\": ${scarpa.viewer_json.number(yaw_after)}, \"pitch_before_deg\": ${scarpa.viewer_json.number(pitch_before)}, \"pitch_after_deg\": ${scarpa.viewer_json.number(pitch_after_drag)}, \"ortho_before_m\": ${scarpa.viewer_json.number(ortho_before)}, \"ortho_after_wheel_m\": ${scarpa.viewer_json.number(ortho_after_wheel)}, \"projection_before\": ${scarpa.viewer_json.quote(proj_before)}, \"projection_after\": ${scarpa.viewer_json.quote(proj_after)}, \"legend_collapsed_before\": ${if legend_before { "true" } else { "false" }}, \"legend_collapsed_after\": ${if legend_after { "true" } else { "false" }}, \"selected_after\": ${selected_after}, \"persp_zoom_before_m\": ${scarpa.viewer_json.number(persp_zoom_before_m)}, \"persp_zoom_after_m\": ${scarpa.viewer_json.number(persp_zoom_after_m)}, \"persp_zoom_bound_m\": ${scarpa.viewer_json.number(persp_zoom_bound_m)}, \"persp_zoom_converged\": ${if persp_zoom_converged { "true" } else { "false" }}, \"persp_zoom_at_bound\": ${if persp_zoom_at_bound { "true" } else { "false" }}, \"persp_zoom_eye_inside\": ${if persp_zoom_eye_inside { "true" } else { "false" }}, \"persp_zoom_extra_notch_noop\": ${if persp_zoom_extra_notch_noop { "true" } else { "false" }}, \"state_hash_before\": ${scarpa.viewer_json.quote(hash_before)}, \"state_hash_after\": ${scarpa.viewer_json.quote(hash_after)}}"
     let shot_png = if opts.smoke_png.len() > 0 { opts.smoke_png.clone() } else { "window-smoke.png" }
     let shot_sidecar = "${shot_png}.shot.json"
     let shot_ok = false

@@ -1808,10 +1808,13 @@ def viewer_capture(exe, dirpath, st, adapter='cpu', frames=None, prefix='', stat
 # documents so the positive controls (a blank PNG, a truncated PNG) exercise
 # the same code. A real window needs the desktop session this harness runs in.
 
-def window_png_problems(path, sidecar, summary, Image):
-    """Problems of one presented smoke shot PNG + its sidecar + summary line
-    (the pure predicate; the positive controls feed it a blank / truncated
-    PNG). Returns (problems, stats)."""
+def png_content_problems(path, Image):
+    """Content predicate of one viewer shot PNG (pure over the file; P10-16
+    and P10-17 share it, and the positive controls feed it a blank /
+    chrome-only / truncated PNG). Decodes the PNG and requires >= 8 distinct
+    colours, no single colour over 98 % of the pixels, and >= 1 % saturated
+    (model material) pixels — the chrome is unsaturated, so a frame that
+    draws only chrome has ~0 % saturated pixels. Returns (problems, stats)."""
     probs = []
     stats = {}
     if not os.path.exists(path):
@@ -1822,14 +1825,6 @@ def window_png_problems(path, sidecar, summary, Image):
     except Exception as exc:  # noqa: BLE001 — a truncated PNG lands here
         return ['shot PNG does not decode: %s' % exc], stats
     w, h = im.size
-    sidecar = sidecar or {}
-    host = (summary or {}).get('host') or {}
-    if [w, h] != sidecar.get('window_rect_px'):
-        probs.append('PNG size %r != sidecar window_rect_px %r' % ([w, h], sidecar.get('window_rect_px')))
-    if [w, h] != host.get('size_px'):
-        probs.append('PNG size %r != host size_px %r' % ([w, h], host.get('size_px')))
-    if w < 320 or h < 200:
-        probs.append('PNG size %dx%d is below the 320x200 minimum' % (w, h))
     rgb = im.convert('RGB')
     total = max(1, w * h)
     colors = rgb.getcolors(maxcolors=1 << 20)
@@ -1858,6 +1853,69 @@ def window_png_problems(path, sidecar, summary, Image):
         probs.append('PNG is %.2f %% one colour (blank)' % (100.0 * majority / total))
     if sat_pct < 1.0:
         probs.append('PNG has %.2f %% saturated (model material) pixels (need >= 1 %%): the building is not drawn' % sat_pct)
+    return probs, stats
+
+
+def png_content_controls(base, png, rect, Image, predicate):
+    """The positive controls of a shot's PNG content predicate, built in
+    `base` and run through `predicate(path) -> (problems, stats)` (the same
+    predicate the real shot goes through). Returns (controls, problems):
+    `controls` carries control_blank_flagged / control_blank_problems,
+    control_chrome_flagged / control_chrome_problems and
+    control_truncated_flagged / control_truncated_problems; `problems` lists
+    any control that was NOT flagged (the check fails closed)."""
+    controls = {}
+    problems = []
+    # a flat (blank) PNG of the same size and a truncated file must both be
+    # flagged.
+    blank = os.path.join(base, 'control-blank.png')
+    Image.new('RGB', tuple(rect), (241, 238, 231)).save(blank)
+    blank_probs, _ = predicate(blank)
+    controls['control_blank_flagged'] = len(blank_probs) > 0
+    controls['control_blank_problems'] = blank_probs
+    if not controls['control_blank_flagged']:
+        problems.append('positive control: a blank PNG was not flagged (%r)' % blank_probs)
+    # a chrome-only frame (field + a white strip, no model colours) is not
+    # blank but must be flagged by the saturated-pixel content check.
+    chrome = os.path.join(base, 'control-chrome-only.png')
+    cim = Image.new('RGB', tuple(rect), (241, 238, 231))
+    from PIL import ImageDraw
+    ImageDraw.Draw(cim).rectangle([0, 0, rect[0] - 1, 40], fill=(255, 255, 255))
+    cim.save(chrome)
+    chrome_probs, _ = predicate(chrome)
+    controls['control_chrome_flagged'] = any('saturated' in p for p in chrome_probs)
+    controls['control_chrome_problems'] = chrome_probs
+    if not controls['control_chrome_flagged']:
+        problems.append('positive control: a chrome-only PNG (no model) was not flagged (%r)' % chrome_probs)
+    trunc = os.path.join(base, 'control-truncated.png')
+    raw = open(png, 'rb').read() if os.path.exists(png) else b''
+    open(trunc, 'wb').write(raw[:64])
+    trunc_probs, _ = predicate(trunc)
+    controls['control_truncated_flagged'] = len(trunc_probs) > 0
+    controls['control_truncated_problems'] = trunc_probs
+    if not controls['control_truncated_flagged']:
+        problems.append('positive control: a truncated PNG was not flagged')
+    return controls, problems
+
+
+def window_png_problems(path, sidecar, summary, Image):
+    """Problems of one presented smoke shot PNG + its sidecar + summary line
+    (the pure predicate; the positive controls feed it a blank / truncated
+    PNG). The PNG size must equal the sidecar's window_rect_px and the host's
+    size_px and be at least 320x200; the pixels go through
+    `png_content_problems`. Returns (problems, stats)."""
+    probs, stats = png_content_problems(path, Image)
+    if 'size' not in stats:
+        return probs, stats  # missing or undecodable: nothing left to measure
+    w, h = stats['size']
+    sidecar = sidecar or {}
+    host = (summary or {}).get('host') or {}
+    if [w, h] != sidecar.get('window_rect_px'):
+        probs.insert(0, 'PNG size %r != sidecar window_rect_px %r' % ([w, h], sidecar.get('window_rect_px')))
+    if [w, h] != host.get('size_px'):
+        probs.insert(0, 'PNG size %r != host size_px %r' % ([w, h], host.get('size_px')))
+    if w < 320 or h < 200:
+        probs.insert(0, 'PNG size %dx%d is below the 320x200 minimum' % (w, h))
     return probs, stats
 
 
@@ -1941,6 +1999,22 @@ def viewer_window_smoke_job(exe, out):
             probs.append('interaction key L did not toggle the legend (%r -> %r)' % (inter.get('legend_collapsed_before'), inter.get('legend_collapsed_after')))
         if inter.get('state_hash_before') == inter.get('state_hash_after'):
             probs.append('interaction did not change the canonical state hash')
+        # step 7 (RQ-037 / P10-17): the wheel in to the zoom-in limit in
+        # perspective at the viewport centre, then one more posted wheel
+        # message that must be absorbed (the canonical state stays the same).
+        if inter.get('persp_zoom_at_bound') is not True:
+            probs.append('interaction persp_zoom_at_bound %r (the posted wheel-in did not reach the zoom-in limit)' % inter.get('persp_zoom_at_bound'))
+        if inter.get('persp_zoom_eye_inside') is not False:
+            probs.append('interaction persp_zoom_eye_inside %r (the eye must stay outside the bare Scene bounds)' % inter.get('persp_zoom_eye_inside'))
+        if inter.get('persp_zoom_extra_notch_noop') is not True:
+            probs.append('interaction persp_zoom_extra_notch_noop %r (a further wheel message changed the state at the limit)' % inter.get('persp_zoom_extra_notch_noop'))
+        zafter = inter.get('persp_zoom_after_m')
+        zbound = inter.get('persp_zoom_bound_m')
+        zbefore = inter.get('persp_zoom_before_m')
+        if not isinstance(zafter, (int, float)) or not isinstance(zbound, (int, float)) or abs(zafter - zbound) > 1e-3:
+            probs.append('interaction persp_zoom after %r != bound %r (within 1e-3)' % (zafter, zbound))
+        if not isinstance(zbefore, (int, float)) or not isinstance(zafter, (int, float)) or not zafter < zbefore:
+            probs.append('interaction persp_zoom did not move inward (%r -> %r)' % (zbefore, zafter))
         if host.get('mode') != 'window' or host.get('created') is not True:
             probs.append('host mode/created %r/%r %r' % (host.get('mode'), host.get('created'), host.get('create_error')))
         if host.get('format') not in ('rgba8unorm', 'bgra8unorm'):
@@ -1976,36 +2050,345 @@ def viewer_window_smoke_job(exe, out):
         png_probs, stats = window_png_problems(png, sidecar, summary, Image)
         info['png_stats'] = stats
         probs.extend(png_probs)
-        # positive controls through the same predicate: a flat (blank) PNG of
-        # the same size and a truncated file must both be flagged.
+        # positive controls through the same predicate: a blank PNG, a
+        # chrome-only PNG (no model colours) and a truncated copy of the shot.
         rect = sidecar.get('window_rect_px') or [640, 400]
-        blank = os.path.join(base, 'control-blank.png')
-        Image.new('RGB', tuple(rect), (241, 238, 231)).save(blank)
-        blank_probs, _ = window_png_problems(blank, sidecar, summary, Image)
-        info['control_blank_flagged'] = len(blank_probs) > 0
-        info['control_blank_problems'] = blank_probs
-        if not info['control_blank_flagged']:
-            probs.append('positive control: a blank PNG was not flagged (%r)' % blank_probs)
-        # a chrome-only frame (field + a white strip, no model colours) is not
-        # blank but must be flagged by the saturated-pixel content check.
-        chrome = os.path.join(base, 'control-chrome-only.png')
-        cim = Image.new('RGB', tuple(rect), (241, 238, 231))
-        from PIL import ImageDraw
-        ImageDraw.Draw(cim).rectangle([0, 0, rect[0] - 1, 40], fill=(255, 255, 255))
-        cim.save(chrome)
-        chrome_probs, _ = window_png_problems(chrome, sidecar, summary, Image)
-        info['control_chrome_flagged'] = any('saturated' in p for p in chrome_probs)
-        info['control_chrome_problems'] = chrome_probs
-        if not info['control_chrome_flagged']:
-            probs.append('positive control: a chrome-only PNG (no model) was not flagged (%r)' % chrome_probs)
-        trunc = os.path.join(base, 'control-truncated.png')
-        raw = open(png, 'rb').read() if os.path.exists(png) else b''
-        open(trunc, 'wb').write(raw[:64])
-        trunc_probs, _ = window_png_problems(trunc, sidecar, summary, Image)
-        info['control_truncated_flagged'] = len(trunc_probs) > 0
-        info['control_truncated_problems'] = trunc_probs
-        if not info['control_truncated_flagged']:
-            probs.append('positive control: a truncated PNG was not flagged')
+        controls, control_probs = png_content_controls(base, png, rect, Image, lambda cpath: window_png_problems(cpath, sidecar, summary, Image))
+        info.update(controls)
+        probs.extend(control_probs)
+    return info
+
+
+# ------------------------------------------------ zoom-in limit (P10-17) ----
+# RQ-037 / RQ-181 zoom-in limit. The declared rule (docs/phase10-window-contract.md
+# §3): the eye never goes inside the bounding box of the Scene's evaluated
+# solid geometry (the Scene bounds, the same box fit-all frames) grown by 1 %
+# of its diagonal (at least 1 mm). The effective eye distance D is the
+# perspective distance_m or, in ortho, ortho_height_m / (2 tan 22.5 deg). The
+# wheel walks the eye along the line from the cursor anchor A (the world point
+# on the target plane under the cursor) to the effective eye E; a step that
+# would cross the box is applied only as far as the face, and a further notch
+# moves nothing (logged `zoom_at_bound`). `zoom_bound_py` recomputes the bound
+# independently in Python from a manifest's Scene bounds and one observed
+# canonical camera, so P10-17 does not trust the Blood code it checks.
+
+def _zm_sub(a, b):
+    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+
+
+def _zm_add(a, b):
+    return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+
+
+def _zm_scale(a, k):
+    return [a[0] * k, a[1] * k, a[2] * k]
+
+
+def _zm_dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _zm_cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _zm_len(a):
+    return math.sqrt(_zm_dot(a, a))
+
+
+def _zm_unit(a):
+    n = _zm_len(a)
+    return [0.0, 0.0, 0.0] if n <= 1e-12 else [a[0] / n, a[1] / n, a[2] / n]
+
+
+def zoom_bound_py(bounds, camera, vw, vh, x_px, y_px):
+    """Independent Python evaluation of the declared zoom-in limit (RQ-037)
+    from the manifest Scene bounds (`min`/`max`, metres) and one observed
+    canonical camera (the 6-decimal state echo: `target_m`, `yaw_deg`,
+    `pitch_deg`, `distance_m`, and either `fov_deg` for perspective or
+    `ortho_height_m` for ortho). The effective eye distance D is distance_m
+    (perspective) or ortho_height_m / (2 tan 22.5 deg) (ortho); the effective
+    focal length F is (vh / 2) / tan(fov / 2) — for ortho the equivalent
+    perspective camera at distance D has the ortho target-depth pixel scale
+    (F = (vh / 2) / tan(22.5 deg)). The anchor is
+    target + right ((x - w/2) D / F) + up ((h/2 - y) D / F), the effective eye
+    E = target + dir D; the segment anchor -> E is clipped against
+    [lo - m, hi + m], m = max(1 % of the diagonal, 1 mm): kmax is the slab
+    exit parameter clamped to [0, 1] (1 when E is inside/on the box, 0 when
+    the segment misses), bound = kmax D, and target_at_bound re-anchors the
+    cursor at the bound. Returns a dict of every intermediate value."""
+    lo = list(bounds['min'])
+    hi = list(bounds['max'])
+    diagonal = _zm_len(_zm_sub(hi, lo))
+    margin = max(0.01 * diagonal, 0.001)
+    target = list(camera['target_m'])
+    yaw = math.radians(camera['yaw_deg'])
+    pitch = math.radians(max(-89.0, min(89.0, camera['pitch_deg'])))
+    cp = math.cos(pitch)
+    direction = [cp * math.sin(yaw), -cp * math.cos(yaw), math.sin(pitch)]
+    fwd = [-direction[0], -direction[1], -direction[2]]
+    right = _zm_unit(_zm_cross(fwd, [0.0, 0.0, 1.0]))
+    up = _zm_unit(_zm_cross(right, fwd))
+    ortho = 'fov_deg' not in camera
+    if ortho:
+        d = camera['ortho_height_m'] / (2.0 * math.tan(math.radians(22.5)))
+        focal = (vh * 0.5) / math.tan(math.radians(22.5))
+    else:
+        d = camera['distance_m']
+        focal = (vh * 0.5) / math.tan(math.radians(camera['fov_deg']) * 0.5)
+    scale = focal / d if d > 0 else 0.0
+    anchor = _zm_add(_zm_add(target, _zm_scale(right, (x_px - vw * 0.5) / scale)), _zm_scale(up, (vh * 0.5 - y_px) / scale))
+    eye = _zm_add(target, _zm_scale(direction, d))
+    bmin = [lo[i] - margin for i in range(3)]
+    bmax = [hi[i] + margin for i in range(3)]
+    dd = _zm_sub(eye, anchor)
+    tmin, tmax = 0.0, 1.0
+    hit = True
+    for i in range(3):
+        if abs(dd[i]) <= 1e-12:
+            if anchor[i] < bmin[i] or anchor[i] > bmax[i]:
+                hit = False
+                break
+        else:
+            t1 = (bmin[i] - anchor[i]) / dd[i]
+            t2 = (bmax[i] - anchor[i]) / dd[i]
+            if t1 > t2:
+                t1, t2 = t2, t1
+            tmin = max(tmin, t1)
+            tmax = min(tmax, t2)
+            if tmin > tmax:
+                hit = False
+                break
+    kmax = max(0.0, min(1.0, tmax)) if hit else 0.0
+    bound = kmax * d
+    target_at_bound = None
+    if bound > 0:
+        scale_bound = focal / bound
+        target_at_bound = _zm_sub(_zm_add(anchor, _zm_scale(right, -(x_px - vw * 0.5) / scale_bound)), _zm_scale(up, (vh * 0.5 - y_px) / scale_bound))
+    return {'diagonal_m': diagonal, 'margin_m': margin, 'direction': direction, 'right': right, 'up': up,
+            'focal_px': focal, 'd_m': d, 'scale_px_per_m': scale, 'anchor': anchor, 'eye': eye,
+            'kmax': kmax, 'bound_m': bound, 'target_at_bound': target_at_bound}
+
+
+def viewer_eye_inside(lo, hi, eye):
+    return lo[0] < eye[0] < hi[0] and lo[1] < eye[1] < hi[1] and lo[2] < eye[2] < hi[2]
+
+
+def viewer_eye_face_distance(lo, hi, margin, eye):
+    faces = [abs(eye[0] - (lo[0] - margin)), abs(eye[0] - (hi[0] + margin)),
+             abs(eye[1] - (lo[1] - margin)), abs(eye[1] - (hi[1] + margin)),
+             abs(eye[2] - (lo[2] - margin)), abs(eye[2] - (hi[2] + margin))]
+    return min(faces)
+
+
+def viewer_zoom_bound_job(out, exe):
+    """P10-17 zoom-in limit (RQ-037, RQ-181): runs the committed scenario
+    `examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json` on
+    ordinary-house 640x400 WARP (perspective, the wheel in at one point,
+    1 notch in then out, 3-notch groups to the limit, more notches absorbed,
+    P to ortho at the limit, an ortho notch out, P back), reads one capture
+    manifest for the Scene bounds, recomputes the declared bound in Python
+    from the bounds + the observed pre-stop camera + the cursor, checks the
+    committed expects, the event log actions, the eye on the grown box face,
+    the ortho height and the P round trip, and the offscreen bound shot's PNG
+    content with blank / chrome-only / truncated positive controls. Writes
+    `<out>/viewer/zoom-bound/zoom-bound-evidence.json`. Returns the info dict
+    (exit, ms, problems, the numbers for the observed string, evidence_path)."""
+    base = os.path.join(out, 'viewer', 'zoom-bound')
+    shutil.rmtree(base, ignore_errors=True)
+    os.makedirs(base, exist_ok=True)
+    run_dir = os.path.join(base, 'run')
+    os.makedirs(run_dir, exist_ok=True)
+    probs = []
+    info = {'exit': None, 'ms': 0, 'problems': probs, 'base': base, 'run_dir': run_dir, 'evidence_path': ''}
+    scenario = 'examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json'
+    argv = [exe, 'view', 'examples/ordinary-house.scarpa', 'axonometric', '--script', scenario,
+            '--out', run_dir, '--size', '640x400', '--dpr', '1', '--adapter', 'cpu']
+    proc, ms = run(argv, timeout=600)
+    stderr = proc.stderr.decode('utf-8', 'replace')
+    stdout = proc.stdout.decode('utf-8', 'replace')
+    info['exit'] = proc.returncode
+    info['ms'] = int(ms)
+    if proc.returncode != 0:
+        probs.append('zoom-in-bound scenario exit %d: %s' % (proc.returncode, (stderr or stdout)[-300:]))
+    if stderr.strip():
+        probs.append('zoom-in-bound scenario stderr not empty: %r' % stderr[-300:])
+
+    def rj(path):
+        with open(path, encoding='utf-8') as fh:
+            return json.load(fh)
+
+    need_files = ['summary.json', 'event-log.json', 'z01-persp.state.json', 'r02-out.state.json',
+                  'g1.state.json', 'g2.state.json', 'g3.state.json', 'g4.state.json', 'g5.state.json', 'g6.state.json',
+                  'o1-ortho.state.json', 'o2-ortho-in.state.json', 'o3-ortho-out.state.json', 'o4-persp.state.json',
+                  'o5-persp-in.state.json', 's-bound.png', 's-bound.png.shot.json']
+    missing = [n for n in need_files if not os.path.exists(os.path.join(run_dir, n))]
+    if missing:
+        probs.append('zoom-in-bound artefacts missing: %s' % missing[:8])
+        return info
+    summary = rj(os.path.join(run_dir, 'summary.json'))
+    info['summary'] = {k: summary.get(k) for k in ('frames_used', 'steps', 'expects_checked', 'closed', 'sync_waits', 'fence_waits')}
+    if not isinstance(summary.get('expects_checked'), int) or summary.get('expects_checked', 0) <= 0:
+        probs.append('summary expects_checked %r (the scenario pinned no expects)' % summary.get('expects_checked'))
+    if summary.get('closed') is not False:
+        probs.append('summary closed %r (the scenario does not close the session)' % summary.get('closed'))
+    # one capture for the Scene bounds (the manifest of the same building/view)
+    bounds_png = os.path.join(base, 'bounds.png')
+    bounds_man = os.path.join(base, 'bounds.manifest.json')
+    bargv = [exe, 'view', 'examples/ordinary-house.scarpa', '--state', os.path.join(run_dir, 'r02-out.state.json'),
+             '--capture-png', bounds_png, '--capture-manifest', bounds_man,
+             '--size', '640x400', '--dpr', '1', '--adapter', 'cpu', '--frames', '1']
+    bproc, _bms = run(bargv, timeout=600)
+    if bproc.returncode != 0 or not os.path.exists(bounds_man):
+        probs.append('bounds manifest capture failed (exit %d): %s' % (bproc.returncode, bproc.stderr.decode('utf-8', 'replace')[-200:]))
+        return info
+    man = rj(bounds_man)
+    bounds = (man.get('scene') or {}).get('bounds_m') or {}
+    if bounds.get('has_geometry') is not True or not bounds.get('min') or not bounds.get('max'):
+        probs.append('manifest scene.bounds_m %r (expected has_geometry true with min/max)' % (bounds,))
+        return info
+    lo = [float(v) for v in bounds['min']]
+    hi = [float(v) for v in bounds['max']]
+    info['bounds_m'] = bounds
+
+    def cam_of(name):
+        return rj(os.path.join(run_dir, name + '.state.json'))['camera']
+
+    z01 = cam_of('z01-persp')
+    vw, vh = 640.0, 296.0
+    cx, cy = 400.0, 244.0
+    py = zoom_bound_py(bounds, z01, vw, vh, cx, cy)
+    info['bound_m'] = py['bound_m']
+    info['diagonal_m'] = py['diagonal_m']
+    info['margin_m'] = py['margin_m']
+    pinned_bound = 8.690777
+    if abs(py['bound_m'] - pinned_bound) > 1e-3:
+        probs.append('recomputed bound %.6f != pinned %.6f' % (py['bound_m'], pinned_bound))
+    if abs(py['margin_m'] - 0.01 * py['diagonal_m']) > 1e-4:
+        probs.append('margin %.6f != 0.01 * diagonal %.6f' % (py['margin_m'], py['diagonal_m']))
+    # the observed distances per group
+    observed = {}
+    for name in ('z01-persp', 'r02-out', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6'):
+        observed[name] = cam_of(name)['distance_m']
+    info['observed_distances_m'] = observed
+    if abs(observed['g4'] - py['bound_m']) > 1e-3:
+        probs.append('g4 distance %.6f != recomputed bound %.6f' % (observed['g4'], py['bound_m']))
+    # steps below the limit stay the exact 0.9^(3k) anchored steps
+    d0 = z01['distance_m']
+    for k, name in ((1, 'g1'), (2, 'g2'), (3, 'g3')):
+        want = d0 * (0.9 ** (3 * k))
+        if abs(observed[name] - want) > 1e-3:
+            probs.append('%s distance %.6f != pre-stop distance * 0.9^%d = %.6f' % (name, observed[name], 3 * k, want))
+    # the three stop states are the same camera
+    c4, c5, c6 = cam_of('g4'), cam_of('g5'), cam_of('g6')
+    info['target_at_g4'] = c4['target_m']
+    if not (c4 == c5 == c6):
+        probs.append('g4/g5/g6 cameras differ: %r / %r / %r' % (c4, c5, c6))
+    # the target at g4 is the cursor anchor re-anchored at the bound
+    if py['target_at_bound'] is not None:
+        for i, axis in enumerate(('x', 'y', 'z')):
+            if abs(c4['target_m'][i] - py['target_at_bound'][i]) > 1e-3:
+                probs.append('g4 target[%s] %.6f != anchor-line target at the bound %.6f' % (axis, c4['target_m'][i], py['target_at_bound'][i]))
+    else:
+        probs.append('recomputed bound is 0: the zoom line misses the grown box')
+    # the eye at g4
+    c4_py = zoom_bound_py(bounds, c4, vw, vh, cx, cy)
+    eye_inside = viewer_eye_inside(lo, hi, c4_py['eye'])
+    face_distance = viewer_eye_face_distance(lo, hi, py['margin_m'], c4_py['eye'])
+    info['eye_at_bound'] = c4_py['eye']
+    info['eye_inside_bare_bounds'] = eye_inside
+    info['eye_face_distance_m'] = face_distance
+    if eye_inside:
+        probs.append('the eye at g4 is strictly inside the bare Scene bounds: %r' % (c4_py['eye'],))
+    if face_distance > 2e-3:
+        probs.append('the eye at g4 is %.6f m from the nearest grown box face (need <= 2e-3: it stops on the face)' % face_distance)
+    # the event log: g4 clamped, g5/g6/o2 absorbed (zoom_at_bound)
+    ev = rj(os.path.join(run_dir, 'event-log.json'))
+    steps = ev.get('steps', [])
+    by_id = {st.get('id'): st for st in steps}
+    actions = [{'index': st.get('index'), 'id': st.get('id'), 'action': st.get('action'), 'detail': st.get('detail')} for st in steps]
+    info['actions'] = actions
+    if (by_id.get('g4-wheel') or {}).get('action') != 'zoom' or 'stopped at the zoom limit' not in ((by_id.get('g4-wheel') or {}).get('detail') or ''):
+        probs.append('g4-wheel is not logged as a zoom stopped at the limit: %r' % (by_id.get('g4-wheel'),))
+    if not any(st.get('action') == 'zoom' and 'stopped at the zoom limit' in (st.get('detail') or '') for st in steps):
+        probs.append('no event-log step carries the zoom detail "stopped at the zoom limit"')
+    for name in ('g5-wheel', 'g6-wheel', 'o2-wheel'):
+        if (by_id.get(name) or {}).get('action') != 'zoom_at_bound':
+            probs.append('%s is not logged as zoom_at_bound: %r' % (name, by_id.get(name)))
+    clamped_steps = [st['id'] for st in actions if st['action'] == 'zoom' and 'stopped at the zoom limit' in (st['detail'] or '')]
+    absorbed_steps = [st for st in actions if st['action'] == 'zoom_at_bound']
+    info['clamped_steps'] = clamped_steps
+    info['absorbed_steps'] = absorbed_steps
+    # ortho at the limit and the P round trip
+    o1 = cam_of('o1-ortho')
+    o2 = cam_of('o2-ortho-in')
+    o3 = cam_of('o3-ortho-out')
+    o4 = cam_of('o4-persp')
+    o5 = cam_of('o5-persp-in')
+    want_ortho = 2.0 * math.tan(math.radians(22.5)) * py['bound_m']
+    info['ortho'] = {'o1_ortho_height_m': o1.get('ortho_height_m'), 'expected_ortho_height_m': want_ortho,
+                     'o2_camera_equals_o1': o2 == o1, 'o3_ortho_height_m': o3.get('ortho_height_m'),
+                     'o4_distance_m': o4.get('distance_m'), 'expected_o4_distance_m': py['bound_m'] / 0.9,
+                     'o5_distance_m': o5.get('distance_m'), 'o5_camera_equals_g4': {k: o5.get(k) for k in ('target_m', 'yaw_deg', 'pitch_deg', 'distance_m', 'fov_deg')} == {k: c4.get(k) for k in ('target_m', 'yaw_deg', 'pitch_deg', 'distance_m', 'fov_deg')}}
+    if abs(o1.get('ortho_height_m', 0.0) - want_ortho) > 1e-3:
+        probs.append('o1-ortho ortho_height_m %r != 2 tan(22.5 deg) * bound %.6f' % (o1.get('ortho_height_m'), want_ortho))
+    if o2 != o1:
+        probs.append('o2-ortho-in moved the ortho camera at the limit: %r != %r' % (o2, o1))
+    if abs(o4.get('distance_m', 0.0) - py['bound_m'] / 0.9) > 1e-3:
+        probs.append('o4-persp distance_m %r != bound / 0.9 %.6f' % (o4.get('distance_m'), py['bound_m'] / 0.9))
+    if not info['ortho']['o5_camera_equals_g4']:
+        probs.append('o5-persp-in camera %r != the stopped g4 camera %r' % (o5, c4))
+    # the bound shot: PNG content + sidecar + positive controls
+    Image = pillow()
+    shot_png = os.path.join(run_dir, 's-bound.png')
+    sidecar = rj(os.path.join(run_dir, 's-bound.png.shot.json'))
+    if sidecar.get('kind') != 'offscreen' or sidecar.get('presented') is not False:
+        probs.append('s-bound sidecar kind/presented %r/%r (a scripted shot is offscreen, never presented)' % (sidecar.get('kind'), sidecar.get('presented')))
+    png_probs, stats = png_content_problems(shot_png, Image)
+    info['png_stats'] = stats
+    probs.extend(png_probs)
+    if stats.get('saturated_pct', 0.0) < 1.0:
+        probs.append('s-bound.png saturated_pct %r < 1.0' % stats.get('saturated_pct'))
+    rect = sidecar.get('window_rect_px') or [640, 400]
+    controls, control_probs = png_content_controls(base, shot_png, rect, Image, lambda p: png_content_problems(p, Image))
+    info.update(controls)
+    probs.extend(control_probs)
+    evidence = {
+        'schema': 'scarpa.view.zoom-bound-evidence/1',
+        'scenario': scenario,
+        'argv': argv,
+        'exit': info['exit'],
+        'ms': info['ms'],
+        'summary': info.get('summary'),
+        'bounds_m': bounds,
+        'diagonal_m': py['diagonal_m'],
+        'margin_m': py['margin_m'],
+        'bound_recomputed_m': py['bound_m'],
+        'bound_pinned_m': pinned_bound,
+        'camera_pre_stop': z01,
+        'viewport': [vw, vh],
+        'cursor_local': [cx, cy],
+        'anchor': py['anchor'],
+        'eye_from_pre_stop': py['eye'],
+        'kmax': py['kmax'],
+        'target_at_bound_recomputed': py['target_at_bound'],
+        'observed_distances_m': observed,
+        'target_at_g4': c4['target_m'],
+        'eye_at_g4': c4_py['eye'],
+        'eye_inside_bare_bounds': eye_inside,
+        'eye_face_distance_m': face_distance,
+        'clamped_steps': clamped_steps,
+        'absorbed_steps': absorbed_steps,
+        'ortho': info['ortho'],
+        'png': {'stats': stats, 'problems': png_probs},
+        'controls': controls,
+        'actions': actions,
+        'problems': probs,
+    }
+    evidence_path = os.path.join(base, 'zoom-bound-evidence.json')
+    with open(evidence_path, 'w', encoding='utf-8') as fh:
+        json.dump(evidence, fh, indent=1, sort_keys=False)
+    info['evidence_path'] = evidence_path
     return info
 
 
@@ -2613,13 +2996,13 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         viewer['window_smoke'] = window_info
         whost = (window_info.get('summary') or {}).get('host') or {}
         counts_check(checks, 'P10-16',
-                     'P10-16 real window opens, presents AND interacts (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop\'s display handle — the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, then posts REAL Win32 input messages to the window HWND (host `scarpa_viewer_window_input` -> PostMessageW -> winit\'s wndproc -> the translator -> handle_event): the FIRST LEFT-DRAG ORBIT (WM_LBUTTONDOWN, six WM_MOUSEMOVEs, WM_LBUTTONUP — the principal\'s crash case), a WM_MOUSEWHEEL zoom, keys P and L (WM_KEYDOWN/WM_CHAR/WM_KEYUP) and a left click, pumping and painting real frames between them, and asserts the view and state changed (yaw +>= 5 deg, ortho height shrinks, projection -> perspective, legend toggles, a selection, state hash differs, post_errors 0); reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), draws the model (>= 1 % saturated material pixels), equals sidecar window_rect_px == host size_px; events_seen >= 1, frames_presented >= N, readback_ok; positive controls: a blank PNG, a chrome-only PNG (no model colours) and a truncated PNG are flagged by the same predicate; needs the interactive desktop session the harness runs in (a locked/headless session fails typed `cannot open window`, never fakes a frame)',
+                     'P10-16 real window opens, presents AND interacts (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop\'s display handle — the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, then posts REAL Win32 input messages to the window HWND (host `scarpa_viewer_window_input` -> PostMessageW -> winit\'s wndproc -> the translator -> handle_event): the FIRST LEFT-DRAG ORBIT (WM_LBUTTONDOWN, six WM_MOUSEMOVEs, WM_LBUTTONUP — the principal\'s crash case), a WM_MOUSEWHEEL zoom, keys P and L (WM_KEYDOWN/WM_CHAR/WM_KEYUP) and a left click, pumping and painting real frames between them, and asserts the view and state changed (yaw +>= 5 deg, ortho height shrinks, projection -> perspective, legend toggles, a selection, state hash differs, post_errors 0); then STEP 7 (RQ-037 zoom-in limit, P10-17): 16 posted real Win32 wheel messages in perspective at the viewport centre (each posted WM_MOUSEWHEEL(120) arrives as three wheel lines, about 48 notches) wheel the view to the zoom-in limit, and the smoke asserts the camera stopped at the limit computed at runtime by zoom_in_bound(there) within 1e-3 m, the effective eye is NOT inside the bare Scene bounds, the camera moved in (distance after < before), and one more posted wheel message leaves the canonical state hash unchanged (the notch is absorbed); reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), draws the model (>= 1 % saturated material pixels), equals sidecar window_rect_px == host size_px; events_seen >= 1, frames_presented >= N, readback_ok; positive controls: a blank PNG, a chrome-only PNG (no model colours) and a truncated PNG are flagged by the same predicate; needs the interactive desktop session the harness runs in (a locked/headless session fails typed `cannot open window`, never fakes a frame)',
                      'exit %d in %d ms; painted %r requested %r events %r; interaction %s; host format %r presented_copy %r frames_presented %r skips %r readback_ok %r dpi_scale %r size %r; PNG %r; controls blank=%r chrome=%r truncated=%r; problems %s' % (
                          window_info.get('exit'), window_info.get('ms'),
                          (window_info.get('summary') or {}).get('frames_painted'),
                          (window_info.get('summary') or {}).get('frames_requested'),
                          (window_info.get('summary') or {}).get('events_seen'),
-                         {k: (window_info.get('summary') or {}).get('interaction', {}).get(k) for k in ('ok', 'posted', 'post_errors', 'events', 'painted', 'yaw_before_deg', 'yaw_after_deg', 'ortho_before_m', 'ortho_after_wheel_m', 'projection_before', 'projection_after', 'legend_collapsed_before', 'legend_collapsed_after', 'selected_after')},
+                         {k: (window_info.get('summary') or {}).get('interaction', {}).get(k) for k in ('ok', 'posted', 'post_errors', 'events', 'painted', 'yaw_before_deg', 'yaw_after_deg', 'ortho_before_m', 'ortho_after_wheel_m', 'projection_before', 'projection_after', 'legend_collapsed_before', 'legend_collapsed_after', 'selected_after', 'persp_zoom_before_m', 'persp_zoom_after_m', 'persp_zoom_bound_m', 'persp_zoom_at_bound', 'persp_zoom_eye_inside', 'persp_zoom_extra_notch_noop')},
                          whost.get('format'), whost.get('presented_copy'), whost.get('frames_presented'),
                          whost.get('present_skips'), whost.get('readback_ok'), whost.get('dpi_scale'), whost.get('size_px'),
                          window_info.get('png_stats'), window_info.get('control_blank_flagged'),
@@ -2627,6 +3010,30 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                          window_info['problems'][:4]),
                      'exit 0; host created + presented_copy + frames_presented >= N + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank, model drawn; blank, chrome-only and truncated controls flagged',
                      'exact', not window_info['problems'], 'metrics/viewer.json:window_smoke')
+
+    # -------------------------------------------- zoom-in limit (P10-17) ------
+    # Runs inline (one scripted scenario + one manifest capture, a few
+    # seconds). The committed scenario pins the stop pose; the harness
+    # recomputes the declared bound independently in Python from the
+    # manifest Scene bounds and the observed pre-stop camera.
+    if need('viewer-zoom-bound'):
+        with timed(sections, 'viewer_zoom_bound'):
+            zinfo = viewer_zoom_bound_job(out, exe)
+        viewer['zoom_bound'] = zinfo
+        counts_check(checks, 'P10-17',
+                     'P10-17 zoom-in limit (RQ-037, RQ-181): the human action of the defect — perspective, the wheel in all the way at one point — on ordinary-house 640x400 WARP. The eye never goes inside the bounding box of the Scene\'s evaluated solid geometry (the Scene bounds, the same box fit-all frames) grown by 1 % of its diagonal (at least 1 mm); the effective eye distance D is the perspective distance_m or, in ortho, ortho_height_m / (2 tan 22.5 deg) — the distance the P toggle assigns — so both projections stop at the same D. The committed scenario examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json pins the stop pose with expects: steps below the limit stay the exact 0.9^n anchored steps (round trip exact below the limit), a step that would cross the box is applied only as far as the face, one more notch is the typed event-log action zoom_at_bound with the camera unchanged, ortho stops at the same D and P round-trips, and the eye stops on the grown box face and outside the bare bounds (to the camera tolerance, <= 2e-3 m). The bound is recomputed independently in Python from the manifest Scene bounds + the observed pre-stop camera + the cursor; the offscreen bound shot still draws building pixels (>= 8 distinct colours, majority < 98 %, >= 1 % saturated material pixels — for this scenario with the cursor over the building, not a claim that the whole house is in frame) and its sidecar says kind offscreen / presented false; positive controls: blank, chrome-only and truncated PNGs are flagged by the same predicate. This is a bound on the eye, and only on the wheel: a pose injected by --state, a pan, an orbit or a small distance already in a loaded state can put the eye inside the box (the wheel then does not move deeper until it is zoomed out), and the orthographic range is explained in docs/phase10-viewer.md §10.3',
+                     'zoom-bound: scenario exit %r in %d ms; bounds %r..%r, diagonal %.6f m, margin %.6f m; bound recomputed %.6f m (pinned %.6f); observed distances %s; target at g4 %r; eye at g4 %r (inside bare bounds %r, face distance %.2e m); clamped steps %r; absorbed steps %r; ortho %r; PNG %r; controls blank=%r chrome=%r truncated=%r; problems %s' % (
+                         zinfo.get('exit'), zinfo.get('ms'), (zinfo.get('bounds_m') or {}).get('min'), (zinfo.get('bounds_m') or {}).get('max'),
+                         zinfo.get('diagonal_m', -1.0), zinfo.get('margin_m', -1.0),
+                         zinfo.get('bound_m', -1.0), 8.690777,
+                         zinfo.get('observed_distances_m'), zinfo.get('target_at_g4'), zinfo.get('eye_at_bound'),
+                         zinfo.get('eye_inside_bare_bounds'), zinfo.get('eye_face_distance_m', -1.0),
+                         zinfo.get('clamped_steps'), [st.get('id') for st in (zinfo.get('absorbed_steps') or [])],
+                         zinfo.get('ortho'), zinfo.get('png_stats'), zinfo.get('control_blank_flagged'),
+                         zinfo.get('control_chrome_flagged'), zinfo.get('control_truncated_flagged'),
+                         zinfo['problems'][:4]),
+                     'exit 0; every committed expect passes; g1..g3 == pre-stop distance * 0.9^(3k) within 1e-3; g4/g5/g6 the same camera at the bound; bound recomputed from the manifest bounds == pinned within 1e-3; target at g4 == the anchor-line target at the bound within 1e-3; eye on the grown box face within 2e-3 and outside the bare bounds; the clamped step logged (stopped at the zoom limit), the absorbed notches logged zoom_at_bound; ortho_height == 2 tan 22.5 deg * bound and o4 distance == bound / 0.9 within 1e-3; s-bound.png >= 8 distinct colours, majority < 98 %, saturated >= 1 %; blank, chrome-only and truncated controls flagged',
+                     'exact', not zinfo['problems'], 'metrics/viewer.json:zoom_bound')
 
     if need('viewer-analysis'):
         with timed(sections, 'viewer_analysis'):
@@ -2907,11 +3314,14 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 'camera: orbit is 0.25 deg per pixel on yaw and pitch',
                 'camera: zoom anchored at the cursor keeps the world point under the cursor',
                 'camera: perspective zoom anchored at the cursor drifts at most 1 px',
+                'camera: zoom-in stops at the bounding box bound in perspective',
+                'camera: ortho zoom-in stops at the same effective distance bound',
                 'camera: pan is 1:1 with the pointer',
                 'camera: fit-all leaves a 10 percent margin on every corner',
                 'camera: reset returns the home pose; ortho/perspective toggle preserves direction and pivot',
                 'camera: motion lerps through the declared smoothstep curve and interrupts without a jump',
                 'session: the v1 input map orbits, pans, zooms, fits, resets, toggles and interrupts without a jump',
+                'session: zoom at cursor in perspective stops at the bounding box bound',
             ]
             missing_camera_tests = [name for name in required_camera_tests if name not in p10_test_src]
             camera_controls = ('Positive control: zooming with the anchor disabled' in p10_test_src
@@ -4578,6 +4988,7 @@ _CHECK_STAGES_P10 = [
     ('P10-CLI', ['viewer', 'viewer-cli']),
     ('P10-15', ['viewer', 'viewer-scripted']),
     ('P10-16', ['viewer', 'viewer-window']),
+    ('P10-17', ['viewer', 'viewer-zoom-bound']),
     ('P10-01', ['viewer', 'viewer-captures', 'viewer-analysis']),
     ('P10-02', ['viewer', 'viewer-captures', 'viewer-analysis']),
     ('P10-03', ['viewer', 'viewer-captures', 'viewer-analysis', 'viewer-perf']),
