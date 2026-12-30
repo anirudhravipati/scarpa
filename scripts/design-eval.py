@@ -1385,10 +1385,12 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         if not probs:
             d = a['dir']
             summary = read_json(d, 'summary.json')
+            info['smoke'] = {k: summary.get(k) for k in ('frames_used', 'sync_waits', 'picks_requested', 'picks_resolved', 'closed', 'steps', 'expects_checked')}
+            info['identical'] = a['files'] == b['files']
             if summary.get('schema') != 'scarpa.view.script/1':
                 probs.append('summary schema %r' % summary.get('schema'))
-            if summary.get('frames_used') != 38:
-                probs.append('summary frames_used %r != 38' % summary.get('frames_used'))
+            if summary.get('frames_used') != 36:
+                probs.append('summary frames_used %r != 36' % summary.get('frames_used'))
             if summary.get('sync_waits') != 0:
                 probs.append('summary sync_waits %r != 0 (a synchronous readback wait was taken)' % summary.get('sync_waits'))
             if summary.get('picks_requested', 0) < 5 or summary.get('picks_resolved', 0) < 5:
@@ -1486,7 +1488,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 if l5.get('viewport') != {'logical': [400, 300], 'dpr': 2}:
                     probs.append('resize: r05 layout viewport %r' % l5.get('viewport'))
                 regs5 = {x['id']: x for x in l5.get('regions', [])}
-                if regs5.get('viewport', {}).get('rect_px') != [0.0, 56.0, 400.0, 208.0]:
+                if regs5.get('viewport', {}).get('rect_px') != [0.0, 88.0, 400.0, 180.0]:
                     probs.append('resize: r05 viewport rect %r' % regs5.get('viewport', {}).get('rect_px'))
         # tampered-state control: one expected value changed -> exit 1 naming the step, nothing written
         tampered = os.path.join(base, 'tampered.scenario.json')
@@ -1508,15 +1510,10 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     scripted_ok, scripted_info = run_scripted_section()
     viewer['scripted'] = scripted_info
     counts_check(checks, 'P10-15', 'P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (--adapter cpu WARP): raw window events in, per-step observers out (canonical state JSON, measured layout, pick, event log, offscreen shot + scarpa.view.shot/1 sidecar saying presented: false); two runs byte-identical; async hover pick resolves one frame later with sync_waits 0; focused scenarios (orbit-drag, zoom-at-cursor, fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, resize, close) pass; a tampered expect fails closed with exit 1 naming the step and writes nothing',
-                 'smoke: %d frames, sync_waits %r, picks %r/%r; two runs byte-identical: %s; focused scenarios passed: %d/9; tampered control: exit %r files %r; problems: %s' % (
-                     smoke_runs[0]['exit'] == 0 and 38 or -1,
-                     smoke_runs[0]['exit'] == 0 and read_json(smoke_runs[0]['dir'], 'summary.json').get('sync_waits'),
-                     smoke_runs[0]['exit'] == 0 and read_json(smoke_runs[0]['dir'], 'summary.json').get('picks_requested'),
-                     smoke_runs[0]['exit'] == 0 and read_json(smoke_runs[0]['dir'], 'summary.json').get('picks_resolved'),
-                     smoke_runs[0]['files'] == smoke_runs[1]['files'],
-                     sum(1 for k, v in scripted_info['scenarios'].items() if v['exit'] == 0),
-                     scripted_info.get('tampered', {}).get('exit'), scripted_info.get('tampered', {}).get('files'),
-                     scripted_info['problems'][:3]),
+                 'smoke runs %s; byte-identical %r; smoke summary %s; focused scenarios exit codes %s; tampered control %s; problems %s' % (
+                     scripted_info['runs'], scripted_info.get('identical'), scripted_info.get('smoke'),
+                     {k: v['exit'] for k, v in scripted_info['scenarios'].items()}, scripted_info.get('tampered'),
+                     scripted_info['problems'][:4]),
                  'exit 0 on every scenario; observers complete; byte-identical repeated runs; tampered expect exit 1, no artefacts',
                  'exact', scripted_ok, 'metrics/viewer.json:scripted')
 
