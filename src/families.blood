@@ -495,6 +495,24 @@ fn check_instance_record(
     authored_ids: Set<str>,
     i: u64,
 ) -> () fails { scarpa.model.ModelError } {
+    check_instance_record_located(types, type_map, instances, levels, authored_ids, Map.new<str, u64>(), false, i)?
+}
+
+/// The one implementation of the per-instance rules: when `use_host_lookup` is
+/// set, an opening instance's host declaration index is read from
+/// `host_lookup` (id -> declaration index, unique ids under a valid model)
+/// instead of the linear scan `validate_instances` runs; every other rule is
+/// identical, so both callers apply exactly the same checks and error texts.
+fn check_instance_record_located(
+    types: [ElementType],
+    type_map: Map<str, u64>,
+    instances: [FamilyInstance],
+    levels: [scarpa.datums.Level],
+    authored_ids: Set<str>,
+    host_lookup: Map<str, u64>,
+    use_host_lookup: bool,
+    i: u64,
+) -> () fails { scarpa.model.ModelError } {
     let instance = instances[i]
     let id = instance.id.clone()
     let .Some(type_index) = type_map.lookup(instance.type_id) else { fail unknown("type", instance.type_id) }
@@ -551,10 +569,17 @@ fn check_instance_record(
             }
             let host_index: u64 = i
             let found_host = false
-            for j in 0..instances.len() {
-                if instances[j].id == host_id {
-                    host_index = j
-                    found_host = true
+            if use_host_lookup {
+                match host_lookup.lookup(host_id) {
+                    .Some(found) => { host_index = found; found_host = true },
+                    .None => {},
+                }
+            } else {
+                for j in 0..instances.len() {
+                    if instances[j].id == host_id {
+                        host_index = j
+                        found_host = true
+                    }
                 }
             }
             if found_host {
@@ -615,6 +640,35 @@ pub fn validate_instances_at(
     }
     for k in 0..indices.len() {
         check_instance_record(types, type_map, instances, levels, authored_ids, indices[k])?
+    }
+}
+
+/// Additive (RQ-083 dependency graph): the per-instance rules of
+/// `validate_instances_at` with the opening host found through a caller-owned
+/// `host_index` map (instance id -> declaration index) instead of a linear
+/// scan of the whole declaration list per opening instance. The rules and
+/// their typed error texts are `check_instance_record`'s, word for word; only
+/// the lookup of `host_index` differs, and under unique instance ids (a
+/// model-wide invariant this function's caller owns, as in
+/// `validate_instances_at`) the map names the same declaration the scan does.
+/// `types` is the declared types table to check against, so a caller can
+/// validate a candidate table before adopting it.
+pub fn validate_instances_at_indexed(
+    types: [ElementType],
+    instances: [FamilyInstance],
+    levels: [scarpa.datums.Level],
+    entities: [scarpa.ecs.Entity],
+    indices: [u64],
+    host_index: Map<str, u64>,
+) -> () fails { scarpa.model.ModelError } {
+    let type_map = Map.new<str, u64>()
+    for i in 0..types.len() { type_map.insert(ElementType.id(types[i]), i) }
+    let authored_ids = Set.new<str>()
+    for entity in entities {
+        if entity.family_instance_id is .None { authored_ids.insert(entity.id.clone()) }
+    }
+    for k in 0..indices.len() {
+        check_instance_record_located(types, type_map, instances, levels, authored_ids, host_index, true, indices[k])?
     }
 }
 
