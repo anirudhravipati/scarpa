@@ -1860,18 +1860,24 @@ def png_content_problems(path, Image):
 
 
 # RQ-037 orbit-faces: after the long left-drag orbit (step 8 of the smoke) the
-# presented frame is turned 72 deg from the home/first-drag pose, in
-# perspective. The window draws the full outward face set for uncut views, so
-# that frame must still draw the building as a solid body: over the central
-# band rows int(0.15 h) .. int(0.85 h), all columns, the building share
-# (pixels not within +-20 of the field #F1EEE7) >= 5 % and the column-span
-# hollow (field-coloured pixels between the topmost and bottommost building
-# pixel of each column) <= 5 %. Measured on the fix (ordinary-house presented
-# frame, 800x500 device px, yaw 135, perspective): building 34.28 %, hollow
-# 3.11 % (the detached box in front of the house leaves a genuine field gap in
-# the columns that cross both solids); the pre-fix scripted house turns had
-# hollow up to 5.65 %. The hollowed-column control (control-holes.png) raises
-# the hollow far above the limit.
+# presented frame is the turned view at the zoom-in bound, in perspective (after
+# the zoom-bound branch merged, step 7 wheels in to the zoom-in limit first, so
+# the drag turns yaw 63 -> 135 at that bound). The window draws the full outward
+# face set for uncut views, so that frame must still draw the building as a
+# solid body: over the central band rows int(0.15 h) .. int(0.85 h), all
+# columns, the building share (pixels not within +-20 of the field #F1EEE7)
+# >= 5 % and the column-span hollow (field-coloured pixels between the topmost
+# and bottommost building pixel of each column) <= 5 %. Measured on the merged
+# build (ordinary-house presented frame, 800x500 device px, yaw 135 at the
+# zoom-in bound D 5.422972 m, perspective): building 96.89 %, hollow 3.13 % —
+# all of the hollow is the hover tooltip panel (a field-coloured box over the
+# roof: field pixels inside the spans lie in x 545..670, y 273..350); with no
+# tooltip drawn the roof fills the band and the hollow is 0 %. Before the zoom
+# step sat in front of the drag the presented frame was the turned house
+# (building 34.28 %, hollow 3.11 %: the detached box leaves a genuine field
+# gap in the columns that cross both solids); the pre-fix scripted house turns
+# had hollow up to 5.65 %. The hollowed-column control (control-holes.png)
+# raises the hollow far above the limit (19.82 % on the merged build).
 WINDOW_BAND_FIELD = (241, 238, 231)
 WINDOW_BAND_TOL = 20
 WINDOW_BAND_MIN_BUILDING_PCT = 5.0
@@ -2612,6 +2618,7 @@ def viewer_zoom_bound_job(out, exe):
     with open(evidence_path, 'w', encoding='utf-8') as fh:
         json.dump(evidence, fh, indent=1, sort_keys=False)
     info['evidence_path'] = evidence_path
+    return info
 
 
 
@@ -3515,19 +3522,20 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         viewer['window_smoke'] = window_info
         whost = (window_info.get('summary') or {}).get('host') or {}
         counts_check(checks, 'P10-16',
-                     'P10-16 real window opens, presents AND interacts (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop\'s display handle — the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, then posts REAL Win32 input messages to the window HWND (host `scarpa_viewer_window_input` -> PostMessageW -> winit\'s wndproc -> the translator -> handle_event): the FIRST LEFT-DRAG ORBIT (WM_LBUTTONDOWN, six WM_MOUSEMOVEs, WM_LBUTTONUP — the principal\'s crash case), a WM_MOUSEWHEEL zoom, keys P and L (WM_KEYDOWN/WM_CHAR/WM_KEYUP) and a left click, pumping and painting real frames between them, and asserts the view and state changed (yaw +>= 5 deg, ortho height shrinks, projection -> perspective, legend toggles, a selection, state hash differs, post_errors 0); then STEP 7 (RQ-037 zoom-in limit, P10-17): 16 posted real Win32 wheel messages in perspective at the viewport centre (each posted WM_MOUSEWHEEL(120) arrives as three wheel lines, about 48 notches) wheel the view to the zoom-in limit, and the smoke asserts the camera stopped at the limit computed at runtime by zoom_in_bound(there) within 1e-3 m, the effective eye is NOT inside the bare Scene bounds, the camera moved in (distance after < before), and one more posted wheel message leaves the canonical state hash unchanged (the notch is absorbed); reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), draws the model (>= 1 % saturated material pixels), equals sidecar window_rect_px == host size_px; events_seen >= 1, frames_presented >= N, readback_ok; positive controls: a blank PNG, a chrome-only PNG (no model colours) and a truncated PNG are flagged by the same predicate; needs the interactive desktop session the harness runs in (a locked/headless session fails typed `cannot open window`, never fakes a frame)',
-                     'exit %d in %d ms; painted %r requested %r events %r; interaction %s; host format %r presented_copy %r frames_presented %r skips %r readback_ok %r dpi_scale %r size %r; PNG %r; controls blank=%r chrome=%r truncated=%r; problems %s' % (
+                     'P10-16 real window opens, presents AND interacts (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop\'s display handle — the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, then posts REAL Win32 input messages to the window HWND (host `scarpa_viewer_window_input` -> PostMessageW -> winit\'s wndproc -> the translator -> handle_event): the FIRST LEFT-DRAG ORBIT (WM_LBUTTONDOWN, six WM_MOUSEMOVEs, WM_LBUTTONUP — the principal\'s crash case), a WM_MOUSEWHEEL zoom, keys P and L (WM_KEYDOWN/WM_CHAR/WM_KEYUP) and a left click, pumping and painting real frames between them, and asserts the view and state changed (yaw +>= 5 deg, ortho height shrinks, projection -> perspective, legend toggles, a selection, state hash differs, post_errors 0); then STEP 7 (RQ-037 zoom-in limit, P10-17): 16 posted real Win32 wheel messages in perspective at the viewport centre (each posted WM_MOUSEWHEEL(120) arrives as three wheel lines, about 48 notches) wheel the view to the zoom-in limit, and the smoke asserts the camera stopped at the limit computed at runtime by zoom_in_bound(there) within 1e-3 m, the effective eye is NOT inside the bare Scene bounds, the camera moved in (distance after < before), and one more posted wheel message leaves the canonical state hash unchanged (the notch is absorbed); then STEP 8 (RQ-037 orbit-faces): a longer left-drag orbit (down at the viewport centre, twelve 24 px moves = 72 deg of yaw, up) in perspective at the zoom-in bound turns yaw 63 -> 135 (yaw_after_orbit_deg, asserted >= 5 deg from yaw_after_deg), and the presented frame is taken AFTER that turn; reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), draws the model (>= 1 % saturated material pixels), keeps the building a solid body over the central band rows 15-85 % (building share >= 5 %, column-span hollow <= 5 %; measured on the merged build: building 96.89 %, hollow 3.13 %, all of it the hover tooltip panel drawn over the roof), equals sidecar window_rect_px == host size_px; events_seen >= 1, frames_presented >= N, readback_ok; positive controls: a blank PNG, a chrome-only PNG (no model colours) and a truncated PNG are flagged by the same predicate, and a hollowed-column copy of the presented PNG (field-coloured slots cut into every building column of the band) is flagged as not a solid body; needs the interactive desktop session the harness runs in (a locked/headless session fails typed `cannot open window`, never fakes a frame)',
+                     'exit %d in %d ms; painted %r requested %r events %r; interaction %s; host format %r presented_copy %r frames_presented %r skips %r readback_ok %r dpi_scale %r size %r; PNG %r; controls blank=%r chrome=%r truncated=%r holes=%r; problems %s' % (
                          window_info.get('exit'), window_info.get('ms'),
                          (window_info.get('summary') or {}).get('frames_painted'),
                          (window_info.get('summary') or {}).get('frames_requested'),
                          (window_info.get('summary') or {}).get('events_seen'),
-                         {k: (window_info.get('summary') or {}).get('interaction', {}).get(k) for k in ('ok', 'posted', 'post_errors', 'events', 'painted', 'yaw_before_deg', 'yaw_after_deg', 'ortho_before_m', 'ortho_after_wheel_m', 'projection_before', 'projection_after', 'legend_collapsed_before', 'legend_collapsed_after', 'selected_after', 'persp_zoom_before_m', 'persp_zoom_after_m', 'persp_zoom_bound_m', 'persp_zoom_at_bound', 'persp_zoom_eye_inside', 'persp_zoom_extra_notch_noop')},
+                         {k: (window_info.get('summary') or {}).get('interaction', {}).get(k) for k in ('ok', 'posted', 'post_errors', 'events', 'painted', 'yaw_before_deg', 'yaw_after_deg', 'yaw_after_orbit_deg', 'ortho_before_m', 'ortho_after_wheel_m', 'projection_before', 'projection_after', 'legend_collapsed_before', 'legend_collapsed_after', 'selected_after', 'persp_zoom_before_m', 'persp_zoom_after_m', 'persp_zoom_bound_m', 'persp_zoom_at_bound', 'persp_zoom_eye_inside', 'persp_zoom_extra_notch_noop')},
                          whost.get('format'), whost.get('presented_copy'), whost.get('frames_presented'),
                          whost.get('present_skips'), whost.get('readback_ok'), whost.get('dpi_scale'), whost.get('size_px'),
                          window_info.get('png_stats'), window_info.get('control_blank_flagged'),
                          window_info.get('control_chrome_flagged'), window_info.get('control_truncated_flagged'),
+                         window_info.get('control_holes_flagged'),
                          window_info['problems'][:4]),
-                     'exit 0; host created + presented_copy + frames_presented >= N + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank, model drawn; blank, chrome-only and truncated controls flagged',
+                     'exit 0; host created + presented_copy + frames_presented >= N + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank, model drawn, solid body in the central band; blank, chrome-only, truncated and hollowed controls flagged',
                      'exact', not window_info['problems'], 'metrics/viewer.json:window_smoke')
 
     # -------------------------------------------- zoom-in limit (P10-17) ------

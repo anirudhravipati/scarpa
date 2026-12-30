@@ -925,7 +925,16 @@ before the wheel-in and the extra message was absorbed (state unchanged); it
 prints the observed values in the summary line's `interaction` object
 (`persp_zoom_before_m`, `persp_zoom_after_m`, `persp_zoom_bound_m`,
 `persp_zoom_converged`, `persp_zoom_at_bound`, `persp_zoom_eye_inside`,
-`persp_zoom_extra_notch_noop` beside the earlier keys). This
+`persp_zoom_extra_notch_noop` beside the earlier keys). **Step 8 (RQ-037
+orbit-faces) is a longer left-drag orbit at that zoom-in bound**: down at the
+viewport centre, twelve 24 px moves = 72° of yaw, up (yaw 63° → 135° in
+perspective at D 5.422972 m; the `yaw_after_orbit_deg` key, asserted ≥ 5° from
+`yaw_after_deg`). The presented frame is taken after this turn, and the PNG
+predicate requires it to keep the building a solid body over the central band
+rows 15–85 % (building share ≥ 5 %, column-span hollow ≤ 5 %; measured on the
+merged build: building 96.89 %, hollow 3.13 % — all of it the hover tooltip
+panel drawn over the roof; the hollowed-column control of the presented PNG is
+flagged at 19.82 %). This
 exercises the winit pointer button/move, wheel, key and window pump branches
 (not only the event handler the scripted scenarios drive). What still has no
 automated driver: a real OS cursor with mouse capture outside the window, DPI

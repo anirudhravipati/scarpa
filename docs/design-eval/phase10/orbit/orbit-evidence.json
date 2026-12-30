@@ -401,12 +401,17 @@
     75,
     425
    ],
-   "band_building_pct": 34.2768,
-   "band_hollow_pct": 3.1063
+   "band_building_pct": 96.8871,
+   "band_hollow_pct": 3.1307
   },
   "thresholds": {
    "min_building_pct": 5.0,
    "max_hollow_pct": 5.0
+  },
+  "note": "presented real-window frame of the merged build (zoom step 7 then orbit step 8; yaw 135 at the zoom-in bound D 5.422972 m, perspective; exe sha256 48249a8f...); the 3.13 % hollow is the hover tooltip panel (field-coloured box at x 545..670, y 273..350 over the roof): with no tooltip drawn the roof fills the band (hollow 0 %)",
+  "control_holes": {
+   "band_building_pct": 80.2964,
+   "band_hollow_pct": 19.8168
   }
  }
 }
