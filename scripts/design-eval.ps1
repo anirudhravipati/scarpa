@@ -3,8 +3,8 @@
 # Usage:
 #   pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out [-Commit <sha>] [-UpdateGoldens] [-SkipBuild] [-SkipViewerBuild] [-SensitivityProbe] [-Jobs <n>] [-Only <id,id,...>]
 #
-# -Jobs is the worker pool size for independent subprocess work (default 12;
-# 1 is the serial harness). -Only runs just the stages the named check ids need
+# -Jobs is the worker pool size for independent subprocess work (default 8:
+# best measured full-run wall, 111.6 s; 1 is the serial harness). -Only runs just the stages the named check ids need
 # and writes a report with only those rows (python design-eval.py --only-list
 # lists every id and its stages).
 #
@@ -30,7 +30,7 @@ param(
     [switch]$SkipBuild,
     [switch]$SkipViewerBuild,
     [switch]$SensitivityProbe,
-    [int]$Jobs = 12,
+    [int]$Jobs = 8,
     [string]$Only = ''
 )
 $ErrorActionPreference = 'Stop'

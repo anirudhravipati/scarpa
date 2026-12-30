@@ -1514,18 +1514,16 @@ def viewer_rq171_artefact(out, exe):
 
 def viewer_rtx_job(exe, out, states, sections):
     """The GPU chain of a full run, started at the top of the run on its own
-    thread: the five P10-04 parity captures (--frames 1), the two P10-13 pick
-    bench calls and the RQ-171 frame bench — strictly sequential on one
-    thread, the only GPU user while the CPU pool runs (RQ-182 overlap
-    conditions: the RTX is theirs). P10-03 perf is NOT in this chain: it is a
-    quiet-GPU timing gate, so it runs alone in run_viewer_section once every
-    background job has joined (measured, 2026-12-30: with the CPU pool running
-    alongside, S1 p95 rose to 38.5 ms from 0.9 ms quiet)."""
-    res = {'parity_gpu': {}, 'pick_async': None, 'pick_control': None, 'pick_problem': None, 'rq171_artefact': None}
+    thread: the five P10-04 parity captures (--frames 1) and the RQ-171 frame
+    bench — sequential on one thread, the only GPU user while the CPU pool
+    runs (RQ-182 overlap conditions: the RTX is theirs). The two timing gates
+    P10-03 perf and P10-13 pick are NOT in this chain: overlapped with the
+    CPU pool the pick bench failed its 16.667 ms gate once (16.727 ms, 1 of 7
+    overlapped runs; quiet reference 5.767 ms) and perf rose to 38.5 ms, so
+    both are measured in the quiet stage at the top of the run."""
+    res = {'parity_gpu': {}, 'rq171_artefact': None}
     with timed(sections, 'viewer_parity'):
         res['parity_gpu'] = viewer_parity_captures(exe, out, states)
-    with timed(sections, 'viewer_pick'):
-        res['pick_async'], res['pick_control'], res['pick_problem'] = viewer_pick_bench_calls(exe, out)
     with timed(sections, 'viewer_rq171'):
         res['rq171_artefact'] = viewer_rq171_artefact(out, exe)
     return res
@@ -1534,16 +1532,16 @@ def viewer_rtx_job(exe, out, states, sections):
 def start_viewer_background(out, exe, pool, sections, perf_overlap=False):
     """Start the long poles of a full run (--jobs > 1) at the top of the run:
 
-      1. P10-03 perf first: the quiet-GPU timing gate (4 GPU captures, ~12 s).
-         Default (perf_overlap=False): perf runs ALONE, nothing else on the
-         host (measured 2026-12-30: with the whole CPU pool alongside, S1 p95
-         was 38.5 ms vs 0.9 ms quiet). With perf_overlap=True (E1 experiment)
-         only the three scripted poles (smoke-a, smoke-b, fit-reset — three
-         single-threaded processes) run beside it and nothing else until the
-         four captures are done; then the whole pool is released.
-      2. The GPU chain thread: P10-04 parity captures (pixels only), P10-13
-         pick bench (clause in its observed text), RQ-171 bench — one thread,
-         the only GPU user while the CPU pool runs.
+      1. The quiet-GPU timing gates first: P10-03 perf (4 GPU captures,
+         --frames 120) then P10-13 pick (2 DLL bench calls) — the only GPU
+         user, and nothing else on the host. Default (perf_overlap=False):
+         truly alone (measured 2026-12-30: with the whole CPU pool alongside,
+         perf S1 p95 was 38.5 ms vs 0.9 ms quiet). With perf_overlap=True
+         (E1 experiment) only the three scripted poles (smoke-a, smoke-b,
+         fit-reset — three single-threaded processes) run beside perf and
+         pick, and nothing else until the pool is released.
+      2. The GPU chain thread: P10-04 parity captures (pixels only) and the
+         RQ-171 bench — one thread, the only GPU user while the CPU pool runs.
       3. The linework bench thread (two DLL calls, one process, run1 then
          run2 so run2 hits the per-process pipeline cache).
       4. The 13 scripted runs, submitted to the SHARED pool first (smoke-a,
@@ -1566,12 +1564,14 @@ def start_viewer_background(out, exe, pool, sections, perf_overlap=False):
 
     scripted_job = None
     if perf_overlap:
-        # E1: the three scripted poles run beside perf; nothing else is queued
-        # until perf has finished its four captures
+        # E1: the three scripted poles run beside perf and pick; nothing else
+        # is queued until the quiet stage is over
         scripted_job = BgJob('viewer-scripted', scripted)
         submitted.wait(5.0)
     with timed(sections, 'viewer_perf'):
         perf_recs = viewer_perf_captures(exe, out, states)
+    with timed(sections, 'viewer_pick'):
+        pick_async, pick_control, pick_problem = viewer_pick_bench_calls(exe, out)
     rtx = BgJob('viewer-rtx', lambda: viewer_rtx_job(exe, out, states, sections))
     linework = BgJob('viewer-linework', lambda: _timed_call(sections, 'viewer_linework', viewer_linework_job, out, exe))
     if not perf_overlap:
@@ -1587,6 +1587,9 @@ def start_viewer_background(out, exe, pool, sections, perf_overlap=False):
         'rtx': rtx,
         'states': states,
         'perf_recs': perf_recs,
+        'pick_async': pick_async,
+        'pick_control': pick_control,
+        'pick_problem': pick_problem,
         'perf_overlap': perf_overlap,
         'cap_presubmitted': (t0, state_inputs, cap_futs),
     }
@@ -1992,11 +1995,12 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     def need(stage):
         return needed is None or stage in needed
 
-    # RQ-182 overlap (full run): the P10-13 pick bench is measured on the RTX
-    # while the CPU pool runs (the RTX is theirs alone); the observed text says
-    # so. P10-03 perf is a quiet-GPU gate and runs alone (no clause).
-    OVERLAP_CLAUSE = ('; measured while the CPU pool ran (%d jobs), GPU quiet — gpu_use exit 0 before and after' % pool.jobs) if bg is not None else ''
-    # E1 (perf beside the three scripted poles only): its own honest clause
+    # RQ-182 safe schedule: the two timing gates P10-03 perf and P10-13 pick
+    # run in the quiet stage at the top of a full run, alone (no overlap
+    # clause on either: overlapped with the CPU pool pick failed its 16.667 ms
+    # gate once — 16.727 ms — and perf blew up to 38.5 ms). E1 (--perf-overlap,
+    # experimental, default off) runs them beside the three scripted poles
+    # only; its observed text then carries the honest clause.
     PERF_CLAUSE = ('; measured while the scripted runs ran (3 processes), GPU quiet — gpu_use exit 0 before and after') if (bg is not None and bg.get('perf_overlap')) else ''
 
     viewer = {'emit_exe': os.path.abspath(exe) if exe else '', 'emit_exe_sha256': '',
@@ -3822,12 +3826,13 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     pick_async = None
     pick_control = None
     if need('viewer-pick'):
-        _rtx = rtx_result()
-        if _rtx is not None:
-            pick_async = _rtx['pick_async']
-            pick_control = _rtx['pick_control']
-            if _rtx['pick_problem']:
-                pick_problems.append('pick bench failed: %s' % _rtx['pick_problem'])
+        if bg is not None:
+            # the quiet stage of a full run took the two DLL bench calls at
+            # t=0, alone (see start_viewer_background)
+            pick_async = bg['pick_async']
+            pick_control = bg['pick_control']
+            if bg['pick_problem']:
+                pick_problems.append('pick bench failed: %s' % bg['pick_problem'])
         else:
             with timed(sections, 'viewer_pick'):
                 # quiet-GPU stage: two sequential DLL bench calls, alone
@@ -3878,7 +3883,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                      pick_async.get('picks_nonzero', 0) if pick_async else 0, pick_async.get('pick_latency_frames_max', 0) if pick_async else 0,
                      pick_async.get('frame_time_p50_ms', 0) if pick_async else 0, pick_async.get('frame_time_p95_ms', 0) if pick_async else 0,
                      pick_async.get('sync_readback_count', -1) if pick_async else -1,
-                     pick_control.get('sync_readback_count', -1) if pick_control else -1, pick_control_flagged) + OVERLAP_CLAUSE,
+                     pick_control.get('sync_readback_count', -1) if pick_control else -1, pick_control_flagged) + PERF_CLAUSE,
                  'bench mechanism PASS; the product window loop runs the same picker (P10-15): pick latency <= 16.7 ms and <= 1 frame (max); zero synchronous readback waits (0 blocking readback waits, one frame-fence wait per frame); control with blocking readback flagged',
                  '<= 16.7 ms; <= 1 frame (max of wait_frames); zero synchronous readback waits (one frame-fence wait per frame is pacing, not a readback wait); control flagged', pick_ok, 'metrics/viewer.json:P10-13')
 
@@ -4139,8 +4144,8 @@ def main():
     ap.add_argument('--viewer-emit', default='')
     ap.add_argument('--perf-overlap', action='store_true',
                     help='E1 experiment: run P10-03 perf beside the three scripted poles only')
-    ap.add_argument('--jobs', type=int, default=12,
-                    help='worker pool size for independent subprocess work (default 12; 1 = the serial harness)')
+    ap.add_argument('--jobs', type=int, default=8,
+                    help='worker pool size for independent subprocess work (default 8; 1 = the serial harness)')
     ap.add_argument('--only', default='',
                     help='comma-separated check ids: run only the stages those checks need and write only their rows')
     ap.add_argument('--only-list', action='store_true', help='list every check id with its prerequisite stages, then exit')
