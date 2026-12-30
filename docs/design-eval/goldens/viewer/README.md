@@ -53,6 +53,31 @@ label wraps) — so the masked rect follows each state's panel.
 The picks JSON (`<id>.picks.json`) is regenerated and byte-compared by the
 harness rather than committed here.
 
+**Viewer v1b:** the 17 golden PNGs are unchanged (0 px); 7 of them draw
+instanced types (S1, S5, S6, S7, both S13 states, E1; the other 10 have
+`instanced_types: 0`) — the instanced renderer is pixel-identical to the
+merged reference on every state that uses the instanced path (P10-09). LOD
+shells are an approximation and not golden-covered (no golden state selects
+a coarser shell: every instanced type in office-archetype is a 2-triangle
+quad with one exact shell). Only the compared `counts` block was re-pinned
+for the instanced path (draw calls: S1 34 = 30 instanced draws + 4 shared
+passes; S5/S6/S7 and the DPR-2 S6 state 36 = S1's 34 + 2, a hover or
+selection tint and edge; S4 4; `instanced_types` 15,
+`instanced_visible_instances` 930 on S1/S6).
+The manifests also differ in
+`binary_sha256` (16 of 17) and `measured` (17 of 17) — both excluded from
+the golden comparison (see `docs/phase10-viewer.md`, Artefacts as built).
+
+**Linework card golden** (`linework-card-v1.png`, 720 × 480, 40 351 bytes,
+sha256 `09904a0c…84bf`): not a capture state — the RQ-172 synthetic linework
+card rendered on WARP through the viewer DLL bench mode `linework`
+(`viewer/src/linework.rs`), good path only (single-pass analytic coverage).
+P10-14 compares it with the same **0.10 % / tolerance 2** budget as P10-09
+and additionally requires two WARP bench runs in the same harness run to be
+byte-identical. It was added as a new file without touching or re-pinning any
+state golden or legend crop; `-UpdateGoldens` re-pins it only when the card
+definition changes on purpose.
+
 Golden comparison budget (enforced by `P10-09`): 0.10 % differing pixels at
 DPR 1, per-channel tolerance 2; a state whose camera moved by 1° exceeds the
 budget (the harness control moves S1's yaw by 1° and measures 10.62 % of

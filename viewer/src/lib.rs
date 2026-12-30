@@ -15,6 +15,10 @@
 
 mod bench;
 mod camera;
+mod gpucull;
+mod hover;
+mod instancing;
+mod linework;
 mod render;
 mod request;
 mod scn1;
@@ -143,10 +147,11 @@ fn run_inner(req: &Request, scene_bytes: &[u8], start: Instant) -> Result<(), (F
     let vp = measured.viewport;
     let projector: Projector = camera::projector(&cam, scn1.origin_m, vp[2], vp[3], &scn1.rel_m);
 
-    let mesh = render::build_mesh(&scn1, req);
+    let (types, instanced_mask) = instancing::build_inst_types(&scn1, req);
+    let mesh = render::build_mesh_masked(&scn1, req, Some(&instanced_mask));
     let ui_verts = build_ui(req, &measured, &atlas);
     let warmup: u32 = if req.frames >= 20 { 10 } else { 0 };
-    let (prepared, load_ms) = render::prepare_render(req, &scn1, &projector, &mesh, &ui_verts, &atlas.pixels, text::ATLAS_W, text::ATLAS_H, &req.adapter, start)
+    let (prepared, load_ms) = render::prepare_render(req, &scn1, &projector, &mesh, &types, &ui_verts, &atlas.pixels, text::ATLAS_W, text::ATLAS_H, &req.adapter, start)
         .map_err(|f: RenderFailure| match f {
             RenderFailure::AdapterUnavailable(kind) => (FailureKind::Adapter, format!("adapter {kind} unavailable")),
             RenderFailure::Failed(reason) => (FailureKind::Capture, reason),
@@ -248,6 +253,9 @@ fn run_inner(req: &Request, scene_bytes: &[u8], start: Instant) -> Result<(), (F
             "visible_items": req.scene.visible_items,
             "triangles": req.scene.triangles,
             "draw_calls": out.draw_calls,
+            "instanced_types": prepared.instanced_types,
+            "instanced_visible_instances": prepared.instanced_instances,
+            "instanced_draws": prepared.instanced_draws,
         },
         "measured": {
             "frame_times_ms": out.frame_times_ms.iter().map(|v| round3(*v)).collect::<Vec<f64>>(),

@@ -1047,9 +1047,14 @@ def viewer_contrast_rgb(a, b):
 
 
 def viewer_stable_manifest(man):
-    """The stable part of the manifest: everything except `measured` (never
-    byte-compared) and `binary_sha256` (differs per rebuilt binary, so it is
-    compared only when the binary is the same)."""
+    """The stable part of the manifest: everything except `measured` (timings,
+    never byte-compared) and `binary_sha256` (the sha256 of the `scarpa`
+    executable that made the capture — differs for every rebuild, so it is
+    recorded-but-excluded: the manifest golden comparison strips both keys on
+    both sides and never compares either). Every other key, including the
+    full `counts` object (`visible_items`, `triangles`, `draw_calls` and the
+    RQ-171 `instanced_types` / `instanced_visible_instances` /
+    `instanced_draws` fields), is compared byte-for-byte."""
     return {k: v for k, v in man.items() if k not in ('measured', 'binary_sha256')}
 
 
@@ -1237,6 +1242,27 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 out.append('%s: legend label for %s missing or not verbatim' % (rec['id'], mats[i]))
             if abs(sw['rect_px'][2] - 14.0) > 0.01 or abs(sw['rect_px'][3] - 14.0) > 0.01:
                 out.append('%s: swatch %s is not 14x14' % (rec['id'], mats[i]))
+        # Carry (v1b): the legend panel is 264 px wide and the rows sit at a
+        # measured, uniform pitch — 20 px (`row_h = max(14, 16) + 4`) when
+        # every label fits on one line, 36 px (`2 x 16 + 4`) for every row of
+        # a state in which any label wraps to two lines (S14); the Blood
+        # layout sizes the whole panel at `max(label lines over palette)` so
+        # one wrapped label makes every row 36 px tall (viewer_layout.blood,
+        # docs/phase10-viewer.md section 4).
+        wrapped_any = any(find_text(layout, 'legend.name.%s[1]' % m) is not None for m in mats)
+        want_pitch = 36.0 if wrapped_any else 20.0
+        reg = find_region(layout, 'legend')
+        if reg is None:
+            out.append('%s: open legend state has no legend region' % rec['id'])
+        elif abs(reg['rect_px'][2] - 264.0) > 0.01:
+            out.append('%s: legend panel width %.2f px != 264 px' % (rec['id'], reg['rect_px'][2]))
+        for i in range(len(layout['swatches']) - 1):
+            y0 = layout['swatches'][i]['rect_px'][1]
+            y1 = layout['swatches'][i + 1]['rect_px'][1]
+            if abs((y1 - y0) - want_pitch) > 0.01:
+                out.append('%s: row pitch after %s is %.2f px, expected %.0f px (%s)' % (
+                    rec['id'], mats[i], y1 - y0, want_pitch,
+                    'a label wraps to two lines, every row 36 px' if wrapped_any else 'single-line rows, 20 px'))
         return out
 
     # ------------------------------------------------------------------ CLI --
@@ -2140,6 +2166,19 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     def legend_applies(rec):
         return rec['state_json'].get('phase', 'ready') == 'ready' and len(rec['building_json'].get('materials', [])) >= 1
 
+    def legend_hidden_problems(rec):
+        """The hidden-legend branch: a state with no loaded materials must show
+        no legend region, no swatches and no legend.* text (S10 empty, S11
+        error, L1 loading, E2 empty)."""
+        out = []
+        if find_region(rec['layout'], 'legend') is not None:
+            out.append('%s: legend region shown for a state with no loaded materials (%s)' % (rec['id'], rec['state_json'].get('phase')))
+        if rec['layout']['swatches']:
+            out.append('%s: %d swatch(es) shown for a state with no loaded materials' % (rec['id'], len(rec['layout']['swatches'])))
+        if any(t['id'].startswith('legend.') for t in rec['layout']['texts']):
+            out.append('%s: legend text shown for a state with no loaded materials' % rec['id'])
+        return out
+
     legend_problems = []
     legend_rows = []
     legend_open_states = 0
@@ -2150,12 +2189,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             continue
         collapsed = r['state_json'].get('legend', 'open') == 'collapsed'
         if not legend_applies(r):
-            if find_region(r['layout'], 'legend') is not None:
-                legend_problems.append('%s: legend region shown for a state with no loaded materials (%s)' % (r['id'], r['state_json'].get('phase')))
-            if r['layout']['swatches']:
-                legend_problems.append('%s: %d swatch(es) shown for a state with no loaded materials' % (r['id'], len(r['layout']['swatches'])))
-            if any(t['id'].startswith('legend.') for t in r['layout']['texts']):
-                legend_problems.append('%s: legend text shown for a state with no loaded materials' % r['id'])
+            legend_problems += legend_hidden_problems(r)
             legend_rows.append({'id': r['id'], 'legend': 'hidden', 'problems': []})
             continue
         probs = legend_problems_for(r)
@@ -2210,6 +2244,21 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     legend_control('collapsed chip count', s9, lambda L: [t.__setitem__('text', 'Materials (17)') for t in L['texts'] if t['id'] == 'legend.chip'])
     legend_control('collapsed legend still lists swatches', s9, lambda L: L['swatches'].append(dict(s8['layout']['swatches'][0]) if s8 and s8['layout'] else {}))
     legend_control('missing swatch', s8, lambda L: L['swatches'].pop())
+    legend_control('legend panel width != 264 px', s8, lambda L: find_region(L, 'legend')['rect_px'].__setitem__(2, 265.0))
+    # Carry (v1b): the measured row-pitch asserts (20 px single-line, 36 px
+    # when any label wraps) must flag a tampered pitch on both branches.
+    legend_control('single-line row pitch != 20 px (S8 row 1 moved 1 px)', s8, lambda L: L['swatches'][1]['rect_px'].__setitem__(1, L['swatches'][1]['rect_px'][1] + 1.0))
+    legend_control('wrapped row pitch != 36 px (S14 rows squeezed to 20 px)', s14, lambda L: [L['swatches'][i]['rect_px'].__setitem__(1, L['swatches'][0]['rect_px'][1] + 20.0 * i) for i in range(1, len(L['swatches']))])
+    # Carry (v1b): positive control for the hidden-legend branch — inject a
+    # legend region into the S10 empty state and assert the hidden predicate
+    # flags it (the real S10 has no legend region, asserted above).
+    s10_legend = state_by_id('S10-empty-building')
+    if s10_legend and s10_legend['layout']:
+        fake_hidden = {'id': s10_legend['id'], 'layout': json.loads(json.dumps(s10_legend['layout'])), 'state_json': s10_legend['state_json']}
+        fake_hidden['layout']['regions'].append({'id': 'legend', 'role': 'chrome', 'rect_px': [1328, 64, 264, 40]})
+        legend_controls.append(('hidden legend region injected into S10', bool(legend_hidden_problems(fake_hidden))))
+    else:
+        legend_controls.append(('hidden legend region injected into S10', False))
     legend_ctrl_ok = all(ok for _, ok in legend_controls)
     # Pinned legend-region golden: the V0 state goldens predate the legend and
     # their legend area is excluded from the PNG comparison (P10-09), so the
@@ -2930,14 +2979,159 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                  'bench mechanism PASS; window/product hover path pending RQ-037: pick latency <= 16.7 ms and <= 1 frame (max); zero synchronous readback waits (0 blocking readback waits, one frame-fence wait per frame); control with blocking readback flagged',
                  '<= 16.7 ms; <= 1 frame (max of wait_frames); zero synchronous readback waits (one frame-fence wait per frame is pacing, not a readback wait); control flagged', pick_ok, 'metrics/viewer.json:P10-13')
 
-    # RQ-171 measured baseline (artefact, not a P10 check): steady-state frame
-    # time on the synthetic box grid through the DLL bench (mode "frame") at
-    # 100 000 instances (1 200 000 triangles) and 83 334 instances (1 000 008
-    # triangles), 60 frames after 10 warm-up frames. Not built: instanced
-    # draws per type, projected-pixel LOD shells, the compute-compaction
-    # threshold and streamed SCN1 chunks. Not measured: 5M triangles — the
-    # monolithic merged mesh needs a 720 MB vertex buffer, over the 256 MB
-    # device buffer limit.
+    # -------------------------------------------------------------- P10-14 --
+    # RQ-172 "linework-card-v1": a synthetic linework card rendered through the
+    # viewer DLL bench (mode "linework") on WARP (adapter cpu) with single-pass
+    # analytic fragment-shader coverage (no history, no MSAA, sample_count 1)
+    # for the four ISO pen weights 0.13 / 0.18 / 0.25 / 0.35 mm on paper at
+    # 1:100 (96 dpi, DPR 1 => 0.491 / 0.680 / 0.945 / 1.323 px): straight
+    # strokes, circular arcs, two hatched fill regions (the hatch face stays
+    # hard-edged — stated limit). Compared against the Rust f64 CPU
+    # supersampled reference (N = 128 => 16 384 samples/px) from the same distance
+    # functions. Coverage: |cov_gpu - cov_ref| * line_width_px, maximum over
+    # ALL compared pixels (AA edge pixels and polygon-boundary pixels
+    # included) <= 0.5 px. Channel: max |gpu - cpu_rendered| in 0..255 units,
+    # pixels whose centre is within 1.0 px of a hard-edged polygon boundary
+    # excluded, <= 2. Positive controls: 4x hardware MSAA with flat alpha 1
+    # (no analytic coverage) and 1-bit quantised coverage — both must be
+    # flagged by the same predicate. Golden: WARP card PNG under
+    # docs/design-eval/goldens/viewer/linework-card-v1.png at the same
+    # <= 0.10 % / tol 2 budget as P10-09.
+    lw_problems = []
+    lw_doc = None
+    lw_doc2 = None
+    lw_golden = {}
+    lw_dir = os.path.join(out, 'viewer')
+    try:
+        lw_lib = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(exe)), 'scarpa_viewer.dll'))
+        lw_lib.scarpa_viewer_bench.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+        lw_lib.scarpa_viewer_bench.restype = ctypes.c_int
+
+        def viewer_linework_bench(tag):
+            jpath = os.path.join(lw_dir, 'linework-bench-%s.json' % tag)
+            spec = {'schema': 'scarpa.view.bench/1', 'mode': 'linework', 'adapter': 'cpu', 'controls': True,
+                    'png': os.path.join(lw_dir, 'linework-card-v1-%s.png' % tag),
+                    'png_reference': os.path.join(lw_dir, 'linework-card-v1-reference.png'),
+                    'png_msaa_only': os.path.join(lw_dir, 'linework-card-v1-msaa-only.png'),
+                    'png_defect': os.path.join(lw_dir, 'linework-card-v1-defect.png'),
+                    'out': jpath}
+            payload = json.dumps(spec).encode('utf-8')
+            rc = lw_lib.scarpa_viewer_bench(payload, len(payload))
+            if rc != 0 or not os.path.exists(jpath):
+                return None
+            with open(jpath, 'r', encoding='utf-8') as fh:
+                return json.load(fh)
+
+        lw_doc = viewer_linework_bench('run1')
+        lw_doc2 = viewer_linework_bench('run2')
+    except Exception as exc:  # noqa: BLE001 — the check reports the failure
+        lw_problems.append('linework bench failed: %s' % exc)
+
+    def lw_weight_ok(row):
+        """The RQ-172 per-weight predicate: coverage error over ALL compared
+        pixels <= 0.5 px, channel error with polygon-boundary pixels excluded
+        <= 2/255."""
+        return (row.get('coverage_err_all_px') is not None and row['coverage_err_all_px'] <= 0.5
+                and row.get('channel_err_polygon_edge_excluded') is not None
+                and row['channel_err_polygon_edge_excluded'] <= 2)
+
+    lw_rows = []
+    lw_controls_read = {}
+    if lw_doc is None:
+        lw_problems.append('linework bench produced no record')
+    else:
+        lw_rows = ((lw_doc.get('metrics') or {}).get('good') or {}).get('per_weight') or []
+        lw_controls_read = lw_doc.get('controls') or {}
+        if lw_doc.get('mode') != 'linework':
+            lw_problems.append('bench record mode is not linework')
+        if (lw_doc.get('adapter') or {}).get('kind') != 'cpu':
+            lw_problems.append('linework card was not rendered on WARP (adapter kind %s)' % (lw_doc.get('adapter') or {}).get('kind'))
+        if len(lw_rows) != 4:
+            lw_problems.append('linework card has %d weights, expected 4' % len(lw_rows))
+        for row in lw_rows:
+            if not lw_weight_ok(row):
+                lw_problems.append('weight %.2f mm: coverage %s px / channel %s outside 0.5 px / 2' % (
+                    row.get('paper_mm', 0), row.get('coverage_err_all_px'), row.get('channel_err_polygon_edge_excluded')))
+        if not (((lw_doc.get('metrics') or {}).get('good') or {}).get('overall') or {}).get('predicate_pass'):
+            lw_problems.append('good path failed the bench predicate')
+        if (lw_doc.get('predicate') or {}).get('pass') is not True:
+            lw_problems.append('bench predicate not satisfied')
+        if ((lw_doc.get('card') or {}).get('primitives') or {}).get('boxes_disjoint') is not True:
+            lw_problems.append('linework card compared regions are not pairwise disjoint')
+        for cname in ('msaa_only', 'defect'):
+            c = lw_controls_read.get(cname)
+            if not c:
+                lw_problems.append('control %s missing' % cname)
+                continue
+            if c.get('flagged') is not True:
+                lw_problems.append('control %s was NOT flagged' % cname)
+            if c.get('predicate_pass') is not False:
+                lw_problems.append('control %s passed the good predicate (not a positive control)' % cname)
+        lw_golden['deterministic_png'] = False
+        if lw_doc2 is not None:
+            if (lw_doc.get('png') or {}).get('sha256') and lw_doc['png'].get('sha256') == (lw_doc2.get('png') or {}).get('sha256'):
+                lw_golden['deterministic_png'] = True
+                lw_golden['png_sha256'] = lw_doc['png']['sha256']
+                lw_golden['png_bytes'] = lw_doc['png'].get('bytes')
+            else:
+                lw_problems.append('linework card PNG differs between two WARP runs')
+        else:
+            lw_problems.append('linework bench repeat run produced no record')
+        lw_golden['golden'] = os.path.join(VIEWER_GOLDENS, 'linework-card-v1.png')
+        run_png = (lw_doc.get('png') or {}).get('path')
+        if run_png and os.path.exists(run_png):
+            if not os.path.exists(lw_golden['golden']):
+                if update_goldens:
+                    shutil.copyfile(run_png, lw_golden['golden'])
+                    lw_golden['written'] = True
+                else:
+                    lw_problems.append('golden PNG missing for linework-card-v1')
+            else:
+                changed, total, pct, _ = viewer_png_diff(lw_golden['golden'], run_png, tol=2)
+                lw_golden['changed_px'] = changed
+                lw_golden['total_px'] = total
+                lw_golden['pct'] = round(pct, 4)
+                lw_golden['budget_ok'] = changed >= 0 and pct <= 0.10
+                if not lw_golden['budget_ok'] and not update_goldens:
+                    lw_problems.append('linework golden differs by %d px (%.4f %%) > 0.10 %% budget' % (changed, pct))
+                if update_goldens and changed != 0:
+                    shutil.copyfile(run_png, lw_golden['golden'])
+                    lw_golden['updated'] = True
+        else:
+            lw_problems.append('linework card PNG was not written')
+    lw_ok = bool(lw_doc is not None and not lw_problems)
+    lw_weights_txt = ', '.join('%.2f mm (%.3f px): cov %.4f px / ch %d' % (
+        r.get('paper_mm', 0), r.get('px', 0), r.get('coverage_err_all_px', -1), r.get('channel_err_polygon_edge_excluded', -1)) for r in lw_rows)
+    lw_ctrl_txt = '; '.join('%s flagged=%s (cov %.4f px / ch %d)' % (
+        k, v.get('flagged'), (v.get('overall') or {}).get('coverage_err_all_px', -1),
+        (v.get('overall') or {}).get('channel_err_polygon_edge_excluded', -1)) for k, v in lw_controls_read.items())
+    lw_good = (((lw_doc.get('metrics') or {}).get('good') or {}).get('overall') or {}) if lw_doc else {}
+    viewer['artefacts']['P10-14'] = {'bench': lw_doc, 'repeat': lw_doc2, 'golden': lw_golden, 'problems': lw_problems}
+    counts_check(checks, 'P10-14', 'P10-14 linework-card-v1 (RQ-172): synthetic linework card (four ISO pen weights 0.13/0.18/0.25/0.35 mm at 1:100 => 0.491/0.680/0.945/1.323 px at 96 dpi DPR 1; straight strokes, circular arcs, 45 deg single hatch and 90 deg cross hatch; hatch faces hard-edged — stated limit) rendered on WARP through the viewer DLL bench mode linework with single-pass analytic fragment-shader coverage (no history, sample_count 1) and compared against the Rust f64 CPU supersampled reference (N = 128, 16 384 samples/px); coverage error |cov_gpu - cov_ref| * line_width_px <= 0.5 px over ALL compared pixels; channel error <= 2/255 with ±1 px around hatch polygon boundaries excluded; positive controls 4x hardware MSAA (flat alpha 1) and 1-bit quantised coverage both flagged; WARP golden linework-card-v1.png within the <= 0.10 % / tol 2 budget; two WARP runs byte-identical',
+                 'linework card %s %s (%s, %s), %s DPR 1, N=%s: %s; overall cov %.4f px (all px) / ch %d (polygon edges excluded), compared %s px, excluded %s; controls: %s; golden changed %s px (%.4f %%) deterministic_png=%s; %d problems' % (
+                     (lw_doc or {}).get('card', {}).get('resolution_px'), (lw_doc or {}).get('adapter', {}).get('name'), (lw_doc or {}).get('adapter', {}).get('backend'), (lw_doc or {}).get('adapter', {}).get('kind'), 1,
+                     (lw_doc or {}).get('card', {}).get('supersample_n'), lw_weights_txt,
+                     lw_good.get('coverage_err_all_px', -1), lw_good.get('channel_err_polygon_edge_excluded', -1),
+                     lw_good.get('compared_px', -1), lw_good.get('excluded_polygon_edge_px', -1), lw_ctrl_txt,
+                     lw_golden.get('changed_px', -1), lw_golden.get('pct', -1), lw_golden.get('deterministic_png'), len(lw_problems)),
+                 'every weight coverage error <= 0.5 px (all compared pixels, AA edge pixels included) and channel error <= 2/255 (polygon-boundary pixels excluded); msaa_only and defect controls flagged; golden within 0.10 % at tol 2; repeat run byte-identical',
+                 '<= 0.5 px coverage; <= 2/255 channel; 0.10 % golden budget, tol 2', lw_ok, 'metrics/viewer.json:P10-14')
+
+    # RQ-171 measurements (artefact, not a P10 check): steady-state frame time
+    # on the synthetic box grid through the DLL bench (mode "frame") through
+    # the instanced path (instanced draws per type, 1-2 pre-tessellated LOD
+    # shells per Scene type - 1 for a box item, 2 for a larger item (exact
+    # shell + AABB box); the synthetic bench cylinder type has 3 - CPU AABB
+    # cull first, compute compaction + indirect draws above the measured
+    # 3 000 000-instance
+    # threshold) at 10 000 / 83 334 / 100 000 /
+    # 416 667 instances (120 000 / 1 000 008 / 1 200 000 / 5 000 004
+    # triangles), 60 frames after 10 warm-up frames, GPU adapter, 1600x1000
+    # DPR 1. The first frame is `first_frame_ms`: from the start of the model
+    # build to the first submitted frame waited on the device (includes DX12
+    # device creation and font load); the row's total bench time is not a
+    # target. The RQ-171 targets are recorded as measured booleans; they are
+    # not asserted as pass/fail checks. Not built: streamed SCN1 chunks.
     try:
         frame_bench = None
         bench_lib2 = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(exe)), 'scarpa_viewer.dll'))
@@ -2945,19 +3139,43 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         bench_lib2.scarpa_viewer_bench.restype = ctypes.c_int
         frame_path = os.path.join(out, 'viewer', 'frame-bench-rq171.json')
         frame_spec = {'schema': 'scarpa.view.bench/1', 'mode': 'frame', 'adapter': 'gpu',
-                      'instances': [100000, 83334], 'width': 1600, 'height': 1000,
+                      'instances': [10000, 83334, 100000, 416667], 'width': 1600, 'height': 1000,
                       'frames': 60, 'warmup': 10, 'out': frame_path}
         frame_payload = json.dumps(frame_spec).encode('utf-8')
         frame_rc = bench_lib2.scarpa_viewer_bench(frame_payload, len(frame_payload))
         if frame_rc == 0 and os.path.exists(frame_path):
             with open(frame_path, 'r', encoding='utf-8') as fh:
                 frame_bench = json.load(fh)
+        rows = (frame_bench or {}).get('rows') or []
+        targets = {'1M_triangles_p95_ms': 16.667, '5M_triangles_p95_ms': 33.0,
+                   '100k_instances_draw_calls': 50, '10k_first_frame_ms': 1000.0}
+        measured = {'1M_triangles_p95_ms': None, '5M_triangles_p95_ms': None,
+                    '100k_instances_draw_calls': None, '10k_first_frame_ms': None}
+        row_by_inst = {r.get('instances'): r for r in rows}
+        r1m = row_by_inst.get(83334)
+        if r1m is not None and r1m.get('frame_p95_ms') is not None:
+            measured['1M_triangles_p95_ms'] = {'value_ms': r1m.get('frame_p95_ms'),
+                                               'met': r1m.get('frame_p95_ms') <= targets['1M_triangles_p95_ms']}
+        r5m = row_by_inst.get(416667)
+        if r5m is not None and r5m.get('frame_p95_ms') is not None:
+            measured['5M_triangles_p95_ms'] = {'value_ms': r5m.get('frame_p95_ms'),
+                                               'met': r5m.get('frame_p95_ms') <= targets['5M_triangles_p95_ms']}
+        r100k = row_by_inst.get(100000)
+        if r100k is not None and r100k.get('draw_calls') is not None:
+            measured['100k_instances_draw_calls'] = {'value': r100k.get('draw_calls'),
+                                                     'met': r100k.get('draw_calls') <= targets['100k_instances_draw_calls']}
+        r10k = row_by_inst.get(10000)
+        if r10k is not None and r10k.get('first_frame_ms') is not None:
+            measured['10k_first_frame_ms'] = {'value_ms': r10k.get('first_frame_ms'),
+                                              'load_to_first_frame_ms': r10k.get('load_to_first_frame_ms'),
+                                              'met': r10k.get('first_frame_ms') <= targets['10k_first_frame_ms']}
         viewer['artefacts']['RQ-171'] = {
             'bench': frame_bench,
-            'thresholds': {'1M_triangles_p95_ms': 16.667, '5M_triangles_p95_ms': 33.0,
-                           '100k_instances_draw_calls': 50, '10k_first_frame_ms': 1000.0},
-            'not_built': 'instanced draws per type, projected-pixel LOD shells, compute-compaction instance threshold, streamed SCN1 chunks',
-            'not_measured': '5M triangles: the monolithic merged mesh needs a 720 MB vertex buffer, over the 256 MB device max buffer size',
+            'thresholds': targets,
+            'measured': measured,
+            'built': 'instanced draws per type, 1-2 pre-tessellated LOD shells per Scene type (1 for a box item, 2 for a larger item: exact shell + AABB box - coarse: a 32-sided cylinder becomes its box below a 48 px diameter; the synthetic bench cylinder type has 3) at projected-pixel thresholds 48 px / 12 px, CPU AABB cull first; compute compaction + indirect draws above the measured 3 000 000-instance threshold (bench-gpucull: CPU cull p50 first exceeds 16.7 ms at 3M instances; largest within budget 2.5M)',
+            'not_built': 'streamed SCN1 chunks',
+            'note': 'RQ-171 targets are recorded as measured, not asserted as a check; golden clause met for the exact instanced shell - 17 goldens unchanged (0 px), 7 of them draw instanced types (S1, S5, S6, S7, both S13 states, E1; the other 10 have instanced_types: 0); LOD shells are an approximation, not golden-covered, and no golden state selects a coarser shell; the measured[*].met booleans are host-load sensitive (5M row 21.054 ms p95 here, met; a review run on a contended host recorded 45.9 ms p95, not met - a caution noted in review, not a run recorded in the repo); see docs/phase10-viewer.md sections 6-8',
         }
     except Exception as exc:  # noqa: BLE001 — recorded as an artefact, never a check result
         viewer['artefacts']['RQ-171'] = {'error': str(exc)}

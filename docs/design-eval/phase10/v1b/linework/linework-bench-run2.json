@@ -1,0 +1,803 @@
+{
+  "schema": "scarpa.view.bench/1",
+  "mode": "linework",
+  "requirement": "RQ-172 linework-card-v1",
+  "adapter": {
+    "name": "Microsoft Basic Render Driver",
+    "backend": "dx12",
+    "kind": "cpu",
+    "device_type": "cpu",
+    "driver": "10.0.26100.10248",
+    "requested": "cpu"
+  },
+  "card": {
+    "name": "linework-card-v1",
+    "resolution_px": [
+      720,
+      480
+    ],
+    "dpr": 1,
+    "paper_mapping": {
+      "dpi": 96,
+      "px_per_paper_mm": 3.7795275590551185,
+      "scale": "1:100",
+      "model_mm_per_paper_mm": 100.0,
+      "note": "96 dpi at DPR 1: 3.779528 px per paper mm; at 1:100 a 0.25 mm pen draws a 25 mm wide line in the model"
+    },
+    "weights": [
+      {
+        "paper_mm": 0.13,
+        "px": 0.491339,
+        "model_mm_at_1_100": 13.0
+      },
+      {
+        "paper_mm": 0.18,
+        "px": 0.680315,
+        "model_mm_at_1_100": 18.0
+      },
+      {
+        "paper_mm": 0.25,
+        "px": 0.944882,
+        "model_mm_at_1_100": 25.0
+      },
+      {
+        "paper_mm": 0.35,
+        "px": 1.322835,
+        "model_mm_at_1_100": 35.0
+      }
+    ],
+    "supersample_n": 128,
+    "samples_per_pixel": 16384,
+    "colours": {
+      "field": "#F7F5EF",
+      "ink": "#1B2126",
+      "hatch_face": "#E4DED0",
+      "field_rgb": [
+        247,
+        245,
+        239
+      ],
+      "ink_rgb": [
+        27,
+        33,
+        38
+      ],
+      "face_rgb": [
+        228,
+        222,
+        208
+      ],
+      "recovery_channel": "R",
+      "recovery_rule": "cov = (base - pixel) / (base - ink) on the R channel; base = field for strokes and arcs, base = hatch_face inside a hatch polygon"
+    },
+    "hatch": {
+      "spacing_px": 6.0,
+      "pen_mm": 0.13,
+      "pen_px": 0.491339,
+      "families": [
+        {
+          "region": "hatch-45",
+          "angles_deg": [
+            45
+          ],
+          "spacing_px": 6.0
+        },
+        {
+          "region": "hatch-cross-90",
+          "angles_deg": [
+            45,
+            135
+          ],
+          "spacing_px": 6.0
+        }
+      ],
+      "face_edge": "hard-edged: polygon inside test at the pixel centre, 0 or 1, no AA (stated limit)"
+    },
+    "primitives": {
+      "total": 26,
+      "segments": 16,
+      "arcs": 8,
+      "hatch_regions": 2,
+      "boxes_disjoint": true,
+      "box_margin_px": 2.0,
+      "list": [
+        {
+          "label": "stroke-h-0.13",
+          "kind": "segment",
+          "paper_mm": 0.13,
+          "bbox_px": [
+            16.0,
+            28.0,
+            176.0,
+            28.0
+          ]
+        },
+        {
+          "label": "stroke-v-0.13",
+          "kind": "segment",
+          "paper_mm": 0.13,
+          "bbox_px": [
+            208.0,
+            13.0,
+            208.0,
+            43.0
+          ]
+        },
+        {
+          "label": "stroke-45-0.13",
+          "kind": "segment",
+          "paper_mm": 0.13,
+          "bbox_px": [
+            240.0,
+            14.0,
+            254.0,
+            42.0
+          ]
+        },
+        {
+          "label": "stroke-135-0.13",
+          "kind": "segment",
+          "paper_mm": 0.13,
+          "bbox_px": [
+            300.0,
+            14.0,
+            314.0,
+            42.0
+          ]
+        },
+        {
+          "label": "stroke-h-0.18",
+          "kind": "segment",
+          "paper_mm": 0.18,
+          "bbox_px": [
+            16.0,
+            72.0,
+            176.0,
+            72.0
+          ]
+        },
+        {
+          "label": "stroke-v-0.18",
+          "kind": "segment",
+          "paper_mm": 0.18,
+          "bbox_px": [
+            208.0,
+            57.0,
+            208.0,
+            87.0
+          ]
+        },
+        {
+          "label": "stroke-45-0.18",
+          "kind": "segment",
+          "paper_mm": 0.18,
+          "bbox_px": [
+            240.0,
+            58.0,
+            254.0,
+            86.0
+          ]
+        },
+        {
+          "label": "stroke-135-0.18",
+          "kind": "segment",
+          "paper_mm": 0.18,
+          "bbox_px": [
+            300.0,
+            58.0,
+            314.0,
+            86.0
+          ]
+        },
+        {
+          "label": "stroke-h-0.25",
+          "kind": "segment",
+          "paper_mm": 0.25,
+          "bbox_px": [
+            16.0,
+            116.0,
+            176.0,
+            116.0
+          ]
+        },
+        {
+          "label": "stroke-v-0.25",
+          "kind": "segment",
+          "paper_mm": 0.25,
+          "bbox_px": [
+            208.0,
+            101.0,
+            208.0,
+            131.0
+          ]
+        },
+        {
+          "label": "stroke-45-0.25",
+          "kind": "segment",
+          "paper_mm": 0.25,
+          "bbox_px": [
+            240.0,
+            102.0,
+            254.0,
+            130.0
+          ]
+        },
+        {
+          "label": "stroke-135-0.25",
+          "kind": "segment",
+          "paper_mm": 0.25,
+          "bbox_px": [
+            300.0,
+            102.0,
+            314.0,
+            130.0
+          ]
+        },
+        {
+          "label": "stroke-h-0.35",
+          "kind": "segment",
+          "paper_mm": 0.35,
+          "bbox_px": [
+            16.0,
+            160.0,
+            176.0,
+            160.0
+          ]
+        },
+        {
+          "label": "stroke-v-0.35",
+          "kind": "segment",
+          "paper_mm": 0.35,
+          "bbox_px": [
+            208.0,
+            145.0,
+            208.0,
+            175.0
+          ]
+        },
+        {
+          "label": "stroke-45-0.35",
+          "kind": "segment",
+          "paper_mm": 0.35,
+          "bbox_px": [
+            240.0,
+            146.0,
+            254.0,
+            174.0
+          ]
+        },
+        {
+          "label": "stroke-135-0.35",
+          "kind": "segment",
+          "paper_mm": 0.35,
+          "bbox_px": [
+            300.0,
+            146.0,
+            314.0,
+            174.0
+          ]
+        },
+        {
+          "label": "arc-r44-0.13",
+          "kind": "arc",
+          "paper_mm": 0.13,
+          "bbox_px": [
+            80.0,
+            210.0,
+            124.0,
+            254.0
+          ]
+        },
+        {
+          "label": "arc-r44-0.18",
+          "kind": "arc",
+          "paper_mm": 0.18,
+          "bbox_px": [
+            256.0,
+            210.0,
+            300.0,
+            254.0
+          ]
+        },
+        {
+          "label": "arc-r44-0.25",
+          "kind": "arc",
+          "paper_mm": 0.25,
+          "bbox_px": [
+            432.0,
+            210.0,
+            476.0,
+            254.0
+          ]
+        },
+        {
+          "label": "arc-r44-0.35",
+          "kind": "arc",
+          "paper_mm": 0.35,
+          "bbox_px": [
+            608.0,
+            210.0,
+            652.0,
+            254.0
+          ]
+        },
+        {
+          "label": "arc-r22-0.13",
+          "kind": "arc",
+          "paper_mm": 0.13,
+          "bbox_px": [
+            58.0,
+            322.0,
+            80.0,
+            344.0
+          ]
+        },
+        {
+          "label": "arc-r22-0.18",
+          "kind": "arc",
+          "paper_mm": 0.18,
+          "bbox_px": [
+            234.0,
+            322.0,
+            256.0,
+            344.0
+          ]
+        },
+        {
+          "label": "arc-r22-0.25",
+          "kind": "arc",
+          "paper_mm": 0.25,
+          "bbox_px": [
+            410.0,
+            322.0,
+            432.0,
+            344.0
+          ]
+        },
+        {
+          "label": "arc-r22-0.35",
+          "kind": "arc",
+          "paper_mm": 0.35,
+          "bbox_px": [
+            586.0,
+            322.0,
+            608.0,
+            344.0
+          ]
+        },
+        {
+          "label": "hatch-45",
+          "kind": "hatch",
+          "paper_mm": 0.13,
+          "bbox_px": [
+            24.0,
+            388.0,
+            312.0,
+            460.0
+          ]
+        },
+        {
+          "label": "hatch-cross-90",
+          "kind": "hatch",
+          "paper_mm": 0.13,
+          "bbox_px": [
+            392.0,
+            388.0,
+            680.0,
+            460.0
+          ]
+        }
+      ]
+    }
+  },
+  "metrics": {
+    "compared_px_rule": "a pixel is compared for weight w when its centre lies in the 2 px-expanded geometry bounding box of one of weight w's primitives; the expanded boxes are pairwise disjoint",
+    "coverage_rule": "|cov_gpu - cov_ref| * line_width_px per pixel; cov_gpu recovered from the rendered image on the R channel; cov_ref = fraction of the N*N samples of the pixel that lie in the ink set (distance to the true centreline/arc <= half_px, hatch line distance <= half_px inside the hard-edged polygon), computed in f64",
+    "coverage_headline": "coverage_err_all_px: maximum over ALL compared pixels, AA edge pixels and polygon-boundary pixels included",
+    "channel_rule": "max per-channel |gpu - cpu_rendered| in 0..255 units, rendered image vs CPU reference rendered to the same colours",
+    "channel_headline": "channel_err_polygon_edge_excluded: pixels whose centre is within 1.0 px of a hard-edged polygon boundary are excluded",
+    "violation_exclusion_rule": "pixels whose centre is within 1.0 px of a hard-edged polygon (hatch face) boundary",
+    "limits": {
+      "coverage_px": 0.5,
+      "channel": 2
+    },
+    "good": {
+      "sample_count": 1,
+      "draw_calls": 1,
+      "draw_calls_with_controls": 3,
+      "overall": {
+        "coverage_err_all_px": 0.007537,
+        "coverage_err_polygon_edge_excluded_px": 0.007537,
+        "channel_err_all": 1,
+        "channel_err_polygon_edge_excluded": 1,
+        "compared_px": 64080,
+        "excluded_polygon_edge_px": 2880,
+        "predicate_pass": true
+      },
+      "per_weight": [
+        {
+          "paper_mm": 0.13,
+          "px": 0.491339,
+          "model_mm_at_1_100": 13.0,
+          "compared_px": 49308,
+          "excluded_polygon_edge_px": 2880,
+          "coverage_err_all_px": 0.00341,
+          "coverage_err_all_at": [
+            563,
+            453
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.00341,
+          "coverage_err_polygon_edge_excluded_at": [
+            563,
+            453
+          ],
+          "channel_err_all": 1,
+          "channel_err_all_at": [
+            207,
+            12
+          ],
+          "channel_err_polygon_edge_excluded": 1,
+          "channel_err_polygon_edge_excluded_at": [
+            207,
+            12
+          ]
+        },
+        {
+          "paper_mm": 0.18,
+          "px": 0.680315,
+          "model_mm_at_1_100": 18.0,
+          "compared_px": 4924,
+          "excluded_polygon_edge_px": 0,
+          "coverage_err_all_px": 0.003727,
+          "coverage_err_all_at": [
+            276,
+            215
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.003727,
+          "coverage_err_polygon_edge_excluded_at": [
+            276,
+            215
+          ],
+          "channel_err_all": 1,
+          "channel_err_all_at": [
+            207,
+            57
+          ],
+          "channel_err_polygon_edge_excluded": 1,
+          "channel_err_polygon_edge_excluded_at": [
+            207,
+            57
+          ]
+        },
+        {
+          "paper_mm": 0.25,
+          "px": 0.944882,
+          "model_mm_at_1_100": 25.0,
+          "compared_px": 4924,
+          "excluded_polygon_edge_px": 0,
+          "coverage_err_all_px": 0.00509,
+          "coverage_err_all_at": [
+            452,
+            214
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.00509,
+          "coverage_err_polygon_edge_excluded_at": [
+            452,
+            214
+          ],
+          "channel_err_all": 1,
+          "channel_err_all_at": [
+            207,
+            101
+          ],
+          "channel_err_polygon_edge_excluded": 1,
+          "channel_err_polygon_edge_excluded_at": [
+            207,
+            101
+          ]
+        },
+        {
+          "paper_mm": 0.35,
+          "px": 1.322835,
+          "model_mm_at_1_100": 35.0,
+          "compared_px": 4924,
+          "excluded_polygon_edge_px": 0,
+          "coverage_err_all_px": 0.007537,
+          "coverage_err_all_at": [
+            639,
+            222
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.007537,
+          "coverage_err_polygon_edge_excluded_at": [
+            639,
+            222
+          ],
+          "channel_err_all": 1,
+          "channel_err_all_at": [
+            207,
+            145
+          ],
+          "channel_err_polygon_edge_excluded": 1,
+          "channel_err_polygon_edge_excluded_at": [
+            207,
+            145
+          ]
+        }
+      ]
+    }
+  },
+  "predicate": {
+    "pass": true,
+    "rule": "every ISO weight: coverage_err_all_px <= 0.5 px AND channel_err_polygon_edge_excluded <= 2/255",
+    "controls_flagged": true
+  },
+  "controls": {
+    "defect": {
+      "description": "analytic coverage quantised to 1 bit (cov >= 0.5 -> 1, else 0), sample_count 1",
+      "sample_count": 1,
+      "flagged": true,
+      "predicate_pass": false,
+      "overall": {
+        "coverage_err_all_px": 0.662144,
+        "coverage_err_polygon_edge_excluded_px": 0.662144,
+        "channel_err_all": 110,
+        "channel_err_polygon_edge_excluded": 110,
+        "compared_px": 64080,
+        "excluded_polygon_edge_px": 2880,
+        "predicate_pass": false
+      },
+      "per_weight": [
+        {
+          "paper_mm": 0.13,
+          "px": 0.491339,
+          "model_mm_at_1_100": 13.0,
+          "compared_px": 49308,
+          "excluded_polygon_edge_px": 2880,
+          "coverage_err_all_px": 0.245909,
+          "coverage_err_all_at": [
+            488,
+            428
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.245909,
+          "coverage_err_polygon_edge_excluded_at": [
+            488,
+            428
+          ],
+          "channel_err_all": 110,
+          "channel_err_all_at": [
+            87,
+            210
+          ],
+          "channel_err_polygon_edge_excluded": 110,
+          "channel_err_polygon_edge_excluded_at": [
+            87,
+            210
+          ]
+        },
+        {
+          "paper_mm": 0.18,
+          "px": 0.680315,
+          "model_mm_at_1_100": 18.0,
+          "compared_px": 4924,
+          "excluded_polygon_edge_px": 0,
+          "coverage_err_all_px": 0.332185,
+          "coverage_err_all_at": [
+            246,
+            325
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.332185,
+          "coverage_err_polygon_edge_excluded_at": [
+            246,
+            325
+          ],
+          "channel_err_all": 107,
+          "channel_err_all_at": [
+            236,
+            322
+          ],
+          "channel_err_polygon_edge_excluded": 107,
+          "channel_err_polygon_edge_excluded_at": [
+            236,
+            322
+          ]
+        },
+        {
+          "paper_mm": 0.25,
+          "px": 0.944882,
+          "model_mm_at_1_100": 25.0,
+          "compared_px": 4924,
+          "excluded_polygon_edge_px": 0,
+          "coverage_err_all_px": 0.473306,
+          "coverage_err_all_at": [
+            433,
+            210
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.473306,
+          "coverage_err_polygon_edge_excluded_at": [
+            433,
+            210
+          ],
+          "channel_err_all": 110,
+          "channel_err_all_at": [
+            433,
+            210
+          ],
+          "channel_err_polygon_edge_excluded": 110,
+          "channel_err_polygon_edge_excluded_at": [
+            433,
+            210
+          ]
+        },
+        {
+          "paper_mm": 0.35,
+          "px": 1.322835,
+          "model_mm_at_1_100": 35.0,
+          "compared_px": 4924,
+          "excluded_polygon_edge_px": 0,
+          "coverage_err_all_px": 0.662144,
+          "coverage_err_all_at": [
+            624,
+            212
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.662144,
+          "coverage_err_polygon_edge_excluded_at": [
+            624,
+            212
+          ],
+          "channel_err_all": 110,
+          "channel_err_all_at": [
+            624,
+            212
+          ],
+          "channel_err_polygon_edge_excluded": 110,
+          "channel_err_polygon_edge_excluded_at": [
+            624,
+            212
+          ]
+        }
+      ]
+    },
+    "msaa_only": {
+      "description": "the same card geometry tessellated into triangles, 4x hardware MSAA, flat alpha 1 inside the geometry (no analytic coverage in the fragment shader), resolved to a 1-sample target",
+      "sample_count": 4,
+      "msaa_vertices": 4194,
+      "msaa_triangles": 1398,
+      "flagged": true,
+      "predicate_pass": false,
+      "overall": {
+        "coverage_err_all_px": 0.319647,
+        "coverage_err_polygon_edge_excluded_px": 0.319647,
+        "channel_err_all": 80,
+        "channel_err_polygon_edge_excluded": 80,
+        "compared_px": 64080,
+        "excluded_polygon_edge_px": 2880,
+        "predicate_pass": false
+      },
+      "per_weight": [
+        {
+          "paper_mm": 0.13,
+          "px": 0.491339,
+          "model_mm_at_1_100": 13.0,
+          "compared_px": 49308,
+          "excluded_polygon_edge_px": 2880,
+          "coverage_err_all_px": 0.196499,
+          "coverage_err_all_at": [
+            492,
+            432
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.196499,
+          "coverage_err_polygon_edge_excluded_at": [
+            492,
+            432
+          ],
+          "channel_err_all": 80,
+          "channel_err_all_at": [
+            492,
+            432
+          ],
+          "channel_err_polygon_edge_excluded": 80,
+          "channel_err_polygon_edge_excluded_at": [
+            492,
+            432
+          ]
+        },
+        {
+          "paper_mm": 0.18,
+          "px": 0.680315,
+          "model_mm_at_1_100": 18.0,
+          "compared_px": 4924,
+          "excluded_polygon_edge_px": 0,
+          "coverage_err_all_px": 0.195408,
+          "coverage_err_all_at": [
+            278,
+            215
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.195408,
+          "coverage_err_polygon_edge_excluded_at": [
+            278,
+            215
+          ],
+          "channel_err_all": 63,
+          "channel_err_all_at": [
+            278,
+            215
+          ],
+          "channel_err_polygon_edge_excluded": 63,
+          "channel_err_polygon_edge_excluded_at": [
+            278,
+            215
+          ]
+        },
+        {
+          "paper_mm": 0.25,
+          "px": 0.944882,
+          "model_mm_at_1_100": 25.0,
+          "compared_px": 4924,
+          "excluded_polygon_edge_px": 0,
+          "coverage_err_all_px": 0.27065,
+          "coverage_err_all_at": [
+            420,
+            325
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.27065,
+          "coverage_err_polygon_edge_excluded_at": [
+            420,
+            325
+          ],
+          "channel_err_all": 63,
+          "channel_err_all_at": [
+            420,
+            325
+          ],
+          "channel_err_polygon_edge_excluded": 63,
+          "channel_err_polygon_edge_excluded_at": [
+            420,
+            325
+          ]
+        },
+        {
+          "paper_mm": 0.35,
+          "px": 1.322835,
+          "model_mm_at_1_100": 35.0,
+          "compared_px": 4924,
+          "excluded_polygon_edge_px": 0,
+          "coverage_err_all_px": 0.319647,
+          "coverage_err_all_at": [
+            632,
+            218
+          ],
+          "coverage_err_polygon_edge_excluded_px": 0.319647,
+          "coverage_err_polygon_edge_excluded_at": [
+            632,
+            218
+          ],
+          "channel_err_all": 53,
+          "channel_err_all_at": [
+            632,
+            218
+          ],
+          "channel_err_polygon_edge_excluded": 53,
+          "channel_err_polygon_edge_excluded_at": [
+            632,
+            218
+          ]
+        }
+      ]
+    }
+  },
+  "png": {
+    "path": "C:\\Users\\ravip\\River Pilot\\scarpa-viewer-v1b-linework-card-rq-172\\design-eval-out-lw-final\\viewer\\linework-card-v1-run2.png",
+    "bytes": 40351,
+    "sha256": "09904a0c0215238dcc2c51be3d89dff2a714dd141dfdd5926bdf0ba855db84bf"
+  },
+  "png_reference": {
+    "path": "C:\\Users\\ravip\\River Pilot\\scarpa-viewer-v1b-linework-card-rq-172\\design-eval-out-lw-final\\viewer\\linework-card-v1-reference.png",
+    "bytes": 39871,
+    "sha256": "104e0301698da1cecdf5b380b82038df4e179d8e42b99c7059758709a2fc96fc"
+  },
+  "timings_ms": {
+    "reference": 4675.1923,
+    "gpu": 16062.4741,
+    "total": 20801.3785
+  }
+}
