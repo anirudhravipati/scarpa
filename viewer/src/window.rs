@@ -474,21 +474,27 @@ impl OffscreenHost {
         // reads the answer. `Wait { submission_index: None, timeout }` is the
         // wait the capture path does per frame; the timeout bounds it so a
         // wedged device can never block the loop forever (a pick that misses
-        // its frame simply resolves on a later one). Each Wait is a fence wait
-        // (pacing, counted in `fence_waits`), never a readback wait: the pick
-        // answer is read from the map callback's channel, not from a block on
-        // the map.
-        let deadline = Instant::now() + Duration::from_secs(120);
-        loop {
-            if self.frame > 0 {
-                self.ring.fence_waits += 1;
+        // its frame simply resolves on a later one). The wait is a fence wait
+        // (pacing), never a readback wait: the pick answer is read from the
+        // map callback's channel, not from a block on the map. `fence_waits`
+        // counts WAITED FRAMES — one per frame_begin that waited at all, set
+        // once after the loop — not the number of Wait slices, which is a
+        // timing quantity and would make summary.json differ between runs.
+        let mut waited = false;
+        if self.frame > 0 {
+            let deadline = Instant::now() + Duration::from_secs(120);
+            loop {
+                waited = true;
+                let _ = self.ctx.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_millis(2000)) });
+                self.ring.drain(self.frame, 0);
+                let pending = (0..self.ring.slots()).any(|s| self.ring.in_flight(s));
+                if !pending || Instant::now() > deadline {
+                    break;
+                }
             }
-            let _ = self.ctx.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_millis(2000)) });
-            self.ring.drain(self.frame, 0);
-            let pending = (0..self.ring.slots()).any(|s| self.ring.in_flight(s));
-            if !pending || Instant::now() > deadline {
-                break;
-            }
+        }
+        if waited {
+            self.ring.fence_waits += 1;
         }
         trace("frame_begin: drained");
         let st = status_json(&self.ring, self.frame, 0.0);

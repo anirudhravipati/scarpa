@@ -665,7 +665,7 @@ product CLI `scarpa view examples/office-archetype.scarpa.json axonometric
 | CPU frame build (layout re-measure, glyph atlas, mesh, buffers, encode) | 6–17 ms |
 | one WARP frame on the GPU (the bounded wait at the next frame start) | 170–250 ms |
 | 36-frame smoke scenario, wall | 28–37 s in the harness runs (37.3 s / 36.1 s; 10.7 s in one quieter traced run) |
-| async hover pick latency | 1 frame (the next `frame_begin` drains the map callback; `sync_waits` 0 readback waits, `fence_waits` counts the pacing waits) |
+| async hover pick latency | 1 frame (the next `frame_begin` drains the map callback; `sync_waits` 0 readback waits, `fence_waits` = waited frames, deterministic) |
 
 WARP is a software rasteriser: 0.17–0.25 s per 640×400 frame is the cost of
 the GPU work, and the scripted smoke runs 36 frames because it exercises

@@ -183,7 +183,9 @@ runs one); a second `open` closes the first.
   `sync_waits` counts **synchronous readback waits** (blocking waits taken to obtain an
   answer in the same frame — the bench's control path only; structurally 0 on the
   product window and scripted paths because no code there increments it), `fence_waits`
-  counts the pacing waits above, `in_flight` says whether a pick copy is still pending
+  counts the **waited frames** (one per `frame_begin` that waited at all — never the
+  number of `Wait` slices, which is a timing quantity and would differ between two
+  identical runs), `in_flight` says whether a pick copy is still pending
   (the session then keeps painting, at most 3 extra frames, to drain it).
   Returns the byte count, `-1`/`-2` as above.
 - `paint(request, target)`: builds one frame for `request` on the shared `GpuContext`
@@ -336,8 +338,9 @@ frame_budget, frames_used, steps, expects_checked, sync_waits, fence_waits,
 picks_requested, picks_resolved, design_hash, final_state_hash, closed}` —
 `sync_waits` is the synchronous-readback-wait counter (0 on this path by
 construction: the host never blocks on a map; kept so the assertion cannot be
-silently dropped), `fence_waits` is the pacing-wait count (the bounded `Wait`
-steps of the scripted host's `frame_begin`)). Two runs of the same
+silently dropped), `fence_waits` counts the waited frames (one per scripted
+`frame_begin` that waited, i.e. every frame after the first: `frames_used - 1`,
+a deterministic number, not a timing quantity)). Two runs of the same
 command are byte-identical in every one of these files and every PNG.
 
 ## 9. Shot sidecar `scarpa.view.shot/1`
