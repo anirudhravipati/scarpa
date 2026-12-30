@@ -1330,8 +1330,9 @@ called in-process from the Blood CLI through the `ViewerHost` extern service
 (`src/viewer_host.blood`) with the SCN1 scene-pack (`src/scene_pack.blood`,
 packed from the per-view `ViewDraw`). `package.blood` declares
 `ffi: Ffi { symbols: ["scarpa_viewer_*"], windows: Link { lib_dirs: ["viewer/lib"], libs: ["scarpa_viewer"] } }`
-and the import library `viewer/lib/scarpa_viewer.lib` (2 348 B, sha256
-`fb80db9a…b6d6`) is committed;
+and the import library `viewer/lib/scarpa_viewer.lib` (v1b: 2 348 B, sha256
+`fb80db9a…b6d6`; viewer-window pass: 4 464 B, sha256
+`f30986a273a294a48bdeaf2e95cf626c5c9fe812cc69807b9bd20648755909d7`) is committed;
 `scripts/build-viewer.ps1` builds the DLL, runs the crate's 6 unit tests
 (`cargo test --lib`), and copies it to
 `build/scarpa_viewer.dll` beside the CLI. **Packaging A**: `scarpa.exe` imports
@@ -1350,9 +1351,9 @@ cap and beyond-cut fade) and the register line
 presets are cut for V0; the legend panel returns in V1 (P10-06 PASS: open
 overlay at the right edge, content height, 20 px row pitch, collapsed chip in
 the top strip). **The interactive winit window is not
-built** (`scarpa view BUILDING.json [VIEW]` exits 1 typed
+built (v1b record — the viewer-window pass adds it: see "Viewer window pass" below)** (`scarpa view BUILDING.json [VIEW]` exits 1 typed
 `interactive viewer window not implemented yet …`) and `winit` is not a
-dependency of the viewer crate. Viewer v1b adds the instanced/merged renderer
+dependency of the viewer crate (in v1b). Viewer v1b adds the instanced/merged renderer
 (RQ-171: instanced draws per type, CPU AABB cull, 1–2 LOD shells per Scene
 type — 1 for a box item, 2 for a larger item (exact + bounding box); the
 bench's synthetic cylinder type has 3 — compute compaction + indirect draws above the
@@ -1379,20 +1380,47 @@ layout goldens are committed under `docs/design-eval/goldens/viewer/` (captured
 on WARP with `--adapter cpu`; performance and WARP↔GPU parity use
 `--adapter gpu`), plus 16 legend-region crops under `goldens/viewer/legend/`.
 Harness (`scripts\design-eval.ps1` + `scripts\design-eval.py`):
-`P10-CLI` (17 cases) and `P10-01`..`P10-14`, each with a positive control —
-**57 checks: 57 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**; the 42 other
-Phase 9 / 9b checks (22 + 20 AD) are unchanged and PASS. Report:
-`docs/design-eval/phase10/report.{md,json}`. `P10-14` is the RQ-172 linework
-card v1. `P10-13` (hover pick latency, RQ-142) is the DLL development entry
-`scarpa_viewer_bench` only: the product capture path still reads picks
-synchronously, no window / hover path yet (pending RQ-037). The RQ-171
+viewer-window pass (final code commit `1147d48`): `P10-CLI` (21 cases) + `P10-01`..`P10-15`,
+each with a positive control — **58 checks: 58 PASS, 0 FAIL, 0 NOT IMPLEMENTED,
+overall PASS** (59 with `-SensitivityProbe`); the 42 Phase 9 / 9b checks (22 + 20 AD)
+are unchanged and PASS, and so are the 15 sheet goldens, the 17 viewer goldens, the
+legend crops and P9-14 145/145. `P10-15` is the **scripted viewer mode (RQ-181)**:
+two byte-identical scripted smoke runs (36 frames, `sync_waits` 0, `fence_waits`
+counted, picks resolved within the budget), observers complete (canonical state,
+measured layout, pick, event log, offscreen shot + `scarpa.view.shot/1` sidecar
+saying `presented: false`), ten focused scenarios pass (orbit-drag, zoom-at-cursor,
+fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, focus, resize,
+close — including the legend shielding hover and wheel, the tooltip never overlapping
+the open legend, the viewport rect constant across hover/pointer moves), and a
+tampered expect fails closed with exit 1 naming the step and writing nothing.
+`P10-13` stays PASS (its wording names the window loop as the product hover path).
+For reference, the v1b recording was: `P10-CLI` (17 cases) and `P10-01`..`P10-14` —
+**57 checks: 57 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**; `P10-13` (hover pick
+latency, RQ-142) was then the DLL development entry `scarpa_viewer_bench` only (in v1b
+the product capture path read picks synchronously and no window existed). The RQ-171
 targets are recorded as measured (`viewer.artefacts.RQ-171` in the report,
 not a check): 1M triangles p95 5.86 ms (≤ 16.7 met), 5M triangles p95
 21.03 ms (≤ 33 met), 100k instances 3 draw calls (≤ 50 met), 10k model→first
 frame 1.05 s (≤ 1 s: **not met**; 1.080 s in the harness re-run — same
 verdict). Evidence: `docs/design-eval/phase10/v1b/`.
-Tests: **322 native Blood tests** (`tests/phase10_tests.blood`,
-`tests/viewer_contract_tests.blood` — 18 tests, `tests/scene_pack_tests.blood`
+
+Viewer window pass (PR #26: RQ-037 read-only interactive window, RQ-142 product
+hover path, RQ-181 scripted mode; interface contract
+`docs/phase10-window-contract.md`, as-built `docs/phase10-viewer.md` §10):
+`scarpa view BUILDING [VIEW]` (or `--window`) opens a real window —
+`winit 0.31.0-beta.5` (a pre-release, pinned in `viewer/Cargo.lock`) event loop +
+wgpu surface, created on the first pumped callback — driven by Blood
+(`src/viewer_window.blood` → `viewer_session.apply_input`; Rust
+`viewer/src/window.rs` pumps, paces and paints through one
+`encode_frame(target_view)`). `scarpa view BUILDING [VIEW] --script
+FILE.scenario.json --out DIR [--size WxH] [--dpr 1|2] [--adapter auto|cpu|gpu]`
+drives the same handler headless (no window, real renderer on `--adapter cpu`
+WARP, virtual clock, frame budget) and writes per-step observers (state, layout,
+pick, event log, offscreen shot PNG + `scarpa.view.shot/1` sidecar);
+`scarpa.view.scenario/1` scenarios live in `examples/design-eval/viewer/scripts/`.
+`render.rs` splits `GpuDevice`/`GpuContext` from the per-frame `PreparedRender`.
+Tests: **349 native Blood tests** (`tests/phase10_tests.blood`,
+`tests/viewer_contract_tests.blood` — 19 tests, `tests/scene_pack_tests.blood`
 and the rest) and the viewer crate's **6 Rust unit tests** — camera 2 +
 instancing 4, all passing (`cargo test --manifest-path viewer/Cargo.toml
 --lib`, also run by `scripts/build-viewer.ps1`). With the package `ffi` link

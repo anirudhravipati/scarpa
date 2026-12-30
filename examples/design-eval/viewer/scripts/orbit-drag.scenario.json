@@ -1,0 +1,22 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "orbit-drag",
+  "description": "Left drag orbits 0.25 deg/px on yaw and pitch with no roll; pitch clamps at +89 deg; a drag is not a click (nothing is selected).",
+  "frame_ms": 16,
+  "frame_budget": 8,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "o01-open", "expect": { "projection": "ortho", "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439 }, "selected": [] } },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 300.0, "y_px": 150.0, "id": "o02-down" },
+    { "op": "event", "kind": "pointer_move", "x_px": 340.0, "y_px": 150.0, "id": "o03-move-x" },
+    { "op": "event", "kind": "pointer_move", "x_px": 360.0, "y_px": 162.0, "id": "o04-move-xy" },
+    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 360.0, "y_px": 162.0, "id": "o05-up" },
+    { "op": "tick", "frames": 1, "id": "o06-orbited", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 60.0, "pitch_deg": 38.26439 }, "selected": [] } },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 300.0, "y_px": 100.0, "id": "o07-down2" },
+    { "op": "event", "kind": "pointer_move", "x_px": 300.0, "y_px": 300.0, "id": "o08-move-down" },
+    { "op": "event", "kind": "pointer_move", "x_px": 300.0, "y_px": 330.0, "id": "o09-move-down2" },
+    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 300.0, "y_px": 330.0, "id": "o10-up2" },
+    { "op": "tick", "frames": 1, "id": "o11-pitch-clamped", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 60.0, "pitch_deg": 89.0 } } }
+  ]
+}

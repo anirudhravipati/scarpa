@@ -1,0 +1,2651 @@
+/// Phase 10 viewer window (RQ-037, RQ-142, RQ-181): the interactive handler
+/// and the headless scripted runner, in Blood. Contract:
+/// docs/phase10-window-contract.md.
+///
+/// Blood owns the session and every camera/input decision: a raw window event
+/// (pointer move/down/up/wheel, key+modifiers, resize, focus, close, redraw)
+/// becomes `scarpa.viewer_session.Input` applied through `apply_input`. The
+/// Rust window host (`viewer/src/window.rs`) only pumps winit events, paces
+/// frames, runs the async `HoverPicker` and paints. The real window
+/// (`run_window`) and `--script` (`run_script`) drive the same `handle_event`,
+/// the same `frame_once` and the same request/SCN1 path.
+namespace scarpa.viewer_window
+
+extern service ViewerWindow {
+    fn open(request: [u8], scene: [u8]) -> i64 = "scarpa_viewer_window_open"
+    fn poll(mut buf: [u8], cap: u64) -> i64 = "scarpa_viewer_window_poll"
+    fn frame_begin(mut buf: [u8], cap: u64) -> i64 = "scarpa_viewer_window_frame_begin"
+    fn paint(request: [u8], target: i64) -> i64 = "scarpa_viewer_window_paint"
+    fn shot(png_path: [u8], sidecar_path: [u8], meta: [u8]) -> i64 = "scarpa_viewer_window_shot"
+    fn layout(mut buf: [u8], cap: u64) -> i64 = "scarpa_viewer_window_layout"
+    fn sha256(text: [u8], mut out: [u8], cap: u64) -> i64 = "scarpa_viewer_window_sha256"
+    fn close() -> i64 = "scarpa_viewer_window_close"
+}
+
+// ============================================================ small helpers ==
+
+fn p_err(field: str, problem: str) -> ScriptError {
+    ScriptError { field: field.clone(), problem: problem.clone() }
+}
+
+fn two_digits(n: u64) -> str {
+    if n < 10 { "0${n}" } else { "${n}" }
+}
+
+fn join_commas(items: Vec<str>) -> str {
+    let out = ""
+    for i in 0..items.len() {
+        if i > 0 { out.push(",") }
+        out.push(items[i].clone())
+    }
+    out
+}
+
+fn close_enough(a: f64, b: f64) -> bool {
+    std.f64.abs(a - b) <= 1e-9
+}
+
+fn str_bytes(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..text.len() { out.push(text.byte(i)) }
+    out
+}
+
+fn sha256_hex(text: str) -> str needs { scarpa.viewer_window.ViewerWindow } {
+    let out: Vec<u8> = []
+    std.Vec.resize_u8(mut out, 64, 0)
+    let n = provide { ViewerWindow } { ViewerWindow.sha256(str_bytes(text), mut out, 64) }
+    if n != 64 { return "" }
+    std.text.from_utf8_lossy(out.view_of()[0..64])
+}
+
+fn adapter_key_of(kind: scarpa.viewer.AdapterKind) -> str {
+    scarpa.viewer.AdapterKind.key(kind)
+}
+
+fn adapter_of_key(key: str) -> scarpa.viewer.AdapterKind {
+    match scarpa.viewer.parse_adapter(key) {
+        .Some(k) => k,
+        .None => .Auto,
+    }
+}
+
+// ================================================================ raw input ==
+
+/// One raw window event (docs/phase10-window-contract.md §3). The same
+/// shape comes from Rust's winit translation and from a scenario `event` step.
+@derive(std.Eq)
+pub struct RawEvent {
+    pub kind: str,
+    pub x_px: f64,
+    pub y_px: f64,
+    pub button: str,
+    pub key: str,
+    pub pressed: bool,
+    pub repeat: bool,
+    pub delta_y: f64,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub width: u64,
+    pub height: u64,
+    pub dpr: u64,
+    pub focused: bool,
+}
+
+pub fn raw_event(kind: str) -> RawEvent {
+    RawEvent {
+        kind: kind.clone(),
+        x_px: 0.0, y_px: 0.0,
+        button: "", key: "",
+        pressed: true, repeat: false,
+        delta_y: 0.0,
+        shift: false, ctrl: false, alt: false,
+        width: 0, height: 0, dpr: 0,
+        focused: true,
+    }
+}
+
+/// A raw event as a JSON object (the event log).
+fn event_json(ev: RawEvent) -> str {
+    let out = "{ \"kind\": ${scarpa.viewer_json.quote(ev.kind)}"
+    if ev.kind == "pointer_move" {
+        out.push(", \"x_px\": ${scarpa.viewer_json.number(ev.x_px)}, \"y_px\": ${scarpa.viewer_json.number(ev.y_px)}")
+    } else if ev.kind == "pointer_down" || ev.kind == "pointer_up" {
+        out.push(", \"button\": ${scarpa.viewer_json.quote(ev.button)}, \"x_px\": ${scarpa.viewer_json.number(ev.x_px)}, \"y_px\": ${scarpa.viewer_json.number(ev.y_px)}")
+    } else if ev.kind == "wheel" {
+        out.push(", \"delta_y\": ${scarpa.viewer_json.number(ev.delta_y)}, \"x_px\": ${scarpa.viewer_json.number(ev.x_px)}, \"y_px\": ${scarpa.viewer_json.number(ev.y_px)}")
+    } else if ev.kind == "key" {
+        out.push(", \"key\": ${scarpa.viewer_json.quote(ev.key)}, \"pressed\": ${if ev.pressed { "true" } else { "false" }}, \"repeat\": ${if ev.repeat { "true" } else { "false" }}")
+    } else if ev.kind == "modifiers" {
+        out.push(", \"shift\": ${if ev.shift { "true" } else { "false" }}, \"ctrl\": ${if ev.ctrl { "true" } else { "false" }}, \"alt\": ${if ev.alt { "true" } else { "false" }}")
+    } else if ev.kind == "resize" {
+        out.push(", \"width\": ${ev.width}, \"height\": ${ev.height}, \"dpr\": ${ev.dpr}")
+    } else if ev.kind == "focus" {
+        out.push(", \"focused\": ${if ev.focused { "true" } else { "false" }}")
+    }
+    out.push(" }")
+    out
+}
+
+// ================================================================ the scene ==
+
+@derive(std.Eq)
+pub struct FaceRef {
+    pub item_id: str,
+    pub entity_id: str,
+    pub face_group: scarpa.scene.FaceGroup,
+    pub material_id: str,
+    pub role: scarpa.scene.MaterialRole,
+}
+
+/// Everything a window session derives once from the evaluated Scene: the
+/// drawn ViewDraw of the session's view, its palette, identity, provenance,
+/// bounds, the drawn faces in SCN1 item order, and the packed SCN1 bytes.
+pub struct WindowScene {
+    pub building: scarpa.model.Building,
+    pub building_path: str,
+    pub view_token: str,
+    pub definition: scarpa.scene.ViewDefinition,
+    pub draw: scarpa.scene.ViewDraw,
+    pub palette: Vec<scarpa.scene.MaterialSwatch>,
+    pub building_id: str,
+    pub building_name: str,
+    pub design_hash: str,
+    pub design_prefix: str,
+    pub register_key: str,
+    pub register_clause: str,
+    pub has_bounds: bool,
+    pub bounds_min: scarpa.viewer_camera.Vec3,
+    pub bounds_max: scarpa.viewer_camera.Vec3,
+    pub cut_active: bool,
+    pub origin_x_um: i64,
+    pub origin_y_um: i64,
+    pub origin_z_um: i64,
+    pub visible_items: u64,
+    pub triangles: u64,
+    pub faces: Vec<FaceRef>,
+    pub scene_bytes: Vec<u8>,
+}
+
+fn face_list(draw: scarpa.scene.ViewDraw) -> Vec<FaceRef> {
+    let out: Vec<FaceRef> = []
+    for q in draw.quads {
+        out.push(FaceRef { item_id: q.item_id.clone(), entity_id: q.entity_id.clone(), face_group: q.face_group, material_id: q.material_id.clone(), role: q.role })
+    }
+    for p in draw.polygons {
+        out.push(FaceRef { item_id: p.item_id.clone(), entity_id: p.entity_id.clone(), face_group: p.face_group, material_id: p.material_id.clone(), role: p.role })
+    }
+    out
+}
+
+fn register_from_source(source: scarpa.model.ModelSource) -> scarpa.scene.GeometryRegister {
+    match source {
+        .Nominal => .Nominal,
+        .DocumentedReconstruction => .DocumentedReconstruction,
+        .AsBuilt => .AsBuilt,
+    }
+}
+
+/// Evaluate the Scene once for a resolved view: the same facts
+/// `scarpa.viewer.prepare` computes per capture, kept for the whole session.
+pub fn window_scene(building: scarpa.model.Building, building_path: str, view_token: str, definition: scarpa.scene.ViewDefinition) -> WindowScene fails { scarpa.viewer.ViewerFailure } {
+    let mut_draw = scarpa.scene.ViewDraw { quads: [], polygons: [], annotations: [], general_path: false, cut_active: false, visible_face_count: 0 }
+    let mut_palette: Vec<scarpa.scene.MaterialSwatch> = []
+    let mut_building_id = building.id.clone()
+    let mut_building_name = building.name.clone()
+    let mut_design_hash = building.design_hash()
+    let mut_design_prefix = mut_design_hash[0..12].clone()
+    let mut_register = register_from_source(scarpa.model.model_source(building))
+    let (fact_count, estimate_count) = scarpa.model.source_fact_counts(building)
+    let mut_register_clause = scarpa.scene.register_clause_for(mut_register, fact_count, estimate_count)
+    let mut_has_bounds = false
+    let mut_bounds_min = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    let mut_bounds_max = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
+    let mut_origin_x_um: i64 = 0
+    let mut_origin_y_um: i64 = 0
+    let mut_origin_z_um: i64 = 0
+    if building.entities.geometry.len() > 0 {
+        let scene_attempt = try { scarpa.scene.build_scene(building)? }
+        let scene = match scene_attempt {
+            .Ok(value) => value,
+            .Err(error) => fail .Model { error: error },
+        }
+        let draw_attempt = try { scarpa.scene.view_draw(scene, definition)? }
+        mut_draw = match draw_attempt {
+            .Ok(value) => value,
+            .Err(error) => fail .Model { error: error },
+        }
+        let facts = scene.facts.clone()
+        mut_palette = scene.palette.clone()
+        mut_building_id = facts.building_id.clone()
+        mut_building_name = facts.building_name.clone()
+        mut_design_hash = building.design_hash()
+        mut_design_prefix = facts.design_digest.clone()
+        mut_register = facts.register
+        mut_register_clause = scarpa.scene.register_clause(facts)
+        let bounds = scene.bounds
+        mut_has_bounds = bounds.has_geometry
+        mut_bounds_min = scarpa.viewer_camera.v3(bounds.min_x_um.to_f64() / 1_000_000.0, bounds.min_y_um.to_f64() / 1_000_000.0, bounds.min_z_um.to_f64() / 1_000_000.0)
+        mut_bounds_max = scarpa.viewer_camera.v3(bounds.max_x_um.to_f64() / 1_000_000.0, bounds.max_y_um.to_f64() / 1_000_000.0, bounds.max_z_um.to_f64() / 1_000_000.0)
+        mut_origin_x_um = bounds.min_x_um
+        mut_origin_y_um = bounds.min_y_um
+        mut_origin_z_um = bounds.min_z_um
+    } else {
+        mut_palette = scarpa.scene.material_palette(building.materials)
+    }
+    let visible = scarpa.viewer_pick.visible_item_count(mut_draw)
+    let scene_bytes = if visible == 0 {
+        scarpa.scene_pack.pack_empty(mut_origin_x_um, mut_origin_y_um, mut_origin_z_um)
+    } else {
+        scarpa.scene_pack.pack_view(mut_draw, mut_origin_x_um, mut_origin_y_um, mut_origin_z_um)
+    }
+    WindowScene {
+        building: building.clone(),
+        building_path: building_path.clone(),
+        view_token: view_token.clone(),
+        definition: definition.clone(),
+        draw: mut_draw.clone(),
+        palette: mut_palette.clone(),
+        building_id: mut_building_id.clone(),
+        building_name: mut_building_name.clone(),
+        design_hash: mut_design_hash.clone(),
+        design_prefix: mut_design_prefix.clone(),
+        register_key: scarpa.viewer.register_key(mut_register),
+        register_clause: mut_register_clause.clone(),
+        has_bounds: mut_has_bounds,
+        bounds_min: mut_bounds_min,
+        bounds_max: mut_bounds_max,
+        cut_active: definition.cut is .Some(_),
+        origin_x_um: mut_origin_x_um,
+        origin_y_um: mut_origin_y_um,
+        origin_z_um: mut_origin_z_um,
+        visible_items: visible,
+        triangles: scarpa.viewer_pick.triangle_count(mut_draw),
+        faces: face_list(mut_draw),
+        scene_bytes: scene_bytes,
+    }
+}
+
+// ============================================================== the session ==
+
+@derive(std.Eq, Copy)
+pub struct PickRequest {
+    pub frame: u64,
+    pub x_px: f64,
+    pub y_px: f64,
+}
+
+/// The window session: the camera session (`viewer_session.Session`), the
+/// hover state (point + the async GPU pick's item), selection, legend,
+/// keyboard focus, the drag/click state machine, counters and the virtual
+/// clock (scripted mode) or frame clock (real window).
+pub struct WindowSession {
+    pub building_path: str,
+    pub view_token: str,
+    pub session: scarpa.viewer_session.Session,
+    pub window_w: u64,
+    pub window_h: u64,
+    pub dpr: u64,
+    pub vp_x: f64,
+    pub vp_y: f64,
+    pub vp_w: f64,
+    pub vp_h: f64,
+    pub legend_collapsed: bool,
+    pub selected: Vec<str>,
+    pub hover_point: Option<scarpa.viewer_state.HoverSpec>,
+    pub hover_item: Option<str>,
+    pub hover_pick: Option<scarpa.viewer_pick.PickHit>,
+    pub hover_agree: bool,
+    pub pick_needed: bool,
+    pub last_item_index: u64,
+    pub window_focused: bool,
+    pub focus_id: str,
+    pub cursor_x: f64,
+    pub cursor_y: f64,
+    pub shift: bool,
+    pub drag_mode: str,
+    pub drag_x: f64,
+    pub drag_y: f64,
+    pub drag_travel: f64,
+    pub down_x: f64,
+    pub down_y: f64,
+    pub down_target: str,
+    pub closed: bool,
+    pub dirty: bool,
+    pub frame: u64,
+    pub frame_ms: f64,
+    pub frame_budget: u64,
+    pub frames_used: u64,
+    pub t_ms: f64,
+    pub frame_times_real: bool,
+    /// Synchronous readback waits reported by the host: 0 on the product
+    /// window and scripted paths (the pick answer arrives through the map
+    /// callback channel, never a block on the map); the bench's control path
+    /// is the only place that increments it.
+    pub sync_waits: u64,
+    /// Pacing fence waits reported by the host (bounded `poll(Wait)` calls at
+    /// the frame start — the headless vsync analogue; not readback waits).
+    pub fence_waits: u64,
+    pub picks_requested: u64,
+    pub picks_resolved: u64,
+    pub pick_requests: Vec<PickRequest>,
+    pub last_resolved_frame: i64,
+    pub pending_click_frame: i64,
+    pub pending_click_x: f64,
+    pub pending_click_y: f64,
+    pub transition_elapsed_ms: f64,
+    /// Extra frames the loop keeps painting to drain a pick copy still in
+    /// flight after the frame that requested it (bounded: at most 3).
+    pub pick_drain_frames: u64,
+    pub shots: u64,
+}
+
+fn state_of(ws: WindowSession) -> scarpa.viewer_state.ViewState {
+    scarpa.viewer_state.ViewState {
+        id: "window",
+        view: ws.view_token.clone(),
+        camera: ws.session.camera.clone(),
+        clip: .None,
+        hover: ws.hover_point,
+        selected: ws.selected.clone(),
+        legend_collapsed: ws.legend_collapsed,
+        phase: .Ready,
+        loading_progress: 0.0,
+        error_message: "",
+        motion: .None,
+        ui_scale: 1.0,
+    }
+}
+
+fn state_text_of(ws: WindowSession) -> str {
+    scarpa.viewer_state.canonical_echo_json(state_of(ws))
+}
+
+fn state_hash_of(ws: WindowSession) -> str needs { scarpa.viewer_window.ViewerWindow } {
+    sha256_hex(state_text_of(ws))
+}
+
+/// The current layout input for a state: used for hit tests and the frame.
+fn layout_for(scene: WindowScene, ws: WindowSession, state: scarpa.viewer_state.ViewState, hover_pick: Option<scarpa.viewer_pick.PickHit>, hover_level: str, pinned_pick: Option<scarpa.viewer_pick.PickHit>, pinned_x: f64, pinned_y: f64, pinned_level: str) -> scarpa.viewer_layout.Layout {
+    scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+        window_w: ws.window_w,
+        window_h: ws.window_h,
+        dpr: ws.dpr,
+        state: state.clone(),
+        building_id: scene.building_id.clone(),
+        building_name: scene.building_name.clone(),
+        design_prefix: scene.design_prefix.clone(),
+        register_clause: scene.register_clause.clone(),
+        palette: scene.palette.clone(),
+        hover_pick: hover_pick.clone(),
+        hover_entity_level: hover_level.clone(),
+        draw_item_count: scene.visible_items,
+        cut_active: scene.cut_active,
+        focus_id: ws.focus_id.clone(),
+        pinned_pick: pinned_pick.clone(),
+        pinned_x_px: pinned_x,
+        pinned_y_px: pinned_y,
+        pinned_entity_level: pinned_level.clone(),
+    })
+}
+
+fn blank_layout(ws: WindowSession, scene: WindowScene) -> scarpa.viewer_layout.Layout {
+    layout_for(scene, ws, state_of(ws), .None, "", .None, 0.0, 0.0, "")
+}
+
+fn face_item_id(scene: WindowScene, item_index: u64) -> Option<str> {
+    if item_index == 0 { return .None }
+    let idx = item_index - 1
+    if idx >= scene.faces.len() { return .None }
+    .Some(scene.faces[idx].item_id.clone())
+}
+
+@derive(std.Eq)
+pub struct FacePick {
+    pub hit: scarpa.viewer_pick.PickHit,
+    pub agree: bool,
+}
+
+/// The hover pick for a GPU id-buffer answer: the item identity is the async
+/// picker's face (`item_index` = id value, 1-based); the world point is the
+/// CPU analytic ray hit at the same pixel (the GPU id buffer carries none).
+/// `agree` is true when the CPU ray also hits that item.
+fn face_pick(scene: WindowScene, camera: scarpa.viewer_camera.Camera, vp_w: f64, vp_h: f64, x_px: f64, y_px: f64, item_index: u64) -> Option<FacePick> {
+    if item_index == 0 { return .None }
+    let idx = item_index - 1
+    if idx >= scene.faces.len() { return .None }
+    let face = scene.faces[idx]
+    match scarpa.viewer_pick.ray_pick(scene.draw, camera, vp_w, vp_h, x_px, y_px) {
+        .Some(c) => {
+            let agree = c.item_id == face.item_id
+            .Some(FacePick {
+                hit: scarpa.viewer_pick.PickHit {
+                    item_id: face.item_id.clone(),
+                    entity_id: face.entity_id.clone(),
+                    face_group: face.face_group,
+                    material_id: face.material_id.clone(),
+                    role: face.role,
+                    world_x_m: c.world_x_m,
+                    world_y_m: c.world_y_m,
+                    world_z_m: c.world_z_m,
+                    depth_m: c.depth_m,
+                    edge: c.edge || !agree,
+                },
+                agree: agree,
+            })
+        },
+        .None => .None,
+    }
+}
+
+// ------------------------------------------------------- window_session glue --
+
+fn cancelled(s: scarpa.viewer_session.Session) -> scarpa.viewer_session.Session {
+    let out = s.clone()
+    out.transition_from = s.camera.clone()
+    out.transition_to = s.camera.clone()
+    out.transition_progress = 1.0
+    out
+}
+
+fn camera_same(a: scarpa.viewer_camera.Camera, b: scarpa.viewer_camera.Camera) -> bool {
+    if a.projection != b.projection { return false }
+    if !(close_enough(a.target.x, b.target.x) && close_enough(a.target.y, b.target.y) && close_enough(a.target.z, b.target.z)) { return false }
+    if !(close_enough(a.yaw_deg, b.yaw_deg) && close_enough(a.pitch_deg, b.pitch_deg) && close_enough(a.distance_m, b.distance_m)) { return false }
+    close_enough(a.ortho_height_m, b.ortho_height_m) && close_enough(a.fov_deg, b.fov_deg)
+}
+
+/// Travel to `target` through the session's declared transition (0 ms under
+/// reduced motion, 180 ms otherwise); the frame loop advances `Progress`.
+fn travel_to(base: scarpa.viewer_session.Session, target: scarpa.viewer_camera.Camera) -> scarpa.viewer_session.Session {
+    if base.transition_ms <= 0.0 || camera_same(base.camera, target) {
+        let s = scarpa.viewer_session.apply_input(base, .StartTransition { to: target.clone() })
+        return scarpa.viewer_session.apply_input(s, .Progress { progress: 1.0 })
+    }
+    scarpa.viewer_session.apply_input(base, .StartTransition { to: target.clone() })
+}
+
+/// Any camera motion: cancel a transition at the current pose, drop the
+/// hover identity (its pick refers to the old camera) and ask for a fresh
+/// pick at the hover point.
+fn camera_moved(ws: WindowSession) -> WindowSession {
+    let out = ws.clone()
+    out.hover_item = .None
+    out.hover_pick = .None
+    out.hover_agree = false
+    out.transition_elapsed_ms = 0.0
+    match out.hover_point {
+        .Some(_) => { out.pick_needed = true },
+        .None => { out.pick_needed = false },
+    }
+    out
+}
+
+fn inside_rect(rect: scarpa.viewer_layout.Rect, x: f64, y: f64) -> bool {
+    x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h
+}
+
+/// Hit targets first (the legend toggle button), then the legend panel, then
+/// the viewport: the legend is tested before viewport picking.
+fn hit_test(layout: scarpa.viewer_layout.Layout, x: f64, y: f64) -> str {
+    for t in layout.hit_targets {
+        if inside_rect(t.rect, x, y) { return t.id.clone() }
+    }
+    for r in layout.regions {
+        if r.id == "legend" && inside_rect(r.rect, x, y) { return "legend" }
+    }
+    for r in layout.regions {
+        if r.id == "viewport" && inside_rect(r.rect, x, y) { return "viewport" }
+    }
+    "other"
+}
+
+fn viewport_point(ws: WindowSession, x: f64, y: f64) -> Option<scarpa.viewer_state.HoverSpec> {
+    if x >= ws.vp_x && x < ws.vp_x + ws.vp_w && y >= ws.vp_y && y < ws.vp_y + ws.vp_h {
+        .Some(scarpa.viewer_state.HoverSpec { x_px: x - ws.vp_x, y_px: y - ws.vp_y })
+    } else {
+        .None
+    }
+}
+
+fn hover_same(a: Option<scarpa.viewer_state.HoverSpec>, b: Option<scarpa.viewer_state.HoverSpec>) -> bool {
+    match a {
+        .Some(x) => match b {
+            .Some(y) => close_enough(x.x_px, y.x_px) && close_enough(x.y_px, y.y_px),
+            .None => false,
+        },
+        .None => match b {
+            .Some(_) => false,
+            .None => true,
+        },
+    }
+}
+
+fn set_hover(ws: WindowSession, point: Option<scarpa.viewer_state.HoverSpec>) -> WindowSession {
+    if hover_same(ws.hover_point, point) { return ws.clone() }
+    let out = ws.clone()
+    out.hover_point = point
+    out.hover_item = .None
+    out.hover_pick = .None
+    out.hover_agree = false
+    match point {
+        .Some(_) => { out.pick_needed = true },
+        .None => { out.pick_needed = false },
+    }
+    out
+}
+
+// ----------------------------------------------------------------- handler --
+
+pub struct Handled {
+    pub ws: WindowSession,
+    pub action: str,
+    pub detail: str,
+}
+
+fn handled(ws: WindowSession, action: str, detail: str) -> Handled {
+    Handled { ws: ws.clone(), action: action.clone(), detail: detail.clone() }
+}
+
+fn action_fit(ws: WindowSession) -> Handled {
+    let base = cancelled(ws.session)
+    let target = scarpa.viewer_session.apply_input(base.clone(), .Fit).camera
+    let out = ws.clone()
+    out.session = travel_to(base, target)
+    let detail = if ws.session.has_bounds { "fit-all transition" } else { "fit: no geometry bounds" }
+    handled(camera_moved(out), "fit", detail)
+}
+
+fn action_reset(ws: WindowSession) -> Handled {
+    let base = cancelled(ws.session)
+    let target = scarpa.viewer_camera.reset_to(base.home)
+    let out = ws.clone()
+    out.session = travel_to(base, target)
+    handled(camera_moved(out), "reset", "home transition")
+}
+
+fn action_toggle_projection(ws: WindowSession) -> Handled {
+    let base = cancelled(ws.session)
+    let out = ws.clone()
+    out.session = scarpa.viewer_session.apply_input(base, .ToggleProjection)
+    let to = if out.session.camera.projection == .Ortho { "ortho" } else { "perspective" }
+    handled(camera_moved(out), "toggle_projection", "projection ${to}")
+}
+
+fn action_toggle_legend(ws: WindowSession) -> Handled {
+    let out = ws.clone()
+    out.legend_collapsed = !ws.legend_collapsed
+    out.dirty = true
+    let to = if out.legend_collapsed { "collapsed" } else { "open" }
+    handled(out, "toggle_legend", "legend ${to}")
+}
+
+fn action_close(ws: WindowSession, action: str, detail: str) -> Handled {
+    let out = ws.clone()
+    out.closed = true
+    out.drag_mode = ""
+    out.dirty = true
+    handled(out, action, detail)
+}
+
+/// Esc: with a selection, clears the selection first; with nothing selected,
+/// closes the session (the common convention — a stray Esc never ends the
+/// session while an item is selected). The close button (`close` event) always
+/// closes.
+fn action_escape(ws: WindowSession) -> Handled {
+    if ws.selected.len() > 0 {
+        let cleared = ws.clone()
+        cleared.selected = []
+        cleared.dirty = true
+        return handled(cleared, "escape_clear_selection", "selection cleared (Esc again closes)")
+    }
+    action_close(ws, "escape", "session closed")
+}
+
+fn action_focus(ws: WindowSession) -> Handled {
+    let out = ws.clone()
+    out.focus_id = if ws.focus_id == "legend-toggle" { "" } else { "legend-toggle" }
+    out.dirty = true
+    let id = out.focus_id.clone()
+    handled(out, "focus", "focus ${if id.len() == 0 { "viewport" } else { id }}")
+}
+
+fn action_activate(ws: WindowSession) -> Handled {
+    if ws.focus_id == "legend-toggle" { return action_toggle_legend(ws) }
+    handled(ws, "activate", "nothing focused")
+}
+
+fn on_pointer_move(ws: WindowSession, scene: WindowScene, x: f64, y: f64) -> Handled {
+    let out = ws.clone()
+    out.cursor_x = x
+    out.cursor_y = y
+    out.dirty = true
+    if ws.drag_mode.len() > 0 {
+        let dx = x - ws.drag_x
+        let dy = y - ws.drag_y
+        out.drag_x = x
+        out.drag_y = y
+        let travel = std.f64.sqrt((x - ws.down_x) * (x - ws.down_x) + (y - ws.down_y) * (y - ws.down_y))
+        if travel > ws.drag_travel { out.drag_travel = travel }
+        if dx != 0.0 || dy != 0.0 {
+            let base = cancelled(ws.session)
+            if ws.drag_mode == "orbit" {
+                out.session = scarpa.viewer_session.apply_input(base, .Orbit { dx_px: dx, dy_px: dy })
+            } else {
+                out.session = scarpa.viewer_session.apply_input(base, .Pan { dx_px: dx, dy_px: dy })
+            }
+            out = camera_moved(out)
+            let moved = set_hover(out, hover_at(out, scene, x, y))
+            let mode = ws.drag_mode.clone()
+            return handled(moved, mode, "dx=${scarpa.viewer_json.number(dx)} dy=${scarpa.viewer_json.number(dy)}")
+        }
+    }
+    let moved = set_hover(out, hover_at(out, scene, x, y))
+    handled(moved, "hover", "at ${scarpa.viewer_json.number(x)}, ${scarpa.viewer_json.number(y)}")
+}
+
+/// The hover point under the pointer: only the viewport itself hovers. The
+/// hit targets and the open legend panel are chrome and shield the viewport —
+/// a pointer over them clears the hover (no pick request, no tooltip), so a
+/// face drawn underneath the legend is never picked through it.
+fn hover_at(ws: WindowSession, scene: WindowScene, x: f64, y: f64) -> Option<scarpa.viewer_state.HoverSpec> {
+    let layout = blank_layout(ws, scene)
+    let target = hit_test(layout, x, y)
+    if target == "viewport" { viewport_point(ws, x, y) } else { .None }
+}
+
+fn on_pointer_down(ws: WindowSession, scene: WindowScene, button: str, x: f64, y: f64) -> Handled {
+    let out = ws.clone()
+    out.cursor_x = x
+    out.cursor_y = y
+    let layout = blank_layout(ws, scene)
+    let target = hit_test(layout, x, y)
+    out.down_x = x
+    out.down_y = y
+    out.down_target = target.clone()
+    out.drag_travel = 0.0
+    out.drag_mode = ""
+    out.drag_x = x
+    out.drag_y = y
+    if target == "viewport" {
+        if button == "middle" {
+            out.drag_mode = "pan"
+        } else if button == "left" {
+            out.drag_mode = if ws.shift { "pan" } else { "orbit" }
+        }
+    }
+    handled(out, "pointer_down", "target ${target}")
+}
+
+fn on_pointer_up(ws: WindowSession, scene: WindowScene, button: str, x: f64, y: f64) -> Handled {
+    let out = ws.clone()
+    out.cursor_x = x
+    out.cursor_y = y
+    out.drag_mode = ""
+    let layout = blank_layout(ws, scene)
+    let target_now = hit_test(layout, x, y)
+    let click = ws.drag_travel < 4.0
+    out.down_target = ""
+    if click && button == "left" {
+        if ws.down_target == "legend-toggle" && target_now == "legend-toggle" && !ws.shift {
+            let toggled = action_toggle_legend(out)
+            return handled(toggled.ws, "toggle_legend", "click on legend-toggle")
+        }
+        if ws.down_target == "viewport" && target_now == "viewport" && !ws.shift {
+            out.pending_click_frame = out.frame.to_i64()
+            out.pending_click_x = x - ws.vp_x
+            out.pending_click_y = y - ws.vp_y
+            let hovered = set_hover(out, viewport_point(ws, x, y))
+            // A click asks for a fresh async pick at the click point even when
+            // the cursor has not moved (the hover point is unchanged, so
+            // set_hover kept the previous pick state): the answer's frame is
+            // the click's frame and selects the item it names.
+            hovered.pick_needed = hovered.hover_point is .Some(_)
+            let frame = hovered.frame
+            return handled(hovered, "click", "selection pick requested at frame ${frame}")
+        }
+    }
+    handled(out, "pointer_up", "target ${target_now}")
+}
+
+fn on_wheel(ws: WindowSession, scene: WindowScene, x: f64, y: f64, delta_y: f64) -> Handled {
+    let layout = blank_layout(ws, scene)
+    let target = hit_test(layout, x, y)
+    if target != "viewport" {
+        return handled(ws, "wheel_ignored", "not over the viewport (${target})")
+    }
+    let vx = x - ws.vp_x
+    let vy = y - ws.vp_y
+    let base = cancelled(ws.session)
+    let out = ws.clone()
+    out.cursor_x = x
+    out.cursor_y = y
+    out.session = scarpa.viewer_session.apply_input(base, .Zoom { notches: delta_y, x_px: vx, y_px: vy })
+    out = camera_moved(out)
+    handled(out, "zoom", "notches=${scarpa.viewer_json.number(delta_y)} at ${scarpa.viewer_json.number(vx)}, ${scarpa.viewer_json.number(vy)}")
+}
+
+priv fn on_key(ws: WindowSession, scene: WindowScene, key: str, pressed: bool, repeat: bool) -> Handled {
+    if !pressed { return handled(ws, "key_released", key) }
+    if repeat { return handled(ws, "key_repeat", key) }
+    if key == "F" { return action_fit(ws) }
+    if key == "R" { return action_reset(ws) }
+    if key == "P" { return action_toggle_projection(ws) }
+    if key == "L" { return action_toggle_legend(ws) }
+    if key == "Escape" { return action_escape(ws) }
+    if key == "Tab" { return action_focus(ws) }
+    if key == "Enter" || key == "Space" { return action_activate(ws) }
+    if key == "S" { return handled(ws, "shot", "presented shot requested") }
+    handled(ws, "key_ignored", key)
+}
+
+fn on_resize(ws: WindowSession, scene: WindowScene, width: u64, height: u64, dpr: u64) -> Handled {
+    let out = ws.clone()
+    let w = std.num.clamp(width, 320u64, 4096u64)
+    let h = std.num.clamp(height, 200u64, 2560u64)
+    let d = if dpr == 2 { 2u64 } else { 1u64 }
+    out.window_w = w
+    out.window_h = h
+    out.dpr = d
+    // the viewport follows the new window size: recompute from the layout
+    let layout = blank_layout(out, scene)
+    out.vp_x = layout.viewport.x
+    out.vp_y = layout.viewport.y
+    out.vp_w = layout.viewport.w
+    out.vp_h = layout.viewport.h
+    out.session.viewport_w = layout.viewport.w
+    out.session.viewport_h = layout.viewport.h
+    let direction = scene.definition.direction
+    let bounds = scarpa.viewer_session.BoundsRef { has_geometry: scene.has_bounds, lo: scene.bounds_min, hi: scene.bounds_max }
+    out.session.home = scarpa.viewer_camera.view_home_camera(direction.x, direction.y, direction.z, bounds.has_geometry, bounds.lo, bounds.hi, layout.viewport.w, layout.viewport.h)
+    out.dirty = true
+    let hovered = set_hover(out, viewport_point(out, ws.cursor_x, ws.cursor_y))
+    handled(hovered, "resize", "${w}x${h} dpr ${d}")
+}
+
+/// The one handler both the real window and the scripted mode drive.
+pub fn handle_event(ws: WindowSession, scene: WindowScene, ev: RawEvent) -> Handled {
+    if ws.closed { return handled(ws, "ignored_closed", "session is closed") }
+    if ev.kind == "pointer_move" { return on_pointer_move(ws, scene, ev.x_px, ev.y_px) }
+    if ev.kind == "pointer_down" { return on_pointer_down(ws, scene, ev.button, ev.x_px, ev.y_px) }
+    if ev.kind == "pointer_up" { return on_pointer_up(ws, scene, ev.button, ev.x_px, ev.y_px) }
+    if ev.kind == "wheel" { return on_wheel(ws, scene, ev.x_px, ev.y_px, ev.delta_y) }
+    if ev.kind == "key" { return on_key(ws, scene, ev.key, ev.pressed, ev.repeat) }
+    if ev.kind == "modifiers" {
+        let out = ws.clone()
+        out.shift = ev.shift
+        return handled(out, "modifiers", if ev.shift { "shift down" } else { "shift up" })
+    }
+    if ev.kind == "resize" { return on_resize(ws, scene, ev.width, ev.height, ev.dpr) }
+    if ev.kind == "focus" {
+        let out = ws.clone()
+        out.window_focused = ev.focused
+        return handled(out, "focus_changed", if ev.focused { "window focused" } else { "window unfocused" })
+    }
+    if ev.kind == "close" { return action_close(ws, "close", "close requested") }
+    if ev.kind == "redraw" {
+        let out = ws.clone()
+        out.dirty = true
+        return handled(out, "redraw", "")
+    }
+    handled(ws, "unknown", ev.kind)
+}
+
+/// A semantic action: the same handler entry point as the key or click that
+/// would trigger it. orbit/pan/zoom apply the session input directly (zoom
+/// takes viewport-local coordinates).
+pub fn handle_semantic(ws: WindowSession, scene: WindowScene, action: str, f1: f64, f2: f64, f3: f64) -> Handled {
+    if ws.closed { return handled(ws, "ignored_closed", "session is closed") }
+    if action == "fit" { return action_fit(ws) }
+    if action == "reset" { return action_reset(ws) }
+    if action == "toggle_projection" { return action_toggle_projection(ws) }
+    if action == "toggle_legend" { return action_toggle_legend(ws) }
+    if action == "escape" { return action_escape(ws) }
+    if action == "focus_legend" {
+        let out = ws.clone()
+        out.focus_id = "legend-toggle"
+        out.dirty = true
+        return handled(out, "focus", "focus legend-toggle")
+    }
+    if action == "orbit" || action == "pan" {
+        let base = cancelled(ws.session)
+        let out = ws.clone()
+        if action == "orbit" {
+            out.session = scarpa.viewer_session.apply_input(base, .Orbit { dx_px: f1, dy_px: f2 })
+        } else {
+            out.session = scarpa.viewer_session.apply_input(base, .Pan { dx_px: f1, dy_px: f2 })
+        }
+        out.dirty = true
+        let moved = camera_moved(out)
+        return handled(moved, action, "dx=${scarpa.viewer_json.number(f1)} dy=${scarpa.viewer_json.number(f2)}")
+    }
+    if action == "zoom" {
+        let base = cancelled(ws.session)
+        let out = ws.clone()
+        out.session = scarpa.viewer_session.apply_input(base, .Zoom { notches: f1, x_px: f2, y_px: f3 })
+        out.dirty = true
+        let moved = camera_moved(out)
+        return handled(moved, action, "notches=${scarpa.viewer_json.number(f1)} at ${scarpa.viewer_json.number(f2)}, ${scarpa.viewer_json.number(f3)}")
+    }
+    handled(ws, "unknown_action", action)
+}
+
+// ============================================================ frame plumbing ==
+
+@derive(std.Eq, Copy)
+pub struct FrameStatus {
+    pub frame: u64,
+    pub resolved: u64,
+    pub resolved_frame: i64,
+    pub item_index: u64,
+    pub sync_waits: u64,
+    pub fence_waits: u64,
+    pub in_flight: bool,
+    pub dt_ms: f64,
+}
+
+pub fn default_status() -> FrameStatus {
+    FrameStatus { frame: 0, resolved: 0, resolved_frame: -1, item_index: 0, sync_waits: 0, fence_waits: 0, in_flight: false, dt_ms: 0.0 }
+}
+
+fn find_pick_request(reqs: Vec<PickRequest>, frame: u64) -> Option<PickRequest> {
+    for i in 0..reqs.len() {
+        if reqs[i].frame == frame { return .Some(reqs[i]) }
+    }
+    .None
+}
+
+/// The session's viewport follows the measured layout: the layout's viewport
+/// rect is what the frame is drawn in (its height can change with the window
+/// width or the status bar), so the camera's session viewport and the
+/// window-local `vp_x/vp_y/vp_w/vp_h` are refreshed from `blank_layout` before
+/// any pick ray or hover point is computed against them.
+fn sync_viewport(ws: WindowSession, scene: WindowScene) -> WindowSession {
+    let out = ws.clone()
+    let vp = blank_layout(ws, scene).viewport
+    out.vp_x = vp.x
+    out.vp_y = vp.y
+    out.vp_w = vp.w
+    out.vp_h = vp.h
+    out.session.viewport_w = vp.w
+    out.session.viewport_h = vp.h
+    out
+}
+
+/// Apply one frame_begin status: advance a transition by the clock, resolve
+/// the async pick answer (hover identity for the current hover point, and the
+/// pending click's selection).
+pub fn apply_status(ws: WindowSession, scene: WindowScene, st: FrameStatus, scripted: bool) -> WindowSession {
+    let mut_ws = sync_viewport(ws, scene)
+    let out = mut_ws.clone()
+    out.sync_waits = st.sync_waits
+    out.fence_waits = st.fence_waits
+    if out.session.transition_progress < 1.0 && out.session.transition_ms > 0.0 {
+        let dt = if scripted { out.frame_ms } else { st.dt_ms }
+        out.transition_elapsed_ms += dt
+        let p = std.f64.clamp(out.transition_elapsed_ms / out.session.transition_ms, 0.0, 1.0)
+        out.session = scarpa.viewer_session.apply_input(out.session, .Progress { progress: p })
+    }
+    if st.resolved_frame >= 0 && st.resolved_frame != out.last_resolved_frame {
+        let rf = st.resolved_frame.to_u64()
+        match find_pick_request(out.pick_requests, rf) {
+            .Some(req) => {
+                out.last_resolved_frame = st.resolved_frame
+                out.picks_resolved += 1
+                out.last_item_index = st.item_index
+                let matches_hover = match out.hover_point {
+                    .Some(h) => close_enough(h.x_px, req.x_px) && close_enough(h.y_px, req.y_px),
+                    .None => false,
+                }
+                if matches_hover {
+                    match face_pick(scene, out.session.camera, out.session.viewport_w, out.session.viewport_h, req.x_px, req.y_px, st.item_index) {
+                        .Some(fp) => {
+                            out.hover_item = .Some(fp.hit.item_id.clone())
+                            out.hover_agree = fp.agree
+                            out.hover_pick = .Some(fp.hit)
+                        },
+                        .None => {
+                            out.hover_item = .None
+                            out.hover_agree = false
+                            out.hover_pick = .None
+                        },
+                    }
+                    out.dirty = true
+                }
+                if out.pending_click_frame == st.resolved_frame {
+                    out.pending_click_frame = -1
+                    match face_item_id(scene, st.item_index) {
+                        .Some(id) => { out.selected = [id]; out.dirty = true },
+                        .None => { out.selected = []; out.dirty = true },
+                    }
+                }
+            },
+            .None => {},
+        }
+    }
+    out
+}
+
+fn pull_f64(mut p: std.json.Pull) -> f64 {
+    let a = try { p.read_f64()? }
+    match a {
+        .Ok(v) => v,
+        .Err(_) => 0.0,
+    }
+}
+
+fn pull_u64(mut p: std.json.Pull) -> u64 {
+    let a = try { p.read_u64()? }
+    match a {
+        .Ok(v) => v,
+        .Err(_) => 0,
+    }
+}
+
+fn pull_i64(mut p: std.json.Pull) -> i64 {
+    let a = try { p.read_i64()? }
+    match a {
+        .Ok(v) => v,
+        .Err(_) => -1,
+    }
+}
+
+fn pull_bool(mut p: std.json.Pull) -> bool {
+    let a = try { p.read_bool()? }
+    match a {
+        .Ok(v) => v,
+        .Err(_) => false,
+    }
+}
+
+fn pull_str(mut p: std.json.Pull) -> str {
+    let a = try { p.read_str()? }
+    match a {
+        .Ok(v) => {
+            let s: str = ""
+            s.push(v)
+            s
+        },
+        .Err(_) => "",
+    }
+}
+
+fn pull_str_of(view: str) -> str {
+    let owned: str = ""
+    owned.push(view)
+    owned
+}
+
+fn pull_skip(mut p: std.json.Pull) -> () {
+    let a = try { p.skip_value()? }
+    match a {
+        .Ok(_) => {},
+        .Err(_) => {},
+    }
+}
+
+fn parse_status(text: str) -> FrameStatus {
+    let st = default_status()
+    let p = std.json.Pull.new(text)
+    let a = try { p.enter_object()? }
+    match a {
+        .Ok(_) => {},
+        .Err(_) => return st,
+    }
+    let done = false
+    while !done {
+        let ka = try { p.next_field_key()? }
+        let key_opt: Option<str> = match ka {
+            .Ok(raw) => match raw {
+                .Some(bytes) => {
+                    let sa = try { std.json.key_str(bytes)? }
+                    match sa {
+                        .Ok(k) => .Some(pull_str_of(k)),
+                        .Err(_) => .None,
+                    }
+                },
+                .None => .None,
+            },
+            .Err(_) => .None,
+        }
+        match key_opt {
+            .Some(key) => {
+                if key == "frame" { st.frame = pull_u64(mut p) }
+                else if key == "resolved" { st.resolved = pull_u64(mut p) }
+                else if key == "resolved_frame" { st.resolved_frame = pull_i64(mut p) }
+                else if key == "item_index" { st.item_index = pull_u64(mut p) }
+                else if key == "sync_waits" { st.sync_waits = pull_u64(mut p) }
+                else if key == "fence_waits" { st.fence_waits = pull_u64(mut p) }
+                else if key == "in_flight" { st.in_flight = pull_bool(mut p) }
+                else if key == "dt_ms" { st.dt_ms = pull_f64(mut p) }
+                else { pull_skip(mut p) }
+            },
+            .None => { done = true },
+        }
+    }
+    st
+}
+
+/// The frame's state, layout and hover pick (the same computation
+/// `scarpa.viewer.prepare` runs per capture, per frame from the session).
+@derive(std.Eq)
+pub struct FrameView {
+    pub state: scarpa.viewer_state.ViewState,
+    pub layout: scarpa.viewer_layout.Layout,
+    pub hover_level: str,
+}
+
+fn frame_view(ws: WindowSession, scene: WindowScene) -> FrameView {
+    let state = state_of(ws)
+    let camera = ws.session.camera
+    let hover_pick = ws.hover_pick.clone()
+    let hover_level = match hover_pick.clone() {
+        .Some(hit) => scarpa.viewer.declared_level(scene.building, hit.entity_id),
+        .None => "",
+    }
+    let pass1 = layout_for(scene, ws, state, hover_pick, hover_level, .None, 0.0, 0.0, "")
+    let vp = pass1.viewport
+    let mut_pinned_pick: Option<scarpa.viewer_pick.PickHit> = .None
+    let mut_pinned_x: f64 = 0.0
+    let mut_pinned_y: f64 = 0.0
+    let mut_pinned_level: str = ""
+    if state.hover is .None && state.selected.len() > 0 && scarpa.viewer_pick.item_is_visible(scene.draw, state.selected[0]) {
+        match scarpa.viewer_pick.pinned_label(scene.draw, state.selected[0], camera, vp.w, vp.h) {
+            .Some(pin) => {
+                mut_pinned_pick = .Some(pin.hit.clone())
+                mut_pinned_x = pin.x_px
+                mut_pinned_y = pin.y_px
+                mut_pinned_level = scarpa.viewer.declared_level(scene.building, pin.hit.entity_id)
+            },
+            .None => {},
+        }
+    }
+    let layout = layout_for(scene, ws, state, hover_pick, hover_level, mut_pinned_pick, mut_pinned_x, mut_pinned_y, mut_pinned_level)
+    FrameView { state: state, layout: layout, hover_level: hover_level }
+}
+
+fn capture_options(ws: WindowSession, setup: FrameSetup) -> scarpa.viewer.CaptureOptions {
+    scarpa.viewer.CaptureOptions {
+        window_w: ws.window_w,
+        window_h: ws.window_h,
+        dpr: ws.dpr,
+        frames: 1,
+        adapter: adapter_of_key(setup.adapter_key),
+        paths: scarpa.viewer.CapturePaths { png: "", manifest: "", layout: "", picks: "" },
+    }
+}
+
+fn prepared_for(ws: WindowSession, scene: WindowScene) -> scarpa.viewer.PreparedCapture {
+    let view = frame_view(ws, scene)
+    scarpa.viewer.PreparedCapture {
+        state: view.state.clone(),
+        effective_camera: ws.session.camera.clone(),
+        view_definition: scene.definition.clone(),
+        draw: scene.draw.clone(),
+        layout: view.layout.clone(),
+        hover_pick: ws.hover_pick.clone(),
+        visible_items: scene.visible_items,
+        triangles: scene.triangles,
+        design_hash: scene.design_hash.clone(),
+        design_prefix: scene.design_prefix.clone(),
+        register_key: scene.register_key.clone(),
+        register_clause: scene.register_clause.clone(),
+        bounds_has_geometry: scene.has_bounds,
+        bounds_min: scene.bounds_min,
+        bounds_max: scene.bounds_max,
+        cut_active: scene.cut_active,
+        building_id: scene.building_id.clone(),
+        building_name: scene.building_name.clone(),
+        origin_x_um: scene.origin_x_um,
+        origin_y_um: scene.origin_y_um,
+        origin_z_um: scene.origin_z_um,
+    }
+}
+
+@derive(std.Eq)
+pub struct FrameSetup {
+    pub scripted: bool,
+    pub mode: str,
+    pub adapter_key: str,
+    pub title: str,
+}
+
+fn window_title_of(scene: WindowScene) -> str {
+    "Scarpa viewer: ${scene.building_id}"
+}
+
+fn request_text(ws: WindowSession, scene: WindowScene, setup: FrameSetup) -> str {
+    let prepared = prepared_for(ws, scene)
+    let pick = ws.pick_needed && ws.hover_point is .Some(_)
+    scarpa.viewer_host.window_request_json(prepared, capture_options(ws, setup), ws.building_path, "", scarpa.viewer_host.blood_toolchain_version(), pick, setup.mode, setup.title)
+}
+
+/// Open the session: the home camera fitted to the evaluated Scene bounds for
+/// the real viewport rect (the layout's viewport region, not the window).
+fn open_session(scene: WindowScene, building_path: str, view_token: str, window_w: u64, window_h: u64, dpr: u64, frame_ms: f64, frame_budget: u64, frame_times_real: bool) -> WindowSession {
+    let session0 = scarpa.viewer_session.open(0.0, -1.0, 0.0, scarpa.viewer_session.BoundsRef { has_geometry: false, lo: scarpa.viewer_camera.v3(0.0, 0.0, 0.0), hi: scarpa.viewer_camera.v3(0.0, 0.0, 0.0) }, 800.0, 600.0, .Full)
+    let seed = WindowSession {
+        building_path: building_path.clone(),
+        view_token: view_token.clone(),
+        session: session0,
+        window_w: window_w,
+        window_h: window_h,
+        dpr: dpr,
+        vp_x: 0.0, vp_y: 0.0, vp_w: 800.0, vp_h: 600.0,
+        legend_collapsed: false,
+        selected: [],
+        hover_point: .None,
+        hover_item: .None,
+        hover_pick: .None,
+        hover_agree: false,
+        pick_needed: false,
+        last_item_index: 0,
+        window_focused: true,
+        focus_id: "",
+        cursor_x: 0.0, cursor_y: 0.0,
+        shift: false,
+        drag_mode: "",
+        drag_x: 0.0, drag_y: 0.0, drag_travel: 0.0,
+        down_x: 0.0, down_y: 0.0, down_target: "",
+        closed: false,
+        dirty: true,
+        frame: 0,
+        frame_ms: frame_ms,
+        frame_budget: frame_budget,
+        frames_used: 0,
+        t_ms: 0.0,
+        frame_times_real: frame_times_real,
+        sync_waits: 0,
+        fence_waits: 0,
+        picks_requested: 0,
+        picks_resolved: 0,
+        pick_requests: [],
+        last_resolved_frame: -1,
+        pending_click_frame: -1,
+        pending_click_x: 0.0, pending_click_y: 0.0,
+        transition_elapsed_ms: 0.0,
+        pick_drain_frames: 0,
+        shots: 0,
+    }
+    let pass1 = blank_layout(seed.clone(), scene)
+    let vp = pass1.viewport
+    let direction = scene.definition.direction
+    let bounds = scarpa.viewer_session.BoundsRef { has_geometry: scene.has_bounds, lo: scene.bounds_min, hi: scene.bounds_max }
+    let session = scarpa.viewer_session.open(direction.x, direction.y, direction.z, bounds, vp.w, vp.h, .Full)
+    let out = seed.clone()
+    out.session = session
+    out.vp_x = vp.x
+    out.vp_y = vp.y
+    out.vp_w = vp.w
+    out.vp_h = vp.h
+    out
+}
+
+pub struct StepOutcome {
+    pub ws: WindowSession,
+    pub code: u8,
+    pub message: str,
+}
+
+fn step_failed(ws: WindowSession, message: str) -> StepOutcome {
+    StepOutcome { ws: ws.clone(), code: 1, message: message.clone() }
+}
+
+/// One frame: frame_begin (pace + drain the async picker) → apply the status
+/// (transition progress, resolved hover pick, click selection) → build the
+/// request (state, layout, hover pick) → paint (target 0 = window surface,
+/// 1 = offscreen target) → bookkeeping (pick request at this frame's index).
+fn frame_once(ws: WindowSession, scene: WindowScene, setup: FrameSetup, target: i64) -> StepOutcome needs { scarpa.viewer_window.ViewerWindow } {
+    let out = ws.clone()
+    let status_buf: Vec<u8> = []
+    std.Vec.resize_u8(mut status_buf, 4096, 0)
+    let n = ViewerWindow.frame_begin(mut status_buf, 4096)
+    if n < 0 {
+        return step_failed(out, "scarpa view for ${out.building_path}: the window host failed during frame_begin")
+    }
+    let n64 = n.to_u64()
+    let status_text = std.text.from_utf8_lossy(status_buf.view_of()[0..n64])
+    let status = parse_status(status_text)
+    // A pick copy still in flight after the frame that requested it (the
+    // host's bounded wait timed out): keep the loop painting for at most three
+    // more frames so the next frame_begin drains the answer — the hover
+    // highlight then never waits for the next input event.
+    let drain_pending = status.in_flight
+    out = apply_status(out, scene, status, setup.scripted)
+    let request = request_text(out, scene, setup)
+    let pick_wanted = out.pick_needed && out.hover_point is .Some(_)
+    let request_bytes = str_bytes(request)
+    let code = ViewerWindow.paint(request_bytes, target)
+    if code != 0 {
+        return step_failed(out, "")
+    }
+    if pick_wanted {
+        match out.hover_point {
+            .Some(h) => {
+                out.pick_requests.push(PickRequest { frame: out.frame, x_px: h.x_px, y_px: h.y_px })
+                out.picks_requested += 1
+            },
+            .None => {},
+        }
+        out.pick_needed = false
+        // keep only the last 8 requests (a pick resolves one frame later)
+        if out.pick_requests.len() > 8 {
+            let kept: Vec<PickRequest> = []
+            let from = out.pick_requests.len() - 8
+            for k in from..out.pick_requests.len() { kept.push(out.pick_requests[k]) }
+            out.pick_requests = kept
+        }
+        out.dirty = true
+        out.pick_drain_frames = 0
+    } else if drain_pending && out.pick_drain_frames < 3 {
+        out.dirty = true
+        out.pick_drain_frames += 1
+    } else {
+        out.dirty = false
+        out.pick_drain_frames = 0
+    }
+    out.frame += 1
+    out.frames_used += 1
+    out.t_ms = out.frame.to_f64() * out.frame_ms
+    StepOutcome { ws: out, code: 0, message: "" }
+}
+
+// ========================================================= scenario parsing ==
+
+@derive(std.Eq)
+pub struct ScriptError {
+    pub field: str,
+    pub problem: str,
+}
+
+@derive(std.Eq)
+pub struct Expect {
+    pub projection: Option<str>,
+    pub cam_target_x: Option<f64>,
+    pub cam_target_y: Option<f64>,
+    pub cam_target_z: Option<f64>,
+    pub cam_yaw: Option<f64>,
+    pub cam_pitch: Option<f64>,
+    pub cam_distance: Option<f64>,
+    pub cam_ortho: Option<f64>,
+    pub cam_fov: Option<f64>,
+    pub selected: Option<Vec<str>>,
+    pub selected_count: Option<u64>,
+    pub hover: Option<Option<scarpa.viewer_state.HoverSpec>>,
+    pub hover_item: Option<Option<str>>,
+    pub legend: Option<str>,
+    pub window_focused: Option<bool>,
+    pub focus_id: Option<Option<str>>,
+    pub pick_item: Option<Option<str>>,
+    pub hover_agree: Option<bool>,
+    pub closed: Option<bool>,
+    pub frames_used: Option<u64>,
+    pub shot_kind: Option<str>,
+}
+
+fn empty_expect() -> Expect {
+    Expect {
+        projection: .None,
+        cam_target_x: .None, cam_target_y: .None, cam_target_z: .None,
+        cam_yaw: .None, cam_pitch: .None, cam_distance: .None, cam_ortho: .None, cam_fov: .None,
+        selected: .None, selected_count: .None,
+        hover: .None, hover_item: .None, legend: .None, window_focused: .None, focus_id: .None,
+        pick_item: .None, hover_agree: .None, closed: .None, frames_used: .None, shot_kind: .None,
+    }
+}
+
+fn expect_any(ex: Expect) -> bool {
+    if ex.projection is .Some(_) { return true }
+    if ex.cam_target_x is .Some(_) || ex.cam_target_y is .Some(_) || ex.cam_target_z is .Some(_) { return true }
+    if ex.cam_yaw is .Some(_) || ex.cam_pitch is .Some(_) || ex.cam_distance is .Some(_) || ex.cam_ortho is .Some(_) || ex.cam_fov is .Some(_) { return true }
+    if ex.selected is .Some(_) || ex.selected_count is .Some(_) { return true }
+    if ex.hover is .Some(_) || ex.hover_item is .Some(_) || ex.legend is .Some(_) || ex.window_focused is .Some(_) || ex.focus_id is .Some(_) { return true }
+    if ex.pick_item is .Some(_) || ex.hover_agree is .Some(_) || ex.closed is .Some(_) || ex.frames_used is .Some(_) || ex.shot_kind is .Some(_) { return true }
+    false
+}
+
+@derive(std.Eq)
+pub struct Step {
+    pub op: str,
+    pub id: str,
+    pub frames: u64,
+    pub action: str,
+    pub inject: str,
+    pub seq: bool,
+    pub lobs: bool,
+    pub pobs: bool,
+    pub expect: Expect,
+    pub e1: f64, pub e2: f64, pub e3: f64,
+    pub event: RawEvent,
+}
+
+@derive(std.Eq)
+pub struct Scenario {
+    pub name: str,
+    pub description: str,
+    pub frame_ms: f64,
+    pub frame_budget: u64,
+    pub steps: Vec<Step>,
+}
+
+// pull helpers (fail-closed, like viewer_state)
+fn p_enter_object(mut p: std.json.Pull, move field: str) -> () fails { ScriptError } {
+    let attempt = try { p.enter_object()? }
+    match attempt { .Ok(_) => {}, .Err(_) => fail p_err(field, "must be an object") }
+}
+
+fn p_enter_array(mut p: std.json.Pull, move field: str) -> () fails { ScriptError } {
+    let attempt = try { p.enter_array()? }
+    match attempt { .Ok(_) => {}, .Err(_) => fail p_err(field, "must be an array") }
+}
+
+fn p_next_key(mut p: std.json.Pull, move field: str) -> Option<str> fails { ScriptError } {
+    let attempt = try { p.next_field_key()? }
+    match attempt {
+        .Ok(raw) => match raw {
+            .Some(bytes) => {
+                let key_attempt = try { std.json.key_str(bytes)? }
+                match key_attempt {
+                    .Ok(key) => { let owned: str = ""; owned.push(key); .Some(owned) },
+                    .Err(_) => fail p_err(field, "invalid JSON key"),
+                }
+            },
+            .None => .None,
+        },
+        .Err(_) => fail p_err(field, "is not valid JSON"),
+    }
+}
+
+fn p_next_elem(mut p: std.json.Pull, move field: str) -> Option<std.json.Kind> fails { ScriptError } {
+    let attempt = try { p.next_elem_kind()? }
+    match attempt {
+        .Ok(kind) => kind,
+        .Err(_) => fail p_err(field, "is not valid JSON"),
+    }
+}
+
+fn p_peek(mut p: std.json.Pull, move field: str) -> std.json.Kind fails { ScriptError } {
+    let attempt = try { p.peek_kind()? }
+    match attempt {
+        .Ok(kind) => kind,
+        .Err(_) => fail p_err(field, "is not valid JSON"),
+    }
+}
+
+fn p_f64(mut p: std.json.Pull, move field: str) -> f64 fails { ScriptError } {
+    let attempt = try { p.read_f64()? }
+    match attempt {
+        .Ok(value) => {
+            if !std.f64.is_finite(value) { fail p_err(field, "must be a finite number") }
+            value
+        },
+        .Err(_) => fail p_err(field, "must be a number"),
+    }
+}
+
+fn p_u64(mut p: std.json.Pull, move field: str) -> u64 fails { ScriptError } {
+    let attempt = try { p.read_u64()? }
+    match attempt {
+        .Ok(value) => value,
+        .Err(_) => fail p_err(field, "must be a non-negative integer"),
+    }
+}
+
+fn owned_copy(view: str) -> str {
+    let owned: str = ""
+    owned.push(view)
+    owned
+}
+
+fn p_str(mut p: std.json.Pull, move field: str) -> str fails { ScriptError } {
+    let attempt = try { p.read_str()? }
+    match attempt {
+        .Ok(value) => owned_copy(value),
+        .Err(_) => fail p_err(field, "must be a string"),
+    }
+}
+
+fn p_bool(mut p: std.json.Pull, move field: str) -> bool fails { ScriptError } {
+    let attempt = try { p.read_bool()? }
+    match attempt {
+        .Ok(value) => value,
+        .Err(_) => fail p_err(field, "must be a boolean"),
+    }
+}
+
+fn p_null(mut p: std.json.Pull, move field: str) -> () fails { ScriptError } {
+    let attempt = try { p.read_null()? }
+    match attempt { .Ok(_) => {}, .Err(_) => fail p_err(field, "must be null") }
+}
+
+fn p_skip(mut p: std.json.Pull, move field: str) -> () fails { ScriptError } {
+    let attempt = try { p.skip_value()? }
+    match attempt { .Ok(_) => {}, .Err(_) => fail p_err(field, "invalid JSON") }
+}
+
+fn parse_expect(mut p: std.json.Pull, move prefix: str) -> Expect fails { ScriptError } {
+    p_enter_object(mut p, prefix.clone())?
+    let ex = empty_expect()
+    let seen = Set.new<str>()
+    let done = false
+    while !done {
+        match p_next_key(mut p, prefix.clone())? {
+            .Some(key) => {
+                if !seen.insert(key.clone()) { fail p_err("${prefix}.${key}", "duplicate key") }
+                if key == "projection" {
+                    let v = p_str(mut p, move "${prefix}.projection")?
+                    ex.projection = .Some(v.clone())
+                } else if key == "camera" {
+                    let cp = "${prefix}.camera"
+                    p_enter_object(mut p, cp.clone())?
+                    let cdone = false
+                    while !cdone {
+                        match p_next_key(mut p, cp.clone())? {
+                            .Some(ck) => {
+                                if ck == "target_m" {
+                                    p_enter_array(mut p, move "${cp}.target_m")?
+                                    let values: Vec<f64> = []
+                                    while true {
+                                        match p_next_elem(mut p, move "${cp}.target_m")? {
+                                            .Some(_) => { values.push(p_f64(mut p, move "${cp}.target_m")?) },
+                                            .None => break,
+                                        }
+                                    }
+                                    if values.len() != 3 { fail p_err("${cp}.target_m", "must be an array of 3 numbers") }
+                                    ex.cam_target_x = .Some(values[0])
+                                    ex.cam_target_y = .Some(values[1])
+                                    ex.cam_target_z = .Some(values[2])
+                                } else if ck == "yaw_deg" { ex.cam_yaw = .Some(p_f64(mut p, move "${cp}.yaw_deg")?) }
+                                else if ck == "pitch_deg" { ex.cam_pitch = .Some(p_f64(mut p, move "${cp}.pitch_deg")?) }
+                                else if ck == "distance_m" { ex.cam_distance = .Some(p_f64(mut p, move "${cp}.distance_m")?) }
+                                else if ck == "ortho_height_m" { ex.cam_ortho = .Some(p_f64(mut p, move "${cp}.ortho_height_m")?) }
+                                else if ck == "fov_deg" { ex.cam_fov = .Some(p_f64(mut p, move "${cp}.fov_deg")?) }
+                                else { fail p_err("${cp}.${ck}", "unknown expect key") }
+                            },
+                            .None => { cdone = true },
+                        }
+                    }
+                } else if key == "selected" {
+                    p_enter_array(mut p, move "${prefix}.selected")?
+                    let items: Vec<str> = []
+                    while true {
+                        match p_next_elem(mut p, move "${prefix}.selected")? {
+                            .Some(_) => { items.push(p_str(mut p, move "${prefix}.selected")?) },
+                            .None => break,
+                        }
+                    }
+                    ex.selected = .Some(items)
+                } else if key == "selected_count" { ex.selected_count = .Some(p_u64(mut p, move "${prefix}.selected_count")?) }
+                else if key == "hover" {
+                    if p_peek(mut p, move "${prefix}.hover")? == .Null {
+                        p_null(mut p, move "${prefix}.hover")?
+                        ex.hover = .Some(.None)
+                    } else {
+                        let hp = "${prefix}.hover"
+                        p_enter_object(mut p, hp.clone())?
+                        let hx: f64 = 0.0
+                        let hy: f64 = 0.0
+                        let hseen = Set.new<str>()
+                        let hdone = false
+                        let has_hx = false
+                        let has_hy = false
+                        while !hdone {
+                            match p_next_key(mut p, hp.clone())? {
+                                .Some(hk) => {
+                                    if !hseen.insert(hk.clone()) { fail p_err("${hp}.${hk}", "duplicate key") }
+                                    if hk == "x_px" { has_hx = true; hx = p_f64(mut p, move "${hp}.x_px")? }
+                                    else if hk == "y_px" { has_hy = true; hy = p_f64(mut p, move "${hp}.y_px")? }
+                                    else { fail p_err("${hp}.${hk}", "unknown expect key") }
+                                },
+                                .None => { hdone = true },
+                            }
+                        }
+                        if !has_hx { fail p_err("${hp}.x_px", "is required") }
+                        if !has_hy { fail p_err("${hp}.y_px", "is required") }
+                        ex.hover = .Some(.Some(scarpa.viewer_state.HoverSpec { x_px: hx, y_px: hy }))
+                    }
+                } else if key == "hover_item" {
+                    if p_peek(mut p, move "${prefix}.hover_item")? == .Null {
+                        p_null(mut p, move "${prefix}.hover_item")?
+                        ex.hover_item = .Some(.None)
+                    } else {
+                        ex.hover_item = .Some(.Some(p_str(mut p, move "${prefix}.hover_item")?))
+                    }
+                } else if key == "legend" {
+                    let v = p_str(mut p, move "${prefix}.legend")?
+                    if v != "open" && v != "collapsed" { fail p_err("${prefix}.legend", "must be open or collapsed") }
+                    ex.legend = .Some(v)
+                } else if key == "window_focused" { ex.window_focused = .Some(p_bool(mut p, move "${prefix}.window_focused")?) }
+                else if key == "focus_id" {
+                    if p_peek(mut p, move "${prefix}.focus_id")? == .Null {
+                        p_null(mut p, move "${prefix}.focus_id")?
+                        ex.focus_id = .Some(.None)
+                    } else {
+                        ex.focus_id = .Some(.Some(p_str(mut p, move "${prefix}.focus_id")?))
+                    }
+                } else if key == "pick_item" {
+                    if p_peek(mut p, move "${prefix}.pick_item")? == .Null {
+                        p_null(mut p, move "${prefix}.pick_item")?
+                        ex.pick_item = .Some(.None)
+                    } else {
+                        ex.pick_item = .Some(.Some(p_str(mut p, move "${prefix}.pick_item")?))
+                    }
+                } else if key == "hover_agree" { ex.hover_agree = .Some(p_bool(mut p, move "${prefix}.hover_agree")?) }
+                else if key == "closed" { ex.closed = .Some(p_bool(mut p, move "${prefix}.closed")?) }
+                else if key == "frames_used" { ex.frames_used = .Some(p_u64(mut p, move "${prefix}.frames_used")?) }
+                else if key == "shot_kind" {
+                    let v = p_str(mut p, move "${prefix}.shot_kind")?
+                    if v != "offscreen" { fail p_err("${prefix}.shot_kind", "scripted shots are offscreen only") }
+                    ex.shot_kind = .Some(v)
+                } else {
+                    fail p_err("${prefix}.${key}", "unknown expect key")
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    ex
+}
+
+fn parse_event_key(key: str, mut p: std.json.Pull, prefix: str, mut step: Step) -> () fails { ScriptError } {
+    if key == "kind" {
+        let v = p_str(mut p, move "${prefix}.kind")?
+        step.event.kind = v.clone()
+    }
+    else if key == "x_px" { step.event.x_px = p_f64(mut p, move "${prefix}.x_px")? }
+    else if key == "y_px" { step.event.y_px = p_f64(mut p, move "${prefix}.y_px")? }
+    else if key == "button" { step.event.button = p_str(mut p, move "${prefix}.button")? }
+    else if key == "key" { step.event.key = p_str(mut p, move "${prefix}.key")? }
+    else if key == "pressed" { step.event.pressed = p_bool(mut p, move "${prefix}.pressed")? }
+    else if key == "repeat" { step.event.repeat = p_bool(mut p, move "${prefix}.repeat")? }
+    else if key == "delta_y" { step.event.delta_y = p_f64(mut p, move "${prefix}.delta_y")? }
+    else if key == "shift" { step.event.shift = p_bool(mut p, move "${prefix}.shift")? }
+    else if key == "ctrl" { step.event.ctrl = p_bool(mut p, move "${prefix}.ctrl")? }
+    else if key == "alt" { step.event.alt = p_bool(mut p, move "${prefix}.alt")? }
+    else if key == "width" { step.event.width = p_u64(mut p, move "${prefix}.width")? }
+    else if key == "height" { step.event.height = p_u64(mut p, move "${prefix}.height")? }
+    else if key == "dpr" { step.event.dpr = p_u64(mut p, move "${prefix}.dpr")? }
+    else if key == "focused" { step.event.focused = p_bool(mut p, move "${prefix}.focused")? }
+    else { fail p_err("${prefix}.${key}", "unknown event key") }
+}
+
+fn valid_event_kind(kind: str) -> bool {
+    kind == "pointer_move" || kind == "pointer_down" || kind == "pointer_up" || kind == "wheel" || kind == "key" || kind == "modifiers" || kind == "resize" || kind == "focus" || kind == "close" || kind == "redraw"
+}
+
+fn valid_action(action: str) -> bool {
+    action == "fit" || action == "reset" || action == "toggle_projection" || action == "toggle_legend" || action == "escape" || action == "focus_legend" || action == "orbit" || action == "pan" || action == "zoom"
+}
+
+fn parse_step(mut p: std.json.Pull, index: u64) -> Step fails { ScriptError } {
+    let prefix = "steps[${index}]"
+    p_enter_object(mut p, prefix.clone())?
+    let ev = raw_event("")
+    let step = Step {
+        op: "", id: "step-${two_digits(index + 1)}", frames: 1, action: "", inject: "",
+        seq: false, lobs: false, pobs: false,
+        expect: empty_expect(), e1: 0.0, e2: 0.0, e3: 0.0, event: ev.clone(),
+    }
+    let seen = Set.new<str>()
+    let done = false
+    while !done {
+        match p_next_key(mut p, prefix.clone())? {
+            .Some(key) => {
+                if !seen.insert(key.clone()) { fail p_err("${prefix}.${key}", "duplicate key") }
+                if key == "op" { step.op = p_str(mut p, move "${prefix}.op")? }
+                else if key == "id" { step.id = p_str(mut p, move "${prefix}.id")? }
+                else if key == "note" { p_skip(mut p, move "${prefix}.note")? }
+                else if key == "frames" { step.frames = p_u64(mut p, move "${prefix}.frames")? }
+                else if key == "action" { step.action = p_str(mut p, move "${prefix}.action")? }
+                else if key == "inject" { step.inject = p_str(mut p, move "${prefix}.inject")? }
+                else if key == "dx_px" { step.e1 = p_f64(mut p, move "${prefix}.dx_px")? }
+                else if key == "dy_px" { step.e2 = p_f64(mut p, move "${prefix}.dy_px")? }
+                else if key == "notches" { step.e1 = p_f64(mut p, move "${prefix}.notches")? }
+                else if key == "vp_x_px" { step.e2 = p_f64(mut p, move "${prefix}.vp_x_px")? }
+                else if key == "vp_y_px" { step.e3 = p_f64(mut p, move "${prefix}.vp_y_px")? }
+                else if key == "observe" {
+                    p_enter_array(mut p, move "${prefix}.observe")?
+                    while true {
+                        match p_next_elem(mut p, move "${prefix}.observe")? {
+                            .Some(_) => {
+                                let name = p_str(mut p, move "${prefix}.observe")?
+                                if name == "state" { step.seq = true }
+                                else if name == "layout" { step.lobs = true }
+                                else if name == "pick" { step.pobs = true }
+                                else { fail p_err("${prefix}.observe", "unknown observer ${name} (state|layout|pick)") }
+                            },
+                            .None => break,
+                        }
+                    }
+                } else if key == "expect" {
+                    step.expect = parse_expect(mut p, move "${prefix}.expect")?
+                } else {
+                    parse_event_key(key, mut p, prefix, mut step)?
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    if step.op == "event" {
+        if !valid_event_kind(step.event.kind) { fail p_err("${prefix}.kind", "unknown event kind ${step.event.kind}") }
+    } else if step.op == "semantic" {
+        if !valid_action(step.action) { fail p_err("${prefix}.action", "unknown semantic action ${step.action}") }
+    } else if step.op == "tick" {
+        if step.frames < 1 { fail p_err("${prefix}.frames", "must be at least 1") }
+    } else if step.op == "state" {
+        // dump and/or inject
+    } else if step.op == "shot" {
+        // ok
+    } else {
+        fail p_err("${prefix}.op", "unknown op ${step.op} (event|semantic|state|tick|shot)")
+    }
+    if step.id.len() == 0 { fail p_err("${prefix}.id", "must not be empty") }
+    step
+}
+
+fn strip_leading_bom(text: str) -> str {
+    if text.len() >= 3 {
+        let decoded = std.text.decode_char(text, 0)
+        if decoded.c == 65279 { return text[decoded.len..text.len].clone() }
+    }
+    text.clone()
+}
+
+fn parse_scenario(text: str) -> Scenario fails { ScriptError } {
+    let source = strip_leading_bom(text)
+    let p = std.json.Pull.new(source)
+    p_enter_object(mut p, move "document")?
+    let scenario = Scenario { name: "scenario", description: "", frame_ms: 16.0, frame_budget: 64, steps: [] }
+    let seen = Set.new<str>()
+    let has_schema = false
+    let has_steps = false
+    let done = false
+    while !done {
+        match p_next_key(mut p, move "document")? {
+            .Some(key) => {
+                if !seen.insert(key.clone()) { fail p_err(key, "duplicate key") }
+                if key == "schema" {
+                    has_schema = true
+                    let v = p_str(mut p, move "schema")?
+                    if v != "scarpa.view.scenario/1" { fail p_err("schema", "must be scarpa.view.scenario/1") }
+                } else if key == "name" { scenario.name = p_str(mut p, move "name")? }
+                else if key == "description" { scenario.description = p_str(mut p, move "description")? }
+                else if key == "frame_ms" {
+                    scenario.frame_ms = p_f64(mut p, move "frame_ms")?
+                    if scenario.frame_ms <= 0.0 { fail p_err("frame_ms", "must be greater than 0") }
+                } else if key == "frame_budget" {
+                    scenario.frame_budget = p_u64(mut p, move "frame_budget")?
+                    if scenario.frame_budget < 1 { fail p_err("frame_budget", "must be at least 1") }
+                } else if key == "steps" {
+                    has_steps = true
+                    p_enter_array(mut p, move "steps")?
+                    let index: u64 = 0
+                    while true {
+                        match p_next_elem(mut p, move "steps")? {
+                            .Some(_) => { scenario.steps.push(parse_step(mut p, index)?) },
+                            .None => break,
+                        }
+                        index += 1
+                    }
+                } else {
+                    fail p_err(key, "unknown key")
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    if !has_schema { fail p_err("schema", "is required") }
+    if !has_steps { fail p_err("steps", "is required") }
+    if scenario.steps.len() == 0 { fail p_err("steps", "must not be empty") }
+    scenario
+}
+
+// ================================================================ observers ==
+
+pub struct Observation {
+    pub projection: str,
+    pub camera: scarpa.viewer_camera.Camera,
+    pub selected: Vec<str>,
+    pub hover: Option<scarpa.viewer_state.HoverSpec>,
+    pub hover_item: Option<str>,
+    pub legend: str,
+    pub window_focused: bool,
+    pub focus_id: str,
+    pub closed: bool,
+    pub frames_used: u64,
+    pub hover_agree: bool,
+    pub shot_kind: str,
+}
+
+fn observe(ws: WindowSession, shot_kind: str) -> Observation {
+    Observation {
+        projection: ws.session.camera.projection.key(),
+        camera: ws.session.camera.clone(),
+        selected: ws.selected.clone(),
+        hover: ws.hover_point,
+        hover_item: ws.hover_item.clone(),
+        legend: if ws.legend_collapsed { "collapsed" } else { "open" },
+        window_focused: ws.window_focused,
+        focus_id: ws.focus_id.clone(),
+        closed: ws.closed,
+        frames_used: ws.frames_used,
+        hover_agree: ws.hover_agree,
+        shot_kind: shot_kind.clone(),
+    }
+}
+
+fn opt_text(o: Option<str>) -> str {
+    match o {
+        .Some(v) => v.clone(),
+        .None => "null",
+    }
+}
+
+fn check_f64(field: str, want: f64, got: f64) -> str {
+    if std.f64.abs(want - got) > 1e-3 {
+        return "${field} expected ${scarpa.viewer_json.number(want)} got ${scarpa.viewer_json.number(got)}"
+    }
+    ""
+}
+
+fn check_expect(ex: Expect, o: Observation) -> str {
+    match ex.projection {
+        .Some(want) => { if o.projection != want { return "projection expected ${want} got ${o.projection}" } },
+        .None => {},
+    }
+    match ex.cam_target_x { .Some(w) => { let m = check_f64("camera.target_m[0]", w, o.camera.target.x); if m.len() > 0 { return m } }, .None => {} }
+    match ex.cam_target_y { .Some(w) => { let m = check_f64("camera.target_m[1]", w, o.camera.target.y); if m.len() > 0 { return m } }, .None => {} }
+    match ex.cam_target_z { .Some(w) => { let m = check_f64("camera.target_m[2]", w, o.camera.target.z); if m.len() > 0 { return m } }, .None => {} }
+    match ex.cam_yaw { .Some(w) => { let m = check_f64("camera.yaw_deg", w, o.camera.yaw_deg); if m.len() > 0 { return m } }, .None => {} }
+    match ex.cam_pitch { .Some(w) => { let m = check_f64("camera.pitch_deg", w, o.camera.pitch_deg); if m.len() > 0 { return m } }, .None => {} }
+    match ex.cam_distance { .Some(w) => { let m = check_f64("camera.distance_m", w, o.camera.distance_m); if m.len() > 0 { return m } }, .None => {} }
+    match ex.cam_ortho { .Some(w) => { let m = check_f64("camera.ortho_height_m", w, o.camera.ortho_height_m); if m.len() > 0 { return m } }, .None => {} }
+    match ex.cam_fov { .Some(w) => { let m = check_f64("camera.fov_deg", w, o.camera.fov_deg); if m.len() > 0 { return m } }, .None => {} }
+    match ex.selected {
+        .Some(want) => {
+            let want_text = join_commas(want)
+            let got_text = join_commas(o.selected)
+            if want_text != got_text { return "selected expected [${want_text}] got [${got_text}]" }
+        },
+        .None => {},
+    }
+    match ex.selected_count {
+        .Some(want) => { if o.selected.len() != want { return "selected_count expected ${want} got ${o.selected.len()}" } },
+        .None => {},
+    }
+    match ex.hover {
+        .Some(want) => match want {
+            .Some(h) => match o.hover {
+                .Some(got) => {
+                    let m1 = check_f64("hover.x_px", h.x_px, got.x_px)
+                    if m1.len() > 0 { return m1 }
+                    let m2 = check_f64("hover.y_px", h.y_px, got.y_px)
+                    if m2.len() > 0 { return m2 }
+                },
+                .None => { return "hover expected (${scarpa.viewer_json.number(h.x_px)}, ${scarpa.viewer_json.number(h.y_px)}) got null" },
+            },
+            .None => match o.hover {
+                .Some(got) => { return "hover expected null got (${scarpa.viewer_json.number(got.x_px)}, ${scarpa.viewer_json.number(got.y_px)})" },
+                .None => {},
+            },
+        },
+        .None => {},
+    }
+    match ex.hover_item {
+        .Some(want) => {
+            let want_text = opt_text(want)
+            let got_text = opt_text(o.hover_item)
+            if want_text != got_text { return "hover_item expected ${want_text} got ${got_text}" }
+        },
+        .None => {},
+    }
+    match ex.legend {
+        .Some(want) => { if o.legend != want { return "legend expected ${want} got ${o.legend}" } },
+        .None => {},
+    }
+    match ex.window_focused {
+        .Some(want) => {
+            let w = if want { "true" } else { "false" }
+            let g = if o.window_focused { "true" } else { "false" }
+            if w != g { return "window_focused expected ${w} got ${g}" }
+        },
+        .None => {},
+    }
+    match ex.focus_id {
+        .Some(want) => {
+            let want_text = opt_text(want)
+            let got_text = if o.focus_id.len() == 0 { "null" } else { o.focus_id }
+            if want_text != got_text { return "focus_id expected ${want_text} got ${got_text}" }
+        },
+        .None => {},
+    }
+    match ex.pick_item {
+        .Some(want) => {
+            let want_text = opt_text(want)
+            let got_text = opt_text(o.hover_item)
+            if want_text != got_text { return "pick_item expected ${want_text} got ${got_text}" }
+        },
+        .None => {},
+    }
+    match ex.hover_agree {
+        .Some(want) => {
+            let w = if want { "true" } else { "false" }
+            let g = if o.hover_agree { "true" } else { "false" }
+            if w != g { return "hover_agree expected ${w} got ${g}" }
+        },
+        .None => {},
+    }
+    match ex.closed {
+        .Some(want) => {
+            let w = if want { "true" } else { "false" }
+            let g = if o.closed { "true" } else { "false" }
+            if w != g { return "closed expected ${w} got ${g}" }
+        },
+        .None => {},
+    }
+    match ex.frames_used {
+        .Some(want) => { if o.frames_used != want { return "frames_used expected ${want} got ${o.frames_used}" } },
+        .None => {},
+    }
+    match ex.shot_kind {
+        .Some(want) => { if o.shot_kind != want { return "shot_kind expected ${want} got ${o.shot_kind}" } },
+        .None => {},
+    }
+    ""
+}
+
+// observer documents
+
+fn pick_observer_json(ws: WindowSession, scene: WindowScene) -> str {
+    let vp_w = ws.session.viewport_w
+    let vp_h = ws.session.viewport_h
+    let out = "{\n"
+    out.push("  \"schema\": \"scarpa.view.pick/1\",\n")
+    match ws.hover_point {
+        .Some(h) => {
+            out.push("  \"x_px\": ${scarpa.viewer_json.number(h.x_px)},\n")
+            out.push("  \"y_px\": ${scarpa.viewer_json.number(h.y_px)},\n")
+            out.push("  \"window_x_px\": ${scarpa.viewer_json.number(h.x_px + ws.vp_x)},\n")
+            out.push("  \"window_y_px\": ${scarpa.viewer_json.number(h.y_px + ws.vp_y)},\n")
+        },
+        .None => {
+            out.push("  \"x_px\": null,\n  \"y_px\": null,\n  \"window_x_px\": null,\n  \"window_y_px\": null,\n")
+        },
+    }
+    out.push("  \"hover_item\": ${match ws.hover_item { .Some(v) => scarpa.viewer_json.quote(v), .None => "null" }},\n")
+    out.push("  \"hover_source\": ${if ws.hover_item is .Some(_) { "\"gpu-async\"" } else { "\"none\"" }},\n")
+    out.push("  \"gpu_item_index\": ${ws.last_item_index},\n")
+    out.push("  \"hover_agree\": ${if ws.hover_agree { "true" } else { "false" }},\n")
+    out.push("  \"cpu\": ")
+    match ws.hover_point {
+        .Some(h) => match scarpa.viewer_pick.ray_pick(scene.draw, ws.session.camera, vp_w, vp_h, h.x_px, h.y_px) {
+            .Some(hit) => out.push(scarpa.viewer.hit_json(hit)),
+            .None => out.push("null"),
+        },
+        .None => out.push("null"),
+    }
+    out.push("\n}")
+    out
+}
+
+fn log_entry(index: u64, step: Step, action: str, detail: str, ev_text: str, ws: WindowSession, frame_before: u64) -> str needs { scarpa.viewer_window.ViewerWindow } {
+    let out = "{ \"index\": ${index}"
+    out.push(", \"id\": ${scarpa.viewer_json.quote(step.id)}")
+    out.push(", \"op\": ${scarpa.viewer_json.quote(step.op)}")
+    out.push(", \"action\": ${scarpa.viewer_json.quote(action)}")
+    out.push(", \"detail\": ${scarpa.viewer_json.quote(detail)}")
+    if ev_text.len() > 0 { out.push(", \"event\": ${ev_text}") }
+    out.push(", \"frame\": ${ws.frame}")
+    out.push(", \"t_ms\": ${scarpa.viewer_json.number(ws.frame.to_f64() * ws.frame_ms)}")
+    out.push(", \"state_hash\": ${scarpa.viewer_json.quote(state_hash_of(ws))}")
+    out.push(" }")
+    out
+}
+
+fn shot_meta_json(ws: WindowSession, scene: WindowScene, move captured_at: str) -> str needs { scarpa.viewer_window.ViewerWindow } {
+    let out = "{\n"
+    out.push("  \"schema\": \"scarpa.view.shot/1\",\n")
+    out.push("  \"kind\": \"offscreen\",\n")
+    out.push("  \"captured_at\": ${scarpa.viewer_json.quote(captured_at)},\n")
+    out.push("  \"app_build_sha256\": \"\",\n")
+    out.push("  \"design_hash\": ${scarpa.viewer_json.quote(scene.design_hash)},\n")
+    out.push("  \"state_hash\": ${scarpa.viewer_json.quote(state_hash_of(ws))},\n")
+    out.push("  \"note\": \"\"\n}")
+    out
+}
+
+// ============================================================ script runner ==
+
+@derive(std.Eq)
+pub struct OutFile {
+    pub path: str,
+    pub text: str,
+}
+
+@derive(std.Eq)
+pub struct WindowOptions {
+    pub window_w: u64,
+    pub window_h: u64,
+    pub dpr: u64,
+    pub adapter: scarpa.viewer.AdapterKind,
+    pub script_path: str,
+    pub out_dir: str,
+}
+
+
+fn inject_state(ws: WindowSession, scene: WindowScene, path: str) -> (WindowSession, str) needs { std.sys.Fs } {
+    // returns (ws, problem): problem "" = ok; else a full stderr line for exit 2
+    let bad = false
+    let detail = ""
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: io_path } => {
+            bad = true
+            detail = std.text.show(std.sys.IoError { kind: kind, path: io_path.clone() })
+            ""
+        },
+        std.Malformed { at } => {
+            bad = true
+            detail = "not valid UTF-8 text at byte ${at}"
+            ""
+        },
+    }
+    if bad {
+        return (ws.clone(), "scarpa view: state ${path}: cannot read state file (${detail})")
+    }
+    let parsed = try { scarpa.viewer_state.parse_state(text)? }
+    let state = match parsed {
+        .Ok(value) => value,
+        .Err(problem) => { return (ws.clone(), "scarpa view: state ${path}: ${problem.field} ${problem.problem}") },
+    }
+    if state.motion is .Some(_) {
+        return (ws.clone(), "scarpa view: state ${path}: motion a scripted inject is a pose, not a playback (motion must be null)")
+    }
+    if state.phase != .Ready {
+        return (ws.clone(), "scarpa view: state ${path}: phase a window session is always ready (phase must be ready)")
+    }
+    let out = ws.clone()
+    out.session = ws.session.clone()
+    out.session.camera = scarpa.viewer_camera.normalised(state.camera)
+    match state.hover {
+        .Some(h) => {
+            if h.x_px < 0.0 || h.x_px >= out.session.viewport_w || h.y_px < 0.0 || h.y_px >= out.session.viewport_h {
+                return (ws.clone(), "scarpa view: state ${path}: hover x_px/y_px must lie inside the viewport (0 <= x_px < ${scarpa.viewer_json.number(out.session.viewport_w)}, 0 <= y_px < ${scarpa.viewer_json.number(out.session.viewport_h)})")
+            }
+        },
+        .None => {},
+    }
+    for i in 0..state.selected.len() {
+        if !scarpa.viewer_pick.item_is_visible(scene.draw, state.selected[i]) {
+            return (ws.clone(), "scarpa view: state ${path}: selected[${i}] ${state.selected[i]} is not in the Scene's visible item set for view ${scene.view_token}")
+        }
+    }
+    out.selected = state.selected.clone()
+    out.legend_collapsed = state.legend_collapsed
+    out = set_hover(out, state.hover)
+    // a new camera invalidates the hover identity: ask for a fresh pick
+    out.hover_item = .None
+    out.hover_pick = .None
+    out.hover_agree = false
+    match out.hover_point {
+        .Some(_) => { out.pick_needed = true },
+        .None => { out.pick_needed = false },
+    }
+    out.dirty = true
+    (out, "")
+}
+
+fn run_script_text(building_path: str, building: scarpa.model.Building, view_token: str, definition: scarpa.scene.ViewDefinition, opts: WindowOptions, script_text: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_window.ViewerWindow } fails { std.sys.IoError } {
+    let parsed = try { parse_scenario(script_text)? }
+    let scenario = match parsed {
+        .Ok(s) => s,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("scarpa view: script ${opts.script_path}: ${e.field} ${e.problem}")
+            return 2
+        },
+    }
+    let scene_attempt = try { window_scene(building, building_path, view_token, definition)? }
+    let scene = match scene_attempt {
+        .Ok(s) => s,
+        .Err(failure) => {
+            match failure {
+                .State { field, problem } => std.sys.Stdio.eprintln("scarpa view: ${field} ${problem}"),
+                .Model { error } => std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${scarpa.cli.model_error_detail(error)}"),
+                .Backend { reason } => std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${reason}"),
+            }
+            return 1
+        },
+    }
+    let setup = FrameSetup { scripted: true, mode: "offscreen", adapter_key: adapter_key_of(opts.adapter), title: window_title_of(scene) }
+    let ws0 = open_session(scene, building_path, view_token, opts.window_w, opts.window_h, opts.dpr, scenario.frame_ms, scenario.frame_budget, false)
+    let first_request = request_text(ws0, scene, setup)
+    let first_bytes = str_bytes(first_request)
+    let open_code = ViewerWindow.open(first_bytes, scene.scene_bytes)
+    if open_code != 0 {
+        return if open_code == 2 { 2u8 } else { 1u8 }
+    }
+    let ws = ws0.clone()
+    let files: Vec<OutFile> = []
+    let written_pngs: Vec<str> = []
+    let log: Vec<str> = []
+    let failed = false
+    let exit_code: u8 = 1
+    let fail_line = ""
+    let expects_checked: u64 = 0
+    let last_shot_kind = ""
+    let i: u64 = 0
+    while i < scenario.steps.len() && !failed {
+        let step = scenario.steps[i]
+        let frame_before = ws.frame
+        let action = step.op.clone()
+        let detail = ""
+        let ev_text = ""
+        if step.op == "event" {
+            let h = handle_event(ws, scene, step.event.clone())
+            ws = h.ws
+            action = h.action.clone()
+            detail = h.detail.clone()
+            ev_text = event_json(step.event)
+            if h.action == "shot" {
+                // Key S exists only in a real window: the presented-frame shot
+                // needs a swapchain to copy from. A scripted S is logged and
+                // takes no shot (the scripted `shot` step is the offscreen one).
+                action = "shot_window_only"
+                detail = "presented shot exists only in a real window; the scripted shot op is offscreen"
+            }
+        } else if step.op == "semantic" {
+            let h = handle_semantic(ws, scene, step.action.clone(), step.e1, step.e2, step.e3)
+            ws = h.ws
+            action = h.action.clone()
+            detail = h.detail.clone()
+        } else if step.op == "tick" {
+            let k: u64 = 0
+            while k < step.frames && !failed {
+                if ws.closed { break }
+                let r = frame_once(ws, scene, setup, 1)
+                ws = r.ws
+                if r.code != 0 {
+                    failed = true
+                    exit_code = 1
+                    fail_line = r.message.clone()
+                }
+                k += 1
+            }
+            detail = "frames=${k}"
+        } else if step.op == "shot" {
+            if !ws.closed {
+                let r = frame_once(ws, scene, setup, 1)
+                ws = r.ws
+                if r.code != 0 {
+                    failed = true
+                    exit_code = 1
+                    fail_line = r.message.clone()
+                }
+            }
+            if !failed {
+                let png = "${opts.out_dir}/${step.id}.png"
+                let sidecar = "${png}.shot.json"
+                let shown_frame = if ws.frame > 0 { ws.frame - 1 } else { 0 }
+                let captured_at = "virtual-frame:${shown_frame}"
+                let meta = shot_meta_json(ws, scene, move captured_at)
+                let code = ViewerWindow.shot(str_bytes(png), str_bytes(sidecar), str_bytes(meta))
+                if code != 0 {
+                    failed = true
+                    exit_code = 1
+                } else {
+                    written_pngs.push(png.clone())
+                    written_pngs.push(sidecar.clone())
+                    last_shot_kind = "offscreen"
+                    detail = "offscreen shot ${step.id}.png"
+                }
+            }
+        } else if step.op == "state" {
+            if step.inject.len() > 0 {
+                // inject paths are taken as given (relative to the working directory)
+                let (updated, problem) = inject_state(ws, scene, step.inject.clone())
+                if problem.len() > 0 {
+                    failed = true
+                    exit_code = 2
+                    fail_line = problem.clone()
+                } else {
+                    ws = updated
+                    detail = "injected ${step.inject}"
+                }
+            } else {
+                detail = "state dump"
+            }
+        }
+        if !failed && ws.frames_used > scenario.frame_budget {
+            failed = true
+            exit_code = 1
+            fail_line = "scarpa view for ${building_path}: script frame budget ${scenario.frame_budget} exceeded (${ws.frames_used} frames used) at step ${i} (${step.id})"
+        }
+        if !failed {
+            let entry = log_entry(i, step, action, detail, ev_text, ws, frame_before)
+            log.push(entry)
+            // observers
+            if step.seq {
+                let text = "${state_text_of(ws)}\n"
+                files.push(OutFile { path: "${opts.out_dir}/${step.id}.state.json", text: text })
+            }
+            if step.lobs || step.pobs {
+                let lbuf: Vec<u8> = []
+                std.Vec.resize_u8(mut lbuf, 1_048_576, 0)
+                let ln = ViewerWindow.layout(mut lbuf, 1_048_576)
+                if ln <= 0 {
+                    failed = true
+                    exit_code = 1
+                    fail_line = "scarpa view for ${building_path}: script step ${i} (${step.id}): layout observer requested before the first painted frame (add a tick first)"
+                } else {
+                    let layout_text = std.text.from_utf8_lossy(lbuf.view_of()[0..ln.to_u64()])
+                    if step.lobs { files.push(OutFile { path: "${opts.out_dir}/${step.id}.layout.json", text: layout_text.clone() }) }
+                }
+            }
+            if !failed && step.pobs {
+                files.push(OutFile { path: "${opts.out_dir}/${step.id}.pick.json", text: "${pick_observer_json(ws, scene)}\n" })
+            }
+            if !failed && expect_any(step.expect) {
+                expects_checked += 1
+                let mismatch = check_expect(step.expect, observe(ws, last_shot_kind))
+                if mismatch.len() > 0 {
+                    failed = true
+                    exit_code = 1
+                    fail_line = "scarpa view for ${building_path}: script step ${i} (${step.id}): ${mismatch}"
+                }
+            }
+        }
+        i += 1
+    }
+    // final layout for the artefacts (last painted frame)
+    let final_lbuf: Vec<u8> = []
+    std.Vec.resize_u8(mut final_lbuf, 1_048_576, 0)
+    let final_ln = ViewerWindow.layout(mut final_lbuf, 1_048_576)
+    ViewerWindow.close()
+    let _ = final_ln
+    if failed {
+        for p in written_pngs { let _rm = try { std.sys.Fs.remove(p)? } }
+        if fail_line.len() > 0 { std.sys.Stdio.eprintln(fail_line) }
+        return exit_code
+    }
+    // artefacts
+    let event_log = "{\n  \"schema\": \"scarpa.view.eventlog/1\",\n  \"name\": ${scarpa.viewer_json.quote(scenario.name)},\n  \"building\": ${scarpa.viewer_json.quote(building_path)},\n  \"view\": ${scarpa.viewer_json.quote(view_token)},\n  \"frame_ms\": ${scarpa.viewer_json.number(scenario.frame_ms)},\n  \"steps\": [\n"
+    for k in 0..log.len() {
+        event_log.push("    ")
+        event_log.push(log[k].clone())
+        event_log.push(if k + 1 < log.len() { ",\n" } else { "\n" })
+    }
+    event_log.push("  ]\n}\n")
+    let final_state_text = "${state_text_of(ws)}\n"
+    files.push(OutFile { path: "${opts.out_dir}/event-log.json", text: event_log })
+    files.push(OutFile { path: "${opts.out_dir}/state.json", text: final_state_text })
+    if final_ln > 0 {
+        let layout_text = std.text.from_utf8_lossy(final_lbuf.view_of()[0..final_ln.to_u64()])
+        files.push(OutFile { path: "${opts.out_dir}/layout.json", text: layout_text })
+    }
+    let summary = "{\n  \"schema\": \"scarpa.view.script/1\",\n  \"name\": ${scarpa.viewer_json.quote(scenario.name)},\n  \"building\": ${scarpa.viewer_json.quote(building_path)},\n  \"view\": ${scarpa.viewer_json.quote(view_token)},\n  \"size\": [${opts.window_w}, ${opts.window_h}],\n  \"dpr\": ${opts.dpr},\n  \"adapter\": ${scarpa.viewer_json.quote(adapter_key_of(opts.adapter))},\n  \"frame_ms\": ${scarpa.viewer_json.number(scenario.frame_ms)},\n  \"frame_budget\": ${scenario.frame_budget},\n  \"frames_used\": ${ws.frames_used},\n  \"steps\": ${scenario.steps.len()},\n  \"expects_checked\": ${expects_checked},\n  \"sync_waits\": ${ws.sync_waits},\n  \"fence_waits\": ${ws.fence_waits},\n  \"picks_requested\": ${ws.picks_requested},\n  \"picks_resolved\": ${ws.picks_resolved},\n  \"design_hash\": ${scarpa.viewer_json.quote(scene.design_hash)},\n  \"final_state_hash\": ${scarpa.viewer_json.quote(state_hash_of(ws))},\n  \"closed\": ${if ws.closed { "true" } else { "false" }}\n}\n"
+    files.push(OutFile { path: "${opts.out_dir}/summary.json", text: summary })
+    for f in files {
+        std.sys.Fs.write_atomic(f.path, f.text)? 
+    }
+    0
+}
+
+pub fn run_script(building_path: str, building: scarpa.model.Building, view_token: str, definition: scarpa.scene.ViewDefinition, opts: WindowOptions) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_window.ViewerWindow } fails { std.sys.IoError } {
+    let bad = false
+    let detail = ""
+    let script_text = std.sys.Fs.read_text(opts.script_path) catch {
+        std.sys.IoError { kind, path } => {
+            bad = true
+            detail = std.text.show(std.sys.IoError { kind: kind, path: path.clone() })
+            ""
+        },
+        std.Malformed { at } => {
+            bad = true
+            detail = "not valid UTF-8 text at byte ${at}"
+            ""
+        },
+    }
+    if bad {
+        std.sys.Stdio.eprintln("scarpa view: script ${opts.script_path}: cannot read script file (${detail})")
+        return 2
+    }
+    let code = run_script_text(building_path, building, view_token, definition, opts, script_text)?
+    code
+}
+
+// ============================================================ real window ===
+
+fn parse_poll_events(text: str) -> (Vec<RawEvent>, bool) {
+    let events: Vec<RawEvent> = []
+    let exit = false
+    let p = std.json.Pull.new(text)
+    let a = try { p.enter_object()? }
+    match a {
+        .Ok(_) => {},
+        .Err(_) => return (events, exit),
+    }
+    let done = false
+    while !done {
+        let ka = try { p.next_field_key()? }
+        let key_opt: Option<str> = match ka {
+            .Ok(raw) => match raw {
+                .Some(bytes) => {
+                    let sa = try { std.json.key_str(bytes)? }
+                    match sa {
+                        .Ok(k) => .Some(pull_str_of(k)),
+                        .Err(_) => .None,
+                    }
+                },
+                .None => .None,
+            },
+            .Err(_) => .None,
+        }
+        match key_opt {
+            .Some(key) => {
+                if key == "exit" {
+                    exit = pull_bool(mut p)
+                } else if key == "events" {
+                    let ea = try { p.enter_array()? }
+                    match ea {
+                        .Ok(_) => {},
+                        .Err(_) => {},
+                    }
+                    let edone = false
+                    while !edone {
+                        let na = try { p.next_elem_kind()? }
+                        let kind_opt: Option<std.json.Kind> = match na {
+                            .Ok(k) => k,
+                            .Err(_) => .None,
+                        }
+                        match kind_opt {
+                            .Some(_) => {
+                                let ev = raw_event("")
+                                let oa = try { p.enter_object()? }
+                                let opened = false
+                                match oa {
+                                    .Ok(_) => { opened = true },
+                                    .Err(_) => {},
+                                }
+                                if opened {
+                                    let odone = false
+                                    while !odone {
+                                        let oka = try { p.next_field_key()? }
+                                        let ok_opt: Option<str> = match oka {
+                                            .Ok(raw) => match raw {
+                                                .Some(bytes) => {
+                                                    let sa = try { std.json.key_str(bytes)? }
+                                                    match sa {
+                                                        .Ok(k) => .Some(pull_str_of(k)),
+                                                        .Err(_) => .None,
+                                                    }
+                                                },
+                                                .None => .None,
+                                            },
+                                            .Err(_) => .None,
+                                        }
+                                        match ok_opt {
+                                            .Some(k) => {
+                                                if k == "kind" { ev.kind = pull_str(mut p) }
+                                                else if k == "x_px" { ev.x_px = pull_f64(mut p) }
+                                                else if k == "y_px" { ev.y_px = pull_f64(mut p) }
+                                                else if k == "button" { ev.button = pull_str(mut p) }
+                                                else if k == "key" { ev.key = pull_str(mut p) }
+                                                else if k == "pressed" { ev.pressed = pull_bool(mut p) }
+                                                else if k == "repeat" { ev.repeat = pull_bool(mut p) }
+                                                else if k == "delta_y" { ev.delta_y = pull_f64(mut p) }
+                                                else if k == "shift" { ev.shift = pull_bool(mut p) }
+                                                else if k == "ctrl" { ev.ctrl = pull_bool(mut p) }
+                                                else if k == "alt" { ev.alt = pull_bool(mut p) }
+                                                else if k == "width" { ev.width = pull_u64(mut p) }
+                                                else if k == "height" { ev.height = pull_u64(mut p) }
+                                                else if k == "dpr" { ev.dpr = pull_u64(mut p) }
+                                                else if k == "focused" { ev.focused = pull_bool(mut p) }
+                                                else { pull_skip(mut p) }
+                                            },
+                                            .None => { odone = true },
+                                        }
+                                    }
+                                    events.push(ev)
+                                } else {
+                                    edone = true
+                                }
+                            },
+                            .None => { edone = true },
+                        }
+                    }
+                } else {
+                    pull_skip(mut p)
+                }
+            },
+            .None => { done = true },
+        }
+    }
+    (events, exit)
+}
+
+/// `scarpa view BUILDING [VIEW] [--window]`: the real window loop. Blood
+/// drives: poll (pump raw winit events, 16 ms) → handle_event → paint one
+/// frame when the state changed or a pick is awaited.
+pub fn run_window(building_path: str, building: scarpa.model.Building, view_token: str, definition: scarpa.scene.ViewDefinition, opts: WindowOptions) -> u8 needs { std.sys.Stdio, scarpa.viewer_window.ViewerWindow } {
+    let scene_attempt = try { window_scene(building, building_path, view_token, definition)? }
+    let scene = match scene_attempt {
+        .Ok(s) => s,
+        .Err(failure) => {
+            match failure {
+                .State { field, problem } => std.sys.Stdio.eprintln("scarpa view: ${field} ${problem}"),
+                .Model { error } => std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${scarpa.cli.model_error_detail(error)}"),
+                .Backend { reason } => std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${reason}"),
+            }
+            return 1
+        },
+    }
+    let setup = FrameSetup { scripted: false, mode: "window", adapter_key: adapter_key_of(opts.adapter), title: window_title_of(scene) }
+    let ws0 = open_session(scene, building_path, view_token, opts.window_w, opts.window_h, opts.dpr, 16.0, 0, true)
+    let first_request = request_text(ws0, scene, setup)
+    let first_bytes = str_bytes(first_request)
+    let open_code = ViewerWindow.open(first_bytes, scene.scene_bytes)
+    if open_code != 0 {
+        return if open_code == 2 { 2u8 } else { 1u8 }
+    }
+    let ws = ws0.clone()
+    let exit_code: u8 = 0
+    let running = true
+    let poll_buf: Vec<u8> = []
+    std.Vec.resize_u8(mut poll_buf, 131_072, 0)
+    while running && !ws.closed {
+        let n = ViewerWindow.poll(mut poll_buf, 131_072)
+        if n == -3 || n == -2 {
+            exit_code = 1
+            break
+        }
+        if n >= 0 {
+            let text = std.text.from_utf8_lossy(poll_buf.view_of()[0..n.to_u64()])
+            let (events, exit) = parse_poll_events(text)
+            let k: u64 = 0
+            while k < events.len() && !ws.closed {
+                let h = handle_event(ws, scene, events[k].clone())
+                ws = h.ws
+                if h.action == "shot" && ws.frame > 0 {
+                    // Key S: the presented-frame shot — copied from the
+                    // acquired swapchain texture just before present().
+                    let png = "scarpa-shot-${ws.shots}.png"
+                    let sidecar = "${png}.shot.json"
+                    let meta = "{\"schema\": \"scarpa.view.shot/1\", \"kind\": \"presented\", \"captured_at\": \"\", \"app_build_sha256\": \"\", \"design_hash\": ${scarpa.viewer_json.quote(scene.design_hash)}, \"state_hash\": ${scarpa.viewer_json.quote(state_hash_of(ws))}, \"note\": \"\"}"
+                    let shot_code = ViewerWindow.shot(str_bytes(png), str_bytes(sidecar), str_bytes(meta))
+                    if shot_code == 0 { ws.shots += 1 }
+                }
+                k += 1
+            }
+            if exit { break }
+        } else {
+            exit_code = 1
+            break
+        }
+        if ws.closed { break }
+        if ws.dirty {
+            let r = frame_once(ws, scene, setup, 0)
+            ws = r.ws
+            if r.code != 0 {
+                exit_code = 1
+                break
+            }
+        }
+    }
+    ViewerWindow.close()
+    exit_code
+}
+
+// ============================================================ view CLI ===
+
+/// `scarpa view BUILDING.json [VIEW] [--window | --script FILE --out DIR]` / `scarpa view BUILDING.json --capture-png OUT.png --state STATE.json ...`
+/// Phase 10 viewer entry (capture contract: Design Consultant brief ac847b40 rev 1).
+/// Exit codes: 0 success (all requested files written — only with the Rust
+/// backend); 1 typed failure on stderr `scarpa view for <path>: <reason>` with
+/// no output files; 2 usage / state error with nothing written. Pre-Rust the
+/// pure-Blood half validates the CLI, the state, the view, the camera, the
+/// layout and the CPU picks, then refuses typed `viewer backend not available`
+/// because no renderer (PNG / id buffer) is built yet. Nothing is written.
+pub fn view_entry(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let positionals: Vec<str> = []
+    let mut_capture_png: Option<str> = .None
+    let mut_state_path: Option<str> = .None
+    let mut_manifest_path: Option<str> = .None
+    let mut_layout_path: Option<str> = .None
+    let mut_picks_path: Option<str> = .None
+    let mut_size_w: u64 = scarpa.viewer.default_size_w()
+    let mut_size_h: u64 = scarpa.viewer.default_size_h()
+    let mut_dpr: u64 = 1
+    let mut_frames: u64 = 1
+    let mut_adapter = scarpa.viewer.AdapterKind.Auto
+    let mut_adapter_probe = false
+    let mut_window_flag = false
+    let mut_script_path: Option<str> = .None
+    let mut_out_dir: Option<str> = .None
+    let size_given = false
+    let dpr_given = false
+    let frames_given = false
+    let adapter_given = false
+    let i: u64 = 1
+    while i < arguments.len() {
+        let token = arguments[i].clone()
+        if token == "--adapter-probe" {
+            if mut_adapter_probe { return scarpa.cli.reject_input("view: duplicate --adapter-probe") }
+            mut_adapter_probe = true
+            i += 1
+        } else if token == "--window" {
+            if mut_window_flag { return scarpa.cli.reject_input("view: duplicate --window") }
+            mut_window_flag = true
+            i += 1
+        } else if token == "--script" || token == "--out" {
+            if i + 1 >= arguments.len() { return scarpa.cli.reject_input("view: ${token} needs a value") }
+            let value = arguments[i + 1].clone()
+            if token == "--script" {
+                if mut_script_path is .Some(_) { return scarpa.cli.reject_input("view: duplicate --script") }
+                mut_script_path = .Some(value.clone())
+            } else {
+                if mut_out_dir is .Some(_) { return scarpa.cli.reject_input("view: duplicate --out") }
+                mut_out_dir = .Some(value.clone())
+            }
+            i += 2
+        } else if token == "--capture-png" || token == "--state" || token == "--capture-manifest" || token == "--capture-layout" || token == "--capture-picks" || token == "--size" || token == "--dpr" || token == "--adapter" || token == "--frames" {
+            if i + 1 >= arguments.len() { return scarpa.cli.reject_input("view: ${token} needs a value") }
+            let value = arguments[i + 1].clone()
+            if token == "--capture-png" {
+                if mut_capture_png is .Some(_) { return scarpa.cli.reject_input("view: duplicate --capture-png") }
+                mut_capture_png = .Some(value.clone())
+            } else if token == "--state" {
+                if mut_state_path is .Some(_) { return scarpa.cli.reject_input("view: duplicate --state") }
+                mut_state_path = .Some(value.clone())
+            } else if token == "--capture-manifest" {
+                if mut_manifest_path is .Some(_) { return scarpa.cli.reject_input("view: duplicate --capture-manifest") }
+                mut_manifest_path = .Some(value.clone())
+            } else if token == "--capture-layout" {
+                if mut_layout_path is .Some(_) { return scarpa.cli.reject_input("view: duplicate --capture-layout") }
+                mut_layout_path = .Some(value.clone())
+            } else if token == "--capture-picks" {
+                if mut_picks_path is .Some(_) { return scarpa.cli.reject_input("view: duplicate --capture-picks") }
+                mut_picks_path = .Some(value.clone())
+            } else if token == "--size" {
+                if size_given { return scarpa.cli.reject_input("view: duplicate --size") }
+                size_given = true
+                match scarpa.cli.parse_size_spec(value) {
+                    .Some(dims) => {
+                        if dims.0 < scarpa.viewer.min_size_w() || dims.0 > scarpa.viewer.max_size_w() || dims.1 < scarpa.viewer.min_size_h() || dims.1 > scarpa.viewer.max_size_h() {
+                            return scarpa.cli.reject_input("view: --size must be WxH within 320x200 .. 4096x2560")
+                        }
+                        mut_size_w = dims.0
+                        mut_size_h = dims.1
+                    },
+                    .None => return scarpa.cli.reject_input("view: --size must be WxH (two positive integers separated by x)"),
+                }
+            } else if token == "--dpr" {
+                if dpr_given { return scarpa.cli.reject_input("view: duplicate --dpr") }
+                dpr_given = true
+                if value == "1" { mut_dpr = 1 } else if value == "2" { mut_dpr = 2 } else { return scarpa.cli.reject_input("view: --dpr must be 1 or 2") }
+            } else if token == "--frames" {
+                if frames_given { return scarpa.cli.reject_input("view: duplicate --frames") }
+                frames_given = true
+                match scarpa.cli.parse_plain_u64(value) {
+                    .Some(count) => {
+                        if count == 0 || count > 1_000_000 { return scarpa.cli.reject_input("view: --frames must be a positive integer (1..1000000)") }
+                        mut_frames = count
+                    },
+                    .None => return scarpa.cli.reject_input("view: --frames must be a positive integer"),
+                }
+            } else {
+                if adapter_given { return scarpa.cli.reject_input("view: duplicate --adapter") }
+                adapter_given = true
+                match scarpa.viewer.parse_adapter(value) {
+                    .Some(kind) => { mut_adapter = kind },
+                    .None => return scarpa.cli.reject_input("view: --adapter must be auto, cpu or gpu"),
+                }
+            }
+            i += 2
+        } else if token.starts_with("--") {
+            return scarpa.cli.reject_input("view: unknown flag ${token}")
+        } else {
+            positionals.push(token.clone())
+            i += 1
+        }
+    }
+    if mut_adapter_probe {
+        if positionals.len() > 0 || mut_capture_png is .Some(_) || mut_state_path is .Some(_) || size_given || dpr_given || frames_given || adapter_given || mut_window_flag || mut_script_path is .Some(_) || mut_out_dir is .Some(_) {
+            return scarpa.cli.reject_input("view: --adapter-probe takes no other arguments")
+        }
+        let probe_code = provide { scarpa.viewer_host.ViewerHost } { scarpa.viewer_host.ViewerHost.probe() }
+        if probe_code == 0 { return 0 }
+        return 1
+    }
+    if positionals.len() == 0 { return scarpa.cli.reject_input("view needs BUILDING [VIEW], or BUILDING --capture-png OUT.png --state STATE.json ...") }
+    if positionals.len() > 2 { return scarpa.cli.reject_input("view takes BUILDING and at most one VIEW token") }
+    let building_path = positionals[0].clone()
+    let view_token: Option<str> = if positionals.len() == 2 { .Some(positionals[1].clone()) } else { .None }
+    let capture_mode = false
+    if mut_capture_png is .Some(_) { capture_mode = true }
+    if capture_mode {
+        if view_token is .Some(token_value) { return scarpa.cli.reject_input("view: a positional VIEW (${token_value}) is not allowed with --capture-png; the --state JSON is the only camera source in capture mode") }
+        let .Some(state_file) = mut_state_path else { return scarpa.cli.reject_input("view: --capture-png requires --state STATE.json") }
+        let state_read = false
+        let state_read_detail = ""
+        let state_text = std.sys.Fs.read_text(state_file) catch {
+            std.sys.IoError { kind, path: io_path } => {
+                state_read = true
+                state_read_detail = std.text.show(std.sys.IoError { kind: kind, path: io_path.clone() })
+                ""
+            },
+            std.Malformed { at } => {
+                state_read = true
+                state_read_detail = "not valid UTF-8 text at byte ${at}"
+                ""
+            },
+        }
+        if state_read {
+            std.sys.Stdio.eprintln("scarpa view: state ${state_file}: cannot read state file (${state_read_detail})")
+            return 2
+        }
+        let parsed = try { scarpa.viewer_state.parse_state(state_text)? }
+        let state = match parsed {
+            .Ok(value) => value,
+            .Err(problem) => {
+                std.sys.Stdio.eprintln("scarpa view: state ${state_file}: ${problem.field} ${problem.problem}")
+                return 2
+            },
+        }
+        let building = scarpa.cli.document_input("view", building_path)?
+        let .Some(png_out) = mut_capture_png else { return scarpa.cli.reject_input("view: --capture-png needs a PNG output path") }
+        let paths = scarpa.viewer.capture_paths(png_out, mut_manifest_path, mut_layout_path, mut_picks_path)
+        let options = scarpa.viewer.CaptureOptions {
+            window_w: mut_size_w,
+            window_h: mut_size_h,
+            dpr: mut_dpr,
+            frames: mut_frames,
+            adapter: mut_adapter,
+            paths: paths,
+        }
+        let prepared_attempt = try { scarpa.viewer.prepare(building, state, options)? }
+        match prepared_attempt {
+            .Ok(prepared) => {
+                // The Blood half validated the state and model, built the
+                // layout and the CPU pick truth, and packed the drawn ViewDraw
+                // into SCN1; the Rust/wgpu backend renders offscreen and
+                // writes the PNG + manifest/layout/picks (typed failures are
+                // printed by the backend and leave no files behind).
+                let samples = scarpa.viewer.sample_grid(prepared)
+                let request_text = scarpa.viewer_host.request_json(prepared, options, building_path, "", scarpa.viewer_host.blood_toolchain_version(), samples)
+                let request_bytes: Vec<u8> = []
+                for k in 0..request_text.len() { request_bytes.push(request_text.byte(k)) }
+                let scene_bytes = if prepared.visible_items == 0 {
+                    scarpa.scene_pack.pack_empty(prepared.origin_x_um, prepared.origin_y_um, prepared.origin_z_um)
+                } else {
+                    scarpa.scene_pack.pack_view(prepared.draw, prepared.origin_x_um, prepared.origin_y_um, prepared.origin_z_um)
+                }
+                let code = provide { scarpa.viewer_host.ViewerHost } { scarpa.viewer_host.ViewerHost.run(request_bytes, scene_bytes) }
+                if code == 0 { 0 } else { 1 }
+            },
+            .Err(failure) => {
+                let code: u8 = 1
+                match failure {
+                    .State { field, problem } => {
+                        std.sys.Stdio.eprintln("scarpa view: state ${state_file}: ${field} ${problem}")
+                        code = 2
+                    },
+                    .Model { error } => {
+                        std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${scarpa.cli.model_error_detail(error)}")
+                        code = 1
+                    },
+                    .Backend { reason } => {
+                        std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${reason}")
+                        code = 1
+                    },
+                }
+                code
+            },
+        }
+    } else {
+        if mut_state_path is .Some(_) { return scarpa.cli.reject_input("view: --state requires --capture-png (capture mode needs a PNG output path)") }
+        if mut_manifest_path is .Some(_) || mut_layout_path is .Some(_) || mut_picks_path is .Some(_) || frames_given {
+            return scarpa.cli.reject_input("view: --capture-* / --frames are only valid with --capture-png")
+        }
+        if mut_out_dir is .Some(_) && mut_script_path is .None { return scarpa.cli.reject_input("view: --out requires --script") }
+        if mut_script_path is .Some(_) && mut_window_flag { return scarpa.cli.reject_input("view: --script and --window are exclusive") }
+        let scripted = false
+        if mut_script_path is .Some(_) { scripted = true }
+        if scripted && mut_out_dir is .None { return scarpa.cli.reject_input("view: --script requires --out DIR") }
+        let mut_view = scarpa.render.View.Axonometric
+        match view_token {
+            .Some(token_value) => match scarpa.render.parse_view_spec(token_value) {
+                .Some(view) => { mut_view = view },
+                .None => return scarpa.cli.reject_input("view token must be axonometric, top, elevation[:<+x|-x|+y|-y>] (bare elevation = direction -Y), plan:<level_id>[:<cut_height_mm>] or section:<x|y>:<offset_mm>:<+x|-x|+y|-y>"),
+            },
+            .None => {},
+        }
+        let building = scarpa.cli.document_input("view", building_path)?
+        let resolved = try { scarpa.render.View.resolve(mut_view, building)? }
+        match resolved {
+            .Ok(definition) => {
+                // RQ-037 / RQ-181: the interactive window (`--window`, the default)
+                // or the headless scripted mode (`--script FILE --out DIR`); both
+                // run the same Blood handler (scarpa.viewer_window) and the same
+                // Rust host (viewer/src/window.rs).
+                let raw_token = if view_token is .Some(token_value) { token_value } else { "axonometric" }
+                let opts = scarpa.viewer_window.WindowOptions {
+                    window_w: mut_size_w,
+                    window_h: mut_size_h,
+                    dpr: mut_dpr,
+                    adapter: mut_adapter,
+                    script_path: match mut_script_path { .Some(p) => p.clone(), .None => "" },
+                    out_dir: match mut_out_dir { .Some(d) => d.clone(), .None => "" },
+                }
+                if scripted {
+                    let code = scarpa.viewer_window.run_script(building_path, building, raw_token, definition, opts)?
+                    return code
+                }
+                return scarpa.viewer_window.run_window(building_path, building, raw_token, definition, opts)
+            },
+            .Err(error) => {
+                std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${scarpa.cli.model_error_detail(error)}")
+                return 1
+            },
+        }
+    }
+}

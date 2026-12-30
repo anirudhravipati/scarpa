@@ -120,6 +120,25 @@ pub struct Request {
     pub hover: Option<Hit>,
     pub layout: serde_json::Value,
     pub picks: PicksInput,
+    /// Present only on window-host requests (`scarpa view` / `--script`):
+    /// the host mode, the window title and whether this frame asks for a
+    /// fresh async hover pick. Capture requests omit it.
+    #[serde(default)]
+    pub window: Option<WindowSpec>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+pub struct WindowSpec {
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default = "window_pick_default")]
+    pub pick: bool,
+}
+
+fn window_pick_default() -> bool {
+    true
 }
 
 impl Request {

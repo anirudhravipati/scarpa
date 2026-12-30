@@ -1,0 +1,19 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "hover-pick",
+  "description": "The async HoverPicker resolves the hovered item one frame after the pointer settles (the same frame budget as the pick bench); the hover identity is the GPU pick's item and it agrees with the CPU ray pick; leaving the viewport clears hover.",
+  "frame_ms": 16,
+  "frame_budget": 8,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "h01-open", "observe": ["pick"],
+      "expect": { "hover": null, "hover_item": null } },
+    { "op": "event", "kind": "pointer_move", "x_px": 320.0, "y_px": 260.0, "id": "h02-move",
+      "expect": { "hover": { "x_px": 320.0, "y_px": 204.0 }, "hover_item": null } },
+    { "op": "tick", "frames": 2, "id": "h03-resolved", "observe": ["state", "layout", "pick"],
+      "expect": { "hover_item": "wall-s-l4/s1/cut/a0+/section-layer/precast-concrete/0/0", "hover_agree": true } },
+    { "op": "event", "kind": "pointer_move", "x_px": 10.0, "y_px": 10.0, "id": "h04-leave",
+      "expect": { "hover": null, "hover_item": null } },
+    { "op": "tick", "frames": 1, "id": "h05-cleared", "observe": ["pick"],
+      "expect": { "hover": null, "hover_item": null } }
+  ]
+}

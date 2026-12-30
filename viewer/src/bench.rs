@@ -182,6 +182,7 @@ fn bench_request(width: u32, height: u32, dpr: u32, adapter: &str, scn1: &Scn1, 
         hover: None,
         layout: json!({"regions": [{"id": "viewport", "rect_px": [0.0, 0.0, width as f64, height as f64]}]}),
         picks: PicksInput { viewport: [width as f64, height as f64], samples: Vec::new() },
+        window: None,
     }
 }
 
@@ -376,7 +377,7 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
         let mut first_frame_ms = 0.0f64;
         for f in 0..(warmup + frames) {
             let t0 = Instant::now();
-            let cmd = prepared.encode_frame(false);
+            let cmd = prepared.encode_frame(&prepared.colour_view, false);
             prepared.queue.submit(std::iter::once(cmd));
             let _ = prepared.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
             if f == 0 {
@@ -516,7 +517,7 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
                 }
             }
         }
-        let cmd = prepared.encode_frame(false);
+        let cmd = prepared.encode_frame(&prepared.colour_view, false);
         let mut enc = prepared.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pick-copy") });
         let (col, row) = ring.copy_at(&mut enc, &prepared.id_tex, w, h, pick_px, pick_py, slot);
         let copy = enc.finish();

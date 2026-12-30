@@ -1,0 +1,17 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "toggle-projection",
+  "description": "P toggles ortho/perspective keeping yaw, pitch and target and the pixel scale at the target: perspective takes fov 45 and distance = ortho_height / (2 tan(fov/2)); toggling back restores the ortho height.",
+  "frame_ms": 16,
+  "frame_budget": 8,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "p01-open",
+      "expect": { "projection": "ortho", "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439, "ortho_height_m": 64.809416 } } },
+    { "op": "event", "kind": "key", "key": "P", "pressed": true, "repeat": false, "id": "p02-p" },
+    { "op": "tick", "frames": 1, "id": "p03-perspective", "observe": ["state"],
+      "expect": { "projection": "perspective", "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439, "target_m": [19.0, 19.0, 12.45], "fov_deg": 45.0, "distance_m": 78.231886 } } },
+    { "op": "event", "kind": "key", "key": "P", "pressed": true, "repeat": false, "id": "p04-p2" },
+    { "op": "tick", "frames": 1, "id": "p05-ortho-again", "observe": ["state"],
+      "expect": { "projection": "ortho", "camera": { "yaw_deg": 45.0, "ortho_height_m": 64.809416 } } }
+  ]
+}

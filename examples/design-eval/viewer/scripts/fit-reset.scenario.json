@@ -1,0 +1,24 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "fit-reset",
+  "description": "F fits all through the declared 180 ms transition (keeps yaw and pitch, re-centres the target and sets the scale); R resets through the transition to the home pose (yaw, pitch, target, scale of the view's opening fit).",
+  "frame_ms": 16,
+  "frame_budget": 40,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "f01-open", "expect": { "camera": { "yaw_deg": 45.0, "ortho_height_m": 64.809416 } } },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 300.0, "y_px": 150.0, "id": "f02-down" },
+    { "op": "event", "kind": "pointer_move", "x_px": 320.0, "y_px": 150.0, "id": "f03-move" },
+    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 320.0, "y_px": 150.0, "id": "f04-up" },
+    { "op": "event", "kind": "wheel", "delta_y": 2.0, "x_px": 400.0, "y_px": 300.0, "id": "f05-wheel" },
+    { "op": "tick", "frames": 1, "id": "f06-zoomed",
+      "expect": { "camera": { "yaw_deg": 50.0, "ortho_height_m": 52.495627 } } },
+    { "op": "event", "kind": "key", "key": "F", "pressed": true, "repeat": false, "id": "f07-f" },
+    { "op": "tick", "frames": 12, "id": "f08-fitted", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 50.0, "ortho_height_m": 64.661833, "target_m": [19.0, 19.0, 12.45] } } },
+    { "op": "event", "kind": "wheel", "delta_y": 2.0, "x_px": 400.0, "y_px": 300.0, "id": "f09-wheel2" },
+    { "op": "tick", "frames": 1, "id": "f10-zoomed2", "expect": { "camera": { "ortho_height_m": 52.376085 } } },
+    { "op": "event", "kind": "key", "key": "R", "pressed": true, "repeat": false, "id": "f11-r" },
+    { "op": "tick", "frames": 12, "id": "f12-reset", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439, "ortho_height_m": 64.809416, "target_m": [19.0, 19.0, 12.45] } } }
+  ]
+}

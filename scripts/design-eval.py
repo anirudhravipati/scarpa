@@ -1294,7 +1294,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     office_b = 'examples/office-archetype.scarpa.json'
     png = os.path.join(cli_dir, 'cli-s1.png')
     guard = [png, png + '.manifest.json', png + '.layout.json', png + '.picks.json']
-    interactive_reason = 'interactive viewer window not implemented yet'
+    script_dir = 'examples/design-eval/viewer/scripts'
+    smoke_script = os.path.join(script_dir, 'smoke.scenario.json')
     cli_case('adapter-probe', ['view', '--adapter-probe'], 0, 'adapter[', [], ())
     cli_case('capture-s1-valid', ['view', office_b, '--capture-png', png, '--state', s1_state, '--size', '640x400', '--adapter', 'cpu'], 0, '', guard, guard)
     cli_case('positional-view-with-capture', ['view', office_b, 'axonometric', '--capture-png', png, '--state', s1_state], 2, 'positional VIEW', guard)
@@ -1305,8 +1306,12 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     cli_case('adapter-unknown', ['view', office_b, '--capture-png', png, '--state', s1_state, '--adapter', 'metal'], 2, '--adapter must be auto, cpu or gpu', guard)
     cli_case('frames-zero', ['view', office_b, '--capture-png', png, '--state', s1_state, '--frames', '0'], 2, '--frames must be a positive integer', guard)
     cli_case('unknown-flag', ['view', office_b, '--capture-png', png, '--state', s1_state, '--bogus', '1'], 2, 'unknown flag --bogus', guard)
-    cli_case('interactive-valid', ['view', office_b], 1, 'scarpa view for examples/office-archetype.scarpa.json: ' + interactive_reason, [])
     cli_case('interactive-unknown-view', ['view', office_b, 'front'], 2, 'view token must be', [])
+    cli_case('script-without-out', ['view', office_b, 'axonometric', '--script', smoke_script], 2, '--script requires --out DIR', [])
+    cli_case('out-without-script', ['view', office_b, '--out', os.path.join(cli_dir, 'script-out')], 2, '--out requires --script', [])
+    cli_case('script-and-window-exclusive', ['view', office_b, 'axonometric', '--script', smoke_script, '--out', os.path.join(cli_dir, 'script-out'), '--window'], 2, '--script and --window are exclusive', [])
+    cli_case('window-frames-rejected', ['view', office_b, 'axonometric', '--window', '--frames', '2'], 2, '--frames are only valid with --capture-png', [])
+    cli_case('script-missing-file', ['view', office_b, 'axonometric', '--script', 'examples/no-such-scenario.json', '--out', os.path.join(cli_dir, 'script-out')], 2, 'cannot read script file', [])
     base_state = open(s1_state, encoding='utf-8').read()
     bad_state = os.path.join(cli_dir, 'bad-state-unknown-key.json')
     open(bad_state, 'w', encoding='utf-8').write(base_state.replace('"phase": "ready"', '"mystery": 1, "phase": "ready"'))
@@ -1325,8 +1330,265 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     counts_check(checks, 'P10-CLI', 'P10 / contract §1 CLI surface: exit codes, state errors, sidecar defaults, adapter probe, typed failure with no partial files',
                  '%d of %d CLI cases matched the contract (exit code, stderr wording, files written/absent); adapter probe: %d DX12 adapter(s)' % (
                      sum(1 for r in cli_rows if r['ok']), len(cli_rows), len([ln for ln in probe_lines if 'adapter[' in ln])),
-                 'usage/state errors exit 2 writing nothing; a valid capture exits 0 writing PNG + 3 sidecars; a missing building exits 1 typed writing nothing; `--adapter-probe` exits 0 listing adapters; interactive exits 1 typed',
+                 'usage/state errors exit 2 writing nothing; a valid capture exits 0 writing PNG + 3 sidecars; a missing building exits 1 typed writing nothing; `--adapter-probe` exits 0 listing adapters; window/script usage errors exit 2; the scripted mode itself is P10-15',
                  'exact exit codes and substrings', cli_ok, 'metrics/viewer.json:cli')
+
+    # ---------------------------------------------- scripted viewer (RQ-181) --
+    def run_scripted_section():
+        """Scripted mode (`scarpa view BUILDING VIEW --script FILE --out DIR`):
+        two runs byte-identical, per-step observers (canonical state, measured
+        layout, pick, event log, offscreen shot + sidecar), expects pass, the
+        nine focused scenarios pass, and a tampered expect fails closed."""
+        probs = []
+        info = {'runs': [], 'scenarios': {}}
+        base = os.path.join(root, 'scripted')
+        shutil.rmtree(base, ignore_errors=True)
+        os.makedirs(base, exist_ok=True)
+
+        def run_one(tag, scenario):
+            d = os.path.join(base, tag)
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d, exist_ok=True)
+            p, ms = run([exe, 'view', office_b, 'axonometric', '--script', scenario, '--out', d,
+                         '--size', '640x400', '--dpr', '1', '--adapter', 'cpu'], timeout=600)
+            err = p.stderr.decode('utf-8', 'replace').strip()
+            files = {}
+            for name in sorted(os.listdir(d)):
+                fp = os.path.join(d, name)
+                if os.path.isfile(fp):
+                    files[name] = sha256_file(fp)
+            return {'exit': p.returncode, 'stderr': err[-800:], 'ms': int(ms), 'files': files, 'dir': d}
+
+        def read_json(d, name):
+            with open(os.path.join(d, name), encoding='utf-8') as fh:
+                return json.load(fh)
+
+        smoke_runs = []
+        for tag in ('smoke-a', 'smoke-b'):
+            r = run_one(tag, smoke_script)
+            smoke_runs.append(r)
+            info['runs'].append({'tag': tag, 'exit': r['exit'], 'ms': r['ms'], 'files': len(r['files'])})
+            if r['exit'] != 0:
+                probs.append('%s: smoke exit %d: %s' % (tag, r['exit'], r['stderr'][-200:]))
+        a, b = smoke_runs
+        if a['files'] != b['files']:
+            diff = [k for k in sorted(set(a['files']) | set(b['files'])) if a['files'].get(k) != b['files'].get(k)]
+            probs.append('two scripted smoke runs are not byte-identical: %s' % diff[:8])
+        need = ['event-log.json', 'state.json', 'layout.json', 'summary.json',
+                's01-open.state.json', 's01-open.layout.json', 's01-open.pick.json',
+                's03-hover-resolved.state.json', 's03-hover-resolved.layout.json', 's03-hover-resolved.pick.json',
+                's06-click-resolved.state.json', 's07-selected-shot.png', 's07-selected-shot.png.shot.json',
+                's17-legend-collapsed.layout.json', 's23-resized.layout.json']
+        for n in need:
+            if n not in a['files']:
+                probs.append('smoke artefact missing: %s' % n)
+        if not probs:
+            d = a['dir']
+            want_item = 'wall-s-l4/s1/cut/a0+/section-layer/precast-concrete/0/0'
+            summary = read_json(d, 'summary.json')
+            info['smoke'] = {k: summary.get(k) for k in ('frames_used', 'sync_waits', 'fence_waits', 'picks_requested', 'picks_resolved', 'closed', 'steps', 'expects_checked')}
+            info['identical'] = a['files'] == b['files']
+            if summary.get('schema') != 'scarpa.view.script/1':
+                probs.append('summary schema %r' % summary.get('schema'))
+            if summary.get('frames_used') != 36:
+                probs.append('summary frames_used %r != 36' % summary.get('frames_used'))
+            # sync_waits is the synchronous-readback-wait counter: nothing on the product path
+            # increments it (the host never blocks on a map), so 0 is structural; the pacing
+            # waits the scripted host does per frame are counted separately in fence_waits,
+            # which must be present and match the frame count (frames after the first).
+            if summary.get('sync_waits') != 0:
+                probs.append('summary sync_waits %r != 0 (a synchronous readback wait was taken)' % summary.get('sync_waits'))
+            fw = summary.get('fence_waits')
+            if not isinstance(fw, int) or fw < summary.get('frames_used', 0) - 1:
+                probs.append('summary fence_waits %r < frames_used-1 (%r): pacing waits are not counted' % (fw, summary.get('frames_used', 0) - 1))
+            if summary.get('picks_requested', 0) < 5 or summary.get('picks_resolved', 0) < 5:
+                probs.append('async picker requests %r resolved %r (expected >= 5 resolved)' % (summary.get('picks_requested'), summary.get('picks_resolved')))
+            if not summary.get('closed'):
+                probs.append('summary closed is not true after Escape')
+            # the canonical state document is the same one --state takes (fail-closed parse):
+            # the s06 observer carries the click selection, and the final state has it cleared
+            # by the first Esc (the second Esc closed the session) with the legend collapsed.
+            st6_text = open(os.path.join(d, 's06-click-resolved.state.json'), encoding='utf-8').read()
+            if ('"selected": ["%s"]' % want_item) not in st6_text:
+                probs.append('s06-click-resolved.state.json does not carry the click selection')
+            final_state = open(os.path.join(d, 'state.json'), encoding='utf-8').read()
+            if '"legend": "collapsed"' not in final_state or '"selected": []' not in final_state:
+                probs.append('final state.json does not carry the cleared selection (Esc) / collapsed legend')
+            # event log: one record per step, deterministic virtual clock, the actions named
+            ev = read_json(d, 'event-log.json')
+            if ev.get('schema') != 'scarpa.view.eventlog/1' or len(ev.get('steps', [])) != 26:
+                probs.append('event log schema/steps %r/%d' % (ev.get('schema'), len(ev.get('steps', []))))
+            else:
+                acts = [st.get('action') for st in ev['steps']]
+                for want in ('tick', 'hover', 'click', 'orbit', 'zoom', 'toggle_projection', 'toggle_legend', 'fit', 'reset', 'escape_clear_selection', 'escape', 'shot'):
+                    if want not in acts:
+                        probs.append('event log has no %s action' % want)
+                if [st.get('t_ms') for st in ev['steps']][:3] != [32, 32, 64]:
+                    probs.append('event log virtual clock %r' % [st.get('t_ms') for st in ev['steps']][:3])
+            # layout observer: the measured layout (renderer font metrics), register line, units m, legend toggle hit target
+            lay = read_json(d, 's01-open.layout.json')
+            regs = {r['id']: r for r in lay.get('regions', [])}
+            if regs.get('viewport', {}).get('rect_px') != [0.0, 56.0, 640.0, 296.0]:
+                probs.append('s01 layout viewport rect %r (expected [0, 56, 640, 296]: narrow two-row status)' % regs.get('viewport', {}).get('rect_px'))
+            if lay.get('viewport', {}).get('logical') != [640, 400]:
+                probs.append('s01 layout logical %r' % lay.get('viewport', {}).get('logical'))
+            texts = {t['id']: t for t in lay.get('texts', [])}
+            if 'fontdue' not in lay.get('text_metrics', '') and 'Segoe' not in lay.get('text_metrics', ''):
+                probs.append('s01 layout text_metrics is not the renderer font metrics: %r' % lay.get('text_metrics'))
+            if 'units: m' not in texts.get('status.units', {}).get('text', ''):
+                probs.append('s01 layout status.units %r' % texts.get('status.units', {}).get('text'))
+            if not any('a view, not the issued drawing' in t.get('text', '') for t in lay.get('texts', [])):
+                probs.append('s01 layout has no register line')
+            if not any(h.get('id') == 'legend-toggle' for h in lay.get('hit_targets', [])):
+                probs.append('s01 layout has no legend-toggle hit target')
+            if lay.get('glyph_missing') != 0:
+                probs.append('s01 layout glyph_missing %r' % lay.get('glyph_missing'))
+            # pick observer + status bar: hover identity is the async GPU pick; the cursor world point (3 dp) equals the CPU pick
+            pick = read_json(d, 's03-hover-resolved.pick.json')
+            want_item = 'wall-s-l4/s1/cut/a0+/section-layer/precast-concrete/0/0'
+            if pick.get('hover_item') != want_item or pick.get('hover_agree') is not True:
+                probs.append('s03 pick observer hover_item/hover_agree %r/%r' % (pick.get('hover_item'), pick.get('hover_agree')))
+            if pick.get('hover_source') != 'gpu-async' or not isinstance(pick.get('gpu_item_index'), int) or pick.get('gpu_item_index', 0) <= 0:
+                probs.append('s03 pick observer source/index %r/%r' % (pick.get('hover_source'), pick.get('gpu_item_index')))
+            cpu = pick.get('cpu') or {}
+            if cpu.get('item_id') != want_item:
+                probs.append('s03 pick observer cpu item %r' % cpu.get('item_id'))
+            w3 = cpu.get('world_m') or [0, 0, 0]
+            want_cursor = 'cursor: %.3f, %.3f, %.3f m' % (w3[0], w3[1], w3[2])
+            lay3 = read_json(d, 's03-hover-resolved.layout.json')
+            t3 = {t['id']: t for t in lay3.get('texts', [])}
+            if t3.get('status.cursor', {}).get('text') != want_cursor:
+                probs.append('s03 status.cursor %r != CPU pick world %r' % (t3.get('status.cursor', {}).get('text'), want_cursor))
+            if 'tooltip.entity' not in t3:
+                probs.append('s03 layout has no hover tooltip')
+            # click selection: state observer after the click
+            st6 = open(os.path.join(d, 's06-click-resolved.state.json'), encoding='utf-8').read()
+            if '"selected": ["%s"]' % want_item not in st6:
+                probs.append('s06 state observer has no click selection')
+            # shot: offscreen PNG + sidecar that never claims a presented frame
+            shot = read_json(d, 's07-selected-shot.png.shot.json')
+            if shot.get('schema') != 'scarpa.view.shot/1' or shot.get('kind') != 'offscreen' or shot.get('presented') is not False:
+                probs.append('shot sidecar schema/kind/presented %r/%r/%r' % (shot.get('schema'), shot.get('kind'), shot.get('presented')))
+            if shot.get('window_title') != 'Scarpa viewer: office-archetype' or shot.get('window_rect_px') != [640, 400]:
+                probs.append('shot sidecar title/rect %r/%r' % (shot.get('window_title'), shot.get('window_rect_px')))
+            if shot.get('captured_at') != 'virtual-frame:6':
+                probs.append('shot sidecar captured_at %r (a virtual frame, never a wall-clock time)' % shot.get('captured_at'))
+            if len(shot.get('app_build_sha256', '')) != 64 or len(shot.get('state_hash', '')) != 64 or len(shot.get('design_hash', '')) != 64:
+                probs.append('shot sidecar hashes missing')
+            Image = pillow()
+            im = Image.open(os.path.join(d, 's07-selected-shot.png'))
+            if list(im.size) != [640, 400]:
+                probs.append('shot PNG size %r' % list(im.size))
+            if not (shot.get('note') or '').lower().startswith('offscreen'):
+                probs.append('shot sidecar note does not say offscreen')
+        # focused scenarios: one behaviour each
+        focused = ['orbit-drag', 'zoom-at-cursor', 'fit-reset', 'toggle-projection', 'hover-pick',
+                   'click-select', 'legend-toggle', 'focus', 'resize', 'close']
+        for name in focused:
+            path = os.path.join(script_dir, name + '.scenario.json')
+            if not os.path.exists(path):
+                probs.append('scenario file missing: %s' % path)
+                continue
+            r = run_one('focused-' + name, path)
+            info['scenarios'][name] = {'exit': r['exit'], 'ms': r['ms'], 'files': len(r['files'])}
+            if r['exit'] != 0:
+                probs.append('%s: exit %d: %s' % (name, r['exit'], r['stderr'][-200:]))
+            elif name == 'resize':
+                l3 = read_json(r['dir'], 'r03-800x600.layout.json')
+                l5 = read_json(r['dir'], 'r05-400x300-dpr2.layout.json')
+                if l3.get('viewport') != {'logical': [800, 600], 'dpr': 1}:
+                    probs.append('resize: r03 layout viewport %r' % l3.get('viewport'))
+                if l5.get('viewport') != {'logical': [400, 300], 'dpr': 2}:
+                    probs.append('resize: r05 layout viewport %r' % l5.get('viewport'))
+                regs5 = {x['id']: x for x in l5.get('regions', [])}
+                if regs5.get('viewport', {}).get('rect_px') != [0.0, 88.0, 400.0, 164.0]:
+                    probs.append('resize: r05 viewport rect %r' % regs5.get('viewport', {}).get('rect_px'))
+            elif name == 'legend-toggle':
+                # W1 (design review): the open legend panel shields the viewport —
+                # hovering over it clears the hover and draws no tooltip; the
+                # wheel over it is ignored; a viewport hover near the panel is
+                # placed left of it, never on top.
+                l_hover = read_json(r['dir'], 'l08-hover-legend-layout.layout.json')
+                if any(x.get('id') == 'tooltip' for x in l_hover.get('regions', [])) or any(t.get('id', '').startswith('tooltip.') for t in l_hover.get('texts', [])):
+                    probs.append('legend-toggle: a tooltip is drawn while the pointer is over the legend panel')
+                l_edge = read_json(r['dir'], 'l15-tooltip-shielded.layout.json')
+                regs_e = {x['id']: x for x in l_edge.get('regions', [])}
+                if 'legend' not in regs_e:
+                    probs.append('legend-toggle: the open legend region is missing from l15')
+                elif 'tooltip' in regs_e:
+                    tr_ = regs_e['tooltip']['rect_px']; lr_ = regs_e['legend']['rect_px']
+                    overlap = tr_[0] < lr_[0] + lr_[2] and tr_[0] + tr_[2] > lr_[0] and tr_[1] < lr_[1] + lr_[3] and tr_[1] + tr_[3] > lr_[1]
+                    if overlap:
+                        probs.append('legend-toggle: the tooltip %r overlaps the legend %r' % (tr_, lr_))
+            elif name == 'click-select':
+                # W2/W3 (design review): the viewport rect does not depend on the
+                # hover text or the selection text width flip: it is the same with
+                # the pointer parked, hovered or moved with a selection set.
+                def vp_rect(lay):
+                    regs = {x['id']: x for x in lay.get('regions', [])}
+                    return regs.get('viewport', {}).get('rect_px')
+                l_open = read_json(r['dir'], 'c01-open.layout.json')
+                l_hover = read_json(r['dir'], 'c03-hover.layout.json')
+                l_sel = read_json(r['dir'], 'c06-selected.layout.json')
+                l_moved = read_json(r['dir'], 'c08-stable-viewport.layout.json')
+                if not (vp_rect(l_open) == vp_rect(l_hover)):
+                    probs.append('click-select: hover changed the viewport rect %r -> %r' % (vp_rect(l_open), vp_rect(l_hover)))
+                if not (vp_rect(l_sel) == vp_rect(l_moved)):
+                    probs.append('click-select: pointer move with a selection changed the viewport rect %r -> %r' % (vp_rect(l_sel), vp_rect(l_moved)))
+                l_pick = read_json(r['dir'], 'c03-hover.pick.json')
+                if l_pick.get('hover_agree') is not True:
+                    probs.append('click-select: hover pick does not agree with the CPU pick at the same viewport')
+                # W2b/W3 (design review re-check): the visible viewport is constant for the
+                # window size — the narrow two-row status bar reserves its height whatever is
+                # selected — and the pick after the selection is cast against THAT viewport,
+                # so the GPU and CPU picks agree (hover_agree) after a selection is set.
+                if not (vp_rect(l_open) == vp_rect(l_sel) == vp_rect(l_moved)):
+                    probs.append('click-select: a selection changed the viewport rect (open %r selected %r moved %r)' % (vp_rect(l_open), vp_rect(l_sel), vp_rect(l_moved)))
+                l_pick8 = read_json(r['dir'], 'c08-stable-viewport.pick.json')
+                if l_pick8.get('hover_agree') is not True or not l_pick8.get('hover_item'):
+                    probs.append('click-select: post-selection pick hover_agree %r hover_item %r (the CPU ray must use the drawn viewport)' % (l_pick8.get('hover_agree'), l_pick8.get('hover_item')))
+                st8 = read_json(r['dir'], 'c08-stable-viewport.state.json')
+                if st8.get('selected') != l_pick8.get('cpu', {}).get('item_id') and l_pick8.get('hover_agree') is True:
+                    pass  # the cursor hovers whatever is under the pointer; only agreement is asserted
+                l_vp = vp_rect(l_moved)
+                if l_vp and l_pick8.get('window_y_px') is not None and abs((l_pick8.get('window_y_px') - 56.0) - l_pick8.get('y_px', -1)) > 1e-6:
+                    probs.append('click-select: pick observer y_px %r is not window_y_px - 56' % l_pick8.get('y_px'))
+            elif name == 'focus':
+                l_foc = read_json(r['dir'], 'k03-focused.layout.json')
+                if not (l_foc.get('focus') or {}).get('id') == 'legend-toggle':
+                    probs.append('focus: k03 layout focus ring %r' % (l_foc.get('focus'),))
+                hit = [h for h in l_foc.get('hit_targets', []) if h.get('id') == 'legend-toggle']
+                if not hit or hit[0].get('role') != 'button' or hit[0].get('name') != 'Hide legend':
+                    probs.append('focus: legend-toggle hit target role/name %r' % (hit[:1],))
+                l_unf = read_json(r['dir'], 'k09-unfocused.layout.json')
+                if l_unf.get('focus') is not None:
+                    probs.append('focus: k09 layout focus ring not cleared %r' % (l_unf.get('focus'),))
+        # tampered-state control: one expected value changed -> exit 1 naming the step, nothing written
+        tampered = os.path.join(base, 'tampered.scenario.json')
+        smoke_text = open(smoke_script, encoding='utf-8').read()
+        bad_text = smoke_text.replace('"yaw_deg": 55.0', '"yaw_deg": 65.0')
+        if bad_text == smoke_text:
+            probs.append('tampered control: could not build the tampered scenario')
+        open(tampered, 'w', encoding='utf-8').write(bad_text)
+        tr = run_one('tampered', tampered)
+        want_err = 'script step 10 (s11-orbit): camera.yaw_deg expected 65 got 55'
+        if tr['exit'] != 1 or want_err not in tr['stderr']:
+            probs.append('tampered control: exit %d stderr %r (expected exit 1 with %r)' % (tr['exit'], tr['stderr'][-200:], want_err))
+        if tr['files']:
+            probs.append('tampered control left artefacts: %s' % sorted(tr['files'].keys())[:6])
+        info['tampered'] = {'exit': tr['exit'], 'files': len(tr['files'])}
+        info['problems'] = probs[:16]
+        return len(probs) == 0, info
+
+    scripted_ok, scripted_info = run_scripted_section()
+    viewer['scripted'] = scripted_info
+    counts_check(checks, 'P10-15', 'P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (--adapter cpu WARP): raw window events in, per-step observers out (canonical state JSON, measured layout, pick, event log, offscreen shot + scarpa.view.shot/1 sidecar saying presented: false); two runs byte-identical; async hover pick resolves one frame later — `sync_waits` 0 (synchronous readback waits: 0 by construction on the product path, the counter is not incremented there) with the pacing waits counted in `fence_waits` (>= frames_used - 1) and the picks resolved within the budget; focused scenarios (orbit-drag, zoom-at-cursor, fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, focus, resize, close) pass — including the legend shielding hover and wheel, the tooltip never overlapping the open legend, the viewport rect constant across open/hover/selection/pointer moves (narrow two-row status bar), the post-selection pick cast against the drawn viewport (hover_agree true), the focus ring and the legend-toggle role/name; a tampered expect fails closed with exit 1 naming the step and writes nothing',
+                 'smoke runs %s; byte-identical %r; smoke summary %s; focused scenarios exit codes %s; tampered control %s; problems %s' % (
+                     scripted_info['runs'], scripted_info.get('identical'), scripted_info.get('smoke'),
+                     {k: v['exit'] for k, v in scripted_info['scenarios'].items()}, scripted_info.get('tampered'),
+                     scripted_info['problems'][:4]),
+                 'exit 0 on every scenario; observers complete; byte-identical repeated runs; tampered expect exit 1, no artefacts',
+                 'exact', scripted_ok, 'metrics/viewer.json:scripted')
 
     # ------------------------------------------------------ capture presence --
     cap_problems = []
@@ -2964,8 +3226,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     pick_ok = bool(pick_async and pick_flagged(pick_async) and pick_control_flagged and not pick_problems)
     viewer['artefacts']['P10-13'] = {'async': pick_async, 'control_sync': pick_control,
                                      'control_flagged': pick_control_flagged, 'problems': pick_problems}
-    counts_check(checks, 'P10-13', 'P10-13 hover pick latency (RQ-142) — bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hover pick <= 1 frame (16.7 ms) at 1M triangles, async readback from the previous frame, zero blocking readback waits; scope: DLL bench only — the product `scarpa view` capture path still reads picks synchronously and no window / product hover path is built (RQ-037); control flags a synchronous readback; CPU pick agreement 100 % non-edge (P10-05) and goldens byte-identical on --adapter cpu (P10-09)',
-                 'bench mechanism PASS (mode pick, %s, %s): %s triangles (%s boxes), 1600x1000 DPR 1, %s frames after %s warm-up; frame-fence pacing: the loop waits once per frame on the previous frame\'s fence (headless vsync analogue, not a readback wait); pick latency p50 %s / p95 %s ms over %s resolved picks (picked id %s, %s non-zero), latency %s frame(s) max (`pick_latency_frames_max`, the max of wait_frames); frame p50 %s / p95 %s ms; 0 blocking readback waits on the async path (sync_readback_count %s); control (sync readback) blocking waits %s -> flagged=%s; window/product hover path pending RQ-037' % (
+    counts_check(checks, 'P10-13', 'P10-13 hover pick latency (RQ-142) — bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hover pick <= 1 frame (16.7 ms) at 1M triangles, async readback from the previous frame, zero blocking readback waits; scope: the bench mechanism of RQ-142 — the product hover path is the window loop running the same picker (`sync_waits` 0, one-frame latency; P10-15) and the capture path still reads picks synchronously; control flags a synchronous readback; CPU pick agreement 100 % non-edge (P10-05) and goldens byte-identical on --adapter cpu (P10-09)',
+                 'bench mechanism PASS (mode pick, %s, %s): %s triangles (%s boxes), 1600x1000 DPR 1, %s frames after %s warm-up; frame-fence pacing: the loop waits once per frame on the previous frame\'s fence (headless vsync analogue, not a readback wait); pick latency p50 %s / p95 %s ms over %s resolved picks (picked id %s, %s non-zero), latency %s frame(s) max (`pick_latency_frames_max`, the max of wait_frames); frame p50 %s / p95 %s ms; 0 blocking readback waits on the async path (sync_readback_count %s); control (sync readback) blocking waits %s -> flagged=%s; product hover path: the window loop runs the same picker (P10-15)' % (
                      pick_async.get('adapter', {}).get('name') if pick_async else None,
                      pick_async.get('adapter', {}).get('backend') if pick_async else None,
                      pick_async.get('triangles', 0) if pick_async else 0, pick_async.get('instances', 0) if pick_async else 0,
@@ -2976,7 +3238,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                      pick_async.get('frame_time_p50_ms', 0) if pick_async else 0, pick_async.get('frame_time_p95_ms', 0) if pick_async else 0,
                      pick_async.get('sync_readback_count', -1) if pick_async else -1,
                      pick_control.get('sync_readback_count', -1) if pick_control else -1, pick_control_flagged),
-                 'bench mechanism PASS; window/product hover path pending RQ-037: pick latency <= 16.7 ms and <= 1 frame (max); zero synchronous readback waits (0 blocking readback waits, one frame-fence wait per frame); control with blocking readback flagged',
+                 'bench mechanism PASS; the product window loop runs the same picker (P10-15): pick latency <= 16.7 ms and <= 1 frame (max); zero synchronous readback waits (0 blocking readback waits, one frame-fence wait per frame); control with blocking readback flagged',
                  '<= 16.7 ms; <= 1 frame (max of wait_frames); zero synchronous readback waits (one frame-fence wait per frame is pacing, not a readback wait); control flagged', pick_ok, 'metrics/viewer.json:P10-13')
 
     # -------------------------------------------------------------- P10-14 --

@@ -387,31 +387,6 @@ fn register_from_source(source: scarpa.model.ModelSource) -> scarpa.scene.Geomet
 }
 
 
-/// Open the v1 interactive session for a resolved view (the window's initial
-/// state): home camera + fit-all over the evaluated Scene bounds (or the
-/// empty-scene default), default 1600 x 1000 viewport. Pre-Rust the
-/// interactive `scarpa view` path computes this and then refuses typed
-/// `viewer backend not available`; the Rust/winit loop consumes the same
-/// session and routes input through `scarpa.viewer_session.apply_input`.
-pub fn open_interactive(building: scarpa.model.Building, definition: scarpa.scene.ViewDefinition, viewport_w: f64, viewport_h: f64) -> scarpa.viewer_session.Session fails { ViewerFailure } {
-    let mut_has_bounds = false
-    let mut_lo = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
-    let mut_hi = scarpa.viewer_camera.v3(0.0, 0.0, 0.0)
-    if building.entities.geometry.len() > 0 {
-        let scene_attempt = try { scarpa.scene.build_scene(building)? }
-        let scene = match scene_attempt {
-            .Ok(value) => value,
-            .Err(error) => fail .Model { error: error },
-        }
-        let bounds = scene.bounds
-        mut_has_bounds = bounds.has_geometry
-        mut_lo = scarpa.viewer_camera.v3(bounds.min_x_um.to_f64() / 1_000_000.0, bounds.min_y_um.to_f64() / 1_000_000.0, bounds.min_z_um.to_f64() / 1_000_000.0)
-        mut_hi = scarpa.viewer_camera.v3(bounds.max_x_um.to_f64() / 1_000_000.0, bounds.max_y_um.to_f64() / 1_000_000.0, bounds.max_z_um.to_f64() / 1_000_000.0)
-    }
-    let direction = definition.direction
-    let bounds = scarpa.viewer_session.BoundsRef { has_geometry: mut_has_bounds, lo: mut_lo, hi: mut_hi }
-    scarpa.viewer_session.open(direction.x, direction.y, direction.z, bounds, viewport_w, viewport_h, .Full)
-}
 
 // ------------------------------------------------------------------ picking --
 

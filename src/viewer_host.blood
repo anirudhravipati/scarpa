@@ -42,6 +42,21 @@ fn edge_flag(sample: scarpa.viewer.PickSample) -> str {
 /// effective camera, the hover pick, the Blood chrome layout (text runs to be
 /// re-measured with real font metrics by the backend) and the CPU pick grid.
 pub fn request_json(prepared: scarpa.viewer.PreparedCapture, options: scarpa.viewer.CaptureOptions, building_path: str, binary_sha256: str, blood_version: str, samples: [scarpa.viewer.PickSample]) -> str {
+    request_json_with_window(prepared, options, building_path, binary_sha256, blood_version, samples, "")
+}
+
+/// The window-host request (`scarpa view` / `--script`): the same
+/// `scarpa.view.request/1` document as `request_json` with no pick grid and
+/// the `window` object (mode, title, and whether this frame asks for a fresh
+/// async hover pick). Contract: docs/phase10-window-contract.md §6.
+pub fn window_request_json(prepared: scarpa.viewer.PreparedCapture, options: scarpa.viewer.CaptureOptions, building_path: str, binary_sha256: str, blood_version: str, pick: bool, mode: str, title: str) -> str {
+    let none_samples: Vec<scarpa.viewer.PickSample> = []
+    let pick_text = if pick { "true" } else { "false" }
+    let line = "  \"window\": { \"mode\": ${scarpa.viewer_json.quote(mode)}, \"title\": ${scarpa.viewer_json.quote(title)}, \"pick\": ${pick_text} },\n"
+    request_json_with_window(prepared, options, building_path, binary_sha256, blood_version, none_samples, line)
+}
+
+fn request_json_with_window(prepared: scarpa.viewer.PreparedCapture, options: scarpa.viewer.CaptureOptions, building_path: str, binary_sha256: str, blood_version: str, samples: [scarpa.viewer.PickSample], window_line: str) -> str {
     let out = "{\n"
     out.push("  \"schema\": \"scarpa.view.request/1\",\n")
     out.push("  \"building_path\": ${scarpa.viewer_json.quote(building_path)},\n")
@@ -52,6 +67,7 @@ pub fn request_json(prepared: scarpa.viewer.PreparedCapture, options: scarpa.vie
     out.push("  \"adapter\": ${scarpa.viewer_json.quote(options.adapter.key())},\n")
     out.push("  \"binary_sha256\": ${scarpa.viewer_json.quote(binary_sha256)},\n")
     out.push("  \"blood_version\": ${scarpa.viewer_json.quote(blood_version)},\n")
+    if window_line.len() > 0 { out.push(window_line) }
     out.push("  \"scene\": {\n")
     out.push("    \"design_hash\": ${scarpa.viewer_json.quote(prepared.design_hash)},\n")
     out.push("    \"design_prefix\": ${scarpa.viewer_json.quote(prepared.design_prefix)},\n")

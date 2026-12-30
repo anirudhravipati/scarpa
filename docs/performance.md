@@ -580,12 +580,12 @@ creation + font rasterisation + render + readback + PNG):
 | --- | ---: |
 | adapters enumerated (`--adapter-probe`) | AMD Radeon 780M Graphics (integrated, 32.0.31033.3) · NVIDIA GeForce RTX 4050 Laptop GPU (discrete, 32.0.16.1719) · Microsoft Basic Render Driver (cpu / WARP, 10.0.26100.10248) |
 | peak working set (S1, 120 frames) | 294 MB GPU · 175 MB WARP (first milestone measurement; not re-measured in the committed report) |
-| `build/scarpa_viewer.dll` | one build's recording from `ec86f62` (the DLL is not byte-reproducible): sha256 `335fa7e934c744c68092ec679102726e73cf7b2ce1197a60c25b8ca265b60703`, 6 491 648 B |
-| `viewer/lib/scarpa_viewer.lib` | sha256 `fb80db9a8d29112cce26b86d50188b2d1d015e9d39e33d53cf3184490ff6b6d6`, 2 348 B |
+| `build/scarpa_viewer.dll` (v1b recording from `ec86f62`; the DLL is not byte-reproducible) | sha256 `335fa7e934c744c68092ec679102726e73cf7b2ce1197a60c25b8ca265b60703`, 6 491 648 B. Viewer-window pass: final review-fix build 7 065 088 B sha256 `faa21083…` (code commit `1147d48`; an earlier build at `05851b0` was 7 064 576 B sha256 `a8f0fb8d…`) |
+| `viewer/lib/scarpa_viewer.lib` | v1b: sha256 `fb80db9a8d29112cce26b86d50188b2d1d015e9d39e33d53cf3184490ff6b6d6`, 2 348 B. Viewer-window pass: sha256 `f30986a273a294a48bdeaf2e95cf626c5c9fe812cc69807b9bd20648755909d7`, 4 464 B |
 | GPU↔CPU pick agreement (non-edge samples, 20 captures) | 11 263 / 11 263 |
 | WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %; S1/S2/S4/S6/E1) | S1 0.0378 %, S2 0.0291 %, S4 0.0000 %, S6 0.0378 %, E1 0.0000 % |
 | repeat-run determinism | WARP: PNG + stable manifest + layout + picks byte-identical for all 20 states (two runs) |
-| pick latency, async readback (`scarpa_viewer_bench`, P10-13 — bench mechanism only) | 1 000 008 triangles, 1600×1000 DPR 1, RTX 4050, 120 frames after 10 warm-up: pick p50 4.511 / p95 5.669 ms (max 6.730 ms) over 119 resolved picks; latency 1 frame max (`pick_latency_frames_max`, the max of `wait_frames`); **0 blocking readback waits** — the loop waits once per frame on the previous frame's fence (headless vsync analogue), not on a readback; control (sync readback) 130 blocking waits → flagged. The product capture path still reads picks synchronously; no window / hover path (RQ-037) |
+| pick latency, async readback (`scarpa_viewer_bench`, P10-13 — bench mechanism only) | 1 000 008 triangles, 1600×1000 DPR 1, RTX 4050, 120 frames after 10 warm-up: pick p50 4.511 / p95 5.669 ms (max 6.730 ms) over 119 resolved picks; latency 1 frame max (`pick_latency_frames_max`, the max of `wait_frames`); **0 blocking readback waits** — the loop waits once per frame on the previous frame's fence (headless vsync analogue), not on a readback; control (sync readback) 130 blocking waits → flagged. *(v1b recording: in v1b the product capture path read picks synchronously and there was no window / hover path — RQ-037; the viewer-window pass runs the same picker on the window path, one-frame latency, `sync_waits` 0 readback waits with `fence_waits` counted, P10-15)* |
 | frame bench (RQ-171 artefact baseline at PR #23, monolithic merged mesh) | 1 000 008 triangles p50 4.390 / p95 5.348 ms, mesh build 83.883 ms · 100 000 instances (1 200 000 triangles) p50 5.200 / p95 6.381 ms, 3 draw calls, mesh build 118.656 ms · 5 M triangles not measured (720 MB vertex buffer > 256 MB device max buffer; the v1b device request now asks for the adapter's own limits, see below) |
 
 **Reading it.** `load_to_first_frame_ms` is ~1.7 s on this recording
@@ -597,9 +597,7 @@ p95 for every canonical state (the 16.7 ms target is met by an order of
 magnitude; the S1/S6 draw calls are 34/36 with the instanced fill passes).
 WARP (the golden reference) is ~2.4–3.1 s of capture wall per state (includes
 the fallback-face load) and is not a performance claim. One host, one recording with the machine otherwise idle; re-run the
-harness on your own host for comparable numbers. The interactive window is not
-built, so there is no window frame-time figure; the pick-latency bench
-(P10-13) is the DLL mechanism only (RQ-037).
+harness on your own host for comparable numbers. *(v1b recording: in v1b the interactive window was not built and the pick-latency bench (P10-13) was the DLL mechanism only — the viewer-window pass adds the window and the scripted mode; see the Window and scripted mode recording below.)*
 
 **Viewer v1b — RQ-171 instanced renderer (one host, measured on the RTX 4050,
 final build; not a benchmark claim).** Through the viewer DLL's development
@@ -653,7 +651,34 @@ a 2-triangle quad with one exact shell, so the golden clause is met for the
 exact instanced shell; LOD shells are an approximation, not golden-covered,
 and no golden state selects a coarser shell. **Not built:** streamed SCN1
 chunks; the interactive
-window (RQ-037) — there is no window frame time.
+window (RQ-037) frame time on a hardware adapter is not measured here.
+
+**Window and scripted mode (RQ-037, RQ-142, RQ-181) — one host's recording,
+not a performance claim.** Measured 2026-12-30 on the dev host through the
+product CLI `scarpa view examples/office-archetype.scarpa.json axonometric
+--script smoke.scenario.json --out DIR --size 640x400 --dpr 1 --adapter cpu`
+(WARP, Microsoft Basic Render Driver, dx12) and from the host trace
+(`SCARPA_WINDOW_TRACE=1`, wall milliseconds between host steps):
+
+| Part | Time |
+| --- | ---: |
+| CPU frame build (layout re-measure, glyph atlas, mesh, buffers, encode) | 6–17 ms |
+| one WARP frame on the GPU (the bounded wait at the next frame start) | 170–250 ms |
+| 36-frame smoke scenario, wall | 28–37 s in the harness runs (37.3 s / 36.1 s; 10.7 s in one quieter traced run) |
+| async hover pick latency | 1 frame (the next `frame_begin` drains the map callback; `sync_waits` 0 readback waits, `fence_waits` = waited frames, deterministic) |
+
+WARP is a software rasteriser: 0.17–0.25 s per 640×400 frame is the cost of
+the GPU work, and the scripted smoke runs 36 frames because it exercises
+two 180 ms transitions at 16 ms per frame and two-frame pick latencies. The
+per-frame rebuild of the mesh, atlas and buffers is the declared limit of
+this pass (§10 of `docs/phase10-viewer.md`); no 60 fps claim is made for
+WARP and no hardware-adapter window frame time is recorded here. `sync_waits`
+is the synchronous-readback counter (0 on the product window and scripted
+paths by construction — nothing there blocks on a map); the pacing waits the
+scripted host does per frame are counted separately in `fence_waits`. The
+scripted mode is check **P10-15** in the harness (two byte-identical runs,
+observers, focused scenarios, tampered-expect control); the same numbers are
+summarised in `docs/design-eval/phase10/report.{md,json}` (`viewer.scripted`).
 
 **RQ-172 linework card v1 (P10-14 — correctness instrument, not a performance
 claim).** Measured 2026-12-29 in-process through the viewer DLL development

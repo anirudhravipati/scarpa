@@ -1,0 +1,17 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "resize",
+  "description": "A resize event resizes the window (logical size + dpr): the layout, the viewport and the session's viewport follow (the layout observers carry the new logical size); the camera is kept; dpr 2 renders at double pixels.",
+  "frame_ms": 16,
+  "frame_budget": 8,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "r01-open", "observe": ["layout"],
+      "expect": { "camera": { "yaw_deg": 45.0, "ortho_height_m": 64.809416 } } },
+    { "op": "event", "kind": "resize", "width": 800, "height": 600, "dpr": 1, "id": "r02-resize" },
+    { "op": "tick", "frames": 1, "id": "r03-800x600", "observe": ["state", "layout"],
+      "expect": { "camera": { "yaw_deg": 45.0, "ortho_height_m": 64.809416 } } },
+    { "op": "event", "kind": "resize", "width": 400, "height": 300, "dpr": 2, "id": "r04-resize-dpr2" },
+    { "op": "tick", "frames": 1, "id": "r05-400x300-dpr2", "observe": ["state", "layout"],
+      "expect": { "camera": { "yaw_deg": 45.0, "ortho_height_m": 64.809416 } } }
+  ]
+}
