@@ -1434,30 +1434,33 @@ a `blood test` cohort that mixes a DLL-importing test with a pure test fails
 the pure lane (exit 53) — run the native gate with `BLOOD_TEST_COHORT=0` and
 `build/` on `PATH`.
 
-Zoom range (RQ-037, RQ-181; branch `fix/viewer-zoom-bound-impl`, base main
+Zoom range (RQ-037, RQ-181; branch `fix/viewer-zoom-limit`, base main
 `a4b36fcc`): with perspective projection (key P) the cursor-anchored wheel zoom
 used to walk the target down and the eye through the walls/floor — on
 `examples/ordinary-house.scarpa` axonometric 640×400 the eye entered the house's
 Scene bounds at notch 10 and the frame went empty. The wheel now zooms through
 `viewer_camera.zoom_at_bounded`: the effective eye distance D is the perspective
 `distance_m` or, in ortho, `ortho_height_m / (2 tan 22.5°)` (the distance the P
-toggle assigns, so both projections stop at the same D), and the eye stops on
-the face of the bounding box of the Scene's evaluated solid geometry (the Scene
+toggle assigns, so both projections stop at the same D), and on a wheel step the
+eye stops on the face of the bounding box of the Scene's evaluated solid geometry (the Scene
 bounds, the same box fit-all frames) grown by 1 % of its diagonal (at least
 1 mm). On ordinary-house at the cursor (400, 244) the stop is D = **8.690777 m**
 (perspective) = `ortho_height_m` 7.199675 m, target (12.603946, 3.911668,
-−0.435227), eye (17.621568, −1.105954, 4.582396) on the −y grown face and
-outside the bare bounds; steps below the limit are the unchanged `0.9^notches`
+−0.435227), eye (17.621568, −1.105954, 4.582395) on the −y grown face and
+outside the bare bounds. Steps below both limits are the unchanged `0.9^notches`
 anchored step (17.00338 / 12.395464 / 9.036293 at 3 / 6 / 9 notches); a further
 notch is absorbed (camera unchanged, event log `zoom_at_bound`). The zoom-out
 limit stops the wheel at 10 times the fit-all distance of the current view (on
 ordinary-house 640×296, yaw 45°, pitch 35.26439°: D_fit 23.324253 m, outer
-**233.242528 m** = `ortho_height_m` 193.224437 m; a wheel-out that would pass
-it stops at it, detail `(stopped at the zoom-out limit)`, and a further notch
+**233.242528 m** = `ortho_height_m` 193.224437 m = 10 × 19.322444, state echo
+193.224436; a wheel-out that would pass it stops at it, detail `(stopped at the zoom-out limit)`, and a further notch
 outward is absorbed, event log `zoom_at_outer_limit`; a pose beyond the outer
 limit is pulled back to it by the next zoom-out notch). Fit, reset and P are
 unchanged; no bounds keeps the old floors (0.001 m perspective, 0.0001 m ortho)
-and ceiling. It is a bound on the eye and only on the wheel, not a collision
+and ceiling. The outer limit and the ortho effective distance use the 45°
+toggle convention, so a perspective state loaded with a different `fov_deg` is
+compared against the 45°-equivalent scale; the inner bound is exact at any fov.
+It is a bound on the eye and only on the wheel, not a collision
 check (an injected `--state` pose, a pan or an orbit can still put the eye
 inside the box or beyond the outer limit; the orthographic range shrinks — see
 `docs/phase10-viewer.md` §10.3). Verified at the final head of the branch:
@@ -1466,8 +1469,9 @@ perspective bound, the ortho same-D bound, the session bound, the zoom-out at
 10 × fit in both projections), `blood check --all-errors` ok,
 `blood lint src tests` 0 findings, `blood build -o build\scarpa-phase10.exe` ok;
 the real-window smoke's step 7 (16 posted wheel messages in perspective to the
-limit + one absorbed) passes (5.422972 m = bound at the smoke pose, extra notch
-no-op); **harness 60 checks — 60 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**
+limit, each preceded by a posted pointer move at the same point, + one absorbed)
+passes (bound at the smoke pose 5.422972 m reached by the 11th notch from
+17.00338 m before the wheel-in, extra notch no-op); **harness 60 checks — 60 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**
 (`-SkipBuild -SkipViewerBuild`, gpu_use exit 0 before and after), P9-14 145/145,
 regen [], P10-02 13/13 camera/session unit tests, **P10-17 PASS** (zoom range: bound
 recomputed in Python 8.690777 m, eye face distance 1.9e-7 m, outside the bare
