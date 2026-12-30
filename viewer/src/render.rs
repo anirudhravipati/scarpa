@@ -9,6 +9,7 @@ use crate::request::Request;
 use crate::scn1::{face_group_name, is_cut_role, Scn1};
 use crate::text::{hex_f32, UiVertex};
 use bytemuck::{Pod, Zeroable};
+use std::sync::Arc;
 use std::time::Instant;
 
 pub const EDGE_INK: [u8; 4] = [0x20, 0x26, 0x2C, 255];
@@ -561,7 +562,12 @@ pub fn pick_adapter(instance: &wgpu::Instance, want: &str) -> Result<(), ()> {
     Ok(())
 }
 
-struct Pipelines {
+/// Render + compute pipelines for one colour target format. Built once per
+/// device (`GpuContext`) and shared by every frame of a window session; the
+/// capture path builds one context per capture. `Rgba8Unorm` is the capture
+/// and offscreen format; a swapchain uses `Rgba8Unorm` when its capabilities
+/// list it, else the format the context was built for.
+pub struct Pipelines {
     tri_colour: wgpu::RenderPipeline,
     tri_id: wgpu::RenderPipeline,
     tint: wgpu::RenderPipeline,
@@ -621,7 +627,7 @@ const UI_ATTRS: [wgpu::VertexAttribute; 3] = [
     wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 2 },
 ];
 
-fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, cull_shader: &wgpu::ShaderModule) -> Pipelines {
+fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, cull_shader: &wgpu::ShaderModule, format: wgpu::TextureFormat) -> Pipelines {
     let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("globals-layout"),
         entries: &[wgpu::BindGroupLayoutEntry {
@@ -819,12 +825,12 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, cull_shad
         })
     };
     Pipelines {
-        tri_inst_colour: pipeline("tri-inst-colour", &inst_pl_tri, &tri_inst_buf, "vs_tri_inst", "fs_tri", wgpu::TextureFormat::Rgba8Unorm, None, Some(depth(true, wgpu::CompareFunction::Less))),
+        tri_inst_colour: pipeline("tri-inst-colour", &inst_pl_tri, &tri_inst_buf, "vs_tri_inst", "fs_tri", format, None, Some(depth(true, wgpu::CompareFunction::Less))),
         tri_inst_id: pipeline("tri-inst-id", &inst_pl_tri, &tri_inst_buf, "vs_tri_inst", "fs_id", wgpu::TextureFormat::R32Uint, None, Some(depth(true, wgpu::CompareFunction::Less))),
-        edge_inst: pipeline("edge-inst", &inst_pl_edge, &edge_inst_buf, "vs_edge_inst", "fs_edge", wgpu::TextureFormat::Rgba8Unorm, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(true, wgpu::CompareFunction::Less))),
-        tri_inst_gpu_colour: pipeline("tri-inst-gpu-colour", &gpu_inst_pl, &tri_gpu_buf, "vs_tri_inst_gpu", "fs_tri", wgpu::TextureFormat::Rgba8Unorm, None, Some(depth(true, wgpu::CompareFunction::Less))),
+        edge_inst: pipeline("edge-inst", &inst_pl_edge, &edge_inst_buf, "vs_edge_inst", "fs_edge", format, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(true, wgpu::CompareFunction::Less))),
+        tri_inst_gpu_colour: pipeline("tri-inst-gpu-colour", &gpu_inst_pl, &tri_gpu_buf, "vs_tri_inst_gpu", "fs_tri", format, None, Some(depth(true, wgpu::CompareFunction::Less))),
         tri_inst_gpu_id: pipeline("tri-inst-gpu-id", &gpu_inst_pl, &tri_gpu_buf, "vs_tri_inst_gpu", "fs_id", wgpu::TextureFormat::R32Uint, None, Some(depth(true, wgpu::CompareFunction::Less))),
-        edge_inst_gpu: pipeline("edge-inst-gpu", &gpu_inst_pl, &[], "vs_edge_inst_gpu", "fs_edge", wgpu::TextureFormat::Rgba8Unorm, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(true, wgpu::CompareFunction::Less))),
+        edge_inst_gpu: pipeline("edge-inst-gpu", &gpu_inst_pl, &[], "vs_edge_inst_gpu", "fs_edge", format, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(true, wgpu::CompareFunction::Less))),
         cull_classify: compute("cull-classify", "cs_classify"),
         cull_scan: compute("cull-scan", "cs_scan"),
         cull_scatter: compute("cull-scatter", "cs_scatter"),
@@ -832,11 +838,11 @@ fn build_pipelines(device: &wgpu::Device, shader: &wgpu::ShaderModule, cull_shad
         gpu_inst_layout,
         cull_layout,
         inst_layout,
-        tri_colour: pipeline("tri-colour", &globals_pl, &tri_buf, "vs_tri", "fs_tri", wgpu::TextureFormat::Rgba8Unorm, None, Some(depth(true, wgpu::CompareFunction::Less))),
+        tri_colour: pipeline("tri-colour", &globals_pl, &tri_buf, "vs_tri", "fs_tri", format, None, Some(depth(true, wgpu::CompareFunction::Less))),
         tri_id: pipeline("tri-id", &globals_pl, &tri_buf, "vs_tri", "fs_id", wgpu::TextureFormat::R32Uint, None, Some(depth(true, wgpu::CompareFunction::Less))),
-        tint: pipeline("tri-tint", &globals_pl, &tri_buf, "vs_tri", "fs_tint", wgpu::TextureFormat::Rgba8Unorm, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(false, wgpu::CompareFunction::LessEqual))),
-        edge: pipeline("edge", &globals_pl, &edge_buf, "vs_edge", "fs_edge", wgpu::TextureFormat::Rgba8Unorm, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(true, wgpu::CompareFunction::Less))),
-        ui: pipeline("ui", &ui_pl, &ui_buf, "vs_ui", "fs_ui", wgpu::TextureFormat::Rgba8Unorm, Some(wgpu::BlendState::ALPHA_BLENDING), None),
+        tint: pipeline("tri-tint", &globals_pl, &tri_buf, "vs_tri", "fs_tint", format, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(false, wgpu::CompareFunction::LessEqual))),
+        edge: pipeline("edge", &globals_pl, &edge_buf, "vs_edge", "fs_edge", format, Some(wgpu::BlendState::ALPHA_BLENDING), Some(depth(true, wgpu::CompareFunction::Less))),
+        ui: pipeline("ui", &ui_pl, &ui_buf, "vs_ui", "fs_ui", format, Some(wgpu::BlendState::ALPHA_BLENDING), None),
         globals_layout,
         ui_layout,
     }
@@ -906,7 +912,7 @@ pub struct PreparedRender {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub info: wgpu::AdapterInfo,
-    pub pipelines: Pipelines,
+    pub pipelines: Arc<Pipelines>,
     pub globals: wgpu::Buffer,
     pub globals_bg: wgpu::BindGroup,
     pub ui_bg: wgpu::BindGroup,
@@ -1107,42 +1113,135 @@ pub fn prepare_render_cull(
     start: Instant,
     cull_path: CullPath,
 ) -> Result<(PreparedRender, f64), RenderFailure> {
-    let instance = new_instance();
-    let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
-    let pref = |dt: wgpu::DeviceType| -> u32 {
-        match dt {
-            wgpu::DeviceType::DiscreteGpu => 0,
-            wgpu::DeviceType::IntegratedGpu => 1,
-            wgpu::DeviceType::VirtualGpu => 2,
-            wgpu::DeviceType::Cpu => 3,
-            _ => 4,
-        }
-    };
-    let mut candidates: Vec<&wgpu::Adapter> = Vec::new();
-    for a in &adapters {
-        let dt = a.get_info().device_type;
-        let ok = match adapter_want {
-            "cpu" => dt == wgpu::DeviceType::Cpu,
-            "gpu" => dt == wgpu::DeviceType::DiscreteGpu || dt == wgpu::DeviceType::IntegratedGpu,
-            _ => true,
-        };
-        if ok {
-            candidates.push(a);
-        }
-    }
-    candidates.sort_by_key(|a| pref(a.get_info().device_type));
-    let Some(adapter) = candidates.first().copied() else {
-        return Err(RenderFailure::AdapterUnavailable(adapter_want.to_string()));
-    };
-    let info = adapter.get_info();
-    // RQ-171: the merged edge buffer holds every item's edges (the pixel-parity
-    // fix in render.rs), so a synthetic scale model at 5 000 004 edges needs
-    // a 400 MB buffer. The wgpu default max_buffer_size (256 MiB) is smaller
-    // than what the adapter supports; ask for the adapter's own limits.
-    let limits = adapter.limits();
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("scarpa-viewer"), required_limits: limits, ..Default::default() }))
-        .map_err(|e| RenderFailure::Failed(format!("device request failed: {e}")))?;
+    let dev = GpuDevice::new(adapter_want)?;
+    let ctx = dev.context(wgpu::TextureFormat::Rgba8Unorm)?;
+    Ok(PreparedRender::build(&ctx, req, projector, mesh, types, ui_verts, atlas_pixels, atlas_w, atlas_h, cull_path, start))
+}
 
+/// The chosen DX12 adapter with its device and queue — before any pipeline
+/// exists: a window needs the adapter first to query the surface's
+/// capabilities (format, present modes, COPY_SRC) and then builds the
+/// pipelines for the format the surface takes.
+pub struct GpuDevice {
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub info: wgpu::AdapterInfo,
+}
+
+impl GpuDevice {
+    /// Adapter selection exactly as the capture path always did it:
+    /// enumerate DX12 adapters, filter by `adapter_want` (auto | cpu | gpu),
+    /// prefer discrete > integrated > virtual > cpu, request the adapter's own
+    /// limits.
+    pub fn new(adapter_want: &str) -> Result<GpuDevice, RenderFailure> {
+        let instance = new_instance();
+        let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
+        let pref = |dt: wgpu::DeviceType| -> u32 {
+            match dt {
+                wgpu::DeviceType::DiscreteGpu => 0,
+                wgpu::DeviceType::IntegratedGpu => 1,
+                wgpu::DeviceType::VirtualGpu => 2,
+                wgpu::DeviceType::Cpu => 3,
+                _ => 4,
+            }
+        };
+        let mut candidates: Vec<&wgpu::Adapter> = Vec::new();
+        for a in &adapters {
+            let dt = a.get_info().device_type;
+            let ok = match adapter_want {
+                "cpu" => dt == wgpu::DeviceType::Cpu,
+                "gpu" => dt == wgpu::DeviceType::DiscreteGpu || dt == wgpu::DeviceType::IntegratedGpu,
+                _ => true,
+            };
+            if ok {
+                candidates.push(a);
+            }
+        }
+        candidates.sort_by_key(|a| pref(a.get_info().device_type));
+        let Some(adapter) = candidates.first().copied() else {
+            return Err(RenderFailure::AdapterUnavailable(adapter_want.to_string()));
+        };
+        let info = adapter.get_info();
+        // RQ-171: the merged edge buffer holds every item's edges (the pixel-parity
+        // fix in render.rs), so a synthetic scale model at 5 000 004 edges needs
+        // a 400 MB buffer. The wgpu default max_buffer_size (256 MiB) is smaller
+        // than what the adapter supports; ask for the adapter's own limits.
+        let limits = adapter.limits();
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("scarpa-viewer"), required_limits: limits, ..Default::default() }))
+            .map_err(|e| RenderFailure::Failed(format!("device request failed: {e}")))?;
+        Ok(GpuDevice { instance, adapter: adapter.clone(), device, queue, info })
+    }
+
+    /// Compile the shaders once (the same compile-error diagnostics the
+    /// capture path always reported) and build the pipelines for `format`.
+    pub fn context(self, format: wgpu::TextureFormat) -> Result<GpuContext, RenderFailure> {
+        let device = &self.device;
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("scarpa-viewer"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
+        let comp_info = pollster::block_on(shader.get_compilation_info());
+        let scope_err = pollster::block_on(scope.pop());
+        if !comp_info.messages.is_empty() || scope_err.is_some() {
+            let mut msg = String::new();
+            for m in &comp_info.messages {
+                msg.push_str(&format!("[{:?} {:?}] {}; ", m.message_type, m.location, m.message));
+            }
+            if let Some(e) = scope_err { msg.push_str(&format!("{e}")); }
+            return Err(RenderFailure::Failed(format!("shader compile failed: {msg}")));
+        }
+        let cull_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let cull_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("scarpa-viewer-cull"), source: wgpu::ShaderSource::Wgsl(crate::gpucull::CULL_SHADER.into()) });
+        let cull_info = pollster::block_on(cull_shader.get_compilation_info());
+        let cull_scope_err = pollster::block_on(cull_scope.pop());
+        if !cull_info.messages.is_empty() || cull_scope_err.is_some() {
+            let mut msg = String::new();
+            for m in &cull_info.messages {
+                msg.push_str(&format!("[{:?} {:?}] {}; ", m.message_type, m.location, m.message));
+            }
+            if let Some(e) = cull_scope_err { msg.push_str(&format!("{e}")); }
+            return Err(RenderFailure::Failed(format!("cull shader compile failed: {msg}")));
+        }
+        let pipelines = build_pipelines(device, &shader, &cull_shader, format);
+        Ok(GpuContext { instance: self.instance, adapter: self.adapter, device: self.device, queue: self.queue, info: self.info, format, pipelines: Arc::new(pipelines) })
+    }
+}
+
+/// One device with its pipelines for one colour format. A window session
+/// builds it once (`GpuDevice::context`) and a `PreparedRender` per frame on
+/// it; the capture path builds one context per capture.
+pub struct GpuContext {
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub info: wgpu::AdapterInfo,
+    pub format: wgpu::TextureFormat,
+    pub pipelines: Arc<Pipelines>,
+}
+
+impl PreparedRender {
+/// Build one frame's GPU resources (textures, buffers, bind groups) on a
+/// shared context; `encode_frame` paints it. This is the per-frame half of
+/// what used to be `prepare_render_cull`: the adapter, device, shader and
+/// pipeline creation moved to `GpuDevice` / `GpuDevice::context`.
+pub fn build(
+    ctx: &GpuContext,
+    req: &Request,
+    projector: &Projector,
+    mesh: &MeshData,
+    types: &[InstType],
+    ui_verts: &[UiVertex],
+    atlas_pixels: &[u8],
+    atlas_w: u32,
+    atlas_h: u32,
+    cull_path: CullPath,
+    start: Instant,
+) -> (PreparedRender, f64) {
+    let device = ctx.device.clone();
+    let queue = ctx.queue.clone();
+    let pipelines = ctx.pipelines.clone();
+    let info = ctx.info.clone();
     let w_px = req.size[0] * req.dpr;
     let h_px = req.size[1] * req.dpr;
     let vp = req.layout.get("regions");
@@ -1201,31 +1300,6 @@ pub fn prepare_render_cull(
         texture_binding_view_dimension: None,
     });
     let id_depth_view = id_depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("scarpa-viewer"), source: wgpu::ShaderSource::Wgsl(SHADER.into()) });
-    let comp_info = pollster::block_on(shader.get_compilation_info());
-    let scope_err = pollster::block_on(scope.pop());
-    if !comp_info.messages.is_empty() || scope_err.is_some() {
-        let mut msg = String::new();
-        for m in &comp_info.messages {
-            msg.push_str(&format!("[{:?} {:?}] {}; ", m.message_type, m.location, m.message));
-        }
-        if let Some(e) = scope_err { msg.push_str(&format!("{e}")); }
-        return Err(RenderFailure::Failed(format!("shader compile failed: {msg}")));
-    }
-    let cull_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let cull_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("scarpa-viewer-cull"), source: wgpu::ShaderSource::Wgsl(crate::gpucull::CULL_SHADER.into()) });
-    let cull_info = pollster::block_on(cull_shader.get_compilation_info());
-    let cull_scope_err = pollster::block_on(cull_scope.pop());
-    if !cull_info.messages.is_empty() || cull_scope_err.is_some() {
-        let mut msg = String::new();
-        for m in &cull_info.messages {
-            msg.push_str(&format!("[{:?} {:?}] {}; ", m.message_type, m.location, m.message));
-        }
-        if let Some(e) = cull_scope_err { msg.push_str(&format!("{e}")); }
-        return Err(RenderFailure::Failed(format!("cull shader compile failed: {msg}")));
-    }
-    let pipelines = build_pipelines(&device, &shader, &cull_shader);
 
     let colour_to_linear = |c: [u8; 4]| -> [f32; 4] { [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0] };
     let field = colour_to_linear(crate::text::parse_hex_colour("#F1EEE7"));
@@ -1391,9 +1465,9 @@ pub fn prepare_render_cull(
         draw_calls,
     };
     let load_ms = start.elapsed().as_secs_f64() * 1000.0;
-    Ok((prepared, load_ms))
+    (prepared, load_ms)
 }
-
+}
 
 fn layout_viewport(req: &Request) -> [f64; 4] {
     if let Some(regions) = req.layout.get("regions").and_then(|v| v.as_array()) {
@@ -1411,7 +1485,12 @@ fn layout_viewport(req: &Request) -> [f64; 4] {
 }
 
 impl PreparedRender {
-    pub fn encode_frame(&self, write: bool) -> wgpu::CommandBuffer {
+    /// Paint one frame into `target`: the id pass into the viewport id texture,
+    /// the colour pass into `target` (the capture path passes the offscreen
+    /// `colour_view`; the window passes the acquired surface view), then the
+    /// 2D chrome overlay into `target`. One paint function for window and
+    /// capture — the pipelines were built for `target`'s format.
+    pub fn encode_frame(&self, target: &wgpu::TextureView, write: bool) -> wgpu::CommandBuffer {
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         // ---- RQ-171 GPU cull passes: zero counters, classify + compact every
         // instance of each GPU-path type, write the indirect draw arguments.
@@ -1499,7 +1578,7 @@ impl PreparedRender {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("colour-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.colour_view,
+                    view: target,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -1608,7 +1687,7 @@ impl PreparedRender {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ui-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.colour_view,
+                    view: target,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
@@ -1654,13 +1733,13 @@ impl PreparedRender {
     pub fn render(&self, frames: u32, warmup: u32) -> Result<RenderOutput, RenderFailure> {
         let mut frame_times: Vec<f64> = Vec::with_capacity(frames as usize);
         for _ in 0..warmup {
-            let cmd = self.encode_frame(false);
+            let cmd = self.encode_frame(&self.colour_view, false);
             self.queue.submit(std::iter::once(cmd));
             let _ = self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         }
         for _ in 0..frames {
             let t0 = Instant::now();
-            let cmd = self.encode_frame(false);
+            let cmd = self.encode_frame(&self.colour_view, false);
             self.queue.submit(std::iter::once(cmd));
             let _ = self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
             frame_times.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -1686,7 +1765,7 @@ impl PreparedRender {
         })
     }
 
-    fn read_colour(&self) -> Result<Vec<u8>, RenderFailure> {
+    pub fn read_colour(&self) -> Result<Vec<u8>, RenderFailure> {
         let w = self.width_px;
         let h = self.height_px;
         let bpr = ((w * 4 + 255) / 256) * 256;
