@@ -213,6 +213,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("                              [--capture-picks PATH] [--size WxH] [--dpr N] [--adapter auto|cpu|gpu] [--frames N]")?
     emit_line("    capture is headless (wgpu offscreen via scarpa_viewer.dll); the state JSON is the only camera source")?
     emit_line("    scarpa view --adapter-probe                    list the DX12 adapters (name, backend, device type)")?
+    emit_line("    scarpa view BUILDING [VIEW] --window-smoke [N] [--capture-png OUT.png]   real-window smoke: open the window, paint N frames, read the presented frame back, exit 0")?
     emit_line("    window keys: drag orbit, middle/Shift drag pan, wheel zoom at cursor, F fit, R reset, P projection, L legend, S shot, Esc close")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0

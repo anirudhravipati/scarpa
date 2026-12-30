@@ -18,6 +18,8 @@ extern service ViewerWindow {
     fn paint(request: [u8], target: i64) -> i64 = "scarpa_viewer_window_paint"
     fn shot(png_path: [u8], sidecar_path: [u8], meta: [u8]) -> i64 = "scarpa_viewer_window_shot"
     fn layout(mut buf: [u8], cap: u64) -> i64 = "scarpa_viewer_window_layout"
+    fn info(mut buf: [u8], cap: u64) -> i64 = "scarpa_viewer_window_info"
+    fn input(kind: i64, x: i64, y: i64, extra: i64) -> i64 = "scarpa_viewer_window_input"
     fn sha256(text: [u8], mut out: [u8], cap: u64) -> i64 = "scarpa_viewer_window_sha256"
     fn close() -> i64 = "scarpa_viewer_window_close"
 }
@@ -1931,6 +1933,12 @@ pub struct WindowOptions {
     pub adapter: scarpa.viewer.AdapterKind,
     pub script_path: str,
     pub out_dir: str,
+    /// `--window-smoke [N]`: 0 = off; N = paint N real window frames, read
+    /// the presented swapchain frame back, close and exit 0.
+    pub smoke_frames: u64,
+    /// `--window-smoke ... --capture-png PATH`: where the presented smoke
+    /// shot PNG goes (sidecar beside it as `<PATH>.shot.json`).
+    pub smoke_png: str,
 }
 
 
@@ -2395,6 +2403,291 @@ pub fn run_window(building_path: str, building: scarpa.model.Building, view_toke
     exit_code
 }
 
+/// The host's `frames_presented` counter from `scarpa_viewer_window_info`
+/// (the host JSON has no spaces after `:`, so a field scan is enough); 0
+/// when the host is not a window session.
+fn smoke_frames_presented() -> u64 needs { scarpa.viewer_window.ViewerWindow } {
+    let b: Vec<u8> = []
+    std.Vec.resize_u8(mut b, 8192, 0)
+    let n = ViewerWindow.info(mut b, 8192)
+    if n <= 0 { return 0 }
+    let text = std.text.from_utf8_lossy(b.view_of()[0..n.to_u64()])
+    if !text.contains("\"frames_presented\":") { return 0 }
+    let parts = text.split("\"frames_presented\":")
+    if parts.len() < 2 { return 0 }
+    let tail = parts[1]
+    let k = tail.find(",") ?? tail.len()
+    let numtext = tail[0..k]
+    match scarpa.cli.parse_plain_u64(pull_str_of(numtext)) {
+        .Some(fp) => fp,
+        .None => 0,
+    }
+}
+
+/// One bounded pump of the real-window loop for the interactive smoke:
+/// poll -> handle_event -> paint when dirty, until `want_events` events were
+/// handled and `want_painted` frames painted (or `max_iters` pumps). Returns
+/// (session, events handled, frames painted, code; code 1 = host failure).
+pub struct SmokePump {
+    pub ws: WindowSession,
+    pub events: u64,
+    pub painted: u64,
+    pub code: u8,
+}
+
+fn smoke_pump(ws: WindowSession, scene: WindowScene, setup: FrameSetup, want_events: u64, want_painted: u64, max_iters: u64) -> SmokePump needs { scarpa.viewer_window.ViewerWindow } {
+    let cur = ws.clone()
+    let events_seen: u64 = 0
+    let painted: u64 = 0
+    let code: u8 = 0
+    let buf: Vec<u8> = []
+    std.Vec.resize_u8(mut buf, 131_072, 0)
+    let it: u64 = 0
+    while it < max_iters && code == 0 {
+        if events_seen >= want_events && painted >= want_painted { break }
+        it += 1
+        let n = ViewerWindow.poll(mut buf, 131_072)
+        if n == -3 || n == -2 { code = 1; break }
+        if n >= 0 {
+            let text = std.text.from_utf8_lossy(buf.view_of()[0..n.to_u64()])
+            let (events, exit) = parse_poll_events(text)
+            if exit { code = 1; break }
+            let k: u64 = 0
+            while k < events.len() {
+                events_seen += 1
+                let h = handle_event(cur, scene, events[k].clone())
+                cur = h.ws
+                k += 1
+            }
+        }
+        if cur.dirty {
+            let r = frame_once(cur, scene, setup, 0)
+            cur = r.ws
+            if r.code != 0 { code = 1; break }
+            painted += 1
+        }
+    }
+    SmokePump { ws: cur, events: events_seen, painted: painted, code: code }
+}
+
+/// `scarpa view BUILDING [VIEW] --window-smoke [N] [--capture-png OUT.png]`:
+/// the real-window E2E smoke (RQ-037, RQ-181; harness check P10-16).
+/// Opens the one real winit window, wgpu surface and swapchain on this
+/// desktop, pumps the OS event queue (the winit translator, `handle_event`)
+/// and paints N frames through the same `frame_once` the interactive window
+/// runs, reads the PRESENTED swapchain frame back (the key-S path: the
+/// acquired surface texture is copied before `present()`), writes the PNG and
+/// its `scarpa.view.shot/1` sidecar (`kind: presented`, `presented: true`),
+/// closes the window and prints one line of JSON (`scarpa.view.window-smoke/1`)
+/// on stdout. Any winit/wgpu/surface failure exits 1 with the typed
+/// `scarpa view for <path>: cannot open window: <reason>` wording and claims
+/// nothing presented.
+pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, view_token: str, definition: scarpa.scene.ViewDefinition, opts: WindowOptions) -> u8 needs { std.sys.Stdio, scarpa.viewer_window.ViewerWindow } fails { std.sys.IoError } {
+    let scene_attempt = try { window_scene(building, building_path, view_token, definition)? }
+    let scene = match scene_attempt {
+        .Ok(s) => s,
+        .Err(failure) => {
+            match failure {
+                .State { field, problem } => std.sys.Stdio.eprintln("scarpa view: ${field} ${problem}"),
+                .Model { error } => std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${scarpa.cli.model_error_detail(error)}"),
+                .Backend { reason } => std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${reason}"),
+            }
+            return 1
+        },
+    }
+    let setup = FrameSetup { scripted: false, mode: "window", adapter_key: adapter_key_of(opts.adapter), title: window_title_of(scene) }
+    let ws0 = open_session(scene, building_path, view_token, opts.window_w, opts.window_h, opts.dpr, 16.0, 0, true)
+    let first_request = request_text(ws0, scene, setup)
+    let first_bytes = str_bytes(first_request)
+    let open_code = ViewerWindow.open(first_bytes, scene.scene_bytes)
+    if open_code != 0 {
+        return if open_code == 2 { 2u8 } else { 1u8 }
+    }
+    let target = if opts.smoke_frames > 0 { opts.smoke_frames } else { 8u64 }
+    let ws = ws0.clone()
+    let exit_code: u8 = 0
+    let painted: u64 = 0
+    let events_seen: u64 = 0
+    let poll_buf: Vec<u8> = []
+    std.Vec.resize_u8(mut poll_buf, 131_072, 0)
+    // The guard bounds the pump loop if the window never comes up: each
+    // iteration is one 16 ms poll timeout plus one paint. A frame the host
+    // skipped (the surface texture and the frame size disagreed for a moment,
+    // or the window was occluded) does not count as presented: keep painting
+    // a bounded number of extra frames until the host reports `target`
+    // presented frames.
+    let guard: u64 = 0
+    let extra_painted: u64 = 0
+    while guard < target * 40 + 400 && exit_code == 0 {
+        if painted >= target {
+            if smoke_frames_presented() >= target { break }
+            if extra_painted >= 32 { break }
+            extra_painted += 1
+        }
+        guard += 1
+        let n = ViewerWindow.poll(mut poll_buf, 131_072)
+        if n == -3 || n == -2 {
+            exit_code = 1
+            break
+        }
+        if n >= 0 {
+            let text = std.text.from_utf8_lossy(poll_buf.view_of()[0..n.to_u64()])
+            let (events, exit) = parse_poll_events(text)
+            if exit {
+                exit_code = 1
+                break
+            }
+            let k: u64 = 0
+            while k < events.len() {
+                events_seen += 1
+                let h = handle_event(ws, scene, events[k].clone())
+                ws = h.ws
+                k += 1
+            }
+        }
+        // One real painted frame: frame_begin -> layout -> request ->
+        // paint(surface), the same path the interactive window runs.
+        let r = frame_once(ws, scene, setup, 0)
+        ws = r.ws
+        if r.code != 0 {
+            exit_code = 1
+            break
+        }
+        painted += 1
+    }
+    // ---- interaction phase (P10-16, the real-window E2E of human use) -----
+    // Posts real Win32 input messages to the window (host
+    // `scarpa_viewer_window_input` -> PostMessageW -> winit's own wndproc ->
+    // the translator -> handle_event): the principal's crash was a FIRST
+    // LEFT-DRAG ORBIT, so the drag orbit is the first interaction here.
+    // Then a wheel zoom, P (projection toggle), L (legend toggle) and a
+    // click; every step pumps the loop and paints real frames, and the
+    // smoke asserts the view and the state actually changed.
+    let yaw_before = ws.session.camera.yaw_deg
+    let pitch_before = ws.session.camera.pitch_deg
+    let ortho_before = ws.session.camera.ortho_height_m
+    let proj_before = if ws.session.camera.projection == .Ortho { "ortho" } else { "perspective" }
+    let legend_before = ws.legend_collapsed
+    let hash_before = state_hash_of(ws)
+    let dpr_f = if ws.dpr == 2 { 2.0 } else { 1.0 }
+    let cx = std.f64.round((ws.vp_x + ws.vp_w * 0.5) * dpr_f).to_i64()
+    let cy = std.f64.round((ws.vp_y + ws.vp_h * 0.5) * dpr_f).to_i64()
+    let posted: u64 = 0
+    let post_errors: u64 = 0
+    let inter_events: u64 = 0
+    let inter_painted: u64 = 0
+    let inter_code: u8 = 0
+    // 1. pointer move into the viewport centre (the hover this sets is what
+    //    the drag's first pick uses)
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(1, cx, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        let p = smoke_pump(ws, scene, setup, 1, 1, 30)
+        ws = p.ws
+        inter_events += p.events
+        inter_painted += p.painted
+        inter_code = p.code
+    }
+    // 2. THE FIRST LEFT-DRAG ORBIT: down at the centre, six moves (12 px
+    //    each = 3 deg per move, 18 deg of yaw), up.
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(2, cx, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        let step: u64 = 0
+        while step < 6 {
+            let px = cx + (step + 1).to_i64() * 12
+            if ViewerWindow.input(1, px, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+            step += 1
+        }
+        if ViewerWindow.input(3, cx + 72, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        let p2 = smoke_pump(ws, scene, setup, 7, 2, 60)
+        ws = p2.ws
+        inter_events += p2.events
+        inter_painted += p2.painted
+        inter_code = p2.code
+    }
+    let yaw_after = ws.session.camera.yaw_deg
+    let pitch_after_drag = ws.session.camera.pitch_deg
+    // 3. wheel zoom in at the pointer (one notch up: the OS wheel step)
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(4, cx + 72, cy, 120) == 0 { posted += 1 } else { post_errors += 1 }
+        let p3 = smoke_pump(ws, scene, setup, 1, 1, 30)
+        ws = p3.ws
+        inter_events += p3.events
+        inter_painted += p3.painted
+        inter_code = p3.code
+    }
+    let ortho_after_wheel = ws.session.camera.ortho_height_m
+    // 4. key P: projection toggle (ortho -> perspective)
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(5, 0, 0, 0x50) == 0 { posted += 1 } else { post_errors += 1 }
+        let p4 = smoke_pump(ws, scene, setup, 2, 1, 30)
+        ws = p4.ws
+        inter_events += p4.events
+        inter_painted += p4.painted
+        inter_code = p4.code
+    }
+    let proj_after = if ws.session.camera.projection == .Ortho { "ortho" } else { "perspective" }
+    // 5. key L: legend toggle (open -> collapsed)
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(5, 0, 0, 0x4C) == 0 { posted += 1 } else { post_errors += 1 }
+        let p5 = smoke_pump(ws, scene, setup, 2, 1, 30)
+        ws = p5.ws
+        inter_events += p5.events
+        inter_painted += p5.painted
+        inter_code = p5.code
+    }
+    let legend_after = ws.legend_collapsed
+    // 6. click-select: move back to the centre, then a left click (down + up,
+    //    no drag); the click's pick resolves on a later frame.
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(1, cx, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        let p6 = smoke_pump(ws, scene, setup, 1, 0, 20)
+        ws = p6.ws
+        inter_events += p6.events
+        inter_painted += p6.painted
+        inter_code = p6.code
+    }
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(2, cx, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        if ViewerWindow.input(3, cx, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        let p7 = smoke_pump(ws, scene, setup, 2, 4, 40)
+        ws = p7.ws
+        inter_events += p7.events
+        inter_painted += p7.painted
+        inter_code = p7.code
+    }
+    let selected_after = ws.selected.len()
+    let hash_after = state_hash_of(ws)
+    let dyaw = yaw_after - yaw_before
+    let dyaw_abs = if dyaw < 0.0 { -dyaw } else { dyaw }
+    let dortho = ortho_before - ortho_after_wheel
+    let legend_toggled = legend_after != legend_before
+    let interaction_ok = inter_code == 0 && post_errors == 0 && dyaw_abs >= 5.0 && dortho > 0.0 && proj_after != proj_before && legend_toggled
+    if exit_code == 0 && !interaction_ok {
+        std.sys.Stdio.eprintln("scarpa view for ${building_path}: window-smoke interaction: the posted Win32 input did not change the view as expected (yaw ${scarpa.viewer_json.number(yaw_before)} -> ${scarpa.viewer_json.number(yaw_after)}, ortho ${scarpa.viewer_json.number(ortho_before)} -> ${scarpa.viewer_json.number(ortho_after_wheel)}, projection ${proj_before} -> ${proj_after}, legend collapsed ${legend_before} -> ${legend_after}, posted ${posted}, post_errors ${post_errors}, events ${inter_events}, painted ${inter_painted}, code ${inter_code})")
+        exit_code = 1
+    }
+    let interaction_json = "{\"ok\": ${if interaction_ok { "true" } else { "false" }}, \"posted\": ${posted}, \"post_errors\": ${post_errors}, \"events\": ${inter_events}, \"painted\": ${inter_painted}, \"yaw_before_deg\": ${scarpa.viewer_json.number(yaw_before)}, \"yaw_after_deg\": ${scarpa.viewer_json.number(yaw_after)}, \"pitch_before_deg\": ${scarpa.viewer_json.number(pitch_before)}, \"pitch_after_deg\": ${scarpa.viewer_json.number(pitch_after_drag)}, \"ortho_before_m\": ${scarpa.viewer_json.number(ortho_before)}, \"ortho_after_wheel_m\": ${scarpa.viewer_json.number(ortho_after_wheel)}, \"projection_before\": ${scarpa.viewer_json.quote(proj_before)}, \"projection_after\": ${scarpa.viewer_json.quote(proj_after)}, \"legend_collapsed_before\": ${if legend_before { "true" } else { "false" }}, \"legend_collapsed_after\": ${if legend_after { "true" } else { "false" }}, \"selected_after\": ${selected_after}, \"state_hash_before\": ${scarpa.viewer_json.quote(hash_before)}, \"state_hash_after\": ${scarpa.viewer_json.quote(hash_after)}}"
+    let shot_png = if opts.smoke_png.len() > 0 { opts.smoke_png.clone() } else { "window-smoke.png" }
+    let shot_sidecar = "${shot_png}.shot.json"
+    let shot_ok = false
+    if exit_code == 0 && painted >= target {
+        // The key-S presented shot: copy the acquired swapchain texture
+        // before present() and read it back (Rust WindowHost::shot).
+        let meta = "{\"schema\": \"scarpa.view.shot/1\", \"kind\": \"presented\", \"captured_at\": \"\", \"app_build_sha256\": \"\", \"design_hash\": ${scarpa.viewer_json.quote(scene.design_hash)}, \"state_hash\": ${scarpa.viewer_json.quote(state_hash_of(ws))}, \"note\": \"\"}"
+        let shot_code = ViewerWindow.shot(str_bytes(shot_png), str_bytes(shot_sidecar), str_bytes(meta))
+        if shot_code == 0 { shot_ok = true } else { exit_code = 1 }
+    }
+    let info_buf: Vec<u8> = []
+    std.Vec.resize_u8(mut info_buf, 8192, 0)
+    let info_n = ViewerWindow.info(mut info_buf, 8192)
+    let info_text = if info_n > 0 { std.text.from_utf8_lossy(info_buf.view_of()[0..info_n.to_u64()]) } else { "{}" }
+    ViewerWindow.close()
+    let line = "{\"schema\": \"scarpa.view.window-smoke/1\", \"building\": ${scarpa.viewer_json.quote(building_path)}, \"view\": ${scarpa.viewer_json.quote(view_token)}, \"frames_requested\": ${target}, \"frames_painted\": ${painted}, \"events_seen\": ${events_seen}, \"shot\": ${if shot_ok { "true" } else { "false" }}, \"png\": ${scarpa.viewer_json.quote(shot_png)}, \"sidecar\": ${scarpa.viewer_json.quote(shot_sidecar)}, \"exit\": ${exit_code}, \"interaction\": ${interaction_json}, \"host\": ${info_text}}\n"
+    std.sys.Stdio.write_out(line)?
+    if exit_code == 0 && !shot_ok { return 1u8 }
+    exit_code
+}
+
 // ============================================================ view CLI ===
 
 /// `scarpa view BUILDING.json [VIEW] [--window | --script FILE --out DIR]` / `scarpa view BUILDING.json --capture-png OUT.png --state STATE.json ...`
@@ -2419,6 +2712,8 @@ pub fn view_entry(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, 
     let mut_adapter = scarpa.viewer.AdapterKind.Auto
     let mut_adapter_probe = false
     let mut_window_flag = false
+    let mut_window_smoke = false
+    let mut_smoke_frames: u64 = 0
     let mut_script_path: Option<str> = .None
     let mut_out_dir: Option<str> = .None
     let size_given = false
@@ -2436,6 +2731,25 @@ pub fn view_entry(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, 
             if mut_window_flag { return scarpa.cli.reject_input("view: duplicate --window") }
             mut_window_flag = true
             i += 1
+        } else if token == "--window-smoke" {
+            // `--window-smoke [N]`: the real-window E2E smoke (P10-16). An
+            // optional following plain integer is the frame count.
+            if mut_window_smoke { return scarpa.cli.reject_input("view: duplicate --window-smoke") }
+            mut_window_smoke = true
+            i += 1
+            if i < arguments.len() {
+                let next_tok = arguments[i].clone()
+                if !next_tok.starts_with("--") {
+                    match scarpa.cli.parse_plain_u64(next_tok) {
+                        .Some(count) => {
+                            if count == 0 || count > 100_000 { return scarpa.cli.reject_input("view: --window-smoke N must be a positive integer (1..100000)") }
+                            mut_smoke_frames = count
+                            i += 1
+                        },
+                        .None => return scarpa.cli.reject_input("view: --window-smoke N must be a positive integer (1..100000)"),
+                    }
+                }
+            }
         } else if token == "--script" || token == "--out" {
             if i + 1 >= arguments.len() { return scarpa.cli.reject_input("view: ${token} needs a value") }
             let value = arguments[i + 1].clone()
@@ -2509,7 +2823,7 @@ pub fn view_entry(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, 
         }
     }
     if mut_adapter_probe {
-        if positionals.len() > 0 || mut_capture_png is .Some(_) || mut_state_path is .Some(_) || size_given || dpr_given || frames_given || adapter_given || mut_window_flag || mut_script_path is .Some(_) || mut_out_dir is .Some(_) {
+        if positionals.len() > 0 || mut_capture_png is .Some(_) || mut_state_path is .Some(_) || size_given || dpr_given || frames_given || adapter_given || mut_window_flag || mut_window_smoke || mut_script_path is .Some(_) || mut_out_dir is .Some(_) {
             return scarpa.cli.reject_input("view: --adapter-probe takes no other arguments")
         }
         let probe_code = provide { scarpa.viewer_host.ViewerHost } { scarpa.viewer_host.ViewerHost.probe() }
@@ -2521,7 +2835,7 @@ pub fn view_entry(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, 
     let building_path = positionals[0].clone()
     let view_token: Option<str> = if positionals.len() == 2 { .Some(positionals[1].clone()) } else { .None }
     let capture_mode = false
-    if mut_capture_png is .Some(_) { capture_mode = true }
+    if mut_capture_png is .Some(_) && !mut_window_smoke { capture_mode = true }
     if capture_mode {
         if view_token is .Some(token_value) { return scarpa.cli.reject_input("view: a positional VIEW (${token_value}) is not allowed with --capture-png; the --state JSON is the only camera source in capture mode") }
         let .Some(state_file) = mut_state_path else { return scarpa.cli.reject_input("view: --capture-png requires --state STATE.json") }
@@ -2602,12 +2916,15 @@ pub fn view_entry(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, 
             },
         }
     } else {
+        if mut_state_path is .Some(_) && mut_window_smoke { return scarpa.cli.reject_input("view: --window-smoke does not take --state") }
         if mut_state_path is .Some(_) { return scarpa.cli.reject_input("view: --state requires --capture-png (capture mode needs a PNG output path)") }
         if mut_manifest_path is .Some(_) || mut_layout_path is .Some(_) || mut_picks_path is .Some(_) || frames_given {
             return scarpa.cli.reject_input("view: --capture-* / --frames are only valid with --capture-png")
         }
         if mut_out_dir is .Some(_) && mut_script_path is .None { return scarpa.cli.reject_input("view: --out requires --script") }
         if mut_script_path is .Some(_) && mut_window_flag { return scarpa.cli.reject_input("view: --script and --window are exclusive") }
+        if mut_script_path is .Some(_) && mut_window_smoke { return scarpa.cli.reject_input("view: --script and --window-smoke are exclusive") }
+        if mut_window_flag && mut_window_smoke { return scarpa.cli.reject_input("view: --window and --window-smoke are exclusive") }
         let scripted = false
         if mut_script_path is .Some(_) { scripted = true }
         if scripted && mut_out_dir is .None { return scarpa.cli.reject_input("view: --script requires --out DIR") }
@@ -2635,9 +2952,15 @@ pub fn view_entry(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, 
                     adapter: mut_adapter,
                     script_path: match mut_script_path { .Some(p) => p.clone(), .None => "" },
                     out_dir: match mut_out_dir { .Some(d) => d.clone(), .None => "" },
+                    smoke_frames: mut_smoke_frames,
+                    smoke_png: match mut_capture_png { .Some(p) => p.clone(), .None => "" },
                 }
                 if scripted {
                     let code = scarpa.viewer_window.run_script(building_path, building, raw_token, definition, opts)?
+                    return code
+                }
+                if mut_window_smoke {
+                    let code = scarpa.viewer_window.run_window_smoke(building_path, building, raw_token, definition, opts)?
                     return code
                 }
                 return scarpa.viewer_window.run_window(building_path, building, raw_token, definition, opts)

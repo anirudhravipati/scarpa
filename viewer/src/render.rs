@@ -494,17 +494,24 @@ pub fn backend_name(b: wgpu::Backend) -> &'static str {
     }
 }
 
-fn new_instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::DX12,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    })
+/// One wgpu Instance with DX12 enabled. `display` is the platform display
+/// handle a window surface is created against: wgpu 31 refuses to create a
+/// surface when neither the instance nor the surface target carries one
+/// (`CreateSurfaceError::MissingDisplayHandle`), so the window path passes
+/// the winit event loop's `OwnedDisplayHandle` here. The headless capture,
+/// scripted and bench paths pass `None` and never create a surface.
+fn new_instance(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wgpu::Instance {
+    let descriptor = match display {
+        Some(handle) => wgpu::InstanceDescriptor::new_with_display_handle(handle),
+        None => wgpu::InstanceDescriptor::new_without_display_handle(),
+    };
+    wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::DX12, ..descriptor })
 }
 
 /// `--adapter-probe`: print every DX12 adapter (name, backend, device type)
 /// and return 0.
 pub fn probe_adapters() -> i32 {
-    let instance = new_instance();
+    let instance = new_instance(None);
     let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
     println!("adapter-probe: {} DX12 adapter(s)", adapters.len());
     for (i, a) in adapters.iter().enumerate() {
@@ -1136,7 +1143,19 @@ impl GpuDevice {
     /// prefer discrete > integrated > virtual > cpu, request the adapter's own
     /// limits.
     pub fn new(adapter_want: &str) -> Result<GpuDevice, RenderFailure> {
-        let instance = new_instance();
+        Self::with_display(adapter_want, None)
+    }
+
+    /// The window path's device: the same adapter selection, on an Instance
+    /// created with the event loop's display handle so `create_surface` can
+    /// build the swapchain surface (wgpu 31 needs a display handle on either
+    /// `InstanceDescriptor::display` or the surface target).
+    pub fn new_with_display_handle(adapter_want: &str, display: Box<dyn wgpu::wgt::WgpuHasDisplayHandle>) -> Result<GpuDevice, RenderFailure> {
+        Self::with_display(adapter_want, Some(display))
+    }
+
+    fn with_display(adapter_want: &str, display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> Result<GpuDevice, RenderFailure> {
+        let instance = new_instance(display);
         let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12));
         let pref = |dt: wgpu::DeviceType| -> u32 {
             match dt {
