@@ -1,4 +1,4 @@
-# Building and verifying Scarpa Core v2
+﻿# Building and verifying Scarpa Core v2
 
 This is the build guide for `feature/scarpa-phase8-ifc-import` (the Phase 1–7 checkpoint sections below are historical records of those milestones). It documents the current bounded implementation, not a general engineering simulator. For the authoritative capabilities and migration limits, read [Core v2 contract and boundaries](docs/core-design-v2.md); for the core Scene see [docs/scene.md](docs/scene.md), for the SVG backend [docs/render.md](docs/render.md), for the public query/command surface [docs/sdk.md](docs/sdk.md), for declared spaces, schedules and sheets [docs/phase2-documentation.md](docs/phase2-documentation.md) for types, instances and parametric families (schema v6) [docs/phase6-families.md](docs/phase6-families.md), for assemblies and materials depth (declared density and mass, the materials schedule, coupled layer edits) [docs/phase7-assemblies.md](docs/phase7-assemblies.md), and for read-only IFC2X3/IFC4 subset import (STEP reader, disposition report, corpus QA gates, loss map and limits) [docs/phase8-ifc-import.md](docs/phase8-ifc-import.md).
 
@@ -1392,8 +1392,9 @@ keep `view_draw`), so a turned camera shows the walls on the side it looks at;
 adds `P10-18` (scenario `orbit-faces.scenario.json` + `orbit_frame_problems`
 over the unobstructed viewport, hollowed and empty positive controls; the
 smoke's longer orbit drag + turned-frame band predicate extend `P10-16`).
-The check count in this file is updated at the final head — this branch has
-59 + 1 (P10-18) = 60 checks (61 with `-SensitivityProbe`); evidence
+The check count in this file is updated at the final head — at this branch:
+61 checks (62 with `-SensitivityProbe`): 59 at base + P10-17 (zoom-in limit) +
+P10-18 (orbit-faces); the count is reconciled at the final head; evidence
 `docs/design-eval/phase10/orbit/`. The 58-check viewer-window pass (final code commit `1147d48`):
 `P10-CLI` (21 cases) + `P10-01`..`P10-15`,
 each with a positive control — **58 checks: 58 PASS, 0 FAIL, 0 NOT IMPLEMENTED,
@@ -1442,6 +1443,52 @@ instancing 4, all passing (`cargo test --manifest-path viewer/Cargo.toml
 a `blood test` cohort that mixes a DLL-importing test with a pure test fails
 the pure lane (exit 53) — run the native gate with `BLOOD_TEST_COHORT=0` and
 `build/` on `PATH`.
+
+Zoom range (RQ-037, RQ-181; branch `fix/viewer-zoom-bound-impl`, base main
+`a4b36fcc`): with perspective projection (key P) the cursor-anchored wheel zoom
+used to walk the target down and the eye through the walls/floor — on
+`examples/ordinary-house.scarpa` axonometric 640×400 the eye entered the house's
+Scene bounds at notch 10 and the frame went empty. The wheel now zooms through
+`viewer_camera.zoom_at_bounded`: the effective eye distance D is the perspective
+`distance_m` or, in ortho, `ortho_height_m / (2 tan 22.5°)` (the distance the P
+toggle assigns, so both projections stop at the same D), and the eye stops on
+the face of the bounding box of the Scene's evaluated solid geometry (the Scene
+bounds, the same box fit-all frames) grown by 1 % of its diagonal (at least
+1 mm). On ordinary-house at the cursor (400, 244) the stop is D = **8.690777 m**
+(perspective) = `ortho_height_m` 7.199675 m, target (12.603946, 3.911668,
+−0.435227), eye (17.621568, −1.105954, 4.582396) on the −y grown face and
+outside the bare bounds; steps below the limit are the unchanged `0.9^notches`
+anchored step (17.00338 / 12.395464 / 9.036293 at 3 / 6 / 9 notches); a further
+notch is absorbed (camera unchanged, event log `zoom_at_bound`). The zoom-out
+limit stops the wheel at 10 times the fit-all distance of the current view (on
+ordinary-house 640×296, yaw 45°, pitch 35.26439°: D_fit 23.324253 m, outer
+**233.242528 m** = `ortho_height_m` 193.224437 m; a wheel-out that would pass
+it stops at it, detail `(stopped at the zoom-out limit)`, and a further notch
+outward is absorbed, event log `zoom_at_outer_limit`; a pose beyond the outer
+limit is pulled back to it by the next zoom-out notch). Fit, reset and P are
+unchanged; no bounds keeps the old floors (0.001 m perspective, 0.0001 m ortho)
+and ceiling. It is a bound on the eye and only on the wheel, not a collision
+check (an injected `--state` pose, a pan or an orbit can still put the eye
+inside the box or beyond the outer limit; the orthographic range shrinks — see
+`docs/phase10-viewer.md` §10.3). Verified at the final head of the branch:
+**native Blood tests 371 listed, 371 executed, 371 passed** (4 new: the
+perspective bound, the ortho same-D bound, the session bound, the zoom-out at
+10 × fit in both projections), `blood check --all-errors` ok,
+`blood lint src tests` 0 findings, `blood build -o build\scarpa-phase10.exe` ok;
+the real-window smoke's step 7 (16 posted wheel messages in perspective to the
+limit + one absorbed) passes (5.422972 m = bound at the smoke pose, extra notch
+no-op); **harness 60 checks — 60 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**
+(`-SkipBuild -SkipViewerBuild`, gpu_use exit 0 before and after), P9-14 145/145,
+regen [], P10-02 13/13 camera/session unit tests, **P10-17 PASS** (zoom range: bound
+recomputed in Python 8.690777 m, eye face distance 1.9e-7 m, outside the bare
+bounds, `s-bound.png` 1910 distinct colours / 44.82 % majority / 25.57 %
+saturated pixels, blank / chrome-only / truncated controls flagged), P10-16
+PASS with the `persp_zoom_*` interaction keys. Evidence:
+`docs/design-eval/phase10/zoom/` (`zoom-bound.png` +
+`zoom-bound.png.shot.json` + `zoom-outer.png` + `zoom-outer.png.shot.json` +
+`zoom-bound-evidence.json`); the committed scenario
+is `examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json`; the wire
+rule is `docs/phase10-window-contract.md` §3 Zoom.
 Commands:
 
 ```powershell

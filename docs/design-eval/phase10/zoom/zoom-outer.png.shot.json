@@ -1,0 +1,16 @@
+{
+  "schema": "scarpa.view.shot/1",
+  "kind": "offscreen",
+  "window_title": "Scarpa viewer: ordinary-house",
+  "window_rect_px": [
+    640,
+    400
+  ],
+  "dpi_scale": 1.0,
+  "captured_at": "virtual-frame:29",
+  "app_build_sha256": "57ccba8a69635b19f4979aa6d5a93d13935d59220daa29f5ec5930478177c487",
+  "design_hash": "13be9e55ca699da7ea4f1b3ec6d7d0f9e429d7ed0fb6ffc405905629a41d144a",
+  "state_hash": "ff6c5d81766c322173d85b4920fd9938bad063fa55362dbfcf80265d0a67aaf2",
+  "presented": false,
+  "note": "offscreen target pixels (colour texture), not a presented swapchain frame: scripted mode has no surface"
+}

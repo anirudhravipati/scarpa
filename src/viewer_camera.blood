@@ -27,6 +27,16 @@
 /// - Transition curve: smoothstep t' = t*t*(3 - 2t) on the clamped progress,
 ///   then a field-by-field linear interpolation. 180 ms declared maximum;
 ///   reduced motion collapses transitions to 0 ms (no wall clock is read).
+/// - Zoom range (RQ-037): the effective eye distance D is perspective
+///   `distance_m` and ortho `ortho_height_m / (2 tan(22.5 deg))` (the
+///   distance the P toggle assigns). The wheel zooms within two limits of D:
+///   the inner zoom-in limit (the eye walks the line from the cursor anchor
+///   A to the current effective eye E and stops on the box around the Scene
+///   bounds — the bounding box of the evaluated solid geometry — grown by
+///   `zoom_margin_fraction()` of its diagonal, at least 1 mm) and the outer
+///   zoom-out limit (`zoom_out_limit_fraction()` times the fit-all effective
+///   distance of the current view). `zoom_at` is the unbounded single-step
+///   math; `zoom_at_bounded` is what the session and the window apply.
 namespace scarpa.viewer_camera
 
 @derive(std.Eq, Copy)
@@ -310,6 +320,9 @@ pub fn pan(camera: Camera, dx_px: f64, dy_px: f64, viewport_h: f64) -> Camera {
 /// Zoom anchored at the cursor: positive `notches` zoom in, each notch
 /// multiplies the ortho height (or the eye distance) by 0.9. The world point
 /// on the target plane under the cursor stays under the cursor exactly.
+/// This is the unbounded single-step math (the old path, with the absolute
+/// floors 0.001 m perspective / 0.0001 m ortho); the session and the window
+/// apply the bounded step `zoom_at_bounded`.
 pub fn zoom_at(camera: Camera, notches: f64, x_px: f64, y_px: f64, viewport_w: f64, viewport_h: f64) -> Camera {
     let out = normalised(camera)
     let scale_before = px_per_metre_at_target(camera, viewport_h)
@@ -331,6 +344,331 @@ pub fn zoom_at(camera: Camera, notches: f64, x_px: f64, y_px: f64, viewport_w: f
     let new_y = (viewport_h * 0.5 - y_px) / scale_after
     out.target = anchor.sub(b.right.scale(new_x)).sub(b.up.scale(new_y))
     out
+}
+
+// ------------------------------------------------------- zoom-in limit --
+
+/// Result of one bounded zoom step (`zoom_at_bounded`): the camera after the
+/// step, the zoom-in limit `bound_m` measured on the camera before the step
+/// (0 = no limit), `clamped` true on the step that moved the camera and
+/// stopped it on the inner zoom-in limit, `absorbed` true when a zoom-in
+/// notch did not move the camera because the eye is already at the inner
+/// limit; `outer_m` is the zoom-out limit measured on the camera before the
+/// step (0 = no outer limit), `outer_clamped` true on a zoom-out step that
+/// moved the camera and stopped it on the outer zoom-out limit,
+/// `outer_absorbed` true when a zoom-out notch did not move the camera
+/// because the eye is already at (or beyond) the outer limit.
+@derive(std.Eq)
+pub struct ZoomStep {
+    pub camera: Camera,
+    pub bound_m: f64,
+    pub clamped: bool,
+    pub absorbed: bool,
+    pub outer_m: f64,
+    pub outer_clamped: bool,
+    pub outer_absorbed: bool,
+}
+
+/// Declared zoom-in limit margin fraction: the box that encloses the
+/// model's evaluated solid geometry (the Scene bounds, the same box fit-all
+/// frames) is grown by this share of its diagonal — at least 1 mm, see
+/// `zoom_margin` — so the near plane does not touch the geometry. The margin
+/// is a viewing cushion: it is not a measurement of the building and has no
+/// collision, code or safety meaning.
+pub fn zoom_margin_fraction() -> f64 {
+    0.01
+}
+
+/// The grown-box margin in metres: `zoom_margin_fraction()` of the bounds
+/// diagonal, at least 0.001 m (a degenerate or tiny box still gets 1 mm).
+fn zoom_margin(lo_m: Vec3, hi_m: Vec3) -> f64 {
+    std.f64.max(zoom_margin_fraction() * hi_m.sub(lo_m).length(), 0.001)
+}
+
+/// Effective eye distance D of a camera: perspective `distance_m`; ortho
+/// `ortho_height_m / (2 * tan(default_fov_deg() / 2))` — the distance the P
+/// toggle assigns (`toggle_projection` preserves D exactly). Guard: an ortho
+/// camera with `ortho_height_m <= 0` gives 0. Nothing here reads the ortho
+/// camera's `distance_m`.
+pub fn zoom_effective_distance(camera: Camera) -> f64 {
+    if camera.projection == .Ortho {
+        if camera.ortho_height_m <= 0.0 { return 0.0 }
+        camera.ortho_height_m / (2.0 * std.f64.tan(to_radians(default_fov_deg()) * 0.5))
+    } else {
+        camera.distance_m
+    }
+}
+
+/// The effective eye: `target + eye_offset_direction(yaw, pitch) * D` where
+/// D is `zoom_effective_distance`. The P toggle preserves D, so the ortho
+/// and perspective cameras of one pose share this point.
+pub fn zoom_effective_eye(camera: Camera) -> Vec3 {
+    camera.target.add(eye_offset_direction(camera.yaw_deg, camera.pitch_deg).scale(zoom_effective_distance(camera)))
+}
+
+/// The zoom anchor: the world point on the target plane under the cursor,
+/// computed with the camera's own target-depth pixel scale
+/// (`px_per_metre_at_target`), the same anchor `zoom_at` keeps under the
+/// cursor.
+fn zoom_anchor(camera: Camera, x_px: f64, y_px: f64, viewport_w: f64, viewport_h: f64) -> Vec3 {
+    let scale = px_per_metre_at_target(camera, viewport_h)
+    let b = basis(camera)
+    let offset_x = if scale > 0.0 { (x_px - viewport_w * 0.5) / scale } else { 0.0 }
+    let offset_y = if scale > 0.0 { (viewport_h * 0.5 - y_px) / scale } else { 0.0 }
+    camera.target.add(b.right.scale(offset_x)).add(b.up.scale(offset_y))
+}
+
+/// One axis of the slab ray-AABB test: the entry/exit parameters of the
+/// axis slab [bmin, bmax] along a + t*d, clamped to [tmin, tmax]; ok is false
+/// when the axis misses the slab (a parallel axis outside its slab, or the
+/// interval empty).
+fn zoom_slab_axis(a: f64, d: f64, bmin: f64, bmax: f64, tmin: f64, tmax: f64) -> (f64, f64, bool) {
+    if std.f64.abs(d) <= 0.000_000_000_001 {
+        if a < bmin || a > bmax { return (tmin, tmax, false) }
+        return (tmin, tmax, true)
+    }
+    let t1 = (bmin - a) / d
+    let t2 = (bmax - a) / d
+    let near = if t1 < t2 { t1 } else { t2 }
+    let far = if t1 < t2 { t2 } else { t1 }
+    let ntmin = if near > tmin { near } else { tmin }
+    let ntmax = if far < tmax { far } else { tmax }
+    (ntmin, ntmax, ntmin <= ntmax)
+}
+
+/// Slab ray-AABB on the segment A -> E against [bmin, bmax]: the exit
+/// parameter k of the slab interval, clamped to [0, 1]. 1.0 when the eye E
+/// is already inside or on the box (the interval contains 1), 0.0 when the
+/// segment never crosses the box. k is the largest parameter such that the
+/// eye at A + k*(E - A) is on or outside the box while every point closer to
+/// E is outside; the eye at that k sits on the box face (to the camera's
+/// floating-point tolerance).
+fn zoom_slab_exit(a: Vec3, e: Vec3, bmin: Vec3, bmax: Vec3) -> f64 {
+    let d = e.sub(a)
+    let mut_tmin: f64 = 0.0
+    let mut_tmax: f64 = 1.0
+    let (x0, x1, okx) = zoom_slab_axis(a.x, d.x, bmin.x, bmax.x, mut_tmin, mut_tmax)
+    if !okx { return 0.0 }
+    mut_tmin = x0
+    mut_tmax = x1
+    let (y0, y1, oky) = zoom_slab_axis(a.y, d.y, bmin.y, bmax.y, mut_tmin, mut_tmax)
+    if !oky { return 0.0 }
+    mut_tmin = y0
+    mut_tmax = y1
+    let (z0, z1, okz) = zoom_slab_axis(a.z, d.z, bmin.z, bmax.z, mut_tmin, mut_tmax)
+    if !okz { return 0.0 }
+    mut_tmin = z0
+    mut_tmax = z1
+    let _ = mut_tmin
+    std.f64.clamp(mut_tmax, 0.0, 1.0)
+}
+
+/// The declared zoom-in limit (RQ-037), both projections: the effective eye
+/// distance D of the farthest eye along the zoom-in line that still stays
+/// outside the bounding box of the model's evaluated solid geometry (the
+/// Scene bounds) grown by the margin (`zoom_margin`).
+///
+/// The line is the cursor anchor A (`zoom_anchor`: the world point on the
+/// target plane under the cursor) to the current effective eye E
+/// (`zoom_effective_eye`): the eye at effective distance t is
+/// `A + (t / D) * (E - A)`. The identity holds for both projections because
+/// the equivalent perspective camera at distance D has the ortho camera's
+/// target-depth pixel scale. Returns 0.0 (no limit) when `!has_bounds`, when
+/// the viewport or the pixel scale is <= 0, when D <= 0, or when the segment
+/// misses the grown box; otherwise `kmax * D` where kmax in [0, 1] is the
+/// slab exit parameter: the eye at distance `bound` stops on the box face.
+/// When the eye is already inside or on the box, kmax is 1 and `bound`
+/// equals the current D (no deeper zoom-in). This bounds the eye, not where
+/// the view points, and not the eye of a pose that was placed inside the box
+/// by an injected state, a pan or an orbit.
+pub fn zoom_in_bound(camera: Camera, x_px: f64, y_px: f64, viewport_w: f64, viewport_h: f64, has_bounds: bool, lo_m: Vec3, hi_m: Vec3) -> f64 {
+    if !has_bounds { return 0.0 }
+    if viewport_w <= 0.0 || viewport_h <= 0.0 { return 0.0 }
+    let c = normalised(camera)
+    let d = zoom_effective_distance(c)
+    if d <= 0.0 { return 0.0 }
+    if px_per_metre_at_target(c, viewport_h) <= 0.0 { return 0.0 }
+    let a = zoom_anchor(c, x_px, y_px, viewport_w, viewport_h)
+    let e = zoom_effective_eye(c)
+    let margin = zoom_margin(lo_m, hi_m)
+    let bmin = Vec3 { x: lo_m.x - margin, y: lo_m.y - margin, z: lo_m.z - margin }
+    let bmax = Vec3 { x: hi_m.x + margin, y: hi_m.y + margin, z: hi_m.z + margin }
+    zoom_slab_exit(a, e, bmin, bmax) * d
+}
+
+/// True when the camera's effective eye distance is at the declared zoom-in
+/// limit for this cursor: `zoom_in_bound` > 0 and the effective distance is
+/// at most `bound * (1 + 1e-9)` (plus a 1e-12 absolute slack for D near 0).
+/// A camera whose eye is already inside or on the box counts as at the
+/// limit, so a zoom-in notch would move nothing.
+pub fn zoom_at_bound(camera: Camera, x_px: f64, y_px: f64, viewport_w: f64, viewport_h: f64, has_bounds: bool, lo_m: Vec3, hi_m: Vec3) -> bool {
+    let bound = zoom_in_bound(camera, x_px, y_px, viewport_w, viewport_h, has_bounds, lo_m, hi_m)
+    if bound <= 0.0 { return false }
+    let d = zoom_effective_distance(normalised(camera))
+    d <= bound * (1.0 + 0.000_000_001) + 0.000_000_000_001
+}
+
+// ------------------------------------------------------- zoom-out limit --
+
+/// Declared zoom-out limit fraction: the zoom range's outer end is this many
+/// times the fit-all effective distance of the current view — a declared
+/// viewing cushion, not a measurement of the building and with no code or
+/// safety meaning.
+pub fn zoom_out_limit_fraction() -> f64 {
+    10.0
+}
+
+/// The fit-all effective distance D_fit of the current view direction and
+/// viewport: the orthographic fit-all height of the bounds box at the
+/// camera's yaw and pitch, divided by `2 * tan(default_fov_deg() / 2)` — the
+/// same D whichever projection the camera has (the fitted view height in
+/// orthographic terms converted to the 45 deg effective eye distance).
+/// 0.0 when `!has_bounds` or the viewport is <= 0.
+pub fn zoom_fit_distance(camera: Camera, has_bounds: bool, lo_m: Vec3, hi_m: Vec3, viewport_w: f64, viewport_h: f64) -> f64 {
+    if !has_bounds { return 0.0 }
+    if viewport_w <= 0.0 || viewport_h <= 0.0 { return 0.0 }
+    let c = normalised(camera)
+    let seed = ortho_camera(c.target, c.yaw_deg, c.pitch_deg, c.distance_m, 1.0)
+    zoom_effective_distance(fit_all(seed, lo_m, hi_m, viewport_w, viewport_h))
+}
+
+/// The declared zoom-out limit (RQ-037): `zoom_out_limit_fraction()` times
+/// the fit-all effective distance of the current view (`zoom_fit_distance`).
+/// 0.0 (no outer limit — the old absolute ceiling applies) when there are no
+/// bounds or the fit distance is <= 0. The zoom range is [inner limit
+/// (`zoom_in_bound`), outer limit].
+pub fn zoom_out_limit(camera: Camera, has_bounds: bool, lo_m: Vec3, hi_m: Vec3, viewport_w: f64, viewport_h: f64) -> f64 {
+    let fit_d = zoom_fit_distance(camera, has_bounds, lo_m, hi_m, viewport_w, viewport_h)
+    if fit_d <= 0.0 { return 0.0 }
+    zoom_out_limit_fraction() * fit_d
+}
+
+/// True when the camera's effective eye distance is at (or beyond) the
+/// declared zoom-out limit: `zoom_out_limit` > 0 and the effective distance
+/// is at least `outer * (1 - 1e-9)`, so a zoom-out notch would move nothing
+/// (a pose beyond the limit is brought to the limit by the first notch that
+/// would otherwise shrink it).
+pub fn zoom_at_outer_limit(camera: Camera, has_bounds: bool, lo_m: Vec3, hi_m: Vec3, viewport_w: f64, viewport_h: f64) -> bool {
+    let outer = zoom_out_limit(camera, has_bounds, lo_m, hi_m, viewport_w, viewport_h)
+    if outer <= 0.0 { return false }
+    let d = zoom_effective_distance(normalised(camera))
+    d >= outer * (1.0 - 0.000_000_001)
+}
+
+/// Set the camera's effective distance to `d` — perspective `distance_m = d`,
+/// ortho `ortho_height_m = d * 2 * tan(default_fov_deg() / 2)` (the ortho
+/// `distance_m` is left untouched) — and re-anchor the target at the cursor
+/// with the same anchor formula and order as `zoom_at` (anchor from the base
+/// camera's basis and base scale, `new_x`/`new_y` from the new camera's
+/// scale).
+priv fn zoom_to_effective_distance(camera: Camera, d: f64, x_px: f64, y_px: f64, viewport_w: f64, viewport_h: f64) -> Camera {
+    let out = normalised(camera)
+    let scale_before = px_per_metre_at_target(camera, viewport_h)
+    if scale_before <= 0.0 { return out }
+    if camera.projection == .Ortho {
+        out.ortho_height_m = d * 2.0 * std.f64.tan(to_radians(default_fov_deg()) * 0.5)
+    } else {
+        out.distance_m = d
+    }
+    let scale_after = px_per_metre_at_target(out, viewport_h)
+    let b = basis(camera)
+    let offset_x = (x_px - viewport_w * 0.5) / scale_before
+    let offset_y = (viewport_h * 0.5 - y_px) / scale_before
+    let anchor = camera.target.add(b.right.scale(offset_x)).add(b.up.scale(offset_y))
+    let new_x = (x_px - viewport_w * 0.5) / scale_after
+    let new_y = (viewport_h * 0.5 - y_px) / scale_after
+    out.target = anchor.sub(b.right.scale(new_x)).sub(b.up.scale(new_y))
+    out
+}
+
+/// One zoom step with the declared zoom range applied (RQ-037). The range
+/// has two ends, in effective eye distance D (perspective `distance_m`;
+/// ortho `ortho_height_m / (2 * tan(default_fov_deg() / 2))` — the distance
+/// the P toggle assigns, so `toggle_projection` preserves D exactly and both
+/// projections share the same limits):
+///
+/// - the inner zoom-in limit `bound = zoom_in_bound(...)`: zoom-in walks the
+///   effective eye along the line from the cursor anchor A to the current
+///   effective eye E and stops on the box around the Scene bounds grown by
+///   1 % of the diagonal (at least 1 mm);
+/// - the outer zoom-out limit `outer = zoom_out_limit(...)`:
+///   `zoom_out_limit_fraction()` times the fit-all effective distance of the
+///   current view direction and viewport.
+///
+/// `notches == 0`: `zoom_at` (nothing changes).
+/// `notches > 0` (zoom-in):
+/// - no inner limit, or the proposed step (`0.9^notches` with the old
+///   absolute floors: 0.001 m perspective, 0.0001 m ortho) stays at or
+///   outside the inner limit: exactly `zoom_at`, bit-for-bit the old path;
+/// - the eye is already at the inner limit (`bound >= D * (1 - 1e-9)`): the
+///   notch is absorbed — the camera is unchanged (`absorbed`);
+/// - otherwise the step is clamped to the box face: the camera is placed at
+///   effective distance `bound` with the cursor-anchored target (`clamped`).
+/// `notches < 0` (zoom-out):
+/// - no outer limit, or the proposed step stays at or inside the outer
+///   limit: exactly `zoom_at`, bit-for-bit the old path;
+/// - the step that would pass the outer limit: the camera is placed at the
+///   outer limit `outer` with the cursor-anchored target (`outer_clamped`) —
+///   from below the limit the eye moves outward to the limit, and a pose
+///   already beyond the limit is pulled back to it in one notch; if the eye
+///   is already at the outer limit (within the relative 1e-9 tolerance) the
+///   notch is absorbed: the camera is unchanged (`outer_absorbed`).
+///
+/// Steps below both limits are the unchanged 0.9^notches anchored step, so
+/// in-then-out round trips below both limits are exact; a step stopped at
+/// either face is not undone by one notch the other way. `zoom_at` is the
+/// unbounded single-step math; this is what the session and the window
+/// apply. Pure: no wall clock, no state.
+pub fn zoom_at_bounded(camera: Camera, notches: f64, x_px: f64, y_px: f64, viewport_w: f64, viewport_h: f64, has_bounds: bool, lo_m: Vec3, hi_m: Vec3) -> ZoomStep {
+    let base = normalised(camera)
+    let bound = zoom_in_bound(base, x_px, y_px, viewport_w, viewport_h, has_bounds, lo_m, hi_m)
+    let outer = zoom_out_limit(base, has_bounds, lo_m, hi_m, viewport_w, viewport_h)
+    let d_before = zoom_effective_distance(base)
+    if notches == 0.0 {
+        return ZoomStep { camera: zoom_at(base, 0.0, x_px, y_px, viewport_w, viewport_h), bound_m: bound, clamped: false, absorbed: false, outer_m: outer, outer_clamped: false, outer_absorbed: false }
+    }
+    let factor = std.f64.pow(0.9, notches)
+    let proposed = if base.projection == .Ortho {
+        std.f64.clamp(base.ortho_height_m * factor, 0.0001, 1_000_000.0) / (2.0 * std.f64.tan(to_radians(default_fov_deg()) * 0.5))
+    } else {
+        std.f64.clamp(base.distance_m * factor, 0.001, 1_000_000.0)
+    }
+    if notches < 0.0 {
+        if outer <= 0.0 || proposed <= outer {
+            return ZoomStep { camera: zoom_at(base, notches, x_px, y_px, viewport_w, viewport_h), bound_m: bound, clamped: false, absorbed: false, outer_m: outer, outer_clamped: false, outer_absorbed: false }
+        }
+        // The step would pass the outer limit: the camera moves to the outer
+        // limit (outward from below it, or back from beyond it) unless the eye
+        // is already at the outer limit (to the relative tolerance), in which
+        // case the notch is absorbed and the camera is unchanged.
+        if zoom_at_outer_limit(base, has_bounds, lo_m, hi_m, viewport_w, viewport_h) && d_before <= outer * (1.0 + 0.000_000_001) {
+            return ZoomStep { camera: base, bound_m: bound, clamped: false, absorbed: false, outer_m: outer, outer_clamped: false, outer_absorbed: true }
+        }
+        return ZoomStep {
+            camera: zoom_to_effective_distance(base, outer, x_px, y_px, viewport_w, viewport_h),
+            bound_m: bound,
+            clamped: false,
+            absorbed: false,
+            outer_m: outer,
+            outer_clamped: true,
+            outer_absorbed: false,
+        }
+    }
+    if bound <= 0.0 || proposed >= bound {
+        return ZoomStep { camera: zoom_at(base, notches, x_px, y_px, viewport_w, viewport_h), bound_m: bound, clamped: false, absorbed: false, outer_m: outer, outer_clamped: false, outer_absorbed: false }
+    }
+    if bound >= d_before * (1.0 - 0.000_000_001) {
+        return ZoomStep { camera: base, bound_m: bound, clamped: false, absorbed: true, outer_m: outer, outer_clamped: false, outer_absorbed: false }
+    }
+    ZoomStep {
+        camera: zoom_to_effective_distance(base, bound, x_px, y_px, viewport_w, viewport_h),
+        bound_m: bound,
+        clamped: true,
+        absorbed: false,
+        outer_m: outer,
+        outer_clamped: false,
+        outer_absorbed: false,
+    }
 }
 
 /// Fit-all: re-centre the target on the bounding box and set the ortho
