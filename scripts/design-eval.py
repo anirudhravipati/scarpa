@@ -4492,7 +4492,7 @@ def main():
     ad_tb = [t for t in ad_texts(ad_svg) if t['x'] >= 286.0]
     ad_tb_bodies = [t['body'] for t in ad_tb]
     ad_tb_flat = ' '.join(ad_tb_bodies)
-    ad_digest_m = re.search(r'schema v6 \| design ([0-9a-f]{12}) \|', ad_tb_flat)
+    ad_digest_m = re.search(r'schema v\d+ \| design ([0-9a-f]{12}) \|', ad_tb_flat)
     ad_title_text = ' '.join(t['body'] for t in ad_tb if abs(t['fs'] - 3.5) < 0.01)
     ad_label_value = {}
     for i, t in enumerate(ad_tb):
