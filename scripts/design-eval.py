@@ -583,11 +583,19 @@ def dom_metrics(root_dir, rel_files, profile_dir):
                              '--user-data-dir=' + profile_dir, '--window-size=900,700',
                              'http://127.0.0.1:%d/metrics.html' % port],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=root_dir)
-    deadline = time.time() + 600
-    while state['result'] is None and time.time() < deadline:
-        time.sleep(0.3)
-    proc.kill()
+    deadline = time.time() + 120
+    # stop waiting when Edge exits without posting (it used to sit out the
+    # whole 600 s deadline with the process long gone, freezing the run)
+    while state['result'] is None and time.time() < deadline and proc.poll() is None:
+        time.sleep(0.2)
+    if proc.poll() is None:
+        try:
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(proc.pid)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=30)
+        except Exception:  # noqa: BLE001
+            proc.kill()
     srv.shutdown()
+    srv.server_close()
     return state['result']
 
 
@@ -621,7 +629,20 @@ def dom_metrics_pooled(root_dir, rel_files, profile_root, pool):
     k = min(pool.jobs, 4, len(rel_files))
     per = (len(rel_files) + k - 1) // k
     chunks = [rel_files[i:i + per] for i in range(0, len(rel_files), per)]
-    parts = pool.run([(lambda chunk=chunk: dom_metrics(root_dir, chunk, edge_profile(profile_root))) for chunk in chunks])
+
+    def session(chunk, attempt):
+        prof = edge_profile(profile_root)
+        if attempt:
+            prof = prof + '-r%d' % attempt
+            os.makedirs(prof, exist_ok=True)
+        return dom_metrics(root_dir, chunk, prof)
+
+    parts = pool.run([(lambda chunk=chunk: session(chunk, 0)) for chunk in chunks])
+    # an Edge session that exited without posting (seen once under a loaded
+    # host at 16:44 on 2026-12-30) is retried once on a fresh profile dir
+    for i, part in enumerate(parts):
+        if part is None:
+            parts[i] = session(chunks[i], 1)
     merged = []
     for part in parts:
         if part is None:
@@ -4107,7 +4128,16 @@ def main():
     ap.add_argument('--only', default='',
                     help='comma-separated check ids: run only the stages those checks need and write only their rows')
     ap.add_argument('--only-list', action='store_true', help='list every check id with its prerequisite stages, then exit')
+    ap.add_argument('--watchdog', type=int, default=int(os.environ.get('DESIGN_EVAL_WATCHDOG_S', '0') or 0),
+                    help='wall-clock guard in seconds: dump every thread stack and exit 3 if the run is still going')
     args = ap.parse_args()
+    if args.watchdog > 0:
+        import faulthandler
+        def _watchdog_fire():
+            faulthandler.dump_traceback(file=sys.stderr)
+            sys.stderr.write('design-eval: watchdog %d s expired; exiting 3\n' % args.watchdog)
+            os._exit(3)
+        threading.Timer(args.watchdog, _watchdog_fire).start()
     if args.only_list:
         for cid in ALL_CHECK_IDS:
             print('%-17s %s' % (cid, ' '.join(CHECK_STAGES[cid])))
