@@ -1,7 +1,11 @@
 # RQ-083 working note: the affected views (incremental view maintenance)
 
-Branch `feature/rq083-views` (views engineer), based on `feature/rq083-graph`
-head `799f099`. This note records which views are in the leg, how the cache
+Branch `feature/rq083-views` (views engineer), merged with `feature/rq083-graph`
+head `8d1ac00` (merge commit `6d1bca3`, no conflicts; the bench section of
+`src/main.blood` keeps both the graph worker's verbs and the views verbs; the
+graph worker's files `edit_graph.blood`, `spine.blood`, `families.blood`,
+`edit_graph_tests.blood` are taken from the graph branch). This note records
+which views are in the leg, how the cache
 maintains them, why each maintained view equals its from-scratch function
 bit for bit, what the controls are, and the measured numbers. The captain
 folds the final wording into `docs/performance.md`.
@@ -162,6 +166,41 @@ replicated in `edit_views` (the brief's preference: no edits to
   has the same seven views and digest as the maintained cache.
 
 ## Numbers (see `examples/spine/rq083-views-2026-12-30.txt`)
+
+### Merged tree (final unified evidence: `examples/spine/rq083-views-merged-2026-12-30.txt`)
+
+Merge commit `6d1bca3` (`feature/rq083-graph` at `8d1ac00` merged into
+`feature/rq083-views`; no conflicts; `src/main.blood` keeps both the graph
+worker's verbs and the views verbs). On the merged tree: `blood check
+--all-errors` ok; `blood lint src tests` 0 findings (whole tree); `blood build
+exe` ok; targeted tests `edit_views` 6/6, `edit_graph` 12/12, `spine_edit` 4/4.
+All three evidence runs on the quiet host (GPU quiet before and after; CPU load
+0–4 % before, 0–1 % after):
+
+| line | `views` run 1 | `views` run 2 | `edits` run 1 |
+|---|---:|---:|---:|
+| Session.open (one-time) | 67.0 ms | 78.8 ms | — |
+| ViewCache.build (one-time) | 1407.1 ms | 1345.3 ms | — |
+| facts-equality (9,881 rows: 9,832 lean, 49 fallback) | yes | yes | — |
+| views-20 edit-type p50 / p95 / max (9,542 affected) | 12.1 / 16.1 / 16.1 ms | 11.2 / 14.4 / 14.4 ms | — |
+| views-20 move-instance p50 / p95 / max (1 affected) | 0.8 / 1.2 / 1.2 ms | 0.8 / 2.4 / 2.4 ms | — |
+| views-20 mixed p50 / p95 | 1.2 / 13.3 ms | 2.4 / 14.1 ms | — |
+| Session.apply in the views run: edit-type p50 / p95 | 36.2 / 45.8 ms | 36.5 / 42.3 ms | — |
+| Session.apply in the views run: move p50 / p95 | 11.0 / 13.9 ms | 10.9 / 15.3 ms | — |
+| views equality after last edit-type and last move-instance | yes | yes | — |
+| `edits` mixed p50 / p95 | — | — | 12.3 / 33.8 ms |
+| `edits` edit-type p50 / p95 | — | — | 31.3 / 34.8 ms |
+| `edits` move-instance p50 / p95 | — | — | 10.9 / 12.3 ms |
+| `edits` full-rebuild control p50 | — | — | 214.4 ms |
+
+Design `35b6dcd368a4` in every run (`edits`: equals full rebuild yes; views:
+cached digest matches session yes). The graph branch's pass-4 edit speed is
+visible in the views run's Session.apply lines (edit-type p50 36 ms).
+On the merged tree the views leg stays at or under target: edit-type p95
+14.4–16.1 ms (target ≤ 20 ms; one run slightly above the 15 ms ideal), move
+p95 1.2–2.4 ms (target ≤ 5 ms).
+
+### Views branch before the merge (`examples/spine/rq083-views-2026-12-30.txt`)
 
 Raw evidence file records every attempt's command, `gpu_use.ps1` verdict before
 and after, CPU load before and after, exit code and a quiet/load-limited
