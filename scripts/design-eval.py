@@ -3117,14 +3117,15 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                  'every weight coverage error <= 0.5 px (all compared pixels, AA edge pixels included) and channel error <= 2/255 (polygon-boundary pixels excluded); msaa_only and defect controls flagged; golden within 0.10 % at tol 2; repeat run byte-identical',
                  '<= 0.5 px coverage; <= 2/255 channel; 0.10 % golden budget, tol 2', lw_ok, 'metrics/viewer.json:P10-14')
 
-    # RQ-171 measured baseline (artefact, not a P10 check): steady-state frame
-    # time on the synthetic box grid through the DLL bench (mode "frame") at
-    # 100 000 instances (1 200 000 triangles) and 83 334 instances (1 000 008
-    # triangles), 60 frames after 10 warm-up frames. Not built: instanced
-    # draws per type, projected-pixel LOD shells, the compute-compaction
-    # threshold and streamed SCN1 chunks. Not measured: 5M triangles — the
-    # monolithic merged mesh needs a 720 MB vertex buffer, over the 256 MB
-    # device buffer limit.
+    # RQ-171 measurements (artefact, not a P10 check): steady-state frame time
+    # on the synthetic box grid through the DLL bench (mode "frame") through
+    # the instanced path (instanced draws per type, 3 pre-tessellated LOD
+    # shells, CPU AABB cull first, compute compaction + indirect draws above
+    # the measured 3 000 000-instance threshold) at 10 000 / 83 334 / 100 000 /
+    # 416 667 instances (120 000 / 1 000 008 / 1 200 000 / 5 000 004
+    # triangles), 60 frames after 10 warm-up frames, GPU adapter, 1600x1000
+    # DPR 1. The RQ-171 targets are recorded as measured booleans; they are
+    # not asserted as pass/fail checks. Not built: streamed SCN1 chunks.
     try:
         frame_bench = None
         bench_lib2 = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(exe)), 'scarpa_viewer.dll'))
@@ -3132,19 +3133,43 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         bench_lib2.scarpa_viewer_bench.restype = ctypes.c_int
         frame_path = os.path.join(out, 'viewer', 'frame-bench-rq171.json')
         frame_spec = {'schema': 'scarpa.view.bench/1', 'mode': 'frame', 'adapter': 'gpu',
-                      'instances': [100000, 83334], 'width': 1600, 'height': 1000,
+                      'instances': [10000, 83334, 100000, 416667], 'width': 1600, 'height': 1000,
                       'frames': 60, 'warmup': 10, 'out': frame_path}
         frame_payload = json.dumps(frame_spec).encode('utf-8')
         frame_rc = bench_lib2.scarpa_viewer_bench(frame_payload, len(frame_payload))
         if frame_rc == 0 and os.path.exists(frame_path):
             with open(frame_path, 'r', encoding='utf-8') as fh:
                 frame_bench = json.load(fh)
+        rows = (frame_bench or {}).get('rows') or []
+        targets = {'1M_triangles_p95_ms': 16.667, '5M_triangles_p95_ms': 33.0,
+                   '100k_instances_draw_calls': 50, '10k_first_frame_ms': 1000.0}
+        measured = {'1M_triangles_p95_ms': None, '5M_triangles_p95_ms': None,
+                    '100k_instances_draw_calls': None, '10k_first_frame_ms': None}
+        row_by_inst = {r.get('instances'): r for r in rows}
+        r1m = row_by_inst.get(83334)
+        if r1m is not None and r1m.get('frame_p95_ms') is not None:
+            measured['1M_triangles_p95_ms'] = {'value_ms': r1m.get('frame_p95_ms'),
+                                               'met': r1m.get('frame_p95_ms') <= targets['1M_triangles_p95_ms']}
+        r5m = row_by_inst.get(416667)
+        if r5m is not None and r5m.get('frame_p95_ms') is not None:
+            measured['5M_triangles_p95_ms'] = {'value_ms': r5m.get('frame_p95_ms'),
+                                               'met': r5m.get('frame_p95_ms') <= targets['5M_triangles_p95_ms']}
+        r100k = row_by_inst.get(100000)
+        if r100k is not None and r100k.get('draw_calls') is not None:
+            measured['100k_instances_draw_calls'] = {'value': r100k.get('draw_calls'),
+                                                     'met': r100k.get('draw_calls') <= targets['100k_instances_draw_calls']}
+        r10k = row_by_inst.get(10000)
+        if r10k is not None and r10k.get('model_to_first_frame_ms') is not None:
+            measured['10k_first_frame_ms'] = {'value_ms': r10k.get('model_to_first_frame_ms'),
+                                              'load_to_first_frame_ms': r10k.get('load_to_first_frame_ms'),
+                                              'met': r10k.get('model_to_first_frame_ms') <= targets['10k_first_frame_ms']}
         viewer['artefacts']['RQ-171'] = {
             'bench': frame_bench,
-            'thresholds': {'1M_triangles_p95_ms': 16.667, '5M_triangles_p95_ms': 33.0,
-                           '100k_instances_draw_calls': 50, '10k_first_frame_ms': 1000.0},
-            'not_built': 'instanced draws per type, projected-pixel LOD shells, compute-compaction instance threshold, streamed SCN1 chunks',
-            'not_measured': '5M triangles: the monolithic merged mesh needs a 720 MB vertex buffer, over the 256 MB device max buffer size',
+            'thresholds': targets,
+            'measured': measured,
+            'built': 'instanced draws per type, 3 pre-tessellated LOD shells per type (projected-pixel thresholds 48 px / 12 px), CPU AABB cull first; compute compaction + indirect draws above the measured 3 000 000-instance threshold (bench-gpucull: CPU cull p50 first exceeds 16.7 ms at 3M instances; largest within budget 2.5M)',
+            'not_built': 'streamed SCN1 chunks',
+            'note': 'RQ-171 targets are recorded as measured, not asserted as a check; see docs/phase10-viewer.md sections 6-8',
         }
     except Exception as exc:  # noqa: BLE001 — recorded as an artefact, never a check result
         viewer['artefacts']['RQ-171'] = {'error': str(exc)}
