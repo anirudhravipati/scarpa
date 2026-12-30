@@ -236,6 +236,12 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   empty space clears the selection.
 - **Status bar:** `units: m`, the cursor coordinate (3 dp, equal to the CPU pick's
   `world_m`, or `cursor: not claimed`), the selection summary and the clip text. The
+  clip text is the canonical state's `clip` (§7): a `section:`/`plan:` view token
+  resolves to its cut plane at session open and the window's state carries it, so
+  opening `section:x:6000:-x` shows `clip: x = 6.000 m, keep negative` (a plan cut
+  keeps the negative z side: `clip: z = 1.200 m, keep negative`) with `clip_active`
+  true and the `clip-control` region in the layout; an uncut view has no clip and no
+  clip text. The
   bar's **shape depends only on the window width**, never on the state: a wide window
   (single-row selection slot `>= 400 px * ui_scale`) lays out one row
   `units | cursor | selection`; a narrow window always uses two rows — row 1
@@ -406,7 +412,11 @@ reports them through the layout observer and the event log — never by adding k
 the canonical state (which would break `--state`'s fail-closed validation).
 
 - **Dump:** every `state` step (and the end of a scripted run) writes
-  `<out>/<id>.state.json` = the canonical echo.
+  `<out>/<id>.state.json` = the canonical echo. The window's `clip` is the view
+  token's resolved cut plane — `section:x:6000:-x` dumps `"clip": { "axis": "x",
+  "position_m": 6, "keep": "negative" }`, `plan:ground:1200` dumps `"clip": {
+  "axis": "z", "position_m": 1.2, "keep": "negative" }` (a plan cut keeps the
+  geometry below the plane), an uncut view dumps `"clip": null`.
 - **Inject:** `{ "op": "state", "inject": "<path>" }` reads the file, validates it with
   `viewer_state.parse_state` (unknown key / wrong type / out-of-range → exit 2,
   `scarpa view: state <path>: <field> <problem>`, nothing written), validates `hover`
@@ -414,7 +424,12 @@ the canonical state (which would break `--state`'s fail-closed validation).
   exit 2), then sets the session camera (and its projection), hover point, selection
   and legend from it. `home` is not replaced (R resets to the opening home camera).
   `motion` must be `null` in an injected state (a scripted inject is a pose, not a
-  playback).
+  playback). The `clip` is fixed by the view token (the draw list and the SCN1 bytes
+  are cut once at session open), so the injected `clip` must equal the session's:
+  `null` for an uncut view, the token's cut plane for a `section:`/`plan:` view; a
+  mismatch is refused exit 2 (`scarpa view: state <path>: clip a window session's
+  clip is fixed by the view token (clip must be ...)`). A dumped state always
+  re-injects cleanly.
 
 ## 8. The scenario format `scarpa.view.scenario/1`
 
@@ -460,6 +475,12 @@ cpu:{...}|null, hover_agree}`). The event log always records every step.
 - `selected`: array of item ids (exact); `selected_count`: integer
 - `hover`: `null` or `{"x_px", "y_px"}`; `hover_item`: string or `null`
 - `legend`: `"open"` | `"collapsed"`; `window_focused`: bool; `focus_id`: string or `null`
+- `clip`: `null` or `{axis: "x"|"y"|"z", position_m: number, keep: "positive"|"negative"}`
+  — the canonical state's clip (the view token's cut plane for a cut view, `null`
+  for an uncut view; position compared within 1e-3 m)
+- `clip_active`: bool — the last painted frame's measured layout `state.clip_active`
+- `clip_plane`: string or `null` — the measured layout's `clip.plane` text run
+  (e.g. `"clip: x = 6.000 m, keep negative"`), `null` when the run is absent
 - `pick_item`: string or `null`; `hover_agree`: bool
 - `closed`: bool; `frames_used`: integer; `shot_kind`: `"offscreen"`
 

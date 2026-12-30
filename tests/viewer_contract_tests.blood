@@ -1172,6 +1172,116 @@ test "fixtures: S6 selects one visible item, S7 three, S12 lerps its camera" {
     }
 }
 
+test "window: a cut view token describes its clip plane in the canonical state and the status bar (RQ-037, RQ-142)" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let dirs = ["build/viewer-cut-clip-section", "build/viewer-cut-clip-plan", "build/viewer-cut-clip-uncut", "build/viewer-cut-clip-inject", "build/viewer-cut-clip-neg"]
+        for d in dirs { std.sys.Fs.create_dir(d) catch { std.sys.IoError { kind, .. } => assert kind == .Exists } }
+        let b = "examples/ordinary-house.scarpa"
+        let sec_scn = "examples/design-eval/viewer/scripts/cut-section-clip.scenario.json"
+        let plan_scn = "examples/design-eval/viewer/scripts/cut-plan-clip.scenario.json"
+        // 1. section:x:6000:-x: the pinned scenario expects the clip in the canonical
+        // state (x = 6.000 m keep negative), clip_active true and the clip.plane text
+        // in the measured layout on the open tick and on the shot.
+        std.sys.Stdio.Capture.clear_stderr()
+        let out_section = "build/viewer-cut-clip-section"
+        let code_section = scarpa.viewer_window.view_entry(["view", b.clone(), "section:x:6000:-x", "--script", sec_scn.clone(), "--out", out_section.clone(), "--size", "640x400", "--dpr", "1", "--adapter", "cpu"])?
+        assert code_section == 0
+        assert captured_stderr().is_empty()
+        let section_state = std.sys.Fs.read_text("${out_section}/v01-open.state.json")?
+        assert section_state.contains("\"clip\": { \"axis\": \"x\", \"position_m\": 6, \"keep\": \"negative\" }")
+        match parse_state_ok(section_state).clip {
+            .Some(c) => assert c.axis == 0 && close(c.position_m, 6.0, 0.000_001) && !c.keep_positive,
+            .None => assert false,
+        }
+        let section_layout = std.sys.Fs.read_text("${out_section}/v01-open.layout.json")?
+        assert section_layout.contains("\"clip_active\": true")
+        assert section_layout.contains("\"id\": \"clip-control\"")
+        assert section_layout.contains("\"id\": \"clip.plane\"")
+        assert section_layout.contains("clip: x = 6.000 m, keep negative")
+        assert std.sys.Fs.exists("${out_section}/v02-shot.png")?
+        // 2. plan:ground:1200: the plan cut plane is z = 1.200 m keeping the negative side.
+        std.sys.Stdio.Capture.clear_stderr()
+        let out_plan = "build/viewer-cut-clip-plan"
+        let code_plan = scarpa.viewer_window.view_entry(["view", b.clone(), "plan:ground:1200", "--script", plan_scn, "--out", out_plan.clone(), "--size", "640x400", "--dpr", "1", "--adapter", "cpu"])?
+        assert code_plan == 0
+        assert captured_stderr().is_empty()
+        let plan_state = std.sys.Fs.read_text("${out_plan}/v01-open.state.json")?
+        assert plan_state.contains("\"clip\": { \"axis\": \"z\", \"position_m\": 1.2, \"keep\": \"negative\" }")
+        let plan_layout = std.sys.Fs.read_text("${out_plan}/v01-open.layout.json")?
+        assert plan_layout.contains("\"clip_active\": true")
+        assert plan_layout.contains("\"id\": \"clip-control\"")
+        assert plan_layout.contains("clip: z = 1.200 m, keep negative")
+        // 3. Positive control: an uncut view (axonometric) keeps clip null, clip_active
+        // false and no clip.plane / clip-control in the layout.
+        let uncut_scn = "build/viewer-cut-clip-uncut.scenario.json"
+        std.sys.write_text(uncut_scn, "{\"schema\": \"scarpa.view.scenario/1\", \"name\": \"uncut-clip\", \"frame_ms\": 16, \"frame_budget\": 4, \"steps\": [{\"op\": \"tick\", \"frames\": 2, \"id\": \"u01-open\", \"observe\": [\"state\", \"layout\"], \"expect\": {\"clip\": null, \"clip_active\": false, \"clip_plane\": null}}]}")?
+        let out_uncut = "build/viewer-cut-clip-uncut"
+        let code_uncut = scarpa.viewer_window.view_entry(["view", b.clone(), "axonometric", "--script", uncut_scn.clone(), "--out", out_uncut.clone(), "--size", "640x400", "--dpr", "1", "--adapter", "cpu"])?
+        assert code_uncut == 0
+        let uncut_state = std.sys.Fs.read_text("${out_uncut}/u01-open.state.json")?
+        assert uncut_state.contains("\"clip\": null")
+        let uncut_layout = std.sys.Fs.read_text("${out_uncut}/u01-open.layout.json")?
+        assert uncut_layout.contains("\"clip_active\": false")
+        assert !uncut_layout.contains("clip-control")
+        assert !uncut_layout.contains("clip.plane")
+        // 4. Tampered expectations fail closed (exit 1, naming the field) and write nothing.
+        let sec_body = std.sys.Fs.read_text(sec_scn)?
+        let tampered_active = "build/viewer-cut-clip-neg-active.scenario.json"
+        let body_active = sec_body.replace("\"clip_active\": true", "\"clip_active\": false")
+        assert body_active != sec_body
+        std.sys.write_text(tampered_active, body_active)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_neg_active = scarpa.viewer_window.view_entry(["view", b.clone(), "section:x:6000:-x", "--script", tampered_active.clone(), "--out", "build/viewer-cut-clip-neg", "--size", "640x400", "--dpr", "1", "--adapter", "cpu"])?
+        assert code_neg_active == 1
+        assert captured_stderr().contains("script step 0 (v01-open): clip_active expected false got true")
+        assert !std.sys.Fs.exists("build/viewer-cut-clip-neg/summary.json")?
+        let tampered_plane = "build/viewer-cut-clip-neg-plane.scenario.json"
+        let body_plane = sec_body.replace("clip: x = 6.000 m, keep negative", "clip: x = 6.001 m, keep negative")
+        assert body_plane != sec_body
+        std.sys.write_text(tampered_plane, body_plane)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_neg_plane = scarpa.viewer_window.view_entry(["view", b.clone(), "section:x:6000:-x", "--script", tampered_plane.clone(), "--out", "build/viewer-cut-clip-neg", "--size", "640x400", "--dpr", "1", "--adapter", "cpu"])?
+        assert code_neg_plane == 1
+        assert captured_stderr().contains("script step 0 (v01-open): clip_plane expected clip: x = 6.001 m, keep negative got clip: x = 6.000 m, keep negative")
+        let tampered_spec = "build/viewer-cut-clip-neg-spec.scenario.json"
+        let body_spec = sec_body.replace("\"position_m\": 6.0", "\"position_m\": 5.0")
+        assert body_spec != sec_body
+        std.sys.write_text(tampered_spec, body_spec)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_neg_spec = scarpa.viewer_window.view_entry(["view", b.clone(), "section:x:6000:-x", "--script", tampered_spec.clone(), "--out", "build/viewer-cut-clip-neg", "--size", "640x400", "--dpr", "1", "--adapter", "cpu"])?
+        assert code_neg_spec == 1
+        assert captured_stderr().contains("script step 0 (v01-open): clip expected x = 5.000 m, keep negative got x = 6.000 m, keep negative")
+        // 5. State inject: the dumped canonical state of the cut view round-trips
+        // (same clip); an injected clip that disagrees with the view token is refused
+        // (exit 2) in both directions — null into a cut view, a clip into an uncut view.
+        let inject_scn = "build/viewer-cut-clip-inject.scenario.json"
+        std.sys.write_text(inject_scn, "{\"schema\": \"scarpa.view.scenario/1\", \"name\": \"inject-clip\", \"frame_ms\": 16, \"frame_budget\": 4, \"steps\": [{\"op\": \"state\", \"id\": \"i01-inject\", \"inject\": \"${out_section}/v01-open.state.json\"}, {\"op\": \"tick\", \"frames\": 1, \"id\": \"i02-open\", \"observe\": [\"state\"], \"expect\": {\"clip\": {\"axis\": \"x\", \"position_m\": 6.0, \"keep\": \"negative\"}}}]}")?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_inject_ok = scarpa.viewer_window.view_entry(["view", b.clone(), "section:x:6000:-x", "--script", inject_scn.clone(), "--out", "build/viewer-cut-clip-inject", "--size", "640x400", "--dpr", "1", "--adapter", "cpu"])?
+        assert code_inject_ok == 0
+        assert captured_stderr().is_empty()
+        let inject_null = "build/viewer-cut-clip-inject-null.scenario.json"
+        std.sys.write_text(inject_null, "{\"schema\": \"scarpa.view.scenario/1\", \"name\": \"inject-null-clip\", \"frame_ms\": 16, \"frame_budget\": 4, \"steps\": [{\"op\": \"state\", \"id\": \"i01-inject\", \"inject\": \"${out_uncut}/u01-open.state.json\"}, {\"op\": \"tick\", \"frames\": 1, \"id\": \"i02-open\"}]}")?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_inject_null = scarpa.viewer_window.view_entry(["view", b.clone(), "section:x:6000:-x", "--script", inject_null.clone(), "--out", "build/viewer-cut-clip-neg", "--size", "640x400", "--dpr", "1", "--adapter", "cpu"])?
+        assert code_inject_null == 2
+        assert captured_stderr().contains("clip a window session's clip is fixed by the view token (clip must be the token's cut plane x = 6.000 m, keep negative)")
+        assert !std.sys.Fs.exists("build/viewer-cut-clip-neg/summary.json")?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_inject_clip = scarpa.viewer_window.view_entry(["view", b.clone(), "axonometric", "--script", inject_scn.clone(), "--out", "build/viewer-cut-clip-neg", "--size", "640x400", "--dpr", "1", "--adapter", "cpu"])?
+        assert code_inject_clip == 2
+        assert captured_stderr().contains("clip a window session's clip is fixed by the view token (clip must be null for an uncut view)")
+        remove_quiet(uncut_scn)
+        remove_quiet(tampered_active)
+        remove_quiet(tampered_plane)
+        remove_quiet(tampered_spec)
+        remove_quiet(inject_scn)
+        remove_quiet(inject_null)
+        for t in dirs { std.sys.Fs.remove_tree(t) catch { std.sys.IoError { .. } => assert !std.sys.Fs.exists(t)? } }
+    }
+}
+
 
 
 

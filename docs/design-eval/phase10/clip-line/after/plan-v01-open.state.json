@@ -1,0 +1,21 @@
+{
+  "id": "window",
+  "view": "plan:ground:1200",
+  "projection": "ortho",
+  "camera":   {
+    "target_m": [8.682051, 3.2, 2.775],
+    "yaw_deg": 180,
+    "pitch_deg": 89,
+    "distance_m": 41.190847,
+    "ortho_height_m": 10.385496
+  },
+  "clip": { "axis": "z", "position_m": 1.2, "keep": "negative" },
+  "hover": null,
+  "selected": [],
+  "legend": "open",
+  "phase": "ready",
+  "loading_progress": 0,
+  "error_message": "",
+  "motion": null,
+  "ui_scale": 1
+}
