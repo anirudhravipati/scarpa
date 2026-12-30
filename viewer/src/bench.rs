@@ -411,8 +411,9 @@ fn run_frame_bench(spec: &Value) -> Result<Value, String> {
             "frame_max_ms": rnd3(max),
             "mesh_build_ms": rnd3(mesh_ms),
             "load_to_first_frame_ms": rnd3(load_ms),
+            // Model -> first rendered frame on the device (the RQ-171 <= 1 s
+            // target), captured after the first frame is submitted and waited.
             "first_frame_ms": rnd3(first_frame_ms),
-            "model_to_first_frame_ms": rnd3(start.elapsed().as_secs_f64() * 1000.0),
         }));
     }
     Ok(json!({
@@ -480,8 +481,9 @@ fn run_pick_bench(spec: &Value) -> Result<Value, String> {
     let w = prepared.vp_px[2];
     let h = prepared.vp_px[3];
     // The hover point: the viewport centre (the model's centre projects there).
-    // The picker is the product type (`crate::hover::HoverPicker`) the
-    // interactive window uses: it copies a 5 x 5 texel tile around the pick
+    // The picker is `crate::hover::HoverPicker`, the type an interactive
+    // window's hover is meant to use once a window exists (none is built yet):
+    // it copies a 5 x 5 texel tile around the pick
     // point into a 1 280-byte staging buffer, never the whole 6.4 MB id texture.
     let (pick_px, pick_py) = (w / 2, h / 2);
     let mut ring = crate::hover::HoverPicker::new(&prepared.device, SLOTS);

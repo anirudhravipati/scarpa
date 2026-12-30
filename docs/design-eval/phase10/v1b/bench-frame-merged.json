@@ -23,13 +23,12 @@
       "instanced_draws": 0,
       "frames": 20,
       "warmup": 5,
-      "frame_p50_ms": 41.716,
-      "frame_p95_ms": 58.82,
-      "frame_max_ms": 71.44,
-      "mesh_build_ms": 20.617,
-      "load_to_first_frame_ms": 1396.616,
-      "first_frame_ms": 1511.392,
-      "model_to_first_frame_ms": 2558.004
+      "frame_p50_ms": 0.858,
+      "frame_p95_ms": 0.909,
+      "frame_max_ms": 0.923,
+      "mesh_build_ms": 11.49,
+      "load_to_first_frame_ms": 969.183,
+      "first_frame_ms": 992.827
     },
     {
       "instances": 83334,
@@ -42,13 +41,12 @@
       "instanced_draws": 0,
       "frames": 20,
       "warmup": 5,
-      "frame_p50_ms": 219.552,
-      "frame_p95_ms": 312.65,
-      "frame_max_ms": 336.532,
-      "mesh_build_ms": 191.798,
-      "load_to_first_frame_ms": 1877.953,
-      "first_frame_ms": 2334.309,
-      "model_to_first_frame_ms": 7577.048
+      "frame_p50_ms": 5.152,
+      "frame_p95_ms": 5.712,
+      "frame_max_ms": 6.064,
+      "mesh_build_ms": 67.022,
+      "load_to_first_frame_ms": 1073.555,
+      "first_frame_ms": 1159.265
     },
     {
       "instances": 100000,
@@ -61,13 +59,30 @@
       "instanced_draws": 0,
       "frames": 20,
       "warmup": 5,
-      "frame_p50_ms": 108.709,
-      "frame_p95_ms": 115.237,
-      "frame_max_ms": 115.343,
-      "mesh_build_ms": 166.271,
-      "load_to_first_frame_ms": 1274.721,
-      "first_frame_ms": 1522.933,
-      "model_to_first_frame_ms": 4140.685
+      "frame_p50_ms": 5.775,
+      "frame_p95_ms": 6.299,
+      "frame_max_ms": 7.944,
+      "mesh_build_ms": 91.189,
+      "load_to_first_frame_ms": 1126.578,
+      "first_frame_ms": 1209.474
+    },
+    {
+      "instances": 416667,
+      "triangles": 5000004,
+      "edges": 5000004,
+      "path": "merged",
+      "draw_calls": 3,
+      "instanced_types": 0,
+      "instanced_visible_instances": 0,
+      "instanced_draws": 0,
+      "frames": 20,
+      "warmup": 5,
+      "frame_p50_ms": 21.766,
+      "frame_p95_ms": 25.119,
+      "frame_max_ms": 25.169,
+      "mesh_build_ms": 555.573,
+      "load_to_first_frame_ms": 3243.526,
+      "first_frame_ms": 3586.383
     }
   ]
 }

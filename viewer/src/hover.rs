@@ -9,8 +9,9 @@
 //! (`PollType::Poll`) and drains; any stall the caller has to take is counted
 //! in `sync_waits` and is what the harness's predicate flags.
 //!
-//! Both the window's hover and the development pick bench use this one type,
-//! so the bench measures the code the product window runs.
+//! The development pick bench (`scarpa_viewer_bench`, mode pick) uses this
+//! one type. No interactive window is built yet (RQ-037), so nothing else
+//! calls it: the product `scarpa view` capture path reads picks synchronously.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;

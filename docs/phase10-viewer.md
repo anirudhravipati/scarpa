@@ -21,22 +21,25 @@ window is not implemented** — the capture path and the renderer are
   `viewer/lib/scarpa_viewer.lib` (committed).
 - **Tests:** 322 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
   `PATH` — §2; `tests/viewer_contract_tests.blood` is 18 of them); `blood
-  check` ok, `blood lint` 0 findings.
-- **Harness:** at the committed report head (69ee523) 56 of 56 checks pass —
-  42 other checks (22 P9/EV/TY/CO + 20 AD) + P10-CLI + 13 P10 checks
-  (P10-01..P10-13): **P10-06 (legend) is PASS** (the legend panel returns in
-  V1: open overlay, 18 swatches, collapsed chip, legend-region goldens,
-  controls) and **P10-13 (hover pick latency, RQ-142)** is PASS — **bench
-  mechanism only**: the viewer DLL's development entry `scarpa_viewer_bench`
-  resolves an async pick in one frame; the product `scarpa view` capture path
-  still reads picks synchronously and no window / hover path is built
-  (RQ-037). **P10-14 (linework card, RQ-172)** is new and PASS on a run at
-  base 5972f7b: the 720 × 480 linework card compared against the Rust f64
-  CPU supersampled reference (N = 128), coverage ≤ 0.0075 px, channel
-  ≤ 1/255, both controls flagged, golden within 0.10 %. That run counts 57
-  checks and reports 55 passed / 2 failed: **P10-06 and P10-09 fail at base
-  5972f7b itself** — identical in a baseline run without RQ-172 (see the note
-  under the P10 table and §9). Details in §6 and §9.
+  check` ok, `blood lint` 0 findings. Blood sources are unchanged in v1b
+  (all v1b work is in `viewer/src/`, `viewer/Cargo.*`, the harness and docs).
+- **Harness (v1b branch head):** 57 checks — **57 passed, 0 failed, 0
+  NOT IMPLEMENTED — PASS** (`docs/design-eval/phase10/report.{md,json}`):
+  42 Phase 9/9b checks unchanged + P10-CLI + P10-01..P10-14. v1b adds
+  **P10-14 (linework card, RQ-172)**; **P10-06 (legend)** is fixed (the
+  row-pitch assert now expects 36 px for S14's two-line rows, positive
+  controls on both pitches); **P10-09** re-pins the 17 golden manifests for
+  the instanced renderer's counts (the golden PNGs are unchanged — the
+  instanced path is pixel-identical to the merged reference). **P10-13
+  (hover pick latency, RQ-142)** stays PASS — **bench mechanism only**: the
+  DLL's development entry `scarpa_viewer_bench` resolves an async pick in one
+  frame; the product `scarpa view` capture path still reads picks
+  synchronously. **RQ-171 targets** are recorded as measured in
+  `viewer.artefacts.RQ-171`, not a check: 1M triangles p95 5.9 ms (≤ 16.7
+  met), 5M triangles p95 21.0 ms (≤ 33 met), 100k instances 3 draw calls
+  (≤ 50 met), 10k model→first frame 1.05 s (≤ 1 s: **not met** — ~1.0 s of
+  it is DX12 device creation + font loading). **RQ-037 (the interactive
+  window) is not built in this pass** — see §8.
 - **Design digests unchanged**, every committed SVG/PDF/schedule/golden
   byte-identical (`P9-14`, `AD-E1`), schema still v6.
 
@@ -49,7 +52,7 @@ window is not implemented** — the capture path and the renderer are
 | Import library | `cargo build --release` emits `scarpa_viewer.dll.lib`; copied to `viewer/lib/scarpa_viewer.lib` (package-internal, committed, 2,348 bytes, sha256 `fb80db9a…b6d6`) |
 | wgpu adapter list (`scarpa view --adapter-probe`) | **3 DX12 adapters**: `AMD Radeon 780M Graphics` (integrated, driver 32.0.31033.3) · `NVIDIA GeForce RTX 4050 Laptop GPU` (discrete, 32.0.16.1719) · `Microsoft Basic Render Driver` (cpu = WARP, 10.0.26100.10248). `auto`/`gpu` prefer discrete → integrated; `cpu` picks WARP |
 | wgpu offscreen | **verified**: DX12 instance (`wgpu 31.0.1`, `default-features = false`, features `dx12`, `wgsl`, `std`), offscreen texture at `--size × --dpr`, `copy_texture_to_buffer` readback, `png` encode. WARP and RTX 4050 both render the canonical captures |
-| winit window | **not built** — `winit 0.31.0-beta.5` is the current crates.io release; deferred behind the capture path and V0 (§8) |
+| winit window | **not built** — no window code exists; `winit` is not a dependency of the crate (removed from `viewer/Cargo.toml` in v1b) — deferred behind the capture path and V0 (§8) |
 | `blood test` linking | **verified**: with `viewer/lib/scarpa_viewer.lib` present, tests link; running a test binary that imports the DLL needs `build/scarpa_viewer.dll` on `PATH`. `BLOOD_TEST_COHORT=0` avoids the cohort runner's pure/host mix-up (§2) |
 
 ## 2. Architecture as built
@@ -93,7 +96,13 @@ scarpa_viewer.dll  (Rust: wgpu + fontdue + png + serde; cdylib)  → renders off
     range. Unit tests assert the matrix agrees with the pinhole formula;
   - `src/render.rs` — wgpu: DX12 instance, adapter selection by `--adapter
     {auto,cpu,gpu}` (discrete → integrated → WARP; requested kind unavailable
-    → typed exit 1), colour pass (flat material colours by item, depth `Less`
+    → typed exit 1), one paint function (`PreparedRender::encode_frame`) for
+    the id pass, the colour pass and the UI pass; the colour pass draws the
+    merged mesh and, for repeated geometry, the per-type instanced draws
+    (edge draws stay in the merged buffer when the model has merged edges so
+    the instanced frame is pixel-identical to the merged reference —
+    `bench-gpucull`/`compare` mode; the 17 golden PNGs are unchanged); colour
+    pass (flat material colours by item, depth `Less`
     — exact ties resolve like the CPU scan — back faces discarded in the
     fragment shader against `to_eye` per pixel, exact for ortho and
     perspective), feature edges as instanced screen-space quads with
@@ -124,6 +133,37 @@ scarpa_viewer.dll  (Rust: wgpu + fontdue + png + serde; cdylib)  → renders off
     the **measured glyph ink box** at the capture DPR converted back to
     logical px (advance widths accumulate at `font_px × dpr`, no kerning). The
     same placed glyphs paint the overlay;
+  - `src/instancing.rs` — **RQ-171** (v1b): a *type* is a group of items whose
+    geometry is identical up to a translation; types shared by fewer than 32
+    items stay in the merged mesh, as do hovered / selected / cut items (a
+    model with no repeated type renders exactly as before instancing). Each
+    type carries 1–3 pre-tessellated LOD shells (declared **projected-pixel
+    thresholds** 48 px / 12 px, `LOD_MIN_PX`) and a bounding sphere; `classify`
+    culls instances outside the clip volume and instances with projected area
+    < 1 px² (`CULL_MAX_AREA_PX2`; nothing ≥ 4 px² is ever culled) and picks the
+    shell by the projected diameter. Instances are 32-byte records with a
+    double-float origin so the instanced vertex position reproduces the
+    merged-mesh position bit for bit. `GPU_CULL_THRESHOLD = 3 000 000`
+    instances is the **measured** switch to the GPU cull path (bench mode
+    `gpucull`, `docs/design-eval/phase10/v1b/bench-gpucull-{gpu,cpu}.json`:
+    CPU frustum cull p50 crosses the 16.7 ms frame budget at 3 000 000
+    instances; largest within budget 2 500 000); below it the CPU cull + direct
+    instanced draw stays in use;
+  - `src/gpucull.rs` — **RQ-171** GPU compute cull + indirect draws for types
+    at or above the threshold: compute shaders classify each instance with
+    the same clip test, sub-pixel floor and LOD choice as the CPU culler,
+    compact visible indices per shell in ascending instance order (so the draw
+    list is identical to the CPU cull's) and write `DrawIndirect` arguments
+    consumed by `draw_indirect`;
+  - `src/hover.rs` — **RQ-142** async hover picker: a 4-slot `MAP_READ` ring
+    over the viewport id texture; each pick copies only a 5 × 5 texel tile
+    (1 280-byte staging buffer, not the 6.4 MB id texture) and maps it
+    asynchronously (read on a later frame; `sync_waits` counts any blocking
+    drain). Used by the DLL development bench (mode `pick`, P10-13); the
+    interactive window that would call it is **not built** (§8);
+  - `src/linework.rs` — **RQ-172** linework card v1: the synthetic card, the
+    single-pass analytic-coverage shader, the f64 CPU supersampled reference
+    and the two controls (§9);
   - `src/lib.rs` — `scarpa_viewer_run(request, scene)` parses the request
     JSON, validates it against the SCN1 pack, renders `--frames N` frames (10
     warm-up frames excluded when N ≥ 20, never time-based), reads back colour
@@ -132,7 +172,11 @@ scarpa_viewer.dll  (Rust: wgpu + fontdue + png + serde; cdylib)  → renders off
     picks → manifest with the partial-file rule (any failure removes what was
     written and returns 1 with `scarpa view for <path>: <reason>`), and
     computes `binary_sha256` from the running executable (SHA-256 of the
-    `scarpa` binary that made the capture) plus the `toolchain` string.
+    `scarpa` binary that made the capture) plus the `toolchain` string. It
+    also exports the development entries `scarpa_viewer_probe` and
+    `scarpa_viewer_bench` (frame / pick / compare / cull / gpucull / linework
+    modes — called in-process by the harness; the product CLI never calls
+    them).
 - **`src/viewer_host.blood`** — the `extern service ViewerHost { run, probe }`
   and the request JSON builder (`scarpa.view.request/1`). `--adapter-probe`
   (added to `scarpa view`) calls `ViewerHost.probe()` and prints each DX12
@@ -151,7 +195,9 @@ scarpa_viewer.dll  (Rust: wgpu + fontdue + png + serde; cdylib)  → renders off
 `wgpu 31.0.1` (wgpu-core/hal/types/naga 31.0.1; features `dx12`, `wgsl`, `std`
 only) · `png 0.18.1` · `serde 1.0.230` · `serde_json 1.0.157`
 (`preserve_order`) · `fontdue 0.9.5` · `bytemuck 1.25.2` · `pollster 0.4.0` ·
-`sha2 0.10.9`. `winit` is not a dependency of this milestone (no window).
+`sha2 0.10.9`. `winit` is **not** a dependency (no window is built; the
+placeholder entry added in the v1b WIP commit was removed when the window was
+left unbuilt).
 
 ### The `blood test` caveat (cohort runner + DLL)
 
@@ -247,7 +293,7 @@ gradients/shadows/glass/ambient motion.
 
 ### Artefacts as built (manifest, layout, picks)
 
-- **Manifest** (`scarpa.view.manifest/1`): `binary_sha256` (SHA-256 of the `scarpa` executable that made the capture — recorded, not part of the golden comparison: manifest goldens are compared with `binary_sha256` and `measured` excluded), `blood_version` (the declared `blood 0.0.23` — Blood exposes no build-hash intrinsic to a program; the exact build string `blood 0.0.23 (#5451f8f8, store vintage …)` is recorded by the harness in report.json's header), `toolchain` (`rustc 1.101.0 …; cargo 1.101.0 …`, baked in by `build.rs`), `scene {design_hash, design_prefix, register, register_clause, bounds_m}`, `viewport {logical, dpr, pixels}`, `state` (canonical echo), `effective_camera`, `adapter {kind, name, backend, driver}`, `reproducibility` (`byte-identical`) with `reproducibility_basis` (a recorded-host declaration: measured true on this host for both WARP and the RTX 4050; on another adapter or driver the declared rule is `pixel-identical<=2`, per-channel diff ≤ 1 for ≥ 99.9 % of pixels and ≤ 2 for all — the harness enforces the declared value), `pick` (the hover hit with `world_m`), `counts {visible_items, triangles, draw_calls}` (4 for S1 — id pass + colour + 2 edge passes; 6 for S6 with selection outlines; 1 for the error state: UI only), and `measured {frame_times_ms, frame_time_p50_ms, frame_time_p95_ms, frame_time_p99_ms, capture_ms, load_to_first_frame_ms, warmup_frames}` (never byte-compared).
+- **Manifest** (`scarpa.view.manifest/1`): `binary_sha256` (SHA-256 of the `scarpa` executable that made the capture — recorded, not part of the golden comparison: manifest goldens are compared with `binary_sha256` and `measured` excluded), `blood_version` (the declared `blood 0.0.23` — Blood exposes no build-hash intrinsic to a program; the exact build string `blood 0.0.23 (#5451f8f8, store vintage …)` is recorded by the harness in report.json's header), `toolchain` (`rustc 1.101.0 …; cargo 1.101.0 …`, baked in by `build.rs`), `scene {design_hash, design_prefix, register, register_clause, bounds_m}`, `viewport {logical, dpr, pixels}`, `state` (canonical echo), `effective_camera`, `adapter {kind, name, backend, driver}`, `reproducibility` (`byte-identical`) with `reproducibility_basis` (a recorded-host declaration: measured true on this host for both WARP and the RTX 4050; on another adapter or driver the declared rule is `pixel-identical<=2`, per-channel diff ≤ 1 for ≥ 99.9 % of pixels and ≤ 2 for all — the harness enforces the declared value), `pick` (the hover hit with `world_m`), `counts {visible_items, triangles, draw_calls, instanced_types, instanced_visible_instances, instanced_draws}` (S1 2 323 items / 4 646 triangles / 34 draw calls: 15 instanced types, 930 visible instances, 30 instanced draws — per-type instanced draws replace most of the merged per-item/batch draws; S4 ordinary-house has no repeated type ≥ 32 items → 4 draw calls, 0 instanced; S6 36 calls with selection outlines; S11 error state 1 call: UI only), and `measured {frame_times_ms, frame_time_p50_ms, frame_time_p95_ms, frame_time_p99_ms, capture_ms, load_to_first_frame_ms, warmup_frames}` (never byte-compared).
 - **Layout** (`scarpa.view.layout/1`): the Blood layout's regions (incl. the `legend` region when the legend is shown — the panel rect, or the chip rect when collapsed), swatches (`legend.swatch.<material>` rects + hatch signature), hit targets (`legend-toggle`), focus and state, with `texts[*].rect_px` replaced by the **measured glyph ink box** (fontdue, capture DPR → logical px) and `text_metrics` set to the font note (`fontdue 0.9.5 Segoe UI … no kerning`). Every non-empty text run shows rendered ink inside its box.
 - **Picks** (`scarpa.view.picks/1`): 32×20 grid over the viewport content region; each sample `{x_px, y_px, edge, gpu, cpu}`; `gpu` is the id-buffer readback (`item_id, entity_id, face_group, material_id`), `cpu` the Blood ray cast (`+ world_m`); `agree` / `total` / `non_edge` / `edge_samples`. `edge: true` when the sample is within 1 logical px of **any drawn face boundary** (whether or not the ray hits — the GPU reads pixel `floor(x·dpr)`, which can land across a shared boundary). Non-edge samples agree 100 % in every capture.
 
@@ -272,7 +318,7 @@ output; frame numbers in §6.
 | Clip cap look | S4 (`clip x = 6.0 m, keep negative`): cut faces are drawn from the Scene cut data as layer bands (concrete, insulation, screed colours), cap neutral share 0 %, beyond-cut geometry fades 55 % toward white; clip edges are outlined `#7C3AED` | Pass |
 | Background / calm | Full-bleed field `#F1EEE7`, two thin panel strips, no shadow/glass/gradient; the model is the only object | Pass |
 | Hover / selected distinction | Hover = `#2F7FD1` 2 px outline + 30 % fill; selected = `#8E2A1E` 3 px outline + 30 % fill + pinned label + `selection:` text; both ≥ 3:1; distinguishable in greyscale (luminance 0.204 vs 0.075) | Pass |
-| What is **not yet good enough** | (1) **No window / orbit / click yet** — the eye and finger exist as data + unit tests, driven by the capture state only; `winit` is **not** a dependency of the viewer crate (the V1 legend is drawn into the capture and pinned in the legend-crop goldens). (2) **No shadows/AO/lighting** — flat colours by design (DC §4). (3) The S4/S12 thin faces show hairline slivers where BSP keeps a sub-pixel face — inherent to the axis-aligned Scene, not a renderer defect. (4) RQ-171 instancing/LOD and the RQ-172 linework card are not built | Stated |
+| What is **not yet good enough** | (1) **No window / orbit / click yet** — the eye and finger exist as data + unit tests, driven by the capture state only; `winit` is **not** a dependency of the viewer crate (the V1 legend is drawn into the capture and pinned in the legend-crop goldens). (2) **No shadows/AO/lighting** — flat colours by design (DC §4). (3) The S4/S12 thin faces show hairline slivers where BSP keeps a sub-pixel face — inherent to the axis-aligned Scene, not a renderer defect. (4) **RQ-171 performance targets — measured on the RTX 4050, three of four met**: the instanced renderer is built and pixel-identical to the merged path; 1M triangles p95 5.86 ms (target ≤ 16.7 ms, met), 5M triangles p95 21.03 ms (target ≤ 33 ms, met), 100k instances 3 draw calls (target ≤ 50, met), **10k-element model→first frame 1.05 s (target ≤ 1 s, not met — ~1.0 s of it is DX12 device creation + font loading)**; streamed SCN1 chunks are not built (§8). **RQ-037: no interactive window** (§8). RQ-172 linework card v1 is built (§9) with hatch faces hard-edged | Stated |
 
 Extra captures beside S1–S14 (goldens committed too): **E1** `elevation:-x` on office-archetype — exercises the **reversed-quad** SCN1 path (the −X face winding is reversed; 853 items, 1706 triangles, 639/639 non-edge pick agreement, included in P10-04 depth/palette and parity); **E2** empty state with the long-names fixture (the 227-char CJK/emoji building name wraps to ≤ 2 lines inside the field, asserted by P10-07).
 
@@ -294,7 +340,7 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 | P10-06 | PASS | legend geometry + content on every captured state: open overlay on the right edge (264 px wide, content height: header + shown rows × row pitch + 8 px pad, grid-snapped and clamped to the viewport inset — S1 264×192, S8 264×408, S14 264×696), 18 swatches for 18 materials at a **20 px row pitch** (`row_h = max(14, lh 16) + 4`; S14's two-line rows → 36 px; 40 device px at DPR 2), fill == Scene palette, hatch signature, ink keyline ≥ 3:1, label verbatim (S14's 60-char id over 2 wrapped lines, joined == id), collapsed chip (`legend.chip` `Materials (18)`, 1 `legend-toggle` hit target, 0 swatches, no `legend.toggle` text), **hidden on the states with no loaded materials — S10 empty, S11 error, L1 loading, E2 empty** (no region, no chip, no `legend.*` text, 0 swatches); S2–S5, S7, S12, S13, S14, E1 are loaded ready states with the open legend (7 or 9 swatches), S9 is the collapsed chip; legend-region goldens `docs/design-eval/goldens/viewer/legend/<state>.legend.png` (16 crops, 0 changed px allowed; tolerance 2); the V0 full-frame goldens are compared with the legend rect masked (changed pixels 0 on every state); positive controls: swatch fill / hatch / keyline contrast / label / collapsed-chip / missing-swatch / legend-crop tampering all flagged |
 | P10-07 | PASS | 15 S states (S1–S13 incl. both DPR-2 states, plus S14) + E1/E2 captured (PNG + goldens); S10 empty shows identity + why-empty text and non-background pixels; S11 error: text lies inside its `error-band` backing region, is rendered pixels, and the capture has **0 model-coloured pixels** (the error state draws no model — field + panel band message only); E2 long name wraps ≤ 2 lines, not truncated; L1 loading shows progress; controls: empty state with viewport texts stripped flagged, a model drawn under the error message flagged |
 | P10-08 | PASS | V0 top strip line 1 = view · projection · model id · design prefix; register line = clause verbatim + ` · a view, not the issued drawing`; status units m, cursor 3 dp == CPU pick `world_m`; selection summary; controls: register removed and view token tampered flagged |
-| P10-09 | PASS | two runs byte-identical (stable manifest, layout, picks, PNG on WARP); 17 golden triples (S1–S13 incl. both DPR-2 states + S14 + E1 + E2) within 0.10 % / ±2; control: flipped byte; 1° yaw control exceeds the budget (10.62 %) |
+| P10-09 | PASS | two runs byte-identical (stable manifest, layout, picks, PNG on WARP); 17 golden triples (S1–S13 incl. both DPR-2 states + S14 + E1 + E2) within 0.10 % / ±2; control: flipped byte; 1° yaw control exceeds the budget (10.62 %). **v1b**: the 17 golden manifests were re-pinned when the instanced renderer landed (draw calls 34 for S1, S6 36, the `instanced_*` count fields); the committed golden PNGs are unchanged — the instanced path reproduces the merged reference pixel-identically on WARP (golden clause of RQ-171, see §8) |
 | P10-10 | PASS | greyscale PNGs of S4/S5/S6 saved; indicator pixels present; hover/selected/clip ≥ 3:1; hover vs selected differ in luminance, outline width and text; pairwise greyscale luminance ≥ 0.05 apart; control flagged |
 | P10-11 | PASS | S4 cut-cap pixels equal Scene cut material colours ±2 (neutral share 0 %), clip_active + plane text, no picks beyond x = 6 m, no clip elsewhere, empty-clip typed message rendered; control: clip text removed flagged |
 | P10-12 | PASS | big fixture B1 fit-all and ×10 zoom B2: gpu == cpu on every non-edge sample; fit margins, ×10 ratio, cull threshold 1 px² declared / 0 culled; **two B1 timings recorded and labelled**: steady state (`--frames 120`, 10 warm-up frames excluded, RTX 4050) p50/p95 sub-millisecond (reported from `viewer.perf.rows`), and the single-frame golden run's **cold first frame** (~1 s, includes first-frame pipeline work) — never quoted as the steady-state number; controls: 0.9× fit and 10 % dropped agreement flagged |
@@ -304,17 +350,17 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 Overall at the committed report head (69ee523): **56 checks — 56 passed, 0 failed, 0 NOT IMPLEMENTED — PASS**.
 The 42 Phase 9 / 9b checks (22 P9/EV/TY/CO + 20 AD) are unchanged and green.
 
-**With P10-14 added (base 5972f7b + RQ-172) the harness counts 57 checks — 55
-passed, 2 failed: P10-14 PASS, and P10-06 / P10-09 fail at base 5972f7b
-itself.** A baseline run at 5972f7b without the RQ-172 change gives the
-identical two failures (56 checks, 54 passed): P10-06 (16 problems — the S14
-row-pitch assert added at 5972f7b expects a 20 px single-line pitch where the
-committed S14 layout and the layout the binary emits are both 36 px for every
-row) and P10-09 (18 problems — the 17 state golden manifests still record
-`draw_calls 4` without the `instanced_*` count fields the renderer from
-365fdb3 emits, and E1's PNG differs by 0.3123 %). RQ-172 adds P10-14 and
-changes neither; fixing them belongs to the v1b legend / golden work on
-`feature/scarpa-viewer-v1b`.
+**v1b result (branch head): 57 checks — 57 passed, 0 failed, 0 NOT
+IMPLEMENTED — PASS.** The 42 Phase 9 / 9b checks are unchanged and green.
+P10-06 and P10-09, which failed on the intermediate RQ-172 branch (5972f7b:
+the S14 row-pitch assert expected 20 px where two-line rows are 36 px, and
+the 17 golden manifests still recorded `draw_calls 4` without the
+`instanced_*` fields), are fixed on this branch: P10-06 uses the 36 px pitch
+when a two-line legend row exists (positive controls on both 20 px and 36 px
+tampering), and the 17 golden manifests were re-pinned for the instanced
+counts (the golden PNGs are byte-identical to main). The RQ-171 target
+numbers are recorded in `viewer.artefacts.RQ-171.measured` (measured, not
+asserted as a check) — see §8.
 
 ## 7. Adapters and measured numbers (one host, not a benchmark)
 
@@ -350,16 +396,52 @@ window).
   BUILDING.json [VIEW]` exits 1 typed `interactive viewer window not
   implemented yet (the capture path is available: …)`); orbit/pan/zoom input
   events, click-to-pin, keyboard `F/R/P/L/Esc`, focus ring interaction;
-  scripted-input window transitions; v1 chrome still cut (palette, property
-  strip, tabs, presets); `--adapter` name-substring override (only
-  `auto|cpu|gpu`); the **RQ-171 instanced renderer** (instanced draws per
-  type, CPU frustum cull, compute compaction + indirect draws above a
-  measured threshold, projected-pixel LOD shells, streamed SCN1 chunks) —
-  the renderer is still a monolithic merged mesh; the **RQ-172
-  `linework-card-v1`** CPU-supersampled reference card and its comparison.
+  scripted-input window transitions; the window's hover path (async pick on
+  the previous frame), the status bar / legend hit targets in a window, and
+  the shared paint function **for window and capture** (RQ-037, RQ-142
+  window path); v1 chrome still cut (palette, property strip, tabs, presets);
+  `--adapter` name-substring override (only `auto|cpu|gpu`); **streamed SCN1
+  chunks** (RQ-171) — the pack is loaded whole. **Built in v1b:** the RQ-171
+  instanced renderer (instanced draws per type, CPU frustum cull, 3
+  pre-tessellated LOD shells per type at declared projected-pixel thresholds,
+  compute compaction + indirect draws above the measured 3 000 000-instance
+  threshold, pixel-identical to the merged reference on WARP) and the RQ-172
+  `linework-card-v1` reference card (§9).
+- **RQ-171 performance targets: measured on this host; 3 of 4 met, 1 not
+  met (10k first frame).** Through the DLL bench `mode frame` on the final
+  build (RTX 4050, 1600×1000 DPR 1, one frame = encode + submit + wait on
+  the device; 40 frames after 10 warm-up on the instanced path, 20 after 5
+  on the merged path), committed in
+  `docs/design-eval/phase10/v1b/bench-frame-{instanced,merged}.json`:
+
+  | instances (triangles) | instanced p50 / p95 ms | merged p50 / p95 ms | draw calls | first frame ms (instanced / merged) |
+  | --- | ---: | ---: | ---: | ---: |
+  | 10 000 (120 000) | 0.940 / 1.126 | 0.858 / 0.909 | 3 | 1049.8 / 992.8 |
+  | 83 334 (1 000 008) | 5.532 / 5.860 | 5.152 / 5.712 | 3 | 1319.2 / 1159.3 |
+  | 100 000 (1 200 000) | 4.990 / 5.199 | 5.775 / 6.299 | 3 | 1364.2 / 1209.5 |
+  | 416 667 (5 000 004) | 20.639 / 21.031 | 21.766 / 25.119 | 3 | 3420.8 / 3586.4 |
+
+  Targets as measured: 1M triangles p95 ≤ 16.7 ms — **met** (5.86); 5M
+  triangles p95 ≤ 33 ms — **met** (21.03); 100k instances ≤ 50 draw calls —
+  **met** (3); 10k-element model→first frame ≤ 1 s — **not met** (1.05 s).
+  `first_frame_ms` runs from the synthetic model's creation through
+  `prepare_render` (DX12 device creation, font atlas, buffer uploads) to
+  the first submitted frame waited on; `load_to_first_frame_ms` 1025.2 ms
+  of that is `prepare_render` and the steady frame is 0.94 ms. The merged
+  path is close to the instanced path in this bench because the edge pass
+  stays in the merged buffer on both paths (the pixel-parity rule: instanced
+  draws cover the fills only); the instanced path saves the fill draws (5M:
+  21.0 vs 25.1 ms p95) and replaces per-item draws on models with repeated
+  types (S1: 34 draw calls = 30 instanced + 4; the synthetic grid is one
+  type → 3 draw calls). `mesh_build_ms` is larger on the instanced path
+  (types + padded instances; 5M: 1610 vs 556 ms) — it is part of
+  `first_frame_ms`. The harness report re-measures the instanced path on its
+  own run (`viewer.artefacts.RQ-171.measured`, 60 frames after 10 warm-up;
+  a few percent run-to-run variation). GPU cull threshold sweep:
+  `bench-gpucull-{gpu,cpu}.json`.
 - **The camera math + session input map** (`src/viewer_camera.blood`,
   `src/viewer_session.blood`) are implemented and unit-tested; a capture state
-  sets the pose; the window would drive them.
+  sets the pose; **nothing drives them from a window** (no window is built).
 - **Geometry:** only the evaluated Scene (prisms, flat height cells, profile
   polygons, cut bands); no curved tessellation beyond existing arc-chord
   polygons; `Unsupported` geometry fails typed.
@@ -377,11 +459,15 @@ window).
   `text_metrics`). Measured glyph-ink boxes, no kerning; emoji sequences are
   drawn as their individual monochrome code points, not as colour clusters.
 - **Picking:** id buffer at `floor(x·dpr), floor(y·dpr)`; no sub-pixel
-  accuracy claim; the renderer culls nothing (threshold declared 1 px²). The
-  product capture path reads picks **synchronously**; the async readback
-  (`pick_latency_frames_max` ≤ 1 frame, 0 blocking readback waits) exists
-  only in the DLL development entry `scarpa_viewer_bench` (P10-13). The
-  window / product hover path is pending RQ-037.
+  accuracy claim. The instanced path culls instances whose projected area is
+  < 1 px² (`CULL_MAX_AREA_PX2`) and instances outside the clip volume; it
+  never culls anything ≥ 4 px² (bench mode `gpucull` records
+  `omits_nothing_ge_4px2` and flags a control that omits a 571.5 px² item)
+  and the canonical states culled 0 sub-pixel instances (`culled_subpixel
+  0`). The product capture path reads picks **synchronously**; the async
+  readback (`pick_latency_frames_max` ≤ 1 frame, 0 blocking readback waits)
+  exists only in the DLL development entry `scarpa_viewer_bench` (P10-13).
+  The window / product hover path is pending RQ-037.
 - **Determinism:** goldens are pinned to WARP; a different GPU/driver
   re-baselines or runs the pixel tolerance. Pixels are never in a design hash.
 - **Packaging A coupling:** `scarpa.exe` statically imports
@@ -390,6 +476,15 @@ window).
   `PATH` (§2).
 - **Not a drawing:** the viewer never claims scale/dimensions; register
   wording is core-owned.
+
+### Status of the v1b requirements (RQ-171, RQ-172, RQ-142, RQ-037)
+
+| Requirement | Status in this pass | Evidence |
+| --- | --- | --- |
+| **RQ-171** instanced renderer | **Built**: instanced draws per type, CPU AABB frustum cull first, 3 pre-tessellated LOD shells per type at declared projected-pixel thresholds (48 px / 12 px), compute compaction + indirect draws above the measured 3 000 000-instance threshold; pixel-identical to the merged reference on all 17 WARP states (golden manifests re-pinned, golden PNGs unchanged). Targets: 3 of 4 met; 10k first frame 1.05 s vs ≤ 1 s not met. **Not built**: streamed SCN1 chunks. | P10-09; `viewer.artefacts.RQ-171`; `docs/design-eval/phase10/v1b/bench-{frame-instanced,frame-merged,gpucull-gpu,gpucull-cpu}.json` |
+| **RQ-172** linework card | **Built**: synthetic 720×480 card, single-pass analytic coverage shader (`sample_count 1`, no history), f64 CPU supersampled reference (N = 128), both positive controls flagged, WARP golden `linework-card-v1.png`; hatch faces stay hard-edged (declared limit). | P10-14; §9 |
+| **RQ-142** hover pick | **Partly built**: the async `HoverPicker` ring (5 × 5 texel tile copy into a 1 280-byte staging buffer, 4 slots, 0 blocking reads, one-frame latency) is built in the DLL and measured on the bench path; selection is state-driven in the capture path (item ids in the state JSON, validated against the Scene's visible item set; status bar text rendered from the state). **Not built**: a visible read-only interactive window — nothing calls the picker in a product path, there is no pointer hover or click-to-select, hover/first-frame behaviour is not observable in a window, and the "controls flagged" wiring exists only as the bench's own controls. The capture path still reads picks synchronously. | P10-13 (bench mechanism only); §8 limits |
+| **RQ-037** interactive read-only window | **Not built in this pass.** `scarpa view BUILDING [VIEW]` still exits 1 with `interactive viewer window not implemented yet (the capture path is available: …)`; there is no winit dependency in the viewer crate. The camera math (`src/viewer_camera.blood`: orbit 0.25°/px with no roll, pitch clamp ±89°, fit 10 % margin) and the session input map (`src/viewer_session.blood` `apply_input`) exist Blood-side and are **unit-tested only** — no event loop drives them. `viewer_layout.blood` has a focus ring driven by `focus_id`, but no caller sets it (always `""`), so the Hover focus state is never active; layout, hover label, status text and pick semantics are tested through the capture path only. **What remains**: a read-only window (event loop + surface, input events mapped to `viewer_session.apply_input`, one paint function for window and capture, legend/UI hit targets claiming before viewport hover, click selects by Scene item id, status bar, hover label with `not claimed` where absent), the async hover picker called from that window with zero sync waits, scripted-input window tests, and a window frame-time measurement. | `src/viewer.blood` `backend_unavailable_reason`; `tests/viewer_contract_tests.blood`; P10-CLI |
 
 ---
 

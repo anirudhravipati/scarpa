@@ -1135,7 +1135,12 @@ pub fn prepare_render_cull(
         return Err(RenderFailure::AdapterUnavailable(adapter_want.to_string()));
     };
     let info = adapter.get_info();
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("scarpa-viewer"), ..Default::default() }))
+    // RQ-171: the merged edge buffer holds every item's edges (the pixel-parity
+    // fix in render.rs), so a synthetic scale model at 5 000 004 edges needs
+    // a 400 MB buffer. The wgpu default max_buffer_size (256 MiB) is smaller
+    // than what the adapter supports; ask for the adapter's own limits.
+    let limits = adapter.limits();
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("scarpa-viewer"), required_limits: limits, ..Default::default() }))
         .map_err(|e| RenderFailure::Failed(format!("device request failed: {e}")))?;
 
     let w_px = req.size[0] * req.dpr;

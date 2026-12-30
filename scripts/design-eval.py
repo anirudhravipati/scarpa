@@ -3124,7 +3124,10 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     # the measured 3 000 000-instance threshold) at 10 000 / 83 334 / 100 000 /
     # 416 667 instances (120 000 / 1 000 008 / 1 200 000 / 5 000 004
     # triangles), 60 frames after 10 warm-up frames, GPU adapter, 1600x1000
-    # DPR 1. The RQ-171 targets are recorded as measured booleans; they are
+    # DPR 1. The first frame is `first_frame_ms`: from the start of the model
+    # build to the first submitted frame waited on the device (includes DX12
+    # device creation and font load); the row's total bench time is not a
+    # target. The RQ-171 targets are recorded as measured booleans; they are
     # not asserted as pass/fail checks. Not built: streamed SCN1 chunks.
     try:
         frame_bench = None
@@ -3159,10 +3162,10 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             measured['100k_instances_draw_calls'] = {'value': r100k.get('draw_calls'),
                                                      'met': r100k.get('draw_calls') <= targets['100k_instances_draw_calls']}
         r10k = row_by_inst.get(10000)
-        if r10k is not None and r10k.get('model_to_first_frame_ms') is not None:
-            measured['10k_first_frame_ms'] = {'value_ms': r10k.get('model_to_first_frame_ms'),
+        if r10k is not None and r10k.get('first_frame_ms') is not None:
+            measured['10k_first_frame_ms'] = {'value_ms': r10k.get('first_frame_ms'),
                                               'load_to_first_frame_ms': r10k.get('load_to_first_frame_ms'),
-                                              'met': r10k.get('model_to_first_frame_ms') <= targets['10k_first_frame_ms']}
+                                              'met': r10k.get('first_frame_ms') <= targets['10k_first_frame_ms']}
         viewer['artefacts']['RQ-171'] = {
             'bench': frame_bench,
             'thresholds': targets,

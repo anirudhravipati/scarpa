@@ -586,7 +586,7 @@ creation + font rasterisation + render + readback + PNG):
 | WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %; S1/S2/S4/S6/E1) | S1 0.0378 %, S2 0.0291 %, S4 0.0000 %, S6 0.0378 %, E1 0.0000 % |
 | repeat-run determinism | WARP: PNG + stable manifest + layout + picks byte-identical for all 20 states (two runs) |
 | pick latency, async readback (`scarpa_viewer_bench`, P10-13 — bench mechanism only) | 1 000 008 triangles, 1600×1000 DPR 1, RTX 4050, 120 frames after 10 warm-up: pick p50 4.992 / p95 5.882 ms (max 6.169 ms) over 120 resolved picks; latency 1 frame max (`pick_latency_frames_max`, the max of `wait_frames`); **0 blocking readback waits** — the loop waits once per frame on the previous frame's fence (headless vsync analogue), not on a readback; control (sync readback) 130 blocking waits → flagged. The product capture path still reads picks synchronously; no window / hover path (RQ-037) |
-| frame bench (RQ-171 artefact, monolithic merged mesh) | 1 000 008 triangles p50 4.390 / p95 5.348 ms, mesh build 83.883 ms · 100 000 instances (1 200 000 triangles) p50 5.200 / p95 6.381 ms, 3 draw calls, mesh build 118.656 ms · 5 M triangles not measured (720 MB vertex buffer > 256 MB device max buffer) |
+| frame bench (RQ-171 artefact baseline at PR #23, monolithic merged mesh) | 1 000 008 triangles p50 4.390 / p95 5.348 ms, mesh build 83.883 ms · 100 000 instances (1 200 000 triangles) p50 5.200 / p95 6.381 ms, 3 draw calls, mesh build 118.656 ms · 5 M triangles not measured (720 MB vertex buffer > 256 MB device max buffer; the v1b device request now asks for the adapter's own limits, see below) |
 
 **Reading it.** `load_to_first_frame_ms` is ~2.0–2.2 s on this recording
 (S1 2150 ms): DX12 device creation plus loading the font faces (primary + the
@@ -600,6 +600,43 @@ claim. One host, one recording with the machine otherwise idle; re-run the
 harness on your own host for comparable numbers. The interactive window is not
 built, so there is no window frame-time figure; the pick-latency bench
 (P10-13) is the DLL mechanism only (RQ-037).
+
+**Viewer v1b — RQ-171 instanced renderer (one host, measured on the RTX 4050,
+final build; not a benchmark claim).** Through the viewer DLL's development
+entry `scarpa_viewer_bench` (mode `frame`), committed in
+`docs/design-eval/phase10/v1b/bench-frame-{instanced,merged}.json`: synthetic
+box grid, 1600×1000 DPR 1, one frame = encode + submit + wait on the device,
+40 frames after 10 warm-up on the instanced path (instanced draws per type,
+CPU AABB cull, LOD shells, edges kept in the merged buffer for pixel parity)
+and 20 after 5 on the merged path (same host, same run):
+
+| instances (triangles) | instanced p50 / p95 ms | merged p50 / p95 ms | draw calls | mesh build ms (inst / merged) | first frame ms (inst / merged) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 000 (120 000) | 0.940 / 1.126 | 0.858 / 0.909 | 3 | 34.2 / 11.5 | 1049.8 / 992.8 |
+| 83 334 (1 000 008) | 5.532 / 5.860 | 5.152 / 5.712 | 3 | 284.4 / 67.0 | 1319.2 / 1159.3 |
+| 100 000 (1 200 000) | 4.990 / 5.199 | 5.775 / 6.299 | 3 | 329.0 / 91.2 | 1364.2 / 1209.5 |
+| 416 667 (5 000 004) | 20.639 / 21.031 | 21.766 / 25.119 | 3 | 1609.6 / 555.6 | 3420.8 / 3586.4 |
+
+RQ-171 targets as measured on this run (recorded in the harness report's
+`viewer.artefacts.RQ-171.measured`, not asserted as a check): 1M triangles p95
+≤ 16.7 ms — met (5.86); 5M triangles p95 ≤ 33 ms — met (21.03); 100k instances
+≤ 50 draw calls — met (3); 10k-element model→first frame ≤ 1 s — **not met**
+(1.05 s). `first_frame_ms` is the whole cold path from the synthetic model's
+creation through `prepare_render` (DX12 device creation, font atlas, buffer
+uploads) to the first submitted frame waited on; `load_to_first_frame_ms`
+1025.2 ms of the 10k row is `prepare_render` and the steady frame is 0.94 ms.
+The merged path is close to instanced in this bench because edges stay in the
+merged buffer on both paths (the pixel-parity rule: instanced draws cover the
+fills only), so instancing saves the fill draws (5M: 21.0 vs 25.1 ms p95) and
+replaces per-item draws on models with repeated types (S1: 34 draw calls = 30
+instanced + 4) rather than the edge pass. `mesh_build_ms` is larger on the
+instanced path (types + padded instance data; 5M: 1610 vs 556 ms) and is
+included in `first_frame_ms`. Cleaner frames on the canonical states
+(`--frames 120`, P10-03) are unchanged from the table above: the synthetic
+box grid is the stress case. GPU cull threshold sweep (compute compaction +
+indirect draws above 3 000 000 instances): `bench-gpucull-{gpu,cpu}.json` in
+the same directory. **Not built:** streamed SCN1 chunks; the interactive
+window (RQ-037) — there is no window frame time.
 
 **RQ-172 linework card v1 (P10-14 — correctness instrument, not a performance
 claim).** Measured 2026-12-29 in-process through the viewer DLL development
