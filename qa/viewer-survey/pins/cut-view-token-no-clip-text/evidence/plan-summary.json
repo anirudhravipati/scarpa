@@ -1,0 +1,21 @@
+{
+  "schema": "scarpa.view.script/1",
+  "name": "cut-view-token-no-clip-text",
+  "building": "examples\\ordinary-house.scarpa",
+  "view": "plan:ground:1200",
+  "size": [640, 400],
+  "dpr": 1,
+  "adapter": "cpu",
+  "frame_ms": 16,
+  "frame_budget": 16,
+  "frames_used": 3,
+  "steps": 2,
+  "expects_checked": 0,
+  "sync_waits": 0,
+  "fence_waits": 2,
+  "picks_requested": 0,
+  "picks_resolved": 0,
+  "design_hash": "13be9e55ca699da7ea4f1b3ec6d7d0f9e429d7ed0fb6ffc405905629a41d144a",
+  "final_state_hash": "3af2da2d02440b6a015fe94002d422214d074a49cc7142dc564a0c6d5878f384",
+  "closed": false
+}

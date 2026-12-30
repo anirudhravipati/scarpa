@@ -1,0 +1,11 @@
+{
+  "schema": "scarpa.view.eventlog/1",
+  "name": "cut-view-token-no-clip-text",
+  "building": "examples\\ordinary-house.scarpa",
+  "view": "plan:ground:1200",
+  "frame_ms": 16,
+  "steps": [
+    { "index": 0, "id": "v01-open", "op": "tick", "action": "tick", "detail": "frames=2", "frame": 2, "t_ms": 32, "state_hash": "3af2da2d02440b6a015fe94002d422214d074a49cc7142dc564a0c6d5878f384" },
+    { "index": 1, "id": "v01-open-shot", "op": "shot", "action": "shot", "detail": "offscreen shot v01-open-shot.png", "frame": 3, "t_ms": 48, "state_hash": "3af2da2d02440b6a015fe94002d422214d074a49cc7142dc564a0c6d5878f384" }
+  ]
+}

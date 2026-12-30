@@ -1,0 +1,11 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "cut-view-token-no-clip-text",
+  "description": "Viewer-tester pin (qa/viewer-survey, main a4b36fcc): a cut view token in the viewer window (section:x:6000:-x or plan:ground:1200) draws the cut, but the status bar has no clip line and the layout says clip_active false — the clip text comes only from state.clip, which is always null in window mode. Run twice: build/scarpa-phase10.exe view examples/ordinary-house.scarpa section:x:6000:-x --script cut-view-token-no-clip-text.scenario.json --out DIR-section --size 640x400 --dpr 1 --adapter cpu ; and the same with plan:ground:1200 --out DIR-plan . Then look at DIR-*/v01-open.layout.json: no clip.plane text, clip_active false.",
+  "frame_ms": 16,
+  "frame_budget": 16,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "v01-open", "observe": ["state", "layout"] },
+    { "op": "shot", "id": "v01-open-shot" }
+  ]
+}
