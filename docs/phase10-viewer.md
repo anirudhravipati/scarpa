@@ -840,13 +840,31 @@ on stdout before exiting 0. Any winit/wgpu/surface failure exits 1 with the
 typed `cannot open window: <reason>` message and claims nothing presented.
 This is the check that would have caught the display-handle defect: the
 scripted mode and the capture path never created a window or a surface.
-**Needs an interactive desktop session** (the one the harness runs in): on a
-locked or headless session the window cannot be created and the smoke exits 1
-typed (`cannot open window: <reason>`), never faking a presented frame; P10-16
-then fails with that message. A frame the host skipped for one frame (surface
-texture and frame size disagreed after a resize, or the window was occluded)
-does not count toward N — the smoke paints a bounded number of extra frames
-until the host reports N presented frames (`frames_presented >= N`).
+**It also interacts (the principal's rule: E2E must simulate human use).**
+After the N opening frames the smoke posts real Win32 input messages to the
+window's own HWND (`viewer/src/window.rs::scarpa_viewer_window_input` →
+`PostMessageW` → winit's wndproc → the translator → `handle_event`): the
+**first interaction is a left-drag orbit** (`WM_LBUTTONDOWN`, six
+`WM_MOUSEMOVE`s of 12 px = 18° yaw, `WM_LBUTTONUP` — the drag the principal's
+crash was reported on), then a `WM_MOUSEWHEEL` zoom notch, key `P`
+(`WM_KEYDOWN` + `WM_CHAR` + `WM_KEYUP`, what `TranslateMessage` produces for
+a real keystroke), key `L`, and a left click that selects an item — pumping
+the loop and painting real frames between them. The smoke exits 1 typed unless
+the interaction changed the view and the state (yaw moved ≥ 5°, ortho height
+shrank after the wheel, projection became `perspective`, the legend toggled,
+a selection exists, the canonical state hash changed, `post_errors` 0) and
+prints the observed values in the summary line's `interaction` object. This
+exercises the winit pointer button/move, wheel, key and window pump branches
+(not only the event handler the scripted scenarios drive). What still has no
+automated driver: a real OS cursor with mouse capture outside the window, DPI
+changes between monitors and compositor-level input. **Needs an interactive
+desktop session** (the one the harness runs in): on a locked or headless
+session the window cannot be created and the smoke exits 1 typed (`cannot
+open window: <reason>`), never faking a presented frame; P10-16 then fails
+with that message. A frame the host skipped for one frame (surface texture and
+frame size disagreed after a resize, or the window was occluded) does not
+count toward N — the smoke paints a bounded number of extra frames until the
+host reports N presented frames (`frames_presented >= N`).
 - **Hover is the async product path (RQ-142).** Each painted frame whose
 request asks for a pick copies a 5 × 5 texel tile of the viewport id texture
 around the hover point into a `MAP_READ` staging buffer and registers
@@ -985,16 +1003,23 @@ P10-15).
 the sidecar says so. No swapchain, no window manager, no OS input queue:
 a scripted `resize` event is a size the window was never asked to have, and
 `window_focused` is scripted, not observed from the OS.
-- **Not the OS input translation (fully).** `--script` never touches winit.
-The real-window smoke (P10-16) now exercises the winit event pump, window
-creation, surface creation and configuration, resize/focus translation,
-paint and the presented shot on a real desktop; what remains without an
-automated OS-level driver is synthetic pointer / keyboard / wheel input into
-the winit window (those translator branches feed the same `handle_event` the
-scripted scenarios exercise). DPI in the real window is `round(scale_factor)`
-to 1 or 2 (`>= 1.5` is 2); the UI is drawn at that dpr (on a 1.25 display
-the UI is smaller than the OS scale — the sidecar records the true
-`dpi_scale`).
+- **The OS input path is exercised by P10-16, with one limit.** `--script`
+never touches winit. The real-window smoke (P10-16) exercises the winit event
+pump, window creation, surface creation and configuration, resize/focus
+translation, pointer move / button / wheel / key translation (posted Win32
+messages through the window's wndproc), paint and the presented shot on a
+real desktop — including the first left-drag orbit. What remains without an
+automated driver: a real OS cursor with mouse capture leaving the window
+(the smoke posts client-area coordinates), DPI changes across monitors, and
+abrupt process death (no check can assert a crash did not happen except by
+the run exiting 0). The window host no longer uses `unwrap`/`expect` on the
+paint or shot paths: a missing context, surface or texture is a typed
+`scarpa view for <path>: …` failure (exit 1); a panic caught at an FFI entry
+prints `scarpa view: internal error in <entry>: <message>` before the typed
+error code (see `panicked()` in `window.rs`). DPI in the real window is
+`round(scale_factor)` to 1 or 2 (`>= 1.5` is 2); the UI is drawn at that dpr
+(on a 1.25 display the UI is smaller than the OS scale — the sidecar records
+the true `dpi_scale`).
 - **Not the canonical state's full vocabulary.** The canonical state
 document is exactly `--state`'s (id `window`, the view token, camera,
 projection, hover point, selected, legend, phase, ui_scale; clip, motion,

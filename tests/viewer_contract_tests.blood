@@ -918,7 +918,13 @@ test "CLI view: window and script flags validate and refuse typed without openin
         let c11: Vec<str> = []
         c11.push("view"); c11.push(b.clone()); c11.push("axonometric"); c11.push("--window-smoke"); c11.push("2"); c11.push("--capture-manifest"); c11.push("build/m.json")
         bad_cases.push(c11)
-        let expects = ["--script requires --out DIR", "--out requires --script", "--script and --window are exclusive", "view token must be", "at most one VIEW token", "--frames are only valid with --capture-png", "cannot read script file", "--window-smoke N must be a positive integer", "--script and --window-smoke are exclusive", "--window-smoke does not take --state", "--capture-* / --frames are only valid with --capture-png"]
+        let c12: Vec<str> = []
+        c12.push("view"); c12.push(b.clone()); c12.push("axonometric"); c12.push("--window-smoke"); c12.push("abc")
+        bad_cases.push(c12)
+        let c13: Vec<str> = []
+        c13.push("view"); c13.push(b.clone()); c13.push("axonometric"); c13.push("--window-smoke"); c13.push("2"); c13.push("--window")
+        bad_cases.push(c13)
+        let expects = ["--script requires --out DIR", "--out requires --script", "--script and --window are exclusive", "view token must be", "at most one VIEW token", "--frames are only valid with --capture-png", "cannot read script file", "--window-smoke N must be a positive integer", "--script and --window-smoke are exclusive", "--window-smoke does not take --state", "--capture-* / --frames are only valid with --capture-png", "--window-smoke N must be a positive integer", "--window and --window-smoke are exclusive"]
         for i in 0..bad_cases.len() {
             std.sys.Stdio.Capture.clear_stderr()
             let code = scarpa.viewer_window.view_entry(bad_cases[i])?

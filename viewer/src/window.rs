@@ -670,6 +670,8 @@ impl WindowHost {
     }
 
     fn paint(&mut self, request_bytes: &[u8]) -> i32 {
+        // No unwrap/expect on the window path: every missing piece is a typed
+        // failure attributed to the building, never a panic.
         if self.app.ctx.is_none() {
             let reason = self.app.create_error.clone().unwrap_or_else(|| "cannot open window: the window was not created".to_string());
             return report_failure(&self.meta.building_path, 1, &reason);
@@ -680,27 +682,33 @@ impl WindowHost {
             }
         }
         let built = {
-            let ctx = self.app.ctx.as_ref().unwrap();
-            match build_frame(ctx, &self.scn1, &self.fonts, request_bytes) {
+            let Some(ctx0) = self.app.ctx.as_ref() else {
+                return report_failure(&self.meta.building_path, 1, "cannot open window: the window was not created");
+            };
+            match build_frame(ctx0, &self.scn1, &self.fonts, request_bytes) {
                 Ok(b) => b,
                 Err((code, reason)) => return report_failure(&self.meta.building_path, code, &reason),
             }
         };
         if self.ring.is_none() {
-            let device = &self.app.ctx.as_ref().unwrap().device;
-            self.ring = Some(HoverPicker::new(device, crate::hover::SLOTS));
+            let Some(ctx0) = self.app.ctx.as_ref() else {
+                return report_failure(&self.meta.building_path, 1, "cannot open window: the window was not created");
+            };
+            self.ring = Some(HoverPicker::new(&ctx0.device, crate::hover::SLOTS));
         }
         self.last_request = request_bytes.to_vec();
         self.last_layout_json = pretty_json(&built.layout_json);
-        let ctx = self.app.ctx.as_ref().unwrap();
-        let acquired = {
-            let surface = self.app.surface.as_ref().unwrap();
-            match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Acquired::Tex(t),
-                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => Acquired::Skip,
-                wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => Acquired::Skip,
-                wgpu::CurrentSurfaceTexture::Validation => Acquired::Fail("surface texture validation error".to_string()),
-            }
+        let Some(ctx) = self.app.ctx.as_ref() else {
+            return report_failure(&self.meta.building_path, 1, "cannot open window: the window was not created");
+        };
+        let Some(surface) = self.app.surface.as_ref() else {
+            return report_failure(&self.meta.building_path, 1, "cannot open window: the window has no surface");
+        };
+        let acquired = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Acquired::Tex(t),
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => Acquired::Skip,
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => Acquired::Skip,
+            wgpu::CurrentSurfaceTexture::Validation => Acquired::Fail("surface texture validation error".to_string()),
         };
         let tex = match acquired {
             Acquired::Tex(t) => t,
@@ -733,8 +741,7 @@ impl WindowHost {
         let mut cmds = vec![cmd];
         let slot = (self.frame as usize) % crate::hover::SLOTS;
         let mut map_after: Option<(usize, u32, u32)> = None;
-        if let Some((px, py)) = built.pick {
-            let ring = self.ring.as_ref().unwrap();
+        if let (Some((px, py)), Some(ring)) = (built.pick, self.ring.as_ref()) {
             if !ring.in_flight(slot) {
                 let mut enc = ctx.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pick-copy") });
                 let (col, row) = ring.copy_at(&mut enc, &built.render.id_tex, built.render.vp_px[2], built.render.vp_px[3], px, py, slot);
@@ -771,20 +778,19 @@ impl WindowHost {
                 return report_failure(&self.meta.building_path, 1, &reason);
             }
         }
-        let built = {
-            let ctx = self.app.ctx.as_ref().unwrap();
-            match build_frame(ctx, &self.scn1, &self.fonts, &self.last_request) {
-                Ok(b) => b,
-                Err((code, reason)) => return report_failure(&self.meta.building_path, code, &reason),
-            }
+        let Some(ctx) = self.app.ctx.as_ref() else {
+            return report_failure(&self.meta.building_path, 1, "cannot open window: the window was not created");
         };
-        let ctx = self.app.ctx.as_ref().unwrap();
-        let tex = {
-            let surface = self.app.surface.as_ref().unwrap();
-            match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-                _ => return report_failure(&self.meta.building_path, 1, "presented shot: the surface returned no texture"),
-            }
+        let built = match build_frame(ctx, &self.scn1, &self.fonts, &self.last_request) {
+            Ok(b) => b,
+            Err((code, reason)) => return report_failure(&self.meta.building_path, code, &reason),
+        };
+        let Some(surface) = self.app.surface.as_ref() else {
+            return report_failure(&self.meta.building_path, 1, "cannot open window: the window has no surface");
+        };
+        let tex = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            _ => return report_failure(&self.meta.building_path, 1, "presented shot: the surface returned no texture"),
         };
         let (w, h) = (built.render.width_px, built.render.height_px);
         if tex.texture.width() != w || tex.texture.height() != h {
@@ -972,6 +978,22 @@ fn poll_window(host: &mut WindowHost, buf: &mut [u8]) -> i32 {
 }
 
 // ------------------------------------------------------------------- C ABI ---
+/// A caught panic in a window host entry point is reported as a typed line
+/// on stderr (the default hook already printed the panic; this names the
+/// step and keeps the exit typed) and turned into the fallback return value.
+fn panicked(what: &str, payload: Box<dyn std::any::Any + Send>, fallback: i64) -> i64 {
+    let msg = if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "unknown panic".to_string()
+    };
+    eprintln!("scarpa view: internal error in {what}: {msg}");
+    fallback
+}
+
+
 // All scarpa_viewer_window_* exports use 64-bit lengths/targets and i64
 // returns (Blood u64 / i64): >= 0 byte count or status, < 0 error codes.
 
@@ -1007,7 +1029,7 @@ pub extern "C" fn scarpa_viewer_window_poll(buf: *mut u8, cap: u64) -> i64 {
             }
         })
     }));
-    r.unwrap_or(-3)
+    match r { Ok(v) => v, Err(p) => panicked("scarpa_viewer_window_poll", p, -3) }
 }
 
 #[no_mangle]
@@ -1027,7 +1049,7 @@ pub extern "C" fn scarpa_viewer_window_frame_begin(buf: *mut u8, cap: u64) -> i6
             write_buf(slice, &status.to_string()) as i64
         })
     }));
-    r.unwrap_or(-2)
+    match r { Ok(v) => v, Err(p) => panicked("scarpa_viewer_window_frame_begin", p, -2) }
 }
 
 #[no_mangle]
@@ -1061,7 +1083,7 @@ pub extern "C" fn scarpa_viewer_window_paint(request: *const u8, request_len: u6
             }
         })
     }));
-    r.unwrap_or(1)
+    match r { Ok(v) => v, Err(p) => panicked("scarpa_viewer_window_paint", p, 1) }
 }
 
 #[no_mangle]
@@ -1090,7 +1112,7 @@ pub extern "C" fn scarpa_viewer_window_shot(png_path: *const u8, png_len: u64, s
             }
         })
     }));
-    r.unwrap_or(1)
+    match r { Ok(v) => v, Err(p) => panicked("scarpa_viewer_window_shot", p, 1) }
 }
 
 #[no_mangle]
@@ -1109,7 +1131,7 @@ pub extern "C" fn scarpa_viewer_window_layout(buf: *mut u8, cap: u64) -> i64 {
             }
         })
     }));
-    r.unwrap_or(-2)
+    match r { Ok(v) => v, Err(p) => panicked("scarpa_viewer_window_layout", p, -2) }
 }
 
 /// SHA-256 of a text as 64 lowercase hex characters (the state hash in
@@ -1131,6 +1153,102 @@ pub extern "C" fn scarpa_viewer_window_sha256(text: *const u8, text_len: u64, ou
         std::ptr::copy_nonoverlapping(hex.as_ptr(), out, 64);
     }
     64
+}
+
+/// Win32 client-area HWND of the open window (the raw handle from winit's
+/// HasWindowHandle), as `isize`; None when the session is not a created
+/// window.
+fn window_hwnd(w: &WindowHost) -> Option<isize> {
+    let window = w.app.window.as_ref()?;
+    use wgpu::rwh::HasWindowHandle;
+    let raw = window.window_handle().ok()?.as_raw();
+    match raw {
+        wgpu::rwh::RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        _ => None,
+    }
+}
+
+/// Posted Win32 input for the interactive real-window smoke (P10-16, the
+/// `--window-smoke` interaction phase): posts a real window message to the
+/// open window's HWND so the message goes through winit's own Win32 wndproc
+/// (WM_LBUTTONDOWN → `capture_mouse` → `PointerButton`, WM_MOUSEMOVE →
+/// `PointerMoved`, WM_MOUSEWHEEL → `MouseWheel`, WM_KEYDOWN/UP →
+/// `KeyboardInput`), the winit pump dispatches it, the translator turns it
+/// into the contract's raw event and Blood's `handle_event` runs — the same
+/// path a real mouse and keyboard take, without moving the OS cursor or
+/// needing the window to be foreground.
+///
+/// kind: 1 move (x, y) · 2 left down · 3 left up · 4 wheel (`extra` = delta,
+/// ±120 per notch) · 5 key (`extra` = virtual-key code; down + up) ·
+/// 6 middle down · 7 middle up · 8 right down · 9 right up.
+/// Returns 0 when posted, -1 when there is no window, -2 when PostMessageW
+/// failed or the kind is unknown.
+#[no_mangle]
+pub extern "C" fn scarpa_viewer_window_input(kind: i64, x: i64, y: i64, extra: i64) -> i64 {
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        HOST.with(|h| {
+            let b = h.borrow();
+            let Some(Host::Window(w)) = b.as_ref() else { return -1 };
+            let Some(hwnd) = window_hwnd(w) else { return -1 };
+            #[cfg(windows)]
+            {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{
+                    PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+                    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+                };
+                let lparam = (((y as u32) & 0xFFFF) << 16 | ((x as u32) & 0xFFFF)) as i32 as isize;
+                let wparam: usize = match kind {
+                    1 => 0,
+                    2 => 0x0001, // MK_LBUTTON
+                    3 => 0,
+                    4 => ((extra as i32) as u16 as usize) << 16,
+                    6 => 0x0010, // MK_MBUTTON
+                    7 => 0,
+                    8 => 0x0002, // MK_RBUTTON
+                    9 => 0,
+                    _ => 0,
+                };
+                let post = |msg: u32, wp: usize, lp: isize| -> bool {
+                    unsafe { PostMessageW(hwnd as _, msg, wp, lp) != 0 }
+                };
+                let ok = match kind {
+                    1 => post(WM_MOUSEMOVE, 0, lparam),
+                    2 => post(WM_LBUTTONDOWN, wparam, lparam),
+                    3 => post(WM_LBUTTONUP, 0, lparam),
+                    4 => post(WM_MOUSEWHEEL, wparam, lparam),
+                    6 => post(WM_MBUTTONDOWN, wparam, lparam),
+                    7 => post(WM_MBUTTONUP, 0, lparam),
+                    8 => post(WM_RBUTTONDOWN, wparam, lparam),
+                    9 => post(WM_RBUTTONUP, 0, lparam),
+                    5 => {
+                        use windows_sys::Win32::UI::Input::KeyboardAndMouse::MapVirtualKeyW;
+                        let vk = (extra as u32) & 0xFF;
+                        let scan = unsafe { MapVirtualKeyW(vk, 0) } & 0xFF;
+                        let down = (1isize) | ((scan as isize) << 16);
+                        let up = down | (1isize << 30) | (1isize << 31);
+                        // A real keystroke goes WM_KEYDOWN -> TranslateMessage ->
+                        // WM_CHAR -> WM_KEYUP: winit builds the logical key
+                        // (Key::Character("p")) from the WM_CHAR text, so a
+                        // posted WM_KEYDOWN alone is an unidentified key. Post
+                        // the WM_CHAR for a plain letter (A-Z; no modifiers).
+                        let mut ok = post(WM_KEYDOWN, vk as usize, down);
+                        if ok && (0x41..=0x5A).contains(&vk) {
+                            ok = post(WM_CHAR, (vk + 32) as usize, down);
+                        }
+                        ok && post(WM_KEYUP, vk as usize, up)
+                    }
+                    _ => return -2,
+                };
+                if ok { 0 } else { -2 }
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (kind, x, y, extra, hwnd);
+                -2
+            }
+        })
+    }));
+    match r { Ok(v) => v, Err(p) => panicked("scarpa_viewer_window_input", p, -3) }
 }
 
 /// Host state for the window smoke (`--window-smoke N`): one JSON object
@@ -1178,7 +1296,7 @@ pub extern "C" fn scarpa_viewer_window_info(buf: *mut u8, cap: u64) -> i64 {
             }
         })
     }));
-    r.unwrap_or(-2)
+    match r { Ok(v) => v, Err(p) => panicked("scarpa_viewer_window_info", p, -2) }
 }
 
 #[no_mangle]

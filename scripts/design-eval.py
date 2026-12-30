@@ -1917,6 +1917,30 @@ def viewer_window_smoke_job(exe, out):
             probs.append('summary exit/shot %r/%r' % (summary.get('exit'), summary.get('shot')))
         if not isinstance(summary.get('events_seen'), int) or summary.get('events_seen', 0) < 1:
             probs.append('summary events_seen %r (the winit translator never delivered an event)' % summary.get('events_seen'))
+        # The interaction phase: posted Win32 input (WM_LBUTTONDOWN -> WM_MOUSEMOVE
+        # drag orbit, WM_MOUSEWHEEL, WM_KEYDOWN/WM_CHAR/WM_KEYUP P and L, a left
+        # click) went through winit's wndproc, the translator and handle_event,
+        # and changed the view and the state.
+        inter = summary.get('interaction') or {}
+        if inter.get('ok') is not True:
+            probs.append('interaction not ok: %r' % inter)
+        if not isinstance(inter.get('post_errors'), int) or inter.get('post_errors') != 0:
+            probs.append('interaction post_errors %r (a posted input message failed)' % inter.get('post_errors'))
+        for key, least in (('posted', 15), ('events', 15), ('painted', 5), ('selected_after', 1)):
+            v = inter.get(key)
+            if not isinstance(v, int) or v < least:
+                probs.append('interaction %s %r < %d' % (key, v, least))
+        dyaw = abs((inter.get('yaw_after_deg') or 0.0) - (inter.get('yaw_before_deg') or 0.0))
+        if dyaw < 5.0:
+            probs.append('interaction drag orbit did not change the yaw (%.3f -> %.3f deg)' % (inter.get('yaw_before_deg') or 0.0, inter.get('yaw_after_deg') or 0.0))
+        if not (inter.get('ortho_after_wheel_m') or 0.0) < (inter.get('ortho_before_m') or 0.0):
+            probs.append('interaction wheel zoom did not shrink the ortho height (%r -> %r)' % (inter.get('ortho_before_m'), inter.get('ortho_after_wheel_m')))
+        if inter.get('projection_after') == inter.get('projection_before') or inter.get('projection_after') != 'perspective':
+            probs.append('interaction key P did not toggle the projection (%r -> %r)' % (inter.get('projection_before'), inter.get('projection_after')))
+        if inter.get('legend_collapsed_after') == inter.get('legend_collapsed_before'):
+            probs.append('interaction key L did not toggle the legend (%r -> %r)' % (inter.get('legend_collapsed_before'), inter.get('legend_collapsed_after')))
+        if inter.get('state_hash_before') == inter.get('state_hash_after'):
+            probs.append('interaction did not change the canonical state hash')
         if host.get('mode') != 'window' or host.get('created') is not True:
             probs.append('host mode/created %r/%r %r' % (host.get('mode'), host.get('created'), host.get('create_error')))
         if host.get('format') not in ('rgba8unorm', 'bgra8unorm'):
@@ -2589,12 +2613,13 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         viewer['window_smoke'] = window_info
         whost = (window_info.get('summary') or {}).get('host') or {}
         counts_check(checks, 'P10-16',
-                     'P10-16 real window opens and presents (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop\'s display handle — the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), draws the model (>= 1 % saturated material pixels), equals sidecar window_rect_px == host size_px; events_seen >= 1 (the winit translator delivered events), frames_presented >= N, readback_ok; positive controls: a blank PNG, a chrome-only PNG (no model colours) and a truncated PNG are flagged by the same predicate; needs the interactive desktop session the harness runs in (a locked/headless session fails typed `cannot open window`, never fakes a frame)',
-                     'exit %d in %d ms; painted %r requested %r events %r; host format %r presented_copy %r frames_presented %r skips %r readback_ok %r dpi_scale %r size %r; PNG %r; controls blank=%r chrome=%r truncated=%r; problems %s' % (
+                     'P10-16 real window opens, presents AND interacts (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop\'s display handle — the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, then posts REAL Win32 input messages to the window HWND (host `scarpa_viewer_window_input` -> PostMessageW -> winit\'s wndproc -> the translator -> handle_event): the FIRST LEFT-DRAG ORBIT (WM_LBUTTONDOWN, six WM_MOUSEMOVEs, WM_LBUTTONUP — the principal\'s crash case), a WM_MOUSEWHEEL zoom, keys P and L (WM_KEYDOWN/WM_CHAR/WM_KEYUP) and a left click, pumping and painting real frames between them, and asserts the view and state changed (yaw +>= 5 deg, ortho height shrinks, projection -> perspective, legend toggles, a selection, state hash differs, post_errors 0); reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), draws the model (>= 1 % saturated material pixels), equals sidecar window_rect_px == host size_px; events_seen >= 1, frames_presented >= N, readback_ok; positive controls: a blank PNG, a chrome-only PNG (no model colours) and a truncated PNG are flagged by the same predicate; needs the interactive desktop session the harness runs in (a locked/headless session fails typed `cannot open window`, never fakes a frame)',
+                     'exit %d in %d ms; painted %r requested %r events %r; interaction %s; host format %r presented_copy %r frames_presented %r skips %r readback_ok %r dpi_scale %r size %r; PNG %r; controls blank=%r chrome=%r truncated=%r; problems %s' % (
                          window_info.get('exit'), window_info.get('ms'),
                          (window_info.get('summary') or {}).get('frames_painted'),
                          (window_info.get('summary') or {}).get('frames_requested'),
                          (window_info.get('summary') or {}).get('events_seen'),
+                         {k: (window_info.get('summary') or {}).get('interaction', {}).get(k) for k in ('ok', 'posted', 'post_errors', 'events', 'painted', 'yaw_before_deg', 'yaw_after_deg', 'ortho_before_m', 'ortho_after_wheel_m', 'projection_before', 'projection_after', 'legend_collapsed_before', 'legend_collapsed_after', 'selected_after')},
                          whost.get('format'), whost.get('presented_copy'), whost.get('frames_presented'),
                          whost.get('present_skips'), whost.get('readback_ok'), whost.get('dpi_scale'), whost.get('size_px'),
                          window_info.get('png_stats'), window_info.get('control_blank_flagged'),
