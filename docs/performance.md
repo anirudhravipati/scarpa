@@ -884,11 +884,13 @@ baseline, but ≈ 48 s above the target.
 **What changed.** `scripts/design-eval.py` runs the independent subprocess
 work through one bounded worker pool (`--jobs N`, default 8; `1` = the serial
 harness) and overlaps the viewer long poles (the 40 WARP captures, the 13
-scripted runs, the pick and linework DLL benches, the RQ-171 frame bench)
-with the Phase 9 stages on a priority pool. The safe schedule runs P10-03
-perf and P10-13 pick quiet at t = 0 (an opt-in `--perf-overlap` experiment
-that put the pick beside the scripted poles failed once at 16.727 ms p95 —
-not adopted); parity and RQ-171 run on the RTX thread during the pool. Two
+scripted runs, the parity captures, the linework DLL bench and the RQ-171
+frame bench) with the Phase 9 stages on a priority pool. The safe schedule
+runs P10-03 perf and P10-13 pick quiet at t = 0 (an opt-in `--perf-overlap`
+experiment that put the pick beside the scripted poles failed once at
+16.727 ms p95 — not adopted; with the flag the focused scenarios are held
+back until perf and pick finish); parity and RQ-171 run on the RTX thread
+during the pool. Two
 hangs found while measuring were fixed: a `dom_metrics` wait that outlived a
 dead Edge process (now stops on `proc.poll()`, 120 s deadline, one retry on a
 fresh profile) and a `--watchdog` Timer that kept the interpreter alive after
@@ -898,22 +900,25 @@ Pillow reference: `png-diff`, `highlight-count`, `palette-counts`,
 `grey-indicator`, `text-ink`, `svg-colour-scan`) when `build/evalkit.exe`
 (or `tools/evalkit/target/release/evalkit.exe`) exists; `--reference-python`
 (PS: `-ReferencePython`) forces the pure-Python kernels. Every evalkit call is
-`evalkit <sub> req.json resp.json`; on any error the harness prints one
+`evalkit <sub> req.json resp.json`; on any error (nonzero exit, missing or
+invalid JSON, or a response missing a required key) the harness prints one
 warning and runs the Python kernel, so the native path cannot turn a passing
 kernel into a failure. `report.json timing.evalkit` records calls, fallbacks
-and ms.
+and ms. A `-Only` run records its selected ids in `header.only`; a full run's
+report has no such key.
 
 **Before → after (full run, same 58 checks).**
 
 | Run | Commit | Pool | Checks | Wall |
 | --- | --- | ---: | --- | ---: |
-| baseline eval-final4 | 1147d48 (PR #26 head) | serial | 58/58 | ≈ 510 s (Phase 9 122 s, Viewer 380 s) |
+| baseline eval-final4 | 1147d48 (PR #26 head) | serial | 58/58 | ≈ 510 s (Phase 9 122 s, Viewer 380 s) — cited from the measurement record (eval-final4, out dir no longer on disk), not re-measured here |
 | Chief post-merge quiet baseline | 20f575e1 (main) | serial | 59/59 incl. `-SensitivityProbe` | 594 s |
 | W1 stage-by-stage pool | 20f575e + W1 branch | 12 | 58/58 | 254.7 s |
 | W1 overlap attempt 1 | 20f575e + W1 branch | 12 | 56/58 — P10-03 failed under full CPU overlap (S1 p95 38.5 / S6 25.5 ms) | 195.3 s |
 | W1 overlap attempt 2 | 20f575e + W1 branch | 12 | 58/58 | 166.4 s |
 | W1 priority-pool overlap | 20f575e + W1 branch | 12 | 58/58 | 145.5 s |
 | W1 priority-pool, tuned | 20f575e + W1 branch | 12 / 10 | 58/58 | 134.4 s / 125.6 s |
+| W1 overlap schedule, pool 8 (before the safe schedule) | 20f575e + W1 branch | 8 | 58/58 | 110.9 s (110 871 ms) |
 | W1 final default (safe schedule) | 20f575e + W1 branch (`216b66e`) | 8 | 58/58 | 108.0 s |
 | **proof, native evalkit (default)** | **a6e561c** | 8 | **58/58** | **115.4 s** (115 386 ms; evalkit 90 calls, 5 413 ms, 0 fallbacks) |
 | **proof, `--reference-python`** | **a6e561c** (same exe) | 8 | **58/58** | **116.9 s** (116 851 ms; evalkit calls 0) |
@@ -962,15 +967,33 @@ subprocess wall min/med/max, indicative on the same shared host — see
 the 3200×2000 DPR-2 pair. `pdf-vector-equality` is not ported.
 
 **Equality proof** (same commit `a6e561c`, same exe and DLL, same pool; the
-two proof runs above; `scripts/eval-report-compare.py` masks only declared
-timing keys and timing figures inside strings): **58 of 58 check rows equal**
-(54 equal, 4 timing-only: P10-03, P10-12, P10-13, P10-15 — only timing
-figures differ), 240 timing-only fields outside the checks, `report.md`
-161 vs 161 lines with 24 timing-only lines, **0 non-timing differences**;
-exit 0. The P10-03 and P10-13 observed strings are clause-free in both runs
-(both ran quiet at t = 0). Two-run proofs hold in both: P9-14 145/145,
-P10-09 0 differences and 17 goldens 0 problems, P10-15 byte-identical True.
-Comparator self-test: 8 assertions, 0 failed.
+two proof runs above). `scripts/eval-report-compare.py` masks ONLY declared
+timing keys and timing figures inside the check rows' `observed` / `evidence`
+strings (and the report.md timing columns); `id`, `requirement`, `expected`,
+`tolerance` and `result` are compared literally, so a changed threshold
+(e.g. 16.7 → 17.5 ms in P10-03/P10-13 expected or tolerance) would be a
+DIFF. Result: **58 of 58 check rows equal** (54 equal, 4 timing-only:
+P10-03, P10-12, P10-13, P10-15 — only timing figures differ), 0 DIFF in the
+checks, `report.md` 161 vs 161 lines with 24 timing-only lines, 0 DIFF.
+**Outside the check rows the only differences are the two RQ-171 artefact
+`met` booleans** (5M p95 26.2 vs 45.6 ms → `met` true vs false; 10k
+first-frame 1135.6 vs 736.7 ms → false vs true): RQ-171 is a recorded
+artefact, not a pass/fail check, and its `met` is derived from a timing
+measurement on a shared host — the default comparison reports them as
+non-timing differences (RESULT: DIFFERENT, 2 differences, exit 1, the truth);
+with `--ignore-rq171-artefact-met` (only those two booleans masked) the same
+comparison reports EQUAL, 0 non-timing differences, exit 0 (both outputs in
+`docs/design-eval/harness-speed/compare.txt`). The P10-03 and P10-13
+observed strings are clause-free in both runs (both ran quiet at t = 0).
+Two-run proofs hold in both: P9-14 145/145, P10-09 0 differences and 17
+goldens 0 problems, P10-15 byte-identical True. Comparator self-test: 31
+assertions, 0 failed (17 on the committed report, which has no `report.md`) —
+including threshold changes in expected/tolerance/requirement → DIFFERENT,
+a flipped RQ-171 `met` → DIFFERENT unless the flag, `pick_latency_frames_max`
+compared exactly. Against the gate report (native run at `e6dfe59`) with
+`--ignore-header --ignore-rq171-artefact-met` (header fields and RQ-171
+`met` only — never a check field): 58/58 rows, 0 DIFF
+(`docs/design-eval/harness-speed/gate-compare.txt`).
 
 **`-Only` spot runs** (commit `c4423a2`, pool 12, inline path, GPU quiet;
 native vs `--reference-python`):

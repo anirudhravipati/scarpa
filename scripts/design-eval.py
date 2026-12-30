@@ -281,7 +281,9 @@ def use_native():
 
 def evalkit_call(sub, req):
     """Run `evalkit <sub> req.json resp.json` and return the response dict, or
-    None on any error — the caller then runs the pure-Python kernel."""
+    None on any error — a nonzero exit, a missing response, invalid JSON, or a
+    response whose shape this harness does not recognise (evalkit_shape_ok) —
+    the caller then runs the pure-Python kernel."""
     if not use_native():
         return None
     t0 = time.time()
@@ -307,9 +309,12 @@ def evalkit_call(sub, req):
         else:
             with open(resp_path, encoding='utf-8') as fh:
                 resp = json.load(fh)
-            with _EVALKIT_LOCK:
-                EVALKIT['ms'] += int((time.time() - t0) * 1000)
-            return resp
+            if not evalkit_shape_ok(sub, req, resp):
+                err = 'malformed response (missing or mistyped key)'
+            else:
+                with _EVALKIT_LOCK:
+                    EVALKIT['ms'] += int((time.time() - t0) * 1000)
+                return resp
     except Exception as exc:  # noqa: BLE001 — any failure falls back to Python
         err = '%s' % exc
     finally:
@@ -326,6 +331,58 @@ def evalkit_call(sub, req):
     if first:
         print('design-eval: evalkit %s failed (%s) — falling back to the Python kernel' % (sub, err))
     return None
+
+
+EVALKIT_REQUIRED = {
+    'png-diff': ('changed', 'total', 'pct', 'boxes'),
+    'highlight-count': ('mask_px', 'differing', 'inside_colour_mask_plus1', 'outside_mask_plus2', 'inside_share'),
+    'palette-counts': ('counts',),
+    'grey-indicator': ('count',),
+    'text-ink': ('ink',),
+    'svg-colour-scan': ('fill_colours', 'stroke_counts'),
+}
+
+
+def evalkit_shape_ok(sub, req, resp):
+    """True when a decoded evalkit response has the keys and types the
+    harness reads for `sub` (the six schemas of tools/evalkit/README.md); for
+    the batched calls every requested id must be answered. A response this
+    check rejects is treated like any other evalkit failure: evalkit_call
+    returns None and the caller runs the Python kernel."""
+    if not isinstance(resp, dict):
+        return False
+    for k in EVALKIT_REQUIRED.get(sub, ()):
+        if k not in resp:
+            return False
+    if sub == 'png-diff':
+        if not isinstance(resp['boxes'], list) or not isinstance(resp['changed'], int) or not isinstance(resp['total'], int):
+            return False
+        if resp.get('size_mismatch'):
+            if not (isinstance(resp.get('size_a'), list) and isinstance(resp.get('size_b'), list)):
+                return False
+    elif sub == 'palette-counts':
+        if not isinstance(resp['counts'], dict):
+            return False
+        for mat in req.get('materials', []):
+            if mat[0] not in resp['counts']:
+                return False
+    elif sub == 'grey-indicator':
+        if not isinstance(resp['count'], int):
+            return False
+    elif sub == 'text-ink':
+        if not isinstance(resp['ink'], dict):
+            return False
+        for item in req.get('items', []):
+            if item['id'] not in resp['ink']:
+                return False
+    elif sub == 'svg-colour-scan':
+        if not (isinstance(resp['fill_colours'], list) and isinstance(resp['stroke_counts'], dict)):
+            return False
+    elif sub == 'highlight-count':
+        for k in EVALKIT_REQUIRED['highlight-count']:
+            if not isinstance(resp[k], (int, float)) or isinstance(resp[k], bool):
+                return False
+    return True
 
 
 def evalkit_summary():
@@ -1665,7 +1722,10 @@ def start_viewer_background(out, exe, pool, sections, perf_overlap=False):
 
     def scripted():
         with timed(sections, 'viewer_scripted'):
-            return viewer_scripted_job(out, exe, pool, submitted_event=submitted, go_event=go)
+            # E1 (--perf-overlap): the focused scenarios must NOT join while
+            # perf and pick run; go is set only after both are done.
+            return viewer_scripted_job(out, exe, pool, submitted_event=submitted, go_event=go,
+                                       go_timeout=None if perf_overlap else 5.0)
 
     scripted_job = None
     if perf_overlap:
@@ -1735,7 +1795,7 @@ def viewer_capture(exe, dirpath, st, adapter='cpu', frames=None, prefix='', stat
     return rec
 
 
-def viewer_scripted_job(out, exe, pool, submitted_event=None, go_event=None):
+def viewer_scripted_job(out, exe, pool, submitted_event=None, go_event=None, go_timeout=5.0):
     """Scripted mode (`scarpa view BUILDING VIEW --script FILE --out DIR`):
     two runs byte-identical, per-step observers (canonical state, measured
     layout, pick, event log, offscreen shot + sidecar), expects pass, the
@@ -1743,8 +1803,9 @@ def viewer_scripted_job(out, exe, pool, submitted_event=None, go_event=None):
     The 13 `scarpa view --script` processes go through `pool`: a full run
     submits the long poles (smoke-a, smoke-b, fit-reset — the ~30 s runs)
     first at priority 0, sets `submitted_event`, waits for `go_event` (the
-    main thread has queued its own stages) and only then queues the focused
-    scenarios at priority 1."""
+    main thread has queued its own stages; at most `go_timeout` seconds, or
+    until set when go_timeout is None — the --perf-overlap path) and only
+    then queues the focused scenarios at priority 1."""
     office_b = 'examples/office-archetype.scarpa.json'
     script_dir = 'examples/design-eval/viewer/scripts'
     smoke_script = os.path.join(script_dir, 'smoke.scenario.json')
@@ -1799,7 +1860,7 @@ def viewer_scripted_job(out, exe, pool, submitted_event=None, go_event=None):
     if submitted_event is not None:
         submitted_event.set()
     if go_event is not None:
-        go_event.wait(5.0)
+        go_event.wait(go_timeout)
     rest_futs = pool.submit([(lambda tag=tag, scenario=scenario: run_one(tag, scenario)) for tag, scenario in rest_plan], priority=1)
     script_res = dict(zip([t for t, _s in poles_plan + rest_plan], pool.wait(pole_futs) + pool.wait(rest_futs)))
 
@@ -4328,6 +4389,8 @@ def main():
     ap.add_argument('--watchdog', type=int, default=int(os.environ.get('DESIGN_EVAL_WATCHDOG_S', '0') or 0),
                     help='wall-clock guard in seconds: dump every thread stack and exit 3 if the run is still going')
     args = ap.parse_args()
+    if args.jobs < 1:
+        ap.error('--jobs must be 1 or more (got %d; 1 = the serial harness, 8 is the default pool)' % args.jobs)
     if args.watchdog > 0:
         import faulthandler
         def _watchdog_fire():
@@ -4390,6 +4453,10 @@ def main():
         'font_resolved': "'Segoe UI' (pinned stack first family; system font, no downloads)",
         'python': sys.version.split()[0],
     }
+    # A -Only run records which check ids it was limited to (`only`); a full
+    # run's header carries no `only` key, so its shape is unchanged.
+    if only_ids:
+        header['only'] = list(only_ids)
     try:
         from PIL import __version__ as pil_version
         header['pillow'] = pil_version

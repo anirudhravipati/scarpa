@@ -3,8 +3,10 @@
 # Usage:
 #   pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out [-Commit <sha>] [-UpdateGoldens] [-SkipBuild] [-SkipViewerBuild] [-SensitivityProbe] [-Jobs <n>] [-Only <id,id,...>] [-ReferencePython] [-EvalKit <path>]
 #
-# -Jobs is the worker pool size for independent subprocess work (default 8:
-# best measured full-run wall, 111.6 s; 1 is the serial harness). -Only runs just the stages the named check ids need
+# -Jobs is the worker pool size for independent subprocess work (default 8 —
+# measured full-run wall at this schedule 108.0 s quiet default on the W1 branch,
+# 115.4 s native and 116.9 s reference-python on the proof commit; 1 is the serial
+# harness; 0 or less is rejected). -Only runs just the stages the named check ids need
 # and writes a report with only those rows (python design-eval.py --only-list
 # lists every id and its stages). -ReferencePython passes --reference-python:
 # the pure-Python pixel kernels for every evalkit call site (the reference
@@ -40,6 +42,7 @@ param(
     [string]$EvalKit = ''
 )
 $ErrorActionPreference = 'Stop'
+if ($Jobs -lt 1) { throw "-Jobs must be 1 or more (got $Jobs); 1 is the serial harness, 8 is the default pool" }
 $root = Split-Path -Parent $PSScriptRoot
 $env:Path = "$env:USERPROFILE\.cargo\bin;C:\Program Files\LLVM\bin;$env:LOCALAPPDATA\Programs\Blood\bin;$env:Path"
 $exe = Join-Path $root 'build\scarpa-phase10.exe'
