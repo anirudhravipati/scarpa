@@ -1384,6 +1384,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 probs.append('smoke artefact missing: %s' % n)
         if not probs:
             d = a['dir']
+            want_item = 'wall-s-l4/s1/cut/a0+/section-layer/precast-concrete/0/0'
             summary = read_json(d, 'summary.json')
             info['smoke'] = {k: summary.get(k) for k in ('frames_used', 'sync_waits', 'fence_waits', 'picks_requested', 'picks_resolved', 'closed', 'steps', 'expects_checked')}
             info['identical'] = a['files'] == b['files']
