@@ -1,0 +1,22 @@
+[package]
+name = "evalkit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "evalkit"
+path = "src/lib.rs"
+
+[[bin]]
+name = "evalkit"
+path = "src/main.rs"
+
+[dependencies]
+# Only crates already present in the local cargo registry cache (same versions
+# as viewer/Cargo.lock): png 0.18.1, serde_json 1.0.157 (preserve_order).
+png = "0.18"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = 3
