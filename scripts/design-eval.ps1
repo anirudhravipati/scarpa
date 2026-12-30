@@ -1,12 +1,16 @@
 # Scarpa deterministic design-eval harness (Phase 9 drawing surfaces + Phase 10 viewer).
 #
 # Usage:
-#   pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out [-Commit <sha>] [-UpdateGoldens] [-SkipBuild] [-SkipViewerBuild] [-SensitivityProbe] [-Jobs <n>] [-Only <id,id,...>]
+#   pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out [-Commit <sha>] [-UpdateGoldens] [-SkipBuild] [-SkipViewerBuild] [-SensitivityProbe] [-Jobs <n>] [-Only <id,id,...>] [-ReferencePython] [-EvalKit <path>]
 #
 # -Jobs is the worker pool size for independent subprocess work (default 12;
 # 1 is the serial harness). -Only runs just the stages the named check ids need
 # and writes a report with only those rows (python design-eval.py --only-list
-# lists every id and its stages).
+# lists every id and its stages). -ReferencePython passes --reference-python:
+# the pure-Python pixel kernels for every evalkit call site (the reference
+# path). -EvalKit passes --evalkit <path>; without it the harness uses
+# build\evalkit.exe when it exists, else tools\evalkit\target\release\evalkit.exe
+# (built offline by this script when missing and -SkipBuild is not set).
 #
 # Builds the Rust viewer backend (`scripts/build-viewer.ps1` -> build/scarpa_viewer.dll
 # + viewer/lib/scarpa_viewer.lib), then the native CLI with the documented Blood
@@ -31,7 +35,9 @@ param(
     [switch]$SkipViewerBuild,
     [switch]$SensitivityProbe,
     [int]$Jobs = 12,
-    [string]$Only = ''
+    [string]$Only = '',
+    [switch]$ReferencePython,
+    [string]$EvalKit = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -49,6 +55,15 @@ if (-not $SkipBuild) {
         & blood build -o $exe 2>&1 | Select-Object -Last 1
         if ($LASTEXITCODE -ne 0) { throw 'blood build failed' }
     } finally { Pop-Location }
+    # evalkit (RQ-182 native kernels) is built offline when the release binary
+    # is not there yet; scripts/design-eval.py picks build\evalkit.exe by default.
+    $ek = Join-Path $root 'build\evalkit.exe'
+    if (-not (Test-Path $ek) -and (Test-Path (Join-Path $root 'tools\evalkit\Cargo.toml'))) {
+        & cargo build --release --offline --manifest-path (Join-Path $root 'tools\evalkit\Cargo.toml') 2>&1 | Select-Object -Last 1
+        if ($LASTEXITCODE -ne 0) { throw 'evalkit cargo build failed' }
+        New-Item -ItemType Directory -Force (Join-Path $root 'build') | Out-Null
+        Copy-Item (Join-Path $root 'tools\evalkit\target\release\evalkit.exe') $ek -Force
+    }
 }
 if (-not (Test-Path $exe)) { throw "missing executable $exe" }
 if (-not (Test-Path $dll)) { throw "missing viewer DLL $dll — run scripts/build-viewer.ps1" }
@@ -68,6 +83,8 @@ if ($UpdateGoldens) { $pyArgs += '--update-goldens' }
 if ($SensitivityProbe) { $pyArgs += '--sensitivity-probe' }
 if ($Jobs -gt 0) { $pyArgs += @('--jobs', [string]$Jobs) }
 if (-not [string]::IsNullOrEmpty($Only)) { $pyArgs += @('--only', $Only) }
+if ($ReferencePython) { $pyArgs += '--reference-python' }
+if (-not [string]::IsNullOrEmpty($EvalKit)) { $pyArgs += @('--evalkit', $EvalKit) }
 try {
     & python @pyArgs
     $code = $LASTEXITCODE

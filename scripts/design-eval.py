@@ -246,6 +246,93 @@ def run(cmd, cwd=None, timeout=300):
     return proc, int((time.time() - t0) * 1000)
 
 
+# ------------------------------------------------- evalkit native kernels ---
+# RQ-182: the pixel kernels of this harness are ported, bit-identically to the
+# Pillow reference, to tools/evalkit (Rust). `--evalkit PATH` names the binary;
+# by default build/evalkit.exe is used when it exists, else
+# tools/evalkit/target/release/evalkit.exe. `--reference-python` forces the
+# pure-Python kernels for every call site (the unchanged reference path).
+# Every call goes through evalkit_call(): on any error (missing binary, nonzero
+# exit, bad response) it returns None, prints one warning line, and the caller
+# runs the Python kernel instead, so the native path can never turn a passing
+# pixel kernel into a harness failure.
+EVALKIT = {'exe': '', 'reference_python': False, 'tmp': '', 'calls': 0, 'fallbacks': 0, 'ms': 0, 'warned': 0}
+_EVALKIT_LOCK = threading.Lock()
+
+
+def evalkit_resolve(path_arg):
+    """The evalkit exe for this run: --evalkit PATH if given, else
+    <repo>/build/evalkit.exe, else <repo>/tools/evalkit/target/release/evalkit.exe."""
+    if path_arg:
+        return os.path.abspath(path_arg)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for cand in (os.path.join(root, 'build', 'evalkit.exe'),
+                 os.path.join(root, 'tools', 'evalkit', 'target', 'release', 'evalkit.exe')):
+        if os.path.exists(cand):
+            return cand
+    return ''
+
+
+def use_native():
+    """True when the native evalkit kernels are used for this run."""
+    return (not EVALKIT['reference_python']) and bool(EVALKIT['exe']) and os.path.exists(EVALKIT['exe'])
+
+
+def evalkit_call(sub, req):
+    """Run `evalkit <sub> req.json resp.json` and return the response dict, or
+    None on any error — the caller then runs the pure-Python kernel."""
+    if not use_native():
+        return None
+    t0 = time.time()
+    with _EVALKIT_LOCK:
+        EVALKIT['calls'] += 1
+        seq = EVALKIT['calls']
+    tmp = os.path.join(EVALKIT['tmp'], '%s-%d' % (sub, seq))
+    req_path = tmp + '.req.json'
+    resp_path = tmp + '.resp.json'
+    err = ''
+    try:
+        os.makedirs(EVALKIT['tmp'], exist_ok=True)
+        with open(req_path, 'w', encoding='utf-8') as fh:
+            json.dump(req, fh)
+        if os.path.exists(resp_path):
+            os.remove(resp_path)
+        proc = subprocess.run([EVALKIT['exe'], sub, req_path, resp_path],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        if proc.returncode != 0:
+            err = 'exit %d: %s' % (proc.returncode, proc.stderr.decode('utf-8', 'replace').strip()[:300])
+        elif not os.path.exists(resp_path):
+            err = 'no response file'
+        else:
+            with open(resp_path, encoding='utf-8') as fh:
+                resp = json.load(fh)
+            with _EVALKIT_LOCK:
+                EVALKIT['ms'] += int((time.time() - t0) * 1000)
+            return resp
+    except Exception as exc:  # noqa: BLE001 — any failure falls back to Python
+        err = '%s' % exc
+    finally:
+        for p in (req_path, resp_path):
+            try:
+                if os.path.exists(p):
+                    os.remove(p)
+            except OSError:
+                pass
+    with _EVALKIT_LOCK:
+        EVALKIT['fallbacks'] += 1
+        first = EVALKIT['warned'] == 0
+        EVALKIT['warned'] += 1
+    if first:
+        print('design-eval: evalkit %s failed (%s) — falling back to the Python kernel' % (sub, err))
+    return None
+
+
+def evalkit_summary():
+    return {'exe': EVALKIT['exe'], 'reference_python': EVALKIT['reference_python'],
+            'native': use_native(), 'calls': EVALKIT['calls'],
+            'fallbacks': EVALKIT['fallbacks'], 'ms': EVALKIT['ms']}
+
+
 class Pool:
     """Bounded worker pool for the harness's independent subprocess work.
 
@@ -811,6 +898,15 @@ def parity_sensitivity_probe(out, metrics, name, grid_w=3508, grid_h=2480, thres
 
 def diff_png_pure(a_path, b_path, out_diff):
     """Pixel diff with Pillow only: changed = any channel differs by > tol."""
+    if use_native():
+        req = {'a': a_path, 'b': b_path}
+        if out_diff:
+            req['diff_out'] = out_diff
+        resp = evalkit_call('png-diff', req)
+        if resp is not None:
+            if resp.get('size_mismatch'):
+                return {'size_mismatch': True, 'size_a': list(resp['size_a']), 'size_b': list(resp['size_b']), 'changed': -1, 'total': -1}
+            return {'changed': resp['changed'], 'total': resp['total'], 'pct': resp['pct'], 'boxes': [[int(v) for v in b] for b in resp['boxes']]}
     Image = pillow()
     from PIL import ImageChops
     a = Image.open(a_path).convert('RGB')
@@ -1064,6 +1160,15 @@ def viewer_png_diff(a_path, b_path, tol=2, exclude=None):
     overlays drawn over the viewport (legend panel, tooltip) that the golden did
     not contain; pixels inside them are not compared (they are covered by their
     own committed legend-region golden instead)."""
+    if use_native():
+        req = {'a': a_path, 'b': b_path, 'tol': tol}
+        if exclude:
+            req['exclude'] = [list(r) for r in exclude]
+        resp = evalkit_call('png-diff', req)
+        if resp is not None:
+            if resp.get('size_mismatch'):
+                return (-1, -1, 100.0, [list(resp['size_a']), list(resp['size_b'])])
+            return (resp['changed'], resp['total'], resp['pct'], [[int(v) for v in b] for b in resp['boxes']])
     Image = pillow()
     from PIL import ImageChops, ImageDraw
     a = Image.open(a_path).convert('RGB')
@@ -1824,6 +1929,42 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             def text_ink_problems(png_path, layout, dpr):
                 """Every text run with ink must have at least one rendered pixel inside
                 its measured rect that differs from the backing colour."""
+                if use_native():
+                    # One batched evalkit text-ink call per capture: the kernel counts
+                    # the ink pixels of every text run that passes the same pre-filter
+                    # (non-blank text, rect w,h >= 0.5) in the same clipped box; the
+                    # `ink < 1` problems and the controls stay here in Python.
+                    Image = pillow()
+                    im = Image.open(png_path).convert('RGB')
+                    items = []
+                    order = []
+                    for t in layout['texts']:
+                        if not t['text'].strip():
+                            continue
+                        key = None
+                        if t['rect_px'][2] >= 0.5 and t['rect_px'][3] >= 0.5:
+                            bg = viewer_rgb(viewer_text_backing(layout, t['id']))
+                            x0 = max(0, int(math.floor(t['rect_px'][0] * dpr)) - 1)
+                            y0 = max(0, int(math.floor(t['rect_px'][1] * dpr)) - 1)
+                            x1 = min(im.size[0], int(math.ceil((t['rect_px'][0] + t['rect_px'][2]) * dpr)) + 1)
+                            y1 = min(im.size[1], int(math.ceil((t['rect_px'][1] + t['rect_px'][3]) * dpr)) + 1)
+                            col = viewer_rgb(t['colour'])
+                            key = 't%d' % len(items)
+                            items.append({'id': key, 'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1,
+                                          'bg': list(bg), 'col': list(col)})
+                        order.append(key)
+                    resp = evalkit_call('text-ink', {'png': png_path, 'items': items}) if items else None
+                    if resp is not None:
+                        ink_map = resp['ink']
+                        probs = []
+                        k = 0
+                        for t in layout['texts']:
+                            if not t['text'].strip():
+                                continue
+                            key = order[k]; k += 1
+                            if (ink_map.get(key, 0) if key is not None else 0) < 1:
+                                probs.append('text %s has no rendered ink inside its measured rect' % t['id'])
+                        return probs
                 Image = pillow()
                 im = Image.open(png_path).convert('RGB')
                 probs = []
@@ -2233,8 +2374,6 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 want_by_mat = {}
                 for m, (hx, _slot) in zip(mats, pal):
                     want_by_mat[m] = viewer_rgb(hx)
-                Image = pillow()
-                im = Image.open(r['png']).convert('RGB')
                 vp = layout_viewport_rect(r['layout'])
                 dpr = r['dpr']
                 overlays = viewport_overlays(r)
@@ -2242,16 +2381,27 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 vx1 = int(round((vp[0] + vp[2]) * dpr)); vy1 = int(round((vp[1] + vp[3]) * dpr))
                 ex = [(int(math.floor((vp[0] + x) * dpr)) - 1, int(math.floor((vp[1] + y) * dpr)) - 1,
                        int(math.ceil((vp[0] + x + w) * dpr)) + 1, int(math.ceil((vp[1] + y + h) * dpr)) + 1) for (x, y, w, h) in overlays]
-                from PIL import ImageDraw
-                crop = im.crop((vx0, vy0, vx1, vy1))
-                draw = ImageDraw.Draw(crop)
-                for (x0, y0, x1, y1) in ex:
-                    draw.rectangle([max(0, x0 - vx0), max(0, y0 - vy0), min(crop.size[0] - 1, x1 - 1 - vx0), min(crop.size[1] - 1, y1 - 1 - vy0)], fill=(255, 0, 255))
-                counts = {m: 0 for m in mats}
-                for (n, c) in crop.getcolors(1 << 24):
-                    for m, want in want_by_mat.items():
-                        if abs(c[0] - want[0]) <= 2 and abs(c[1] - want[1]) <= 2 and abs(c[2] - want[2]) <= 2:
-                            counts[m] += n
+                counts = None
+                if use_native():
+                    native_pal = evalkit_call('palette-counts', {
+                        'png': r['png'], 'viewport': [vx0, vy0, vx1, vy1],
+                        'exclusions': [list(e) for e in ex],
+                        'materials': [[m, want[0], want[1], want[2]] for m, want in want_by_mat.items()]})
+                    if native_pal is not None:
+                        counts = {m: native_pal['counts'].get(m, 0) for m in mats}
+                if counts is None:
+                    Image = pillow()
+                    im = Image.open(r['png']).convert('RGB')
+                    from PIL import ImageDraw
+                    crop = im.crop((vx0, vy0, vx1, vy1))
+                    draw = ImageDraw.Draw(crop)
+                    for (x0, y0, x1, y1) in ex:
+                        draw.rectangle([max(0, x0 - vx0), max(0, y0 - vy0), min(crop.size[0] - 1, x1 - 1 - vx0), min(crop.size[1] - 1, y1 - 1 - vy0)], fill=(255, 0, 255))
+                    counts = {m: 0 for m in mats}
+                    for (n, c) in crop.getcolors(1 << 24):
+                        for m, want in want_by_mat.items():
+                            if abs(c[0] - want[0]) <= 2 and abs(c[1] - want[1]) <= 2 and abs(c[2] - want[2]) <= 2:
+                                counts[m] += n
                 palette_pixels[sid] = {m: counts[m] for m in mats}
             # A material the renderer draws (>= 1 palette pixel in a view) must have
             # >= 20 interior palette pixels in that view; a material with 0 drawn
@@ -2466,103 +2616,119 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             # item's flat fill colour in S1.
             highlight = {'differing': 0, 'inside_colour_mask_plus1': 0, 'outside': 0, 'mask_px': 0}
             if s1 and hover_rec and s1['png'] and hover_rec['png'] and hover_rec['manifest'] and hover_rec['manifest'].get('pick'):
-                Image = pillow()
-                a = Image.open(s1['png']).convert('RGB')
-                b = Image.open(hover_rec['png']).convert('RGB')
-                if a.size == b.size:
-                    pick = hover_rec['manifest']['pick']
-                    want = expected_colour_for(hover_rec['building_json'], pick)
-                    pa = a.load()
-                    pb = b.load()
-                    W, H = a.size
-                    vp1 = layout_viewport_rect(s1['layout'])
-                    vp5 = layout_viewport_rect(hover_rec['layout'])
-                    dpr = s1['dpr']
-                    vx0 = int(round(vp1[0] * dpr)); vy0 = int(round(vp1[1] * dpr))
-                    vx1 = int(round((vp1[0] + vp1[2]) * dpr)); vy1 = int(round((vp1[1] + vp1[3]) * dpr))
+                pick = hover_rec['manifest']['pick']
+                want = expected_colour_for(hover_rec['building_json'], pick)
+                vp1 = layout_viewport_rect(s1['layout'])
+                dpr = s1['dpr']
+                vx0 = int(round(vp1[0] * dpr)); vy0 = int(round(vp1[1] * dpr))
+                vx1 = int(round((vp1[0] + vp1[2]) * dpr)); vy1 = int(round((vp1[1] + vp1[3]) * dpr))
 
-                    def overlay_rects_phys(rec):
-                        out = []
-                        for reg in rec['layout']['regions']:
-                            if reg['id'] in ('legend', 'tooltip'):
-                                rx = reg['rect_px']
-                                out.append((int(math.floor(rx[0] * dpr)) - 1, int(math.floor(rx[1] * dpr)) - 1,
-                                            int(math.ceil((rx[0] + rx[2]) * dpr)) + 1, int(math.ceil((rx[1] + rx[3]) * dpr)) + 1))
-                        return out
+                def overlay_rects_phys(rec):
+                    out = []
+                    for reg in rec['layout']['regions']:
+                        if reg['id'] in ('legend', 'tooltip'):
+                            rx = reg['rect_px']
+                            out.append((int(math.floor(rx[0] * dpr)) - 1, int(math.floor(rx[1] * dpr)) - 1,
+                                        int(math.ceil((rx[0] + rx[2]) * dpr)) + 1, int(math.ceil((rx[1] + rx[3]) * dpr)) + 1))
+                    return out
 
-                    excluded = overlay_rects_phys(s1) + overlay_rects_phys(hover_rec)
+                excluded = overlay_rects_phys(s1) + overlay_rects_phys(hover_rec)
+                native_hl = None
+                if use_native() and want is not None:
+                    native_hl = evalkit_call('highlight-count', {
+                        'a': s1['png'], 'b': hover_rec['png'], 'want': list(want),
+                        'edge_ink': list(edge_ink), 'viewport': [vx0, vy0, vx1, vy1],
+                        'excluded': [list(r) for r in excluded]})
+                if native_hl is not None:
+                    if not native_hl.get('size_mismatch'):
+                        highlight = {'differing': native_hl['differing'], 'inside_colour_mask_plus1': native_hl['inside_colour_mask_plus1'],
+                                     'outside_mask_plus2': native_hl['outside_mask_plus2'], 'inside_share': native_hl['inside_share'],
+                                     'mask_px': native_hl['mask_px']}
+                        if highlight['differing'] == 0:
+                            pick_problems.append('S5 highlight: no pixel differs from S1')
+                        elif highlight['outside_mask_plus2'] > 0:
+                            pick_problems.append('S5 highlight: %d of %d differing pixels outside the picked element mask + 2 px (outline half-width 1 px + AA)' % (highlight['outside_mask_plus2'], highlight['differing']))
+                else:
+                    Image = pillow()
+                    a = Image.open(s1['png']).convert('RGB')
+                    b = Image.open(hover_rec['png']).convert('RGB')
+                    if a.size == b.size:
+                        pa = a.load()
+                        pb = b.load()
+                        W, H = a.size
+                        vp5 = layout_viewport_rect(hover_rec['layout'])
 
-                    def excluded_px(xx, yy):
-                        if not (vx0 <= xx < vx1 and vy0 <= yy < vy1):
-                            return True
-                        for (x0, y0, x1, y1) in excluded:
-                            if x0 <= xx < x1 and y0 <= yy < y1:
+                        def excluded_px(xx, yy):
+                            if not (vx0 <= xx < vx1 and vy0 <= yy < vy1):
                                 return True
-                        return False
-
-                    mask = [[False] * W for _ in range(H)]
-                    mask_px = 0
-                    for yy in range(H):
-                        if excluded_px(0, yy) and (yy < vy0 or yy >= vy1):
-                            continue
-                        for xx in range(W):
-                            if excluded_px(xx, yy):
-                                continue
-                            c = pa[xx, yy]
-                            # The element mask is the picked element's pixels: its flat
-                            # fill plus the feature-edge stroke pixels on its boundary
-                            # (same colour blended with the edge ink) — the id buffer
-                            # would mark both as the element.
-                            hit_mask = (c == want)
-                            if not hit_mask and viewer_diff_rgb(c, want) > 2:
-                                span = [want[k] - edge_ink[k] for k in range(3)]
-                                denom = sum(s * s for s in span)
-                                if denom > 0:
-                                    cov = sum((want[k] - c[k]) * span[k] for k in range(3)) / denom
-                                    if 0.15 <= cov <= 1.04 and all(abs(c[k] - (want[k] * (1.0 - cov) + edge_ink[k] * cov)) <= 4 for k in range(3)):
-                                        hit_mask = True
-                            if hit_mask:
-                                mask[yy][xx] = True
-                                mask_px += 1
-                    def near_mask(xx, yy, radius):
-                        for dy in range(-radius, radius + 1):
-                            ny = yy + dy
-                            if ny < 0 or ny >= H:
-                                continue
-                            for dx in range(-radius, radius + 1):
-                                nx = xx + dx
-                                if nx < 0 or nx >= W:
-                                    continue
-                                if mask[ny][nx]:
+                            for (x0, y0, x1, y1) in excluded:
+                                if x0 <= xx < x1 and y0 <= yy < y1:
                                     return True
-                        return False
+                            return False
 
-                    # The highlight is a fill tint over the element plus a 2 px hover
-                    # outline centred on its silhouette (and AA fringe). The contract's
-                    # "mask + 1 px" holds wherever the face is wider than the outline;
-                    # on faces 1-2 px wide the centred outline's outer AA fringe lands
-                    # 1 px beyond it, so the pass bound is mask + 2 px (outline
-                    # half-width 1 px + 1 px AA). The tighter within-mask+1 ratio is
-                    # still reported.
-                    diff_count = 0
-                    inside = 0
-                    outside = 0
-                    for yy in range(H):
-                        for xx in range(W):
-                            if excluded_px(xx, yy):
+                        mask = [[False] * W for _ in range(H)]
+                        mask_px = 0
+                        for yy in range(H):
+                            if excluded_px(0, yy) and (yy < vy0 or yy >= vy1):
                                 continue
-                            if pa[xx, yy] != pb[xx, yy]:
-                                diff_count += 1
-                                if near_mask(xx, yy, 1):
-                                    inside += 1
-                                elif not near_mask(xx, yy, 2):
-                                    outside += 1
-                    highlight = {'differing': diff_count, 'inside_colour_mask_plus1': inside, 'outside_mask_plus2': outside,
-                                 'inside_share': (100.0 * inside / diff_count) if diff_count else 0.0, 'mask_px': mask_px}
-                    if diff_count == 0:
-                        pick_problems.append('S5 highlight: no pixel differs from S1')
-                    elif outside > 0:
-                        pick_problems.append('S5 highlight: %d of %d differing pixels outside the picked element mask + 2 px (outline half-width 1 px + AA)' % (outside, diff_count))
+                            for xx in range(W):
+                                if excluded_px(xx, yy):
+                                    continue
+                                c = pa[xx, yy]
+                                # The element mask is the picked element's pixels: its flat
+                                # fill plus the feature-edge stroke pixels on its boundary
+                                # (same colour blended with the edge ink) — the id buffer
+                                # would mark both as the element.
+                                hit_mask = (c == want)
+                                if not hit_mask and viewer_diff_rgb(c, want) > 2:
+                                    span = [want[k] - edge_ink[k] for k in range(3)]
+                                    denom = sum(s * s for s in span)
+                                    if denom > 0:
+                                        cov = sum((want[k] - c[k]) * span[k] for k in range(3)) / denom
+                                        if 0.15 <= cov <= 1.04 and all(abs(c[k] - (want[k] * (1.0 - cov) + edge_ink[k] * cov)) <= 4 for k in range(3)):
+                                            hit_mask = True
+                                if hit_mask:
+                                    mask[yy][xx] = True
+                                    mask_px += 1
+                        def near_mask(xx, yy, radius):
+                            for dy in range(-radius, radius + 1):
+                                ny = yy + dy
+                                if ny < 0 or ny >= H:
+                                    continue
+                                for dx in range(-radius, radius + 1):
+                                    nx = xx + dx
+                                    if nx < 0 or nx >= W:
+                                        continue
+                                    if mask[ny][nx]:
+                                        return True
+                            return False
+
+                        # The highlight is a fill tint over the element plus a 2 px hover
+                        # outline centred on its silhouette (and AA fringe). The contract's
+                        # "mask + 1 px" holds wherever the face is wider than the outline;
+                        # on faces 1-2 px wide the centred outline's outer AA fringe lands
+                        # 1 px beyond it, so the pass bound is mask + 2 px (outline
+                        # half-width 1 px + 1 px AA). The tighter within-mask+1 ratio is
+                        # still reported.
+                        diff_count = 0
+                        inside = 0
+                        outside = 0
+                        for yy in range(H):
+                            for xx in range(W):
+                                if excluded_px(xx, yy):
+                                    continue
+                                if pa[xx, yy] != pb[xx, yy]:
+                                    diff_count += 1
+                                    if near_mask(xx, yy, 1):
+                                        inside += 1
+                                    elif not near_mask(xx, yy, 2):
+                                        outside += 1
+                        highlight = {'differing': diff_count, 'inside_colour_mask_plus1': inside, 'outside_mask_plus2': outside,
+                                     'inside_share': (100.0 * inside / diff_count) if diff_count else 0.0, 'mask_px': mask_px}
+                        if diff_count == 0:
+                            pick_problems.append('S5 highlight: no pixel differs from S1')
+                        elif outside > 0:
+                            pick_problems.append('S5 highlight: %d of %d differing pixels outside the picked element mask + 2 px (outline half-width 1 px + AA)' % (outside, diff_count))
             # Hover != selected in more than hue: compare outline tokens (luminance, width) and labels.
             hover_not_selected = (rel_lum(VIEWER_HOVER) - rel_lum(VIEWER_SELECTED) > 0.05) and (VIEWER_HOVER != VIEWER_SELECTED)
             s6 = state_by_id('S6-selected-single-office')
@@ -3124,22 +3290,28 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 if not r or not r['png'] or not os.path.exists(r['png']):
                     ind_problems.append('%s: PNG missing for greyscale conversion' % sid)
                     continue
-                im = Image.open(r['png']).convert('RGB')
-                grey = im.convert('L')
                 gpath = os.path.join(grey_dir, sid + '.grey.png')
-                grey.save(gpath)
                 # Colour indicator pixels in the colour PNG -> their greyscale luminance.
                 want = viewer_rgb(token)
-                px = im.load()
-                W, H = im.size
-                count = 0
-                ys = []
-                for yy in range(H):
-                    for xx in range(W):
-                        c = px[xx, yy]
-                        if viewer_diff_rgb(c, want) <= 6:
-                            count += 1
-                            ys.append(yy)
+                count = None
+                if use_native():
+                    native_grey = evalkit_call('grey-indicator', {'png': r['png'], 'want': list(want), 'tol': 6, 'grey_out': gpath})
+                    if native_grey is not None:
+                        count = native_grey['count']
+                if count is None:
+                    im = Image.open(r['png']).convert('RGB')
+                    grey = im.convert('L')
+                    grey.save(gpath)
+                    px = im.load()
+                    W, H = im.size
+                    count = 0
+                    ys = []
+                    for yy in range(H):
+                        for xx in range(W):
+                            c = px[xx, yy]
+                            if viewer_diff_rgb(c, want) <= 6:
+                                count += 1
+                                ys.append(yy)
                 grey_l = viewer_grey_luma(token)
                 field_l = viewer_grey_luma(VIEWER_FIELD)
                 contrast_g = (max(grey_l, field_l) + 0.05) / (min(grey_l, field_l) + 0.05)
@@ -3757,6 +3929,10 @@ def main():
     ap.add_argument('--only', default='',
                     help='comma-separated check ids: run only the stages those checks need and write only their rows')
     ap.add_argument('--only-list', action='store_true', help='list every check id with its prerequisite stages, then exit')
+    ap.add_argument('--evalkit', default='',
+                    help='native kernel binary (default: build/evalkit.exe, else tools/evalkit/target/release/evalkit.exe)')
+    ap.add_argument('--reference-python', action='store_true',
+                    help='force the pure-Python kernels for every evalkit call site (the reference path)')
     args = ap.parse_args()
     if args.only_list:
         for cid in ALL_CHECK_IDS:
@@ -3783,6 +3959,16 @@ def main():
     out = os.path.abspath(args.out)
     for sub in ('captures', 'crops', 'metrics', 'diff', 'regen'):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
+    EVALKIT['reference_python'] = bool(args.reference_python)
+    EVALKIT['exe'] = evalkit_resolve(args.evalkit)
+    EVALKIT['tmp'] = os.path.join(out, 'evalkit-tmp')
+    if use_native():
+        os.makedirs(EVALKIT['tmp'], exist_ok=True)
+        print('design-eval: evalkit native kernels: %s' % EVALKIT['exe'])
+    elif args.reference_python:
+        print('design-eval: reference Python kernels (--reference-python)')
+    elif args.evalkit:
+        print('design-eval: evalkit not found at %s — Python kernels' % EVALKIT['exe'])
     profile_root = os.path.join(out, 'edge-profile')
     checks = []
     pool = Pool(args.jobs)
@@ -3951,13 +4137,18 @@ def main():
             # same element family (fill-seam strokes carry the fill colour).
             stroke_colours = {}
             fill_colours = set()
-            for path in svg_files:
-                s = open(path, encoding='utf-8').read()
-                for m in re.finditer(r'(?:fill)="(#[0-9A-Fa-f]{6})"', s):
-                    fill_colours.add(m.group(1).upper())
-                for m in re.finditer(r'stroke="(#[0-9A-Fa-f]{6})"', s):
-                    c = m.group(1).upper()
-                    stroke_colours[c] = stroke_colours.get(c, 0) + 1
+            native_scan = evalkit_call('svg-colour-scan', {'files': list(svg_files)}) if use_native() else None
+            if native_scan is not None:
+                fill_colours = set(native_scan['fill_colours'])
+                stroke_colours = dict(native_scan['stroke_counts'])
+            else:
+                for path in svg_files:
+                    s = open(path, encoding='utf-8').read()
+                    for m in re.finditer(r'(?:fill)="(#[0-9A-Fa-f]{6})"', s):
+                        fill_colours.add(m.group(1).upper())
+                    for m in re.finditer(r'stroke="(#[0-9A-Fa-f]{6})"', s):
+                        c = m.group(1).upper()
+                        stroke_colours[c] = stroke_colours.get(c, 0) + 1
             structural = {c: n for c, n in stroke_colours.items() if c not in fill_colours}
             struct_fail = []
             min_struct = 99.0
@@ -5927,7 +6118,8 @@ def main():
         'waivers': [],
         'states': viewer.get('summary_rows', []),
         'viewer': {k: v for k, v in viewer.items() if k != 'states'},
-        'timing': {'pool': pool.jobs, 'wall_ms': sections.get('wall', 0), 'sections': sections},
+        'timing': {'pool': pool.jobs, 'wall_ms': sections.get('wall', 0), 'sections': sections,
+                   'evalkit': evalkit_summary()},
         'rerun': {
             'command': 'pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha>',
             'command_with_sensitivity_probe': 'pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe',
