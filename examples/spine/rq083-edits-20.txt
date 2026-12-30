@@ -3,7 +3,8 @@ Fixture: examples/spine/spine-10k.scarpa (committed, pinned in tests/spine_tests
 Instrument: in-process per edit, std.sys.Clock.now() monotonic nanoseconds around each
 scarpa.spine.Session.apply call; no serialisation; host shared (Windows 11).
 Command: build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
-Exe: build\scarpa-spine.exe built from 34277a0 plus the bench "edits" verb.
+Exe: build\scarpa-spine.exe built from 7dd5f8e (runs 1-2, the commit that adds this
+bench verb) and rebuilt from 52dd65e (run 3; src/ is identical to 7dd5f8e).
 Sequence: edit-type meet-partition length alternating 4900000 / 4800000 um, interleaved
 with move-instance scale-part-000001 dz +300000 / -300000 um; 20 edits, no warm-up.
 
@@ -11,17 +12,21 @@ Run 1: bench edits-20: p50 183.2 ms; p95 206.6 ms (nearest-rank); max 211.1 ms; 
 Run 1 control: bench edits-20-full-rebuild: p50 209.7 ms; min 179.7 ms; max 233.6 ms; runs 20
 Run 2: bench edits-20: p50 200.1 ms; p95 217.4 ms (nearest-rank); max 217.9 ms; runs 20
 Run 2 control: bench edits-20-full-rebuild: p50 238.1 ms; min 211.2 ms; max 285.4 ms; runs 20
+Run 3: bench edits-20: p50 184.8 ms; p95 220.2 ms (nearest-rank); max 221.6 ms; runs 20
+Run 3 control: bench edits-20-full-rebuild: p50 227.4 ms; min 200.5 ms; max 251.1 ms; runs 20
 
 Control: the same 20 edits replayed through the full-rebuild path
 (set_type_parameter / move_instance + full Building.validate + before/after design hash).
-Both runs: the session building equals the full-rebuild building field for field; final
+All runs: the session building equals the full-rebuild building field for field; final
 design 35b6dcd368a4; first edit-type affected 9542 instances; session applied 20.
 
 RQ-083 target: p95 <= 100 ms per edit over 20 consecutive edits.
-Status: NOT met - p95 206.6 / 217.4 ms (about 2.1x over the target).
-Incremental Session p50 183.2 / 200.1 ms vs full-rebuild p50 209.7 / 238.1 ms (about 12-16% lower).
+Status: NOT met - p95 206.6 / 217.4 / 220.2 ms (about 2.1x over the target).
+Incremental Session p50 183.2 / 200.1 / 184.8 ms vs full-rebuild p50 209.7 / 238.1 /
+227.4 ms (about 12-16% lower). The host is shared with other workers, so the runs vary.
 
-Phase breakdown (one edit-type on the same edit, same build):
+Phase breakdown (one in-process edit-type: meet-partition length 4800000 um, same fixture
+and build; each phase measured with std.sys.Clock.now around the call):
 Command: build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa breakdown meet-partition length 4800000
 breakdown design-hash-before 39.0 ms
 breakdown incremental-apply 61.3 ms (9542 affected instances)
