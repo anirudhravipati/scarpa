@@ -61,10 +61,14 @@
 /// - When the fast path cannot prove the delta rules apply (a Room type or a
 ///   Room instance in the affected set, solver runs or source facts pinned to
 ///   the design hash, a row-count change, a changed row outside geometry /
-///   openings, a changed geometry row node count, an envelope-coupled affected
-///   assembly, or a building the graph could not be built for), `prepare_*`
-///   returns `fallback = true` and the Session runs the stateless
-///   `scarpa.sdk.commit` path instead: correctness first.
+///   openings, a changed geometry row node count, or a building the graph
+///   could not be built for), `prepare_*` returns `fallback = true` and the
+///   Session runs the stateless `scarpa.sdk.commit` path instead: correctness
+///   first. An envelope-coupled affected assembly is not a fallback
+///   condition: the affected assemblies are the derived rows from
+///   `assembly_from_layers` (always `.FixedEnvelope`), so the condition
+///   cannot arise; `check_assembly_row` refuses such a row typed
+///   `.Unsupported` — a typed refusal, not a fallback.
 ///
 /// The stateless public path (`scarpa.sdk.preview` / `scarpa.sdk.commit`) is
 /// untouched: it remains the reference every graph-path result is tested
