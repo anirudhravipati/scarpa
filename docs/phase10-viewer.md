@@ -294,7 +294,7 @@ things**:
 | --- | --- |
 | **The picture** | the evaluated Scene's per-view `ViewDraw` (the same truth the sheets draw from): flat material colours + feature edges, depth-tested; field `#F1EEE7`, edge ink `#20262C` |
 | **The eye** | orbit / pan / zoom / ortho↔perspective / fit / reset — the camera math and input map (`src/viewer_camera.blood`, `src/viewer_session.blood`) are implemented and unit-tested; a capture state sets the pose |
-| **The finger** | the 4-line label — `<prefix>: <entity_id>` / `face: <FaceGroup>` / `material: <material_id or not claimed>` / `level: <declared level or not claimed>` — anchored at the cursor (+16 px, snapped to 8 px, never off-screen). The prefix names its source: **`hover:`** only when the state hovers (`hover` set), **`selected:`** when the label is the selection pin (no hover, a selected item): the same 4 lines are then pinned at the first selected item's face centre. Inspection only |
+| **The finger** | the 4-line label — `<prefix>: <entity_id>` / `face: <FaceGroup>` / `material: <material_id or not claimed>` / `level: <declared level or not claimed>` — anchored at the cursor (+16 px, snapped to 8 px, never off-screen and never over another piece of chrome: clamped inside the viewport inset, so it never covers the top strip or the status bar, and hidden when the viewport cannot hold it). The prefix names its source: **`hover:`** only when the state hovers (`hover` set), **`selected:`** when the label is the selection pin (no hover, a selected item): the same 4 lines are then pinned at the first selected item's face centre. Inspection only |
 | **The knife** | one clip plane (the state's `clip`, or a `section:`/`plan:` view token); the cut cap is drawn from the Scene's cut data with the clip indicator outline `#7C3AED`; `clip: x = 6.000 m, keep negative` in the status bar; beyond-cut geometry keeps the Scene's 55 % fade role colour |
 | **The register line** | top strip line 2, 11 px muted, never truncated: `<register clause verbatim> · a view, not the issued drawing` — e.g. `nominal — not a surveyed building · a view, not the issued drawing`; the long documented-reconstruction clause wraps inside the strip |
 
@@ -314,7 +314,15 @@ the viewport's right edge (264 px wide, 8 px from the right edge, top 64),
 sized to its **content** — header + one row per shown material + 8 px bottom
 pad, snapped up to the 8 px grid and clamped to the viewport inset (max
 896 px): 7 materials → 264×192 (S1), 18 → 264×408 (S8), 18 with a wrapped
-label → 264×696 (S14). It no longer blankets the full 896 px column: at the
+label → 264×696 (S14). It never draws over the status bar or the top strip: the
+clamped height holds as many rows as fit (`legend.more` names the rest), a
+height that holds no row at all drops the row list and draws only the header
+`Materials (n)` + `Hide (L)` (e.g. 320×200, viewport 64 px, panel 48 px), and
+a height that cannot hold the header block (title + toggle, 40 px at
+`ui_scale` 1) hides the panel altogether (e.g. 320×200 with a 48 px viewport,
+where the clamp is `floor8(48 - 16) = 32 px`; the collapsed chip is the compact
+form and `L` toggles).
+It no longer blankets the full 896 px column: at the
 previous head the panel was 896 tall on every open state, hiding 47,042 model
 pixels of the V0 S1 golden (2.9 % of the frame) behind empty panel. White
 panel + keyline `#857F72`, header `legend.title` `Materials (18)`, a

@@ -1,0 +1,1285 @@
+{
+ "schema": "scarpa.chrome-overlap-evidence/1",
+ "defect": "chrome overlaps in a short window (320x200 minimum, any 200-px-tall window)",
+ "base": "a4b36fcc4005e28f3d87f050fe045f0e88b345e7",
+ "tester_pin": {
+  "scenario": "qa/viewer-survey/pins/min-window-320x200-chrome-overlap/min-window-320x200-chrome-overlap.scenario.json (PR #31)",
+  "command": "scarpa view examples/ordinary-house.scarpa axonometric --script <pin> --out DIR --size 640x400 --dpr 1 --adapter cpu",
+  "before": {
+   "m04-tiny-selected": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       88
+      ],
+      "status-bar": [
+       0,
+       136,
+       320,
+       64
+      ],
+      "legend": [
+       48,
+       96,
+       264,
+       32
+      ],
+      "viewport": [
+       0,
+       88,
+       320,
+       48
+      ],
+      "tooltip": [
+       160,
+       8,
+       128,
+       80
+      ]
+     },
+     "legend_texts": {
+      "legend.title": {
+       "rect_px": [
+        57.0,
+        108.0,
+        73.0,
+        13.0
+       ],
+       "text": "Materials (9)"
+      },
+      "legend.toggle": {
+       "rect_px": [
+        249.0,
+        112.0,
+        39.0,
+        11.0
+       ],
+       "text": "Hide (L)"
+      },
+      "legend.more": {
+       "rect_px": [
+        56.0,
+        139.0,
+        162.0,
+        11.0
+       ],
+       "text": "\u2026 9 more not shown (9 materials)"
+      }
+     },
+     "tooltip_texts": {
+      "tooltip.entity": {
+       "rect_px": [
+        168.0,
+        19.0,
+        101.0,
+        11.0
+       ],
+       "text": "selected: slab-roof"
+      },
+      "tooltip.face": {
+       "rect_px": [
+        168.0,
+        35.0,
+        47.0,
+        11.0
+       ],
+       "text": "face: End"
+      },
+      "tooltip.material": {
+       "rect_px": [
+        168.0,
+        52.0,
+        94.0,
+        10.0
+       ],
+       "text": "material: concrete"
+      },
+      "tooltip.level": {
+       "rect_px": [
+        168.0,
+        67.0,
+        52.0,
+        11.0
+       ],
+       "text": "level: roof"
+      }
+     }
+    },
+    "findings": [
+     "legend text outside its region: legend.more rect=[56.0, 139.0, 162.0, 11.0] region legend=[48, 96, 264, 32]",
+     "regions overlap: tooltip [160, 8, 128, 80] x top-strip [0, 0, 320, 88]"
+    ]
+   },
+   "m05-tiny-hover": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       88
+      ],
+      "status-bar": [
+       0,
+       136,
+       320,
+       64
+      ],
+      "legend": [
+       48,
+       96,
+       264,
+       32
+      ],
+      "viewport": [
+       0,
+       88,
+       320,
+       48
+      ]
+     },
+     "legend_texts": {
+      "legend.title": {
+       "rect_px": [
+        57.0,
+        108.0,
+        73.0,
+        13.0
+       ],
+       "text": "Materials (9)"
+      },
+      "legend.toggle": {
+       "rect_px": [
+        249.0,
+        112.0,
+        39.0,
+        11.0
+       ],
+       "text": "Hide (L)"
+      },
+      "legend.more": {
+       "rect_px": [
+        56.0,
+        139.0,
+        162.0,
+        11.0
+       ],
+       "text": "\u2026 9 more not shown (9 materials)"
+      }
+     },
+     "tooltip_texts": {}
+    },
+    "findings": [
+     "legend text outside its region: legend.more rect=[56.0, 139.0, 162.0, 11.0] region legend=[48, 96, 264, 32]"
+    ]
+   },
+   "m06-tiny-collapsed": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       120
+      ],
+      "legend": [
+       216,
+       8,
+       96,
+       24
+      ],
+      "status-bar": [
+       0,
+       136,
+       320,
+       64
+      ],
+      "viewport": [
+       0,
+       120,
+       320,
+       16
+      ]
+     },
+     "legend_texts": {
+      "legend.chip": {
+       "rect_px": [
+        225.0,
+        16.0,
+        64.0,
+        11.0
+       ],
+       "text": "Materials (9)"
+      }
+     },
+     "tooltip_texts": {}
+    },
+    "findings": []
+   }
+  },
+  "after": {
+   "m04-tiny-selected": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       88
+      ],
+      "status-bar": [
+       0,
+       136,
+       320,
+       64
+      ],
+      "viewport": [
+       0,
+       88,
+       320,
+       48
+      ]
+     },
+     "legend_texts": {},
+     "tooltip_texts": {}
+    },
+    "findings": []
+   },
+   "m05-tiny-hover": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       88
+      ],
+      "status-bar": [
+       0,
+       136,
+       320,
+       64
+      ],
+      "viewport": [
+       0,
+       88,
+       320,
+       48
+      ]
+     },
+     "legend_texts": {},
+     "tooltip_texts": {}
+    },
+    "findings": []
+   },
+   "m06-tiny-collapsed": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       120
+      ],
+      "legend": [
+       216,
+       8,
+       96,
+       24
+      ],
+      "status-bar": [
+       0,
+       136,
+       320,
+       64
+      ],
+      "viewport": [
+       0,
+       120,
+       320,
+       16
+      ]
+     },
+     "legend_texts": {
+      "legend.chip": {
+       "rect_px": [
+        225.0,
+        16.0,
+        64.0,
+        11.0
+       ],
+       "text": "Materials (9)"
+      }
+     },
+     "tooltip_texts": {}
+    },
+    "findings": []
+   }
+  }
+ },
+ "scenario_min_window_chrome": {
+  "scenario": "examples/design-eval/viewer/scripts/min-window-chrome.scenario.json",
+  "building": "examples/office-archetype.scarpa",
+  "before": {
+   "w08-tiny-selected": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       88
+      ],
+      "status-bar": [
+       0,
+       120,
+       320,
+       80
+      ],
+      "legend": [
+       48,
+       96,
+       264,
+       32
+      ],
+      "viewport": [
+       0,
+       88,
+       320,
+       32
+      ],
+      "tooltip": [
+       8,
+       8,
+       176,
+       80
+      ]
+     },
+     "legend_texts": {
+      "legend.title": {
+       "rect_px": [
+        57.0,
+        108.0,
+        72.0,
+        13.0
+       ],
+       "text": "Materials (7)"
+      },
+      "legend.toggle": {
+       "rect_px": [
+        249.0,
+        112.0,
+        39.0,
+        11.0
+       ],
+       "text": "Hide (L)"
+      },
+      "legend.more": {
+       "rect_px": [
+        56.0,
+        139.0,
+        162.0,
+        11.0
+       ],
+       "text": "\u2026 7 more not shown (7 materials)"
+      }
+     },
+     "tooltip_texts": {
+      "tooltip.entity": {
+       "rect_px": [
+        16.0,
+        20.0,
+        97.0,
+        10.0
+       ],
+       "text": "selected: wall-s-l4"
+      },
+      "tooltip.face": {
+       "rect_px": [
+        16.0,
+        35.0,
+        46.0,
+        11.0
+       ],
+       "text": "face: Cut"
+      },
+      "tooltip.material": {
+       "rect_px": [
+        16.0,
+        52.0,
+        137.0,
+        12.0
+       ],
+       "text": "material: precast-concrete"
+      },
+      "tooltip.level": {
+       "rect_px": [
+        16.0,
+        68.0,
+        40.0,
+        10.0
+       ],
+       "text": "level: l4"
+      }
+     }
+    },
+    "findings": [
+     "legend text outside its region: legend.more rect=[56.0, 139.0, 162.0, 11.0] region legend=[48, 96, 264, 32]",
+     "regions overlap: tooltip [8, 8, 176, 80] x top-strip [0, 0, 320, 88]",
+     "regions overlap: legend [48, 96, 264, 32] x status-bar [0, 120, 320, 80]"
+    ]
+   },
+   "w10-tiny-hover": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       88
+      ],
+      "status-bar": [
+       0,
+       120,
+       320,
+       80
+      ],
+      "legend": [
+       48,
+       96,
+       264,
+       32
+      ],
+      "viewport": [
+       0,
+       88,
+       320,
+       32
+      ]
+     },
+     "legend_texts": {
+      "legend.title": {
+       "rect_px": [
+        57.0,
+        108.0,
+        72.0,
+        13.0
+       ],
+       "text": "Materials (7)"
+      },
+      "legend.toggle": {
+       "rect_px": [
+        249.0,
+        112.0,
+        39.0,
+        11.0
+       ],
+       "text": "Hide (L)"
+      },
+      "legend.more": {
+       "rect_px": [
+        56.0,
+        139.0,
+        162.0,
+        11.0
+       ],
+       "text": "\u2026 7 more not shown (7 materials)"
+      }
+     },
+     "tooltip_texts": {}
+    },
+    "findings": [
+     "legend text outside its region: legend.more rect=[56.0, 139.0, 162.0, 11.0] region legend=[48, 96, 264, 32]",
+     "regions overlap: legend [48, 96, 264, 32] x status-bar [0, 120, 320, 80]"
+    ]
+   },
+   "w12-tiny-collapsed": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       120
+      ],
+      "legend": [
+       216,
+       8,
+       96,
+       24
+      ],
+      "status-bar": [
+       0,
+       120,
+       320,
+       80
+      ],
+      "viewport": [
+       0,
+       120,
+       320,
+       0
+      ]
+     },
+     "legend_texts": {
+      "legend.chip": {
+       "rect_px": [
+        225.0,
+        16.0,
+        64.0,
+        11.0
+       ],
+       "text": "Materials (7)"
+      }
+     },
+     "tooltip_texts": {}
+    },
+    "findings": []
+   },
+   "w16-short-wide-selected": {
+    "layout": {
+     "logical": [
+      640,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       640,
+       56
+      ],
+      "status-bar": [
+       0,
+       152,
+       640,
+       48
+      ],
+      "legend": [
+       368,
+       64,
+       264,
+       72
+      ],
+      "viewport": [
+       0,
+       56,
+       640,
+       96
+      ]
+     },
+     "legend_texts": {
+      "legend.title": {
+       "rect_px": [
+        377.0,
+        76.0,
+        72.0,
+        13.0
+       ],
+       "text": "Materials (7)"
+      },
+      "legend.toggle": {
+       "rect_px": [
+        569.0,
+        80.0,
+        39.0,
+        11.0
+       ],
+       "text": "Hide (L)"
+      },
+      "legend.more": {
+       "rect_px": [
+        376.0,
+        107.0,
+        162.0,
+        11.0
+       ],
+       "text": "\u2026 7 more not shown (7 materials)"
+      }
+     },
+     "tooltip_texts": {}
+    },
+    "findings": []
+   },
+   "w18-short-wide-hover": {
+    "layout": {
+     "logical": [
+      640,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       640,
+       56
+      ],
+      "status-bar": [
+       0,
+       152,
+       640,
+       48
+      ],
+      "legend": [
+       368,
+       64,
+       264,
+       72
+      ],
+      "viewport": [
+       0,
+       56,
+       640,
+       96
+      ],
+      "tooltip": [
+       184,
+       40,
+       176,
+       80
+      ]
+     },
+     "legend_texts": {
+      "legend.title": {
+       "rect_px": [
+        377.0,
+        76.0,
+        72.0,
+        13.0
+       ],
+       "text": "Materials (7)"
+      },
+      "legend.toggle": {
+       "rect_px": [
+        569.0,
+        80.0,
+        39.0,
+        11.0
+       ],
+       "text": "Hide (L)"
+      },
+      "legend.more": {
+       "rect_px": [
+        376.0,
+        107.0,
+        162.0,
+        11.0
+       ],
+       "text": "\u2026 7 more not shown (7 materials)"
+      }
+     },
+     "tooltip_texts": {
+      "tooltip.entity": {
+       "rect_px": [
+        192.0,
+        52.0,
+        115.0,
+        12.0
+       ],
+       "text": "hover: wall-e-ground"
+      },
+      "tooltip.face": {
+       "rect_px": [
+        192.0,
+        67.0,
+        46.0,
+        11.0
+       ],
+       "text": "face: Cut"
+      },
+      "tooltip.material": {
+       "rect_px": [
+        192.0,
+        84.0,
+        137.0,
+        12.0
+       ],
+       "text": "material: precast-concrete"
+      },
+      "tooltip.level": {
+       "rect_px": [
+        192.0,
+        100.0,
+        69.0,
+        12.0
+       ],
+       "text": "level: ground"
+      }
+     }
+    },
+    "findings": [
+     "regions overlap: tooltip [184, 40, 176, 80] x top-strip [0, 0, 640, 56]"
+    ]
+   }
+  },
+  "after": {
+   "w08-tiny-selected": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       88
+      ],
+      "status-bar": [
+       0,
+       120,
+       320,
+       80
+      ],
+      "viewport": [
+       0,
+       88,
+       320,
+       32
+      ]
+     },
+     "legend_texts": {},
+     "tooltip_texts": {}
+    },
+    "findings": []
+   },
+   "w10-tiny-hover": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       88
+      ],
+      "status-bar": [
+       0,
+       120,
+       320,
+       80
+      ],
+      "viewport": [
+       0,
+       88,
+       320,
+       32
+      ]
+     },
+     "legend_texts": {},
+     "tooltip_texts": {}
+    },
+    "findings": []
+   },
+   "w12-tiny-collapsed": {
+    "layout": {
+     "logical": [
+      320,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       320,
+       120
+      ],
+      "legend": [
+       216,
+       8,
+       96,
+       24
+      ],
+      "status-bar": [
+       0,
+       120,
+       320,
+       80
+      ],
+      "viewport": [
+       0,
+       120,
+       320,
+       0
+      ]
+     },
+     "legend_texts": {
+      "legend.chip": {
+       "rect_px": [
+        225.0,
+        16.0,
+        64.0,
+        11.0
+       ],
+       "text": "Materials (7)"
+      }
+     },
+     "tooltip_texts": {}
+    },
+    "findings": []
+   },
+   "w16-short-wide-selected": {
+    "layout": {
+     "logical": [
+      640,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       640,
+       56
+      ],
+      "status-bar": [
+       0,
+       152,
+       640,
+       48
+      ],
+      "legend": [
+       368,
+       64,
+       264,
+       72
+      ],
+      "viewport": [
+       0,
+       56,
+       640,
+       96
+      ]
+     },
+     "legend_texts": {
+      "legend.title": {
+       "rect_px": [
+        377.0,
+        76.0,
+        72.0,
+        13.0
+       ],
+       "text": "Materials (7)"
+      },
+      "legend.toggle": {
+       "rect_px": [
+        569.0,
+        80.0,
+        39.0,
+        11.0
+       ],
+       "text": "Hide (L)"
+      },
+      "legend.more": {
+       "rect_px": [
+        376.0,
+        107.0,
+        162.0,
+        11.0
+       ],
+       "text": "\u2026 7 more not shown (7 materials)"
+      }
+     },
+     "tooltip_texts": {}
+    },
+    "findings": []
+   },
+   "w18-short-wide-hover": {
+    "layout": {
+     "logical": [
+      640,
+      200
+     ],
+     "regions": {
+      "top-strip": [
+       0,
+       0,
+       640,
+       56
+      ],
+      "status-bar": [
+       0,
+       152,
+       640,
+       48
+      ],
+      "legend": [
+       368,
+       64,
+       264,
+       72
+      ],
+      "viewport": [
+       0,
+       56,
+       640,
+       96
+      ],
+      "tooltip": [
+       184,
+       64,
+       176,
+       80
+      ]
+     },
+     "legend_texts": {
+      "legend.title": {
+       "rect_px": [
+        377.0,
+        76.0,
+        72.0,
+        13.0
+       ],
+       "text": "Materials (7)"
+      },
+      "legend.toggle": {
+       "rect_px": [
+        569.0,
+        80.0,
+        39.0,
+        11.0
+       ],
+       "text": "Hide (L)"
+      },
+      "legend.more": {
+       "rect_px": [
+        376.0,
+        107.0,
+        162.0,
+        11.0
+       ],
+       "text": "\u2026 7 more not shown (7 materials)"
+      }
+     },
+     "tooltip_texts": {
+      "tooltip.entity": {
+       "rect_px": [
+        192.0,
+        76.0,
+        115.0,
+        12.0
+       ],
+       "text": "hover: wall-e-ground"
+      },
+      "tooltip.face": {
+       "rect_px": [
+        192.0,
+        91.0,
+        46.0,
+        11.0
+       ],
+       "text": "face: Cut"
+      },
+      "tooltip.material": {
+       "rect_px": [
+        192.0,
+        108.0,
+        137.0,
+        12.0
+       ],
+       "text": "material: precast-concrete"
+      },
+      "tooltip.level": {
+       "rect_px": [
+        192.0,
+        124.0,
+        69.0,
+        12.0
+       ],
+       "text": "level: ground"
+      }
+     }
+    },
+    "findings": []
+   }
+  }
+ },
+ "parent_layout_problems": {},
+ "sweep": [
+  {
+   "size": "320x200",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a10-collapsed"
+   ],
+   "changed": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a12-open"
+   ]
+  },
+  {
+   "size": "360x200",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a10-collapsed"
+   ],
+   "changed": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a12-open"
+   ]
+  },
+  {
+   "size": "400x200",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a10-collapsed"
+   ],
+   "changed": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a12-open"
+   ]
+  },
+  {
+   "size": "640x200",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "320x260",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "320x300",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "320x400",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "360x240",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "400x300",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "448x300",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "480x360",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "560x400",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "640x400",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "800x600",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "1024x640",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  },
+  {
+   "size": "1600x1000",
+   "base_exit": 0,
+   "fixed_exit": 0,
+   "notes": [],
+   "identical": [
+    "a01-open",
+    "a03-hover",
+    "a06-selected",
+    "a08-hover2",
+    "a10-collapsed",
+    "a12-open"
+   ],
+   "changed": []
+  }
+ ]
+}

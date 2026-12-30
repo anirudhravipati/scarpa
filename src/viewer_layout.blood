@@ -452,66 +452,83 @@ pub fn build_layout(input: LayoutInput) -> Layout {
         let panel_y = top_h + p8
         // The panel is sized to its content (header + one row per shown
         // material + p8 bottom pad, snapped up to the 8 px grid) and clamped
-        // to the viewport inset — it does not blanket the right-hand column
-        // of the picture.
+        // to the viewport inset — it never draws over the status bar, and it
+        // does not blanket the right-hand column of the picture.
         let mut_max_panel_h = floor8(mut_vp_h - p16)
-        if mut_max_panel_h < 32.0 { mut_max_panel_h = 32.0 }
-        push_text(mut texts, "legend.title", title_text, panel_x + p8, panel_y + p8, f_title, 600, ink, "title")
+        if mut_max_panel_h < 0.0 { mut_max_panel_h = 0.0 }
         let toggle_text = "Hide (L)"
         let toggle_w = std.f64.max(24.0, ceil8(text_width(toggle_text, f_primary) + 16.0 * s))
         let toggle_h = std.f64.max(24.0, snap8(24.0 * s))
         let toggle_x = panel_x + panel_w - p8 - toggle_w
         let toggle_y = panel_y + p8
-        hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: toggle_x, y: toggle_y, w: toggle_w, h: toggle_h }, role: "button", name: "Hide legend" })
-        push_text(mut texts, "legend.toggle", toggle_text, toggle_x + p8, toggle_y + round_half(4.0 * s), f_primary, 400, ink, "label")
         let mut_header_bottom = panel_y + p8 + lh_title
         if toggle_y + toggle_h > mut_header_bottom { mut_header_bottom = toggle_y + toggle_h }
         let rows_y = mut_header_bottom + p8
         let header_h = rows_y - panel_y
-        let label_x = panel_x + p8 + swatch_px + p8
-        let label_avail = std.f64.max(panel_x + panel_w - p8 - label_x, 48.0)
-        let mut_label_lines: u64 = 1
-        for m in input.palette {
-            let wl = wrap_px(m.id, f_primary, label_avail).len()
-            if wl > mut_label_lines { mut_label_lines = wl }
-        }
-        let row_h = std.f64.max(swatch_px, mut_label_lines.to_f64() * lh_primary) + round_half(4.0 * s)
-        let avail = std.f64.max(mut_max_panel_h - header_h - p8, 0.0)
-        let mut_rows_fit = std.f64.floor(avail / row_h).to_i64()
-        if mut_rows_fit < 0 { mut_rows_fit = 0 }
-        let mut_shown = mut_mat_count
-        let mut_omitted: u64 = 0
-        if mut_mat_count > mut_rows_fit.to_u64() {
-            // One row is reserved for the omitted-count run, so the count is
-            // never dropped: `legend.more` names how many rows did not fit.
-            let room = if mut_rows_fit > 0 { mut_rows_fit - 1 } else { 0 }
-            mut_shown = room.to_u64()
-            mut_omitted = mut_mat_count - mut_shown
-        }
-        let mut_content_h = header_h + mut_shown.to_f64() * row_h + p8
-        if mut_omitted > 0 { mut_content_h += row_h }
-        let mut_panel_h = ceil8(mut_content_h)
-        if mut_panel_h > mut_max_panel_h { mut_panel_h = mut_max_panel_h }
-        let panel_h = mut_panel_h
-        regions.push(Region { id: "legend", rect: Rect { x: panel_x, y: panel_y, w: panel_w, h: panel_h }, role: "chrome" })
-        mut_legend_rect = .Some(Rect { x: panel_x, y: panel_y, w: panel_w, h: panel_h })
-        for i in 0..mut_shown {
-            let m = input.palette[i]
-            let row_y_i = rows_y + i.to_f64() * row_h
-            let sw_y = row_y_i + std.f64.max((row_h - swatch_px) * 0.5, 0.0)
-            swatches.push(Swatch { material_id: m.id.clone(), fill: m.colour.clone(), hatch: hatch_key(m.colour), rect: Rect { x: panel_x + p8, y: sw_y, w: swatch_px, h: swatch_px }, keyline_colour: ink.clone(), keyline_width_px: keyline_width_px() })
-            let lines = wrap_px(m.id, f_primary, label_avail)
-            if lines.len() <= 1 {
-                push_text(mut texts, "legend.name.${m.id}", m.id, label_x, row_y_i, f_primary, 400, ink, "label")
-            } else {
-                for k in 0..lines.len() {
-                    push_text(mut texts, "legend.name.${m.id}[${k}]", lines[k].clone(), label_x, row_y_i + k.to_f64() * lh_primary, f_primary, 400, ink, "label")
+        let header_panel_h = ceil8(header_h)
+        // A panel that cannot hold its own header block (title + Hide (L)
+        // toggle, 40 px at ui_scale 1) inside the viewport inset is hidden
+        // altogether: a legend drawn without its header, or over the status
+        // bar, is not a legend.
+        // The collapsed chip in the top strip stays the compact form, and the
+        // `L` key still toggles it.
+        if mut_max_panel_h >= header_panel_h {
+            push_text(mut texts, "legend.title", title_text, panel_x + p8, panel_y + p8, f_title, 600, ink, "title")
+            hit_targets.push(HitTarget { id: "legend-toggle", rect: Rect { x: toggle_x, y: toggle_y, w: toggle_w, h: toggle_h }, role: "button", name: "Hide legend" })
+            push_text(mut texts, "legend.toggle", toggle_text, toggle_x + p8, toggle_y + round_half(4.0 * s), f_primary, 400, ink, "label")
+            let label_x = panel_x + p8 + swatch_px + p8
+            let label_avail = std.f64.max(panel_x + panel_w - p8 - label_x, 48.0)
+            let mut_label_lines: u64 = 1
+            for m in input.palette {
+                let wl = wrap_px(m.id, f_primary, label_avail).len()
+                if wl > mut_label_lines { mut_label_lines = wl }
+            }
+            let row_h = std.f64.max(swatch_px, mut_label_lines.to_f64() * lh_primary) + round_half(4.0 * s)
+            let avail = std.f64.max(mut_max_panel_h - header_h - p8, 0.0)
+            let mut_rows_fit = std.f64.floor(avail / row_h).to_i64()
+            if mut_rows_fit < 0 { mut_rows_fit = 0 }
+            let mut_shown = mut_mat_count
+            let mut_omitted: u64 = 0
+            // When the clamped height cannot hold even one row, the row list
+            // is dropped entirely — including the `legend.more` run, which is
+            // itself a row of the list and must never be laid out outside the
+            // panel. The header's own `Materials (n)` already names the total,
+            // so no count is lost. When at least one row fits, one row is
+            // reserved for the omitted-count run: `legend.more` names how many
+            // rows did not fit.
+            if mut_mat_count > mut_rows_fit.to_u64() {
+                if mut_rows_fit > 0 {
+                    mut_shown = (mut_rows_fit - 1).to_u64()
+                    mut_omitted = mut_mat_count - mut_shown
+                } else {
+                    mut_shown = 0
                 }
             }
-        }
-        if mut_omitted > 0 {
-            let more_y = rows_y + mut_shown.to_f64() * row_h
-            push_text(mut texts, "legend.more", "… ${mut_omitted} more not shown (${mut_mat_count} materials)", panel_x + p8, more_y, f_secondary, 400, muted, "label")
+            let mut_content_h = header_h + mut_shown.to_f64() * row_h + p8
+            if mut_omitted > 0 { mut_content_h += row_h }
+            let mut_panel_h = ceil8(mut_content_h)
+            if mut_panel_h > mut_max_panel_h { mut_panel_h = mut_max_panel_h }
+            let panel_h = mut_panel_h
+            regions.push(Region { id: "legend", rect: Rect { x: panel_x, y: panel_y, w: panel_w, h: panel_h }, role: "chrome" })
+            mut_legend_rect = .Some(Rect { x: panel_x, y: panel_y, w: panel_w, h: panel_h })
+            for i in 0..mut_shown {
+                let m = input.palette[i]
+                let row_y_i = rows_y + i.to_f64() * row_h
+                let sw_y = row_y_i + std.f64.max((row_h - swatch_px) * 0.5, 0.0)
+                swatches.push(Swatch { material_id: m.id.clone(), fill: m.colour.clone(), hatch: hatch_key(m.colour), rect: Rect { x: panel_x + p8, y: sw_y, w: swatch_px, h: swatch_px }, keyline_colour: ink.clone(), keyline_width_px: keyline_width_px() })
+                let lines = wrap_px(m.id, f_primary, label_avail)
+                if lines.len() <= 1 {
+                    push_text(mut texts, "legend.name.${m.id}", m.id, label_x, row_y_i, f_primary, 400, ink, "label")
+                } else {
+                    for k in 0..lines.len() {
+                        push_text(mut texts, "legend.name.${m.id}[${k}]", lines[k].clone(), label_x, row_y_i + k.to_f64() * lh_primary, f_primary, 400, ink, "label")
+                    }
+                }
+            }
+            if mut_omitted > 0 {
+                let more_y = rows_y + mut_shown.to_f64() * row_h
+                push_text(mut texts, "legend.more", "… ${mut_omitted} more not shown (${mut_mat_count} materials)", panel_x + p8, more_y, f_secondary, 400, muted, "label")
+            }
         }
     }
     let viewport = Rect { x: 0.0, y: top_h, w: mut_vp_w, h: mut_vp_h }
@@ -647,6 +664,31 @@ pub fn build_layout(input: LayoutInput) -> Layout {
             mut_ay = floor8(mut_ay)
             if mut_ay + tip_h > h { mut_ay = std.f64.max(0.0, floor8(h - tip_h)) }
             if mut_ay < 0.0 { mut_ay = 0.0 }
+            // The label belongs to the viewport: it never draws over the top
+            // strip or the status bar. The window clamp above is kept wherever
+            // it already placed the label inside the viewport (every size the
+            // chrome was clean at is unchanged). When that clamp landed the
+            // label on a strip instead — the viewport is shorter than the
+            // 4-line label and the window clamp knows nothing of the strips —
+            // the label is placed inside the viewport inset, and when the
+            // viewport cannot hold the label at all it is hidden (a hidden
+            // label is honest; one printed over the header or the status bar
+            // is not).
+            let mut_tip_shown = true
+            let vp_top = viewport.y
+            let vp_bottom = viewport.y + viewport.h
+            if !(mut_ay >= vp_top && mut_ay + tip_h <= vp_bottom) {
+                if tip_h <= viewport.h - p8 - p8 {
+                    mut_ay = cursor_y + offset
+                    if mut_ay + tip_h > vp_bottom - p8 { mut_ay = cursor_y - offset - tip_h }
+                    if mut_ay < vp_top + p8 { mut_ay = vp_top + p8 }
+                    mut_ay = floor8(mut_ay)
+                    if mut_ay + tip_h > vp_bottom - p8 { mut_ay = floor8(vp_bottom - p8 - tip_h) }
+                    if mut_ay < vp_top + p8 { mut_ay = vp_top + p8 }
+                } else {
+                    mut_tip_shown = false
+                }
+            }
             let tip_x = mut_ax
             let tip_y = mut_ay
             let tip_rect = Rect { x: tip_x, y: tip_y, w: tip_w, h: tip_h }
@@ -654,7 +696,6 @@ pub fn build_layout(input: LayoutInput) -> Layout {
             // position overlaps it, the tooltip moves left of the panel; when
             // there is no room left of it, the tooltip is hidden (a hidden
             // tooltip is honest; one drawn over the material list is not).
-            let mut_tip_shown = true
             match mut_legend_rect {
                 .Some(lr) => {
                     let overlaps = tip_rect.x < lr.x + lr.w && tip_rect.x + tip_rect.w > lr.x && tip_rect.y < lr.y + lr.h && tip_rect.y + tip_rect.h > lr.y

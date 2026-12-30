@@ -108,6 +108,77 @@ fn count_text_with_prefix(layout: scarpa.viewer_layout.Layout, prefix: str) -> u
     count
 }
 
+fn rects_overlap_px(a: scarpa.viewer_layout.Rect, b: scarpa.viewer_layout.Rect) -> bool {
+    let dx = std.f64.min(a.x + a.w, b.x + b.w) - std.f64.max(a.x, b.x)
+    let dy = std.f64.min(a.y + a.h, b.y + b.h) - std.f64.max(a.y, b.y)
+    dx > 0.5 && dy > 0.5
+}
+
+/// Chrome regions never draw over each other: the tooltip never covers the top
+/// strip, the status bar or the open legend panel, and the open legend panel
+/// never covers the status bar. (The collapsed legend chip deliberately sits
+/// inside the top strip: its `legend` region IS the chip rect.)
+fn no_chrome_overlap(layout: scarpa.viewer_layout.Layout) -> bool {
+    let top = find_region(layout, "top-strip")
+    let status = find_region(layout, "status-bar")
+    let legend = find_region(layout, "legend")
+    let tooltip = find_region(layout, "tooltip")
+    let clip = find_region(layout, "clip-control")
+    match tooltip {
+        .Some(t) => {
+            match top { .Some(r) => { if rects_overlap_px(t.rect, r.rect) { return false } }, .None => {} }
+            match status { .Some(r) => { if rects_overlap_px(t.rect, r.rect) { return false } }, .None => {} }
+            match legend { .Some(r) => { if rects_overlap_px(t.rect, r.rect) { return false } }, .None => {} }
+        },
+        .None => {},
+    }
+    match legend {
+        .Some(l) => {
+            match status { .Some(r) => { if rects_overlap_px(l.rect, r.rect) { return false } }, .None => {} }
+        },
+        .None => {},
+    }
+    match clip {
+        .Some(c) => {
+            match status { .Some(r) => { if rects_overlap_px(c.rect, r.rect) && !rect_inside(c.rect, r.rect) { return false } }, .None => {} }
+        },
+        .None => {},
+    }
+    true
+}
+
+fn no_text_overlap(layout: scarpa.viewer_layout.Layout) -> bool {
+    for i in 0..layout.texts.len() {
+        for j in 0..layout.texts.len() {
+            if j > i {
+                if rects_overlap_px(layout.texts[i].rect, layout.texts[j].rect) { return false }
+            }
+        }
+    }
+    true
+}
+
+fn legend_palette(count: u64) -> Vec<scarpa.scene.MaterialSwatch> {
+    let ids = ["concrete", "brick", "timber", "glass", "steel", "plaster", "slate", "copper", "zinc", "oak", "brass", "terracotta"]
+    let colours = ["#C25B2A", "#E15759", "#9C755F", "#76B7B2", "#4E79A7", "#F28E2B", "#B07AA1", "#59A14F", "#D9B41F", "#8E7CC3", "#A4576E", "#2F8E8E"]
+    let out: Vec<scarpa.scene.MaterialSwatch> = []
+    for i in 0..count {
+        out.push(scarpa.scene.MaterialSwatch { id: ids[i].clone(), colour: colours[i].clone() })
+    }
+    out
+}
+
+fn short_window_hover_pick() -> scarpa.viewer_pick.PickHit {
+    scarpa.viewer_pick.PickHit {
+        item_id: "slab-roof/s0/end/gen/surface-face/concrete/0/0",
+        entity_id: "slab-roof",
+        face_group: .End,
+        material_id: "concrete",
+        role: .SurfaceFace,
+        world_x_m: 1.0, world_y_m: 2.0, world_z_m: 3.0, depth_m: 5.0, edge: false,
+    }
+}
+
 // ----------------------------------------------------------------- picking --
 
 test "picks: a ray through a known pixel hits the expected face and the world point projects back" {
@@ -565,6 +636,179 @@ test "layout: hover tooltip carries entity, face, material and level and never l
             .None => assert false,
         }
         assert all_texts_inside_their_regions(corner_layout)
+    }
+}
+
+test "layout (chrome overlap): at the 320x200 minimum the tooltip never covers the top strip or status bar, and the legend draws no row outside its panel" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
+        let s1 = parse_state_ok(std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?)
+        let palette = legend_palette(9)
+        let pick = short_window_hover_pick()
+        // The predicate is not vacuous: two overlapping rects are flagged, a
+        // touching pair is not.
+        assert rects_overlap_px(scarpa.viewer_layout.Rect { x: 0.0, y: 0.0, w: 8.0, h: 8.0 }, scarpa.viewer_layout.Rect { x: 4.0, y: 4.0, w: 8.0, h: 8.0 })
+        assert !rects_overlap_px(scarpa.viewer_layout.Rect { x: 0.0, y: 0.0, w: 8.0, h: 8.0 }, scarpa.viewer_layout.Rect { x: 8.0, y: 0.0, w: 8.0, h: 8.0 })
+        // (a) 320x200, nothing hovered or selected: the viewport is 64 px tall.
+        // The open legend panel can hold its header (title + Hide (L) toggle)
+        // and nothing else: the row list and the `legend.more` run are dropped,
+        // so no legend text lies outside the legend region.
+        let open = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 320, window_h: 200, dpr: 1, state: s1.clone(),
+            building_id: "ordinary-house", building_name: "Ordinary house", design_prefix: "13be9e55ca69",
+            register_clause: "nominal — not a surveyed building", palette: palette.clone(), hover_pick: .None, hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        assert no_chrome_overlap(open)
+        assert no_text_overlap(open)
+        assert all_texts_inside_their_regions(open)
+        let open_vp = open.viewport
+        assert open_vp.h == 64.0
+        match find_region(open, "legend") {
+            .Some(leg) => {
+                assert leg.rect.y >= open_vp.y && leg.rect.y + leg.rect.h <= open_vp.y + open_vp.h
+                assert leg.rect.h == 48.0
+            },
+            .None => assert false,
+        }
+        assert find_text(open, "legend.title") is .Some(_)
+        assert find_text(open, "legend.toggle") is .Some(_)
+        assert find_text(open, "legend.more") is .None
+        assert count_text_with_prefix(open, "legend.name.") == 0
+        assert open.swatches.len() == 0
+        assert open.hit_targets.len() == 1
+        // (b) 320x200, one item selected (the pinned label): the status bar grows
+        // to three rows, the viewport is 48 px tall. The 4-line label (80 px)
+        // cannot fit in it — it is hidden, never printed over the top strip; and
+        // the legend panel cannot hold its header (40 px) plus its bottom pad in
+        // the 48 px inset — it is hidden too, never drawn over the status bar.
+        let pinned = s1.clone()
+        pinned.selected = ["slab-roof/s0/end/gen/surface-face/concrete/0/0"]
+        let pinned_layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 320, window_h: 200, dpr: 1, state: pinned.clone(),
+            building_id: "ordinary-house", building_name: "Ordinary house", design_prefix: "13be9e55ca69",
+            register_clause: "nominal — not a surveyed building", palette: palette.clone(), hover_pick: .None, hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+            pinned_pick: .Some(pick.clone()), pinned_x_px: 30.0, pinned_y_px: 20.0, pinned_entity_level: "",
+        })
+        assert no_chrome_overlap(pinned_layout)
+        assert no_text_overlap(pinned_layout)
+        assert all_texts_inside_their_regions(pinned_layout)
+        assert pinned_layout.viewport.h == 48.0
+        assert find_region(pinned_layout, "legend") is .None
+        assert count_text_with_prefix(pinned_layout, "legend.") == 0
+        assert pinned_layout.hit_targets.len() == 0
+        assert find_region(pinned_layout, "tooltip") is .None
+        assert count_text_with_prefix(pinned_layout, "tooltip.") == 0
+        // (c) 320x200, same state, the pointer hovering in the 48-px viewport:
+        // the tooltip is hidden the same way, and the open legend stays hidden.
+        let hovered = pinned.clone()
+        hovered.hover = .Some(scarpa.viewer_state.HoverSpec { x_px: 30.0, y_px: 20.0 })
+        let hover_layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 320, window_h: 200, dpr: 1, state: hovered,
+            building_id: "ordinary-house", building_name: "Ordinary house", design_prefix: "13be9e55ca69",
+            register_clause: "nominal — not a surveyed building", palette: palette.clone(), hover_pick: .Some(pick.clone()), hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        assert no_chrome_overlap(hover_layout)
+        assert no_text_overlap(hover_layout)
+        assert all_texts_inside_their_regions(hover_layout)
+        assert find_region(hover_layout, "tooltip") is .None
+        assert find_region(hover_layout, "legend") is .None
+        // Positive control: when the viewport CAN hold the label it is drawn —
+        // 640x200 has a 96-px viewport (top strip 56, status 48), so the label
+        // is shown, clamped inside the viewport inset and never over the status
+        // bar or the top strip.
+        let wide = s1.clone()
+        wide.hover = .Some(scarpa.viewer_state.HoverSpec { x_px: 300.0, y_px: 60.0 })
+        let wide_layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 640, window_h: 200, dpr: 1, state: wide,
+            building_id: "ordinary-house", building_name: "Ordinary house", design_prefix: "13be9e55ca69",
+            register_clause: "nominal — not a surveyed building", palette: palette.clone(), hover_pick: .Some(pick.clone()), hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        assert no_chrome_overlap(wide_layout)
+        assert no_text_overlap(wide_layout)
+        assert all_texts_inside_their_regions(wide_layout)
+        let wide_vp = wide_layout.viewport
+        assert wide_layout.viewport.h == 96.0
+        match find_region(wide_layout, "tooltip") {
+            .Some(tip) => {
+                assert tip.rect.y >= wide_vp.y && tip.rect.y + tip.rect.h <= wide_vp.y + wide_vp.h
+                assert tip.rect.y + tip.rect.h <= wide_vp.y + wide_vp.h - 8.0
+            },
+            .None => assert false,
+        }
+        assert find_text(wide_layout, "tooltip.entity") is .Some(_)
+        assert find_text(wide_layout, "tooltip.face") is .Some(_)
+        assert find_text(wide_layout, "tooltip.material") is .Some(_)
+        assert find_text(wide_layout, "tooltip.level") is .Some(_)
+        // Positive control: at 1600x1000 (the canonical size) the tooltip is
+        // unchanged — anchored at the cursor (+16 px, snapped to 8 px).
+        let big = s1.clone()
+        big.hover = .Some(scarpa.viewer_state.HoverSpec { x_px: 400.0, y_px: 300.0 })
+        let big_layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 1600, window_h: 1000, dpr: 1, state: big,
+            building_id: "office-archetype", building_name: "Office", design_prefix: "5fe6c2ea5e38",
+            register_clause: "nominal — not a surveyed building", palette: palette.clone(), hover_pick: .Some(pick.clone()), hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        assert no_chrome_overlap(big_layout)
+        assert no_text_overlap(big_layout)
+        assert all_texts_inside_their_regions(big_layout)
+        match find_region(big_layout, "tooltip") {
+            .Some(tip) => {
+                assert tip.rect.x == 416.0
+                assert tip.rect.y == 368.0
+            },
+            .None => assert false,
+        }
+    }
+}
+
+test "layout (chrome overlap): the short-window family (200 px tall up to 300 px) keeps chrome off other chrome in every hover, selection and idle state" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
+        let s1 = parse_state_ok(std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?)
+        let s6 = parse_state_ok(std.sys.Fs.read_text("examples/design-eval/viewer/S6-selected-single-office.json")?)
+        let palette = legend_palette(12)
+        let pick = short_window_hover_pick()
+        // Sweep the short-window family: 200 px tall at several widths, plus
+        // the next sizes up, with nothing hovered, hovered, and selected.
+        let widths = [320u64, 360u64, 400u64, 448u64, 480u64, 560u64, 640u64, 800u64]
+        let heights = [200u64, 240u64, 260u64, 300u64]
+        for wi in 0..widths.len() {
+            for hi in 0..heights.len() {
+                let w = widths[wi]
+                let h = heights[hi]
+                for mode in 0..3 {
+                    let st = s1.clone()
+                    let hover_pick: Option<scarpa.viewer_pick.PickHit> = .None
+                    let pinned_pick: Option<scarpa.viewer_pick.PickHit> = .None
+                    if mode == 1 {
+                        st.hover = .Some(scarpa.viewer_state.HoverSpec { x_px: 24.0, y_px: 16.0 })
+                        hover_pick = .Some(pick.clone())
+                    } else if mode == 2 {
+                        st.selected = s6.selected.clone()
+                        pinned_pick = .Some(pick.clone())
+                    }
+                    let layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+                        window_w: w, window_h: h, dpr: 1, state: st,
+                        building_id: "ordinary-house", building_name: "Ordinary house", design_prefix: "13be9e55ca69",
+                        register_clause: "nominal — not a surveyed building", palette: palette.clone(), hover_pick: hover_pick,
+                        hover_entity_level: "", draw_item_count: 10, cut_active: false, focus_id: "",
+                        pinned_pick: pinned_pick, pinned_x_px: 24.0, pinned_y_px: 16.0, pinned_entity_level: "",
+                    })
+                    assert no_chrome_overlap(layout)
+                    assert no_text_overlap(layout)
+                    assert all_texts_inside_their_regions(layout)
+                    // Every chrome region stays inside the window.
+                    for r in layout.regions {
+                        assert r.rect.x >= 0.0 && r.rect.y >= 0.0
+                        assert r.rect.x + r.rect.w <= w.to_f64() + 0.0001
+                        assert r.rect.y + r.rect.h <= h.to_f64() + 0.0001
+                    }
+                }
+            }
+        }
     }
 }
 
