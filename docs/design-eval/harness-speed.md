@@ -241,9 +241,12 @@ RESULT: EQUAL — 58/58 check rows equal, 268 timing-only (masked), 0 non-timing
   above, the Captures `ms` column, the Performance table, the
   `total capture wall ms` line), **0 DIFF**. The two runs' absolute artefact
   paths differ only by their own `--out` root (`out_ref` / `out_nat`); the
-  comparator normalizes each side's out root to `<OUT>` before comparing
-  (`438dcc3`; the first spot comparison flagged those prefixes, nothing
-  else).
+  comparator normalizes each side's out root (derived from that report's own
+  `<out>\viewer\...` paths, else the report's directory) to `<OUT>` before
+  comparing (`438dcc3`; the first spot comparison flagged those prefixes,
+  nothing else). The committed copies in `docs/design-eval/harness-speed/`
+  compare EQUAL too (`--no-md`: 58 rows, 54 equal / 4 timing-only, 240
+  timing-only fields, 0 DIFF).
 - Two-run proofs hold in both runs: P9-14 `145 of 145` artifacts regenerate
   byte-identically; P10-09 `20 states captured twice: 0 differences … 17
   golden triples checked (0 problems)`; P10-15 `byte-identical True`;

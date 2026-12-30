@@ -77,7 +77,33 @@ def mask_string(s):
 # The two runs are told apart by their --out directory (out_ref / out_nat);
 # absolute paths inside a report under its own out dir are the same artefact
 # path, so each side's out root is normalized to <OUT> before comparing.
+# The root comes from the report's own paths (a `<out>\viewer\...` string) so
+# a copied report (e.g. under docs/design-eval/harness-speed/) still compares
+# equal to its partner; the report's directory is the fallback.
 OUT_ROOTS = ['', '']
+_OUT_PATH_RE = re.compile(r'^(.*?)\\viewer\\(?:grey|linework-card|run1|run2|perf|parity|control|cli)\\')
+
+
+def derive_out_root(report, report_path):
+    found = []
+
+    def scan(o):
+        if isinstance(o, dict):
+            for v in o.values():
+                scan(v)
+        elif isinstance(o, list):
+            for v in o:
+                scan(v)
+        elif isinstance(o, str):
+            m = _OUT_PATH_RE.match(o)
+            if m:
+                found.append(m.group(1))
+
+    scan(report)
+    if found:
+        # the most common prefix wins (ties keep the first)
+        return max(dict.fromkeys(found), key=found.count)
+    return os.path.dirname(os.path.abspath(report_path))
 
 
 def norm_out(s, idx):
@@ -335,8 +361,8 @@ def main():
             return 2
     ra = json.load(open(args.a, encoding='utf-8'))
     rb = json.load(open(args.b, encoding='utf-8'))
-    OUT_ROOTS[0] = os.path.dirname(os.path.abspath(args.a))
-    OUT_ROOTS[1] = os.path.dirname(os.path.abspath(args.b))
+    OUT_ROOTS[0] = derive_out_root(ra, args.a)
+    OUT_ROOTS[1] = derive_out_root(rb, args.b)
     rows, timing, diffs = compare_checks(ra, rb)
     # the rest of the report (everything except the checks list, which was
     # compared per row above) must be equal too
