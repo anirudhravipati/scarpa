@@ -29,6 +29,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 pub const CARD_W: u32 = 720;
@@ -1405,7 +1406,39 @@ fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, tex: &wgpu::Texture,
     Ok(out)
 }
 
-fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_controls: bool) -> Result<Rendered, String> {
+/// Compiled per-device linework GPU state. Creating the two D3D12 render
+/// pipelines costs ~15 s and the first draw's WARP shader JIT another ~10 s
+/// on the basic render driver: one-time costs per device and pipeline. The
+/// state is therefore cached per process, keyed by the requested adapter
+/// string ("cpu", "gpu", ...), so a second bench call in the same process
+/// reuses the compiled pipelines. Every buffer, bind group and texture is
+/// still created per call, and the rendered pixels are unchanged.
+struct LineworkGpu {
+    info: wgpu::AdapterInfo,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    card_layout: wgpu::BindGroupLayout,
+    msaa_layout: wgpu::BindGroupLayout,
+    card_pipeline: wgpu::RenderPipeline,
+    msaa_pipeline: wgpu::RenderPipeline,
+}
+
+static LINEWORK_GPU: OnceLock<Mutex<std::collections::HashMap<String, Arc<LineworkGpu>>>> = OnceLock::new();
+
+fn linework_gpu(adapter_want: &str) -> Result<Arc<LineworkGpu>, String> {
+    let cache = LINEWORK_GPU.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    let mut guard = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(gpu) = guard.get(adapter_want) {
+        return Ok(Arc::clone(gpu));
+    }
+    let gpu = Arc::new(build_linework_gpu(adapter_want)?);
+    guard.insert(adapter_want.to_string(), Arc::clone(&gpu));
+    Ok(gpu)
+}
+
+/// Select the adapter named by `adapter_want`, request its device and create
+/// the two compiled linework pipelines (the good card and the 4x MSAA control).
+fn build_linework_gpu(adapter_want: &str) -> Result<LineworkGpu, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::DX12,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -1440,8 +1473,6 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("scarpa-viewer-linework"), ..Default::default() }))
         .map_err(|e| format!("linework: device request failed: {e}"))?;
 
-    let w = CARD_W;
-    let h = CARD_H;
     let mk_module = |label: &str, src: &str| -> Result<wgpu::ShaderModule, String> {
         let guard = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let m = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) });
@@ -1546,6 +1577,19 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
         cache: None,
     });
 
+    Ok(LineworkGpu { info, device, queue, card_layout, msaa_layout, card_pipeline, msaa_pipeline })
+}
+
+fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_controls: bool) -> Result<Rendered, String> {
+    let gpu = linework_gpu(adapter_want)?;
+    let device = &gpu.device;
+    let queue = &gpu.queue;
+    let card_layout = &gpu.card_layout;
+    let msaa_layout = &gpu.msaa_layout;
+    let card_pipeline = &gpu.card_pipeline;
+    let msaa_pipeline = &gpu.msaa_pipeline;
+    let w = CARD_W;
+    let h = CARD_H;
     let prim_buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("linework-prims"),
         size: (gprim.len().max(1) * std::mem::size_of::<GpuPrim>()) as u64,
@@ -1575,7 +1619,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
     let mk_card_bg = |label: &str, globals: &wgpu::Buffer| -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
-            layout: &card_layout,
+            layout: card_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: prim_buf.as_entire_binding() },
@@ -1622,7 +1666,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&card_pipeline);
+            pass.set_pipeline(card_pipeline);
             pass.set_bind_group(0, &bg_good, &[]);
             pass.draw(0..6, 0..gprim.len() as u32);
             draw_calls += 1;
@@ -1631,7 +1675,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
         queue.submit(std::iter::once(enc.finish()));
         let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
     }
-    let good = read_texture(&device, &queue, &good_tex, w, h)?;
+    let good = read_texture(device, queue, &good_tex, w, h)?;
 
     let mut defect: Option<Vec<u8>> = None;
     let mut msaa_only: Option<Vec<u8>> = None;
@@ -1658,7 +1702,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_pipeline(&card_pipeline);
+                pass.set_pipeline(card_pipeline);
                 pass.set_bind_group(0, &bg_defect, &[]);
                 pass.draw(0..6, 0..gprim.len() as u32);
                 draw_calls += 1;
@@ -1666,7 +1710,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
             queue.submit(std::iter::once(enc.finish()));
             let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         }
-        defect = Some(read_texture(&device, &queue, &defect_tex, w, h)?);
+        defect = Some(read_texture(device, queue, &defect_tex, w, h)?);
 
         // --- control: 4x hardware MSAA, flat colour, no analytic coverage --
         let mesh = build_msaa_mesh(card);
@@ -1689,7 +1733,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
         queue.write_buffer(&mglob, 0, bytemuck::bytes_of(&mg));
         let msaa_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("linework-msaa-bg"),
-            layout: &msaa_layout,
+            layout: msaa_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: mglob.as_entire_binding() }],
         });
         let msaa_tex = mk_tex("linework-msaa4", 4, wgpu::TextureUsages::RENDER_ATTACHMENT);
@@ -1712,7 +1756,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_pipeline(&msaa_pipeline);
+                pass.set_pipeline(msaa_pipeline);
                 pass.set_bind_group(0, &msaa_bg, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.draw(0..msaa_vertices, 0..1);
@@ -1721,10 +1765,10 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
             queue.submit(std::iter::once(enc.finish()));
             let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         }
-        msaa_only = Some(read_texture(&device, &queue, &resolve_tex, w, h)?);
+        msaa_only = Some(read_texture(device, queue, &resolve_tex, w, h)?);
     }
 
-    Ok(Rendered { info, good, msaa_only, defect, msaa_vertices, msaa_triangles, good_draw_calls, draw_calls })
+    Ok(Rendered { info: gpu.info.clone(), good, msaa_only, defect, msaa_vertices, msaa_triangles, good_draw_calls, draw_calls })
 }
 
 // ----------------------------------------------------------- metrics ------
