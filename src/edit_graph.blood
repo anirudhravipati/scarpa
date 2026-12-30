@@ -275,36 +275,33 @@ fn push_fingerprint_pieces(
     out.push("}")
 }
 
-fn assemble_pieces(pieces: [str]) -> str {
-    let total: u64 = 0u64
-    for p in pieces { total += p.len() }
-    let b = std.text.Builder.with_capacity(total)
-    for p in pieces { b.push_str(p) }
-    b.finish()
-}
-
-/// Assemble the string from a cached piece list with `replacements[k]`
-/// substituted at piece index `replace_at[k]` (ascending, no repeats).
-fn assemble_replacements(cache: [str], replace_at: [u64], replacements: [str]) -> str {
-    let total: u64 = 0u64
-    for p in cache { total += p.len() }
+/// Build the fingerprint byte image with `replacements[k]` substituted at
+/// piece index `replace_at[k]` (ascending, no repeats) by splicing the graph's
+/// cached assembled buffer: each run of unchanged bytes is copied once with
+/// `push_bytes` (one contiguous memcpy over the whole image) and each
+/// replacement is inserted at its piece's cached byte offset. This replaces
+/// the 119,701 individual piece pushes of a whole-string assembly with a
+/// handful of range copies; the result is byte-identical to assembling the
+/// updated piece list.
+fn splice_assembled(graph: EditGraph, replace_at: [u64], replacements: [str]) -> std.bytes.Bytes {
+    let total: u64 = graph.assembled.len()
     let k0: u64 = 0u64
     while k0 < replace_at.len() {
-        total -= cache[replace_at[k0]].len()
-        total += replacements[k0].len()
+        total = total - graph.pieces[replace_at[k0]].len() + replacements[k0].len()
         k0 += 1u64
     }
-    let b = std.text.Builder.with_capacity(total)
-    let k: u64 = 0u64
-    for i in 0..cache.len() {
-        if k < replace_at.len() && replace_at[k] == i {
-            b.push_str(replacements[k])
-            k += 1u64
-        } else {
-            b.push_str(cache[i])
-        }
+    let out = std.bytes.Bytes.with_capacity(total)
+    let pos: u64 = 0u64
+    for k in 0..replace_at.len() {
+        let idx = replace_at[k]
+        let off = graph.piece_off[idx]
+        if off > pos { out.push_bytes(graph.assembled.view_range(pos, off)) }
+        out.push_str(replacements[k])
+        pos = off + graph.pieces[idx].len()
     }
-    b.finish()
+    let len = graph.assembled.len()
+    if pos < len { out.push_bytes(graph.assembled.view_range(pos, len)) }
+    out
 }
 
 // ------------------------------------------------------------ graph values ----
@@ -332,6 +329,7 @@ pub struct TableSlots {
 /// 2 material_stacks, 3 openings, 4 spaces, 5 assemblies, 6 level_refs), the
 /// row index in the building table, and the row ordinal in the derived
 /// fragment store.
+@derive(Copy)
 pub struct RowWrite {
     pub table: u8 = 0,
     pub at: u64 = 0,
@@ -358,8 +356,17 @@ pub struct EditGraph {
     pub type_count: u64 = 0,
     pub instance_count: u64 = 0,
     pub type_edge_count: u64 = 0,
+    /// Instance ids that host at least one opening instance (the host_id of
+    /// every instance that declares one). A geometry-only re-derivation is
+    /// eligible only when no affected instance id is in this set.
+    pub opening_hosts: Set<str> = Set.new(),
     pub slots: TableSlots = TableSlots {},
     pub pieces: Vec<str> = [],
+    /// The exact fingerprint JSON byte image the pieces assemble to, held as
+    /// one cached buffer so an edit splices it (and re-hashes it) instead of
+    /// re-assembling 119,701 pieces; `piece_off[k]` is piece k's byte offset.
+    pub assembled: std.bytes.Bytes = std.bytes.Bytes.new(),
+    pub piece_off: Vec<u64> = [],
     pub entities_at: Vec<u64> = [],
     pub geometry_at: Vec<u64> = [],
     pub material_stacks_at: Vec<u64> = [],
@@ -458,6 +465,10 @@ pub fn EditGraph.build(building: scarpa.model.Building) -> EditGraph {
         if graph.instance_index.contains(id) { graph.valid = false }
         if graph.authored_ids.contains(id) { graph.valid = false }
         graph.instance_index.insert(id, i)
+        match building.instances[i].host_id {
+            .Some(host) => { let _ = graph.opening_hosts.insert(host.clone()) },
+            .None => {},
+        }
     }
 
     // 3. Type -> instance edges (by type row, then materialised per type id).
@@ -588,8 +599,15 @@ pub fn EditGraph.build(building: scarpa.model.Building) -> EditGraph {
         mut graph.openings_at, mut graph.spaces_at, mut graph.assemblies_at, mut graph.level_refs_at,
         mut graph.levels_at, mut graph.type_at, mut graph.instance_at,
     )
-    let assembled = assemble_pieces(graph.pieces)
-    graph.digest = hex_of(std.hash.blake3(assembled))
+    let off: u64 = 0u64
+    for p in graph.pieces {
+        graph.piece_off.push(off)
+        off += p.len()
+    }
+    let buf = std.bytes.Bytes.with_capacity(off)
+    for p in graph.pieces { buf.push_str(p) }
+    graph.assembled = buf
+    graph.digest = hex_of(std.hash.blake3(graph.assembled.view_of()))
     graph
 }
 
@@ -597,6 +615,7 @@ pub fn EditGraph.build(building: scarpa.model.Building) -> EditGraph {
 
 /// Phase timestamps of one timed prepare call (nanoseconds), filled only by
 /// the `prepare_*_timed` variants the breakdown instrument uses.
+@derive(Copy)
 pub struct EditPhases {
     pub dependents_ns: u64 = 0,
     pub records_ns: u64 = 0,
@@ -612,6 +631,11 @@ pub struct FragmentDiff {
     pub fallback: bool = false,
     pub changed_ids: Vec<str> = [],
     pub writes: Vec<RowWrite> = [],
+    /// Replacement pieces (ascending piece index) for the differing rows,
+    /// encoded once during the diff: a row differs exactly when its canonical
+    /// JSON encoding differs from the cached piece.
+    pub replace_at: Vec<u64> = [],
+    pub replacements: Vec<str> = [],
 }
 
 /// One prepared edit: everything the Session needs to check, install and
@@ -639,12 +663,22 @@ pub struct PreparedEdit {
     pub visited: u64 = 0,
     pub dependency_reads: u64 = 0,
     pub fragment: scarpa.ecs.Store = scarpa.ecs.Store.empty(),
+    /// True when the edit re-derives geometry rows only (wall/column/slab
+    /// numeric parameter edit with no opening hosted on any affected
+    /// instance): see `type_edit_head`.
+    pub geometry_only: bool = false,
     pub changed_ids: Vec<str> = [],
     pub new_type_record: Option<scarpa.families.ElementType> = .None,
     pub moved_instance: Option<scarpa.families.FamilyInstance> = .None,
     pub writes: Vec<RowWrite> = [],
     pub replace_at: Vec<u64> = [],
     pub replacements: Vec<str> = [],
+    /// True when the edit's digest was computed by patching the cached
+    /// assembled buffer in place (every replacement kept its piece's byte
+    /// length); `install_edit` then applies the same in-place patch instead of
+    /// adopting `new_assembled`.
+    pub patched_in_place: bool = false,
+    pub new_assembled: std.bytes.Bytes = std.bytes.Bytes.new(),
     pub new_digest: str = "",
 }
 
@@ -686,21 +720,18 @@ fn diff_fragment(
     for a in 0..affected.len() {
         let idx = affected[a]
         let id = building.instances[idx].id.clone()
-        // entities
+        // entities: compared for count only. Invariant (edit-type and
+        // move-instance both preserve it): a derived entity row is
+        // Entity { id: instance.id, kind: function of the type KIND,
+        // kernels: function of the type KIND, family_instance_id: Some(id) }.
+        // `edit_type_record` changes only length/height/width/depth/sill and a
+        // move changes only the placement frame origin, so neither can change
+        // this row; a Room kind or any unproven shape has already set
+        // fallback in the head step.
         let e0 = pe
         pe += entity_run_count(fragment.entities, pe, id)
-        let ecount = pe - e0
-        if ecount != graph.slots.entities.count[idx] {
+        if pe - e0 != graph.slots.entities.count[idx] {
             diff.fallback = true
-            let _ = changed.insert(id.clone())
-        } else {
-            let s0 = graph.slots.entities.start[idx]
-            for k in 0..ecount {
-                if store.entities[s0 + k] != fragment.entities[e0 + k] {
-                    diff.fallback = true
-                    let _ = changed.insert(id.clone())
-                }
-            }
         }
         // geometry (fast-path writable; a node count change falls back so the
         // legacy budget walk sees the same node counts)
@@ -711,32 +742,33 @@ fn diff_fragment(
             diff.fallback = true
             let _ = changed.insert(id.clone())
         } else {
+            // A row differs exactly when its canonical JSON encoding differs
+            // from the cached piece (the piece is the row's canonical
+            // encoding): encode the new row once and compare the two strings,
+            // instead of comparing the component values field by field.
             let s0 = graph.slots.geometry.start[idx]
             for k in 0..fc {
-                if store.geometry[s0 + k] != fragment.geometry[g0 + k] {
+                let piece = std.json.encode(fragment.geometry[g0 + k])
+                let at = graph.geometry_at[s0 + k]
+                if piece != graph.pieces[at] {
                     if store.geometry[s0 + k].value.source.tree.nodes.len() != fragment.geometry[g0 + k].value.source.tree.nodes.len() {
                         diff.fallback = true
                     }
                     diff.writes.push(RowWrite { table: 1u8, at: s0 + k, ordinal: g0 + k })
+                    diff.replace_at.push(at)
+                    diff.replacements.push(piece)
                     let _ = changed.insert(id.clone())
                 }
             }
         }
-        // material_stacks (fast path: never differs for a parameter edit or a move)
-        let st0 = pst
+        // material_stacks: count only. Invariant: a derived stack row is
+        // `stack_from_layers(type.layers)` (or an opening's infill layers);
+        // the edited numeric parameter never touches a layer list and a move
+        // touches only the frame origin.
         let sc = table_run_count(fragment.material_stacks, pst, id)
         pst += sc
         if sc != graph.slots.material_stacks.count[idx] {
             diff.fallback = true
-            let _ = changed.insert(id.clone())
-        } else {
-            let s0 = graph.slots.material_stacks.start[idx]
-            for k in 0..sc {
-                if store.material_stacks[s0 + k] != fragment.material_stacks[st0 + k] {
-                    diff.fallback = true
-                    let _ = changed.insert(id.clone())
-                }
-            }
         }
         // openings (fast-path writable)
         let o0 = po
@@ -748,59 +780,42 @@ fn diff_fragment(
         } else {
             let s0 = graph.slots.openings.start[idx]
             for k in 0..oc {
-                if store.openings[s0 + k] != fragment.openings[o0 + k] {
+                let piece = std.json.encode(fragment.openings[o0 + k])
+                let at = graph.openings_at[s0 + k]
+                if piece != graph.pieces[at] {
                     diff.writes.push(RowWrite { table: 3u8, at: s0 + k, ordinal: o0 + k })
+                    diff.replace_at.push(at)
+                    diff.replacements.push(piece)
                     let _ = changed.insert(id.clone())
                 }
             }
         }
-        // spaces (fast path: never differs; a Room edit falls back earlier)
-        let sp0 = psp
+        // spaces: count only. Invariant: only Room instances derive a space
+        // row (name/boundary_ids from the instance override); a Room type or
+        // Room instance in the affected set has already set fallback in the
+        // head step, so no affected instance derives a space row here.
         let spc = table_run_count(fragment.spaces, psp, id)
         psp += spc
         if spc != graph.slots.spaces.count[idx] {
             diff.fallback = true
-            let _ = changed.insert(id.clone())
-        } else {
-            let s0 = graph.slots.spaces.start[idx]
-            for k in 0..spc {
-                if store.spaces[s0 + k] != fragment.spaces[sp0 + k] {
-                    diff.fallback = true
-                    let _ = changed.insert(id.clone())
-                }
-            }
         }
-        // assemblies (fast path: never differs)
-        let as0 = pas
+        // assemblies: count only. Invariant: a derived assembly row is
+        // `assembly_from_layers(id, layers, datum, environment)` (or an
+        // opening's infill layers with datum NegativeY and no environment);
+        // layers, datum and environment are untouched by a numeric parameter
+        // edit and a move changes only the instance frame origin.
         let asc = table_run_count(fragment.assemblies, pas, id)
         pas += asc
         if asc != graph.slots.assemblies.count[idx] {
             diff.fallback = true
-            let _ = changed.insert(id.clone())
-        } else {
-            let s0 = graph.slots.assemblies.start[idx]
-            for k in 0..asc {
-                if store.assemblies[s0 + k] != fragment.assemblies[as0 + k] {
-                    diff.fallback = true
-                    let _ = changed.insert(id.clone())
-                }
-            }
         }
-        // level_refs (fast path: never differs)
-        let lr0 = plr
+        // level_refs: count only. Invariant: a derived level_refs row is
+        // `Entry { entity_id: id, value: instance.level_id }`; neither edit
+        // kind changes an instance level binding.
         let lrc = table_run_count(fragment.level_refs, plr, id)
         plr += lrc
         if lrc != graph.slots.level_refs.count[idx] {
             diff.fallback = true
-            let _ = changed.insert(id.clone())
-        } else {
-            let s0 = graph.slots.level_refs.start[idx]
-            for k in 0..lrc {
-                if store.level_refs[s0 + k] != fragment.level_refs[lr0 + k] {
-                    diff.fallback = true
-                    let _ = changed.insert(id.clone())
-                }
-            }
         }
     }
     if pe != fragment.entities.len() || pgeo != fragment.geometry.len() || pst != fragment.material_stacks.len()
@@ -809,8 +824,8 @@ fn diff_fragment(
         diff.fallback = true
     }
     let ids: Vec<str> = []
-    for i in 0..building.instances.len() {
-        let id = building.instances[i].id
+    for a in 0..affected.len() {
+        let id = building.instances[affected[a]].id
         if changed.contains(id) { ids.push(id.clone()) }
     }
     ids.sort()
@@ -820,7 +835,149 @@ fn diff_fragment(
 
 // ------------------------------------------------------ delta validation ----
 
-/// Delta validation (replaces `scarpa.model.validate_building_after_family_edit`
+//// The instance override covering the edited parameter of a Wall, Column or
+/// Slab type, if any (the override field that inherits instead of the type
+/// value for that parameter). Only the kinds `type_edit_head` admits reach
+/// this function.
+fn parameter_is_overridden(instance: scarpa.families.FamilyInstance, parameter: scarpa.families.TypeParameter) -> bool {
+    let .Some(ov) = instance.overrides else { return false }
+    match parameter {
+        .Length => ov.length_um is .Some(_),
+        .Width => ov.width_um is .Some(_),
+        .Depth => ov.depth_um is .Some(_),
+        .Height => ov.height_um is .Some(_),
+        .Sill => ov.sill_um is .Some(_),
+    }
+}
+
+/// Geometry-only diff (see `type_edit_head`): which affected instances' derived
+/// geometry row differs from the cached slot row. The row of a Wall, Column
+/// or Slab instance is `wall_geometry` / `column_geometry` / `slab_geometry`
+/// of (instance, type record, level elevation): a function of the instance id,
+/// frame, level, the instance's numeric overrides and the type's length /
+/// width / depth / height / thickness / datum. `edit_type_record` changes
+/// exactly one of length / width / depth / height, so for a valid resolved
+/// building the new row differs from the old row if and only if the effective
+/// value of that parameter changed for the instance — no instance override
+/// covers that parameter and the type's value before differs from the value
+/// after. That is the same predicate the SDK path's `changed_instance_ids`
+/// reports (Eq compare of the old and new rows), proven against it on the
+/// fixtures in `tests/edit_graph_tests.blood`; an override-shielded instance
+/// or an edit to the current value is not listed. A geometry row count other
+/// than one per affected instance, or any other fragment table row, falls
+/// back.
+fn diff_geometry_fragment(
+    graph: EditGraph,
+    building: scarpa.model.Building,
+    affected: [u64],
+    fragment: scarpa.ecs.Store,
+    parameter: scarpa.families.TypeParameter,
+    value_changed: bool,
+) -> FragmentDiff {
+    let diff = FragmentDiff {}
+    let ids: Vec<str> = []
+    let pgeo: u64 = 0u64
+    for a in 0..affected.len() {
+        let idx = affected[a]
+        let id = building.instances[idx].id.clone()
+        let g0 = pgeo
+        let fc = table_run_count(fragment.geometry, pgeo, id)
+        pgeo += fc
+        if fc != graph.slots.geometry.count[idx] || fc != 1u64 {
+            diff.fallback = true
+        } else if value_changed && !parameter_is_overridden(building.instances[idx], parameter) {
+            // Encode the new row once and compare with the cached piece: equal
+            // pieces mean an identical row (not listed, not written).
+            let s0 = graph.slots.geometry.start[idx]
+            let piece = std.json.encode(fragment.geometry[g0])
+            let at = graph.geometry_at[s0]
+            if piece != graph.pieces[at] {
+                if building.entities.geometry[s0].value.source.tree.nodes.len() != fragment.geometry[g0].value.source.tree.nodes.len() {
+                    diff.fallback = true
+                }
+                diff.writes.push(RowWrite { table: 1u8, at: s0, ordinal: g0 })
+                diff.replace_at.push(at)
+                diff.replacements.push(piece)
+                ids.push(id.clone())
+            }
+        }
+    }
+    if pgeo != fragment.geometry.len() { diff.fallback = true }
+    if fragment.entities.len() > 0u64 || fragment.openings.len() > 0u64 || fragment.material_stacks.len() > 0u64
+        || fragment.assemblies.len() > 0u64 || fragment.spaces.len() > 0u64 || fragment.level_refs.len() > 0u64 {
+        diff.fallback = true
+    }
+    ids.sort()
+    diff.changed_ids = ids
+    diff
+}
+
+/// The assembly relation rule of `scarpa.relations.assembly` for one row:
+/// assembly self-validation, layer datum against the substrate geometry
+/// datum, layer count and material references against the stack, and the
+/// envelope-coupled refusal for instance-derived elements.
+fn check_assembly_row(
+    asm: scarpa.contracts.Assembly,
+    stack: scarpa.fields.MaterialStack,
+    host_datum: scarpa.contracts.ReferenceFace,
+) -> () fails { scarpa.model.ModelError } {
+    asm.validate()?
+    if asm.policy.datum != host_datum { fail .InvalidModel { detail: "assembly layer datum differs from its source host datum" } }
+    if asm.layers.len() != stack.layers.len() { fail .InvalidModel { detail: "assembly and material stack layer counts disagree" } }
+    for layer in asm.layers {
+        if stack.layers[layer.layer_index].base.material_id != layer.material_id {
+            fail .InvalidModel { detail: "assembly material reference does not match its typed layer" }
+        }
+    }
+    if asm.policy.build_up == .EnvelopeCoupled {
+        fail .Unsupported { feature: "coupled layer build-up on an instance-derived element", detail: "instance-derived assemblies are fixed-envelope; a coupled build-up must be validated on the full model" }
+    }
+}
+
+/// Fast metadata check for the derived geometry rows the fast path installs
+/// (walls, columns, slabs, opening panes, host cut trees): the exact rules
+/// `SourceRecipe.validate_metadata_with_limit` applies to a one-node
+/// Extrusion tree — program version 1 with 1..=max_nodes nodes, root 0, dense
+/// node id 0, the Extrusion operand bounds of `validates_operation`,
+/// `Frame` id nonempty, bounded origin and CounterclockwiseFromLocalX azimuth,
+/// and a Nominal representation — under the same error values and texts. Any
+/// other tree shape takes the generic `validate_metadata_with_limit` call.
+fn check_derived_geometry_metadata(component: scarpa.geometry.Component, max_nodes: u64) -> () fails { scarpa.model.ModelError } {
+    let source = component.source
+    let tree = source.tree
+    let fast = tree.program_version == 1u64 && tree.nodes.len() == 1u64 && max_nodes >= 1u64 && tree.root == 0u64 && tree.nodes[0].id == 0u64
+    if fast {
+        match tree.nodes[0].operation {
+            .Extrusion { .. } => {
+                let frame = source.frame
+                fast = !frame.id.is_empty()
+                    && frame.azimuth_convention is .CounterclockwiseFromLocalX
+                    && scarpa.geometry.coordinate_in_range_um(frame.origin_um.x_um)
+                    && scarpa.geometry.coordinate_in_range_um(frame.origin_um.y_um)
+                    && scarpa.geometry.coordinate_in_range_um(frame.origin_um.z_um)
+                    && source.representation is .Nominal
+            },
+            _ => { fast = false },
+        }
+    }
+    if fast {
+        match tree.nodes[0].operation {
+            .Extrusion { rectangle, base_z_um, height_um } => {
+                scarpa.geometry.partial_rectangle(rectangle)?
+                if height_um <= 0 || height_um > scarpa.geometry.COORDINATE_LIMIT_UM
+                    || !scarpa.geometry.coordinate_in_range_um(base_z_um)
+                    || base_z_um > scarpa.geometry.COORDINATE_LIMIT_UM - height_um {
+                    fail .Unsupported { feature: "extrusion outside bounded micrometre coordinates", detail: "base/height/top must be explicit supported dimensions before evaluation" }
+                }
+            },
+            _ => {},
+        }
+        return
+    }
+    source.validate_metadata_with_limit(max_nodes)?
+}
+
+// Delta validation (replaces `scarpa.model.validate_building_after_family_edit`
 /// for the fast path). On a valid input building whose unchanged tables are
 /// the ones it already validated, the candidate `install_edit` produces runs
 /// the legacy validator's checks in the same order; every check that depends
@@ -866,6 +1023,50 @@ fn validate_delta(
     fragment: scarpa.ecs.Store,
 ) -> () fails { scarpa.model.ModelError } {
     let store = building.entities
+    // Geometry-only fragment (a Wall/Column/Slab numeric parameter edit with
+    // no affected instance hosting an opening; see `type_edit_head`): the
+    // only rows that change are geometry rows of those kinds. The delta rules
+    // reduce to the per-row geometry checks of `validate_components`: source
+    // metadata (`check_derived_geometry_metadata`), the datum/surface rule
+    // (constant per kind: NegativeY/Vertical for Wall and Column, PositiveZ/
+    // Plan for Slab), no profile operation, and no openings on the row (no
+    // opening can be hosted on an affected instance, and opening_hosts never
+    // changes). The assembly, material stack, opening, kernel, aperture-host
+    // and relations checks concern rows that are unchanged from the valid
+    // input building (derived assemblies are always FixedEnvelope with the
+    // same datum constant, derived stacks are functions of the unchanged
+    // layers, opening rows are untouched because no opening is hosted).
+    if fragment.entities.len() == 0u64 && fragment.openings.len() == 0u64 && fragment.assemblies.len() == 0u64
+        && fragment.material_stacks.len() == 0u64 && fragment.spaces.len() == 0u64 && fragment.level_refs.len() == 0u64 {
+        let pgeo: u64 = 0u64
+        for a in 0..affected.len() {
+            let idx = affected[a]
+            let id = building.instances[idx].id
+            let g0 = pgeo
+            let gc = table_run_count(fragment.geometry, pgeo, id)
+            pgeo += gc
+            for k in 0..gc {
+                let g = g0 + k
+                check_derived_geometry_metadata(fragment.geometry[g].value, building.budget.max_recipe_nodes)?
+                match fragment.geometry[g].value.source.datum {
+                    .NegativeY => if fragment.geometry[g].value.surface != .Vertical { fail .InvalidModel { detail: "host datum/surface mismatch" } },
+                    .PositiveZ => if fragment.geometry[g].value.surface != .Plan { fail .InvalidModel { detail: "host datum/surface mismatch" } },
+                    _ => fail .Unsupported { feature: "non-default host-face quantities", detail: "M2 supports NegativeY vertical or PositiveZ plan host datums" },
+                }
+                if fragment.geometry[g].value.source.tree.has_profile_operation() {
+                    let _ = fragment.geometry[g].value.source.evaluate()?
+                }
+                if fragment.geometry[g].value.surface is .Plan && !fragment.geometry[g].value.source.tree.has_profile_operation() {
+                    match store.index.opening_hosts.lookup(fragment.geometry[g].entity_id) {
+                        .Some(hosted) => if hosted.len() > 0u64 { fail .InvalidModel { detail: "M2 openings require a vertical host face" } },
+                        .None => {},
+                    }
+                }
+            }
+        }
+        if pgeo != fragment.geometry.len() { fail .Unsupported { feature: "geometry-only fragment shape", detail: "geometry-only validation expects exactly the affected instances' geometry rows" } }
+        return
+    }
     // New geometry rows keyed by entity id, only when openings are involved
     // (the opening host lookup); walls-only edits skip the map entirely.
     let new_geometry: Map<str, u64> = Map.new()
@@ -883,7 +1084,7 @@ fn validate_delta(
         pgeo += gc
         for k in 0..gc {
             let g = g0 + k
-            fragment.geometry[g].value.source.validate_metadata_with_limit(building.budget.max_recipe_nodes)?
+            check_derived_geometry_metadata(fragment.geometry[g].value, building.budget.max_recipe_nodes)?
             match fragment.geometry[g].value.source.datum {
                 .NegativeY => if fragment.geometry[g].value.surface != .Vertical { fail .InvalidModel { detail: "host datum/surface mismatch" } },
                 .PositiveZ => if fragment.geometry[g].value.surface != .Plan { fail .InvalidModel { detail: "host datum/surface mismatch" } },
@@ -959,6 +1160,11 @@ fn validate_delta(
         }
     }
     // 3. relations.validate: affected assemblies, then affected aperture hosts.
+    //    For a geometry-only fragment (no entity/stack/assembly rows in it)
+    //    the assembly and stack rows are the unchanged store rows at the
+    //    affected slots; otherwise they are the fragment rows.
+    let geo_only = fragment.entities.len() == 0u64 && fragment.openings.len() == 0u64 && fragment.assemblies.len() == 0u64
+        && fragment.material_stacks.len() == 0u64 && fragment.spaces.len() == 0u64 && fragment.level_refs.len() == 0u64
     let pas: u64 = 0u64
     let pst: u64 = 0u64
     let pgeo2: u64 = 0u64
@@ -966,37 +1172,41 @@ fn validate_delta(
         let idx = affected[a]
         let id = building.instances[idx].id
         let as0 = pas
-        let asc = table_run_count(fragment.assemblies, pas, id)
-        pas += asc
+        let asc = if geo_only { graph.slots.assemblies.count[idx] } else { table_run_count(fragment.assemblies, pas, id) }
+        if !geo_only { pas += asc }
         let st0 = pst
-        let stc = table_run_count(fragment.material_stacks, pst, id)
-        pst += stc
+        let stc = if geo_only { graph.slots.material_stacks.count[idx] } else { table_run_count(fragment.material_stacks, pst, id) }
+        if !geo_only { pst += stc }
         let g0 = pgeo2
         let gc = table_run_count(fragment.geometry, pgeo2, id)
         pgeo2 += gc
         for k in 0..asc {
-            let ar = as0 + k
-            fragment.assemblies[ar].value.validate()?
-            // Substrate geometry row: the new row of the instance when the
-            // substrate is the instance itself (every derived assembly), else
-            // the building's row (unchanged rows at the same slots).
-            let substrate = fragment.assemblies[ar].value.substrate_id
-            if substrate == id {
-                if gc == 0u64 { fail .UnknownId { kind: "geometry component", id: substrate.clone() } }
-                if fragment.assemblies[ar].value.policy.datum != fragment.geometry[g0].value.source.datum { fail .InvalidModel { detail: "assembly layer datum differs from its source host datum" } }
-            } else {
-                let geometry = store.geometry(substrate)?
-                if fragment.assemblies[ar].value.policy.datum != geometry.source.datum { fail .InvalidModel { detail: "assembly layer datum differs from its source host datum" } }
-            }
+            // The stack row of the instance (first row of its slot run).
             if stc == 0u64 { fail .UnknownId { kind: "material stack component", id: id.clone() } }
-            if fragment.assemblies[ar].value.layers.len() != fragment.material_stacks[st0].value.layers.len() { fail .InvalidModel { detail: "assembly and material stack layer counts disagree" } }
-            for layer in fragment.assemblies[ar].value.layers {
-                if fragment.material_stacks[st0].value.layers[layer.layer_index].base.material_id != layer.material_id {
-                    fail .InvalidModel { detail: "assembly material reference does not match its typed layer" }
+            if geo_only {
+                let asm_at = graph.slots.assemblies.start[idx] + k
+                let substrate = store.assemblies[asm_at].value.substrate_id
+                let stack_at = graph.slots.material_stacks.start[idx]
+                if substrate == id {
+                    if gc == 0u64 { fail .UnknownId { kind: "geometry component", id: substrate.clone() } }
+                    check_assembly_row(store.assemblies[asm_at].value, store.material_stacks[stack_at].value, fragment.geometry[g0].value.source.datum)?
+                } else {
+                    let geometry = store.geometry(substrate)?
+                    check_assembly_row(store.assemblies[asm_at].value, store.material_stacks[stack_at].value, geometry.source.datum)?
                 }
-            }
-            if fragment.assemblies[ar].value.policy.build_up == .EnvelopeCoupled {
-                fail .Unsupported { feature: "coupled layer build-up on an instance-derived element", detail: "instance-derived assemblies are fixed-envelope; a coupled build-up must be validated on the full model" }
+            } else {
+                let ar = as0 + k
+                let substrate = fragment.assemblies[ar].value.substrate_id
+                // Substrate geometry row: the new row of the instance when
+                // the substrate is the instance itself (every derived
+                // assembly), else the building's row (unchanged slots).
+                if substrate == id {
+                    if gc == 0u64 { fail .UnknownId { kind: "geometry component", id: substrate.clone() } }
+                    check_assembly_row(fragment.assemblies[ar].value, fragment.material_stacks[st0].value, fragment.geometry[g0].value.source.datum)?
+                } else {
+                    let geometry = store.geometry(substrate)?
+                    check_assembly_row(fragment.assemblies[ar].value, fragment.material_stacks[st0].value, geometry.source.datum)?
+                }
             }
         }
         // kernel requirements (validate_tables): the entity row and slots are
@@ -1109,6 +1319,39 @@ fn type_edit_head(
             .None => plan.fallback = true,
         }
     }
+    // Geometry-only eligibility (RQ-083 deeper lever): the edited record is a
+    // Wall/Column/Slab record, every affected instance is a Wall/Column/Slab
+    // instance, and no affected instance hosts an opening instance. Then the
+    // derived rows of every other table are unchanged functions of the type
+    // and instance records (the invariants in `diff_fragment`), no opening
+    // cut tree is involved, and only geometry rows need re-deriving
+    // (`scarpa.families.derive_geometry_rows` calls the same row builders
+    // `derive_instances` calls, so the rows are bit for bit equal). Opening
+    // and Room kinds keep the full derive.
+    let kind_ok = match plan.new_type_record {
+        .Some(record) => match record {
+            .Wall { .. } | .Column { .. } | .Slab { .. } => true,
+            _ => false,
+        },
+        .None => false,
+    }
+    let eligible = kind_ok
+    if eligible {
+        for a in 0..plan.affected.len() {
+            if eligible {
+                let idx = plan.affected[a]
+                if graph.opening_hosts.contains(building.instances[idx].id) { eligible = false }
+                match graph.type_map.lookup(building.instances[idx].type_id) {
+                    .Some(t) => match building.types[t] {
+                        .Wall { .. } | .Column { .. } | .Slab { .. } => {},
+                        _ => { eligible = false },
+                    },
+                    .None => { eligible = false },
+                }
+            }
+        }
+    }
+    plan.geometry_only = eligible && !plan.fallback
     plan
 }
 
@@ -1208,22 +1451,13 @@ fn validate_move_records(
 /// Encode the differing rows into replacement pieces in ascending piece
 /// order: geometry rows first, then opening rows, then the declared type row
 /// (edit-type) or declared instance row (move).
+/// Encode the declared-row pieces that differ (the edited type row or the
+/// moved instance row); the derived-row pieces were encoded once during the
+/// diff and come before these in piece order.
 fn encode_replacements(
     graph: EditGraph,
     mut plan: PreparedEdit,
 ) -> () {
-    for w in plan.writes {
-        if w.table == 1u8 {
-            plan.replace_at.push(graph.geometry_at[w.at])
-            plan.replacements.push(std.json.encode(plan.fragment.geometry[w.ordinal]))
-        }
-    }
-    for w in plan.writes {
-        if w.table == 3u8 {
-            plan.replace_at.push(graph.openings_at[w.at])
-            plan.replacements.push(std.json.encode(plan.fragment.openings[w.ordinal]))
-        }
-    }
     match plan.new_type_record {
         .Some(record) => {
             let at = graph.type_at[plan.type_row]
@@ -1248,10 +1482,68 @@ fn encode_replacements(
     }
 }
 
-fn digest_with_replacements(graph: EditGraph, replace_at: [u64], replacements: [str]) -> str {
-    if replace_at.len() == 0u64 { return graph.digest.clone() }
-    let assembled = assemble_replacements(graph.pieces, replace_at, replacements)
-    hex_of(std.hash.blake3(assembled))
+/// Order the replacement pairs by ascending piece index (insertion sort; the
+/// lists arrive nearly sorted — geometry rows in declaration order, then
+/// openings rows — except when one edit changes rows in both tables, which
+/// interleaves them). `splice_assembled` and the in-place buffer patch both
+/// walk the cached buffer left to right, so the pairs must be in piece order.
+fn sort_replacements(mut at: Vec<u64>, mut reps: Vec<str>) -> () {
+    let i: u64 = 1u64
+    while i < at.len() {
+        let key_at = at[i]
+        let key_rep: str = std.mem.replace(mut reps[i], "")
+        let j0 = i
+        while j0 > 0u64 && at[j0 - 1u64] > key_at {
+            at[j0] = at[j0 - 1u64]
+            let prev: str = std.mem.replace(mut reps[j0 - 1u64], "")
+            let _ = std.mem.replace(mut reps[j0], move prev)
+            j0 -= 1u64
+        }
+        at[j0] = key_at
+        let _ = std.mem.replace(mut reps[j0], move key_rep)
+        i += 1u64
+    }
+}
+
+/// Compute the edit's new digest from the cached assembled buffer with the
+/// replacement pieces substituted. Two strategies:
+///
+/// - **Same byte lengths** (every replacement has exactly the length of the
+///   piece it replaces — the common numeric edit such as 4900000 -> 4800000
+///   or a move within a level): the cached assembled buffer is patched in
+///   place at the pieces' byte offsets, blake3 runs over the buffer, and the
+///   old bytes are restored before return (the graph stays unchanged until
+///   `install_edit` applies the same patch). No 15.8 MB copy, no new buffer.
+/// - Any length change: splice a fresh buffer (`splice_assembled`) and hash
+///   it; the plan carries it for `install_edit` to adopt.
+///
+/// No replacements: the cached digest and buffer stand as they are.
+fn finish_digest(mut graph: EditGraph, mut plan: PreparedEdit) -> () {
+    if plan.replace_at.len() == 0u64 {
+        plan.new_digest = graph.digest.clone()
+        return
+    }
+    sort_replacements(mut plan.replace_at, mut plan.replacements)
+    let same_len = true
+    for k in 0..plan.replace_at.len() {
+        if plan.replacements[k].len() != graph.pieces[plan.replace_at[k]].len() { same_len = false }
+    }
+    if same_len {
+        for k in 0..plan.replace_at.len() {
+            let at = plan.replace_at[k]
+            graph.assembled.copy_from_str(graph.piece_off[at], plan.replacements[k], 0u64, plan.replacements[k].len())
+        }
+        plan.new_digest = hex_of(std.hash.blake3(graph.assembled.view_of()))
+        for k in 0..plan.replace_at.len() {
+            let at = plan.replace_at[k]
+            let old_len = graph.pieces[at].len()
+            graph.assembled.copy_from_str(graph.piece_off[at], graph.pieces[at], 0u64, old_len)
+        }
+        plan.patched_in_place = true
+        return
+    }
+    plan.new_assembled = splice_assembled(graph, plan.replace_at, plan.replacements)
+    plan.new_digest = hex_of(std.hash.blake3(plan.new_assembled.view_of()))
 }
 
 /// Prepare one `edit-type` edit: validate everything the SDK path validates
@@ -1259,7 +1551,7 @@ fn digest_with_replacements(graph: EditGraph, replace_at: [u64], replacements: [
 /// against the cached slots, run the delta validation and compute the new
 /// digest off the cached pieces. Mutates nothing.
 pub fn prepare_type_edit(
-    graph: EditGraph,
+    mut graph: EditGraph,
     building: scarpa.model.Building,
     type_id: str,
     parameter: scarpa.families.TypeParameter,
@@ -1269,21 +1561,31 @@ pub fn prepare_type_edit(
     if plan.fallback { return plan }
     validate_type_edit_records(graph, building, plan)?
     let types = type_edit_types(plan, building)
-    let fragment = scarpa.families.derive_instances(types, building.levels, building.instances, plan.affected)?
-    let diff = diff_fragment(graph, building, plan.affected, fragment)
+    let fragment = if plan.geometry_only {
+        let rows = scarpa.families.derive_geometry_rows(types, building.levels, building.instances, plan.affected)?
+        let shell = scarpa.ecs.Store.empty()
+        shell.geometry = rows
+        shell
+    } else {
+        scarpa.families.derive_instances(types, building.levels, building.instances, plan.affected)?
+    }
+    let value_changed = plan.before_value_um != plan.after_value_um
+    let diff = if plan.geometry_only { diff_geometry_fragment(graph, building, plan.affected, fragment, parameter, value_changed) } else { diff_fragment(graph, building, plan.affected, fragment) }
     plan.fragment = fragment
     plan.writes = diff.writes
     plan.changed_ids = diff.changed_ids
+    plan.replace_at = diff.replace_at
+    plan.replacements = diff.replacements
     if diff.fallback { plan.fallback = true; return plan }
     validate_delta(building, graph, plan.affected, plan.fragment)?
     encode_replacements(graph, mut plan)
-    plan.new_digest = digest_with_replacements(graph, plan.replace_at, plan.replacements)
+    finish_digest(mut graph, mut plan)
     plan
 }
 
 /// Prepare one `move-instance` edit. Mutates nothing.
 pub fn prepare_move_edit(
-    graph: EditGraph,
+    mut graph: EditGraph,
     building: scarpa.model.Building,
     instance_id: str,
     dx_um: i64,
@@ -1298,10 +1600,12 @@ pub fn prepare_move_edit(
     plan.fragment = fragment
     plan.writes = diff.writes
     plan.changed_ids = diff.changed_ids
+    plan.replace_at = diff.replace_at
+    plan.replacements = diff.replacements
     if diff.fallback { plan.fallback = true; return plan }
     validate_delta(building, graph, plan.affected, plan.fragment)?
     encode_replacements(graph, mut plan)
-    plan.new_digest = digest_with_replacements(graph, plan.replace_at, plan.replacements)
+    finish_digest(mut graph, mut plan)
     plan
 }
 
@@ -1309,7 +1613,7 @@ pub fn prepare_move_edit(
 /// steps and fills `phases` with the elapsed nanoseconds of each.
 pub fn prepare_type_edit_timed(
     mut phases: EditPhases,
-    graph: EditGraph,
+    mut graph: EditGraph,
     building: scarpa.model.Building,
     type_id: str,
     parameter: scarpa.families.TypeParameter,
@@ -1324,13 +1628,23 @@ pub fn prepare_type_edit_timed(
     let t2 = std.sys.Clock.now()
     phases.records_ns = t2 - t1
     let types = type_edit_types(plan, building)
-    let fragment = scarpa.families.derive_instances(types, building.levels, building.instances, plan.affected)?
+    let fragment = if plan.geometry_only {
+        let rows = scarpa.families.derive_geometry_rows(types, building.levels, building.instances, plan.affected)?
+        let shell = scarpa.ecs.Store.empty()
+        shell.geometry = rows
+        shell
+    } else {
+        scarpa.families.derive_instances(types, building.levels, building.instances, plan.affected)?
+    }
     let t3 = std.sys.Clock.now()
     phases.derive_ns = t3 - t2
-    let diff = diff_fragment(graph, building, plan.affected, fragment)
+    let value_changed = plan.before_value_um != plan.after_value_um
+    let diff = if plan.geometry_only { diff_geometry_fragment(graph, building, plan.affected, fragment, parameter, value_changed) } else { diff_fragment(graph, building, plan.affected, fragment) }
     plan.fragment = fragment
     plan.writes = diff.writes
     plan.changed_ids = diff.changed_ids
+    plan.replace_at = diff.replace_at
+    plan.replacements = diff.replacements
     if diff.fallback { plan.fallback = true; return plan }
     encode_replacements(graph, mut plan)
     let t4 = std.sys.Clock.now()
@@ -1338,7 +1652,7 @@ pub fn prepare_type_edit_timed(
     validate_delta(building, graph, plan.affected, plan.fragment)?
     let t5 = std.sys.Clock.now()
     phases.validate_delta_ns = t5 - t4
-    plan.new_digest = digest_with_replacements(graph, plan.replace_at, plan.replacements)
+    finish_digest(mut graph, mut plan)
     let t6 = std.sys.Clock.now()
     phases.hash_after_ns = t6 - t5
     plan
@@ -1347,7 +1661,7 @@ pub fn prepare_type_edit_timed(
 /// Timed `move-instance` preparation for the breakdown instrument.
 pub fn prepare_move_edit_timed(
     mut phases: EditPhases,
-    graph: EditGraph,
+    mut graph: EditGraph,
     building: scarpa.model.Building,
     instance_id: str,
     dx_um: i64,
@@ -1369,6 +1683,8 @@ pub fn prepare_move_edit_timed(
     plan.fragment = fragment
     plan.writes = diff.writes
     plan.changed_ids = diff.changed_ids
+    plan.replace_at = diff.replace_at
+    plan.replacements = diff.replacements
     if diff.fallback { plan.fallback = true; return plan }
     encode_replacements(graph, mut plan)
     let t4 = std.sys.Clock.now()
@@ -1376,7 +1692,7 @@ pub fn prepare_move_edit_timed(
     validate_delta(building, graph, plan.affected, plan.fragment)?
     let t5 = std.sys.Clock.now()
     phases.validate_delta_ns = t5 - t4
-    plan.new_digest = digest_with_replacements(graph, plan.replace_at, plan.replacements)
+    finish_digest(mut graph, mut plan)
     let t6 = std.sys.Clock.now()
     phases.hash_after_ns = t6 - t5
     plan
@@ -1387,27 +1703,84 @@ pub fn prepare_move_edit_timed(
 /// substitute the re-encoded pieces in the cache and adopt the new digest.
 /// Total: `prepare_*` proved every write in bounds and every count equal.
 pub fn install_edit(mut graph: EditGraph, mut building: scarpa.model.Building, move plan: PreparedEdit) {
+    // Rows and records are moved into place (std.mem.replace swaps the old
+    // value out and drops it), never cloned: install copies only the differing
+    // rows.
+    // Write lists in ordinal order (the writes are collected in affected
+    // (ascending declaration) order, so geometry ordinals ascend and opening
+    // ordinals ascend). The fragment tables are consumed with `move` and each
+    // written row is swapped in with std.mem.replace; unwritten rows drop.
+    let geo_at: Vec<u64> = []
+    let geo_ord: Vec<u64> = []
+    let op_at: Vec<u64> = []
+    let op_ord: Vec<u64> = []
     for w in plan.writes {
         if w.table == 1u8 {
-            if w.at < building.entities.geometry.len() && w.ordinal < plan.fragment.geometry.len() {
-                building.entities.geometry[w.at] = plan.fragment.geometry[w.ordinal].clone()
-            }
+            geo_at.push(w.at)
+            geo_ord.push(w.ordinal)
         } else if w.table == 3u8 {
-            if w.at < building.entities.openings.len() && w.ordinal < plan.fragment.openings.len() {
-                building.entities.openings[w.at] = plan.fragment.openings[w.ordinal].clone()
-            }
+            op_at.push(w.at)
+            op_ord.push(w.ordinal)
         }
     }
-    match plan.new_type_record {
-        .Some(record) => if plan.type_row < building.types.len() { building.types[plan.type_row] = record },
+    let gk: u64 = 0u64
+    let ord: u64 = 0u64
+    for row in move plan.fragment.geometry {
+        if gk < geo_ord.len() && geo_ord[gk] == ord && geo_at[gk] < building.entities.geometry.len() {
+            let _ = std.mem.replace(mut building.entities.geometry[geo_at[gk]], move row)
+            gk += 1u64
+        }
+        ord += 1u64
+    }
+    let ok: u64 = 0u64
+    ord = 0u64
+    for row in move plan.fragment.openings {
+        if ok < op_ord.len() && op_ord[ok] == ord && op_at[ok] < building.entities.openings.len() {
+            let _ = std.mem.replace(mut building.entities.openings[op_at[ok]], move row)
+            ok += 1u64
+        }
+        ord += 1u64
+    }
+    match move plan.new_type_record {
+        .Some(record) => if plan.type_row < building.types.len() {
+            let _ = std.mem.replace(mut building.types[plan.type_row], move record)
+        },
         .None => {},
     }
-    match plan.moved_instance {
-        .Some(record) => if plan.instance_row < building.instances.len() { building.instances[plan.instance_row] = record },
+    match move plan.moved_instance {
+        .Some(record) => if plan.instance_row < building.instances.len() {
+            let _ = std.mem.replace(mut building.instances[plan.instance_row], move record)
+        },
         .None => {},
     }
+    let offsets_moved = false
     for k in 0..plan.replace_at.len() {
-        graph.pieces[plan.replace_at[k]] = plan.replacements[k].clone()
+        let fresh: str = std.mem.replace(mut plan.replacements[k], "")
+        let at = plan.replace_at[k]
+        if fresh.len() != graph.pieces[at].len() { offsets_moved = true }
+        let _ = std.mem.replace(mut graph.pieces[at], move fresh)
+    }
+    if plan.patched_in_place {
+        // Same byte lengths: patch the cached assembled buffer in place with
+        // the pieces just swapped into graph.pieces (the digest computed by
+        // finish_digest ran over exactly these bytes).
+        for k in 0..plan.replace_at.len() {
+            let at = plan.replace_at[k]
+            let n = graph.pieces[at].len()
+            graph.assembled.copy_from_str(graph.piece_off[at], graph.pieces[at], 0u64, n)
+        }
+    } else if plan.replace_at.len() > 0u64 {
+        graph.assembled = move plan.new_assembled
+    }
+    if offsets_moved {
+        // A replacement changed a piece's byte length: every later piece's
+        // byte offset in the cached assembled buffer shifts, so rebuild the
+        // offset table from the updated piece lengths (one linear pass).
+        let off: u64 = 0u64
+        for i in 0..graph.pieces.len() {
+            graph.piece_off[i] = off
+            off += graph.pieces[i].len()
+        }
     }
     graph.digest = plan.new_digest.clone()
 }

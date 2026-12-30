@@ -167,15 +167,35 @@ test "RQ-083 graph structure: nodes, edges, slots and the dependency walk counte
         // groups (9,542 walls, no hosted openings in this fixture): the
         // affected set is derived from the graph, never by scanning the
         // 10,000 declarations.
-        let type_plan = scarpa.edit_graph.prepare_type_edit(graph, spine, "meet-partition", scarpa.families.TypeParameter.Length, 4_800_000)?
+        let type_plan = scarpa.edit_graph.prepare_type_edit(mut graph, spine, "meet-partition", scarpa.families.TypeParameter.Length, 4_800_000)?
         assert !type_plan.fallback
         assert type_plan.visited == 9_542u64
         assert type_plan.affected.len() == 9_542u64
         assert type_plan.dependency_reads == 19_084u64
         assert type_plan.changed_ids.len() == 9_542u64
         assert type_plan.new_digest[0..12].clone() == EDITED_DIGEST
+        // The meet-partition length edit is geometry-only: no affected
+        // instance hosts an opening, the fragment carries geometry rows only
+        // and the rows are bit for bit the full derive's geometry rows.
+        assert type_plan.geometry_only
+        assert type_plan.fragment.geometry.len() == 9_542u64
+        assert type_plan.fragment.entities.len() == 0u64
+        assert type_plan.fragment.assemblies.len() == 0u64
+        assert type_plan.fragment.material_stacks.len() == 0u64
+        let edited_types: Vec<scarpa.families.ElementType> = []
+        for t in spine.types {
+            if scarpa.families.ElementType.id(t) == "meet-partition" {
+                edited_types.push(scarpa.families.edit_type_parameter_record(t, scarpa.families.TypeParameter.Length, 4_800_000)?)
+            } else {
+                edited_types.push(t.clone())
+            }
+        }
+        let derived_full = scarpa.families.derive_instances(edited_types, spine.levels, spine.instances, type_plan.affected)?
+        let derived_geom = scarpa.families.derive_geometry_rows(edited_types, spine.levels, spine.instances, type_plan.affected)?
+        assert derived_full.geometry == derived_geom
+        assert type_plan.fragment.geometry == derived_geom
         // A move-instance visits one host group (the instance itself).
-        let move_plan = scarpa.edit_graph.prepare_move_edit(graph, spine, "scale-part-000001", 0, 0, 300_000)?
+        let move_plan = scarpa.edit_graph.prepare_move_edit(mut graph, spine, "scale-part-000001", 0, 0, 300_000)?
         assert !move_plan.fallback
         assert move_plan.is_move
         assert move_plan.visited == 1u64
@@ -187,7 +207,7 @@ test "RQ-083 graph structure: nodes, edges, slots and the dependency walk counte
         // openings is one group of four instances.
         let small = load_binary(SMALL_SCARPA)?
         let small_graph = scarpa.edit_graph.EditGraph.build(small)
-        let wall_plan = scarpa.edit_graph.prepare_move_edit(small_graph, small, "wall-s-ground", 0, 0, 0)?
+        let wall_plan = scarpa.edit_graph.prepare_move_edit(mut small_graph, small, "wall-s-ground", 0, 0, 0)?
         assert !wall_plan.fallback
         assert wall_plan.visited == 4u64
         assert wall_plan.affected.len() == 4u64
@@ -196,8 +216,30 @@ test "RQ-083 graph structure: nodes, edges, slots and the dependency walk counte
         // An opening type edit on the families example (: ribbon-window width)
         // derives the 26 changed instances the SDK path reports, from the
         // graph's host groups.
-        let opening_plan = scarpa.edit_graph.prepare_type_edit(small_graph, small, "ribbon-window", scarpa.families.TypeParameter.Width, 33_000_000)?
+        let opening_plan = scarpa.edit_graph.prepare_type_edit(mut small_graph, small, "ribbon-window", scarpa.families.TypeParameter.Width, 33_000_000)?
         assert !opening_plan.fallback
+        // An Opening type edit and a wall that hosts openings keep the full
+        // derive (their opening rows and host cut trees change too).
+        assert !opening_plan.geometry_only
+        assert opening_plan.fragment.openings.len() > 0u64
+        let hosting_wall_plan = scarpa.edit_graph.prepare_type_edit(mut small_graph, small, "external-wall", scarpa.families.TypeParameter.Length, 37_000_000)?
+        assert !hosting_wall_plan.fallback
+        assert !hosting_wall_plan.geometry_only
+        // A wall type with no hosted openings on any affected instance is
+        // geometry-only (core-partition-8800 hosts no openings; core-wall does).
+        let plain_wall_plan = scarpa.edit_graph.prepare_type_edit(mut small_graph, small, "core-partition-8800", scarpa.families.TypeParameter.Length, 8_000_000)?
+        assert !plain_wall_plan.fallback
+        assert plain_wall_plan.geometry_only
+        assert plain_wall_plan.fragment.geometry.len() == 14u64
+        assert plain_wall_plan.fragment.assemblies.len() == 0u64
+        // Column and slab edits are geometry-only too.
+        let column_plan = scarpa.edit_graph.prepare_type_edit(mut small_graph, small, "interior-column", scarpa.families.TypeParameter.Height, 3_200_000)?
+        assert !column_plan.fallback && column_plan.geometry_only
+        let slab_plan = scarpa.edit_graph.prepare_type_edit(mut small_graph, small, "floor-slab", scarpa.families.TypeParameter.Depth, 37_000_000)?
+        assert !slab_plan.fallback && slab_plan.geometry_only
+        // A Room type edit takes the legacy fallback path.
+        let room_plan = scarpa.edit_graph.prepare_type_edit(mut small_graph, small, "meeting-room", scarpa.families.TypeParameter.Width, 6_500_000)?
+        assert room_plan.fallback
         assert opening_plan.affected.len() == opening_plan.visited
         assert opening_plan.affected.len() > 26u64
         assert opening_plan.changed_ids.len() == 26u64
@@ -405,7 +447,6 @@ test "RQ-083 a no-op edit leaves the digest unchanged, lists no affected id and 
 
 test "RQ-083 controls: stale literal session, legacy edit then graph edit, undo/redo restore the byte-identical building" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
-        let original_bytes = read_bytes(SMALL_SCARPA)?
         let building = load_binary(SMALL_SCARPA)?
         let original_hash = building.design_hash()
         let caps = scarpa.sdk.Capabilities.committing(building.budget)
@@ -611,5 +652,128 @@ test "RQ-083 digest invariance: 20 mixed graph edits end at 35b6dcd368a4 and equ
         assert session.building == replay
         assert session.design_hash() == replay.design_hash()
         assert replay.design_hash()[0..12].clone() == EDITED_DIGEST
+    }
+}
+
+
+test "RQ-083 geometry-only diff: an override-shielded wall stays off affected_ids" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let base = load_binary(SMALL_SCARPA)?
+        // Give one core-partition-8800 instance a length_um override of its
+        // own and re-resolve: a type length edit then leaves that instance's
+        // derived geometry row identical.
+        let modified = base.clone()
+        let first_id = ""
+        let done = false
+        for i in 0..modified.instances.len() {
+            if !done && modified.instances[i].type_id == "core-partition-8800" {
+                let copy = modified.instances[i].clone()
+                copy.overrides = .Some(scarpa.families.InstanceOverrides { length_um: .Some(7_000_000i64) })
+                first_id = copy.id.clone()
+                modified.instances[i] = copy
+                done = true
+            }
+        }
+        assert done
+        let building = scarpa.families.resolve(move modified)?
+        assert building != base
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let graph = scarpa.edit_graph.EditGraph.build(building)
+        let plan = scarpa.edit_graph.prepare_type_edit(mut graph, building, "core-partition-8800", scarpa.families.TypeParameter.Length, 9_200_000)?
+        assert !plan.fallback && plan.geometry_only
+        assert plan.changed_ids.len() == 13u64
+        assert !has_id(plan.changed_ids, first_id)
+        let full = check_session_edit(caps, building, "wall-length-override", edit_type_command("core-partition-8800", .Length, 9_200_000),
+            scarpa.families.set_type_parameter(building, "core-partition-8800", .Length, 9_200_000)?)?
+        let session = scarpa.spine.Session.open(caps, building)
+        let record = session.apply("wall-length-override-2", edit_type_command("core-partition-8800", .Length, 9_200_000))?
+        assert record.affected_ids == plan.changed_ids
+        assert record.affected_ids == scarpa.families.changed_instance_ids(building, full)
+        assert !has_id(record.affected_ids, first_id)
+        assert session.building == full
+        // An edit to the current value changes nothing at all.
+        let graph2 = scarpa.edit_graph.EditGraph.build(building)
+        let noop = scarpa.edit_graph.prepare_type_edit(mut graph2, building, "core-partition-8800", scarpa.families.TypeParameter.Length, 8_800_000)?
+        assert !noop.fallback
+        assert noop.changed_ids.len() == 0u64
+        assert noop.writes.len() == 0u64
+        assert noop.new_digest == building.design_hash()
+    }
+}
+
+
+test "RQ-083 pass 4: in-place buffer patch for equal-length edits and splice for length-changing edits" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(FIXTURE_SCARPA)?
+        let graph = scarpa.edit_graph.EditGraph.build(building)
+        // 4900000 -> 4800000 keeps the digit count: every replacement piece has
+        // the byte length of the piece it replaces, so the digest is computed
+        // by patching the cached assembled buffer in place (no 15.8 MB build).
+        // The digest equals the full rebuild, and prepare leaves the graph
+        // exactly as it was (buffer restored, digest unchanged) until install.
+        let equal_plan = scarpa.edit_graph.prepare_type_edit(mut graph, building, "meet-partition", scarpa.families.TypeParameter.Length, 4_800_000)?
+        assert !equal_plan.fallback && equal_plan.geometry_only
+        assert equal_plan.patched_in_place
+        assert equal_plan.new_assembled.len() == 0u64
+        assert equal_plan.new_digest[0..12].clone() == EDITED_DIGEST
+        let after_equal = scarpa.families.set_type_parameter(building, "meet-partition", .Length, 4_800_000)?
+        assert equal_plan.new_digest == after_equal.design_hash()
+        assert graph.digest[0..12].clone() == FIXTURE_DIGEST
+        assert graph.assembled.len() == 15_817_347u64
+        // A length-changing edit (4800000 -> 12000000, seven digits to eight)
+        // splices a fresh buffer instead; the cached buffer stays untouched.
+        let long_plan = scarpa.edit_graph.prepare_type_edit(mut graph, building, "meet-partition", scarpa.families.TypeParameter.Length, 12_000_000)?
+        assert !long_plan.fallback && !long_plan.patched_in_place
+        assert long_plan.new_assembled.len() > 15_817_347u64
+        assert long_plan.new_digest == scarpa.families.set_type_parameter(building, "meet-partition", .Length, 12_000_000)?.design_hash()
+        assert graph.digest[0..12].clone() == FIXTURE_DIGEST
+        assert graph.assembled.len() == 15_817_347u64
+        // scale-part-000001 sits at y = 100000000: dz 300000 turns z from 0
+        // into 300000 (lengths change: splice; MOVED_DIGEST is its digest);
+        // dy 100000 turns y into 100100000 (same nine digits: patch in place).
+        let move_splice = scarpa.edit_graph.prepare_move_edit(mut graph, building, "scale-part-000001", 0, 0, 300_000)?
+        assert !move_splice.fallback && !move_splice.patched_in_place
+        assert move_splice.new_assembled.len() > 15_817_347u64
+        assert move_splice.new_digest[0..12].clone() == MOVED_DIGEST
+        assert move_splice.new_digest == scarpa.families.move_instance(building, "scale-part-000001", 0, 0, 300_000)?.design_hash()
+        let move_patch = scarpa.edit_graph.prepare_move_edit(mut graph, building, "scale-part-000001", 0, 100_000, 0)?
+        assert !move_patch.fallback && move_patch.patched_in_place
+        assert move_patch.new_assembled.len() == 0u64
+        assert move_patch.new_digest == scarpa.families.move_instance(building, "scale-part-000001", 0, 100_000, 0)?.design_hash()
+        // The patch was restored: another same-length prepare gives the same
+        // digest, and the graph still describes the original building.
+        let again = scarpa.edit_graph.prepare_move_edit(mut graph, building, "scale-part-000001", 0, 100_000, 0)?
+        assert again.new_digest == move_patch.new_digest
+        assert graph.digest[0..12].clone() == FIXTURE_DIGEST
+        // Through a Session: equal-length edit (patch), length-changing edit
+        // (splice), back (splice); the cached buffer and piece offsets must
+        // stay exact across every combination.
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let session = scarpa.spine.Session.open(caps, building)
+        let r1 = session.apply("len-equal", edit_type_command("meet-partition", .Length, 4_800_000))?
+        let r2 = session.apply("len-grown", edit_type_command("meet-partition", .Length, 12_000_000))?
+        let r3 = session.apply("len-back", edit_type_command("meet-partition", .Length, 4_800_000))?
+        let f1 = scarpa.families.set_type_parameter(building, "meet-partition", .Length, 4_800_000)?
+        let f2 = scarpa.families.set_type_parameter(f1, "meet-partition", .Length, 12_000_000)?
+        let f3 = scarpa.families.set_type_parameter(f2, "meet-partition", .Length, 4_800_000)?
+        assert r1.result_hash == f1.design_hash()
+        assert r2.result_hash == f2.design_hash()
+        assert r3.result_hash == f3.design_hash()
+        assert session.building == f3
+        assert session.graph.digest == f3.design_hash()
+        assert r3.result_hash == r1.result_hash
+        // A move that changes digit count (z 0 -> 1500000), its undo, then a
+        // move that keeps nine digits (y -> 100100000).
+        let r4 = session.apply("move-grow", move_command("scale-part-000001", 0, 0, 1_500_000))?
+        let r5 = session.apply("move-undo-grow", move_command("scale-part-000001", 0, 0, -1_500_000))?
+        let r6 = session.apply("move-equal", move_command("scale-part-000002", 0, 100_000, 0))?
+        let g4 = scarpa.families.move_instance(f3, "scale-part-000001", 0, 0, 1_500_000)?
+        let g5 = scarpa.families.move_instance(g4, "scale-part-000001", 0, 0, -1_500_000)?
+        let g6 = scarpa.families.move_instance(g5, "scale-part-000002", 0, 100_000, 0)?
+        assert r4.result_hash == g4.design_hash()
+        assert r5.result_hash == g5.design_hash()
+        assert r6.result_hash == g6.design_hash()
+        assert session.building == g6
+        assert session.graph.digest == g6.design_hash()
     }
 }

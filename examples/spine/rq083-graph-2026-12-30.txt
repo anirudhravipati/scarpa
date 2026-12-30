@@ -139,3 +139,291 @@ exe_wall_ms=7916.6 exit_code=0
 cpu_load_pct_after=0 blood_processes=0
 gpu_after: exit=0 prefix="gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 29, 6141, 41" verdict="GPU QUIET - fine to take a timing number."
 
+
+# ---- pass 2 (levers A-E: install moves, geometry-only diff, spliced cache hash, delta fast metadata, geometry-only derive) ----
+timestamp_local=2026-12-30 16:40:57 host=RAVIPATIANIRUDH branch=feature/rq083-graph head=799f099 (working tree, uncommitted levers)
+
+## breakdown-session (pass 2) run 1
+cpu_load_pct=100 blood_processes=0 python_processes=1
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa breakdown-session meet-partition length 4800000
+exe_wall_ms=3040.2 exit_code=0
+  breakdown-session open 252.2 ms (one-time: dependency graph + fingerprint piece cache + building clone; carried by Session.open)
+  breakdown-session edit-type fallback=no
+  breakdown-session edit-type graph-ready 0.0 ms (graph already built at open)
+  breakdown-session edit-type hash-before 0.0 ms (session cached digest; no re-hash)
+  breakdown-session edit-type dependents-derived 12.7 ms (visited 9542 affected instances; 19084 dependency reads; no scan of the declaration list)
+  breakdown-session edit-type validate-records 2.4 ms (edited types table whole + 9542 affected instance records)
+  breakdown-session edit-type derive-instances 20.5 ms (9542 instances)
+  breakdown-session edit-type diff-encode 65.7 ms (fragment diff over 9542 instances; 9542 geometry + 0 opening rows re-encoded)
+  breakdown-session edit-type validate-delta 22.5 ms (new geometry/opening rows checked, delta rules)
+  breakdown-session edit-type hash-after 19.2 ms (assemble cached pieces with replacements + one blake3)
+  breakdown-session edit-type budget 0.0 ms
+  breakdown-session edit-type stale-check 0.0 ms
+  breakdown-session edit-type install 9.2 ms (differing rows written in place, cached pieces updated)
+  breakdown-session edit-type session-bookkeeping 1.0 ms (change record, inverse, entries)
+  breakdown-session edit-type total 154.0 ms (one Session.apply, in-process std.sys.Clock.now)
+  breakdown-session edit-type affected 9542 affected instances; changed ids 9542; new design 35b6dcd368a4; record 357939064cd4 -> 35b6dcd368a4
+  breakdown-session move-instance fallback=no
+  breakdown-session move-instance graph-ready 0.0 ms (graph already built at open)
+  breakdown-session move-instance hash-before 0.0 ms (session cached digest; no re-hash)
+  breakdown-session move-instance dependents-derived 0.0 ms (visited 1 affected instances; 2 dependency reads; no scan of the declaration list)
+  breakdown-session move-instance validate-records 6.1 ms (edited types table whole + 1 affected instance records)
+  breakdown-session move-instance derive-instances 5.2 ms (1 instances)
+  breakdown-session move-instance diff-encode 0.0 ms (fragment diff over 1 instances; 1 geometry + 0 opening rows re-encoded)
+  breakdown-session move-instance validate-delta 0.0 ms (new geometry/opening rows checked, delta rules)
+  breakdown-session move-instance hash-after 39.5 ms (assemble cached pieces with replacements + one blake3)
+  breakdown-session move-instance budget 0.1 ms
+  breakdown-session move-instance stale-check 0.0 ms
+  breakdown-session move-instance install 6.4 ms (differing rows written in place, cached pieces updated)
+  breakdown-session move-instance session-bookkeeping 0.0 ms (change record, inverse, entries)
+  breakdown-session move-instance total 57.7 ms (one Session.apply, in-process std.sys.Clock.now)
+  breakdown-session move-instance affected 1 affected instances; changed ids 1; new design 134e8923659b; record 35b6dcd368a4 -> 134e8923659b
+cpu_load_pct_after=100 blood_processes=1
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+## breakdown-session (pass 2) run 2
+cpu_load_pct=100 blood_processes=0 python_processes=1
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa breakdown-session meet-partition length 4800000
+exe_wall_ms=1265 exit_code=0
+  breakdown-session open 209.4 ms (one-time: dependency graph + fingerprint piece cache + building clone; carried by Session.open)
+  breakdown-session edit-type fallback=no
+  breakdown-session edit-type graph-ready 0.0 ms (graph already built at open)
+  breakdown-session edit-type hash-before 0.0 ms (session cached digest; no re-hash)
+  breakdown-session edit-type dependents-derived 5.6 ms (visited 9542 affected instances; 19084 dependency reads; no scan of the declaration list)
+  breakdown-session edit-type validate-records 1.7 ms (edited types table whole + 9542 affected instance records)
+  breakdown-session edit-type derive-instances 11.0 ms (9542 instances)
+  breakdown-session edit-type diff-encode 34.0 ms (fragment diff over 9542 instances; 9542 geometry + 0 opening rows re-encoded)
+  breakdown-session edit-type validate-delta 22.3 ms (new geometry/opening rows checked, delta rules)
+  breakdown-session edit-type hash-after 16.5 ms (assemble cached pieces with replacements + one blake3)
+  breakdown-session edit-type budget 0.0 ms
+  breakdown-session edit-type stale-check 0.0 ms
+  breakdown-session edit-type install 8.0 ms (differing rows written in place, cached pieces updated)
+  breakdown-session edit-type session-bookkeeping 3.0 ms (change record, inverse, entries)
+  breakdown-session edit-type total 102.6 ms (one Session.apply, in-process std.sys.Clock.now)
+  breakdown-session edit-type affected 9542 affected instances; changed ids 9542; new design 35b6dcd368a4; record 357939064cd4 -> 35b6dcd368a4
+  breakdown-session move-instance fallback=no
+  breakdown-session move-instance graph-ready 0.0 ms (graph already built at open)
+  breakdown-session move-instance hash-before 0.0 ms (session cached digest; no re-hash)
+  breakdown-session move-instance dependents-derived 0.0 ms (visited 1 affected instances; 2 dependency reads; no scan of the declaration list)
+  breakdown-session move-instance validate-records 1.1 ms (edited types table whole + 1 affected instance records)
+  breakdown-session move-instance derive-instances 0.2 ms (1 instances)
+  breakdown-session move-instance diff-encode 0.0 ms (fragment diff over 1 instances; 1 geometry + 0 opening rows re-encoded)
+  breakdown-session move-instance validate-delta 0.0 ms (new geometry/opening rows checked, delta rules)
+  breakdown-session move-instance hash-after 17.2 ms (assemble cached pieces with replacements + one blake3)
+  breakdown-session move-instance budget 0.0 ms
+  breakdown-session move-instance stale-check 0.0 ms
+  breakdown-session move-instance install 1.6 ms (differing rows written in place, cached pieces updated)
+  breakdown-session move-instance session-bookkeeping 0.0 ms (change record, inverse, entries)
+  breakdown-session move-instance total 20.4 ms (one Session.apply, in-process std.sys.Clock.now)
+  breakdown-session move-instance affected 1 affected instances; changed ids 1; new design 134e8923659b; record 35b6dcd368a4 -> 134e8923659b
+cpu_load_pct_after=100 blood_processes=0
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+## edits-20 (pass 2) run 1
+cpu_load_pct=100 blood_processes=1 python_processes=1
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
+exe_wall_ms=14368.6 exit_code=0
+  bench edits-20: p50 15.7 ms; p95 60.5 ms (nearest-rank); max 83.3 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+  bench edits-20-edit-type: p50 57.3 ms; p95 83.3 ms (nearest-rank); max 83.3 ms; runs 10
+  bench edits-20-move-instance: p50 14.0 ms; p95 15.7 ms (nearest-rank); max 15.7 ms; runs 10
+  bench edits-20-full-rebuild: p50 444.1 ms; min 324.0 ms; max 1306.5 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+  bench edits-20-edit-type-full-rebuild: p50 457.1 ms; p95 1306.5 ms (nearest-rank); max 1306.5 ms; runs 10
+  bench edits-20-move-instance-full-rebuild: p50 441.7 ms; p95 1162.3 ms (nearest-rank); max 1162.3 ms; runs 10
+  edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+cpu_load_pct_after=88 blood_processes=1
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+## edits-20 (pass 2) run 2
+cpu_load_pct=1 blood_processes=1 python_processes=1
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
+exe_wall_ms=7518.1 exit_code=0
+  bench edits-20: p50 21.3 ms; p95 64.3 ms (nearest-rank); max 74.8 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+  bench edits-20-edit-type: p50 60.1 ms; p95 74.8 ms (nearest-rank); max 74.8 ms; runs 10
+  bench edits-20-move-instance: p50 12.8 ms; p95 21.3 ms (nearest-rank); max 21.3 ms; runs 10
+  bench edits-20-full-rebuild: p50 305.0 ms; min 259.6 ms; max 334.4 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+  bench edits-20-edit-type-full-rebuild: p50 307.9 ms; p95 332.8 ms (nearest-rank); max 332.8 ms; runs 10
+  bench edits-20-move-instance-full-rebuild: p50 304.9 ms; p95 334.4 ms (nearest-rank); max 334.4 ms; runs 10
+  edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+cpu_load_pct_after=3 blood_processes=1
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+## edits-20 (pass 2) run 3
+cpu_load_pct=1 blood_processes=1 python_processes=1
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
+exe_wall_ms=7936.6 exit_code=0
+  bench edits-20: p50 19.4 ms; p95 74.9 ms (nearest-rank); max 75.8 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+  bench edits-20-edit-type: p50 60.4 ms; p95 75.8 ms (nearest-rank); max 75.8 ms; runs 10
+  bench edits-20-move-instance: p50 14.2 ms; p95 19.4 ms (nearest-rank); max 19.4 ms; runs 10
+  bench edits-20-full-rebuild: p50 317.3 ms; min 258.3 ms; max 371.3 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+  bench edits-20-edit-type-full-rebuild: p50 317.7 ms; p95 358.8 ms (nearest-rank); max 358.8 ms; runs 10
+  bench edits-20-move-instance-full-rebuild: p50 308.9 ms; p95 371.3 ms (nearest-rank); max 371.3 ms; runs 10
+  edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+cpu_load_pct_after=2 blood_processes=1
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+
+# ---- pass 3 (commit 89446b6: levers A-E plus geometry-only diff rule and lean delta validation) ----
+timestamp_local=2026-12-30 16:48:06 host=RAVIPATIANIRUDH branch=feature/rq083-graph head=89446b6 (clean worktree)
+
+## breakdown-session (pass 3) run 1
+cpu_load_pct=0 blood_processes=0 python_processes=0
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa breakdown-session meet-partition length 4800000
+exe_wall_ms=469 exit_code=0
+  breakdown-session open 85.4 ms (one-time: dependency graph + fingerprint piece cache + building clone; carried by Session.open)
+  breakdown-session edit-type fallback=no
+  breakdown-session edit-type graph-ready 0.0 ms (graph already built at open)
+  breakdown-session edit-type hash-before 0.0 ms (session cached digest; no re-hash)
+  breakdown-session edit-type dependents-derived 1.3 ms (visited 9542 affected instances; 19084 dependency reads; no scan of the declaration list)
+  breakdown-session edit-type validate-records 1.0 ms (edited types table whole + 9542 affected instance records)
+  breakdown-session edit-type derive-instances 10.1 ms (9542 instances)
+  breakdown-session edit-type diff-encode 19.5 ms (fragment diff over 9542 instances; 9542 geometry + 0 opening rows re-encoded)
+  breakdown-session edit-type validate-delta 2.9 ms (new geometry/opening rows checked, delta rules)
+  breakdown-session edit-type hash-after 11.7 ms (assemble cached pieces with replacements + one blake3)
+  breakdown-session edit-type budget 0.0 ms
+  breakdown-session edit-type stale-check 0.0 ms
+  breakdown-session edit-type install 4.5 ms (differing rows written in place, cached pieces updated)
+  breakdown-session edit-type session-bookkeeping 0.2 ms (change record, inverse, entries)
+  breakdown-session edit-type total 51.6 ms (one Session.apply, in-process std.sys.Clock.now)
+  breakdown-session edit-type affected 9542 affected instances; changed ids 9542; new design 35b6dcd368a4; record 357939064cd4 -> 35b6dcd368a4
+  breakdown-session move-instance fallback=no
+  breakdown-session move-instance graph-ready 0.0 ms (graph already built at open)
+  breakdown-session move-instance hash-before 0.0 ms (session cached digest; no re-hash)
+  breakdown-session move-instance dependents-derived 0.0 ms (visited 1 affected instances; 2 dependency reads; no scan of the declaration list)
+  breakdown-session move-instance validate-records 0.9 ms (edited types table whole + 1 affected instance records)
+  breakdown-session move-instance derive-instances 0.3 ms (1 instances)
+  breakdown-session move-instance diff-encode 0.0 ms (fragment diff over 1 instances; 1 geometry + 0 opening rows re-encoded)
+  breakdown-session move-instance validate-delta 0.0 ms (new geometry/opening rows checked, delta rules)
+  breakdown-session move-instance hash-after 11.9 ms (assemble cached pieces with replacements + one blake3)
+  breakdown-session move-instance budget 0.0 ms
+  breakdown-session move-instance stale-check 0.0 ms
+  breakdown-session move-instance install 0.9 ms (differing rows written in place, cached pieces updated)
+  breakdown-session move-instance session-bookkeeping 0.0 ms (change record, inverse, entries)
+  breakdown-session move-instance total 14.3 ms (one Session.apply, in-process std.sys.Clock.now)
+  breakdown-session move-instance affected 1 affected instances; changed ids 1; new design 134e8923659b; record 35b6dcd368a4 -> 134e8923659b
+cpu_load_pct_after=0 blood_processes=0
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+## breakdown-session (pass 3) run 2
+cpu_load_pct=0 blood_processes=0 python_processes=0
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa breakdown-session meet-partition length 4800000
+exe_wall_ms=395.8 exit_code=0
+  breakdown-session open 79.6 ms (one-time: dependency graph + fingerprint piece cache + building clone; carried by Session.open)
+  breakdown-session edit-type fallback=no
+  breakdown-session edit-type graph-ready 0.0 ms (graph already built at open)
+  breakdown-session edit-type hash-before 0.0 ms (session cached digest; no re-hash)
+  breakdown-session edit-type dependents-derived 1.6 ms (visited 9542 affected instances; 19084 dependency reads; no scan of the declaration list)
+  breakdown-session edit-type validate-records 1.5 ms (edited types table whole + 9542 affected instance records)
+  breakdown-session edit-type derive-instances 7.4 ms (9542 instances)
+  breakdown-session edit-type diff-encode 16.4 ms (fragment diff over 9542 instances; 9542 geometry + 0 opening rows re-encoded)
+  breakdown-session edit-type validate-delta 1.6 ms (new geometry/opening rows checked, delta rules)
+  breakdown-session edit-type hash-after 13.0 ms (assemble cached pieces with replacements + one blake3)
+  breakdown-session edit-type budget 0.0 ms
+  breakdown-session edit-type stale-check 0.0 ms
+  breakdown-session edit-type install 6.9 ms (differing rows written in place, cached pieces updated)
+  breakdown-session edit-type session-bookkeeping 0.3 ms (change record, inverse, entries)
+  breakdown-session edit-type total 49.1 ms (one Session.apply, in-process std.sys.Clock.now)
+  breakdown-session edit-type affected 9542 affected instances; changed ids 9542; new design 35b6dcd368a4; record 357939064cd4 -> 35b6dcd368a4
+  breakdown-session move-instance fallback=no
+  breakdown-session move-instance graph-ready 0.0 ms (graph already built at open)
+  breakdown-session move-instance hash-before 0.0 ms (session cached digest; no re-hash)
+  breakdown-session move-instance dependents-derived 0.0 ms (visited 1 affected instances; 2 dependency reads; no scan of the declaration list)
+  breakdown-session move-instance validate-records 2.6 ms (edited types table whole + 1 affected instance records)
+  breakdown-session move-instance derive-instances 0.8 ms (1 instances)
+  breakdown-session move-instance diff-encode 0.0 ms (fragment diff over 1 instances; 1 geometry + 0 opening rows re-encoded)
+  breakdown-session move-instance validate-delta 0.0 ms (new geometry/opening rows checked, delta rules)
+  breakdown-session move-instance hash-after 11.5 ms (assemble cached pieces with replacements + one blake3)
+  breakdown-session move-instance budget 0.0 ms
+  breakdown-session move-instance stale-check 0.0 ms
+  breakdown-session move-instance install 3.0 ms (differing rows written in place, cached pieces updated)
+  breakdown-session move-instance session-bookkeeping 0.0 ms (change record, inverse, entries)
+  breakdown-session move-instance total 18.2 ms (one Session.apply, in-process std.sys.Clock.now)
+  breakdown-session move-instance affected 1 affected instances; changed ids 1; new design 134e8923659b; record 35b6dcd368a4 -> 134e8923659b
+cpu_load_pct_after=1 blood_processes=0
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+## edits-20 (pass 3) run 1
+cpu_load_pct=0 blood_processes=0 python_processes=1
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
+exe_wall_ms=17191.6 exit_code=0
+  bench edits-20: p50 37.4 ms; p95 100.2 ms (nearest-rank); max 131.9 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+  bench edits-20-edit-type: p50 63.6 ms; p95 131.9 ms (nearest-rank); max 131.9 ms; runs 10
+  bench edits-20-move-instance: p50 17.8 ms; p95 37.4 ms (nearest-rank); max 37.4 ms; runs 10
+  bench edits-20-full-rebuild: p50 398.6 ms; min 300.5 ms; max 4509.5 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+  bench edits-20-edit-type-full-rebuild: p50 379.5 ms; p95 4509.5 ms (nearest-rank); max 4509.5 ms; runs 10
+  bench edits-20-move-instance-full-rebuild: p50 398.6 ms; p95 1188.4 ms (nearest-rank); max 1188.4 ms; runs 10
+  edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+cpu_load_pct_after=80 blood_processes=1
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+## edits-20 (pass 3) run 2
+cpu_load_pct=28 blood_processes=1 python_processes=0
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
+exe_wall_ms=16252.4 exit_code=0
+  bench edits-20: p50 15.9 ms; p95 55.6 ms (nearest-rank); max 94.2 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+  bench edits-20-edit-type: p50 47.8 ms; p95 94.2 ms (nearest-rank); max 94.2 ms; runs 10
+  bench edits-20-move-instance: p50 14.6 ms; p95 15.9 ms (nearest-rank); max 15.9 ms; runs 10
+  bench edits-20-full-rebuild: p50 547.9 ms; min 338.3 ms; max 1933.9 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+  bench edits-20-edit-type-full-rebuild: p50 547.9 ms; p95 1259.7 ms (nearest-rank); max 1259.7 ms; runs 10
+  bench edits-20-move-instance-full-rebuild: p50 508.2 ms; p95 1933.9 ms (nearest-rank); max 1933.9 ms; runs 10
+  edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+cpu_load_pct_after=100 blood_processes=1
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+## edits-20 (pass 3) run 3
+cpu_load_pct=65 blood_processes=0 python_processes=2
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
+exe_wall_ms=7563 exit_code=0
+  bench edits-20: p50 17.3 ms; p95 54.1 ms (nearest-rank); max 54.1 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+  bench edits-20-edit-type: p50 47.3 ms; p95 54.1 ms (nearest-rank); max 54.1 ms; runs 10
+  bench edits-20-move-instance: p50 14.7 ms; p95 17.3 ms (nearest-rank); max 17.3 ms; runs 10
+  bench edits-20-full-rebuild: p50 307.7 ms; min 265.2 ms; max 345.4 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+  bench edits-20-edit-type-full-rebuild: p50 307.7 ms; p95 345.4 ms (nearest-rank); max 345.4 ms; runs 10
+  bench edits-20-move-instance-full-rebuild: p50 302.9 ms; p95 335.8 ms (nearest-rank); max 335.8 ms; runs 10
+  edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+cpu_load_pct_after=1 blood_processes=0
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+
+# ---- pass 3 addendum: 2 further edits runs at commit 89446b6 ----
+timestamp_local=2026-12-30 16:50:02 host=RAVIPATIANIRUDH branch=feature/rq083-graph head=89446b6 (clean worktree; edits only)
+
+## edits-20 (pass 3 addendum) run 1
+cpu_load_pct=0 blood_processes=0 python_processes=1
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
+exe_wall_ms=7170.7 exit_code=0
+  bench edits-20: p50 16.1 ms; p95 45.5 ms (nearest-rank); max 50.4 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+  bench edits-20-edit-type: p50 42.4 ms; p95 50.4 ms (nearest-rank); max 50.4 ms; runs 10
+  bench edits-20-move-instance: p50 12.6 ms; p95 16.1 ms (nearest-rank); max 16.1 ms; runs 10
+  bench edits-20-full-rebuild: p50 291.7 ms; min 252.8 ms; max 336.5 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+  bench edits-20-edit-type-full-rebuild: p50 285.6 ms; p95 328.5 ms (nearest-rank); max 328.5 ms; runs 10
+  bench edits-20-move-instance-full-rebuild: p50 297.4 ms; p95 336.5 ms (nearest-rank); max 336.5 ms; runs 10
+  edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+cpu_load_pct_after=2 blood_processes=0
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
+## edits-20 (pass 3 addendum) run 2
+cpu_load_pct=1 blood_processes=0 python_processes=1
+gpu_before: exit=0 verdict="GPU QUIET - fine to take a timing number."
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits
+exe_wall_ms=7206.6 exit_code=0
+  bench edits-20: p50 17.3 ms; p95 51.5 ms (nearest-rank); max 52.5 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+  bench edits-20-edit-type: p50 40.4 ms; p95 52.5 ms (nearest-rank); max 52.5 ms; runs 10
+  bench edits-20-move-instance: p50 12.8 ms; p95 17.3 ms (nearest-rank); max 17.3 ms; runs 10
+  bench edits-20-full-rebuild: p50 290.1 ms; min 261.2 ms; max 343.0 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+  bench edits-20-edit-type-full-rebuild: p50 291.8 ms; p95 343.0 ms (nearest-rank); max 343.0 ms; runs 10
+  bench edits-20-move-instance-full-rebuild: p50 286.2 ms; p95 328.8 ms (nearest-rank); max 328.8 ms; runs 10
+  edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+cpu_load_pct_after=1 blood_processes=0
+gpu_after: exit=0 verdict="GPU QUIET - fine to take a timing number."
+
