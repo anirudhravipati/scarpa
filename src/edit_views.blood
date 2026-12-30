@@ -22,8 +22,8 @@
 ///    declared-footprint floor areas.
 ///
 /// NOT in this leg, stated plainly: `scarpa.quantities.element_report(s)`
-/// (the per-row geometry mesh/volume hash: 0.025 ms per row measured floor =
-/// about 248 ms for the 9,542 changed rows of an edit-type; single element
+/// (the per-row geometry mesh/volume hash: 0.025 ms per row measured floor ×
+/// 9,542 rows ≈ 239 ms for the changed rows of an edit-type; single element
 /// 0.025 ms is fine as a query), `scarpa.scene.build_scene` (~1,065 ms floor)
 /// and `scarpa.render.render_building` (~13,657 ms floor on the loaded spike
 /// host): the GPU/render side. Those floors are quoted, not improved here, and

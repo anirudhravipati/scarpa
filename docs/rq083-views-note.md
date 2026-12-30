@@ -31,11 +31,15 @@ numbers.
 
 Not in this leg, stated plainly (the module header and the bench output say so
 too): `scarpa.quantities.element_report(s)` on the changed rows (per-row
-geometry mesh/volume hash; spike floor 0.025 ms/row = about 248 ms for the
-9,542 changed rows of an edit-type; a single element 0.025 ms is fine as a
+geometry mesh/volume hash; spike floor 0.025 ms/row × 9,542 rows ≈ 239 ms for
+the changed rows of an edit-type; a single element 0.025 ms is fine as a
 query), `scarpa.scene.build_scene` (spike floor ~1,065 ms) and
 `scarpa.render.render_building` (spike floor ~13,657 ms on the loaded spike
-host): the GPU/render side. Those floors are quoted, not improved.
+host): the GPU/render side. Those floors are quoted, not improved. (The raw
+`views` evidence files `rq083-views-2026-12-30.txt`, `rq083-views-merged-2026-12-30.txt`
+and `rq083-sweep-2026-12-30.txt` were written by the exe before the bench text
+fix and still show its old wording "about 248 ms"; the product is
+0.025 × 9,542 ≈ 239 ms.)
 
 ## What was built
 

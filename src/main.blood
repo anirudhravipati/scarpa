@@ -1124,7 +1124,7 @@ fn bench_views(building: scarpa.model.Building, caps: scarpa.sdk.Capabilities) -
     if !facts_equal {
         fail scarpa.model.ModelError.InvalidModel { detail: "bench views: lean element facts differ from element_report" }
     }
-    emit_line("bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor = about 248 ms for 9542 rows; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here")?
+    emit_line("bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor; 9542 rows = about 239 ms; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here")?
     emit_line("bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded")?
     let view_samples: Vec<u64> = []
     let type_samples: Vec<u64> = []

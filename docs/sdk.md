@@ -349,8 +349,13 @@ command contract:
   `rename-building` inverses stay on the stateless `scarpa.sdk.commit` path.
 - **Incremental evaluation (RQ-083).** `edit-type` and `move-instance` re-derive
   only the instances whose derived rows changed and validate only what can
-  have changed, without scanning or re-hashing the whole model; the stateless
-  `scarpa.sdk.commit` path is unchanged.
+  have changed, without scanning the instance declaration list or re-hashing
+  the whole model; the stateless `scarpa.sdk.commit` path is unchanged. One
+  O(n) pass remains inside the per-edit record validation:
+  `validate_instances_at_indexed` reads the store entities table once (10,000
+  rows on `spine-10k`) to rebuild the set of authored ids — inside the
+  validate-records line (0.6–0.9 ms); it is not the instance declaration list,
+  but it is not O(affected) either.
   - **Session-owned dependency graph** (`scarpa.edit_graph`, additive
     `Session.graph` field with the empty default): type nodes, instance nodes
     (declaration index), host-group nodes (an opening shares its host wall's
@@ -368,9 +373,14 @@ command contract:
     place of the whole-model `validate_building_after_family_edit`; an edit
     whose delta rules cannot be proven (a Room type or Room instance, pinned
     solver runs or source facts, a row-count change, a changed row outside
-    geometry/openings, a changed node count, a coupled assembly, an
-    unresolved-shaped store) falls back to the stateless SDK path and drops
-    the graph.
+    geometry/openings, a changed node count, an unresolved-shaped store)
+    falls back to the stateless SDK path and drops the graph. An
+    envelope-coupled affected assembly is not a fallback condition: the
+    affected assemblies are the derived rows from `assembly_from_layers`
+    (`src/families.blood` 715 in the merged tree), always `.FixedEnvelope`, so
+    the condition cannot arise; `check_assembly_row` (`src/edit_graph.blood`
+    932–934) refuses such a row typed `.Unsupported` instead — a typed refusal
+    of a row the derive cannot produce, not a fallback.
   - **Affected views** (`scarpa.edit_views`): `ViewCache` materialises the
     seven building-level views — `instance_views`, `instance_list`,
     `type_schedule`, `takeoff_schedule`, `materials_schedule`,
@@ -382,7 +392,11 @@ command contract:
     for bit. A cache built for another building, an empty digest, or a
     non-empty affected list at the digest the cache already matches fails
     typed ("view cache stale"); a declaration-count change needs a fresh
-    `ViewCache.build`. Not in this leg: `quantities.element_report(s)` on the
+    `ViewCache.build`. `ViewCache.update` identifies a cache by building id,
+    ten table counts and the caller-supplied digest (the building is never
+    re-hashed there), so the caller must pass the session's digest
+    (`Session.design_hash()`; the session's cached digest is never re-derived
+    either). Not in this leg: `quantities.element_report(s)` on the
     changed rows (per-row geometry hash), `scene.build_scene` and
     `render.render_building`.
   - **Bench verbs** (`scarpa bench BUILDING WORKLOAD`): `open`, `edit-type`,
@@ -401,7 +415,8 @@ command contract:
     each changing 9,542 instances, and 10 `move-instance`, each changing one
     instance) per-edit mixed p95 **33.8–44.0 ms** (p50 12.3–18.4) against the
     ≤ 100 ms p95 target — **met** (the main exe before the change read p95
-    216.1 / 222.1 ms in the same sweep). Per kind: edit-type p95 **34.8–49.9
+    216.1 / 222.1 ms in the same sweep; the graph branch's pass-4 clean runs on
+    the same code read mixed p95 37.8–41.6 ms). Per kind: edit-type p95 **34.8–49.9
     ms** (p50 31.3–39.5; the worst run sits at the ≤ 50 ms line), move-instance
     p95 **12.3–18.4 ms** (p50 10.1–11.5; ≤ 20 ms). One edit-type through the
     graph is 37.1–37.5 ms p50 (9,542-row encode 12.8–14.6 ms, blake3 7.0–8.9

@@ -899,7 +899,12 @@ of the product.
   group↔member edges. The **affected set is derived from the graph, not
   scanned**: an edit-type visits the edited type's instances and their host
   groups — **9,542 visited, 19,084 dependency reads**; a move visits one host
-  group — **1 visited, 2 reads**; the declaration list is not scanned.
+  group — **1 visited, 2 reads**; the instance declaration list is not
+  scanned. One O(n) pass remains inside the per-edit record validation:
+  `validate_instances_at_indexed` reads the store entities table once
+  (10,000 rows on spine-10k) to rebuild the set of authored ids — it is
+  inside the validate-records line (0.6–0.9 ms), not the instance declaration
+  list, but not O(affected) either.
 - **Memoised design hash** (fingerprint JSON as cached per-row string pieces —
   119,701 pieces, plus the cached assembled byte buffer and its digest):
   after an edit only the changed rows are re-encoded (a full-derive edit
@@ -919,10 +924,15 @@ of the product.
   the loaded spike host, 26.9 ms in the frozen breakdown). When the delta
   rules cannot be proven — a Room type edit or Room instance in the affected
   set, pinned solver runs or source facts, a row-count change, a changed row
-  outside geometry/openings, a changed geometry node count, a coupled
-  assembly or a building whose derived tables are not the resolved shape —
-  the Session falls back to the stateless `scarpa.sdk.commit` path and drops
-  the graph.
+  outside geometry/openings, a changed geometry node count or a building
+  whose derived tables are not the resolved shape — the Session falls back to
+  the stateless `scarpa.sdk.commit` path and drops the graph. An
+  envelope-coupled affected assembly is not a fallback condition: the
+  affected assemblies are the derived rows from `assembly_from_layers`
+  (`src/families.blood` 715 in the merged tree), always `.FixedEnvelope`, so
+  the condition cannot arise; `check_assembly_row` (`src/edit_graph.blood`
+  932–934) refuses such a row typed `.Unsupported` instead — a typed refusal
+  of a row the derive cannot produce, not a fallback.
 - `src/edit_views.blood` (`scarpa.edit_views`): `ViewCache` for the seven
   affected views — `instance_views`, `instance_list`, `type_schedule`,
   `takeoff_schedule`, `materials_schedule`, `opening_schedule`,
@@ -961,9 +971,17 @@ Every run: design `35b6dcd368a4`, equals full rebuild: yes; first edit-type
 affected 9,542 instances, first move-instance 1; applied 20. Honest range
 across the three quiet runs: mixed p95 **33.8–44.0 ms** (p50 12.3–18.4),
 edit-type p95 **34.8–49.9 ms** (p50 31.3–39.5), move-instance p95
-**12.3–18.4 ms** (p50 10.1–11.5). The graph branch's own pass-4 `edits` runs
-(`8d1ac00`, `rq083-graph-2026-12-30.txt`) were load-limited (CPU 53–100 %):
-mixed p95 66.7 / 57.1 / 109.0 ms — recorded, not used here.
+**12.3–18.4 ms** (p50 10.1–11.5). Three more quiet runs on the graph branch
+head `8d1ac00` (same code: the pass-4 clean retry block at the end of
+`rq083-graph-2026-12-30.txt`; GPU quiet before and after; CPU 0–3 % before,
+1–14 % after) agree: mixed p95 39.4 / 37.8 / 41.6 ms (p50 13.7 / 12.5 /
+13.4), edit-type p95 40.1 / 41.8 / 43.6 ms (p50 34.0 / 33.6 / 33.7),
+move-instance p95 13.7 / 12.5 / 13.4 ms (p50 11.3 / 10.3 / 11.7), control p50
+233.1 / 228.6 / 235.9 ms — all inside the ranges above, so the six quiet
+`edits` runs together keep mixed p95 33.8–44.0, edit-type p95 34.8–49.9 and
+move p95 12.3–18.4. The earlier pass-4 runs in the same file (`8d1ac00`,
+CPU 53–100 %) were load-limited: mixed p95 66.7 / 57.1 / 109.0 ms — recorded,
+not used here.
 
 **One `edit-type` line by line** (`bench … breakdown-session meet-partition
 length 4800000`, unified tree; the graph branch's quiet pass-4 run at
@@ -1025,7 +1043,8 @@ the same: edit-type p50 8.8–10.5 / p95 11.6–14.9 ms, move p50 0.8–0.9 / p9
 
 - **Type edit ≤ 50 ms**: edit-type p95 **34.8 / 49.9 / 43.5 ms** (p50 31.3 /
   39.5 / 34.5) — met in all three quiet `edits` runs; the worst (sweep run 1)
-  sits at the line (49.9 ms), not behind it. The views runs' `Session.apply`
+  sits at the line (49.9 ms), not behind it. The graph-branch clean runs read
+  40.1 / 41.8 / 43.6 ms; the views runs' `Session.apply`
   edit-type p50 36.0–36.9 / p95 42.3–46.7 ms agree.
 - **10k-instance update ≤ 20 ms CPU: NOT met.** The edit-type total is p50
   **31.3–39.5 ms** (`bench edits`) / **37.1–37.5 ms** (breakdown-session) and
@@ -1051,9 +1070,12 @@ the same: edit-type p50 8.8–10.5 / p95 11.6–14.9 ms, move p50 0.8–0.9 / p9
   `materials_schedule`, `opening_schedule`, `space_schedule`) and needs
   `Session.apply` first (the edit itself is tens of milliseconds, not 20 ms).
   `quantities.element_report(s)` on the changed rows (the per-row geometry
-  mesh/volume hash: 0.025 ms per row, ≈ 248 ms for the 9,542 changed rows),
+  mesh/volume hash: 0.025 ms per row × 9,542 rows ≈ 239 ms),
   `scene.build_scene` (≈ 1.07 s) and `render.render_building` (≈ 13.7 s) are
-  the GPU/render side: measured floors, **not incrementally maintained**.
+  the GPU/render side: measured floors, **not incrementally maintained** (the
+  raw `views` evidence files were written by the exe before the bench text fix
+  and show its old wording, "about 248 ms"; the product is 0.025 × 9,542 ≈
+  239 ms).
 - `edit-layer`, `edit-assembly` and `rename-building` stay on the stateless
   `scarpa.sdk.commit` path and drop the graph (it is rebuilt on the next
   `edit-type` / `move-instance`; `Session.open` one-time cost 56–79 ms in the
@@ -1077,6 +1099,15 @@ checked that undo restores the recorded base hash, redo the recorded result
 hash, and the redo building equals the full `move_instance` rebuild. History
 is in memory only. (An earlier run, commit 34277a0, recorded apply 251.4 /
 undo 226.8 / redo 221.7 ms on the same host.)
+**Follow-up (2026-12-30, merged RQ-083 tree `3ea4993`).** Those numbers are the
+pre-graph record (main `20f575e1`): on the merged tree `bench … undo` routes
+the move-instance / edit-type inverses through the dependency graph. Quiet
+run of the same instrument (GPU quiet before and after; CPU load 4 % before /
+0 % after): **apply p50 12.2 ms, undo p50 12.5 ms, redo p50 13.5 ms** (n = 9;
+min–max apply 10.8–17.7, undo 9.6–13.5, redo 10.2–15.4); the same per-round
+checks pass and an unknown-name undo is refused as a typed error record.
+Evidence: `examples/spine/rq007-undo-followup-2026-12-30.txt` (the frozen
+record above in `examples/spine/rq007-undo.txt` is unchanged).
 
 **Before → after (fixed workloads, same host).** In-process p50: open 240.4 →
 201.8 ms, move-wall 295.5 → 208.4 ms, edit-type 236.8 → 237.8 ms (unchanged);

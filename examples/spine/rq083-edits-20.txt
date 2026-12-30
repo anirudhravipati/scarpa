@@ -68,7 +68,7 @@ Everything above this line is the frozen before record (main 20f575e1 era) and i
 
 Sources:
   examples/spine/rq083-views-merged-2026-12-30.txt   unified tree: bench views x2, bench edits x1
-  examples/spine/rq083-graph-2026-12-30.txt          graph branch passes 1-4 (pass 4 block at the end)
+  examples/spine/rq083-graph-2026-12-30.txt          graph branch passes 1-4 (pass 4 block and pass-4 clean retry block at the end)
   examples/spine/rq083-sweep-2026-12-30.txt          captain back-to-back sweep: main exe vs PR-tree exe
   examples/spine/rq083-views-2026-12-30.txt          views branch before the merge (96e5bc9), for reference
 
@@ -118,6 +118,17 @@ Run 1 (2026-12-30 17:05:47, cpu_load_pct 6 before / 3 after, GPU QUIET before an
 Run 2 (cpu_load_pct 100 before / 99 after) and the three pass-4 edits runs (cpu 100 / 100 / 53) were
 load-limited: totals 51.9 / 14.1 ms; edits mixed p95 66.7 / 57.1 / 109.0 ms. Recorded in
 rq083-graph-2026-12-30.txt, not used for the quiet numbers.
+The pass-4 clean retry block in the same file (feature/rq083-graph head 8d1ac00, same code; edits-20,
+17:29:53-17:30:21; GPU QUIET before and after every run; cpu_load_pct 0 / 3 / 1 before, 1 / 14 / 1 after):
+  clean run 1: edits-20 p50 13.7 ms / p95 39.4 ms (max 40.1); edit-type p50 34.0 / p95 40.1;
+    move-instance p50 11.3 / p95 13.7; full-rebuild control p50 233.1 ms
+  clean run 2: edits-20 p50 12.5 ms / p95 37.8 ms (max 41.8); edit-type p50 33.6 / p95 41.8;
+    move-instance p50 10.3 / p95 12.5; full-rebuild control p50 228.6 ms
+  clean run 3: edits-20 p50 13.4 ms / p95 41.6 ms (max 43.6); edit-type p50 33.7 / p95 43.6;
+    move-instance p50 11.7 / p95 13.4; full-rebuild control p50 235.9 ms
+  design 35b6dcd368a4 (equals full rebuild: yes); applied 20 in all three. All inside the unified-tree
+  ranges, so the six quiet edits runs together keep mixed p95 33.8-44.0, edit-type p95 34.8-49.9, move
+  p95 12.3-18.4 ms.
 
 4. Targets vs measured (unified tree, quiet runs; one host's recording on a shared host)
   Type edit <= 50 ms: edit-type p95 34.8 / 49.9 / 43.5 ms (p50 31.3 / 39.5 / 34.5) - met in all three
@@ -134,7 +145,7 @@ rq083-graph-2026-12-30.txt, not used for the quiet numbers.
   Views leg <= 20 ms: edit-type views update p95 13.6-16.1 ms (four quiet views runs: 16.1 / 14.4 /
     14.7 / 13.6; p50 10.5-12.5); move views update p95 1.2-2.7 ms (1.2 / 2.4 / 2.7 / 2.5; p50 0.6-0.8).
   Not in the 20 ms leg (measured floors, not maintained): quantities.element_report per changed row
-    0.025 ms/row (about 248 ms for 9542 rows; geometry mesh/volume hash), scene.build_scene about
+    0.025 ms/row (0.025 × 9542 ≈ 239 ms for 9542 rows; geometry mesh/volume hash), scene.build_scene about
     1065 ms, render.render_building about 13657 ms.
 
 --- captain back-to-back sweep (filled from examples/spine/rq083-sweep-2026-12-30.txt) ---

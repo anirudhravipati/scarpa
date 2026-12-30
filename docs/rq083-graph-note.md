@@ -86,9 +86,14 @@ path, and the measured numbers. The captain folds the final wording into
   - Fallback to the stateless path when the delta rules cannot be proven: a
     Room type edit or Room instance in the affected set, pinned solver runs or
     source facts, a row-count change, a changed row outside geometry/openings
-    in the full-derive mode, a changed geometry node count, an envelope-coupled
-    affected assembly, or a building whose derived tables are not the resolved
-    shape (`valid = false`).
+    in the full-derive mode, a changed geometry node count, or a building
+    whose derived tables are not the resolved shape (`valid = false`). An
+    envelope-coupled affected assembly is not a fallback condition: the
+    affected assemblies are the derived rows from `assembly_from_layers`
+    (`src/families.blood` 715 in the merged tree), always `.FixedEnvelope`, so
+    the condition cannot arise; `check_assembly_row` (`src/edit_graph.blood`
+    932–934) refuses such a row typed `.Unsupported` — a typed refusal of a row
+    the derive cannot produce, not a fallback.
 - `src/families.blood`: additive `validate_instances_at_indexed` (the
   `check_instance_record` rules with `host_lookup: Map<str, u64>` instead of
   the linear host scan; `check_instance_record` now calls the shared
