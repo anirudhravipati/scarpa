@@ -732,15 +732,22 @@ fn on_wheel(ws: WindowSession, scene: WindowScene, x: f64, y: f64, delta_y: f64)
 /// The one zoom step shared by the wheel over the viewport and the semantic
 /// `zoom` action: the session input goes through `apply_input(.Zoom)`, which
 /// applies `viewer_camera.zoom_at_bounded` — and the same bounded step is
-/// computed here for the typed log line. Outcomes:
-/// - a zoom-in notch absorbed at the zoom-in limit (the eye is already at
-///   the bounding box of the Scene's evaluated solid geometry grown by 1 %
-///   of its diagonal): the camera is unchanged and the action is the typed
+/// computed here for the typed log line. The zoom range has two limits in
+/// effective eye distance (inner: the bounding box of the Scene's evaluated
+/// solid geometry grown by 1 % of its diagonal; outer: 10 times the fit-all
+/// distance of the current view). Outcomes:
+/// - a zoom-in notch absorbed at the inner limit (the eye is already at the
+///   box face): the camera is unchanged and the action is the typed
 ///   `zoom_at_bound`, detail `notches=<n> at <vx>, <vy> absorbed at the zoom limit`;
+/// - a zoom-out notch absorbed at the outer limit: the camera is unchanged
+///   and the action is the typed `zoom_at_outer_limit`, detail
+///   `notches=<n> at <vx>, <vy> absorbed at the zoom-out limit`;
 /// - a zoom-in notch that moved and stopped on the box face: action `zoom`,
 ///   detail `notches=<n> at <vx>, <vy> (stopped at the zoom limit)`;
-/// - every other step (below the limit, zoom-out, no bounds): action `zoom`,
-///   detail `notches=<n> at <vx>, <vy>` as before.
+/// - a zoom-out notch that moved and stopped on the outer limit: action
+///   `zoom`, detail `notches=<n> at <vx>, <vy> (stopped at the zoom-out limit)`;
+/// - every other step (inside the range, no bounds): action `zoom`, detail
+///   `notches=<n> at <vx>, <vy>` as before.
 fn apply_zoom(ws: WindowSession, notches: f64, vx: f64, vy: f64) -> Handled {
     let base = cancelled(ws.session)
     let out = ws.clone()
@@ -751,8 +758,14 @@ fn apply_zoom(ws: WindowSession, notches: f64, vx: f64, vy: f64) -> Handled {
     if step.absorbed {
         return handled(moved, "zoom_at_bound", "${detail} absorbed at the zoom limit")
     }
+    if step.outer_absorbed {
+        return handled(moved, "zoom_at_outer_limit", "${detail} absorbed at the zoom-out limit")
+    }
     if step.clamped {
         return handled(moved, "zoom", "${detail} (stopped at the zoom limit)")
+    }
+    if step.outer_clamped {
+        return handled(moved, "zoom", "${detail} (stopped at the zoom-out limit)")
     }
     handled(moved, "zoom", detail)
 }

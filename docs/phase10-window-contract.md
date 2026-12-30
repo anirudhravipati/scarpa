@@ -151,9 +151,24 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   trip below the limit returns to the starting camera the way the unbounded
   step itself does (the distance exact, the target within 1 ulp, the canonical
   6-decimal echo identical). That round-trip exactness is a property of
-  unclamped steps only: a step stopped on the face is not undone by one notch
-  out — one notch out from the stop moves outward, distance > limit. Zoom-out
-  is never bounded. Fit,
+  unclamped steps only: a step stopped at either face is not undone by one
+  notch the other way — one notch out from the inner stop moves outward toward
+  the outer limit, and one notch in from the outer stop moves inward. **Zoom-out
+  limit:** the zoom range has two limits. The outer zoom-out limit is 10 times
+  the fit-all distance of the current view (`viewer_camera.zoom_fit_distance`:
+  the orthographic fit height of the Scene bounds at the camera's yaw, pitch
+  and the viewport, converted to the effective distance D — the same D in both
+  projections); the effective eye distance may not exceed it. A wheel-out that
+  would exceed it is applied only as far as the limit (detail `(stopped at the
+  zoom-out limit)`); a further notch outward changes nothing and is logged
+  `zoom_at_outer_limit` (`notches=<n> at <vx>, <vy> absorbed at the zoom-out
+  limit`). A pose already beyond the outer limit is pulled back to it by the
+  next zoom-out notch. The 10 is a declared viewing cushion, not a measurement
+  of the building and with no code or safety meaning. Fit and reset set the fit
+  distance, inside the range. With no bounds (empty model) zoom-out keeps the
+  old absolute ceiling (1 000 000 m). On ordinary-house at 640×296, yaw 45°,
+  pitch 35.26439°: D_fit 23.324253 m, outer 233.242528 m (ortho_height_m
+  193.224437 m). Fit,
   reset and the projection toggle are unchanged. In orthographic projection the
   eye does not enter anything: the same limit is carried as the view height —
   `ortho_height_m` may not shrink below the height a 45° perspective view would
@@ -169,10 +184,11 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   building. It bounds the eye, and only the wheel: orbit swings the eye around
   the target at the same distance, pan carries target and eye together, and
   fit, reset, the P toggle, an injected `--state` pose, a `--script` semantic
-  zoom/orbit/pan or a small distance already present in a loaded state can all
-  put the eye inside the bounding box; the wheel then does not move deeper at
-  once and zoom-out still works (the interface does not push out an eye that is
-  already inside). The 1 % of the diagonal is a declared viewing cushion — a
+  zoom/orbit/pan or a distance already outside the range can all
+  put the eye inside the bounding box or beyond the outer limit; the wheel then
+  does not move deeper at once and zoom-out still works (the interface does not
+  push out an eye that is already inside the box; a pose beyond the outer limit
+  is pulled back to it by the first zoom-out notch). The 1 % of the diagonal is a declared viewing cushion — a
   constant chosen so the stop sits just outside the outermost wall and the near
   plane does not touch the geometry — not a measurement of the building and no
   code or safety meaning. The box is the evaluated Scene as drawn — the whole
@@ -436,7 +452,8 @@ action, frame, t_ms, detail, ...}]}` — deterministic: `t_ms = frame * frame_ms
 clock; `action` names what the handler did: `zoom` for a wheel step (its detail says
 `(stopped at the zoom limit)` when the zoom-in limit stopped a step that moved),
 `zoom_at_bound` for a wheel notch absorbed at the zoom-in limit — the camera is
-unchanged — `wheel_ignored`, `orbit`, `pan`, `fit`, `reset`, `toggle_projection`,
+unchanged — `zoom_at_outer_limit` for a wheel notch absorbed at the zoom-out
+limit (also unchanged), `wheel_ignored`, `orbit`, `pan`, `fit`, `reset`, `toggle_projection`,
 `toggle_legend`, `click`, `hover`, `escape`, `shot`, …), `<out>/state.json` (final canonical state), `<out>/layout.json` (final measured
 layout), `<out>/summary.json`
 (`{schema:"scarpa.view.script/1", name, building, view, size, dpr, adapter, frame_ms,

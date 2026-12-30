@@ -27,14 +27,16 @@
 /// - Transition curve: smoothstep t' = t*t*(3 - 2t) on the clamped progress,
 ///   then a field-by-field linear interpolation. 180 ms declared maximum;
 ///   reduced motion collapses transitions to 0 ms (no wall clock is read).
-/// - Zoom-in limit (RQ-037): the effective eye distance D is perspective
+/// - Zoom range (RQ-037): the effective eye distance D is perspective
 ///   `distance_m` and ortho `ortho_height_m / (2 tan(22.5 deg))` (the
-///   distance the P toggle assigns); zoom-in walks the effective eye along
-///   the line from the cursor anchor A to the current effective eye E and
-///   stops on the box around the Scene bounds (the bounding box of the
-///   evaluated solid geometry) grown by `zoom_margin_fraction()` of its
-///   diagonal (at least 1 mm). `zoom_at` is the unbounded single-step math;
-///   `zoom_at_bounded` is what the session and the window apply.
+///   distance the P toggle assigns). The wheel zooms within two limits of D:
+///   the inner zoom-in limit (the eye walks the line from the cursor anchor
+///   A to the current effective eye E and stops on the box around the Scene
+///   bounds — the bounding box of the evaluated solid geometry — grown by
+///   `zoom_margin_fraction()` of its diagonal, at least 1 mm) and the outer
+///   zoom-out limit (`zoom_out_limit_fraction()` times the fit-all effective
+///   distance of the current view). `zoom_at` is the unbounded single-step
+///   math; `zoom_at_bounded` is what the session and the window apply.
 namespace scarpa.viewer_camera
 
 @derive(std.Eq, Copy)
@@ -349,14 +351,22 @@ pub fn zoom_at(camera: Camera, notches: f64, x_px: f64, y_px: f64, viewport_w: f
 /// Result of one bounded zoom step (`zoom_at_bounded`): the camera after the
 /// step, the zoom-in limit `bound_m` measured on the camera before the step
 /// (0 = no limit), `clamped` true on the step that moved the camera and
-/// stopped it on the limit, `absorbed` true when a zoom-in notch did not move
-/// the camera because the eye is already at the limit.
+/// stopped it on the inner zoom-in limit, `absorbed` true when a zoom-in
+/// notch did not move the camera because the eye is already at the inner
+/// limit; `outer_m` is the zoom-out limit measured on the camera before the
+/// step (0 = no outer limit), `outer_clamped` true on a zoom-out step that
+/// moved the camera and stopped it on the outer zoom-out limit,
+/// `outer_absorbed` true when a zoom-out notch did not move the camera
+/// because the eye is already at (or beyond) the outer limit.
 @derive(std.Eq)
 pub struct ZoomStep {
     pub camera: Camera,
     pub bound_m: f64,
     pub clamped: bool,
     pub absorbed: bool,
+    pub outer_m: f64,
+    pub outer_clamped: bool,
+    pub outer_absorbed: bool,
 }
 
 /// Declared zoom-in limit margin fraction: the box that encloses the
@@ -498,6 +508,53 @@ pub fn zoom_at_bound(camera: Camera, x_px: f64, y_px: f64, viewport_w: f64, view
     d <= bound * (1.0 + 0.000_000_001) + 0.000_000_000_001
 }
 
+// ------------------------------------------------------- zoom-out limit --
+
+/// Declared zoom-out limit fraction: the zoom range's outer end is this many
+/// times the fit-all effective distance of the current view — a declared
+/// viewing cushion, not a measurement of the building and with no code or
+/// safety meaning.
+pub fn zoom_out_limit_fraction() -> f64 {
+    10.0
+}
+
+/// The fit-all effective distance D_fit of the current view direction and
+/// viewport: the orthographic fit-all height of the bounds box at the
+/// camera's yaw and pitch, divided by `2 * tan(default_fov_deg() / 2)` — the
+/// same D whichever projection the camera has (the fitted view height in
+/// orthographic terms converted to the 45 deg effective eye distance).
+/// 0.0 when `!has_bounds` or the viewport is <= 0.
+pub fn zoom_fit_distance(camera: Camera, has_bounds: bool, lo_m: Vec3, hi_m: Vec3, viewport_w: f64, viewport_h: f64) -> f64 {
+    if !has_bounds { return 0.0 }
+    if viewport_w <= 0.0 || viewport_h <= 0.0 { return 0.0 }
+    let c = normalised(camera)
+    let seed = ortho_camera(c.target, c.yaw_deg, c.pitch_deg, c.distance_m, 1.0)
+    zoom_effective_distance(fit_all(seed, lo_m, hi_m, viewport_w, viewport_h))
+}
+
+/// The declared zoom-out limit (RQ-037): `zoom_out_limit_fraction()` times
+/// the fit-all effective distance of the current view (`zoom_fit_distance`).
+/// 0.0 (no outer limit — the old absolute ceiling applies) when there are no
+/// bounds or the fit distance is <= 0. The zoom range is [inner limit
+/// (`zoom_in_bound`), outer limit].
+pub fn zoom_out_limit(camera: Camera, has_bounds: bool, lo_m: Vec3, hi_m: Vec3, viewport_w: f64, viewport_h: f64) -> f64 {
+    let fit_d = zoom_fit_distance(camera, has_bounds, lo_m, hi_m, viewport_w, viewport_h)
+    if fit_d <= 0.0 { return 0.0 }
+    zoom_out_limit_fraction() * fit_d
+}
+
+/// True when the camera's effective eye distance is at (or beyond) the
+/// declared zoom-out limit: `zoom_out_limit` > 0 and the effective distance
+/// is at least `outer * (1 - 1e-9)`, so a zoom-out notch would move nothing
+/// (a pose beyond the limit is brought to the limit by the first notch that
+/// would otherwise shrink it).
+pub fn zoom_at_outer_limit(camera: Camera, has_bounds: bool, lo_m: Vec3, hi_m: Vec3, viewport_w: f64, viewport_h: f64) -> bool {
+    let outer = zoom_out_limit(camera, has_bounds, lo_m, hi_m, viewport_w, viewport_h)
+    if outer <= 0.0 { return false }
+    let d = zoom_effective_distance(normalised(camera))
+    d >= outer * (1.0 - 0.000_000_001)
+}
+
 /// Set the camera's effective distance to `d` — perspective `distance_m = d`,
 /// ortho `ortho_height_m = d * 2 * tan(default_fov_deg() / 2)` (the ortho
 /// `distance_m` is left untouched) — and re-anchor the target at the cursor
@@ -524,35 +581,51 @@ priv fn zoom_to_effective_distance(camera: Camera, d: f64, x_px: f64, y_px: f64,
     out
 }
 
-/// One zoom step with the declared zoom-in limit applied (RQ-037).
-///
-/// The limit: the effective eye distance D is perspective `distance_m` and
+/// One zoom step with the declared zoom range applied (RQ-037). The range
+/// has two ends, in effective eye distance D (perspective `distance_m`;
 /// ortho `ortho_height_m / (2 * tan(default_fov_deg() / 2))` — the distance
-/// the P toggle assigns; `toggle_projection` preserves D exactly, so ortho
-/// and perspective stop at the same D at the same cursor. Zoom-in walks the
-/// effective eye along the line from the cursor anchor A to the current
-/// effective eye E; the eye stops on the box around the Scene bounds grown by
-/// 1 % of the diagonal (at least 1 mm) — `bound = zoom_in_bound(...)`.
+/// the P toggle assigns, so `toggle_projection` preserves D exactly and both
+/// projections share the same limits):
 ///
-/// - `notches <= 0` (zoom-out): never bounded — exactly `zoom_at`.
-/// - the proposed step (`0.9^notches` with the old absolute floors: 0.001 m
-///   perspective, 0.0001 m ortho) stays outside the limit, or there is no
-///   limit (no bounds / miss): exactly `zoom_at`, bit-for-bit the old path.
-/// - the eye is already at the limit (`bound >= D * (1 - 1e-9)`): the notch
-///   is absorbed — the camera is returned unchanged (`absorbed`).
-/// - otherwise the step is clamped: the camera is placed at effective
-///   distance `bound` with the cursor-anchored target (`clamped`).
+/// - the inner zoom-in limit `bound = zoom_in_bound(...)`: zoom-in walks the
+///   effective eye along the line from the cursor anchor A to the current
+///   effective eye E and stops on the box around the Scene bounds grown by
+///   1 % of the diagonal (at least 1 mm);
+/// - the outer zoom-out limit `outer = zoom_out_limit(...)`:
+///   `zoom_out_limit_fraction()` times the fit-all effective distance of the
+///   current view direction and viewport.
 ///
-/// A step below the limit is the unchanged 0.9^notches anchored step, so a
-/// round trip below the limit is exact; a step stopped on the face is not
-/// undone by one notch out. `zoom_at` is the unbounded single-step math; this
-/// is what the session and the window apply. Pure: no wall clock, no state.
+/// `notches == 0`: `zoom_at` (nothing changes).
+/// `notches > 0` (zoom-in):
+/// - no inner limit, or the proposed step (`0.9^notches` with the old
+///   absolute floors: 0.001 m perspective, 0.0001 m ortho) stays at or
+///   outside the inner limit: exactly `zoom_at`, bit-for-bit the old path;
+/// - the eye is already at the inner limit (`bound >= D * (1 - 1e-9)`): the
+///   notch is absorbed — the camera is unchanged (`absorbed`);
+/// - otherwise the step is clamped to the box face: the camera is placed at
+///   effective distance `bound` with the cursor-anchored target (`clamped`).
+/// `notches < 0` (zoom-out):
+/// - no outer limit, or the proposed step stays at or inside the outer
+///   limit: exactly `zoom_at`, bit-for-bit the old path;
+/// - the step that would pass the outer limit: the camera is placed at the
+///   outer limit `outer` with the cursor-anchored target (`outer_clamped`) —
+///   from below the limit the eye moves outward to the limit, and a pose
+///   already beyond the limit is pulled back to it in one notch; if the eye
+///   is already at the outer limit (within the relative 1e-9 tolerance) the
+///   notch is absorbed: the camera is unchanged (`outer_absorbed`).
+///
+/// Steps below both limits are the unchanged 0.9^notches anchored step, so
+/// in-then-out round trips below both limits are exact; a step stopped at
+/// either face is not undone by one notch the other way. `zoom_at` is the
+/// unbounded single-step math; this is what the session and the window
+/// apply. Pure: no wall clock, no state.
 pub fn zoom_at_bounded(camera: Camera, notches: f64, x_px: f64, y_px: f64, viewport_w: f64, viewport_h: f64, has_bounds: bool, lo_m: Vec3, hi_m: Vec3) -> ZoomStep {
     let base = normalised(camera)
     let bound = zoom_in_bound(base, x_px, y_px, viewport_w, viewport_h, has_bounds, lo_m, hi_m)
+    let outer = zoom_out_limit(base, has_bounds, lo_m, hi_m, viewport_w, viewport_h)
     let d_before = zoom_effective_distance(base)
-    if notches <= 0.0 {
-        return ZoomStep { camera: zoom_at(base, notches, x_px, y_px, viewport_w, viewport_h), bound_m: bound, clamped: false, absorbed: false }
+    if notches == 0.0 {
+        return ZoomStep { camera: zoom_at(base, 0.0, x_px, y_px, viewport_w, viewport_h), bound_m: bound, clamped: false, absorbed: false, outer_m: outer, outer_clamped: false, outer_absorbed: false }
     }
     let factor = std.f64.pow(0.9, notches)
     let proposed = if base.projection == .Ortho {
@@ -560,17 +633,41 @@ pub fn zoom_at_bounded(camera: Camera, notches: f64, x_px: f64, y_px: f64, viewp
     } else {
         std.f64.clamp(base.distance_m * factor, 0.001, 1_000_000.0)
     }
+    if notches < 0.0 {
+        if outer <= 0.0 || proposed <= outer {
+            return ZoomStep { camera: zoom_at(base, notches, x_px, y_px, viewport_w, viewport_h), bound_m: bound, clamped: false, absorbed: false, outer_m: outer, outer_clamped: false, outer_absorbed: false }
+        }
+        // The step would pass the outer limit: the camera moves to the outer
+        // limit (outward from below it, or back from beyond it) unless the eye
+        // is already at the outer limit (to the relative tolerance), in which
+        // case the notch is absorbed and the camera is unchanged.
+        if zoom_at_outer_limit(base, has_bounds, lo_m, hi_m, viewport_w, viewport_h) && d_before <= outer * (1.0 + 0.000_000_001) {
+            return ZoomStep { camera: base, bound_m: bound, clamped: false, absorbed: false, outer_m: outer, outer_clamped: false, outer_absorbed: true }
+        }
+        return ZoomStep {
+            camera: zoom_to_effective_distance(base, outer, x_px, y_px, viewport_w, viewport_h),
+            bound_m: bound,
+            clamped: false,
+            absorbed: false,
+            outer_m: outer,
+            outer_clamped: true,
+            outer_absorbed: false,
+        }
+    }
     if bound <= 0.0 || proposed >= bound {
-        return ZoomStep { camera: zoom_at(base, notches, x_px, y_px, viewport_w, viewport_h), bound_m: bound, clamped: false, absorbed: false }
+        return ZoomStep { camera: zoom_at(base, notches, x_px, y_px, viewport_w, viewport_h), bound_m: bound, clamped: false, absorbed: false, outer_m: outer, outer_clamped: false, outer_absorbed: false }
     }
     if bound >= d_before * (1.0 - 0.000_000_001) {
-        return ZoomStep { camera: base, bound_m: bound, clamped: false, absorbed: true }
+        return ZoomStep { camera: base, bound_m: bound, clamped: false, absorbed: true, outer_m: outer, outer_clamped: false, outer_absorbed: false }
     }
     ZoomStep {
         camera: zoom_to_effective_distance(base, bound, x_px, y_px, viewport_w, viewport_h),
         bound_m: bound,
         clamped: true,
         absorbed: false,
+        outer_m: outer,
+        outer_clamped: false,
+        outer_absorbed: false,
     }
 }
 

@@ -884,3 +884,158 @@ test "session: zoom at cursor in perspective stops at the bounding box bound" {
     assert mut_e.camera.distance_m < 0.1
 }
 
+test "camera: zoom-out stops at ten times the fit distance in both projections" {
+    let lo = house_lo()
+    let hi = house_hi()
+    let wx = 400.0
+    let wy = 244.0
+    // The declared fit distance of the current view direction and viewport:
+    // the ortho fit height 19.322444 over 2 tan(22.5 deg) = 23.324253; the
+    // outer limit is 10 times it = 233.242528 (ortho height 193.224437).
+    let fit_cam = house_home_ortho()
+    let fit_d = scarpa.viewer_camera.zoom_fit_distance(fit_cam, true, lo, hi, 640.0, 296.0)
+    assert close(fit_d, 23.324253, 0.000_001)
+    assert scarpa.viewer_camera.zoom_out_limit_fraction() == 10.0
+    let outer = scarpa.viewer_camera.zoom_out_limit(fit_cam, true, lo, hi, 640.0, 296.0)
+    assert close(outer, 233.242528, 0.000_001)
+    assert close(outer, 10.0 * fit_d, 0.000_001)
+    // From the perspective fit camera (the P toggle of the ortho fit):
+    // distance 23.324253, target the box centre.
+    let persp_fit = scarpa.viewer_camera.toggle_projection(fit_cam, 640.0, 296.0)
+    assert close(persp_fit.distance_m, 23.324253, 0.000_001)
+    let mut_out = persp_fit
+    let mut_out_unb = persp_fit
+    let mut_out_clamped_steps: u64 = 0
+    let mut_first_clamped_at: u64 = 0
+    let below_exact = true
+    let i: u64 = 0
+    while i < 40 {
+        let step = scarpa.viewer_camera.zoom_at_bounded(mut_out, -1.0, wx, wy, 640.0, 296.0, true, lo, hi)
+        let unb = scarpa.viewer_camera.zoom_at(mut_out_unb, -1.0, wx, wy, 640.0, 296.0)
+        if i < 21 {
+            // Every step below the outer limit is the unchanged zoom_at.
+            if step.camera != unb { below_exact = false }
+            if step.outer_clamped || step.outer_absorbed { below_exact = false }
+        }
+        if step.outer_clamped {
+            mut_out_clamped_steps += 1
+            if mut_first_clamped_at == 0 { mut_first_clamped_at = i + 1 }
+        }
+        mut_out = step.camera
+        mut_out_unb = unb
+        i += 1
+    }
+    assert below_exact
+    assert mut_out_clamped_steps == 1
+    assert mut_first_clamped_at == 22
+    assert close(mut_out.distance_m, 233.242528, 0.000_001)
+    assert close(mut_out.distance_m, outer, 0.000_001)
+    assert scarpa.viewer_camera.zoom_at_outer_limit(mut_out, true, lo, hi, 640.0, 296.0)
+    assert !scarpa.viewer_camera.zoom_at_outer_limit(persp_fit, true, lo, hi, 640.0, 296.0)
+    // One more notch outward: the same camera, absorbed at the outer limit.
+    let extra = scarpa.viewer_camera.zoom_at_bounded(mut_out, -1.0, wx, wy, 640.0, 296.0, true, lo, hi)
+    assert extra.camera == mut_out
+    assert extra.outer_absorbed && !extra.outer_clamped && !extra.clamped && !extra.absorbed
+    // A single notch out then in below the limit is the unbounded round trip
+    // (the bounded path equals zoom_at bit for bit on both legs, and returns
+    // to the starting camera: distance exact, target within 1e-12).
+    let out1 = scarpa.viewer_camera.zoom_at_bounded(persp_fit, -1.0, wx, wy, 640.0, 296.0, true, lo, hi)
+    assert !out1.outer_clamped && !out1.outer_absorbed
+    let out1_unb = scarpa.viewer_camera.zoom_at(persp_fit, -1.0, wx, wy, 640.0, 296.0)
+    assert out1.camera == out1_unb
+    let back1 = scarpa.viewer_camera.zoom_at_bounded(out1.camera, 1.0, wx, wy, 640.0, 296.0, true, lo, hi)
+    let back1_unb = scarpa.viewer_camera.zoom_at(out1_unb, 1.0, wx, wy, 640.0, 296.0)
+    assert back1.camera == back1_unb
+    assert close(back1.camera.distance_m, persp_fit.distance_m, 0.000_000_000_001)
+    assert close(back1.camera.target.x, persp_fit.target.x, 0.000_000_000_001)
+    assert close(back1.camera.target.y, persp_fit.target.y, 0.000_000_000_001)
+    assert close(back1.camera.target.z, persp_fit.target.z, 0.000_000_000_001)
+    // From the inner-bound pose (distance 8.690777, target (12.603946,
+    // 3.911668, -0.435227)): wheel-out 3 notches at a time lands at the outer
+    // limit, and further out notches are absorbed.
+    let mut_in = persp_fit
+    let k: u64 = 0
+    while k < 20 {
+        mut_in = scarpa.viewer_camera.zoom_at_bounded(mut_in, 1.0, wx, wy, 640.0, 296.0, true, lo, hi).camera
+        k += 1
+    }
+    assert close(mut_in.distance_m, 8.690777, 0.000_001)
+    assert close(mut_in.target.x, 12.603946, 0.000_001)
+    let mut_u = mut_in
+    let u_clamped: u64 = 0
+    let u_clamped_at: u64 = 0
+    let u: u64 = 0
+    while u < 12 {
+        let step = scarpa.viewer_camera.zoom_at_bounded(mut_u, -3.0, wx, wy, 640.0, 296.0, true, lo, hi)
+        if step.outer_clamped {
+            u_clamped += 1
+            if u_clamped_at == 0 { u_clamped_at = u + 1 }
+        }
+        if u >= 11 { assert step.outer_absorbed }
+        mut_u = step.camera
+        u += 1
+    }
+    assert u_clamped == 1
+    assert u_clamped_at == 11
+    assert close(mut_u.distance_m, 233.242528, 0.000_001)
+    // The ortho fit camera (ortho_height 19.322444, distance 41.190847 — the
+    // open pose) stops at ortho_height 10 * 19.322444 = 193.224437, which is
+    // the same effective distance 233.242528.
+    let mut_o = fit_cam
+    let j: u64 = 0
+    while j < 40 {
+        mut_o = scarpa.viewer_camera.zoom_at_bounded(mut_o, -1.0, wx, wy, 640.0, 296.0, true, lo, hi).camera
+        j += 1
+    }
+    assert close(mut_o.ortho_height_m, 193.224437, 0.000_001)
+    assert close(mut_o.ortho_height_m, 10.0 * 19.322444, 0.000_01)
+    assert close(scarpa.viewer_camera.zoom_effective_distance(mut_o), 233.242528, 0.000_001)
+    let o_extra = scarpa.viewer_camera.zoom_at_bounded(mut_o, -1.0, wx, wy, 640.0, 296.0, true, lo, hi)
+    assert o_extra.camera == mut_o
+    assert o_extra.outer_absorbed && !o_extra.outer_clamped
+    assert scarpa.viewer_camera.zoom_at_outer_limit(mut_o, true, lo, hi, 640.0, 296.0)
+    // P at the outer ortho limit: perspective distance 233.242528; P back:
+    // the ortho height returns.
+    let o_persp = scarpa.viewer_camera.toggle_projection(mut_o, 640.0, 296.0)
+    assert o_persp.projection == .Perspective
+    assert close(o_persp.distance_m, 233.242528, 0.000_001)
+    let o_ortho = scarpa.viewer_camera.toggle_projection(o_persp, 640.0, 296.0)
+    assert o_ortho.projection == .Ortho
+    assert close(o_ortho.ortho_height_m, mut_o.ortho_height_m, 0.000_001)
+    // One notch in at the outer ortho limit: ortho_height 173.901996
+    // (effective distance 209.918275).
+    let o_in = scarpa.viewer_camera.zoom_at_bounded(mut_o, 1.0, wx, wy, 640.0, 296.0, true, lo, hi)
+    assert !o_in.clamped && !o_in.absorbed
+    assert close(o_in.camera.ortho_height_m, 173.901996, 0.000_01)
+    assert close(o_in.camera.ortho_height_m, 193.224437 * 0.9, 0.000_001)
+    assert close(scarpa.viewer_camera.zoom_effective_distance(o_in.camera), 209.918275, 0.000_001)
+    // And one zoom-out notch from that pose back reaches the outer limit again
+    // (whether by the old 0.9 step landing on it or by the clamp).
+    let o_back = scarpa.viewer_camera.zoom_at_bounded(o_in.camera, -1.0, wx, wy, 640.0, 296.0, true, lo, hi)
+    assert close(o_back.camera.ortho_height_m, 193.224437, 0.000_001)
+    assert !o_back.outer_absorbed
+    // A pose already beyond the outer limit is pulled back to it by the next
+    // zoom-out notch (not absorbed), and is flagged as at the outer limit.
+    let beyond = scarpa.viewer_camera.perspective_camera(scarpa.viewer_camera.v3(8.682051, 3.2, 2.775), 45.0, 35.26439, 400.0, 45.0)
+    assert scarpa.viewer_camera.zoom_at_outer_limit(beyond, true, lo, hi, 640.0, 296.0)
+    let pulled = scarpa.viewer_camera.zoom_at_bounded(beyond, -1.0, wx, wy, 640.0, 296.0, true, lo, hi)
+    assert pulled.outer_clamped && !pulled.outer_absorbed
+    assert close(pulled.camera.distance_m, 233.242528, 0.000_001)
+    let pulled_again = scarpa.viewer_camera.zoom_at_bounded(pulled.camera, -1.0, wx, wy, 640.0, 296.0, true, lo, hi)
+    assert pulled_again.camera == pulled.camera
+    assert pulled_again.outer_absorbed
+    // Positive control: the unbounded zoom_at loop after 40 notches out is
+    // far beyond the outer limit (perspective 23.324253 / 0.9^40).
+    assert mut_out_unb.distance_m > 1000.0
+    assert mut_out_unb.distance_m > 5.0 * outer
+    assert close(mut_out_unb.distance_m, 23.324253 / std.f64.pow(0.9, 40.0), 0.001)
+    // Positive control: without bounds (empty model) zoom-out stays unbounded:
+    // the zoom_at output and outer_m 0.
+    let empty_step = scarpa.viewer_camera.zoom_at_bounded(persp_fit, -40.0, wx, wy, 640.0, 296.0, false, lo, hi)
+    let empty_unb = scarpa.viewer_camera.zoom_at(persp_fit, -40.0, wx, wy, 640.0, 296.0)
+    assert empty_step.outer_m == 0.0
+    assert empty_step.camera == empty_unb
+    assert empty_step.camera.distance_m > 1000.0
+    assert !empty_step.outer_clamped && !empty_step.outer_absorbed
+}
+

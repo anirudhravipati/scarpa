@@ -2181,6 +2181,40 @@ def viewer_eye_face_distance(lo, hi, margin, eye):
     return min(faces)
 
 
+def zoom_fit_py(bounds, yaw_deg, pitch_deg, vw, vh, fraction=10.0, margin=0.8):
+    """Independent Python evaluation of the declared fit-all distance and the
+    zoom-out limit (RQ-037) over the bounds box at one view direction and
+    viewport: the orthographic fit-all height h = max(2 hh / 0.8,
+    2 hw * H / (0.8 W)) over the box half extents hw (along right) and hh
+    (along up) at yaw/pitch, the effective eye distance D_fit = h / (2 tan
+    22.5 deg), and the outer zoom-out limit fraction * D_fit."""
+    lo = list(bounds['min'])
+    hi = list(bounds['max'])
+    centre = [(lo[i] + hi[i]) * 0.5 for i in range(3)]
+    yaw = math.radians(yaw_deg)
+    pitch = math.radians(max(-89.0, min(89.0, pitch_deg)))
+    cp = math.cos(pitch)
+    direction = [cp * math.sin(yaw), -cp * math.cos(yaw), math.sin(pitch)]
+    fwd = [-direction[0], -direction[1], -direction[2]]
+    right = _zm_unit(_zm_cross(fwd, [0.0, 0.0, 1.0]))
+    up = _zm_unit(_zm_cross(right, fwd))
+    half_w = 0.0
+    half_h = 0.0
+    for ix in range(2):
+        for iy in range(2):
+            for iz in range(2):
+                corner = [lo[0] if ix == 0 else hi[0], lo[1] if iy == 0 else hi[1], lo[2] if iz == 0 else hi[2]]
+                rel = _zm_sub(corner, centre)
+                half_w = max(half_w, abs(_zm_dot(rel, right)))
+                half_h = max(half_h, abs(_zm_dot(rel, up)))
+    h_fit = max(2.0 * half_h / margin, 2.0 * half_w * vh / (margin * vw))
+    h_fit = max(h_fit, 0.01)
+    tan225 = math.tan(math.radians(22.5))
+    d_fit = h_fit / (2.0 * tan225)
+    return {'half_w': half_w, 'half_h': half_h, 'fit_height_m': h_fit, 'fit_distance_m': d_fit,
+            'outer_limit_m': fraction * d_fit}
+
+
 def viewer_zoom_bound_job(out, exe):
     """P10-17 zoom-in limit (RQ-037, RQ-181): runs the committed scenario
     `examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json` on
@@ -2221,7 +2255,11 @@ def viewer_zoom_bound_job(out, exe):
     need_files = ['summary.json', 'event-log.json', 'z01-persp.state.json', 'r02-out.state.json',
                   'g1.state.json', 'g2.state.json', 'g3.state.json', 'g4.state.json', 'g5.state.json', 'g6.state.json',
                   'o1-ortho.state.json', 'o2-ortho-in.state.json', 'o3-ortho-out.state.json', 'o4-persp.state.json',
-                  'o5-persp-in.state.json', 's-bound.png', 's-bound.png.shot.json']
+                  'o5-persp-in.state.json', 's-bound.png', 's-bound.png.shot.json',
+                  'u1.state.json', 'u2.state.json', 'u3.state.json', 'u4.state.json', 'u5.state.json', 'u6.state.json',
+                  'u7.state.json', 'u8.state.json', 'u9.state.json', 'u10.state.json', 'u11.state.json', 'u12.state.json',
+                  'u13-ortho.state.json', 'u14-ortho-out.state.json', 'u15-ortho-in.state.json', 'u16-persp.state.json',
+                  's-outer.png', 's-outer.png.shot.json']
     missing = [n for n in need_files if not os.path.exists(os.path.join(run_dir, n))]
     if missing:
         probs.append('zoom-in-bound artefacts missing: %s' % missing[:8])
@@ -2338,6 +2376,65 @@ def viewer_zoom_bound_job(out, exe):
         probs.append('o4-persp distance_m %r != bound / 0.9 %.6f' % (o4.get('distance_m'), py['bound_m'] / 0.9))
     if not info['ortho']['o5_camera_equals_g4']:
         probs.append('o5-persp-in camera %r != the stopped g4 camera %r' % (o5, c4))
+    # the zoom-out half (u1..u16): the outer limit 10 x the fit-all effective
+    # distance of the current view, recomputed independently in Python from the
+    # manifest bounds box at the observed yaw/pitch and the viewport.
+    fit_py = zoom_fit_py(bounds, z01['yaw_deg'], z01['pitch_deg'], vw, vh)
+    info['fit_distance_m'] = fit_py['fit_distance_m']
+    info['fit_height_m'] = fit_py['fit_height_m']
+    info['outer_limit_m'] = fit_py['outer_limit_m']
+    if abs(fit_py['outer_limit_m'] - 233.242528) > 1e-3:
+        probs.append('recomputed outer limit %.6f != pinned %.6f' % (fit_py['outer_limit_m'], 233.242528))
+    if abs(fit_py['outer_limit_m'] - 10.0 * fit_py['fit_distance_m']) > 1e-9:
+        probs.append('recomputed outer limit %.6f != 10 x fit distance %.6f' % (fit_py['outer_limit_m'], fit_py['fit_distance_m']))
+    u_obs = {}
+    for k in range(1, 13):
+        u_obs['u%d' % k] = cam_of('u%d' % k)
+    u11 = u_obs['u11']
+    u12 = u_obs['u12']
+    u13 = cam_of('u13-ortho')
+    u14 = cam_of('u14-ortho-out')
+    u15 = cam_of('u15-ortho-in')
+    u16 = cam_of('u16-persp')
+    info['u_distances_m'] = {k: v['distance_m'] for k, v in u_obs.items()}
+    info['u11'] = {'distance_m': u11['distance_m'], 'target_m': u11['target_m']}
+    info['u12_unchanged'] = (u12 == u11)
+    info['u13_ortho_height_m'] = u13.get('ortho_height_m')
+    info['u14_unchanged'] = (u14 == u13)
+    info['u15_ortho_height_m'] = u15.get('ortho_height_m')
+    info['u16_distance_m'] = u16.get('distance_m')
+    if abs(u11['distance_m'] - fit_py['outer_limit_m']) > 1e-3:
+        probs.append('u11 distance %.6f != recomputed outer limit %.6f' % (u11['distance_m'], fit_py['outer_limit_m']))
+    if u12 != u11:
+        probs.append('u12 moved the camera at the outer limit: %r != %r' % (u12, u11))
+    # steps u1..u10 are the unchanged 0.9^(3k) steps from the inner stop o5
+    d_inner = o5['distance_m']
+    for k in range(1, 11):
+        want = d_inner / (0.9 ** (3 * k))
+        if abs(u_obs['u%d' % k]['distance_m'] - want) > 1e-3:
+            probs.append('u%d distance %.6f != inner stop distance / 0.9^%d = %.6f' % (k, u_obs['u%d' % k]['distance_m'], 3 * k, want))
+    # the event log: a zoom step stopped at the zoom-out limit and the absorbed notches
+    if not any(st.get('action') == 'zoom' and '(stopped at the zoom-out limit)' in (st.get('detail') or '') for st in steps):
+        probs.append('no event-log step carries the zoom detail "(stopped at the zoom-out limit)"')
+    for name in ('u12-wheel', 'u14-wheel'):
+        if (by_id.get(name) or {}).get('action') != 'zoom_at_outer_limit':
+            probs.append('%s is not logged as zoom_at_outer_limit: %r' % (name, by_id.get(name)))
+    outer_absorbed_steps = [st for st in actions if st['action'] == 'zoom_at_outer_limit']
+    info['outer_absorbed_steps'] = outer_absorbed_steps
+    # ortho at the outer limit, the P round trip, and the steps back in
+    want_u13_ortho = 10.0 * fit_py['fit_height_m']
+    if abs((u13.get('ortho_height_m') or 0.0) - want_u13_ortho) > 1e-3:
+        probs.append('u13-ortho ortho_height_m %r != 10 x fit height %.6f' % (u13.get('ortho_height_m'), want_u13_ortho))
+    if abs((u13.get('ortho_height_m') or 0.0) - 193.224437) > 1e-3:
+        probs.append('u13-ortho ortho_height_m %r != pinned 193.224437' % (u13.get('ortho_height_m'),))
+    if u14 != u13:
+        probs.append('u14-ortho-out moved the ortho camera at the outer limit: %r != %r' % (u14, u13))
+    want_u15_ortho = want_u13_ortho * 0.9
+    if abs((u15.get('ortho_height_m') or 0.0) - want_u15_ortho) > 1e-3:
+        probs.append('u15-ortho-in ortho_height_m %r != 0.9 x the outer ortho height %.6f' % (u15.get('ortho_height_m'), want_u15_ortho))
+    want_u16 = fit_py['outer_limit_m'] * 0.9
+    if u16.get('projection') and abs((u16.get('distance_m') or 0.0) - want_u16) > 1e-3:
+        probs.append('u16-persp distance_m %r != 0.9 x the outer limit %.6f' % (u16.get('distance_m'), want_u16))
     # the bound shot: PNG content + sidecar + positive controls
     Image = pillow()
     shot_png = os.path.join(run_dir, 's-bound.png')
@@ -2353,6 +2450,19 @@ def viewer_zoom_bound_job(out, exe):
     controls, control_probs = png_content_controls(base, shot_png, rect, Image, lambda p: png_content_problems(p, Image))
     info.update(controls)
     probs.extend(control_probs)
+    outer_shot_png = os.path.join(run_dir, 's-outer.png')
+    outer_sidecar = rj(os.path.join(run_dir, 's-outer.png.shot.json'))
+    if outer_sidecar.get('kind') != 'offscreen' or outer_sidecar.get('presented') is not False:
+        probs.append('s-outer sidecar kind/presented %r/%r (a scripted shot is offscreen, never presented)' % (outer_sidecar.get('kind'), outer_sidecar.get('presented')))
+    # The outer shot is a record of the pose at the zoom-out limit, not a
+    # content claim: at 10 x fit with the target walked away from the cursor
+    # the house may be out of frame, so only its PNG is decoded and its stats
+    # are recorded (no saturated-pixel floor is asserted here).
+    outer_png_probs, outer_stats = png_content_problems(outer_shot_png, Image)
+    info['outer_png_stats'] = outer_stats
+    if 'size' not in outer_stats:
+        probs.extend(outer_png_probs)
+
     evidence = {
         'schema': 'scarpa.view.zoom-bound-evidence/1',
         'scenario': scenario,
@@ -2380,6 +2490,19 @@ def viewer_zoom_bound_job(out, exe):
         'clamped_steps': clamped_steps,
         'absorbed_steps': absorbed_steps,
         'ortho': info['ortho'],
+        'fit_distance_m': fit_py['fit_distance_m'],
+        'fit_height_m': fit_py['fit_height_m'],
+        'outer_limit_m': fit_py['outer_limit_m'],
+        'outer_limit_pinned_m': 233.242528,
+        'u_distances_m': info['u_distances_m'],
+        'u11': info['u11'],
+        'u12_unchanged': info['u12_unchanged'],
+        'u13_ortho_height': info['u13_ortho_height_m'],
+        'u14_unchanged': info['u14_unchanged'],
+        'u15_ortho_height': info['u15_ortho_height_m'],
+        'u16_distance': info['u16_distance_m'],
+        'outer_absorbed_steps': outer_absorbed_steps,
+        'outer_png': {'stats': outer_stats, 'note': 'pose record only; no saturated-pixel floor asserted at 10 x fit'},
         'png': {'stats': stats, 'problems': png_probs},
         'controls': controls,
         'actions': actions,
@@ -3021,18 +3144,22 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             zinfo = viewer_zoom_bound_job(out, exe)
         viewer['zoom_bound'] = zinfo
         counts_check(checks, 'P10-17',
-                     'P10-17 zoom-in limit (RQ-037, RQ-181): the human action of the defect — perspective, the wheel in all the way at one point — on ordinary-house 640x400 WARP. The eye never goes inside the bounding box of the Scene\'s evaluated solid geometry (the Scene bounds, the same box fit-all frames) grown by 1 % of its diagonal (at least 1 mm); the effective eye distance D is the perspective distance_m or, in ortho, ortho_height_m / (2 tan 22.5 deg) — the distance the P toggle assigns — so both projections stop at the same D. The committed scenario examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json pins the stop pose with expects: steps below the limit stay the exact 0.9^n anchored steps (round trip exact below the limit), a step that would cross the box is applied only as far as the face, one more notch is the typed event-log action zoom_at_bound with the camera unchanged, ortho stops at the same D and P round-trips, and the eye stops on the grown box face and outside the bare bounds (to the camera tolerance, <= 2e-3 m). The bound is recomputed independently in Python from the manifest Scene bounds + the observed pre-stop camera + the cursor; the offscreen bound shot still draws building pixels (>= 8 distinct colours, majority < 98 %, >= 1 % saturated material pixels — for this scenario with the cursor over the building, not a claim that the whole house is in frame) and its sidecar says kind offscreen / presented false; positive controls: blank, chrome-only and truncated PNGs are flagged by the same predicate. This is a bound on the eye, and only on the wheel: a pose injected by --state, a pan, an orbit or a small distance already in a loaded state can put the eye inside the box (the wheel then does not move deeper until it is zoomed out), and the orthographic range is explained in docs/phase10-viewer.md §10.3',
-                     'zoom-bound: scenario exit %r in %d ms; bounds %r..%r, diagonal %.6f m, margin %.6f m; bound recomputed %.6f m (pinned %.6f); observed distances %s; target at g4 %r; eye at g4 %r (inside bare bounds %r, face distance %.2e m); clamped steps %r; absorbed steps %r; ortho %r; PNG %r; controls blank=%r chrome=%r truncated=%r; problems %s' % (
+                     'P10-17 zoom range (RQ-037, RQ-181): the human actions of the defects — perspective, the wheel in all the way at one point, then wheel back out past the house — on ordinary-house 640x400 WARP. The effective eye distance D is the perspective distance_m or, in ortho, ortho_height_m / (2 tan 22.5 deg) — the distance the P toggle assigns — and the wheel zoom range has two limits: an inner zoom-in limit (the eye never goes inside the bounding box of the Scene\'s evaluated solid geometry (the Scene bounds, the same box fit-all frames) grown by 1 % of its diagonal (at least 1 mm), so both projections share the same limits) and an outer zoom-out limit at 10 times the fit-all effective distance of the current view (D_fit 23.324253 m, outer 233.242528 m = ortho_height_m 193.224437 m). The committed scenario examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json pins both stops with expects: steps below both limits stay the exact 0.9^n anchored steps (in-then-out round trips below both limits exact), a step that would cross either limit is applied only as far as the limit (zoom detail (stopped at the zoom limit) / (stopped at the zoom-out limit)), one more notch in that direction is the typed event-log action zoom_at_bound / zoom_at_outer_limit with the camera unchanged, ortho stops at the same D and P round-trips at both stops, and the inner eye stops on the grown box face and outside the bare bounds (to the camera tolerance, <= 2e-3 m). Both limits are recomputed independently in Python from the manifest Scene bounds (the inner from the pre-stop camera + the cursor, the outer from the bounds box at the observed yaw/pitch and viewport); the offscreen bound shot still draws building pixels (>= 8 distinct colours, majority < 98 %, >= 1 % saturated material pixels — for this scenario with the cursor over the building, not a claim that the whole house is in frame) and its sidecar says kind offscreen / presented false (the outer-limit shot s-outer.png is a record of that pose and only its sidecar and decodability are checked — at 10 x fit the house can be out of frame); positive controls: blank, chrome-only and truncated PNGs are flagged by the same predicate. This is a bound on the eye, and only on the wheel: a pose injected by --state, a pan, an orbit or a distance already outside the range can put the eye inside the box or beyond the outer limit (the wheel then does not move deeper at once; the next zoom-out notch pulls a beyond-limit pose back to the outer limit, and a pose inside the box is not pushed out), and the orthographic range is explained in docs/phase10-viewer.md §10.3',
+                     'zoom-range: scenario exit %r in %d ms; bounds %r..%r, diagonal %.6f m, margin %.6f m; inner bound recomputed %.6f m (pinned %.6f); observed distances %s; target at g4 %r; eye at g4 %r (inside bare bounds %r, face distance %.2e m); clamped steps %r; absorbed steps %r; ortho %r; outer limit recomputed %.6f m (fit height %.6f m, fit distance %.6f m, pinned outer %.6f); u distances %r; u11 %r; u12 unchanged %r; u13 ortho_height %r; u14 unchanged %r; u15 ortho_height %r; u16 distance %r; outer absorbed steps %r; PNG %r; outer PNG %r; controls blank=%r chrome=%r truncated=%r; problems %s' % (
                          zinfo.get('exit'), zinfo.get('ms'), (zinfo.get('bounds_m') or {}).get('min'), (zinfo.get('bounds_m') or {}).get('max'),
                          zinfo.get('diagonal_m', -1.0), zinfo.get('margin_m', -1.0),
                          zinfo.get('bound_m', -1.0), 8.690777,
                          zinfo.get('observed_distances_m'), zinfo.get('target_at_g4'), zinfo.get('eye_at_bound'),
                          zinfo.get('eye_inside_bare_bounds'), zinfo.get('eye_face_distance_m', -1.0),
                          zinfo.get('clamped_steps'), [st.get('id') for st in (zinfo.get('absorbed_steps') or [])],
-                         zinfo.get('ortho'), zinfo.get('png_stats'), zinfo.get('control_blank_flagged'),
+                         zinfo.get('ortho'), zinfo.get('outer_limit_m', -1.0), zinfo.get('fit_height_m', -1.0), zinfo.get('fit_distance_m', -1.0), 233.242528,
+                         zinfo.get('u_distances_m'), zinfo.get('u11'), zinfo.get('u12_unchanged'),
+                         zinfo.get('u13_ortho_height_m'), zinfo.get('u14_unchanged'), zinfo.get('u15_ortho_height_m'), zinfo.get('u16_distance_m'),
+                         [st.get('id') for st in (zinfo.get('outer_absorbed_steps') or [])],
+                         zinfo.get('png_stats'), zinfo.get('outer_png_stats'), zinfo.get('control_blank_flagged'),
                          zinfo.get('control_chrome_flagged'), zinfo.get('control_truncated_flagged'),
                          zinfo['problems'][:4]),
-                     'exit 0; every committed expect passes; g1..g3 == pre-stop distance * 0.9^(3k) within 1e-3; g4/g5/g6 the same camera at the bound; bound recomputed from the manifest bounds == pinned within 1e-3; target at g4 == the anchor-line target at the bound within 1e-3; eye on the grown box face within 2e-3 and outside the bare bounds; the clamped step logged (stopped at the zoom limit), the absorbed notches logged zoom_at_bound; ortho_height == 2 tan 22.5 deg * bound and o4 distance == bound / 0.9 within 1e-3; s-bound.png >= 8 distinct colours, majority < 98 %, saturated >= 1 %; blank, chrome-only and truncated controls flagged',
+                     'exit 0; every committed expect passes; g1..g3 == pre-stop distance * 0.9^(3k) and u1..u10 == inner stop distance / 0.9^(3k) within 1e-3; g4/g5/g6 the same camera at the inner limit; inner bound recomputed from the manifest bounds == pinned within 1e-3; target at g4 == the anchor-line target at the bound within 1e-3; eye on the grown box face within 2e-3 and outside the bare bounds; the clamped step logged (stopped at the zoom limit), the absorbed notches logged zoom_at_bound; ortho_height == 2 tan 22.5 deg * bound and o4 distance == bound / 0.9 within 1e-3; outer limit recomputed from the manifest bounds == pinned 233.242528 within 1e-3; u11 == the outer limit within 1e-3 and u12 unchanged; a zoom step detail (stopped at the zoom-out limit) and zoom_at_outer_limit steps in the event log; u13 ortho_height == 10 x fit height (193.224437) within 1e-3 and u14 unchanged; u15 ortho_height == 0.9 x that and u16 distance == 0.9 x the outer limit within 1e-3; s-bound.png and s-outer.png >= 8 distinct colours, majority < 98 %, saturated >= 1 %; blank, chrome-only and truncated controls flagged',
                      'exact', not zinfo['problems'], 'metrics/viewer.json:zoom_bound')
 
     if need('viewer-analysis'):
@@ -3316,6 +3443,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 'camera: perspective zoom anchored at the cursor drifts at most 1 px',
                 'camera: zoom-in stops at the bounding box bound in perspective',
                 'camera: ortho zoom-in stops at the same effective distance bound',
+                'camera: zoom-out stops at ten times the fit distance in both projections',
                 'camera: pan is 1:1 with the pointer',
                 'camera: fit-all leaves a 10 percent margin on every corner',
                 'camera: reset returns the home pose; ortho/perspective toggle preserves direction and pivot',
