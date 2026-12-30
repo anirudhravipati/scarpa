@@ -1,0 +1,263 @@
+/// Scarpa DXF spike — reader for the ASCII DXF subset the spike writes
+/// (AC1015 / R2000, ENTITIES section only).
+///
+/// Deliberately narrow: the five entity types the writer emits (LINE,
+/// LWPOLYLINE, ARC, CIRCLE, TEXT), the SCARPA XDATA application and the
+/// \U+XXXX unicode escapes. Anything outside that subset fails loudly with
+/// the pair index, never silently drops a group.
+namespace dxf.read
+
+@derive(std.Eq, std.Show)
+pub struct DxfError {
+    pub detail: str,
+}
+
+fn err(detail: str) -> DxfError {
+    DxfError { detail: detail.clone() }
+}
+
+fn digit_of(b: u8) -> i64 {
+    if b >= 48u8 && b <= 57u8 { (b - 48u8).to_i64() } else { -1 }
+}
+
+fn hex_of(b: u8) -> u32 {
+    if b >= 48u8 && b <= 57u8 { (b - 48u8).to_u32() }
+    else if b >= 65u8 && b <= 70u8 { (b - 55u8).to_u32() }
+    else if b >= 97u8 && b <= 102u8 { (b - 87u8).to_u32() }
+    else { 999u32 }
+}
+
+/// Signed fixed-point number with `decimals` decimal places, parsed in exact
+/// integer arithmetic (no f64): millimetres with 3 decimals -> micrometres,
+/// degrees with 3 decimals -> millidegrees. Digits past `decimals` are
+/// truncated; a value that is not a plain decimal number fails.
+fn parse_scaled(s: str, decimals: u64) -> i64 fails { DxfError } {
+    let i: u64 = 0
+    let n = s.len()
+    if n == 0 { fail err("empty number") }
+    let negative = false
+    let b0 = s.byte(0)
+    if b0 == 45u8 || b0 == 43u8 {
+        negative = b0 == 45u8
+        i = 1
+    }
+    let whole: i64 = 0
+    let digits: u64 = 0
+    while i < n {
+        let d = digit_of(s.byte(i))
+        if d < 0 { break }
+        whole = whole * 10 + d
+        digits = digits + 1
+        i = i + 1
+    }
+    if digits == 0 { fail err("malformed number '${s}'") }
+    let frac: i64 = 0
+    let frac_digits: u64 = 0
+    if i < n && s.byte(i) == 46u8 {
+        i = i + 1
+        while i < n {
+            let d = digit_of(s.byte(i))
+            if d < 0 { break }
+            if frac_digits < decimals {
+                frac = frac * 10 + d
+                frac_digits = frac_digits + 1
+            }
+            i = i + 1
+        }
+    }
+    if i < n { fail err("trailing characters in number '${s}'") }
+    while frac_digits < decimals {
+        frac = frac * 10
+        frac_digits = frac_digits + 1
+    }
+    let scale: i64 = 1
+    let k: u64 = 0
+    while k < decimals {
+        scale = scale * 10
+        k = k + 1
+    }
+    let value = whole * scale + frac
+    if negative { -value } else { value }
+}
+
+/// Decode DXF `\U+XXXX` (4 hex digits, BMP) / `\U+XXXXXXXX` (8 hex digits,
+/// high 16 bits first) escapes back to UTF-8 text; other characters pass
+/// through.
+fn unescape(s: str) -> str {
+    let has_escape = false
+    let j: u64 = 0
+    while j < s.len() {
+        if s.byte(j) == 92u8 { has_escape = true }
+        j = j + 1
+    }
+    if !has_escape { return s.clone() }
+    let buf = std.bytes.Bytes.new()
+    let at: u64 = 0
+    let n = s.len()
+    while at < n {
+        let b = s.byte(at)
+        let is_escape = b == 92u8 && at + 7 <= n && s.byte(at + 1) == 85u8 && s.byte(at + 2) == 43u8
+        if is_escape {
+            let c0 = hex_of(s.byte(at + 3))
+            let c1 = hex_of(s.byte(at + 4))
+            let c2 = hex_of(s.byte(at + 5))
+            let c3 = hex_of(s.byte(at + 6))
+            let all4 = c0 < 16u32 && c1 < 16u32 && c2 < 16u32 && c3 < 16u32
+            let high = c0 * 4096u32 + c1 * 256u32 + c2 * 16u32 + c3
+            let c4 = if at + 8 <= n { hex_of(s.byte(at + 7)) } else { 999u32 }
+            let c5 = if at + 9 <= n { hex_of(s.byte(at + 8)) } else { 999u32 }
+            let c6 = if at + 10 <= n { hex_of(s.byte(at + 9)) } else { 999u32 }
+            let c7 = if at + 11 <= n { hex_of(s.byte(at + 10)) } else { 999u32 }
+            let all8 = all4 && c4 < 16u32 && c5 < 16u32 && c6 < 16u32 && c7 < 16u32
+            if all8 && high == 0u32 && at + 11 <= n {
+                let cp8 = c4 * 4096u32 + c5 * 256u32 + c6 * 16u32 + c7
+                let _ = buf.push_scalar(cp8)
+                at = at + 11
+            } else if all4 {
+                let _ = buf.push_scalar(high)
+                at = at + 7
+            } else {
+                buf.push_byte(b)
+                at = at + 1
+            }
+        } else {
+            buf.push_byte(b)
+            at = at + 1
+        }
+    }
+    let decoded = try { std.bytes.Bytes.to_str(buf)? }
+    match decoded {
+        .Ok(text) => text,
+        .Err(_) => s.clone(),
+    }
+}
+
+/// The (group code, value) pairs of a DXF text, strictly positional: DXF
+/// allows an empty value line (an empty string value, group 4/1 in the
+/// tables), so blank lines are data, never skipped. Trailing blank lines at
+/// end of file are dropped; a value keeps no line ending. A file whose line
+/// count is odd or whose code line is not an integer fails loudly.
+fn read_pairs(text: str) -> (Vec<i64>, Vec<str>) fails { DxfError } {
+    let lines = std.text.lines(text)
+    let n = lines.len()
+    while n > 0 {
+        let last = lines[n - 1].trim()
+        if last.len() > 0 { break }
+        n = n - 1
+    }
+    if n % 2 != 0 { fail err("odd number of lines (${n}): a group code without a value") }
+    let codes: Vec<i64> = []
+    let values: Vec<str> = []
+    let i: u64 = 0
+    while i < n {
+        let code_text = lines[i].trim()
+        codes.push(parse_scaled(code_text, 0)?)
+        values.push(strip_cr(lines[i + 1].clone()))
+        i = i + 2
+    }
+    (codes, values)
+}
+
+fn strip_cr(line: str) -> str {
+    let n = line.len()
+    if n == 0 { return line.clone() }
+    if line.byte(n - 1) != 13u8 { return line.clone() }
+    line[0..n - 1].clone()
+}
+
+/// Every entity of the ENTITIES section, in file order. Section tables,
+/// blocks and objects are skipped (the spike checks them structurally, not
+/// by reading them back into records).
+pub fn parse_entities(text: str) -> Vec<dxf.model.DxfEntity> fails { DxfError } {
+    let (codes, values) = read_pairs(text)?
+    let count = codes.len()
+    if count == 0 { fail err("empty DXF") }
+
+    let in_ent = false
+    let ent_start: u64 = 0
+    let ent_end: u64 = 0
+    let i: u64 = 0
+    while i < count {
+        if codes[i] == 0 && values[i] == "SECTION" && i + 1 < count && codes[i + 1] == 2 && values[i + 1] == "ENTITIES" {
+            in_ent = true
+            ent_start = i + 2
+        } else if codes[i] == 0 && values[i] == "ENDSEC" && in_ent {
+            ent_end = i
+            in_ent = false
+        }
+        i = i + 1
+    }
+    if ent_end <= ent_start { fail err("no ENTITIES section with entities found") }
+
+    let out: Vec<dxf.model.DxfEntity> = []
+    let p = ent_start
+    while p < ent_end {
+        if codes[p] != 0 { fail err("expected an entity type at pair ${p}") }
+        let etype = values[p].clone()
+        p = p + 1
+        let supported = etype == "LINE" || etype == "LWPOLYLINE" || etype == "ARC" || etype == "CIRCLE" || etype == "TEXT"
+        if !supported { fail err("unsupported entity type '${etype}' at pair ${p}") }
+        let layer = ""
+        let linetype = ""
+        let flag70: i64 = 0
+        let flag72: i64 = 0
+        let cx: i64 = 0
+        let cy: i64 = 0
+        let x2: i64 = 0
+        let y2: i64 = 0
+        let radius: i64 = 0
+        let height: i64 = 0
+        let start_mdeg: i64 = 0
+        let end_mdeg: i64 = 0
+        let content = ""
+        let xdata: Vec<str> = []
+        let points: Vec<(i64, i64)> = []
+        let pending_x: i64 = 0
+        let in_scarpa = false
+        while p < ent_end && codes[p] != 0 {
+            let code = codes[p]
+            let v = values[p].clone()
+            if code == 8 { layer = v }
+            else if code == 6 { linetype = v }
+            else if code == 1001 { in_scarpa = v == "SCARPA" }
+            else if code == 1000 {
+                if in_scarpa { xdata.push(unescape(v)) }
+            }
+            else if code == 10 {
+                let n = parse_scaled(v, 3)?
+                if etype == "LWPOLYLINE" { pending_x = n } else { cx = n }
+            }
+            else if code == 20 {
+                let n = parse_scaled(v, 3)?
+                if etype == "LWPOLYLINE" { points.push((pending_x, n)) } else { cy = n }
+            }
+            else if code == 11 {
+                if etype == "LINE" { x2 = parse_scaled(v, 3)? }
+            }
+            else if code == 21 {
+                if etype == "LINE" { y2 = parse_scaled(v, 3)? }
+            }
+            else if code == 40 {
+                if etype == "TEXT" { height = parse_scaled(v, 3)? } else { radius = parse_scaled(v, 3)? }
+            }
+            else if code == 50 { start_mdeg = parse_scaled(v, 3)? }
+            else if code == 51 { end_mdeg = parse_scaled(v, 3)? }
+            else if code == 70 { flag70 = parse_scaled(v, 0)? }
+            else if code == 72 { flag72 = parse_scaled(v, 0)? }
+            else if code == 1 { content = unescape(v) }
+            p = p + 1
+        }
+        if etype == "LINE" {
+            out.push(dxf.model.DxfEntity.Line { layer: layer.clone(), linetype: linetype.clone(), x1_um: cx, y1_um: cy, x2_um: x2, y2_um: y2, xdata: xdata.clone() })
+        } else if etype == "LWPOLYLINE" {
+            out.push(dxf.model.DxfEntity.Polyline { layer: layer.clone(), closed: flag70 % 2 == 1, points: points.clone(), xdata: xdata.clone() })
+        } else if etype == "ARC" {
+            out.push(dxf.model.DxfEntity.Arc { layer: layer.clone(), cx_um: cx, cy_um: cy, r_um: radius, start_mdeg: start_mdeg, end_mdeg: end_mdeg, xdata: xdata.clone() })
+        } else if etype == "CIRCLE" {
+            out.push(dxf.model.DxfEntity.Circle { layer: layer.clone(), cx_um: cx, cy_um: cy, r_um: radius, xdata: xdata.clone() })
+        } else {
+            out.push(dxf.model.DxfEntity.Text { layer: layer.clone(), x_um: cx, y_um: cy, height_um: height, centred: flag72 == 1, text: content.clone(), xdata: xdata.clone() })
+        }
+    }
+    out
+}

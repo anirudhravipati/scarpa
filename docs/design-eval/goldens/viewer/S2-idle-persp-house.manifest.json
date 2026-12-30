@@ -1,6 +1,6 @@
 {
   "schema": "scarpa.view.manifest/1",
-  "binary_sha256": "30f755046295e34be99f2c898eb297714e11b56b4a127b1f95cf4e1426cb488e",
+  "binary_sha256": "3e5288b28437e083b949a412fac8c280744affc138b2bc0846a05c50325ef63b",
   "blood_version": "blood 0.0.23",
   "toolchain": "rustc 1.101.0 (4fe83d837 2026-12-22); cargo 1.101.0 (6b5fa4792 2026-12-16)",
   "scene": {
@@ -81,17 +81,20 @@
   "counts": {
     "visible_items": 644,
     "triangles": 911,
-    "draw_calls": 4
+    "draw_calls": 4,
+    "instanced_types": 0,
+    "instanced_visible_instances": 0,
+    "instanced_draws": 0
   },
   "measured": {
     "frame_times_ms": [
-      871.321
+      588.174
     ],
-    "frame_time_p50_ms": 871.321,
-    "frame_time_p95_ms": 871.321,
-    "frame_time_p99_ms": 871.321,
-    "capture_ms": 1612.111,
-    "load_to_first_frame_ms": 683.619,
+    "frame_time_p50_ms": 588.174,
+    "frame_time_p95_ms": 588.174,
+    "frame_time_p99_ms": 588.174,
+    "capture_ms": 2405.715,
+    "load_to_first_frame_ms": 1759.084,
     "warmup_frames": 0
   }
 }

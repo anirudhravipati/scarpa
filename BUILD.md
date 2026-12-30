@@ -1330,8 +1330,10 @@ called in-process from the Blood CLI through the `ViewerHost` extern service
 (`src/viewer_host.blood`) with the SCN1 scene-pack (`src/scene_pack.blood`,
 packed from the per-view `ViewDraw`). `package.blood` declares
 `ffi: Ffi { symbols: ["scarpa_viewer_*"], windows: Link { lib_dirs: ["viewer/lib"], libs: ["scarpa_viewer"] } }`
-and the import library `viewer/lib/scarpa_viewer.lib` (2 122 B) is committed;
-`scripts/build-viewer.ps1` builds the DLL and copies it to
+and the import library `viewer/lib/scarpa_viewer.lib` (2 348 B, sha256
+`fb80db9a…b6d6`) is committed;
+`scripts/build-viewer.ps1` builds the DLL, runs the crate's 6 unit tests
+(`cargo test --lib`), and copies it to
 `build/scarpa_viewer.dll` beside the CLI. **Packaging A**: `scarpa.exe` imports
 `scarpa_viewer.dll` statically, so the DLL must sit beside the exe for every
 command (a missing DLL is an OS loader error). Schema stays v6 and every
@@ -1344,10 +1346,23 @@ depth-tested), the eye (camera math + v1 input map, unit-tested), the finger
 never dropped; pins at a selected item), the knife (one clip plane with cut
 cap and beyond-cut fade) and the register line
 `<core register clause verbatim> · a view, not the issued drawing` — one
-56 px top strip, one 32 px status bar. The legend panel, palette, property
-strip, tabs and presets are cut for V0. **The interactive winit window is not
+56 px top strip, one 32 px status bar. The palette, property strip, tabs and
+presets are cut for V0; the legend panel returns in V1 (P10-06 PASS: open
+overlay at the right edge, content height, 20 px row pitch, collapsed chip in
+the top strip). **The interactive winit window is not
 built** (`scarpa view BUILDING.json [VIEW]` exits 1 typed
-`interactive viewer window not implemented yet …`).
+`interactive viewer window not implemented yet …`) and `winit` is not a
+dependency of the viewer crate. Viewer v1b adds the instanced/merged renderer
+(RQ-171: instanced draws per type, CPU AABB cull, 1–2 LOD shells per Scene
+type — 1 for a box item, 2 for a larger item (exact + bounding box); the
+bench's synthetic cylinder type has 3 — compute compaction + indirect draws above the
+measured 3 000 000-instance threshold; 17 goldens unchanged (0 px), 7 of
+them draw instanced types; LOD shells are an approximation, not
+golden-covered) and the linework card v1 (RQ-172, P10-14, WARP golden
+`linework-card-v1.png`); RQ-171 targets are recorded as measured, not a check:
+1M triangles p95 5.86 ms (≤ 16.7 met), 5M triangles p95 21.03 ms (≤ 33 met),
+100k instances 3 draw calls (≤ 50 met), 10k model→first frame 1.05 s (≤ 1 s,
+**not met**); streamed SCN1 chunks are not built.
 
 CLI and exit codes: `scarpa view BUILDING.json --capture-png OUT.png --state
 STATE.json [--capture-manifest PATH] [--capture-layout PATH] [--capture-picks
@@ -1357,26 +1372,37 @@ with the PNG + three sidecars (`<png>.manifest.json`, `.layout.json`,
 files left (partials removed), 2 on usage/state errors with nothing written;
 `scarpa view --adapter-probe` lists the DX12 adapters.
 
-Fixtures: `examples/design-eval/viewer/` S1–S13 plus `E1-elevation-minus-x-office`
+Fixtures: `examples/design-eval/viewer/` S1–S14 plus `E1-elevation-minus-x-office`
 (the reversed-quad SCN1 path), `E2-empty-long-names`, `L1-loading-office`,
 `B1-fit-families`, `B2-zoom10-families` and `manifest.json`. PNG + manifest +
 layout goldens are committed under `docs/design-eval/goldens/viewer/` (captured
 on WARP with `--adapter cpu`; performance and WARP↔GPU parity use
-`--adapter gpu`). Harness (`scripts\design-eval.ps1` + `scripts\design-eval.py`):
-`P10-CLI` (17 cases) and `P10-01`..`P10-12`, each with a positive control —
-**55 checks: 54 PASS, 0 FAIL, 1 NOT IMPLEMENTED (`P10-06` legend cut for V0),
-overall INCOMPLETE (NOT IMPLEMENTED checks)**; the 43 Phase 9 / 9b checks are
-unchanged and PASS. Report: `docs/design-eval/phase10/report.{md,json}`.
-Tests: **304 native Blood tests** (`tests/phase10_tests.blood`,
-`tests/viewer_contract_tests.blood`, `tests/scene_pack_tests.blood` and the
-rest) and 2 Rust camera unit tests (`cargo test --manifest-path
-viewer/Cargo.toml --lib`). With the package `ffi` link a `blood test` cohort
-that mixes a DLL-importing test with a pure test fails the pure lane (exit 53)
-— run the native gate with `BLOOD_TEST_COHORT=0` and `build/` on `PATH`.
+`--adapter gpu`), plus 16 legend-region crops under `goldens/viewer/legend/`.
+Harness (`scripts\design-eval.ps1` + `scripts\design-eval.py`):
+`P10-CLI` (17 cases) and `P10-01`..`P10-14`, each with a positive control —
+**57 checks: 57 PASS, 0 FAIL, 0 NOT IMPLEMENTED, overall PASS**; the 42 other
+Phase 9 / 9b checks (22 + 20 AD) are unchanged and PASS. Report:
+`docs/design-eval/phase10/report.{md,json}`. `P10-14` is the RQ-172 linework
+card v1. `P10-13` (hover pick latency, RQ-142) is the DLL development entry
+`scarpa_viewer_bench` only: the product capture path still reads picks
+synchronously, no window / hover path yet (pending RQ-037). The RQ-171
+targets are recorded as measured (`viewer.artefacts.RQ-171` in the report,
+not a check): 1M triangles p95 5.86 ms (≤ 16.7 met), 5M triangles p95
+21.03 ms (≤ 33 met), 100k instances 3 draw calls (≤ 50 met), 10k model→first
+frame 1.05 s (≤ 1 s: **not met**; 1.080 s in the harness re-run — same
+verdict). Evidence: `docs/design-eval/phase10/v1b/`.
+Tests: **322 native Blood tests** (`tests/phase10_tests.blood`,
+`tests/viewer_contract_tests.blood` — 18 tests, `tests/scene_pack_tests.blood`
+and the rest) and the viewer crate's **6 Rust unit tests** — camera 2 +
+instancing 4, all passing (`cargo test --manifest-path viewer/Cargo.toml
+--lib`, also run by `scripts/build-viewer.ps1`). With the package `ffi` link
+a `blood test` cohort that mixes a DLL-importing test with a pure test fails
+the pure lane (exit 53) — run the native gate with `BLOOD_TEST_COHORT=0` and
+`build/` on `PATH`.
 Commands:
 
 ```powershell
-# Build the viewer DLL (+ import library) and the CLI.
+# Build the viewer DLL (+ import library; runs the crate's 6 unit tests) and the CLI.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-viewer.ps1
 blood build -o build\scarpa-phase10.exe
 
@@ -1513,7 +1539,8 @@ successor head. Branch state:
   results as the committed baseline `docs/design-eval/phase10/report.json`
   (the 43 Phase 9/9b checks unchanged and green; the brief's 56/55 count does
   not match the baseline report, which records 55 = 54 PASS + 1 NOT
-  IMPLEMENTED).
+  IMPLEMENTED). That is the harness as it stood at that commit; it now
+  records 57/57 PASS (see the Phase 10 section).
 - **Measurement.** [docs/performance.md](docs/performance.md) § SCMB v1 D7
   (`scripts/performance-scmb.ps1`, `build/scmb_bench.exe`, 21 runs per
   fixture, one host, not a benchmark): office-archetype decode 9.1 ms p50 /

@@ -8,9 +8,17 @@
 //! The request is the JSON built by `src/viewer_host.blood`; the scene is the
 //! SCN1 v1 buffer packed by `src/scene_pack.blood`. Return 0 = every requested
 //! file written; 1 = typed failure (stderr carries `scarpa view for <path>:
-//! <reason>`, no partial files remain).
+//! <reason>`, no partial files remain); 2 = usage / request-shape error (stderr
+//! `scarpa view: <reason>` — unknown or malformed request, null request
+//! pointer) — the same split `scarpa view` uses on the CLI (2 before the
+//! viewer is reached, 1 once a typed failure is in hand).
 
+mod bench;
 mod camera;
+mod gpucull;
+mod hover;
+mod instancing;
+mod linework;
 mod render;
 mod request;
 mod scn1;
@@ -139,10 +147,11 @@ fn run_inner(req: &Request, scene_bytes: &[u8], start: Instant) -> Result<(), (F
     let vp = measured.viewport;
     let projector: Projector = camera::projector(&cam, scn1.origin_m, vp[2], vp[3], &scn1.rel_m);
 
-    let mesh = render::build_mesh(&scn1, req);
+    let (types, instanced_mask) = instancing::build_inst_types(&scn1, req);
+    let mesh = render::build_mesh_masked(&scn1, req, Some(&instanced_mask));
     let ui_verts = build_ui(req, &measured, &atlas);
     let warmup: u32 = if req.frames >= 20 { 10 } else { 0 };
-    let (prepared, load_ms) = render::prepare_render(req, &scn1, &projector, &mesh, &ui_verts, &atlas.pixels, text::ATLAS_W, text::ATLAS_H, &req.adapter, start)
+    let (prepared, load_ms) = render::prepare_render(req, &scn1, &projector, &mesh, &types, &ui_verts, &atlas.pixels, text::ATLAS_W, text::ATLAS_H, &req.adapter, start)
         .map_err(|f: RenderFailure| match f {
             RenderFailure::AdapterUnavailable(kind) => (FailureKind::Adapter, format!("adapter {kind} unavailable")),
             RenderFailure::Failed(reason) => (FailureKind::Capture, reason),
@@ -244,6 +253,9 @@ fn run_inner(req: &Request, scene_bytes: &[u8], start: Instant) -> Result<(), (F
             "visible_items": req.scene.visible_items,
             "triangles": req.scene.triangles,
             "draw_calls": out.draw_calls,
+            "instanced_types": prepared.instanced_types,
+            "instanced_visible_instances": prepared.instanced_instances,
+            "instanced_draws": prepared.instanced_draws,
         },
         "measured": {
             "frame_times_ms": out.frame_times_ms.iter().map(|v| round3(*v)).collect::<Vec<f64>>(),
@@ -449,6 +461,25 @@ pub extern "C" fn scarpa_viewer_probe() -> i32 {
     match std::panic::catch_unwind(|| render::probe_adapters()) {
         Ok(code) => code,
         Err(_) => 1,
+    }
+}
+
+/// Development measurement entry (RQ-142 pick latency, RQ-171 scale): the
+/// design-eval harness calls it in-process with a `scarpa.view.bench/1`
+/// request; the product CLI never does.
+#[no_mangle]
+pub extern "C" fn scarpa_viewer_bench(request: *const u8, request_len: usize) -> i32 {
+    if request.is_null() {
+        eprintln!("scarpa bench: request is null");
+        return 2;
+    }
+    let request_bytes = unsafe { std::slice::from_raw_parts(request, request_len) };
+    match std::panic::catch_unwind(|| bench::run(request_bytes)) {
+        Ok(code) => code,
+        Err(_) => {
+            eprintln!("scarpa bench: panicked");
+            1
+        }
     }
 }
 

@@ -1,0 +1,22 @@
+ok: built dxf_spike.main -> dxf_spike.exe
+[dxf-spike] build 1.9 s
+args=4 command=stats path=examples/ordinary-house.scarpa
+loaded=ordinary-house
+scene=ok polygons=1008 faces=156
+view=plan:ground
+view_id=plan:ground
+general_path=true cut_active=true visible_faces=227
+quads=0 polygons=227 annotations=28
+poly section-layer/cut = 35
+poly projected-field/datum = 1
+poly cut-poche/cut = 191
+annotation grid-axis = 7
+annotation grid-bubble = 7
+annotation door-swing = 2
+annotation window-reveal = 2
+annotation space-tag = 3
+annotation view-marker = 5
+annotation dimension = 2
+swings=2 reveals=3 space_tags=5 dims=3 markers=5 leaders=0
+bounds x=[-300000,17664102] y=[-900000,7300000] z=[-150000,5700000]
+palette=9 boxes=26 regions=11 faces=156

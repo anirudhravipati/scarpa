@@ -1,0 +1,3 @@
+# Keep the generated DXF sample byte-exact: the writer emits CRLF (the AutoCAD
+# convention) and the round-trip check compares against those bytes.
+*.dxf -text

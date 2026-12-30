@@ -1,0 +1,97 @@
+FreeCAD 26.3.0.20261203 (Git shallow)
+objects 285
+object_type App::DocumentObjectGroupPython 1
+object_type App::FeaturePython 18
+object_type Part::Feature 266
+edges 756 vertices 788
+FREECAD CHECK OK
+FreeCAD 26.3.0, Libs: 26.3.0R20261203 (Git shallow)
+(C) 2001-2026 FreeCAD contributors
+FreeCAD is free and open-source software licensed under the terms of LGPL2+ license.
+
+
+--- DXF DRAFT POST-PROCESSING ---
+--- Draft post-processing finished. ---
+
+--- DXF import summary ---
+Import of file: 'C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\e9178ea9-e6d5\dxfspike\sample.dxf'
+
+DXF version: AC1015
+File encoding: cp1252
+File units: Millimeters (from $INSUNITS)
+Manual scaling factor: 1.000000
+Final scaling: 1 DXF unit = 1.0000 mm
+
+Performance:
+  - C++ import time: 1.3228 seconds
+  - Total import time: 1.3541 seconds
+
+Import settings:
+  - Import hidden blocks: No
+  - Import layout objects: No
+  - Import points: Yes
+  - Import texts and dimensions: No
+  - Join geometry: No
+  - Manual scaling factor: 1.000000
+  - Use colors from the DXF file: Yes
+  - Use layers: Yes
+
+Entity counts:
+  - ARC: 2
+  - CIRCLE: 7
+  - LINE: 30
+  - LWPOLYLINE: 227
+  - TEXT: 18
+----------------------------
+  Total entities read: 284
+FreeCAD objects created: 266
+
+System Blocks:
+  - Other System Blocks: 2
+
+Unsupported features:
+  (none)
+--- End of summary ---
+
+--- DXF DRAFT POST-PROCESSING ---
+--- Draft post-processing finished. ---
+
+--- DXF import summary ---
+Import of file: 'C:/Users/ravip/AppData/Local/Temp/river-pilot-0bb64bbe/e9178ea9-e6d5/dxfspike/sample.dxf'
+
+DXF version: AC1015
+File encoding: cp1252
+File units: Millimeters (from $INSUNITS)
+Manual scaling factor: 1.000000
+Final scaling: 1 DXF unit = 1.0000 mm
+
+Performance:
+  - C++ import time: 0.6746 seconds
+  - Total import time: 0.6915 seconds
+
+Import settings:
+  - Import hidden blocks: No
+  - Import layout objects: No
+  - Import points: Yes
+  - Import texts and dimensions: No
+  - Join geometry: No
+  - Manual scaling factor: 1.000000
+  - Use colors from the DXF file: Yes
+  - Use layers: Yes
+
+Entity counts:
+  - ARC: 2
+  - CIRCLE: 7
+  - LINE: 30
+  - LWPOLYLINE: 227
+  - TEXT: 18
+----------------------------
+  Total entities read: 284
+FreeCAD objects created: 266
+
+System Blocks:
+  - Other System Blocks: 2
+
+Unsupported features:
+  (none)
+--- End of summary ---

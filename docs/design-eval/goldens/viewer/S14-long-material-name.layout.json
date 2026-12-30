@@ -1,0 +1,738 @@
+{
+  "schema": "scarpa.view.layout/1",
+  "viewport": {
+    "logical": [
+      1600,
+      1000
+    ],
+    "dpr": 1
+  },
+  "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)",
+  "regions": [
+    {
+      "id": "top-strip",
+      "rect_px": [
+        0,
+        0,
+        1600,
+        56
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "status-bar",
+      "rect_px": [
+        0,
+        968,
+        1600,
+        32
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "legend",
+      "rect_px": [
+        1328,
+        64,
+        264,
+        696
+      ],
+      "role": "chrome"
+    },
+    {
+      "id": "viewport",
+      "rect_px": [
+        0,
+        56,
+        1600,
+        912
+      ],
+      "role": "content"
+    }
+  ],
+  "texts": [
+    {
+      "id": "top.line1",
+      "text": "axonometric · ortho · design-eval-long-material-name · design 1d86d01a6c75",
+      "rect_px": [
+        16.0,
+        12.0,
+        453.0,
+        14.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "top.register",
+      "text": "nominal — not a surveyed building · a view, not the issued drawing",
+      "rect_px": [
+        16.0,
+        33.0,
+        325.0,
+        12.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "body",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.units",
+      "text": "units: m",
+      "rect_px": [
+        16.0,
+        979.0,
+        38.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#4B5560",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.cursor",
+      "text": "cursor: not claimed",
+      "rect_px": [
+        76.0,
+        979.0,
+        93.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "status.selection",
+      "text": "selection: none",
+      "rect_px": [
+        197.0,
+        979.0,
+        74.0,
+        10.0
+      ],
+      "font_px": 11,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "status",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.title",
+      "text": "Materials (18)",
+      "rect_px": [
+        1337.0,
+        76.0,
+        78.0,
+        13.0
+      ],
+      "font_px": 13,
+      "weight": 600,
+      "colour": "#1B222A",
+      "role": "title",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.toggle",
+      "text": "Hide (L)",
+      "rect_px": [
+        1529.0,
+        80.0,
+        39.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.brick",
+      "text": "brick",
+      "rect_px": [
+        1358.0,
+        108.0,
+        26.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.insulation-wool",
+      "text": "insulation-wool",
+      "rect_px": [
+        1358.0,
+        144.0,
+        81.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.gypsum",
+      "text": "gypsum",
+      "rect_px": [
+        1358.0,
+        182.0,
+        42.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.clear-glass",
+      "text": "clear-glass",
+      "rect_px": [
+        1358.0,
+        216.0,
+        56.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.concrete",
+      "text": "concrete",
+      "rect_px": [
+        1358.0,
+        253.0,
+        45.0,
+        9.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.screed",
+      "text": "screed",
+      "rect_px": [
+        1358.0,
+        288.0,
+        34.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.timber",
+      "text": "timber",
+      "rect_px": [
+        1358.0,
+        324.0,
+        36.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.plaster",
+      "text": "plaster",
+      "rect_px": [
+        1358.0,
+        360.0,
+        37.0,
+        12.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.waterproofing",
+      "text": "waterproofing",
+      "rect_px": [
+        1358.0,
+        395.0,
+        75.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.fire-resistant-acoustic-insulation-board-with-foil-facing-01[0]",
+      "text": "fire-resistant-acoustic-insulation-boa",
+      "rect_px": [
+        1358.0,
+        431.0,
+        195.0,
+        11.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.fire-resistant-acoustic-insulation-board-with-foil-facing-01[1]",
+      "text": "rd-with-foil-facing-01",
+      "rect_px": [
+        1358.0,
+        447.0,
+        113.0,
+        13.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.extra-material-02",
+      "text": "extra-material-02",
+      "rect_px": [
+        1358.0,
+        468.0,
+        91.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.extra-material-03",
+      "text": "extra-material-03",
+      "rect_px": [
+        1358.0,
+        504.0,
+        91.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.extra-material-04",
+      "text": "extra-material-04",
+      "rect_px": [
+        1358.0,
+        540.0,
+        92.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.extra-material-05",
+      "text": "extra-material-05",
+      "rect_px": [
+        1358.0,
+        576.0,
+        91.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.extra-material-06",
+      "text": "extra-material-06",
+      "rect_px": [
+        1358.0,
+        612.0,
+        91.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.extra-material-07",
+      "text": "extra-material-07",
+      "rect_px": [
+        1358.0,
+        648.0,
+        91.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.extra-material-08",
+      "text": "extra-material-08",
+      "rect_px": [
+        1358.0,
+        684.0,
+        91.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    },
+    {
+      "id": "legend.name.extra-material-09",
+      "text": "extra-material-09",
+      "rect_px": [
+        1358.0,
+        720.0,
+        91.0,
+        10.0
+      ],
+      "font_px": 12,
+      "weight": 400,
+      "colour": "#1B222A",
+      "role": "label",
+      "glyph_missing": 0
+    }
+  ],
+  "swatches": [
+    {
+      "material_id": "brick",
+      "fill": "#8E7CC3",
+      "hatch": "none",
+      "rect_px": [
+        1336,
+        115,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "insulation-wool",
+      "fill": "#2F8E8E",
+      "hatch": "horizontal:2",
+      "rect_px": [
+        1336,
+        151,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "gypsum",
+      "fill": "#59A14F",
+      "hatch": "vertical:0",
+      "rect_px": [
+        1336,
+        187,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "clear-glass",
+      "fill": "#9C755F",
+      "hatch": "horizontal:1",
+      "rect_px": [
+        1336,
+        223,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "concrete",
+      "fill": "#5B8FC7",
+      "hatch": "diagonal135:1",
+      "rect_px": [
+        1336,
+        259,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "screed",
+      "fill": "#7F9F3A",
+      "hatch": "vertical:1",
+      "rect_px": [
+        1336,
+        295,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "timber",
+      "fill": "#B6992D",
+      "hatch": "vertical:2",
+      "rect_px": [
+        1336,
+        331,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "plaster",
+      "fill": "#A4576E",
+      "hatch": "diagonal45:2",
+      "rect_px": [
+        1336,
+        367,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "waterproofing",
+      "fill": "#4E79A7",
+      "hatch": "none",
+      "rect_px": [
+        1336,
+        403,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "fire-resistant-acoustic-insulation-board-with-foil-facing-01",
+      "fill": "#F28E2B",
+      "hatch": "horizontal:0",
+      "rect_px": [
+        1336,
+        439,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "extra-material-02",
+      "fill": "#D9B41F",
+      "hatch": "none",
+      "rect_px": [
+        1336,
+        475,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "extra-material-03",
+      "fill": "#D37295",
+      "hatch": "diagonal45:1",
+      "rect_px": [
+        1336,
+        511,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "extra-material-04",
+      "fill": "#C25B2A",
+      "hatch": "cross:1",
+      "rect_px": [
+        1336,
+        547,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "extra-material-05",
+      "fill": "#E15759",
+      "hatch": "diagonal45:0",
+      "rect_px": [
+        1336,
+        583,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "extra-material-06",
+      "fill": "#B07AA1",
+      "hatch": "diagonal135:0",
+      "rect_px": [
+        1336,
+        619,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "extra-material-07",
+      "fill": "#76B7B2",
+      "hatch": "cross:0",
+      "rect_px": [
+        1336,
+        655,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "extra-material-08",
+      "fill": "#8E7CC3",
+      "hatch": "none",
+      "rect_px": [
+        1336,
+        691,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    },
+    {
+      "material_id": "extra-material-09",
+      "fill": "#2F8E8E",
+      "hatch": "horizontal:2",
+      "rect_px": [
+        1336,
+        727,
+        14,
+        14
+      ],
+      "keyline": {
+        "colour": "#1B222A",
+        "width_px": 1
+      }
+    }
+  ],
+  "focus": null,
+  "hit_targets": [
+    {
+      "id": "legend-toggle",
+      "rect_px": [
+        1512,
+        72,
+        72,
+        24
+      ]
+    }
+  ],
+  "state": {
+    "hover_id": null,
+    "selected_count": 0,
+    "legend": "open",
+    "clip_active": false,
+    "phase": "ready"
+  },
+  "glyph_missing": 0,
+  "glyph_faces": "Segoe UI 400/600/700 → msyh.ttc Microsoft YaHei → seguisym.ttf Segoe UI Symbol → seguiemj.ttf Segoe UI Emoji (monochrome)"
+}

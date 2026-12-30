@@ -1,0 +1,62 @@
+ezdxf 1.4.5
+dxfversion AC1015 encoding cp1252
+header $ACADVER AC1015
+header $DWGCODEPAGE ANSI_1252
+header $INSUNITS 4
+header $MEASUREMENT 1
+header $EXTMIN (-1937.846, -1900.0, 0.0)
+header $EXTMAX (18971.602, 8352.0, 0.0)
+audit errors 0 fixes 0
+layers 19
+layer 0 color 7 lineweight -3 linetype Continuous
+layer SC-CUT-POCHE color 7 lineweight 35 linetype Continuous
+layer SC-SECTION-LAYER color 7 lineweight 35 linetype Continuous
+layer SC-PROJECTED-FIELD color 8 lineweight 25 linetype Continuous
+layer SC-SURFACE-FACE color 8 lineweight 25 linetype Continuous
+layer SC-NEUTRAL-UNMAPPED color 8 lineweight 25 linetype Continuous
+layer SC-BEYOND-CUT color 9 lineweight 13 linetype Continuous
+layer SC-HATCH color 9 lineweight 13 linetype Continuous
+layer SC-ANNO-GRID-AXIS color 7 lineweight 18 linetype Continuous
+layer SC-ANNO-GRID-BUBBLE color 7 lineweight 18 linetype Continuous
+layer SC-ANNO-DOOR-SWING color 7 lineweight 18 linetype Continuous
+layer SC-ANNO-WINDOW-REVEAL color 7 lineweight 18 linetype Continuous
+layer SC-ANNO-SPACE-TAG color 7 lineweight 18 linetype Continuous
+layer SC-ANNO-VIEW-MARKER color 7 lineweight 18 linetype Continuous
+layer SC-ANNO-DIMENSION color 7 lineweight 18 linetype Continuous
+layer SC-ANNO-LEADER color 7 lineweight 18 linetype Continuous
+layer SC-ANNO-LEVEL-DATUM color 7 lineweight 18 linetype Continuous
+layer SC-NOTES color 7 lineweight 18 linetype Continuous
+layer Defpoints color 7 lineweight -3 linetype Continuous
+entities 284
+entity ARC 2
+entity CIRCLE 7
+entity LINE 30
+entity LWPOLYLINE 227
+entity TEXT 18
+xdata_entities 284 xdata_items 2155 longest_item 76
+texts 18
+text SC-ANNO-GRID-BUBBLE 'A' has_escape False
+text SC-ANNO-GRID-BUBBLE 'B' has_escape False
+text SC-ANNO-GRID-BUBBLE 'C' has_escape False
+text SC-ANNO-GRID-BUBBLE 'D' has_escape False
+text SC-ANNO-GRID-BUBBLE '1' has_escape False
+text SC-ANNO-GRID-BUBBLE '2' has_escape False
+text SC-ANNO-GRID-BUBBLE '3' has_escape False
+text SC-ANNO-SPACE-TAG 'Ground floor south room (44.969 m²)' has_escape True
+text SC-ANNO-SPACE-TAG 'Ground floor north room (27.600 m²)' has_escape True
+text SC-ANNO-SPACE-TAG 'Garden room (9.360 m²)' has_escape True
+text SC-ANNO-VIEW-MARKER 'section:x=6m' has_escape False
+text SC-ANNO-VIEW-MARKER 'elevation' has_escape False
+text SC-ANNO-VIEW-MARKER 'elevation:+y' has_escape False
+text SC-ANNO-VIEW-MARKER 'elevation:+x' has_escape False
+text SC-ANNO-VIEW-MARKER 'elevation:-x' has_escape False
+text SC-ANNO-DIMENSION '12.000 m' has_escape False
+text SC-ANNO-DIMENSION '7.000 m' has_escape False
+text SC-NOTES 'nominal — not a surveyed building' has_escape True
+first_lwpolyline SC-SECTION-LAYER closed True points 4 first_xy (np.float64(1000.0), np.float64(0.0))
+arc SC-ANNO-DOOR-SWING center (1000.0, 262.5) radius 1000.0 start 0.0 end 90.0
+arc SC-ANNO-DOOR-SWING center (5400.0, 4350.0) radius 900.0 start 0.0 end 90.0
+circle SC-ANNO-GRID-BUBBLE center (0.0, 8072.0) radius 280.0
+circle SC-ANNO-GRID-BUBBLE center (4000.0, 8072.0) radius 280.0
+circle SC-ANNO-GRID-BUBBLE center (8000.0, 8072.0) radius 280.0
+EZdxf CHECK OK

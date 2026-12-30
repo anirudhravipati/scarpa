@@ -1,0 +1,872 @@
+{
+  "schema": "scarpa.view.bench/1",
+  "mode": "gpucull",
+  "instrument": {
+    "method": "in-process; one CPU frustum cull (instancing::cull_type_cpu) per frame on the calling thread for the sweep; frames rendered headless through PreparedRender::render(1, 1) for the GPU rows",
+    "adapter": "cpu",
+    "adapter_device": {
+      "kind": "cpu",
+      "name": "Microsoft Basic Render Driver",
+      "backend": "dx12",
+      "driver": "10.0.26100.10248"
+    },
+    "width": 1600,
+    "height": 1000,
+    "dpr": 1,
+    "viewport_px": [
+      1600,
+      1000
+    ],
+    "frames": 30,
+    "warmup": 5,
+    "budget_ms": 16.667,
+    "budget_note": "one 60 Hz frame = 16.7 ms",
+    "host_logical_cpus": 16,
+    "sweep_model": "instancing::cylinder_lod_type: 3 pre-tessellated shells (32/12/6 sides), radius 0.5 m, height 1 m, grid pitch 2 m",
+    "sweep_camera": {
+      "projection": "ortho",
+      "yaw_deg": 35.0,
+      "pitch_deg": 25.0,
+      "distance_m": 199.0,
+      "ortho_height_m": 72.44999999999999,
+      "fitted_to": "a 1024-box (63 m) reference grid, the same fixed camera as bench mode cull's type sweep; the type grid grows past the fixed view"
+    }
+  },
+  "budget_ms": 16.667,
+  "threshold_basis": "p50 of the CPU frustum-cull ms per frame over the sweep's instance counts exceeds budget_ms",
+  "threshold_instances": 3000000,
+  "largest_within_budget": 2500000,
+  "declared_gpu_cull_threshold": 3000000,
+  "declared_matches_measured": true,
+  "rows": [
+    {
+      "instances": 10000,
+      "shells": 3,
+      "triangles_finest": 1280000,
+      "cull_first_ms": 0.108,
+      "cull_p50_ms": 0.1,
+      "cull_p95_ms": 0.102,
+      "cull_max_ms": 0.108,
+      "over_frame_budget": false,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 7640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 83334,
+      "shells": 3,
+      "triangles_finest": 10666752,
+      "cull_first_ms": 0.635,
+      "cull_p50_ms": 0.528,
+      "cull_p95_ms": 0.667,
+      "cull_max_ms": 0.67,
+      "over_frame_budget": false,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 80974,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 100000,
+      "shells": 3,
+      "triangles_finest": 12800000,
+      "cull_first_ms": 0.567,
+      "cull_p50_ms": 0.567,
+      "cull_p95_ms": 0.732,
+      "cull_max_ms": 0.735,
+      "over_frame_budget": false,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 97640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 416667,
+      "shells": 3,
+      "triangles_finest": 53333376,
+      "cull_first_ms": 1.777,
+      "cull_p50_ms": 2.528,
+      "cull_p95_ms": 3.798,
+      "cull_max_ms": 4.759,
+      "over_frame_budget": false,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 414307,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 1000000,
+      "shells": 3,
+      "triangles_finest": 128000000,
+      "cull_first_ms": 5.872,
+      "cull_p50_ms": 6.134,
+      "cull_p95_ms": 7.562,
+      "cull_max_ms": 7.677,
+      "over_frame_budget": false,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 997640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 1250000,
+      "shells": 3,
+      "triangles_finest": 160000000,
+      "cull_first_ms": 7.865,
+      "cull_p50_ms": 7.396,
+      "cull_p95_ms": 9.764,
+      "cull_max_ms": 12.153,
+      "over_frame_budget": false,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 1247640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 1500000,
+      "shells": 3,
+      "triangles_finest": 192000000,
+      "cull_first_ms": 9.994,
+      "cull_p50_ms": 8.621,
+      "cull_p95_ms": 10.525,
+      "cull_max_ms": 11.189,
+      "over_frame_budget": false,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 1497640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 2000000,
+      "shells": 3,
+      "triangles_finest": 256000000,
+      "cull_first_ms": 16.056,
+      "cull_p50_ms": 11.487,
+      "cull_p95_ms": 12.705,
+      "cull_max_ms": 13.78,
+      "over_frame_budget": false,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 1997640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 2500000,
+      "shells": 3,
+      "triangles_finest": 320000000,
+      "cull_first_ms": 15.48,
+      "cull_p50_ms": 14.027,
+      "cull_p95_ms": 16.186,
+      "cull_max_ms": 16.515,
+      "over_frame_budget": false,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 2497640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 3000000,
+      "shells": 3,
+      "triangles_finest": 384000000,
+      "cull_first_ms": 21.728,
+      "cull_p50_ms": 17.932,
+      "cull_p95_ms": 19.741,
+      "cull_max_ms": 20.344,
+      "over_frame_budget": true,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 2997640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 4000000,
+      "shells": 3,
+      "triangles_finest": 512000000,
+      "cull_first_ms": 21.419,
+      "cull_p50_ms": 22.542,
+      "cull_p95_ms": 25.758,
+      "cull_max_ms": 28.034,
+      "over_frame_budget": true,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 3997640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    },
+    {
+      "instances": 5000000,
+      "shells": 3,
+      "triangles_finest": 640000000,
+      "cull_first_ms": 26.796,
+      "cull_p50_ms": 28.354,
+      "cull_p95_ms": 31.814,
+      "cull_max_ms": 32.003,
+      "over_frame_budget": true,
+      "visible": [
+        0,
+        2360,
+        0
+      ],
+      "culled_outside": 4997640,
+      "culled_subpixel": 0,
+      "max_culled_area_px2": 0.0,
+      "omits_nothing_ge_4px2": true,
+      "control_max_culled_area_px2": 571.537,
+      "control_flags": true,
+      "frames": 30,
+      "warmup": 5
+    }
+  ],
+  "gpu_rows": [
+    {
+      "instances": 10000,
+      "triangles_finest": 1280000,
+      "shells": 3,
+      "adapter": {
+        "kind": "cpu",
+        "name": "Microsoft Basic Render Driver",
+        "backend": "dx12",
+        "driver": "10.0.26100.10248"
+      },
+      "camera": {
+        "projection": "perspective",
+        "target_m": [
+          99.5,
+          99.5,
+          0.5
+        ],
+        "yaw_deg": 35.0,
+        "pitch_deg": 25.0,
+        "distance_m": 60.0,
+        "ortho_height_m": 40.0,
+        "fov_deg": 45.0
+      },
+      "cpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 0,
+        "visible": [
+          187,
+          3719,
+          47
+        ],
+        "culled_outside": 6047,
+        "culled_subpixel": 0,
+        "max_culled_area_px2": 0.0,
+        "control_max_culled_area_px2": 4690.953,
+        "control_flags": true,
+        "omits_nothing_ge_4px2": true
+      },
+      "gpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 1,
+        "args_vertex_counts_ok": true,
+        "gpu_omitted_visible": 0,
+        "gpu_max_omitted_visible_area_px2": 0.0,
+        "omits_nothing_ge_4px2": true
+      },
+      "visible_sets": {
+        "all_equal": true,
+        "shells": [
+          {
+            "shell": 0,
+            "cpu_visible": 187,
+            "gpu_visible": 187,
+            "args_instance_count": 187,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 1,
+            "cpu_visible": 3719,
+            "gpu_visible": 3719,
+            "args_instance_count": 3719,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 2,
+            "cpu_visible": 47,
+            "gpu_visible": 47,
+            "args_instance_count": 47,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          }
+        ]
+      },
+      "frame_gpu_vs_cpu": {
+        "rgba_bytes": 6400000,
+        "rgba_identical": true,
+        "max_channel_diff": 0,
+        "changed_px": 0,
+        "changed_pct": 0.0,
+        "id_identical": true,
+        "id_changed": 0,
+        "id_pixels": 1600000
+      },
+      "auto": {
+        "gpu_types": 0,
+        "draw_calls": 9,
+        "uses_gpu": false,
+        "expected_uses_gpu": false,
+        "switch_ok": true,
+        "frame_vs_cpu": {
+          "rgba_bytes": 6400000,
+          "rgba_identical": true,
+          "max_channel_diff": 0,
+          "changed_px": 0,
+          "changed_pct": 0.0,
+          "id_identical": true,
+          "id_changed": 0,
+          "id_pixels": 1600000
+        }
+      },
+      "row_equal": true
+    },
+    {
+      "instances": 100000,
+      "triangles_finest": 12800000,
+      "shells": 3,
+      "adapter": {
+        "kind": "cpu",
+        "name": "Microsoft Basic Render Driver",
+        "backend": "dx12",
+        "driver": "10.0.26100.10248"
+      },
+      "camera": {
+        "projection": "perspective",
+        "target_m": [
+          316.5,
+          316.5,
+          0.5
+        ],
+        "yaw_deg": 35.0,
+        "pitch_deg": 25.0,
+        "distance_m": 60.0,
+        "ortho_height_m": 40.0,
+        "fov_deg": 45.0
+      },
+      "cpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 0,
+        "visible": [
+          189,
+          5307,
+          19080
+        ],
+        "culled_outside": 75424,
+        "culled_subpixel": 0,
+        "max_culled_area_px2": 0.0,
+        "control_max_culled_area_px2": 4325.817,
+        "control_flags": true,
+        "omits_nothing_ge_4px2": true
+      },
+      "gpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 1,
+        "args_vertex_counts_ok": true,
+        "gpu_omitted_visible": 0,
+        "gpu_max_omitted_visible_area_px2": 0.0,
+        "omits_nothing_ge_4px2": true
+      },
+      "visible_sets": {
+        "all_equal": true,
+        "shells": [
+          {
+            "shell": 0,
+            "cpu_visible": 189,
+            "gpu_visible": 189,
+            "args_instance_count": 189,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 1,
+            "cpu_visible": 5307,
+            "gpu_visible": 5307,
+            "args_instance_count": 5307,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 2,
+            "cpu_visible": 19080,
+            "gpu_visible": 19080,
+            "args_instance_count": 19080,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          }
+        ]
+      },
+      "frame_gpu_vs_cpu": {
+        "rgba_bytes": 6400000,
+        "rgba_identical": true,
+        "max_channel_diff": 0,
+        "changed_px": 0,
+        "changed_pct": 0.0,
+        "id_identical": true,
+        "id_changed": 0,
+        "id_pixels": 1600000
+      },
+      "auto": {
+        "gpu_types": 0,
+        "draw_calls": 9,
+        "uses_gpu": false,
+        "expected_uses_gpu": false,
+        "switch_ok": true,
+        "frame_vs_cpu": {
+          "rgba_bytes": 6400000,
+          "rgba_identical": true,
+          "max_channel_diff": 0,
+          "changed_px": 0,
+          "changed_pct": 0.0,
+          "id_identical": true,
+          "id_changed": 0,
+          "id_pixels": 1600000
+        }
+      },
+      "row_equal": true
+    },
+    {
+      "instances": 1500000,
+      "triangles_finest": 192000000,
+      "shells": 3,
+      "adapter": {
+        "kind": "cpu",
+        "name": "Microsoft Basic Render Driver",
+        "backend": "dx12",
+        "driver": "10.0.26100.10248"
+      },
+      "camera": {
+        "projection": "perspective",
+        "target_m": [
+          1224.5,
+          1224.5,
+          0.5
+        ],
+        "yaw_deg": 35.0,
+        "pitch_deg": 25.0,
+        "distance_m": 60.0,
+        "ortho_height_m": 40.0,
+        "fov_deg": 45.0
+      },
+      "cpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 0,
+        "visible": [
+          189,
+          5307,
+          52207
+        ],
+        "culled_outside": 1442297,
+        "culled_subpixel": 0,
+        "max_culled_area_px2": 0.0,
+        "control_max_culled_area_px2": 4325.823,
+        "control_flags": true,
+        "omits_nothing_ge_4px2": true
+      },
+      "gpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 1,
+        "args_vertex_counts_ok": true,
+        "gpu_omitted_visible": 0,
+        "gpu_max_omitted_visible_area_px2": 0.0,
+        "omits_nothing_ge_4px2": true
+      },
+      "visible_sets": {
+        "all_equal": true,
+        "shells": [
+          {
+            "shell": 0,
+            "cpu_visible": 189,
+            "gpu_visible": 189,
+            "args_instance_count": 189,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 1,
+            "cpu_visible": 5307,
+            "gpu_visible": 5307,
+            "args_instance_count": 5307,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 2,
+            "cpu_visible": 52207,
+            "gpu_visible": 52207,
+            "args_instance_count": 52207,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          }
+        ]
+      },
+      "frame_gpu_vs_cpu": {
+        "rgba_bytes": 6400000,
+        "rgba_identical": true,
+        "max_channel_diff": 0,
+        "changed_px": 0,
+        "changed_pct": 0.0,
+        "id_identical": true,
+        "id_changed": 0,
+        "id_pixels": 1600000
+      },
+      "auto": {
+        "gpu_types": 0,
+        "draw_calls": 9,
+        "uses_gpu": false,
+        "expected_uses_gpu": false,
+        "switch_ok": true,
+        "frame_vs_cpu": {
+          "rgba_bytes": 6400000,
+          "rgba_identical": true,
+          "max_channel_diff": 0,
+          "changed_px": 0,
+          "changed_pct": 0.0,
+          "id_identical": true,
+          "id_changed": 0,
+          "id_pixels": 1600000
+        }
+      },
+      "row_equal": true
+    },
+    {
+      "instances": 3000000,
+      "triangles_finest": 384000000,
+      "shells": 3,
+      "adapter": {
+        "kind": "cpu",
+        "name": "Microsoft Basic Render Driver",
+        "backend": "dx12",
+        "driver": "10.0.26100.10248"
+      },
+      "camera": {
+        "projection": "perspective",
+        "target_m": [
+          1732.5,
+          1732.5,
+          0.5
+        ],
+        "yaw_deg": 35.0,
+        "pitch_deg": 25.0,
+        "distance_m": 60.0,
+        "ortho_height_m": 40.0,
+        "fov_deg": 45.0
+      },
+      "cpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 0,
+        "visible": [
+          189,
+          5307,
+          52207
+        ],
+        "culled_outside": 2942297,
+        "culled_subpixel": 0,
+        "max_culled_area_px2": 0.0,
+        "control_max_culled_area_px2": 4325.84,
+        "control_flags": true,
+        "omits_nothing_ge_4px2": true
+      },
+      "gpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 1,
+        "args_vertex_counts_ok": true,
+        "gpu_omitted_visible": 0,
+        "gpu_max_omitted_visible_area_px2": 0.0,
+        "omits_nothing_ge_4px2": true
+      },
+      "visible_sets": {
+        "all_equal": true,
+        "shells": [
+          {
+            "shell": 0,
+            "cpu_visible": 189,
+            "gpu_visible": 189,
+            "args_instance_count": 189,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 1,
+            "cpu_visible": 5307,
+            "gpu_visible": 5307,
+            "args_instance_count": 5307,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 2,
+            "cpu_visible": 52207,
+            "gpu_visible": 52207,
+            "args_instance_count": 52207,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          }
+        ]
+      },
+      "frame_gpu_vs_cpu": {
+        "rgba_bytes": 6400000,
+        "rgba_identical": true,
+        "max_channel_diff": 0,
+        "changed_px": 0,
+        "changed_pct": 0.0,
+        "id_identical": true,
+        "id_changed": 0,
+        "id_pixels": 1600000
+      },
+      "auto": {
+        "gpu_types": 1,
+        "draw_calls": 9,
+        "uses_gpu": true,
+        "expected_uses_gpu": true,
+        "switch_ok": true,
+        "frame_vs_cpu": {
+          "rgba_bytes": 6400000,
+          "rgba_identical": true,
+          "max_channel_diff": 0,
+          "changed_px": 0,
+          "changed_pct": 0.0,
+          "id_identical": true,
+          "id_changed": 0,
+          "id_pixels": 1600000
+        }
+      },
+      "row_equal": true
+    },
+    {
+      "instances": 5000000,
+      "triangles_finest": 640000000,
+      "shells": 3,
+      "adapter": {
+        "kind": "cpu",
+        "name": "Microsoft Basic Render Driver",
+        "backend": "dx12",
+        "driver": "10.0.26100.10248"
+      },
+      "camera": {
+        "projection": "perspective",
+        "target_m": [
+          2236.5,
+          2236.5,
+          0.5
+        ],
+        "yaw_deg": 35.0,
+        "pitch_deg": 25.0,
+        "distance_m": 60.0,
+        "ortho_height_m": 40.0,
+        "fov_deg": 45.0
+      },
+      "cpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 0,
+        "visible": [
+          189,
+          5307,
+          52207
+        ],
+        "culled_outside": 4942297,
+        "culled_subpixel": 0,
+        "max_culled_area_px2": 0.0,
+        "control_max_culled_area_px2": 4325.815,
+        "control_flags": true,
+        "omits_nothing_ge_4px2": true
+      },
+      "gpu_path": {
+        "draw_calls": 9,
+        "gpu_types": 1,
+        "args_vertex_counts_ok": true,
+        "gpu_omitted_visible": 0,
+        "gpu_max_omitted_visible_area_px2": 0.0,
+        "omits_nothing_ge_4px2": true
+      },
+      "visible_sets": {
+        "all_equal": true,
+        "shells": [
+          {
+            "shell": 0,
+            "cpu_visible": 189,
+            "gpu_visible": 189,
+            "args_instance_count": 189,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 1,
+            "cpu_visible": 5307,
+            "gpu_visible": 5307,
+            "args_instance_count": 5307,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          },
+          {
+            "shell": 2,
+            "cpu_visible": 52207,
+            "gpu_visible": 52207,
+            "args_instance_count": 52207,
+            "indices_equal": true,
+            "order_equal_cpu": true,
+            "in_range": true,
+            "duplicate_free": true
+          }
+        ]
+      },
+      "frame_gpu_vs_cpu": {
+        "rgba_bytes": 6400000,
+        "rgba_identical": true,
+        "max_channel_diff": 0,
+        "changed_px": 0,
+        "changed_pct": 0.0,
+        "id_identical": true,
+        "id_changed": 0,
+        "id_pixels": 1600000
+      },
+      "auto": {
+        "gpu_types": 1,
+        "draw_calls": 9,
+        "uses_gpu": true,
+        "expected_uses_gpu": true,
+        "switch_ok": true,
+        "frame_vs_cpu": {
+          "rgba_bytes": 6400000,
+          "rgba_identical": true,
+          "max_channel_diff": 0,
+          "changed_px": 0,
+          "changed_pct": 0.0,
+          "id_identical": true,
+          "id_changed": 0,
+          "id_pixels": 1600000
+        }
+      },
+      "row_equal": true
+    }
+  ],
+  "all_gpu_rows_equal": true
+}

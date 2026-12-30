@@ -245,12 +245,34 @@ test "layout (V0): S1 carries the top strip tokens, register line, status bar an
             .None => assert false,
         }
         assert find_region(layout, "status-bar") is .Some(_)
-        // V0 cuts the legend panel: no legend region, no swatches, no hit targets.
-        assert find_region(layout, "legend") is .None
-        assert layout.swatches.len() == 0
-        assert layout.hit_targets.len() == 0
         assert find_region(layout, "clip-control") is .None
         assert find_region(layout, "tooltip") is .None
+        // V1 (P10-06): the open legend is a right-hand overlay panel on the
+        // viewport's right edge — the viewport rect is unchanged
+        // (0, 56, 1600, 912), so the camera picture stays byte-identical.
+        match find_region(layout, "legend") {
+            .Some(reg) => {
+                assert reg.rect.x == 1328.0
+                assert reg.rect.y == 64.0
+                assert reg.rect.w == 264.0
+                // Content height: header 40 + 7 rows x 20 + pad 8 = 188,
+                // grid-snapped up to 192 (NOT the full viewport inset 896).
+                assert reg.rect.h == 192.0
+                assert reg.rect.y + reg.rect.h == 256.0
+                assert layout.viewport.w == 1600.0 && layout.viewport.y == 56.0
+                assert layout.viewport.h == 912.0
+            },
+            .None => assert false,
+        }
+        // One 14x14 swatch per Scene material (office-archetype: 7), one row
+        // pitch apart: lh_primary 16 + 4 = 20 px (the pin the docs quote).
+        assert layout.swatches.len() == 7
+        for i in 1..layout.swatches.len() {
+            assert layout.swatches[i].rect.y - layout.swatches[i - 1].rect.y == 20.0
+        }
+        match find_text(layout, "legend.title") { .Some(t) => assert t.text == "Materials (7)", .None => assert false }
+        assert layout.hit_targets.len() == 1
+        assert layout.hit_targets[0].id == "legend-toggle"
         // Top strip line 1: view token · projection · model id · design prefix.
         match find_text(layout, "top.line1") {
             .Some(t) => {
@@ -281,21 +303,122 @@ test "layout (V0): S1 carries the top strip tokens, register line, status bar an
     }
 }
 
-test "layout (V0): the legend is cut — S8 and S9 render the same chrome as S1" {
+test "layout (V1): the open legend lists all 18 materials in canonical order; collapsed shows the count chip" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let s8 = prepare_fixture("S8-legend-open-many-materials", "examples/design-eval/many-materials.scarpa.json")?
         let s9 = prepare_fixture("S9-legend-collapsed-many-materials", "examples/design-eval/many-materials.scarpa.json")?
-        for layout in [s8.layout, s9.layout] {
-            assert find_region(layout, "legend") is .None
-            assert layout.swatches.len() == 0
-            assert layout.hit_targets.len() == 0
-            assert count_text_with_prefix(layout, "legend.") == 0
-            assert all_texts_inside_their_regions(layout)
-            match find_region(layout, "top-strip") {
-                .Some(t) => assert t.rect.h == 56.0,
-                .None => assert false,
-            }
+        let open = s8.layout
+        assert open.legend == "open"
+        assert open.swatches.len() == 18
+        assert all_texts_inside_their_regions(open)
+        // Canonical order: the Scene material list, verbatim labels.
+        assert open.swatches[0].material_id == "brick"
+        assert open.swatches[0].fill == "#8E7CC3"
+        assert open.swatches[0].hatch == "none"
+        assert open.swatches[1].material_id == "insulation-wool"
+        assert open.swatches[1].fill == "#2F8E8E"
+        assert open.swatches[1].hatch == "horizontal:2"
+        assert open.swatches[2].material_id == "gypsum"
+        assert open.swatches[2].hatch == "vertical:0"
+        assert open.swatches[3].material_id == "clear-glass"
+        assert open.swatches[3].hatch == "horizontal:1"
+        assert open.swatches[17].material_id == "extra-material-09"
+        for sw in open.swatches {
+            assert sw.rect.w == 14.0 && sw.rect.h == 14.0
+            assert sw.keyline_colour == "#1B222A"
+            assert sw.keyline_width_px == 1.0
         }
+        match find_text(open, "legend.title") { .Some(t) => assert t.text == "Materials (18)", .None => assert false }
+        match find_text(open, "legend.name.brick") { .Some(t) => assert t.text == "brick", .None => assert false }
+        match find_text(open, "legend.name.extra-material-09") { .Some(t) => assert t.text == "extra-material-09", .None => assert false }
+        assert count_text_with_prefix(open, "legend.name.") == 18
+        // The legend panel overlays the viewport edge: viewport rect unchanged.
+        // Content height: header 40 + 18 rows x 20 + pad 8 = 408 -> 472 bottom.
+        match find_region(open, "legend") {
+            .Some(reg) => {
+                assert reg.rect.x + reg.rect.w == 1592.0 && reg.rect.h == 408.0
+                assert reg.rect.y == 64.0 && reg.rect.y + reg.rect.h == 472.0
+            },
+            .None => assert false,
+        }
+        for i in 1..open.swatches.len() {
+            assert open.swatches[i].rect.y - open.swatches[i - 1].rect.y == 20.0
+        }
+        // Collapsed: no swatches, one `Materials (18)` chip in the top strip.
+        let shut = s9.layout
+        assert shut.legend == "collapsed"
+        assert shut.swatches.len() == 0
+        assert count_text_with_prefix(shut, "legend.name.") == 0
+        assert find_text(shut, "legend.title") is .None
+        match find_text(shut, "legend.chip") { .Some(t) => assert t.text == "Materials (18)", .None => assert false }
+        match find_region(shut, "legend") {
+            .Some(reg) => {
+                assert reg.rect.y == 8.0 && reg.rect.h == 24.0
+                assert reg.rect.x + reg.rect.w == 1592.0
+                assert reg.rect.y + reg.rect.h <= 56.0
+            },
+            .None => assert false,
+        }
+        assert shut.hit_targets.len() == 1
+        assert shut.hit_targets[0].id == "legend-toggle"
+        assert all_texts_inside_their_regions(shut)
+        // Positive control: the same predicate rejects a layout with no legend.
+        let s1 = prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
+        assert s1.layout.swatches.len() == 7
+        assert find_text(s1.layout, "legend.name.brick") is .None
+    }
+}
+
+test "layout (V1): the legend is hidden with no loaded Scene; long material names wrap verbatim" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let empty = prepare_fixture("S10-empty-building", "examples/design-eval/empty-building.scarpa.json")?
+        assert find_region(empty.layout, "legend") is .None
+        assert empty.layout.swatches.len() == 0
+        assert count_text_with_prefix(empty.layout, "legend.") == 0
+        assert empty.layout.hit_targets.len() == 0
+        let error = prepare_fixture("S11-error-state-house", "examples/ordinary-house.scarpa.json")?
+        assert find_region(error.layout, "legend") is .None
+        assert error.layout.swatches.len() == 0
+        assert count_text_with_prefix(error.layout, "legend.") == 0
+        let loading = prepare_fixture("L1-loading-office", "examples/office-archetype.scarpa.json")?
+        assert find_region(loading.layout, "legend") is .None
+        assert loading.layout.swatches.len() == 0
+        // S14: a 60-character material id wraps to two lines, joined verbatim.
+        let long = prepare_fixture("S14-long-material-name", "examples/design-eval/viewer/long-material-name.scarpa.json")?
+        let lay = long.layout
+        assert lay.swatches.len() == 18
+        assert all_texts_inside_their_regions(lay)
+        // A wrapped label makes every row two lines tall: row_h = 2 x 16 + 4
+        // = 36 px, and the panel follows (header 40 + 18 x 36 + 8 = 696).
+        for i in 1..lay.swatches.len() {
+            assert lay.swatches[i].rect.y - lay.swatches[i - 1].rect.y == 36.0
+        }
+        match find_region(lay, "legend") {
+            .Some(reg) => {
+                assert reg.rect.h == 696.0
+                assert reg.rect.y + reg.rect.h == 760.0
+            },
+            .None => assert false,
+        }
+        let long_id = "fire-resistant-acoustic-insulation-board-with-foil-facing-01"
+        let line0 = find_text(lay, "legend.name.${long_id}[0]")
+        let line1 = find_text(lay, "legend.name.${long_id}[1]")
+        match line0 {
+            .Some(t) => assert t.text.len() > 0 && t.text.len() < long_id.len(),
+            .None => assert false,
+        }
+        match line1 {
+            .Some(t) => assert t.text.len() > 0,
+            .None => assert false,
+        }
+        match line0 {
+            .Some(a) => match line1 {
+                .Some(b) => assert "${a.text}${b.text}" == long_id,
+                .None => assert false,
+            },
+            .None => assert false,
+        }
+        assert find_text(lay, "legend.name.${long_id}") is .None
     }
 }
 

@@ -228,6 +228,18 @@
       "dpr": 1,
       "frames": 1,
       "role": "preview-extra"
+    },
+    {
+      "id": "S14-long-material-name",
+      "building": "examples/design-eval/viewer/long-material-name.scarpa.json",
+      "state": "examples/design-eval/viewer/S14-long-material-name.json",
+      "size": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "frames": 1,
+      "role": "S14"
     }
   ]
 }
