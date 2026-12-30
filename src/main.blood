@@ -201,7 +201,7 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("    PARAMETER: length|width|depth|height|sill (integer micrometres; types/instances are schema v6)")?
     emit_line("  scarpa move-instance BUILDING INSTANCE_ID DX_UM DY_UM DZ_UM OUT.scarpa  move one family instance's placement frame and re-resolve")?
     emit_line("  scarpa open BUILDING                   read and validate a model, print one register line")?
-    emit_line("  scarpa bench BUILDING WORKLOAD ...     in-process timing: open | edit-type TYPE_ID PARAM VALUE_UM | move-instance ID DX DY DZ | breakdown TYPE_ID PARAM VALUE_UM | undo | edits")?
+    emit_line("  scarpa bench BUILDING WORKLOAD ...     in-process timing: open | edit-type TYPE_ID PARAMETER VALUE_UM | move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER VALUE_UM | breakdown-session TYPE_ID PARAMETER VALUE_UM | graphinfo | views | views-breakdown | undo | edits")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX thickness VALUE_UM OUT.scarpa   set one coupled layer thickness (micrometres) and move its geometry")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX material MATERIAL_ID OUT.scarpa   swap one coupled layer material")?
     emit_line("    TARGET_ID: a wall/column/slab type id (every instance re-resolves) or an authored EnvelopeCoupled element id")?
@@ -1234,7 +1234,8 @@ fn bench_views_breakdown(building: scarpa.model.Building, caps: scarpa.sdk.Capab
 /// read from the monotonic clock (`std.sys.Clock.now()`, nanoseconds).
 /// Workloads: open | edit-type TYPE_ID PARAMETER VALUE_UM |
 /// move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER
-/// VALUE_UM | breakdown-session TYPE_ID PARAMETER VALUE_UM | graphinfo | undo | edits.
+/// VALUE_UM | breakdown-session TYPE_ID PARAMETER VALUE_UM | graphinfo |
+/// views | views-breakdown | undo | edits.
 fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let path = arguments[1].clone()
     let workload = arguments[2].clone()
@@ -1321,7 +1322,7 @@ fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, s
         let .Some(dz_um) = parse_i64_text(arguments[6]) else { fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance DZ_UM must be an integer" } }
         scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: arguments[3].clone(), dx_um: dx_um, dy_um: dy_um, dz_um: dz_um } }
     } else {
-        fail scarpa.model.ModelError.InvalidModel { detail: "bench workload must be open, edit-type, move-instance, breakdown, breakdown-session, graphinfo, undo or edits" }
+        fail scarpa.model.ModelError.InvalidModel { detail: "bench workload must be open, edit-type, move-instance, breakdown, breakdown-session, graphinfo, views, views-breakdown, undo or edits" }
     }
     let samples: Vec<u64> = []
     let i: u64 = 0
@@ -1675,7 +1676,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa
         let arguments = std.os.args()
         if arguments.len() >= 1 && arguments[0] == "bench" {
             if arguments.len() < 3 {
-                reject_input("bench needs BUILDING WORKLOAD (open | edit-type TYPE_ID PARAMETER VALUE_UM | move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER VALUE_UM | undo | edits)")
+                reject_input("bench needs BUILDING WORKLOAD (open | edit-type TYPE_ID PARAMETER VALUE_UM | move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER VALUE_UM | breakdown-session TYPE_ID PARAMETER VALUE_UM | graphinfo | views | views-breakdown | undo | edits)")
             } else { bench_command(arguments)?; 0 }
         } else if arguments.len() >= 1 && arguments[0] == "view" {
             // RQ-037: the view CLI (capture, adapter probe, interactive window,
