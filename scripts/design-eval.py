@@ -2096,16 +2096,28 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             # with the edge ink is recorded as an edge blend, never as a wrong face.
             # Samples under chrome overlays inside the viewport (legend, tooltip) are
             # occluded and skipped.
+            _pixel_cache = {}
+
+            def decoded_image(r):
+                """The state PNG decoded once (hoisted out of sample_pixel: the
+                old per-sample Image.open + convert('RGB') re-decoded the whole
+                1600x1000 PNG for every depth sample). Same pixels, same values."""
+                key = r['png']
+                if key not in _pixel_cache:
+                    Image = pillow()
+                    im = Image.open(key).convert('RGB')
+                    _pixel_cache[key] = (im, im.load())
+                return _pixel_cache[key]
+
             def sample_pixel(r, x_px, y_px):
-                Image = pillow()
-                im = Image.open(r['png']).convert('RGB')
+                im, pix = decoded_image(r)
                 vp = layout_viewport_rect(r['layout'])
                 dpr = r['dpr']
                 px = int(math.floor((vp[0] + x_px) * dpr))
                 py = int(math.floor((vp[1] + y_px) * dpr))
                 px = max(0, min(im.size[0] - 1, px))
                 py = max(0, min(im.size[1] - 1, py))
-                return im.getpixel((px, py))
+                return pix[px, py]
 
             def viewport_overlays(r):
                 """Viewport-relative rects (x, y, w, h) of chrome drawn over the
