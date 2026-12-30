@@ -995,13 +995,95 @@ fn bench_report(label: str, samples: Vec<u64>) -> () needs { std.sys.Stdio } fai
     emit_line("bench ${label}: p50 ${bench_tenths(p50)} ms; min ${bench_tenths(sorted[0])} ms; max ${bench_tenths(sorted[n - 1u64])} ms; runs ${n}")?
 }
 
+/// `graphinfo`: the RQ-083 dependency graph and fingerprint fragment cache of
+/// the loaded building. Builds the graph once (timed, one-time), then prints
+/// the node and edge counts (type nodes, instance nodes, host-group nodes,
+/// type -> instance edges, group membership edges, authored ids), the derived
+/// row slots per table (total rows and derived rows), the fingerprint piece
+/// count, the cached digest12 and whether the cached digest equals
+/// `Building.design_hash()`.
+fn bench_graphinfo(building: scarpa.model.Building, caps: scarpa.sdk.Capabilities) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.sys.Clock.now()
+    let graph = scarpa.edit_graph.EditGraph.build(building)
+    let t1 = std.sys.Clock.now()
+    let info = scarpa.edit_graph.EditGraph.info(graph, building)
+    let same = if graph.digest == building.design_hash() { "yes" } else { "no" }
+    let valid = if info.valid { "yes" } else { "no" }
+    emit_line("graphinfo build ${bench_tenths(t1 - t0)} ms (one-time; built for this evidence)")?
+    emit_line("graphinfo nodes type=${info.type_nodes} instance=${info.instance_nodes} host_group=${info.group_nodes} type_instance_edges=${info.type_instance_edges} group_member_edges=${info.group_member_edges} authored_ids=${info.authored_ids}")?
+    emit_line("graphinfo slots entities=${info.entities_rows}/${info.entities_derived} geometry=${info.geometry_rows}/${info.geometry_derived} material_stacks=${info.material_stacks_rows}/${info.material_stacks_derived} assemblies=${info.assemblies_rows}/${info.assemblies_derived} openings=${info.openings_rows}/${info.openings_derived} spaces=${info.spaces_rows}/${info.spaces_derived} level_refs=${info.level_refs_rows}/${info.level_refs_derived} (rows/derived)")?
+    emit_line("graphinfo fingerprint pieces=${info.pieces} cached_digest12=${info.digest} valid=${valid} cached_digest_equals_design_hash=${same}")?
+    let caps_used = if caps.can_read { "read" } else { "none" }
+    emit_line("graphinfo caps=${caps_used} budget_entities=${building.budget.max_entities} budget_component_records=${building.budget.max_component_records} budget_recipe_nodes=${building.budget.max_recipe_nodes}")?
+}
+
+/// One line per phase of an `apply_phased` call (the breakdown-session
+/// instrument): hash-before, dependents-derived (with the visited counts),
+/// record validation, derive, diff+encode, delta validation, hash-after,
+/// budget, stale check, install and session bookkeeping.
+fn emit_session_phases(label: str, phases: scarpa.spine.ApplyPhases) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    emit_line("breakdown-session $label graph-ready ${bench_tenths(phases.graph_before_ns)} ms (graph already built at open)")?
+    emit_line("breakdown-session $label hash-before ${bench_tenths(0u64)} ms (session cached digest; no re-hash)")?
+    emit_line("breakdown-session $label dependents-derived ${bench_tenths(phases.prepare.dependents_ns)} ms (visited ${phases.visited} affected instances; ${phases.dependency_reads} dependency reads; no scan of the declaration list)")?
+    emit_line("breakdown-session $label validate-records ${bench_tenths(phases.prepare.records_ns)} ms (edited types table whole + ${phases.affected} affected instance records)")?
+    emit_line("breakdown-session $label derive-instances ${bench_tenths(phases.prepare.derive_ns)} ms (${phases.affected} instances)")?
+    emit_line("breakdown-session $label diff-encode ${bench_tenths(phases.prepare.diff_encode_ns)} ms (fragment diff over ${phases.affected} instances; ${phases.geometry_writes} geometry + ${phases.opening_writes} opening rows re-encoded)")?
+    emit_line("breakdown-session $label validate-delta ${bench_tenths(phases.prepare.validate_delta_ns)} ms (new geometry/opening rows checked, delta rules)")?
+    emit_line("breakdown-session $label hash-after ${bench_tenths(phases.prepare.hash_after_ns)} ms (assemble cached pieces with replacements + one blake3)")?
+    emit_line("breakdown-session $label budget ${bench_tenths(phases.budget_ns)} ms")?
+    emit_line("breakdown-session $label stale-check ${bench_tenths(phases.check_ns)} ms")?
+    emit_line("breakdown-session $label install ${bench_tenths(phases.install_ns)} ms (differing rows written in place, cached pieces updated)")?
+    emit_line("breakdown-session $label session-bookkeeping ${bench_tenths(phases.bookkeeping_ns)} ms (change record, inverse, entries)")?
+    emit_line("breakdown-session $label total ${bench_tenths(phases.total_ns)} ms (one Session.apply, in-process std.sys.Clock.now)")?
+}
+
+/// The RQ-083 graph-path breakdown instrument: opens a Session (timed
+/// separately: the one-time graph + fragment cache build and building clone),
+/// then runs ONE edit-type `Session.apply` and ONE move-instance
+/// `Session.apply` with the monotonic clock around each phase, printing one
+/// line per phase, the affected count and the new design hash. The timing
+/// covers the graph path only; a fallback edit would print the phase lines at
+/// zero and is reported in the fallback line.
+fn bench_breakdown_session(
+    building: scarpa.model.Building,
+    caps: scarpa.sdk.Capabilities,
+    type_id: str,
+    parameter: scarpa.families.TypeParameter,
+    value_um: i64,
+) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let to0 = std.sys.Clock.now()
+    let session = scarpa.spine.Session.open(caps, building)
+    let to1 = std.sys.Clock.now()
+    emit_line("breakdown-session open ${bench_tenths(to1 - to0)} ms (one-time: dependency graph + fingerprint piece cache + building clone; carried by Session.open)")?
+    let type_cmd = scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: type_id.clone(), parameter: parameter, value_um: value_um } }
+    let type_attempt = try { session.apply_phased("breakdown-edit-type", type_cmd)? }
+    let (type_record, type_phases) = match type_attempt {
+        .Ok(pair) => pair,
+        .Err(error) => fail sdk_error_model(error),
+    }
+    let type_fallback = if type_phases.fallback { "yes" } else { "no" }
+    emit_line("breakdown-session edit-type fallback=${type_fallback}")?
+    emit_session_phases("edit-type", type_phases)?
+    emit_line("breakdown-session edit-type affected ${type_phases.affected} affected instances; changed ids ${type_phases.changed}; new design ${hash12(session.design_hash())}; record ${hash12(type_record.base_hash)} -> ${hash12(type_record.result_hash)}")?
+    let move_cmd = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "scale-part-000001", dx_um: 0i64, dy_um: 0i64, dz_um: 300_000i64 } }
+    let move_attempt = try { session.apply_phased("breakdown-move-instance", move_cmd)? }
+    let (move_record, move_phases) = match move_attempt {
+        .Ok(pair) => pair,
+        .Err(error) => fail sdk_error_model(error),
+    }
+    let move_fallback = if move_phases.fallback { "yes" } else { "no" }
+    emit_line("breakdown-session move-instance fallback=${move_fallback}")?
+    emit_session_phases("move-instance", move_phases)?
+    emit_line("breakdown-session move-instance affected ${move_phases.affected} affected instances; changed ids ${move_phases.changed}; new design ${hash12(session.design_hash())}; record ${hash12(move_record.base_hash)} -> ${hash12(move_record.result_hash)}")?
+}
+
 /// `bench` v1: the in-process instrument. Loads the model once (except for the
 /// `open` workload, which times the load itself), runs the named workload 9
 /// times after one warm-up inside this process and prints the p50 wall time
 /// read from the monotonic clock (`std.sys.Clock.now()`, nanoseconds).
 /// Workloads: open | edit-type TYPE_ID PARAMETER VALUE_UM |
 /// move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER
-/// VALUE_UM | undo | edits.
+/// VALUE_UM | breakdown-session TYPE_ID PARAMETER VALUE_UM | graphinfo | undo | edits.
 fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let path = arguments[1].clone()
     let workload = arguments[2].clone()
@@ -1043,6 +1125,23 @@ fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, s
         bench_edits(building, caps)?
         return
     }
+    if workload == "graphinfo" {
+        bench_graphinfo(building, caps)?
+        return
+    }
+    if workload == "breakdown-session" {
+        if arguments.len() != 6 {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench breakdown-session needs TYPE_ID PARAMETER VALUE_UM" }
+        }
+        let .Some(parameter) = scarpa.families.parse_type_parameter(arguments[4]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench breakdown-session PARAMETER must be length|width|depth|height|sill" }
+        }
+        let .Some(value_um) = parse_i64_text(arguments[5]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench breakdown-session VALUE_UM must be an integer number of micrometres within +/-1e15" }
+        }
+        bench_breakdown_session(building, caps, arguments[3].clone(), parameter, value_um)?
+        return
+    }
     let command: scarpa.sdk.Command = if workload == "edit-type" {
         if arguments.len() != 6 {
             fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type needs TYPE_ID PARAMETER VALUE_UM" }
@@ -1063,7 +1162,7 @@ fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, s
         let .Some(dz_um) = parse_i64_text(arguments[6]) else { fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance DZ_UM must be an integer" } }
         scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: arguments[3].clone(), dx_um: dx_um, dy_um: dy_um, dz_um: dz_um } }
     } else {
-        fail scarpa.model.ModelError.InvalidModel { detail: "bench workload must be open, edit-type, move-instance, breakdown, undo or edits" }
+        fail scarpa.model.ModelError.InvalidModel { detail: "bench workload must be open, edit-type, move-instance, breakdown, breakdown-session, graphinfo, undo or edits" }
     }
     let samples: Vec<u64> = []
     let i: u64 = 0
