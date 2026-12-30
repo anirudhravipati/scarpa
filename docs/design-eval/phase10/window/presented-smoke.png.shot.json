@@ -7,10 +7,10 @@
     500
   ],
   "dpi_scale": 1.25,
-  "captured_at": "2026-12-30T17:03:27Z",
-  "app_build_sha256": "23757364d1e00fa1fe2f569de9144322ba868c9888af25353f3362adac660193",
+  "captured_at": "2026-12-30T17:29:03Z",
+  "app_build_sha256": "72a512cdb919807c8660522e6e3c7e06135c08098d50e415bc22dfa3dd6eddb3",
   "design_hash": "13be9e55ca699da7ea4f1b3ec6d7d0f9e429d7ed0fb6ffc405905629a41d144a",
-  "state_hash": "9500552ed6cdf297042545e022969e12906504dc950d5f8fedef75110169335f",
+  "state_hash": "912a9a8a7ab0d3abe91de8b0ef63350d0e313bcd21967c236c077af044546f17",
   "presented": true,
   "note": "pixels copied from the acquired swapchain texture before present()"
 }
