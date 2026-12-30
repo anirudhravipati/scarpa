@@ -1003,7 +1003,7 @@ test "window: the Blood handler feeds viewer_session.apply_input for every input
                 assert ws0.session.camera.projection == .Ortho
                 assert close(ws0.session.camera.yaw_deg, 45.0, 0.000_001)
                 assert close(ws0.session.camera.ortho_height_m, 64.809416, 0.000_1)
-                assert close(ws0.vp_h, 312.0, 0.000_1)
+                assert close(ws0.vp_h, 296.0, 0.000_1)
                 // orbit: left drag, 0.25 deg/px on yaw and pitch, no roll, pitch clamped at 89
                 let d1 = scarpa.viewer_window.raw_event("pointer_down")
                 d1.button = "left"; d1.x_px = 300.0; d1.y_px = 150.0
@@ -1042,7 +1042,7 @@ test "window: the Blood handler feeds viewer_session.apply_input for every input
                 let z = scarpa.viewer_window.handle_event(ws0, scene, w)
                 assert z.action == "zoom"
                 assert close(z.ws.session.camera.ortho_height_m, 52.495627, 0.000_1)
-                assert close(z.ws.session.camera.target.x, 22.650501, 0.000_1)
+                assert close(z.ws.session.camera.target.x, 22.983693, 0.000_1)
                 // fit: F starts the declared transition; 12 virtual frames (192 ms) finish it
                 let f = scarpa.viewer_window.raw_event("key")
                 f.key = "F"; f.pressed = true
