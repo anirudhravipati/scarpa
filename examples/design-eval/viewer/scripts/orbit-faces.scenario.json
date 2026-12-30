@@ -1,0 +1,67 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "orbit-faces",
+  "description": "RQ-037 orbit-faces (P10-18): the interactive window draws the full outward face set of the evaluated solids for uncut views and the renderer discards back faces per fragment against the live eye, so the building stays a solid body at every orbit pose. Turns office-archetype axonometric yaw 45 -> 135 -> 225 -> 315 -> 405 with semantic orbit steps, pitches to the +89 and -89 limits, resets home, clicks the roof slab at yaw 225 (selected_count 1, hover_agree true; shot with the selection and its tooltip), clears the selection (Esc) and moves the pointer off the viewport, then toggles perspective and turns 180 deg (yaw 405). Every shot is an offscreen shot of the in-window draw (the same scene bytes the interactive window draws). Run with: scarpa view examples/office-archetype.scarpa.json axonometric --script orbit-faces.scenario.json --out DIR --size 640x400 --dpr 1 --adapter cpu",
+  "frame_ms": 16,
+  "frame_budget": 80,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "f00-open", "observe": ["state"],
+      "expect": { "projection": "ortho", "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439 }, "selected": [] } },
+    { "op": "shot", "id": "f01-home", "observe": ["state"], "expect": { "shot_kind": "offscreen" } },
+
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "f02-orbit90" },
+    { "op": "tick", "frames": 1, "id": "f03-after90", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 135.0, "pitch_deg": 35.26439 } } },
+    { "op": "shot", "id": "f04-yaw135", "observe": ["state"] },
+
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "f05-orbit180" },
+    { "op": "tick", "frames": 1, "id": "f06-after180", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 225.0, "pitch_deg": 35.26439 } } },
+    { "op": "shot", "id": "f07-yaw225", "observe": ["state"] },
+
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "f08-orbit270" },
+    { "op": "tick", "frames": 1, "id": "f09-after270", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 315.0, "pitch_deg": 35.26439 } } },
+    { "op": "shot", "id": "f10-yaw315", "observe": ["state"] },
+
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "f11-orbit360" },
+    { "op": "tick", "frames": 1, "id": "f12-after360", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 405.0, "pitch_deg": 35.26439 } } },
+    { "op": "shot", "id": "f13-yaw405", "observe": ["state"] },
+
+    { "op": "semantic", "action": "orbit", "dx_px": 0.0, "dy_px": 400.0, "id": "f14-pitch-up" },
+    { "op": "tick", "frames": 1, "id": "f15-after-pitch-up", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 405.0, "pitch_deg": 89.0 } } },
+    { "op": "shot", "id": "f16-pitch-up", "observe": ["state"] },
+
+    { "op": "semantic", "action": "orbit", "dx_px": 0.0, "dy_px": -800.0, "id": "f17-pitch-down" },
+    { "op": "tick", "frames": 1, "id": "f18-after-pitch-down", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 405.0, "pitch_deg": -89.0 } } },
+    { "op": "shot", "id": "f19-pitch-down", "observe": ["state"] },
+
+    { "op": "semantic", "action": "reset", "id": "f20-reset" },
+    { "op": "tick", "frames": 12, "id": "f21-home-again", "observe": ["state"],
+      "expect": { "projection": "ortho", "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439 }, "selected": [] } },
+
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "f22-orbit-click90" },
+    { "op": "semantic", "action": "orbit", "dx_px": 360.0, "dy_px": 0.0, "id": "f23-orbit-click180" },
+    { "op": "tick", "frames": 1, "id": "f23b-turned", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 225.0, "pitch_deg": 35.26439 }, "selected": [] } },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 300.0, "y_px": 180.0, "id": "f24-down" },
+    { "op": "event", "kind": "pointer_up", "button": "left", "x_px": 300.0, "y_px": 180.0, "id": "f25-up" },
+    { "op": "tick", "frames": 2, "id": "f26-turned-selection", "observe": ["state", "pick"],
+      "expect": { "selected_count": 1, "hover_agree": true, "selected": ["slab-roof/s0/datum/a2+/projected-field/concrete/-/0"], "hover_item": "slab-roof/s0/datum/a2+/projected-field/concrete/-/0" } },
+    { "op": "shot", "id": "f27-yaw225-shot", "observe": ["state", "pick"], "expect": { "selected_count": 1 } },
+
+    { "op": "semantic", "action": "escape", "id": "f27b-clear-selection", "expect": { "selected": [], "closed": false } },
+    { "op": "event", "kind": "pointer_move", "x_px": 20.0, "y_px": 20.0, "id": "f27c-pointer-off-viewport", "expect": { "hover": null } },
+
+    { "op": "semantic", "action": "toggle_projection", "id": "f28-perspective" },
+    { "op": "tick", "frames": 1, "id": "f29-persp-tick", "observe": ["state"],
+      "expect": { "projection": "perspective", "camera": { "yaw_deg": 225.0, "fov_deg": 45.0 } } },
+    { "op": "semantic", "action": "orbit", "dx_px": 720.0, "dy_px": 0.0, "id": "f29-persp-orbit" },
+    { "op": "tick", "frames": 1, "id": "f30-persp-turned", "observe": ["state"],
+      "expect": { "projection": "perspective", "camera": { "yaw_deg": 405.0, "pitch_deg": 35.26439 } } },
+    { "op": "shot", "id": "f31-persp-shot", "observe": ["state", "layout"] }
+  ]
+}

@@ -891,7 +891,23 @@ capture request plus a `window` object `{mode, title, pick}` and empty pick
 samples) from a per-frame `PreparedCapture`: stored Scene facts (draw list,
 palette, identity, provenance, bounds, SCN1 bytes packed once) plus the
 frame's `ViewState`, camera, layout (`viewer_layout.build_layout` with the
-hover pick / tooltip / focus ring) and hover hit. Rust re-measures the
+hover pick / tooltip / focus ring) and hover hit. **For an uncut window view
+the packed draw is the full outward face set** (`window_scene` →
+`scene.outward_view_draw`, RQ-037 orbit-faces; §7 face-set rule), cut views
+(`plan:...`, `section:...`) keep `view_draw`; `visible_items`/`triangles`
+are the packed counts — office axonometric 4 646 items / 9 292 triangles
+(was 2 323 / 4 646), ordinary house 1 292 / 1 830 (was 644 / 911). The
+window's pinned label anchors on the selected item's camera-facing face
+nearest the camera (`viewer_pick.pinned_label_facing`, window only; the
+capture path keeps `pinned_label`), and the legend chip count stays the
+palette length (not the drawn-item count). Measured cost of the larger draw
+(implementer, quiet GPU — `gpu_use.ps1` exit 0 before and after): WARP
+640×400 frame 0.92 → 1.08 s (+17 %); ticks-only 26-frame run 24.03 →
+28.02 s; 15-frame office orbit probe 20.9 → 24.96 s. The lever if that
+cost ever needs to come down is `cull_mode: Some(Back)` on the triangle
+pipelines (not built: the per-fragment back-face discard against the live
+eye is the back-face rule today).
+Rust re-measures the
 layout with the renderer's font metrics, rebuilds the glyph atlas, mesh and
 UI vertices, builds a `PreparedRender` on the session's `GpuContext`
 (`GpuDevice::new` + `GpuDevice::context` once; `PreparedRender::build` per
@@ -917,7 +933,15 @@ first scenarios live in `examples/design-eval/viewer/scripts/`:
 projection, legend, fit, reset, resize, Esc clears the selection, Esc
 closes) and one focused scenario per
 behaviour (`orbit-drag`, `zoom-at-cursor`, `fit-reset`, `toggle-projection`,
-`hover-pick`, `click-select`, `legend-toggle`, `focus`, `resize`, `close`); §8 of the
+`hover-pick`, `click-select`, `legend-toggle`, `focus`, `resize`, `close`);
+`orbit-faces.scenario.json` (RQ-037 orbit-faces, harness check P10-18): turns
+office-archetype axonometric yaw 45 → 135 → 225 → 315 → 405 with semantic
+orbit steps, pitches to the +89 and −89 limits, resets home, clicks the roof
+slab at yaw 225 (`selected_count` 1, `hover_agree` true, the picked item id
+asserted), clears the selection and moves the pointer off the viewport, then
+turns 180° in perspective — its shots are read by the P10-18 solid-body
+predicate over the unobstructed viewport (`docs/design-eval/phase10/orbit/`);
+§8 of the
 contract documents every `op` (`tick`, `event`, `semantic`, `state`,
 `shot`), every `expect` key and every observer file. Artefacts written to
 `DIR`: `event-log.json` (one record per step: id, op, action, detail, event,
@@ -1038,6 +1062,18 @@ host. `viewer_session`'s reduced-motion policy is not wired to an OS setting.
 - **No multi-window, no tabs, no pan/zoom inertia, no clip editing in the
 window.** One session per process; selection is single-item (Shift+click is
 reserved for pan and is not a click); the clip is fixed by the view token.
+- **The window draws the full outward face set; a cut view does not re-cut on
+  orbit (RQ-037 orbit-faces).** Uncut window views (axonometric, elevation,
+  top, …) spend every outward face of the evaluated solids (`scene.outward_view_draw`)
+  and discard back faces per fragment against the live eye, so a turned or
+  pitched camera sees the walls on the side it looks at (the capture path and
+  the SVG sheets keep `view_draw`). A cut window view (`plan:...`,
+  `section:...`) keeps the token's fixed cut product and does not re-cut on
+  orbit. `top`/`elevation` are uncut and follow the all-faces rule (the
+  1°-tilted `top` home pose shows a true sliver of the tilted side).
+  State-inject's visible-set check accepts any id that has an outward face
+  (uncut window) — an id that is in no face is still refused; the pin only
+  appears while the selected item has a camera-facing face.
 - **Frame time.** Scripted and window frames rebuild the mesh, atlas and
 buffers per frame. On WARP a 640 × 400 frame's GPU work is ~0.17–0.25 s (the
 trace-measured wait at the next frame start; the CPU build is 6–17 ms on top),
@@ -1343,14 +1379,26 @@ viewport-relative, the same convention as `hover`.
   against the drawn Scene geometry: axis quads from `ViewDraw.quads` and
   convex polygons from `ViewDraw.polygons` (the evaluated model's faces after
   the view's visible-face selection and the section cut/clip), back faces
-  culled, nearest front-facing surface wins. **Face-set rule:** the drawn set
-  is the Scene's own `view_draw` selection for the view token's
-  `ViewDefinition` — the parallel view direction per frame, the same selection
-  the SVG diagnostic draws (axonometric for the canonical states) — and the
-  state's camera pose (yaw/pitch, ortho or perspective) only projects that
-  set; a perspective state or a motion-offset camera therefore draws the
-  token's face set, and the pick culls a face facing away from the per-pixel
-  ray (perspective) or from the camera's view direction (ortho). A hit is
+  culled, nearest front-facing surface wins. **Face-set rule:** the `--capture-*`
+  path (and the SVG sheets) keep the Scene's per-direction `view_draw`
+  selection for the view token's `ViewDefinition` — the parallel view
+  direction per frame, the same selection the SVG diagnostic draws
+  (axonometric for the canonical states) — and the state's camera pose
+  (yaw/pitch, ortho or perspective) only projects that set, so a perspective
+  state or a motion-offset camera draws the token's face set. **The
+  interactive window and `--script` (same in-window draw) spend the full
+  outward face set of the evaluated solids for uncut views**
+  (`scene.outward_view_draw`, RQ-037 orbit-faces): every face quad in
+  canonical Scene order — axis solids: every face in `scene.faces` order, its
+  quads in order; general geometry: every axis face converted to a polygon,
+  then every `scene.polygons` entry — packed into SCN1. The renderer discards
+  back faces per fragment against the live eye (ortho: −forward; perspective:
+  eye − world) and depth-tests, so at any orbit pose the nearest
+  camera-facing surface shows; the CPU pick culls back faces per ray (a face
+  facing away from the per-pixel ray in perspective or from the camera's view
+  direction in ortho). For a cut token (`plan:...`, `section:...`) the window
+  keeps `view_draw`'s cut product: a cut view is fixed to its cut direction
+  (declared limit, §10.3). A hit is
   `{item_id, entity_id, face_group, material_id, world_m}` — the Scene's
   semantic identity, never a display or triangle index — with `world_m`
   rounded to 3 decimals. `material_id` is `not claimed` when the face carries

@@ -1385,7 +1385,16 @@ window display-handle fix (RQ-037, branch `feature/window-display-handle`): adds
 --window-smoke [N] [--capture-png OUT.png]` on this desktop; blank, chrome-only
 and truncated PNG positive controls) — **59 checks: 59 PASS, 0 FAIL, 0 NOT
 IMPLEMENTED, overall PASS** (60 with `-SensitivityProbe`; `build\evalkit.exe`
-beside the exe). The 58-check viewer-window pass (final code commit `1147d48`):
+beside the exe). RQ-037 orbit-faces (branch `fix/viewer-orbit-faces-harness`,
+base `a4b36fc`): the interactive window draws the full outward face set of
+the evaluated solids for uncut views (`scene.outward_view_draw`; cut tokens
+keep `view_draw`), so a turned camera shows the walls on the side it looks at;
+adds `P10-18` (scenario `orbit-faces.scenario.json` + `orbit_frame_problems`
+over the unobstructed viewport, hollowed and empty positive controls; the
+smoke's longer orbit drag + turned-frame band predicate extend `P10-16`).
+The check count in this file is updated at the final head — this branch has
+59 + 1 (P10-18) = 60 checks (61 with `-SensitivityProbe`); evidence
+`docs/design-eval/phase10/orbit/`. The 58-check viewer-window pass (final code commit `1147d48`):
 `P10-CLI` (21 cases) + `P10-01`..`P10-15`,
 each with a positive control — **58 checks: 58 PASS, 0 FAIL, 0 NOT IMPLEMENTED,
 overall PASS** (59 with `-SensitivityProbe`); the 42 Phase 9 / 9b checks (22 + 20 AD)

@@ -1858,6 +1858,70 @@ def window_png_problems(path, sidecar, summary, Image):
         probs.append('PNG is %.2f %% one colour (blank)' % (100.0 * majority / total))
     if sat_pct < 1.0:
         probs.append('PNG has %.2f %% saturated (model material) pixels (need >= 1 %%): the building is not drawn' % sat_pct)
+    band_probs, band_stats = window_band_problems(rgb, w, h)
+    stats.update(band_stats)
+    probs.extend(band_probs)
+    return probs, stats
+
+
+# RQ-037 orbit-faces: after the long left-drag orbit (step 8 of the smoke) the
+# presented frame is turned 72 deg from the home/first-drag pose, in
+# perspective. The window draws the full outward face set for uncut views, so
+# that frame must still draw the building as a solid body: over the central
+# band rows int(0.15 h) .. int(0.85 h), all columns, the building share
+# (pixels not within +-20 of the field #F1EEE7) >= 5 % and the column-span
+# hollow (field-coloured pixels between the topmost and bottommost building
+# pixel of each column) <= 5 %. Measured on the fix (ordinary-house presented
+# frame, 800x500 device px, yaw 135, perspective): building 34.28 %, hollow
+# 3.11 % (the detached box in front of the house leaves a genuine field gap in
+# the columns that cross both solids); the pre-fix scripted house turns had
+# hollow up to 5.65 %. The hollowed-column control (control-holes.png) raises
+# the hollow far above the limit.
+WINDOW_BAND_FIELD = (241, 238, 231)
+WINDOW_BAND_TOL = 20
+WINDOW_BAND_MIN_BUILDING_PCT = 5.0
+WINDOW_BAND_MAX_HOLLOW_PCT = 5.0
+
+
+def window_band_problems(rgb, w, h):
+    """The turned-frame solidity predicate over the central band of an RGB
+    image (pure over the PIL image; the presented PNG and the hollowed
+    control feed the same code). Returns (problems, stats)."""
+    probs = []
+    y0 = int(0.15 * h)
+    y1 = int(0.85 * h)
+    px = rgb.load()
+    fr, fg, fb = WINDOW_BAND_FIELD
+    tol = WINDOW_BAND_TOL
+    area = max(1, (y1 - y0) * w)
+    building = 0
+    span = 0
+    hollow = 0
+    for x in range(w):
+        top = -1
+        bottom = -1
+        for y in range(y0, y1):
+            r, g, b = px[x, y]
+            if abs(r - fr) <= tol and abs(g - fg) <= tol and abs(b - fb) <= tol:
+                continue
+            building += 1
+            if top < 0:
+                top = y
+            bottom = y
+        if top >= 0 and bottom > top + 1:
+            for y in range(top + 1, bottom):
+                r, g, b = px[x, y]
+                if abs(r - fr) <= tol and abs(g - fg) <= tol and abs(b - fb) <= tol:
+                    hollow += 1
+            span += bottom - top - 1
+    building_pct = 100.0 * building / area
+    hollow_pct = (100.0 * hollow / span) if span > 0 else 0.0
+    stats = {'band_rows': [y0, y1], 'band_building_pct': round(building_pct, 4),
+             'band_hollow_pct': round(hollow_pct, 4)}
+    if building_pct < WINDOW_BAND_MIN_BUILDING_PCT:
+        probs.append('central band rows %d..%d: building covers only %.2f %% of the frame (need >= 5 %%): the turned frame is nearly empty' % (y0, y1, building_pct))
+    if hollow_pct > WINDOW_BAND_MAX_HOLLOW_PCT:
+        probs.append('central band rows %d..%d: %.2f %% of the column span between the topmost and bottommost building pixel is field colour (need <= 5 %%): the turned frame is not a solid body' % (y0, y1, hollow_pct))
     return probs, stats
 
 
@@ -2006,6 +2070,337 @@ def viewer_window_smoke_job(exe, out):
         info['control_truncated_problems'] = trunc_probs
         if not info['control_truncated_flagged']:
             probs.append('positive control: a truncated PNG was not flagged')
+        # RQ-037 orbit-faces: the hollowed-column control — the presented PNG
+        # with a 4-px-tall field-coloured slot every 24 rows in the middle of
+        # every building column inside the central band — must be flagged by
+        # the band predicate ('solid body'), proving the same code flags a
+        # turned frame that drew only slab bands.
+        try:
+            sim = Image.open(png).convert('RGB')
+            spx = sim.load()
+            sw, sh = sim.size
+            by0 = int(0.15 * sh)
+            by1 = int(0.85 * sh)
+            fr, fg, fb = WINDOW_BAND_FIELD
+            for x in range(sw):
+                top = -1
+                bottom = -1
+                for y in range(by0, by1):
+                    r, g, b = spx[x, y]
+                    if abs(r - fr) <= WINDOW_BAND_TOL and abs(g - fg) <= WINDOW_BAND_TOL and abs(b - fb) <= WINDOW_BAND_TOL:
+                        continue
+                    if top < 0:
+                        top = y
+                    bottom = y
+                if top >= 0 and bottom > top + 8:
+                    for y0s in range(top + 4, bottom - 4, 24):
+                        for y in range(y0s, min(y0s + 4, bottom - 4)):
+                            spx[x, y] = WINDOW_BAND_FIELD
+            holes = os.path.join(base, 'control-holes.png')
+            sim.save(holes)
+            holes_probs, holes_stats = window_png_problems(holes, sidecar, summary, Image)
+            info['control_holes_flagged'] = any('solid body' in p for p in holes_probs)
+            info['control_holes_problems'] = holes_probs
+            info['control_holes_stats'] = holes_stats
+            if not info['control_holes_flagged']:
+                probs.append('positive control: a hollowed (slab-band) presented PNG was not flagged (%r)' % holes_probs)
+        except Exception as exc:  # noqa: BLE001
+            probs.append('positive control: the hollowed presented PNG could not be built: %s' % exc)
+    return info
+
+
+# ------------------------------------------ orbit-faces predicate (P10-18) --
+# RQ-037 orbit-faces: the interactive window draws the full outward face set of
+# the evaluated solids for uncut views (`window_scene` -> the Scene's
+# `outward_view_draw` packed into SCN1: every face quad in canonical Scene
+# order, all axis faces then all Scene polygons); the Rust renderer discards
+# back faces per fragment against the live eye and depth-tests, so the nearest
+# camera-facing surface shows at any orbit pose. The predicate below reads one
+# shot PNG over the unobstructed viewport (the run layout's `viewport` region
+# minus the open `legend` region) and asks whether the building is still a
+# solid body there:
+#   * building pixels = not the field colour #F1EEE7 (+-20 per channel);
+#   * hollow = for each viewport column NOT overlapped by the legend rect, the
+#     field-coloured pixels strictly between the topmost and the bottommost
+#     building pixel of that column, over the summed span;
+#   * families = Scene colours (declared material swatch fills from the layout
+#     + the neutral role colour) covering >= 0.25 % of the unobstructed area.
+# It is pure over the PNG path, the layout dict and PIL so the positive
+# controls (a hollowed frame, an empty viewport) feed the same code.
+
+FIELD_RGB = (241, 238, 231)        # #F1EEE7, the viewer field colour
+NEUTRAL_ROLE = (0xB9, 0xC0, 0xC7)  # src/scene.blood NEUTRAL_COLOUR (the neutral role colour counts as a Scene colour)
+ORBIT_FIELD_TOL = 20               # "field" = within +-20 per channel of FIELD_RGB
+ORBIT_SWATCH_TOL = 2               # a material fill pixel = within +-2 per channel of the swatch fill
+ORBIT_MIN_BUILDING_PCT = 10.0      # building share of the unobstructed viewport (need >= 10 %)
+ORBIT_MAX_HOLLOW_PCT = 0.1         # hollow share of the column span (need <= 0.1 %)
+ORBIT_MIN_FAMILY_PCT = 0.25        # a Scene colour counts as a family at >= 0.25 % of the viewport
+
+
+def _hex_rgb(text):
+    s = (text or '').strip().lstrip('#')
+    if len(s) != 6:
+        return None
+    try:
+        return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+    except ValueError:
+        return None
+
+
+def _within_rgb(rgb, ref, tol):
+    return abs(rgb[0] - ref[0]) <= tol and abs(rgb[1] - ref[1]) <= tol and abs(rgb[2] - ref[2]) <= tol
+
+
+def orbit_frame_problems(png_path, layout, Image):
+    """P10-18 orbit-faces predicate (pure over PNG + layout dict + PIL).
+    Returns (problems, stats); stats = {nonfield_pct, hollow_pct, families,
+    family_shares, unobstructed_px}."""
+    probs = []
+    stats = {}
+    if not os.path.exists(png_path):
+        return ['shot PNG missing: %s' % png_path], stats
+    try:
+        im = Image.open(png_path)
+        im.load()
+    except Exception as exc:  # noqa: BLE001 — a missing or broken PNG lands here
+        return ['shot PNG does not decode: %s' % exc], stats
+    rgb = im.convert('RGB')
+    w, h = rgb.size
+    layout = layout or {}
+    regs = {r.get('id'): r for r in layout.get('regions', [])}
+    vp = (regs.get('viewport') or {}).get('rect_px') or [0.0, 56.0, float(w), float(h) - 56.0]
+    vx0 = max(0, int(round(vp[0])))
+    vy0 = max(0, int(round(vp[1])))
+    vx1 = min(w, int(round(vp[0] + vp[2])))
+    vy1 = min(h, int(round(vp[1] + vp[3])))
+    lrect = (regs.get('legend') or {}).get('rect_px')
+    if lrect:
+        lx0, ly0 = int(round(lrect[0])), int(round(lrect[1]))
+        lx1, ly1 = int(round(lrect[0] + lrect[2])), int(round(lrect[1] + lrect[3]))
+    else:
+        lx0 = ly0 = lx1 = ly1 = -1
+    # candidate Scene colours: one per distinct swatch fill (named by its
+    # material id), plus the neutral role colour when no swatch carries it.
+    cols = []
+    names = {}
+    for sw in layout.get('swatches', []):
+        c = _hex_rgb(sw.get('fill'))
+        if c is None:
+            continue
+        if c in names:
+            names[c].append(sw.get('material_id') or '?')
+        else:
+            names[c] = [sw.get('material_id') or '?']
+            cols.append(c)
+    if NEUTRAL_ROLE not in names:
+        names[NEUTRAL_ROLE] = ['neutral']
+        cols.append(NEUTRAL_ROLE)
+    family_counts = [0] * len(cols)
+    px = rgb.load()
+    cls_cache = {}
+    unobstructed = 0
+    building = 0
+    span_total = 0
+    hollow_total = 0
+    for x in range(vx0, vx1):
+        blocked = lrect is not None and lx0 <= x < lx1
+        top = -1
+        bottom = -1
+        for y in range(vy0, vy1):
+            if blocked and ly0 <= y < ly1:
+                continue
+            p = px[x, y]
+            c = cls_cache.get(p)
+            if c is None:
+                if _within_rgb(p, FIELD_RGB, ORBIT_FIELD_TOL):
+                    c = 0
+                else:
+                    c = 1
+                    for ci, rc in enumerate(cols):
+                        if _within_rgb(p, rc, ORBIT_SWATCH_TOL):
+                            c = 2 + ci
+                            break
+                cls_cache[p] = c
+            unobstructed += 1
+            if c == 0:
+                continue
+            building += 1
+            if top < 0:
+                top = y
+            bottom = y
+            if c >= 2:
+                family_counts[c - 2] += 1
+        if top >= 0 and bottom > top + 1:
+            for y in range(top + 1, bottom):
+                p = px[x, y]
+                c = cls_cache.get(p)
+                if c is None:
+                    c = 0 if _within_rgb(p, FIELD_RGB, ORBIT_FIELD_TOL) else 1
+                    cls_cache[p] = c
+                if c == 0:
+                    hollow_total += 1
+            span_total += bottom - top - 1
+    nonfield_pct = 100.0 * building / max(1, unobstructed)
+    hollow_pct = (100.0 * hollow_total / span_total) if span_total > 0 else 0.0
+    family_shares = {}
+    families = 0
+    for ci, rc in enumerate(cols):
+        share = 100.0 * family_counts[ci] / max(1, unobstructed)
+        name = '/'.join(names[rc])
+        family_shares[name] = round(share, 4)
+        if share >= ORBIT_MIN_FAMILY_PCT:
+            families += 1
+    stats = {'nonfield_pct': round(nonfield_pct, 4), 'hollow_pct': round(hollow_pct, 4),
+             'families': families, 'family_shares': family_shares, 'unobstructed_px': unobstructed}
+    if nonfield_pct < ORBIT_MIN_BUILDING_PCT:
+        probs.append('building covers only %.2f %% of the unobstructed viewport (need >= 10 %%): the frame is nearly empty' % nonfield_pct)
+    if hollow_pct > ORBIT_MAX_HOLLOW_PCT:
+        probs.append('%.2f %% of the column span between the topmost and bottommost building pixel is field colour (need <= 0.1 %%): the building is not a solid body' % hollow_pct)
+    if families < 1:
+        probs.append('no Scene colour (declared material swatch or the neutral role colour #B9C0C7) covers >= 0.25 % of the viewport')
+    return probs, stats
+
+
+# (pose, shot step id, turned, check_hollow): the shots of
+# orbit-faces.scenario.json. The turned poses are the ones the pre-fix build
+# drew as slab bands (hollow 0.26-1.32 % at yaw 135/225/315, building 1.7 % /
+# hollow 86.98 % / 0 colours at pitch -89); home and yaw405 (home + 360 deg)
+# are measured too. `yaw225_selected` is the shot taken while the click
+# selection and its hover tooltip are drawn: the tooltip panel is the field
+# colour (#F1EEE7) inside the viewport, so its columns are hollow by
+# construction — that pose is asserted on the building share and the families
+# only, its raw hollow is recorded as evidence (the perspective shot is taken
+# after Esc cleared the selection and the pointer moved off the viewport, so
+# it is a clean pose).
+ORBIT_FACES_SHOTS = [
+    ('home', 'f01-home', False, True),
+    ('yaw135', 'f04-yaw135', True, True),
+    ('yaw225', 'f07-yaw225', True, True),
+    ('yaw315', 'f10-yaw315', True, True),
+    ('yaw405', 'f13-yaw405', False, True),
+    ('pitch_up', 'f16-pitch-up', True, True),
+    ('pitch_down', 'f19-pitch-down', True, True),
+    ('yaw225_selected', 'f27-yaw225-shot', True, False),
+    ('persp_shot', 'f31-persp-shot', True, True),
+]
+
+
+def viewer_orbit_faces_job(exe, out):
+    """P10-18: RQ-037 orbit-faces — the interactive window draws the full
+    outward face set of the evaluated solids for uncut views, so the building
+    stays a solid body at every orbit pose. Runs
+    examples/design-eval/viewer/scripts/orbit-faces.scenario.json on
+    office-archetype axonometric (640x400, dpr 1, --adapter cpu WARP) through
+    `scarpa view --script`, applies orbit_frame_problems to the shot of every
+    pose and to two positive controls built from the home shot: a hollowed
+    copy and an empty-viewport frame."""
+    base = os.path.join(out, 'viewer', 'orbit-faces')
+    shutil.rmtree(base, ignore_errors=True)
+    os.makedirs(base, exist_ok=True)
+    argv = [exe, 'view', 'examples/office-archetype.scarpa.json', 'axonometric',
+            '--script', 'examples/design-eval/viewer/scripts/orbit-faces.scenario.json',
+            '--out', base, '--size', '640x400', '--dpr', '1', '--adapter', 'cpu']
+    proc, ms = run(argv, timeout=600)
+    stdout = proc.stdout.decode('utf-8', 'replace')
+    stderr = proc.stderr.decode('utf-8', 'replace')
+    info = {'argv': argv, 'exit': proc.returncode, 'ms': ms, 'stderr': stderr[-800:],
+            'dir': base, 'poses': {}, 'problems': []}
+    probs = info['problems']
+    if proc.returncode != 0:
+        probs.append('exit %d: %s' % (proc.returncode, (stderr or stdout)[-300:]))
+    if stderr.strip():
+        probs.append('stderr not empty: %r' % stderr[-300:])
+    summary_path = os.path.join(base, 'summary.json')
+    if os.path.exists(summary_path):
+        try:
+            summary = json.load(open(summary_path, encoding='utf-8'))
+            info['summary'] = {k: summary.get(k) for k in ('frames_used', 'steps', 'expects_checked', 'sync_waits', 'fence_waits', 'picks_requested', 'picks_resolved', 'closed', 'design_hash', 'final_state_hash')}
+        except Exception as exc:  # noqa: BLE001
+            probs.append('summary.json is not JSON: %s' % exc)
+    else:
+        probs.append('summary.json missing in %s' % base)
+    layout = None
+    layout_path = os.path.join(base, 'layout.json')
+    if os.path.exists(layout_path):
+        try:
+            layout = json.load(open(layout_path, encoding='utf-8'))
+        except Exception as exc:  # noqa: BLE001
+            probs.append('layout.json is not JSON: %s' % exc)
+    else:
+        probs.append('layout.json missing in %s' % base)
+    Image = pillow()
+    if layout is not None:
+        for pose, shot_id, turned, check_hollow in ORBIT_FACES_SHOTS:
+            png = os.path.join(base, shot_id + '.png')
+            pprobs, stats = orbit_frame_problems(png, layout, Image)
+            asserted = pprobs if check_hollow else [p for p in pprobs if 'solid body' not in p]
+            info['poses'][pose] = {'shot': shot_id, 'turned': turned, 'hollow_asserted': check_hollow,
+                                   'stats': stats, 'problems': asserted, 'raw_problems': pprobs}
+            for p in asserted:
+                probs.append('%s (%s): %s' % (pose, shot_id, p))
+        home = os.path.join(base, 'f01-home.png')
+        if os.path.exists(home):
+            try:
+                him = Image.open(home).convert('RGB')
+                regs = {r.get('id'): r for r in layout.get('regions', [])}
+                vp = (regs.get('viewport') or {}).get('rect_px') or [0.0, 56.0, float(him.size[0]), float(him.size[1]) - 56.0]
+                vx0 = max(0, int(round(vp[0])))
+                vy0 = max(0, int(round(vp[1])))
+                vx1 = min(him.size[0], int(round(vp[0] + vp[2])))
+                vy1 = min(him.size[1], int(round(vp[1] + vp[3])))
+                lrect = (regs.get('legend') or {}).get('rect_px')
+                if lrect:
+                    lx0, ly0 = int(round(lrect[0])), int(round(lrect[1]))
+                    lx1, ly1 = int(round(lrect[0] + lrect[2])), int(round(lrect[1] + lrect[3]))
+                else:
+                    lx0 = ly0 = lx1 = ly1 = -1
+                # (a) control-hollow.png: a horizontal slot of field colour in the
+                # middle of every unobstructed column that has building pixels
+                # (a 4-px-tall run every 24 rows between the top and bottom
+                # building pixel) -> hollow becomes > 10 %.
+                hol = him.copy()
+                hpx = hol.load()
+                for x in range(vx0, vx1):
+                    blocked = lrect is not None and lx0 <= x < lx1
+                    top = -1
+                    bottom = -1
+                    for y in range(vy0, vy1):
+                        if blocked and ly0 <= y < ly1:
+                            continue
+                        if not _within_rgb(hpx[x, y], FIELD_RGB, ORBIT_FIELD_TOL):
+                            if top < 0:
+                                top = y
+                            bottom = y
+                    if top >= 0 and bottom > top + 8:
+                        for y0 in range(top + 4, bottom - 4, 24):
+                            for y in range(y0, min(y0 + 4, bottom - 4)):
+                                hpx[x, y] = FIELD_RGB
+                hol_path = os.path.join(base, 'control-hollow.png')
+                hol.save(hol_path)
+                hol_probs, hol_stats = orbit_frame_problems(hol_path, layout, Image)
+                info['control_hollow_flagged'] = any('solid body' in p for p in hol_probs)
+                info['control_hollow_problems'] = hol_probs
+                info['control_hollow_stats'] = hol_stats
+                if not info['control_hollow_flagged']:
+                    probs.append('positive control: a hollowed copy of the home frame was not flagged (%r)' % hol_probs)
+                # (b) control-empty.png: the whole viewport rect filled with field colour
+                emp = him.copy()
+                epx = emp.load()
+                for y in range(vy0, vy1):
+                    for x in range(vx0, vx1):
+                        epx[x, y] = FIELD_RGB
+                emp_path = os.path.join(base, 'control-empty.png')
+                emp.save(emp_path)
+                emp_probs, emp_stats = orbit_frame_problems(emp_path, layout, Image)
+                info['control_empty_flagged'] = any('nearly empty' in p for p in emp_probs)
+                info['control_empty_problems'] = emp_probs
+                info['control_empty_stats'] = emp_stats
+                if not info['control_empty_flagged']:
+                    probs.append('positive control: an empty-viewport frame was not flagged (%r)' % emp_probs)
+            except Exception as exc:  # noqa: BLE001
+                probs.append('positive controls could not be built: %s' % exc)
+        else:
+            probs.append('home shot missing: %s' % home)
     return info
 
 
@@ -2627,6 +3022,37 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                          window_info['problems'][:4]),
                      'exit 0; host created + presented_copy + frames_presented >= N + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank, model drawn; blank, chrome-only and truncated controls flagged',
                      'exact', not window_info['problems'], 'metrics/viewer.json:window_smoke')
+
+    # ------------------------------------------------ orbit-faces (P10-18) ---
+    # RQ-037 orbit-faces: the interactive window drew ONE face list at open
+    # (`view_draw` for the token's fixed direction), so turning the camera
+    # showed only slab bands on office-archetype. The window draw is now the
+    # full outward face set of the evaluated solids for uncut views
+    # (`window_scene` -> `scene.outward_view_draw`); this check drives the
+    # orbit scenario through `--script` (the same in-window draw, same
+    # handler) and reads the shot PNGs with the pure predicate
+    # `orbit_frame_problems`.
+    if need('viewer-orbit-faces'):
+        with timed(sections, 'viewer_orbit_faces'):
+            orbit_info = viewer_orbit_faces_job(exe, out)
+        viewer['orbit_faces'] = orbit_info
+        osum = orbit_info.get('summary') or {}
+        pose_txt = '; '.join('%s nonfield %.2f%% hollow %.2f%% families %d%s' % (
+            pose, p['stats'].get('nonfield_pct', -1.0), p['stats'].get('hollow_pct', -1.0),
+            p['stats'].get('families', -1), '' if p.get('hollow_asserted', True) else ' (hollow recorded only: tooltip drawn)')
+            for pose, p in orbit_info['poses'].items())
+        counts_check(checks, 'P10-18',
+                     'P10-18 orbit-faces (RQ-037): the interactive window draws the full outward face set of the evaluated solids for uncut views (scene.outward_view_draw packed into SCN1; the renderer discards back faces per fragment against the live eye and depth-tests), so turning the camera shows the walls on the side you look at: scenario orbit-faces.scenario.json on office-archetype axonometric (640x400 dpr 1 cpu) turns yaw 45 -> 135 -> 225 -> 315 -> 405 with semantic orbit steps, pitches to the +89 and -89 limits, clicks the roof slab at yaw 225 (the pick lands on slab-roof/s0/datum/a2+/projected-field/concrete/-/0, selected_count 1, hover_agree true, the item id asserted) and turns 180 in perspective; expects pass; per shot the predicate over the unobstructed viewport (viewport region minus the open legend; field #F1EEE7) requires the building to be a solid body: building share >= 10 % of the viewport, hollow (field-coloured pixels between the topmost and bottommost building pixel of each column) <= 0.1 %, at least one Scene colour (declared material swatch or neutral #B9C0C7) >= 0.25 %; measured on the fix: hollow <= 0.01 % at every pose without a tooltip drawn, building share >= 18.3 % (the tooltip pose 17.1 %); on the pre-fix build the same predicate flags yaw135/225/315 (hollow 0.53 / 1.32 / 0.26 %) and pitch -89 (building 1.7 %, hollow 86.98 %, 0 colours); positive controls: a hollowed copy of the home frame and an empty-viewport frame are flagged through the same predicate; the shot taken while the click selection is live (yaw225_selected) draws its hover tooltip, whose panel is the field colour inside the viewport, so that one pose is asserted on the building share and the families only and its hollow is recorded as evidence',
+                     'exit %r in %d ms; frames_used %r of budget 80; steps %r expects %r picks %r/%r; %s; controls hollow=%r (%s) empty=%r (%s); problems %s' % (
+                         orbit_info.get('exit'), orbit_info.get('ms'), osum.get('frames_used'),
+                         osum.get('steps'), osum.get('expects_checked'),
+                         osum.get('picks_resolved'), osum.get('picks_requested'),
+                         pose_txt,
+                         orbit_info.get('control_hollow_flagged'), (orbit_info.get('control_hollow_stats') or {}).get('hollow_pct'),
+                         orbit_info.get('control_empty_flagged'), (orbit_info.get('control_empty_stats') or {}).get('nonfield_pct'),
+                         orbit_info['problems'][:4]),
+                     'exit 0, stderr empty; every shot pose keeps the building a solid body: building share >= 10 % of the unobstructed viewport, hollow <= 0.1 % (the tooltip pose: share and families only), >= 1 Scene colour >= 0.25 %; the hollowed home copy and the empty-viewport frame are flagged',
+                     'exact', not orbit_info['problems'], 'metrics/viewer.json:orbit_faces')
 
     if need('viewer-analysis'):
         with timed(sections, 'viewer_analysis'):
@@ -4543,8 +4969,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
 # titleblock, a3, pdf, pdf-parity, pdf-vector, pdf-sensitivity, pagination,
 # stress, cross, captures, greyscale, hatch, ad, and the viewer sub-stages
 # viewer, viewer-captures, viewer-cli, viewer-scripted, viewer-window,
-# viewer-analysis, viewer-controls, viewer-perf, viewer-parity, viewer-pick,
-# viewer-linework, viewer-rq171.
+# viewer-orbit-faces, viewer-analysis, viewer-controls, viewer-perf, viewer-parity,
+# viewer-pick, viewer-linework, viewer-rq171.
 
 _CHECK_STAGES_P9 = [
     ('P9-14', ['regen']),
@@ -4578,6 +5004,7 @@ _CHECK_STAGES_P10 = [
     ('P10-CLI', ['viewer', 'viewer-cli']),
     ('P10-15', ['viewer', 'viewer-scripted']),
     ('P10-16', ['viewer', 'viewer-window']),
+    ('P10-18', ['viewer', 'viewer-orbit-faces']),
     ('P10-01', ['viewer', 'viewer-captures', 'viewer-analysis']),
     ('P10-02', ['viewer', 'viewer-captures', 'viewer-analysis']),
     ('P10-03', ['viewer', 'viewer-captures', 'viewer-analysis', 'viewer-perf']),

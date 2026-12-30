@@ -1,0 +1,16 @@
+{
+  "schema": "scarpa.view.shot/1",
+  "kind": "offscreen",
+  "window_title": "Scarpa viewer: office-archetype",
+  "window_rect_px": [
+    640,
+    400
+  ],
+  "dpi_scale": 1.0,
+  "captured_at": "virtual-frame:30",
+  "app_build_sha256": "94caaa57b02d0a41c1c1f63d18f5c8ea6ead640ee7e7facae5c68e9cac74fd2f",
+  "design_hash": "5fe6c2ea5e387c132fd36d09a3c3a48d5cb7c4e45d629d896efcf3c939124a0b",
+  "state_hash": "92cd6ad61aa97eacd7f3ddb796e57843e8d50877b773720ab450df06bf53015b",
+  "presented": false,
+  "note": "offscreen target pixels (colour texture), not a presented swapchain frame: scripted mode has no surface"
+}

@@ -2680,18 +2680,40 @@ pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, vie
         inter_painted += p7.painted
         inter_code = p7.code
     }
+    // 8. a longer orbit drag (RQ-037 orbit-faces): down at the centre, twelve
+    //    moves of 24 px (6 deg each = 72 deg of yaw), up; the window draw is
+    //    the full outward face set, so the presented frame after this turn
+    //    still draws the building as a solid body (P10-16's band predicate).
+    if exit_code == 0 && inter_code == 0 {
+        if ViewerWindow.input(2, cx, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        let step8: u64 = 0
+        while step8 < 12 {
+            let px8 = cx + (step8 + 1).to_i64() * 24
+            if ViewerWindow.input(1, px8, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+            step8 += 1
+        }
+        if ViewerWindow.input(3, cx + 288, cy, 0) == 0 { posted += 1 } else { post_errors += 1 }
+        let p8 = smoke_pump(ws, scene, setup, 13, 3, 90)
+        ws = p8.ws
+        inter_events += p8.events
+        inter_painted += p8.painted
+        inter_code = p8.code
+    }
+    let yaw_after_orbit = ws.session.camera.yaw_deg
     let selected_after = ws.selected.len()
     let hash_after = state_hash_of(ws)
     let dyaw = yaw_after - yaw_before
     let dyaw_abs = if dyaw < 0.0 { -dyaw } else { dyaw }
     let dortho = ortho_before - ortho_after_wheel
     let legend_toggled = legend_after != legend_before
-    let interaction_ok = inter_code == 0 && post_errors == 0 && dyaw_abs >= 5.0 && dortho > 0.0 && proj_after != proj_before && legend_toggled
+    let dyaw_orbit = yaw_after_orbit - yaw_after
+    let dyaw_orbit_abs = if dyaw_orbit < 0.0 { -dyaw_orbit } else { dyaw_orbit }
+    let interaction_ok = inter_code == 0 && post_errors == 0 && dyaw_abs >= 5.0 && dyaw_orbit_abs >= 5.0 && dortho > 0.0 && proj_after != proj_before && legend_toggled
     if exit_code == 0 && !interaction_ok {
         std.sys.Stdio.eprintln("scarpa view for ${building_path}: window-smoke interaction: the posted Win32 input did not change the view as expected (yaw ${scarpa.viewer_json.number(yaw_before)} -> ${scarpa.viewer_json.number(yaw_after)}, ortho ${scarpa.viewer_json.number(ortho_before)} -> ${scarpa.viewer_json.number(ortho_after_wheel)}, projection ${proj_before} -> ${proj_after}, legend collapsed ${legend_before} -> ${legend_after}, posted ${posted}, post_errors ${post_errors}, events ${inter_events}, painted ${inter_painted}, code ${inter_code})")
         exit_code = 1
     }
-    let interaction_json = "{\"ok\": ${if interaction_ok { "true" } else { "false" }}, \"posted\": ${posted}, \"post_errors\": ${post_errors}, \"events\": ${inter_events}, \"painted\": ${inter_painted}, \"yaw_before_deg\": ${scarpa.viewer_json.number(yaw_before)}, \"yaw_after_deg\": ${scarpa.viewer_json.number(yaw_after)}, \"pitch_before_deg\": ${scarpa.viewer_json.number(pitch_before)}, \"pitch_after_deg\": ${scarpa.viewer_json.number(pitch_after_drag)}, \"ortho_before_m\": ${scarpa.viewer_json.number(ortho_before)}, \"ortho_after_wheel_m\": ${scarpa.viewer_json.number(ortho_after_wheel)}, \"projection_before\": ${scarpa.viewer_json.quote(proj_before)}, \"projection_after\": ${scarpa.viewer_json.quote(proj_after)}, \"legend_collapsed_before\": ${if legend_before { "true" } else { "false" }}, \"legend_collapsed_after\": ${if legend_after { "true" } else { "false" }}, \"selected_after\": ${selected_after}, \"state_hash_before\": ${scarpa.viewer_json.quote(hash_before)}, \"state_hash_after\": ${scarpa.viewer_json.quote(hash_after)}}"
+    let interaction_json = "{\"ok\": ${if interaction_ok { "true" } else { "false" }}, \"posted\": ${posted}, \"post_errors\": ${post_errors}, \"events\": ${inter_events}, \"painted\": ${inter_painted}, \"yaw_before_deg\": ${scarpa.viewer_json.number(yaw_before)}, \"yaw_after_deg\": ${scarpa.viewer_json.number(yaw_after)}, \"yaw_after_orbit_deg\": ${scarpa.viewer_json.number(yaw_after_orbit)}, \"pitch_before_deg\": ${scarpa.viewer_json.number(pitch_before)}, \"pitch_after_deg\": ${scarpa.viewer_json.number(pitch_after_drag)}, \"ortho_before_m\": ${scarpa.viewer_json.number(ortho_before)}, \"ortho_after_wheel_m\": ${scarpa.viewer_json.number(ortho_after_wheel)}, \"projection_before\": ${scarpa.viewer_json.quote(proj_before)}, \"projection_after\": ${scarpa.viewer_json.quote(proj_after)}, \"legend_collapsed_before\": ${if legend_before { "true" } else { "false" }}, \"legend_collapsed_after\": ${if legend_after { "true" } else { "false" }}, \"selected_after\": ${selected_after}, \"state_hash_before\": ${scarpa.viewer_json.quote(hash_before)}, \"state_hash_after\": ${scarpa.viewer_json.quote(hash_after)}}"
     let shot_png = if opts.smoke_png.len() > 0 { opts.smoke_png.clone() } else { "window-smoke.png" }
     let shot_sidecar = "${shot_png}.shot.json"
     let shot_ok = false

@@ -218,8 +218,9 @@ runs one); a second `open` closes the first.
   frame status JSON:
   `{"frame":N,"resolved":R,"resolved_frame":F,"item_index":I,"sync_waits":W,"fence_waits":K,"in_flight":B,"dt_ms":D}`
   where `item_index` is the raw id-texture value of the latest resolved pick
-  (`0` = nothing, `k` = drawn face `k - 1` of the view draw — quads then polygons, the
-  same order as the SCN1 items table), `resolved_frame` the frame whose pick it is;
+  (`0` = nothing, `k` = drawn face `k - 1` of the window draw — quads then polygons, the
+  same order as the SCN1 items table; an uncut window view draws the full outward
+  face set, `scene.outward_view_draw`, as in `docs/phase10-viewer.md` §7), `resolved_frame` the frame whose pick it is;
   `sync_waits` counts **synchronous readback waits** (blocking waits taken to obtain an
   answer in the same frame — the bench's control path only; structurally 0 on the
   product window and scripted paths because no code there increments it), `fence_waits`
@@ -298,7 +299,14 @@ the session has a hover point and the pick state is waiting for one).
 it). Blood builds a `PreparedCapture` value per frame from the session: stored scene
 facts (design hash, register, bounds, building id/name, palette, draw) and the frame's
 `ViewState`, effective camera (`session.camera`, with projection), layout and hover
-pick. The SCN1 bytes are packed once at session open from the same draw.
+pick. The SCN1 bytes are packed once at session open from the same draw. For an
+uncut window view that draw is the full outward face set
+(`scene.outward_view_draw`: every face quad in canonical Scene order, all axis
+faces then all Scene polygons), because the window camera orbits freely after
+open and the renderer discards back faces per fragment against the live eye
+(RQ-037 orbit-faces); a cut token (`plan:...`, `section:...`) keeps `view_draw`'s
+cut product. The pick is the same rule as the capture path: back faces culled per
+ray against the camera the state carries.
 
 ## 7. Canonical state: dump and inject
 
@@ -315,8 +323,9 @@ the canonical state (which would break `--state`'s fail-closed validation).
 - **Inject:** `{ "op": "state", "inject": "<path>" }` reads the file, validates it with
   `viewer_state.parse_state` (unknown key / wrong type / out-of-range → exit 2,
   `scarpa view: state <path>: <field> <problem>`, nothing written), validates `hover`
-  inside the viewport and every `selected` id in the visible item set (fail-closed,
-  exit 2), then sets the session camera (and its projection), hover point, selection
+  inside the viewport and every `selected` id in the visible item set (an uncut
+  window view's set is the full outward face set; an id that is in no face is
+  refused; fail-closed, exit 2), then sets the session camera (and its projection), hover point, selection
   and legend from it. `home` is not replaced (R resets to the opening home camera).
   `motion` must be `null` in an injected state (a scripted inject is a pose, not a
   playback).
