@@ -1029,7 +1029,12 @@ fn emit_session_phases(label: str, phases: scarpa.spine.ApplyPhases) -> () needs
     emit_line("breakdown-session $label derive-instances ${bench_tenths(phases.prepare.derive_ns)} ms (${phases.affected} instances)")?
     emit_line("breakdown-session $label diff-encode ${bench_tenths(phases.prepare.diff_encode_ns)} ms (fragment diff over ${phases.affected} instances; ${phases.geometry_writes} geometry + ${phases.opening_writes} opening rows re-encoded)")?
     emit_line("breakdown-session $label validate-delta ${bench_tenths(phases.prepare.validate_delta_ns)} ms (new geometry/opening rows checked, delta rules)")?
-    emit_line("breakdown-session $label hash-after ${bench_tenths(phases.prepare.hash_after_ns)} ms (assemble cached pieces with replacements + one blake3)")?
+    let hash_note = if phases.patched_in_place {
+        "patched the cached fingerprint buffer in place (same piece byte lengths) + one blake3"
+    } else {
+        "spliced cached fingerprint pieces with replacements + one blake3"
+    }
+    emit_line("breakdown-session $label hash-after ${bench_tenths(phases.prepare.hash_after_ns)} ms ($hash_note)")?
     emit_line("breakdown-session $label budget ${bench_tenths(phases.budget_ns)} ms")?
     emit_line("breakdown-session $label stale-check ${bench_tenths(phases.check_ns)} ms")?
     emit_line("breakdown-session $label install ${bench_tenths(phases.install_ns)} ms (differing rows written in place, cached pieces updated)")?

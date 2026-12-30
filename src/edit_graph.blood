@@ -631,6 +631,11 @@ pub struct FragmentDiff {
     pub fallback: bool = false,
     pub changed_ids: Vec<str> = [],
     pub writes: Vec<RowWrite> = [],
+    /// Replacement pieces (ascending piece index) for the differing rows,
+    /// encoded once during the diff: a row differs exactly when its canonical
+    /// JSON encoding differs from the cached piece.
+    pub replace_at: Vec<u64> = [],
+    pub replacements: Vec<str> = [],
 }
 
 /// One prepared edit: everything the Session needs to check, install and
@@ -668,6 +673,11 @@ pub struct PreparedEdit {
     pub writes: Vec<RowWrite> = [],
     pub replace_at: Vec<u64> = [],
     pub replacements: Vec<str> = [],
+    /// True when the edit's digest was computed by patching the cached
+    /// assembled buffer in place (every replacement kept its piece's byte
+    /// length); `install_edit` then applies the same in-place patch instead of
+    /// adopting `new_assembled`.
+    pub patched_in_place: bool = false,
     pub new_assembled: std.bytes.Bytes = std.bytes.Bytes.new(),
     pub new_digest: str = "",
 }
@@ -732,13 +742,21 @@ fn diff_fragment(
             diff.fallback = true
             let _ = changed.insert(id.clone())
         } else {
+            // A row differs exactly when its canonical JSON encoding differs
+            // from the cached piece (the piece is the row's canonical
+            // encoding): encode the new row once and compare the two strings,
+            // instead of comparing the component values field by field.
             let s0 = graph.slots.geometry.start[idx]
             for k in 0..fc {
-                if store.geometry[s0 + k] != fragment.geometry[g0 + k] {
+                let piece = std.json.encode(fragment.geometry[g0 + k])
+                let at = graph.geometry_at[s0 + k]
+                if piece != graph.pieces[at] {
                     if store.geometry[s0 + k].value.source.tree.nodes.len() != fragment.geometry[g0 + k].value.source.tree.nodes.len() {
                         diff.fallback = true
                     }
                     diff.writes.push(RowWrite { table: 1u8, at: s0 + k, ordinal: g0 + k })
+                    diff.replace_at.push(at)
+                    diff.replacements.push(piece)
                     let _ = changed.insert(id.clone())
                 }
             }
@@ -762,8 +780,12 @@ fn diff_fragment(
         } else {
             let s0 = graph.slots.openings.start[idx]
             for k in 0..oc {
-                if store.openings[s0 + k] != fragment.openings[o0 + k] {
+                let piece = std.json.encode(fragment.openings[o0 + k])
+                let at = graph.openings_at[s0 + k]
+                if piece != graph.pieces[at] {
                     diff.writes.push(RowWrite { table: 3u8, at: s0 + k, ordinal: o0 + k })
+                    diff.replace_at.push(at)
+                    diff.replacements.push(piece)
                     let _ = changed.insert(id.clone())
                 }
             }
@@ -864,12 +886,20 @@ fn diff_geometry_fragment(
         if fc != graph.slots.geometry.count[idx] || fc != 1u64 {
             diff.fallback = true
         } else if value_changed && !parameter_is_overridden(building.instances[idx], parameter) {
+            // Encode the new row once and compare with the cached piece: equal
+            // pieces mean an identical row (not listed, not written).
             let s0 = graph.slots.geometry.start[idx]
-            if building.entities.geometry[s0].value.source.tree.nodes.len() != fragment.geometry[g0].value.source.tree.nodes.len() {
-                diff.fallback = true
+            let piece = std.json.encode(fragment.geometry[g0])
+            let at = graph.geometry_at[s0]
+            if piece != graph.pieces[at] {
+                if building.entities.geometry[s0].value.source.tree.nodes.len() != fragment.geometry[g0].value.source.tree.nodes.len() {
+                    diff.fallback = true
+                }
+                diff.writes.push(RowWrite { table: 1u8, at: s0, ordinal: g0 })
+                diff.replace_at.push(at)
+                diff.replacements.push(piece)
+                ids.push(id.clone())
             }
-            diff.writes.push(RowWrite { table: 1u8, at: s0, ordinal: g0 })
-            ids.push(id.clone())
         }
     }
     if pgeo != fragment.geometry.len() { diff.fallback = true }
@@ -1421,22 +1451,13 @@ fn validate_move_records(
 /// Encode the differing rows into replacement pieces in ascending piece
 /// order: geometry rows first, then opening rows, then the declared type row
 /// (edit-type) or declared instance row (move).
+/// Encode the declared-row pieces that differ (the edited type row or the
+/// moved instance row); the derived-row pieces were encoded once during the
+/// diff and come before these in piece order.
 fn encode_replacements(
     graph: EditGraph,
     mut plan: PreparedEdit,
 ) -> () {
-    for w in plan.writes {
-        if w.table == 1u8 {
-            plan.replace_at.push(graph.geometry_at[w.at])
-            plan.replacements.push(std.json.encode(plan.fragment.geometry[w.ordinal]))
-        }
-    }
-    for w in plan.writes {
-        if w.table == 3u8 {
-            plan.replace_at.push(graph.openings_at[w.at])
-            plan.replacements.push(std.json.encode(plan.fragment.openings[w.ordinal]))
-        }
-    }
     match plan.new_type_record {
         .Some(record) => {
             let at = graph.type_at[plan.type_row]
@@ -1461,13 +1482,64 @@ fn encode_replacements(
     }
 }
 
+/// Order the replacement pairs by ascending piece index (insertion sort; the
+/// lists arrive nearly sorted — geometry rows in declaration order, then
+/// openings rows — except when one edit changes rows in both tables, which
+/// interleaves them). `splice_assembled` and the in-place buffer patch both
+/// walk the cached buffer left to right, so the pairs must be in piece order.
+fn sort_replacements(mut at: Vec<u64>, mut reps: Vec<str>) -> () {
+    let i: u64 = 1u64
+    while i < at.len() {
+        let key_at = at[i]
+        let key_rep: str = std.mem.replace(mut reps[i], "")
+        let j0 = i
+        while j0 > 0u64 && at[j0 - 1u64] > key_at {
+            at[j0] = at[j0 - 1u64]
+            let prev: str = std.mem.replace(mut reps[j0 - 1u64], "")
+            let _ = std.mem.replace(mut reps[j0], move prev)
+            j0 -= 1u64
+        }
+        at[j0] = key_at
+        let _ = std.mem.replace(mut reps[j0], move key_rep)
+        i += 1u64
+    }
+}
+
 /// Compute the edit's new digest from the cached assembled buffer with the
-/// replacement pieces spliced in, and keep that new buffer on the plan so
-/// `install_edit` adopts it without re-assembling. No replacements: the cached
-/// digest and buffer stand as they are.
-fn finish_digest(graph: EditGraph, mut plan: PreparedEdit) -> () {
+/// replacement pieces substituted. Two strategies:
+///
+/// - **Same byte lengths** (every replacement has exactly the length of the
+///   piece it replaces — the common numeric edit such as 4900000 -> 4800000
+///   or a move within a level): the cached assembled buffer is patched in
+///   place at the pieces' byte offsets, blake3 runs over the buffer, and the
+///   old bytes are restored before return (the graph stays unchanged until
+///   `install_edit` applies the same patch). No 15.8 MB copy, no new buffer.
+/// - Any length change: splice a fresh buffer (`splice_assembled`) and hash
+///   it; the plan carries it for `install_edit` to adopt.
+///
+/// No replacements: the cached digest and buffer stand as they are.
+fn finish_digest(mut graph: EditGraph, mut plan: PreparedEdit) -> () {
     if plan.replace_at.len() == 0u64 {
         plan.new_digest = graph.digest.clone()
+        return
+    }
+    sort_replacements(mut plan.replace_at, mut plan.replacements)
+    let same_len = true
+    for k in 0..plan.replace_at.len() {
+        if plan.replacements[k].len() != graph.pieces[plan.replace_at[k]].len() { same_len = false }
+    }
+    if same_len {
+        for k in 0..plan.replace_at.len() {
+            let at = plan.replace_at[k]
+            graph.assembled.copy_from_str(graph.piece_off[at], plan.replacements[k], 0u64, plan.replacements[k].len())
+        }
+        plan.new_digest = hex_of(std.hash.blake3(graph.assembled.view_of()))
+        for k in 0..plan.replace_at.len() {
+            let at = plan.replace_at[k]
+            let old_len = graph.pieces[at].len()
+            graph.assembled.copy_from_str(graph.piece_off[at], graph.pieces[at], 0u64, old_len)
+        }
+        plan.patched_in_place = true
         return
     }
     plan.new_assembled = splice_assembled(graph, plan.replace_at, plan.replacements)
@@ -1479,7 +1551,7 @@ fn finish_digest(graph: EditGraph, mut plan: PreparedEdit) -> () {
 /// against the cached slots, run the delta validation and compute the new
 /// digest off the cached pieces. Mutates nothing.
 pub fn prepare_type_edit(
-    graph: EditGraph,
+    mut graph: EditGraph,
     building: scarpa.model.Building,
     type_id: str,
     parameter: scarpa.families.TypeParameter,
@@ -1502,16 +1574,18 @@ pub fn prepare_type_edit(
     plan.fragment = fragment
     plan.writes = diff.writes
     plan.changed_ids = diff.changed_ids
+    plan.replace_at = diff.replace_at
+    plan.replacements = diff.replacements
     if diff.fallback { plan.fallback = true; return plan }
     validate_delta(building, graph, plan.affected, plan.fragment)?
     encode_replacements(graph, mut plan)
-    finish_digest(graph, mut plan)
+    finish_digest(mut graph, mut plan)
     plan
 }
 
 /// Prepare one `move-instance` edit. Mutates nothing.
 pub fn prepare_move_edit(
-    graph: EditGraph,
+    mut graph: EditGraph,
     building: scarpa.model.Building,
     instance_id: str,
     dx_um: i64,
@@ -1526,10 +1600,12 @@ pub fn prepare_move_edit(
     plan.fragment = fragment
     plan.writes = diff.writes
     plan.changed_ids = diff.changed_ids
+    plan.replace_at = diff.replace_at
+    plan.replacements = diff.replacements
     if diff.fallback { plan.fallback = true; return plan }
     validate_delta(building, graph, plan.affected, plan.fragment)?
     encode_replacements(graph, mut plan)
-    finish_digest(graph, mut plan)
+    finish_digest(mut graph, mut plan)
     plan
 }
 
@@ -1537,7 +1613,7 @@ pub fn prepare_move_edit(
 /// steps and fills `phases` with the elapsed nanoseconds of each.
 pub fn prepare_type_edit_timed(
     mut phases: EditPhases,
-    graph: EditGraph,
+    mut graph: EditGraph,
     building: scarpa.model.Building,
     type_id: str,
     parameter: scarpa.families.TypeParameter,
@@ -1567,6 +1643,8 @@ pub fn prepare_type_edit_timed(
     plan.fragment = fragment
     plan.writes = diff.writes
     plan.changed_ids = diff.changed_ids
+    plan.replace_at = diff.replace_at
+    plan.replacements = diff.replacements
     if diff.fallback { plan.fallback = true; return plan }
     encode_replacements(graph, mut plan)
     let t4 = std.sys.Clock.now()
@@ -1574,7 +1652,7 @@ pub fn prepare_type_edit_timed(
     validate_delta(building, graph, plan.affected, plan.fragment)?
     let t5 = std.sys.Clock.now()
     phases.validate_delta_ns = t5 - t4
-    finish_digest(graph, mut plan)
+    finish_digest(mut graph, mut plan)
     let t6 = std.sys.Clock.now()
     phases.hash_after_ns = t6 - t5
     plan
@@ -1583,7 +1661,7 @@ pub fn prepare_type_edit_timed(
 /// Timed `move-instance` preparation for the breakdown instrument.
 pub fn prepare_move_edit_timed(
     mut phases: EditPhases,
-    graph: EditGraph,
+    mut graph: EditGraph,
     building: scarpa.model.Building,
     instance_id: str,
     dx_um: i64,
@@ -1605,6 +1683,8 @@ pub fn prepare_move_edit_timed(
     plan.fragment = fragment
     plan.writes = diff.writes
     plan.changed_ids = diff.changed_ids
+    plan.replace_at = diff.replace_at
+    plan.replacements = diff.replacements
     if diff.fallback { plan.fallback = true; return plan }
     encode_replacements(graph, mut plan)
     let t4 = std.sys.Clock.now()
@@ -1612,7 +1692,7 @@ pub fn prepare_move_edit_timed(
     validate_delta(building, graph, plan.affected, plan.fragment)?
     let t5 = std.sys.Clock.now()
     phases.validate_delta_ns = t5 - t4
-    finish_digest(graph, mut plan)
+    finish_digest(mut graph, mut plan)
     let t6 = std.sys.Clock.now()
     phases.hash_after_ns = t6 - t5
     plan
@@ -1680,8 +1760,17 @@ pub fn install_edit(mut graph: EditGraph, mut building: scarpa.model.Building, m
         if fresh.len() != graph.pieces[at].len() { offsets_moved = true }
         let _ = std.mem.replace(mut graph.pieces[at], move fresh)
     }
-    if plan.replace_at.len() > 0u64 {
-        graph.assembled = plan.new_assembled
+    if plan.patched_in_place {
+        // Same byte lengths: patch the cached assembled buffer in place with
+        // the pieces just swapped into graph.pieces (the digest computed by
+        // finish_digest ran over exactly these bytes).
+        for k in 0..plan.replace_at.len() {
+            let at = plan.replace_at[k]
+            let n = graph.pieces[at].len()
+            graph.assembled.copy_from_str(graph.piece_off[at], graph.pieces[at], 0u64, n)
+        }
+    } else if plan.replace_at.len() > 0u64 {
+        graph.assembled = move plan.new_assembled
     }
     if offsets_moved {
         // A replacement changed a piece's byte length: every later piece's

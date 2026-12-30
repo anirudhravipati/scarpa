@@ -368,7 +368,7 @@ fn commit_with_check(mut session: Session, command: scarpa.sdk.Command, check: C
     }
     match command {
         .EditType { edit } => {
-            let attempt = try { scarpa.edit_graph.prepare_type_edit(session.graph, session.building, edit.type_id, edit.parameter, edit.value_um)? }
+            let attempt = try { scarpa.edit_graph.prepare_type_edit(mut session.graph, session.building, edit.type_id, edit.parameter, edit.value_um)? }
             let plan = match attempt {
                 .Ok(prepared) => prepared,
                 .Err(error) => fail .Model { error: error },
@@ -386,7 +386,7 @@ fn commit_with_check(mut session: Session, command: scarpa.sdk.Command, check: C
             summary
         },
         .MoveInstance { edit } => {
-            let attempt = try { scarpa.edit_graph.prepare_move_edit(session.graph, session.building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)? }
+            let attempt = try { scarpa.edit_graph.prepare_move_edit(mut session.graph, session.building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)? }
             let plan = match attempt {
                 .Ok(prepared) => prepared,
                 .Err(error) => fail .Model { error: error },
@@ -525,6 +525,10 @@ pub struct ApplyPhases {
     pub changed: u64 = 0,
     pub geometry_writes: u64 = 0,
     pub opening_writes: u64 = 0,
+    /// True when the new digest was computed by patching the cached assembled
+    /// fingerprint buffer in place (every replacement piece kept its byte
+    /// length); false means the buffer was spliced from the cached pieces.
+    pub patched_in_place: bool = false,
     pub before_hash: str = "",
     pub after_hash: str = "",
 }
@@ -577,11 +581,11 @@ pub fn Session.apply_phased(mut session: Session, name: str, command: scarpa.sdk
     }
     let tp0 = std.sys.Clock.now()
     let plan = match command {
-        .EditType { edit } => match try { scarpa.edit_graph.prepare_type_edit_timed(mut phases.prepare, session.graph, session.building, edit.type_id, edit.parameter, edit.value_um)? } {
+        .EditType { edit } => match try { scarpa.edit_graph.prepare_type_edit_timed(mut phases.prepare, mut session.graph, session.building, edit.type_id, edit.parameter, edit.value_um)? } {
             .Ok(prepared) => prepared,
             .Err(error) => fail .Model { error: error },
         },
-        .MoveInstance { edit } => match try { scarpa.edit_graph.prepare_move_edit_timed(mut phases.prepare, session.graph, session.building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)? } {
+        .MoveInstance { edit } => match try { scarpa.edit_graph.prepare_move_edit_timed(mut phases.prepare, mut session.graph, session.building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)? } {
             .Ok(prepared) => prepared,
             .Err(error) => fail .Model { error: error },
         },
@@ -625,6 +629,7 @@ pub fn Session.apply_phased(mut session: Session, name: str, command: scarpa.sdk
     phases.geometry_writes = count_writes(plan.writes, 1u8)
     phases.opening_writes = count_writes(plan.writes, 3u8)
     phases.after_hash = plan.new_digest.clone()
+    phases.patched_in_place = plan.patched_in_place
     let tb0 = std.sys.Clock.now()
     scarpa.edit_graph.enforce_budget(session.caps.budget, session.building)?
     let tb1 = std.sys.Clock.now()
