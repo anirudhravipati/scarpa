@@ -1531,12 +1531,16 @@ def viewer_rtx_job(exe, out, states, sections):
     return res
 
 
-def start_viewer_background(out, exe, pool, sections):
+def start_viewer_background(out, exe, pool, sections, perf_overlap=False):
     """Start the long poles of a full run (--jobs > 1) at the top of the run:
 
-      1. P10-03 perf first, ALONE: the quiet-GPU timing gate (4 GPU captures,
-         ~12 s; the host is quiet before the pool starts). Measured 2026-12-30:
-         with the CPU pool running alongside, S1 p95 was 38.5 ms vs 0.9 ms.
+      1. P10-03 perf first: the quiet-GPU timing gate (4 GPU captures, ~12 s).
+         Default (perf_overlap=False): perf runs ALONE, nothing else on the
+         host (measured 2026-12-30: with the whole CPU pool alongside, S1 p95
+         was 38.5 ms vs 0.9 ms quiet). With perf_overlap=True (E1 experiment)
+         only the three scripted poles (smoke-a, smoke-b, fit-reset — three
+         single-threaded processes) run beside it and nothing else until the
+         four captures are done; then the whole pool is released.
       2. The GPU chain thread: P10-04 parity captures (pixels only), P10-13
          pick bench (clause in its observed text), RQ-171 bench — one thread,
          the only GPU user while the CPU pool runs.
@@ -1553,10 +1557,6 @@ def start_viewer_background(out, exe, pool, sections):
     runs it. --jobs 1 starts nothing: the serial order is kept."""
     viewer_prepare_dirs(out)
     states = json.load(open(VIEWER_FIXTURE_MANIFEST, encoding='utf-8'))['states']
-    with timed(sections, 'viewer_perf'):
-        perf_recs = viewer_perf_captures(exe, out, states)
-    rtx = BgJob('viewer-rtx', lambda: viewer_rtx_job(exe, out, states, sections))
-    linework = BgJob('viewer-linework', lambda: _timed_call(sections, 'viewer_linework', viewer_linework_job, out, exe))
     submitted = threading.Event()
     go = threading.Event()
 
@@ -1564,8 +1564,19 @@ def start_viewer_background(out, exe, pool, sections):
         with timed(sections, 'viewer_scripted'):
             return viewer_scripted_job(out, exe, pool, submitted_event=submitted, go_event=go)
 
-    scripted_job = BgJob('viewer-scripted', scripted)
-    submitted.wait(5.0)  # the long poles (smoke-a, smoke-b, fit-reset) are queued first
+    scripted_job = None
+    if perf_overlap:
+        # E1: the three scripted poles run beside perf; nothing else is queued
+        # until perf has finished its four captures
+        scripted_job = BgJob('viewer-scripted', scripted)
+        submitted.wait(5.0)
+    with timed(sections, 'viewer_perf'):
+        perf_recs = viewer_perf_captures(exe, out, states)
+    rtx = BgJob('viewer-rtx', lambda: viewer_rtx_job(exe, out, states, sections))
+    linework = BgJob('viewer-linework', lambda: _timed_call(sections, 'viewer_linework', viewer_linework_job, out, exe))
+    if not perf_overlap:
+        scripted_job = BgJob('viewer-scripted', scripted)
+        submitted.wait(5.0)  # the long poles (smoke-a, smoke-b, fit-reset) are queued first
     t0 = time.time()
     state_inputs, cap_tasks = viewer_capture_tasks(exe, out, states)
     cap_futs = pool.submit(cap_tasks, priority=2)  # bulk work: main-thread stages go first
@@ -1576,6 +1587,7 @@ def start_viewer_background(out, exe, pool, sections):
         'rtx': rtx,
         'states': states,
         'perf_recs': perf_recs,
+        'perf_overlap': perf_overlap,
         'cap_presubmitted': (t0, state_inputs, cap_futs),
     }
 
@@ -1984,6 +1996,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     # while the CPU pool runs (the RTX is theirs alone); the observed text says
     # so. P10-03 perf is a quiet-GPU gate and runs alone (no clause).
     OVERLAP_CLAUSE = ('; measured while the CPU pool ran (%d jobs), GPU quiet — gpu_use exit 0 before and after' % pool.jobs) if bg is not None else ''
+    # E1 (perf beside the three scripted poles only): its own honest clause
+    PERF_CLAUSE = ('; measured while the scripted runs ran (3 processes), GPU quiet — gpu_use exit 0 before and after') if (bg is not None and bg.get('perf_overlap')) else ''
 
     viewer = {'emit_exe': os.path.abspath(exe) if exe else '', 'emit_exe_sha256': '',
               'adapter': None, 'adapter_probe': [], 'states': [], 'cli': [],
@@ -2520,7 +2534,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                                  perf_summary['S4-section-clip-house']['frame_time_p50_ms'], perf_summary['S4-section-clip-house']['frame_time_p95_ms'],
                                  perf_summary['S6-selected-single-office']['frame_time_p50_ms'], perf_summary['S6-selected-single-office']['frame_time_p95_ms'],
                                  perf_summary['B1-fit-families']['frame_time_p50_ms'], perf_summary['B1-fit-families']['frame_time_p95_ms'],
-                                 perf_summary['S1-idle-ortho-office']['load_to_first_frame_ms'], p95_ok_control),
+                                 perf_summary['S1-idle-ortho-office']['load_to_first_frame_ms'], p95_ok_control) + PERF_CLAUSE,
                              'S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter; big fixture p50/p95 reported truthfully; loads recorded; control flagged',
                              '16.7 ms p95; 120 frames', perf_ok, 'metrics/viewer.json:perf')
             else:
@@ -4123,6 +4137,8 @@ def main():
     ap.add_argument('--update-goldens', action='store_true')
     ap.add_argument('--sensitivity-probe', action='store_true')
     ap.add_argument('--viewer-emit', default='')
+    ap.add_argument('--perf-overlap', action='store_true',
+                    help='E1 experiment: run P10-03 perf beside the three scripted poles only')
     ap.add_argument('--jobs', type=int, default=12,
                     help='worker pool size for independent subprocess work (default 12; 1 = the serial harness)')
     ap.add_argument('--only', default='',
@@ -4201,7 +4217,7 @@ def main():
     # path runs it. --jobs 1 starts nothing and keeps the serial order.
     viewer_bg = None
     if not only_ids and pool.jobs > 1 and os.path.exists(args.exe):
-        viewer_bg = start_viewer_background(out, os.path.abspath(args.exe), pool, sections)
+        viewer_bg = start_viewer_background(out, os.path.abspath(args.exe), pool, sections, perf_overlap=args.perf_overlap)
 
     # --- 1. regenerate + byte identity
     regen_results, repeat_ok = [], True
