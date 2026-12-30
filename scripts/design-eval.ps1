@@ -1,7 +1,12 @@
 # Scarpa deterministic design-eval harness (Phase 9 drawing surfaces + Phase 10 viewer).
 #
 # Usage:
-#   pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out [-Commit <sha>] [-UpdateGoldens] [-SkipBuild] [-SkipViewerBuild] [-SensitivityProbe]
+#   pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out [-Commit <sha>] [-UpdateGoldens] [-SkipBuild] [-SkipViewerBuild] [-SensitivityProbe] [-Jobs <n>] [-Only <id,id,...>]
+#
+# -Jobs is the worker pool size for independent subprocess work (default 12;
+# 1 is the serial harness). -Only runs just the stages the named check ids need
+# and writes a report with only those rows (python design-eval.py --only-list
+# lists every id and its stages).
 #
 # Builds the Rust viewer backend (`scripts/build-viewer.ps1` -> build/scarpa_viewer.dll
 # + viewer/lib/scarpa_viewer.lib), then the native CLI with the documented Blood
@@ -24,7 +29,9 @@ param(
     [switch]$UpdateGoldens,
     [switch]$SkipBuild,
     [switch]$SkipViewerBuild,
-    [switch]$SensitivityProbe
+    [switch]$SensitivityProbe,
+    [int]$Jobs = 12,
+    [string]$Only = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -59,6 +66,8 @@ Push-Location $root
 $pyArgs = @((Join-Path $PSScriptRoot 'design-eval.py'), '--out', $Out, '--commit', $commit, '--exe', $exe, '--blood', "$bloodVersion", '--branch', $branch)
 if ($UpdateGoldens) { $pyArgs += '--update-goldens' }
 if ($SensitivityProbe) { $pyArgs += '--sensitivity-probe' }
+if ($Jobs -gt 0) { $pyArgs += @('--jobs', [string]$Jobs) }
+if (-not [string]::IsNullOrEmpty($Only)) { $pyArgs += @('--only', $Only) }
 try {
     & python @pyArgs
     $code = $LASTEXITCODE
