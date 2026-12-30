@@ -2020,7 +2020,7 @@ fn run_script_text(building_path: str, building: scarpa.model.Building, view_tok
                     written_pngs.push(png.clone())
                     written_pngs.push(sidecar.clone())
                     last_shot_kind = "offscreen"
-                    detail = "offscreen shot ${png}"
+                    detail = "offscreen shot ${step.id}.png"
                 }
             }
         } else if step.op == "state" {
