@@ -1,0 +1,86 @@
+# RQ-083 views: dev-build (unoptimised test build) cost probe on spine-10k, 2026-12-30
+#
+# Why this file exists: the default `blood test` build is the dev (unoptimised) build,
+# about 10x slower than the release exe the bench uses. The spine-10k ViewCache test
+# timed out at the 30 s default test timeout; these probe numbers are the evidence for
+# why no spine-10k ViewCache check fits a <= 5 s test budget.
+#
+# Method: a temporary probe test (std.sys.Clock.now checkpoints around the calls) inside
+# tests/edit_views_tests.blood in the scarpa-rq083-views worktree, run with
+# `blood test tests/edit_views_tests.blood --engine native ...`, output written to a
+# build/ scratch file, then the test file restored from a backup (git status clean
+# afterwards). NO probe code is committed; tests/edit_views_tests.blood at the head is
+# the 5-test file from 43592c4. The numbers are one host's recording on a shared host
+# (AMD Ryzen 7 8845HS, shared with other workers) - not a benchmark claim.
+#
+# Date/time: 2026-12-30, between 18:33 and 18:44 local (the probe runs; test-file runs
+# beside them at 18:36 and 18:44 local).
+# Worktree head: 43592c4 (feature/rq083-views); binary: dev test build of Blood 0.0.23.
+# Host CPU load beside the runs: 0-1 % (the single-view probe printed cpu 0 % before and
+# 0 % after; the two test-file runs beside it read 1 % before and after; GPU QUIET via
+# gpu_use.ps1 before and after the 5-test run).
+#
+# 1. Instrumented spine-10k ViewCache test (one edit-type, meet-partition length 4800000),
+#    raw std.sys.Clock.now deltas in ns (from build/editviews-probe.txt of the run):
+load 405523700
+open 520696200
+build 11435278100
+apply 925065700
+update 31500300
+equal 10788118800
+total 24106182800
+#    -> load 0.41 s, Session.open 0.52 s, ViewCache.build 11.44 s, Session.apply 0.93 s,
+#       ViewCache.update 0.03 s, views_equal 10.79 s, total 24.11 s.
+#    (The same figures rounded, as quoted in the docs: load 0.4 s, open 0.5 s, build 11.4 s,
+#     apply 0.9 s, update 0.03 s, views_equal 10.8 s.)
+#
+# 2. Single from-scratch view / build probe on spine-10k (same dev test build, one run,
+#    cpu 0 % before / 0 % after), raw ns:
+load 326487200
+ViewCache.build 10385456700
+type_schedule 1893675200
+takeoff_schedule 2268982100
+instance_views 1884953500
+instance_list 1930705300
+materials_schedule 1798119900
+opening_schedule 34978900
+space_schedule 88949600
+#    -> load 0.33 s; ViewCache.build 10.39 s (10.4 s; an earlier run gave 11.44 s);
+#       type_schedule 1.89 s, takeoff_schedule 2.27 s, instance_views 1.88 s,
+#       instance_list 1.93 s, materials_schedule 1.80 s, opening_schedule 0.035 s,
+#       space_schedule 0.089 s.
+#    So any spine-10k ViewCache check costs ViewCache.build (10.4-11.4 s) plus at least
+#    one from-scratch view (1.8-2.3 s) = >= 12 s: it does not fit a <= 5 s test budget.
+#    The cheap in-suite spine-10k check that does fit is the row-by-row element_facts
+#    equality over all 9,881 rows: 2.8 s (the `element_facts equals element_report on
+#    every geometry row of spine-10k` test; slowest list of the 5-test file at
+#    2026-12-30 18:44, CPU load 3 % -> 1 %, GPU QUIET: controls 6385 ms, office
+#    equality 3785 ms, element_facts spine-10k 2781 ms, rebuild 2425 ms,
+#    facts office/profile 291 ms).
+#
+# 3. The uncommitted two-test split experiment (worktree only: the removed spine-10k
+#    test split into an edit-type test and a moves/repeated-edits test, one views_equal
+#    each; never committed). Slowest list of that 7-test file run, CPU load 1 % before
+#    and 1 % after, wall 79.9 s:
+#      24375 ms  across moves and repeated edits on spine-10k
+#      22934 ms  across an edit-type on spine-10k
+#      7075 ms   ViewCache controls
+#      4052 ms   office-archetype-families equality
+#      2891 ms   element_facts spine-10k
+#      2609 ms   rebuild after an edit
+#      292 ms    element_facts office/profile
+#    -> 22.9 s and 24.4 s at CPU load 1 %: no room under the 30 s default test timeout on
+#       a shared host, and far above the <= 5 s quiet target. The split was not committed;
+#       43592c4 removed the spine-10k ViewCache test from the file instead (the commit
+#       subject reads "split ..." but its message and the file header record the removal).
+#
+# What remains in the suite (5 tests, tests/edit_views_tests.blood at 43592c4):
+#   element_facts equals element_report on every geometry row of spine-10k (2.8 s);
+#   element_facts equality on office-archetype-families and profile rows (0.3 s);
+#   ViewCache view equality on office-archetype-families (build, edit-type ribbon width
+#   33000000, partition move +250000, room move; 3.8 s);
+#   ViewCache controls (no-op, different building, stale digest, wrong affected list; 6.4 s);
+#   rebuild after an edit equals the maintained cache (2.4 s).
+# Spine-10k view equality is proven by `bench ... views` on the release exe:
+#   examples/spine/rq083-views-merged-2026-12-30.txt and rq083-sweep-2026-12-30.txt
+#   (facts gate + all seven views =yes after the last edit-type and last move-instance).

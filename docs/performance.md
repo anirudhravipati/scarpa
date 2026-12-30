@@ -1054,18 +1054,25 @@ quiet runs before the merge (`rq083-views-2026-12-30.txt`, `96e5bc9`) read
 the same: edit-type p50 8.8–10.5 / p95 11.6–14.9 ms, move p50 0.8–0.9 / p95
 1.8–2.3 ms, `ViewCache.build` 1296–1435 ms.
 
-The two spine-10k full view-equality tests were removed from the native suite
-(43592c4) because the dev-build cost (~22–24 s each: ViewCache.build 11.4 s +
-one views_equal 10.8 s) exceeds the default 30 s test timeout on a shared
-host; spine-10k view equality is proven by `bench … views` on the release exe
+The spine-10k full view-equality test was removed from the native suite at
+`43592c4` (it was added at `382e1c9` with the views leg, one test; a worktree
+experiment that split it into two tests still measured 22.9 s and 24.4 s at
+CPU load 1 % in the dev test build and was not committed) because the
+dev-build cost (ViewCache.build 10.4–11.4 s + one views_equal 10.8 s, ~22–24 s
+a test) exceeds the default 30 s test timeout on a shared host; spine-10k view
+equality is proven by `bench … views` on the release exe
 (`examples/spine/rq083-views-merged-2026-12-30.txt`,
 `examples/spine/rq083-sweep-2026-12-30.txt`: facts gate + all seven views
 =yes after the last edit-type and last move-instance), and the suite keeps
 view equality on office-archetype-families (build, edit-type ribbon width,
 partition move, room move, controls, rebuild) plus the spine-10k
 `element_facts` equality over all 9,881 rows. Measured in the dev test build
-on spine-10k (2026-12-30, CPU load 0–1 %): load 0.33 s; `ViewCache.build`
-10.4 s (11.4 s in an earlier run); one from-scratch view: `type_schedule`
+on spine-10k (2026-12-30, CPU load 0–1 %; worktree clock probe, not committed
+as code — raw output in
+`examples/spine/rq083-views-devbld-probe-2026-12-30.txt`): load 0.33 s;
+`Session.open` 0.5 s; `ViewCache.build` 10.4 s (11.4 s in an earlier run);
+`Session.apply` 0.9 s; `update` 0.03 s; `views_equal` 10.8 s; one from-scratch
+view: `type_schedule`
 1.89 s, `takeoff_schedule` 2.27 s, `instance_views` 1.88 s, `instance_list`
 1.93 s, `materials_schedule` 1.80 s, `opening_schedule` 0.035 s,
 `space_schedule` 0.089 s — so any spine-10k ViewCache check costs

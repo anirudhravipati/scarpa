@@ -406,9 +406,12 @@ command contract:
     (`Session.design_hash()`; the session's cached digest is never re-derived
     either). Not in this leg: `quantities.element_report(s)` on the
     changed rows (per-row geometry hash), `scene.build_scene` and
-    `render.render_building`. The two spine-10k full view-equality tests were
-    removed from the native suite (43592c4) because the dev-build cost (~22–24 s
-    each: ViewCache.build 11.4 s + one views_equal 10.8 s) exceeds the default
+    `render.render_building`. The spine-10k full view-equality test (added at
+    `382e1c9` with the views leg, one test; a worktree experiment that split it
+    into two tests still measured 22.9 s and 24.4 s at CPU load 1 % in the dev
+    test build and was not committed) was removed from the native suite at
+    `43592c4` because the dev-build cost (ViewCache.build 10.4–11.4 s + one
+    views_equal 10.8 s) exceeds the default
     30 s test timeout on a shared host; spine-10k view equality is proven by
     `bench … views` on the release exe
     (`examples/spine/rq083-views-merged-2026-12-30.txt`,
@@ -416,7 +419,9 @@ command contract:
     =yes after the last edit-type and last move-instance), and the suite keeps
     view equality on office-archetype-families (build, edit-type ribbon width,
     partition move, room move, controls, rebuild) plus the spine-10k
-    `element_facts` equality over all 9,881 rows.
+    `element_facts` equality over all 9,881 rows. The dev-build timings are a
+    worktree clock probe (not committed as code); raw output in
+    `examples/spine/rq083-views-devbld-probe-2026-12-30.txt`.
   - **Bench verbs** (`scarpa bench BUILDING WORKLOAD`): `open`, `edit-type`,
     `move-instance`, `breakdown`, `breakdown-session TYPE_ID PARAMETER
     VALUE_UM` (per-phase split of one edit-type and one move-instance through
