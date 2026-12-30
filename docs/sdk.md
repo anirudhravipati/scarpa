@@ -310,7 +310,10 @@ No dead API: the SDK is on real execution paths.
   execution.
 - Capabilities are coarse (read/commit) with one shared budget; no identity,
   authentication, audit log or per-entity restriction.
-- Queries are read-only snapshots; there are no incremental caches yet.
+- Queries are read-only snapshots; the only incremental caches are the
+  Session-owned dependency graph / fingerprint cache (`scarpa.edit_graph`) and
+  the view cache (`scarpa.edit_views`) described below — every query function
+  itself recomputes from the building on each call.
 
 ## M-spine: incremental family edits, change record and undo by named edit
 
@@ -341,30 +344,80 @@ command contract:
   no named inverse such as `edit-assembly`, or a divergent hash is a typed
   `SdkError.UndoConflict` and leaves the session exactly as it was). A new
   edit after an undo drops the redo tail. History lives in the session value
-  only.
+  only. `edit-type` and `move-instance` inverses and re-applications route
+  through the dependency graph like `apply` does; `edit-layer` and
+  `rename-building` inverses stay on the stateless `scarpa.sdk.commit` path.
 - **Incremental evaluation (RQ-083).** `edit-type` and `move-instance` re-derive
-  only the instances whose derived rows depend on the edit (the edited type's
-  own instances plus, through hosting, the walls and openings grouped with
-  them) and validate the edited types table, the affected instance records and
-  every non-family table, then splice the derived rows into the existing
-  store. The affected set is a subset re-derive **by scan**: every declared
-  instance is read to find its host group — there is no dependency graph.
-  `scarpa.families.apply_type_parameter_incremental` and
-  `apply_move_instance_incremental` return a building bit-for-bit equal to the
-  full `set_type_parameter` / `move_instance` rebuild plus the sorted ids of
-  the instances whose rows changed. The input must be a resolved building (a
-  stale or declared-only building fails typed as stale).
-  Measured at 10,000 instances (`examples/spine/spine-10k.scarpa`), the
-  evidence is in `examples/spine/rq083-edits-20.txt`: over 20 consecutive edits
-  (10 `edit-type`, each changing 9,542 instances, and 10 `move-instance`, each
-  changing one instance) the session's per-edit p95 is 206.6–220.2 ms against
-  RQ-083's ≤ 100 ms target — **not met**, about 2.1× over. The incremental
-  path is about 12–19 % faster than the full-rebuild control; on a single
-  `edit-type` the scoped derive (61.3 ms) is slower than a full derive
-  (53.4 ms), and the saving comes from skipping whole-model family validation.
-  Next levers: the two whole-model design hashes (39.0 ms before and 50.5 ms
-  after the edit), the post-edit validation (26.9 ms) and the whole-store
-  clone / splice / reindex.
+  only the instances whose derived rows changed and validate only what can
+  have changed, without scanning or re-hashing the whole model; the stateless
+  `scarpa.sdk.commit` path is unchanged.
+  - **Session-owned dependency graph** (`scarpa.edit_graph`, additive
+    `Session.graph` field with the empty default): type nodes, instance nodes
+    (declaration index), host-group nodes (an opening shares its host wall's
+    group), type→instance and group↔member edges, and the row slots of the
+    seven derived tables. The affected set is **derived from the graph**, not
+    scanned: on `spine-10k` an edit-type visits 9,542 instances (19,084
+    dependency reads) and a move visits 1 host group (2 reads).
+  - **Memoised design hash**: the design-fingerprint JSON is cached as per-row
+    string pieces plus the assembled byte buffer and digest; after an edit only
+    the changed rows are re-encoded, the buffer is patched in place when every
+    piece keeps its byte length (else spliced), and one `blake3` gives the
+    digest — identical to `Building.design_hash()`.
+  - **Delta validation**: the edited types table whole + the affected instance
+    records + the changed rows with the legacy rules + the host budget, in
+    place of the whole-model `validate_building_after_family_edit`; an edit
+    whose delta rules cannot be proven (a Room type or Room instance, pinned
+    solver runs or source facts, a row-count change, a changed row outside
+    geometry/openings, a changed node count, a coupled assembly, an
+    unresolved-shaped store) falls back to the stateless SDK path and drops
+    the graph.
+  - **Affected views** (`scarpa.edit_views`): `ViewCache` materialises the
+    seven building-level views — `instance_views`, `instance_list`,
+    `type_schedule`, `takeoff_schedule`, `materials_schedule`,
+    `opening_schedule`, `space_schedule` — and `ViewCache.update(cache,
+    building, digest, affected_ids)` recomputes only the affected rows, using
+    lean closed-form element facts (single-node rectangular extrusions) with
+    `quantities.element_report` as the fallback, and re-sums every total in
+    the from-scratch order so each view equals the from-scratch function bit
+    for bit. A cache built for another building, an empty digest, or a
+    non-empty affected list at the digest the cache already matches fails
+    typed ("view cache stale"); a declaration-count change needs a fresh
+    `ViewCache.build`. Not in this leg: `quantities.element_report(s)` on the
+    changed rows (per-row geometry hash), `scene.build_scene` and
+    `render.render_building`.
+  - **Bench verbs** (`scarpa bench BUILDING WORKLOAD`): `open`, `edit-type`,
+    `move-instance`, `breakdown`, `breakdown-session TYPE_ID PARAMETER
+    VALUE_UM` (per-phase split of one edit-type and one move-instance through
+    the graph), `graphinfo` (graph nodes, edges, slots, pieces, cached
+    digest), `views` (the same 20-edit sequence with `ViewCache.update` after
+    each edit, per-kind p50/p95, facts and view equality gates), `views-breakdown`
+    (per-phase split of one edit-type views update), `undo`, `edits`.
+  - **Measured** at 10,000 instances (`examples/spine/spine-10k.scarpa`),
+    unified tree `7535473` (merge `6d1bca3` of `feature/rq083-graph`
+    `8d1ac00`), quiet runs on a shared host — evidence in
+    `examples/spine/rq083-edits-20.txt` (follow-up section),
+    `rq083-graph-2026-12-30.txt`, `rq083-views-merged-2026-12-30.txt`,
+    `rq083-sweep-2026-12-30.txt`: over 20 consecutive edits (10 `edit-type`,
+    each changing 9,542 instances, and 10 `move-instance`, each changing one
+    instance) per-edit mixed p95 **33.8–44.0 ms** (p50 12.3–18.4) against the
+    ≤ 100 ms p95 target — **met** (the main exe before the change read p95
+    216.1 / 222.1 ms in the same sweep). Per kind: edit-type p95 **34.8–49.9
+    ms** (p50 31.3–39.5; the worst run sits at the ≤ 50 ms line), move-instance
+    p95 **12.3–18.4 ms** (p50 10.1–11.5; ≤ 20 ms). One edit-type through the
+    graph is 37.1–37.5 ms p50 (9,542-row encode 12.8–14.6 ms, blake3 7.0–8.9
+    ms, install 3.5–6.7 ms, derive 4.3–6.5 ms, records + delta validation
+    3.4–3.5 ms on the unified tree).
+    Affected views: update p95 **13.6–16.1 ms** for an edit-type (9,542 rows;
+    p50 10.5–12.5) and p95 **1.2–2.7 ms** for a move (p50 0.6–0.8) against the
+    ≤ 20 ms leg — met; all seven views equal the from-scratch functions and
+    the lean facts equal `element_report` on all 9,881 geometry rows (9,832
+    lean + 49 fallback). One-time costs, not in the leg: `Session.open` 56–79
+    ms, `ViewCache.build` 1.30–1.45 s. **Not met**: the 20 ms CPU budget for
+    the 10k-instance update itself (edit-type total p50 31.3–39.5 ms). The
+    remaining edit-type cost is the row encode, the blake3 over the 15.8 MB
+    fingerprint image, the row install and the derive. The element record
+    `src/record.blood` stays unwired; schema 7, the file format and the 13
+    design digests are unchanged.
 
 ## Phase 8 IFC-imported models
 

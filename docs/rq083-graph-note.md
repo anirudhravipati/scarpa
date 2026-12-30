@@ -1,8 +1,11 @@
 ﻿# RQ-083 working note: the edit dependency graph and fragment cache
 
-Branch `feature/rq083-graph` (graph core engineer). This note records what the
-graph path is, why it is equivalent to the stateless SDK path, and the measured
-numbers. The captain folds the final wording into `docs/performance.md`.
+This is a working note of the graph core engineer; it is **merged into
+`feature/rq083-views` (the PR branch)**, not a separate deliverable. It
+records what the graph path is, why it is equivalent to the stateless SDK
+path, and the measured numbers. The captain folds the final wording into
+`docs/performance.md` (§ M-spine D7, the RQ-083 follow-up subsection) and
+`docs/sdk.md`.
 
 ## What was built
 

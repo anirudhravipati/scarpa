@@ -1,0 +1,159 @@
+﻿# RQ-083 captain back-to-back sweep (main 20f575e1 exe vs PR-tree 7535473 exe)
+timestamp_local=2026-12-30 17:21:32
+eval_speed_captain_ok=7ef875cc message 16:21:17Z: GO NOW, host free on their side, workers idle, holding harness until done
+gpu_before: exit=0 verdict=GPU QUIET - fine to take a timing number.
+cpu_load_before_pct=2
+
+## MAIN exe (scarpa-rq083-bench, build from main 20f575e1)
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits   (run 1)
+bench edits-20: p50 198.9 ms; p95 216.1 ms (nearest-rank); max 217.4 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+bench edits-20-edit-type: p50 208.1 ms; p95 216.1 ms (nearest-rank); max 216.1 ms; runs 10
+bench edits-20-move-instance: p50 166.6 ms; p95 217.4 ms (nearest-rank); max 217.4 ms; runs 10
+bench edits-20-full-rebuild: p50 232.4 ms; min 205.3 ms; max 277.4 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+bench edits-20-edit-type-full-rebuild: p50 238.4 ms; p95 277.4 ms (nearest-rank); max 277.4 ms; runs 10
+bench edits-20-move-instance-full-rebuild: p50 223.2 ms; p95 243.4 ms (nearest-rank); max 243.4 ms; runs 10
+edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+exit_code=0
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits   (run 2)
+bench edits-20: p50 193.3 ms; p95 222.1 ms (nearest-rank); max 236.1 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+bench edits-20-edit-type: p50 197.2 ms; p95 236.1 ms (nearest-rank); max 236.1 ms; runs 10
+bench edits-20-move-instance: p50 182.1 ms; p95 207.2 ms (nearest-rank); max 207.2 ms; runs 10
+bench edits-20-full-rebuild: p50 225.3 ms; min 196.2 ms; max 306.8 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+bench edits-20-edit-type-full-rebuild: p50 223.1 ms; p95 276.5 ms (nearest-rank); max 276.5 ms; runs 10
+bench edits-20-move-instance-full-rebuild: p50 238.6 ms; p95 306.8 ms (nearest-rank); max 306.8 ms; runs 10
+edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+exit_code=0
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa breakdown meet-partition length 4800000
+breakdown design-hash-before 42.7 ms
+breakdown incremental-apply 58.4 ms (9542 affected instances)
+breakdown validate-after-edit 35.8 ms
+breakdown design-hash-after 44.8 ms (changed)
+breakdown full-rebuild 49.6 ms (matches incremental: yes)
+exit_code=0
+
+## PR TREE exe (scarpa-rq083-views, build 17:14 from tree 7535473 = merge 6d1bca3 of graph 8d1ac00 + views)
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits   (run 1)
+bench edits-20: p50 18.4 ms; p95 44.0 ms (nearest-rank); max 49.9 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+bench edits-20-edit-type: p50 39.5 ms; p95 49.9 ms (nearest-rank); max 49.9 ms; runs 10
+bench edits-20-move-instance: p50 11.5 ms; p95 18.4 ms (nearest-rank); max 18.4 ms; runs 10
+bench edits-20-full-rebuild: p50 224.5 ms; min 204.2 ms; max 259.6 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+bench edits-20-edit-type-full-rebuild: p50 227.2 ms; p95 259.6 ms (nearest-rank); max 259.6 ms; runs 10
+bench edits-20-move-instance-full-rebuild: p50 217.6 ms; p95 251.7 ms (nearest-rank); max 251.7 ms; runs 10
+edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+exit_code=0
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa edits   (run 2)
+bench edits-20: p50 13.6 ms; p95 41.6 ms (nearest-rank); max 43.5 ms; runs 20; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded
+bench edits-20-edit-type: p50 34.5 ms; p95 43.5 ms (nearest-rank); max 43.5 ms; runs 10
+bench edits-20-move-instance: p50 10.1 ms; p95 13.6 ms (nearest-rank); max 13.6 ms; runs 10
+bench edits-20-full-rebuild: p50 232.5 ms; min 200.6 ms; max 260.1 ms; runs 20; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash
+bench edits-20-edit-type-full-rebuild: p50 230.7 ms; p95 260.1 ms (nearest-rank); max 260.1 ms; runs 10
+bench edits-20-move-instance-full-rebuild: p50 235.1 ms; p95 255.6 ms (nearest-rank); max 255.6 ms; runs 10
+edits-20 design 35b6dcd368a4 (equals full rebuild: yes); first edit-type affected instances 9542; first move-instance affected instances 1; applied 20
+exit_code=0
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa views   (run 1)
+bench views session-open 59.0 ms (one-time; scarpa.spine.Session.open: dependency graph + fingerprint fragment cache + building clone)
+bench views cache-build 1448.6 ms (one-time; ViewCache.build: the seven from-scratch views + per-row facts cache + boundary bounds; not in the 20 ms leg)
+bench views facts-equality: rows=9881 lean=9832 fallback=49 all equal to element_report (except the two geometry hashes): yes; 174.8 ms one-time check, not in the 20 ms leg
+bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor = about 248 ms for 9542 rows; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here
+bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded
+bench views-20 equality after-edit-type: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+bench views-20 equality after-move-instance: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+bench views-20: p50 2.7 ms; p95 14.1 ms (nearest-rank); max 14.7 ms; runs 20
+bench views-20-edit-type: p50 12.5 ms; p95 14.7 ms (nearest-rank); max 14.7 ms; runs 10
+bench views-20-move-instance: p50 0.7 ms; p95 2.7 ms (nearest-rank); max 2.7 ms; runs 10
+bench views-20-apply: p50 13.3 ms; p95 45.2 ms (nearest-rank); max 46.7 ms; runs 20
+bench views-20-apply-edit-type: p50 36.9 ms; p95 46.7 ms (nearest-rank); max 46.7 ms; runs 10
+bench views-20-apply-move-instance: p50 11.0 ms; p95 13.3 ms (nearest-rank); max 13.3 ms; runs 10
+bench views-20 equality: all views equal from-scratch: yes
+views-20 design 35b6dcd368a4; last edit-type affected instances 9542; last move-instance affected instances 1; applied 20; cached digest matches session: yes
+exit_code=0
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa views   (run 2)
+bench views session-open 56.3 ms (one-time; scarpa.spine.Session.open: dependency graph + fingerprint fragment cache + building clone)
+bench views cache-build 1357.6 ms (one-time; ViewCache.build: the seven from-scratch views + per-row facts cache + boundary bounds; not in the 20 ms leg)
+bench views facts-equality: rows=9881 lean=9832 fallback=49 all equal to element_report (except the two geometry hashes): yes; 191.7 ms one-time check, not in the 20 ms leg
+bench views not-in-this-leg: scarpa.quantities.element_report per changed row (0.025 ms/row floor = about 248 ms for 9542 rows; geometry mesh/volume hash), scarpa.scene.build_scene (about 1065 ms floor), scarpa.render.render_building (about 13657 ms floor): the GPU/render side; quoted floors, not incrementally maintained here
+bench views-20 note: mixed 10 edit-type + 10 move-instance; the views-update leg sample starts after Session.apply and covers ViewCache.update only, in-process std.sys.Clock.now, serialisation excluded
+bench views-20 equality after-edit-type: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+bench views-20 equality after-move-instance: instance_views=yes instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes spaces=yes all=yes
+bench views-20: p50 2.5 ms; p95 11.9 ms (nearest-rank); max 13.6 ms; runs 20
+bench views-20-edit-type: p50 10.5 ms; p95 13.6 ms (nearest-rank); max 13.6 ms; runs 10
+bench views-20-move-instance: p50 0.6 ms; p95 2.5 ms (nearest-rank); max 2.5 ms; runs 10
+bench views-20-apply: p50 12.8 ms; p95 41.9 ms (nearest-rank); max 46.7 ms; runs 20
+bench views-20-apply-edit-type: p50 36.0 ms; p95 46.7 ms (nearest-rank); max 46.7 ms; runs 10
+bench views-20-apply-move-instance: p50 10.8 ms; p95 12.8 ms (nearest-rank); max 12.8 ms; runs 10
+bench views-20 equality: all views equal from-scratch: yes
+views-20 design 35b6dcd368a4; last edit-type affected instances 9542; last move-instance affected instances 1; applied 20; cached digest matches session: yes
+exit_code=0
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa breakdown-session meet-partition length 4800000   (run 1)
+breakdown-session open 58.1 ms (one-time: dependency graph + fingerprint piece cache + building clone; carried by Session.open)
+breakdown-session edit-type fallback=no
+breakdown-session edit-type graph-ready 0.0 ms (graph already built at open)
+breakdown-session edit-type hash-before 0.0 ms (session cached digest; no re-hash)
+breakdown-session edit-type dependents-derived 1.6 ms (visited 9542 affected instances; 19084 dependency reads; no scan of the declaration list)
+breakdown-session edit-type validate-records 0.6 ms (edited types table whole + 9542 affected instance records)
+breakdown-session edit-type derive-instances 4.3 ms (9542 instances)
+breakdown-session edit-type diff-encode 13.7 ms (fragment diff over 9542 instances; 9542 geometry + 0 opening rows re-encoded)
+breakdown-session edit-type validate-delta 2.9 ms (new geometry/opening rows checked, delta rules)
+breakdown-session edit-type hash-after 8.2 ms (patched the cached fingerprint buffer in place (same piece byte lengths) + one blake3)
+breakdown-session edit-type budget 0.0 ms
+breakdown-session edit-type stale-check 0.0 ms
+breakdown-session edit-type install 5.1 ms (differing rows written in place, cached pieces updated)
+breakdown-session edit-type session-bookkeeping 0.2 ms (change record, inverse, entries)
+breakdown-session edit-type total 37.1 ms (one Session.apply, in-process std.sys.Clock.now)
+breakdown-session edit-type affected 9542 affected instances; changed ids 9542; new design 35b6dcd368a4; record 357939064cd4 -> 35b6dcd368a4
+breakdown-session move-instance fallback=no
+breakdown-session move-instance graph-ready 0.0 ms (graph already built at open)
+breakdown-session move-instance hash-before 0.0 ms (session cached digest; no re-hash)
+breakdown-session move-instance dependents-derived 0.0 ms (visited 1 affected instances; 2 dependency reads; no scan of the declaration list)
+breakdown-session move-instance validate-records 0.7 ms (edited types table whole + 1 affected instance records)
+breakdown-session move-instance derive-instances 0.2 ms (1 instances)
+breakdown-session move-instance diff-encode 0.0 ms (fragment diff over 1 instances; 1 geometry + 0 opening rows re-encoded)
+breakdown-session move-instance validate-delta 0.0 ms (new geometry/opening rows checked, delta rules)
+breakdown-session move-instance hash-after 8.5 ms (spliced cached fingerprint pieces with replacements + one blake3)
+breakdown-session move-instance budget 0.0 ms
+breakdown-session move-instance stale-check 0.0 ms
+breakdown-session move-instance install 0.7 ms (differing rows written in place, cached pieces updated)
+breakdown-session move-instance session-bookkeeping 0.0 ms (change record, inverse, entries)
+breakdown-session move-instance total 10.5 ms (one Session.apply, in-process std.sys.Clock.now)
+breakdown-session move-instance affected 1 affected instances; changed ids 1; new design 134e8923659b; record 35b6dcd368a4 -> 134e8923659b
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa breakdown-session meet-partition length 4800000   (run 2)
+breakdown-session open 77.3 ms (one-time: dependency graph + fingerprint piece cache + building clone; carried by Session.open)
+breakdown-session edit-type fallback=no
+breakdown-session edit-type graph-ready 0.0 ms (graph already built at open)
+breakdown-session edit-type hash-before 0.0 ms (session cached digest; no re-hash)
+breakdown-session edit-type dependents-derived 1.4 ms (visited 9542 affected instances; 19084 dependency reads; no scan of the declaration list)
+breakdown-session edit-type validate-records 0.9 ms (edited types table whole + 9542 affected instance records)
+breakdown-session edit-type derive-instances 6.5 ms (9542 instances)
+breakdown-session edit-type diff-encode 14.6 ms (fragment diff over 9542 instances; 9542 geometry + 0 opening rows re-encoded)
+breakdown-session edit-type validate-delta 2.5 ms (new geometry/opening rows checked, delta rules)
+breakdown-session edit-type hash-after 7.0 ms (patched the cached fingerprint buffer in place (same piece byte lengths) + one blake3)
+breakdown-session edit-type budget 0.0 ms
+breakdown-session edit-type stale-check 0.0 ms
+breakdown-session edit-type install 3.5 ms (differing rows written in place, cached pieces updated)
+breakdown-session edit-type session-bookkeeping 0.3 ms (change record, inverse, entries)
+breakdown-session edit-type total 37.2 ms (one Session.apply, in-process std.sys.Clock.now)
+breakdown-session edit-type affected 9542 affected instances; changed ids 9542; new design 35b6dcd368a4; record 357939064cd4 -> 35b6dcd368a4
+breakdown-session move-instance fallback=no
+breakdown-session move-instance graph-ready 0.0 ms (graph already built at open)
+breakdown-session move-instance hash-before 0.0 ms (session cached digest; no re-hash)
+breakdown-session move-instance dependents-derived 0.0 ms (visited 1 affected instances; 2 dependency reads; no scan of the declaration list)
+breakdown-session move-instance validate-records 0.8 ms (edited types table whole + 1 affected instance records)
+breakdown-session move-instance derive-instances 0.3 ms (1 instances)
+breakdown-session move-instance diff-encode 0.0 ms (fragment diff over 1 instances; 1 geometry + 0 opening rows re-encoded)
+breakdown-session move-instance validate-delta 0.0 ms (new geometry/opening rows checked, delta rules)
+breakdown-session move-instance hash-after 10.2 ms (spliced cached fingerprint pieces with replacements + one blake3)
+breakdown-session move-instance budget 0.0 ms
+breakdown-session move-instance stale-check 0.0 ms
+breakdown-session move-instance install 1.0 ms (differing rows written in place, cached pieces updated)
+breakdown-session move-instance session-bookkeeping 0.0 ms (change record, inverse, entries)
+breakdown-session move-instance total 12.6 ms (one Session.apply, in-process std.sys.Clock.now)
+breakdown-session move-instance affected 1 affected instances; changed ids 1; new design 134e8923659b; record 35b6dcd368a4 -> 134e8923659b
+command=build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa graphinfo
+graphinfo build 75.3 ms (one-time; built for this evidence)
+graphinfo nodes type=39 instance=10000 host_group=9879 type_instance_edges=10000 group_member_edges=10000 authored_ids=0
+graphinfo slots entities=10000/10000 geometry=9881/9881 material_stacks=9881/9881 assemblies=9881/9881 openings=121/121 spaces=119/119 level_refs=9881/9881 (rows/derived)
+graphinfo fingerprint pieces=119701 cached_digest12=357939064cd4 valid=yes cached_digest_equals_design_hash=yes
+graphinfo caps=read budget_entities=1000000 budget_component_records=20000000 budget_recipe_nodes=512
+
+cpu_load_after_pct=2
+gpu_after: exit=0 verdict=GPU QUIET - fine to take a timing number.

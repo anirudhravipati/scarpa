@@ -1,14 +1,17 @@
 # RQ-083 working note: the affected views (incremental view maintenance)
 
-Branch `feature/rq083-views` (views engineer), merged with `feature/rq083-graph`
+This is a working note of the views engineer; it is **merged into
+`feature/rq083-views` (the PR branch)**, not a separate deliverable. The
+branch is `feature/rq083-views`, merged with `feature/rq083-graph`
 head `8d1ac00` (merge commit `6d1bca3`, no conflicts; the bench section of
 `src/main.blood` keeps both the graph worker's verbs and the views verbs; the
 graph worker's files `edit_graph.blood`, `spine.blood`, `families.blood`,
-`edit_graph_tests.blood` are taken from the graph branch). This note records
-which views are in the leg, how the cache
-maintains them, why each maintained view equals its from-scratch function
-bit for bit, what the controls are, and the measured numbers. The captain
-folds the final wording into `docs/performance.md`.
+`edit_graph_tests.blood` are taken from the graph branch). The captain folds
+the final wording into `docs/performance.md` (§ M-spine D7, the RQ-083
+follow-up subsection) and `docs/sdk.md`. This note records which views are in
+the leg, how the cache maintains them, why each maintained view equals its
+from-scratch function bit for bit, what the controls are, and the measured
+numbers.
 
 ## The views in the leg
 
@@ -196,6 +199,11 @@ All three evidence runs on the quiet host (GPU quiet before and after; CPU load
 Design `35b6dcd368a4` in every run (`edits`: equals full rebuild yes; views:
 cached digest matches session yes). The graph branch's pass-4 edit speed is
 visible in the views run's Session.apply lines (edit-type p50 36 ms).
+The captain's back-to-back sweep (`examples/spine/rq083-sweep-2026-12-30.txt`)
+adds two more quiet `views` runs on the same tree: edit-type views update p50
+12.5 / 10.5, p95 14.7 / 13.6 ms; move p50 0.7 / 0.6, p95 2.7 / 2.5 ms;
+equality all=yes in both; `Session.open` 59.0 / 56.3 ms, `ViewCache.build`
+1448.6 / 1357.6 ms.
 On the merged tree the views leg stays at or under target: edit-type p95
 14.4–16.1 ms (target ≤ 20 ms; one run slightly above the 15 ms ideal), move
 p95 1.2–2.4 ms (target ≤ 5 ms).

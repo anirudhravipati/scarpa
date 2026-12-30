@@ -821,7 +821,11 @@ and in-process rows, instruments named separately).
 **RQ-083 — 20 consecutive edits (10 `edit-type` + 10 `move-instance`).**
 Target: **p95 ≤ 100 ms** per edit. Measured session p95 **206.6 / 217.4 /
 220.2 ms** over three runs (p50 183.2 / 200.1 / 184.8 ms, nearest-rank) —
-**status: NOT met** (about 2.1× over the target). The independent Consultant
+**status: NOT met** (about 2.1× over the target). **Superseded by the
+follow-up subsection below** (branch `feature/rq083-views`, merge `6d1bca3`):
+this block stays as the frozen before record; on the unified tree the 20-edit
+mixed p95 is 33.8–44.0 ms and the per-kind targets are met except the 20 ms
+10k-instance update budget (see the follow-up). The independent Consultant
 run at the merged tree recorded p95 223.7 / 265.0 / 257.1 ms (2.2–2.7× over).
 Against the full-rebuild control the session is **about 9–19 % faster**
 (full-rebuild p50 209.7 / 238.1 / 227.4 ms; (control − incremental) / control =
@@ -849,6 +853,222 @@ first edit-type changes 9,542 instances, the final design is `35b6dcd368a4`.
 - **Next levers** (not done here): the two whole-model design hashes (39.0 ms
   before, 50.5 ms after), the post-edit validation (26.9 ms), and the
   whole-store clone / splice / reindex.
+
+**RQ-083 follow-up — the dependency graph, memoised hash and incremental views (status now MET for the edit p95 target; the 20 ms 10k-instance update budget is not met).**
+
+**One host's recording, not a benchmark claim**: the same Windows 11 host (AMD
+Ryzen 7 8845HS, **shared with other workers**). Every quiet run quoted here
+was taken with `gpu_use.ps1` reporting GPU QUIET before and after and CPU load
+≤ 6 % before and ≤ 4 % after; load-limited runs are labelled in the evidence files
+and are not used for these numbers. Fixture unchanged:
+`examples/spine/spine-10k.scarpa` (10,000 instances; `meet-partition` 9,542
+walls). Code: `feature/rq083-views` at `7535473` = merge `6d1bca3` of
+`feature/rq083-graph` (`8d1ac00`) into the views branch. Instruments:
+`bench … edits` (in-process `std.sys.Clock.now` around each
+`scarpa.spine.Session.apply`, no serialisation; full-rebuild control replays
+the same 20 edits through `set_type_parameter` / `move_instance` +
+`Building.validate` + before/after design hash), `bench … breakdown-session
+meet-partition length 4800000` (per phase of one edit-type and one
+move-instance), and `bench … views` (each of the same 20 edits followed by
+`ViewCache.update`, with the equality check of all seven views against the
+from-scratch views once after the last edit-type and once after the last
+move-instance). Evidence files: `examples/spine/rq083-edits-20.txt` (the
+frozen record plus the dated follow-up section),
+`examples/spine/rq083-graph-2026-12-30.txt` (graph pass 1–4),
+`examples/spine/rq083-views-merged-2026-12-30.txt` (unified tree: `views` ×2,
+`edits` ×1), `examples/spine/rq083-sweep-2026-12-30.txt` (captain
+back-to-back sweep, main `20f575e1` exe vs unified-tree exe, both quiet). The
+spike documents `docs/rq083-spike-results.txt` and `docs/rq083-research.md`
+are research artifacts on the unmerged branch `feature/rq083-spike`, not part
+of the product.
+
+**The engine.**
+
+- `src/edit_graph.blood` (`scarpa.edit_graph`, one `EditGraph` owned by a
+  `scarpa.spine.Session` as an additive field `graph: EditGraph = EditGraph.empty()`):
+  the **dependency graph** of the resolved building — a node per declared type
+  (`type_map`, `type_instances`), a node per declared instance
+  (`instance_index`: id → declaration index), a node per host group
+  (`group_of`, `group_members`: an opening shares its host wall's group, every
+  other instance is its own group), type→instance and group↔member edges,
+  and the row slots of the seven derived tables (`entities`, `geometry`,
+  `material_stacks`, `assemblies`, `openings`, `spaces`, `level_refs`: the
+  authored prefix plus each declaration's contiguous row run, one pointer walk
+  per table in declaration order). On `spine-10k`: 39 type nodes, 10,000
+  instance nodes, 9,879 host-group nodes, 10,000 type→instance edges, 10,000
+  group↔member edges. The **affected set is derived from the graph, not
+  scanned**: an edit-type visits the edited type's instances and their host
+  groups — **9,542 visited, 19,084 dependency reads**; a move visits one host
+  group — **1 visited, 2 reads**; the declaration list is not scanned.
+- **Memoised design hash** (fingerprint JSON as cached per-row string pieces —
+  119,701 pieces, plus the cached assembled byte buffer and its digest):
+  after an edit only the changed rows are re-encoded (a full-derive edit
+  compares the new row's encoded piece with the cached piece — encode-first
+  diff; the geometry-only mode uses the effective-value rule) and the digest
+  comes from one `blake3`: when every replacement piece keeps its byte length
+  the cached buffer is **patched in place** at the pieces' offsets; otherwise
+  a new buffer is spliced from the cached pieces. Both paths hash exactly the
+  same 15.8 MB byte stream, so the digest is identical
+  (`Building.design_hash()`; `EditGraph.build`'s digest equals it on ten
+  committed fixtures and the digest is re-proved on every committed edit).
+- **Delta validation**: the edited types table whole + the affected instance
+  records (`validate_instances_at_indexed`) + the changed rows with the
+  legacy rules (`validate_delta`: per-row geometry metadata, aperture-host
+  rules, assembly/kernel checks) + the host budget (`enforce_budget`), in the
+  place of the whole-model `validate_building_after_family_edit` (58.3 ms on
+  the loaded spike host, 26.9 ms in the frozen breakdown). When the delta
+  rules cannot be proven — a Room type edit or Room instance in the affected
+  set, pinned solver runs or source facts, a row-count change, a changed row
+  outside geometry/openings, a changed geometry node count, a coupled
+  assembly or a building whose derived tables are not the resolved shape —
+  the Session falls back to the stateless `scarpa.sdk.commit` path and drops
+  the graph.
+- `src/edit_views.blood` (`scarpa.edit_views`): `ViewCache` for the seven
+  affected views — `instance_views`, `instance_list`, `type_schedule`,
+  `takeoff_schedule`, `materials_schedule`, `opening_schedule`,
+  `space_schedule`; `ViewCache.build` is the one-time from-scratch build;
+  `ViewCache.update(cache, building, digest, affected_ids)` recomputes only
+  the affected rows, using lean closed-form **element facts** for a
+  single-node `Extrusion` tree under a quarter-turn frame (9,832 rows of
+  spine-10k) with the real `quantities.element_report` as the fallback (49
+  host walls carrying opening cuts, profiles, height cells), and re-sums
+  every accumulation in the from-scratch order so each maintained view equals
+  the from-scratch function bit for bit (`==`).
+
+**Before → after (one host, quiet runs).** Frozen before: `bench … edits`
+three runs p95 206.6 / 217.4 / 220.2 ms (p50 183.2 / 200.1 / 184.8); per-kind
+edit-type p50 239.3 / p95 262.3 ms, move-instance p50 195.3 / p95 226.0 ms;
+breakdown design-hash-before 39.0, incremental-apply 61.3, validate-after-edit
+26.9, design-hash-after 50.5, full-rebuild 53.4 ms; control p50 209.7 / 238.1 /
+227.4 ms. The captain's back-to-back sweep re-ran the **main exe (`20f575e1`)**
+on the same quiet host the same day and reproduced the frozen picture: p95
+216.1 / 222.1 ms (p50 198.9 / 193.3), edit-type p50 208.1 / 197.2 p95 216.1 /
+236.1, move p50 166.6 / 182.1 p95 217.4 / 207.2, control p50 232.4 / 225.3,
+breakdown 42.7 / 58.4 / 35.8 / 44.8 (full-rebuild 49.6).
+
+After, unified tree `7535473` (`bench … edits`, three quiet runs — the views
+merge evidence run and the two sweep runs):
+
+| line (ms) | views evidence run | sweep run 1 | sweep run 2 |
+|---|---:|---:|---:|
+| mixed p50 / p95 | 12.3 / **33.8** | 18.4 / **44.0** | 13.6 / **41.6** |
+| edit-type p50 / p95 (9,542 affected) | 31.3 / **34.8** | 39.5 / **49.9** | 34.5 / **43.5** |
+| move-instance p50 / p95 (1 affected) | 10.9 / **12.3** | 11.5 / **18.4** | 10.1 / **13.6** |
+| full-rebuild control p50 | 214.4 | 224.5 | 232.5 |
+| design | `35b6dcd368a4` | `35b6dcd368a4` | `35b6dcd368a4` |
+
+Every run: design `35b6dcd368a4`, equals full rebuild: yes; first edit-type
+affected 9,542 instances, first move-instance 1; applied 20. Honest range
+across the three quiet runs: mixed p95 **33.8–44.0 ms** (p50 12.3–18.4),
+edit-type p95 **34.8–49.9 ms** (p50 31.3–39.5), move-instance p95
+**12.3–18.4 ms** (p50 10.1–11.5). The graph branch's own pass-4 `edits` runs
+(`8d1ac00`, `rq083-graph-2026-12-30.txt`) were load-limited (CPU 53–100 %):
+mixed p95 66.7 / 57.1 / 109.0 ms — recorded, not used here.
+
+**One `edit-type` line by line** (`bench … breakdown-session meet-partition
+length 4800000`, unified tree; the graph branch's quiet pass-4 run at
+`8d1ac00` on the same code path beside it):
+
+| phase (ms) | sweep run 1 | sweep run 2 | graph pass 4 run 1 |
+|---|---:|---:|---:|
+| `Session.open` (one-time: graph + piece cache + building clone) | 58.1 | 77.3 | 64.7 |
+| hash-before (session cached digest; no re-hash) | 0.0 | 0.0 | 0.0 |
+| dependents-derived (visited 9,542; 19,084 dependency reads) | 1.6 | 1.4 | 0.9 |
+| validate-records (edited types table whole + 9,542 instance records) | 0.6 | 0.9 | 0.9 |
+| derive-instances (9,542 instances) | 4.3 | 6.5 | 5.3 |
+| diff-encode (9,542 geometry rows encoded) | 13.7 | 14.6 | 12.8 |
+| validate-delta | 2.9 | 2.5 | 1.3 |
+| hash-after (cached buffer patched in place + one blake3) | 8.2 | 7.0 | 8.9 |
+| budget + stale-check | 0.0 | 0.0 | 0.0 |
+| install (differing rows moved into place, pieces updated) | 5.1 | 3.5 | 6.7 |
+| session bookkeeping | 0.2 | 0.3 | 0.2 |
+| **edit-type total** | **37.1** | **37.2** | **37.5** |
+| move-instance total (1 instance; hash-after 8.5 / 10.2 / 9.3 spliced + blake3) | 10.5 | 12.6 | 11.7 |
+
+All three: `fallback=no`; edit-type `affected 9542; changed ids 9542; new
+design 35b6dcd368a4; record 357939064cd4 -> 35b6dcd368a4`; move `affected 1;
+changed ids 1; new design 134e8923659b; record 35b6dcd368a4 -> 134e8923659b`.
+(The graph pass-4 run 2 and its edits runs were taken while the host was busy:
+run 2 totals 51.9 / 14.1 ms, recorded in `rq083-graph-2026-12-30.txt`.) The
+remaining edit-type cost is the 9,542-row geometry encode (12.8–14.6 ms), the
+blake3 over the 15.8 MB image (7–9 ms with the in-place patch), the row moves
+on install (3.5–6.7 ms) and the derive (4.3–6.5 ms).
+
+**The affected views** (`bench … views`, unified tree, four quiet runs — the
+two `rq083-views-merged-2026-12-30.txt` runs and the two sweep runs):
+
+| line (ms) | merged run 1 | merged run 2 | sweep run 1 | sweep run 2 |
+|---|---:|---:|---:|---:|
+| views-20 edit-type p50 / p95 (9,542 affected) | 12.1 / **16.1** | 11.2 / **14.4** | 12.5 / **14.7** | 10.5 / **13.6** |
+| views-20 move-instance p50 / p95 (1 affected) | 0.8 / **1.2** | 0.8 / **2.4** | 0.7 / **2.7** | 0.6 / **2.5** |
+| views-20 mixed p50 / p95 | 1.2 / 13.3 | 2.4 / 14.1 | 2.7 / 14.1 | 2.5 / 11.9 |
+| `Session.apply` inside the views run: edit-type p50 / p95 | 36.2 / 45.8 | 36.5 / 42.3 | 36.9 / 46.7 | 36.0 / 46.7 |
+| `Session.apply` inside the views run: move p50 / p95 | 11.0 / 13.9 | 10.9 / 15.3 | 11.0 / 13.3 | 10.8 / 12.8 |
+| `Session.open` (one-time) | 67.0 | 78.8 | 59.0 | 56.3 |
+| `ViewCache.build` (one-time, seven from-scratch views + facts cache) | 1407.1 | 1345.3 | 1448.6 | 1357.6 |
+
+Every run: facts-equality yes (9,881 rows: 9,832 lean + 49 fallback, all equal
+to `element_report` except the two geometry hashes); equality after the last
+edit-type and after the last move-instance: `instance_views=yes
+instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes
+spaces=yes all=yes`; `bench views-20 equality: all views equal from-scratch:
+yes`; cached digest matches session digest: yes. One `edit-type` views
+update: total 8.4–8.8 ms in the views-breakdown runs on the views branch
+(`96e5bc9`, `rq083-views-2026-12-30.txt`: classify 0.9, facts
+2.9, instance rows 1.7, takeoff 1.6, materials 1.4, spaces/openings/type
+schedule 0.0; about 0.3 µs per lean fact row). The earlier views-branch
+quiet runs before the merge (`rq083-views-2026-12-30.txt`, `96e5bc9`) read
+the same: edit-type p50 8.8–10.5 / p95 11.6–14.9 ms, move p50 0.8–0.9 / p95
+1.8–2.3 ms, `ViewCache.build` 1296–1435 ms.
+
+**Targets vs measured** (unified tree, quiet runs, one host's recording):
+
+- **Type edit ≤ 50 ms**: edit-type p95 **34.8 / 49.9 / 43.5 ms** (p50 31.3 /
+  39.5 / 34.5) — met in all three quiet `edits` runs; the worst (sweep run 1)
+  sits at the line (49.9 ms), not behind it. The views runs' `Session.apply`
+  edit-type p50 36.0–36.9 / p95 42.3–46.7 ms agree.
+- **10k-instance update ≤ 20 ms CPU: NOT met.** The edit-type total is p50
+  **31.3–39.5 ms** (`bench edits`) / **37.1–37.5 ms** (breakdown-session) and
+  p95 34.8–49.9 ms — about 1.6–2.5× the 20 ms budget. The line-by-line
+  breakdown above shows where it goes: geometry encode ≈ 13–15 ms, blake3 over
+  the 15.8 MB fingerprint ≈ 7–9 ms, row install ≈ 3.5–7 ms, derive ≈ 4–6.5 ms,
+  records + delta validation ≈ 3.4–3.5 ms (unified-tree runs).
+- **Wall edit → recompute → affected views ≤ 100 ms**: a move-instance of one
+  wall is `Session.apply` p50 **10.1–11.5 ms**, p95 12.3–18.4 ms, and the
+  affected views update is p95 **1.2–2.7 ms** (p50 0.6–0.8). An edit-type wall
+  edit (9,542 instances) is apply p95 34.8–49.9 ms plus views update p95
+  13.6–16.1 ms; the two legs measured separately in different runs, their p95
+  sum at its worst is 49.9 + 16.1 = 66.0 ms — inside 100 ms.
+- **Chief's reading — ≤ 100 ms p95 per edit**: mixed p95 **33.8 / 44.0 / 41.6
+  ms** (p50 12.3 / 18.4 / 13.6) — headroom ≥ 56 % (1 − 44.0/100).
+- The move-instance p95 ≤ 20 ms reading also holds: edit runs p95 12.3 / 18.4
+  / 13.6 ms; the views runs' `Session.apply` move p95 12.8–15.3 ms.
+
+**Boundaries stated plainly.**
+
+- The 20 ms leg covers the seven family/schedule views
+  (`instance_views`, `instance_list`, `type_schedule`, `takeoff_schedule`,
+  `materials_schedule`, `opening_schedule`, `space_schedule`) and needs
+  `Session.apply` first (the edit itself is tens of milliseconds, not 20 ms).
+  `quantities.element_report(s)` on the changed rows (the per-row geometry
+  mesh/volume hash: 0.025 ms per row, ≈ 248 ms for the 9,542 changed rows),
+  `scene.build_scene` (≈ 1.07 s) and `render.render_building` (≈ 13.7 s) are
+  the GPU/render side: measured floors, **not incrementally maintained**.
+- `edit-layer`, `edit-assembly` and `rename-building` stay on the stateless
+  `scarpa.sdk.commit` path and drop the graph (it is rebuilt on the next
+  `edit-type` / `move-instance`; `Session.open` one-time cost 56–79 ms in the
+  quiet runs here).
+- Adding or removing declarations (types, instances, materials, levels,
+  openings, spaces) changes the table shape: `ViewCache.update` refuses it
+  typed ("view cache stale") and a fresh `ViewCache.build` (≈ 1.3–1.4 s) is
+  needed; same-shape edits to tables outside the Session edit vocabulary are
+  not incremental either.
+- The element record `src/record.blood` (`scarpa.record`) stays unwired
+  (closed prototype, its cutover is its own step; the graph keys on declared
+  type/instance ids). Schema 7 unchanged, no file-format change, the 13 design
+  digests and the fixture pins unchanged. `scarpa.sdk.commit` remains the
+  stateless path, unchanged; `Session.apply` and `undo`/`redo` route
+  `edit-type`/`move-instance` (and their inverses) through the graph.
 
 **RQ-007 — undo and redo by named edit.** `bench … undo`: 10 rounds of apply /
 undo / redo / undo of one named edit (round 0 warm-up, rounds 1–9 timed);
