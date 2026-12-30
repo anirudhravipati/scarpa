@@ -34,8 +34,22 @@ numbers. The captain folds the final wording into `docs/performance.md`.
     rules with the opening host looked up in a map instead of the linear scan —
     additive, `validate_instances_at` unchanged), the derived fragment, the
     delta validation (`validate_delta`, below), the row diff against the slots,
-    the re-encoded replacement pieces and the new digest (one contiguous splice
-    of the cached buffer + one blake3). Nothing is mutated.
+    the re-encoded replacement pieces and the new digest. The digest comes
+    from the cached assembled fingerprint buffer in one of two ways:
+    - **same byte lengths** (every replacement piece has exactly the length
+      of the piece it replaces — the common numeric edit such as
+      4900000 -> 4800000, or a move that keeps the digit count): the cached
+      buffer is patched in place at the pieces' byte offsets, one
+      `std.hash.blake3` runs over it, and the old bytes are restored before
+      return (the graph stays untouched until `install_edit`, which applies
+      the same patch);
+    - **any length change** (e.g. 4800000 -> 12000000, z 0 -> 300000): a new
+      buffer is spliced from the cached pieces and hashed; the plan carries it
+      for `install_edit` to adopt.
+    Nothing on the graph or the building is mutated by `prepare_*`. The
+    replacement pairs are ordered by ascending piece index (`sort_replacements`)
+    before the splice or patch, because a full-derive edit can change rows in
+    both geometry and openings, which are separate table sections.
   - Two derive/diff modes:
     - **Geometry-only** (Wall / Column / Slab numeric parameter edit, every
       affected instance of those kinds, none hosting an opening):
@@ -50,14 +64,20 @@ numbers. The captain folds the final wording into `docs/performance.md`.
       the invariants are documented at the diff and at `type_edit_head`.
     - **Full derive** (Opening edits, any edit touching a wall that hosts
       openings, move-instance): `scarpa.families.derive_instances` of the
-      affected host groups; geometry and openings rows are compared by `Eq`
-      (changed ids identical to `changed_instance_ids`), the other derived
-      tables by row count under the same invariants.
+      affected host groups; the new geometry and openings rows are each
+      encoded once and the encoded piece string is compared with the cached
+      piece (the piece is the row's canonical JSON encoding, so a row differs
+      exactly when its piece differs: changed ids stay identical to
+      `changed_instance_ids`, with no field-by-field struct compare), and the
+      other derived tables are checked by row count under the same
+      invariants. The encoded string is kept as the replacement piece.
   - `install_edit` moves the differing rows into place (`std.mem.replace`,
     fragment consumed with `move`), updates the declared type row (edit-type)
-    or declared instance row (move), substitutes the re-encoded pieces, adopts
-    the spliced buffer (recomputing piece offsets when a replacement changed a
-    piece's byte length), and the new digest.
+    or declared instance row (move), substitutes the re-encoded pieces,
+    patches the cached buffer in place (same-length edits) or adopts the
+    spliced buffer (recomputing piece offsets when a replacement changed a
+    piece's byte length), and stores the new digest. Rows and records are
+    moved, never cloned.
   - `enforce_budget` reproduces `scarpa.sdk.enforce_budget` on the candidate
     (entities, component records, first recipe-node overrun in table order).
   - Fallback to the stateless path when the delta rules cannot be proven: a
@@ -107,9 +127,11 @@ is not provable take the legacy path.
 
 Raw evidence: `examples/spine/rq083-graph-2026-12-30.txt` (pass 1 at base
 20f575e; pass 2 in a working tree, partly load-limited; pass 3 at commit
-89446b6 on a quiet host; pass 3 addendum two more edits runs on a quiet host).
-`gpu_use.ps1` said GPU QUIET before and after every pass-3 block; the
-CPU-load column is recorded beside each block.
+89446b6 on a quiet host; pass 3 addendum two more edits runs on a quiet host;
+pass 4 at 8d1ac00: one quiet breakdown-session run, then a clean retry block).
+`gpu_use.ps1` said GPU QUIET before and after every block; the CPU-load
+column is recorded beside each block. A block whose recorded load is ≥ 50 %
+is load-limited and is reported as such, not as a claim.
 
 ### `bench … graphinfo` (spine-10k)
 
@@ -138,6 +160,57 @@ time 132 ms is load-limited and is not a claim; the counts are structural.)
 | session bookkeeping | 0.2 | 0.2 |
 | **edit-type total** | **51.6** | **49.1** |
 | move-instance: hash-after / install / total (1 instance) | 11.9 / 0.9 / **14.3** | 11.5 / 3.0 / **18.2** |
+
+### Pass 4 at 8d1ac00 (in-place fingerprint patch + encode-first diff)
+
+`breakdown-session meet-partition length 4800000`, quiet run (cpu_load 6 %
+before, 3 % after; GPU QUIET before and after):
+
+| phase (ms) | pass 3 (run 1 / run 2) | pass 4 quiet run |
+|---|---:|---:|
+| Session.open (one-time) | ~95 / ~98 | 64.7 |
+| dependents-derived | 1.3 / 1.6 | 0.9 |
+| validate-records | 1.0 / 1.5 | 0.9 |
+| derive-instances (geometry-only) | 10.1 / 7.4 | 5.3 |
+| diff-encode (9,542 geometry rows encoded once, compared as piece strings) | 19.5 / 16.4 | 12.8 |
+| validate-delta | 2.9 / 1.6 | 1.3 |
+| hash-after | 11.7 / 13.0 | **8.9** (patched the cached buffer in place + one blake3) |
+| budget + stale check | 0.0 / 0.0 | 0.0 |
+| install | 4.5 / 6.9 | 6.7 |
+| session bookkeeping | 0.2 / 0.2 | 0.2 |
+| **edit-type total** | **51.6 / 49.1** | **37.5** |
+| move-instance: hash-after / install / total | 11.9 / 0.9 / 14.3 — 11.5 / 3.0 / 18.2 | 9.3 (spliced: z 0 -> 300000 changes digit count) / 1.2 / **11.7** |
+
+The other pass-4 breakdown-session run and all three pass-4 `edits` runs in
+that block ran with another worker's process at 53–100 % CPU load
+(cpu_load_pct 100 / 100 / 53 before) and are load-limited: edit-type p95
+68–110 ms, move p95 19–49 ms, control p50 244–416 ms; they are recorded in
+the evidence file and not claimed. The pass-4 clean retry block (after the
+host was released) is the claim:
+
+Clean retry block on the host released by the captain (head 8d1ac00, GPU
+QUIET before and after every run, `gpu_use.ps1` exit 0):
+
+- clean run 1 (cpu_load 0 % before, 1 % after; one unrelated `blood test`
+  process from the views worker exited during the run): mixed p50 **13.7** /
+  p95 **39.4** ms; edit-type p50 **34.0** / p95 **40.1**; move-instance p50
+  **11.3** / p95 **13.7**; full-rebuild control p50 233.1 ms.
+- clean run 2 (cpu_load 3 % before, 0 % after): mixed p50 **12.5** / p95
+  **37.8** ms; edit-type p50 **33.6** / p95 **41.8**; move-instance p50 **10.3**
+  / p95 **12.5**; control p50 228.6 ms.
+
+<!-- PASS4_CLEAN_RUN3 -->
+
+Pass 4 against the RQ-083 targets: edit-type p95 40–42 ms (target ≤ 50 ms,
+comfortably under; p50 33–34 ms), move-instance p95 12–14 ms (target ≤ 20 ms),
+20-edit mixed p95 38–39 ms (target ≤ 100 ms; margin target ≤ 85 ms met by
+more than 2×). Equality unchanged: `edits-20 design 35b6dcd368a4 (equals full
+rebuild: yes); first edit-type affected instances 9542; first move-instance
+affected instances 1; applied 20`. A first quiet-watcher attempt at 17:28
+recorded `SKIPPED` (host at 57–100 % from other workers' tests); no timing
+was taken there. For the record, the captain's separate sweep of the unified
+PR tree (same code merged) measured mixed p95 44.0 / 41.6 ms, edit-type p95
+49.9 / 43.5, move p95 18.4 / 13.6.
 
 `affected 9542; changed ids 9542; new design 35b6dcd368a4` (edit-type);
 `affected 1; changed ids 1; new design 134e8923659b` (move-instance).
@@ -169,7 +242,7 @@ Against the RQ-083 record's targets on a quiet host: edit-type ≈ 49–52 ms
 p95 ≤ 17 ms (target ≤ 20 ms), 20-edit mixed p95 45–52 ms (target ≤ 100 ms,
 margin target ≤ 85 ms met).
 
-## Tests (`tests/edit_graph_tests.blood`, 11 tests) and what they prove
+## Tests (`tests/edit_graph_tests.blood`, 12 tests) and what they prove
 
 - Digest equality: `EditGraph.build`'s digest equals `Building.design_hash()`
   on ten committed fixtures (spine-10k, office-archetype-families,
@@ -189,6 +262,15 @@ margin target ≤ 85 ms met).
   override-shielded opening stays off affected_ids.
 - Geometry-only diff: a wall instance with its own `length_um` override stays
   off `affected_ids`, and an edit to the current value changes nothing.
+- In-place patch vs splice (pass 4): an equal-length edit (4900000 -> 4800000)
+  and an equal-length move (dy 100000 on scale-part-000001) take the in-place
+  patch path (`patched_in_place`, no new buffer) and their digest equals the
+  full rebuild; a length-changing edit (4800000 -> 12000000) and move
+  (dz 300000) take the splice path and equal the full rebuild; `prepare_*`
+  leaves the graph unchanged (digest and 15,817,347-byte buffer intact) after
+  each; a session chain of equal / length-changing edits and moves (and back)
+  equals the full rebuild at every step with `session.graph.digest ==
+  design_hash`.
 - Error parity: 12 invalid edits on spine-10k, 12 on the families example and
   2 on ordinary-house fail through `Session.apply` and `sdk.commit` with the
   identical typed error text; a no-op edit leaves the digest unchanged, lists
@@ -212,8 +294,14 @@ Existing `tests/spine_edit_tests.blood` (4 tests) pass unchanged — the literal
 
 - `edit-layer`, `edit-assembly`, `rename-building` remain on the stateless SDK
   path (the graph is dropped and rebuilt on the next graph-path edit).
-- Remaining edit-type floor: encoding 9,542 geometry rows (~13–16 ms) and the
-  spliced-buffer copy + blake3 (~12 ms). Next lever if needed: an in-place
-  patch of the cached buffer when every replacement keeps its byte length
-  (would need the digest computed at install rather than in `prepare`).
+- Remaining irreducible parts of the edit-type path on spine-10k (quiet
+  pass-4 breakdown, total 37.5 ms): deriving the 9,542 new geometry rows with
+  the same builders the full derive uses (~5–10 ms); encoding the 9,542
+  changed rows to canonical JSON, 4.8 MB (~13–16 ms); blake3 over the
+  15.8 MB fingerprint buffer (~7.8 ms, plus ~1 ms to patch the buffer in
+  place); install, i.e. swapping 9,542 rows into the tables and 9,542 piece
+  strings in the cache (~5–7 ms); records/types validation, delta validation
+  and budget (~3–4 ms). The row encoding and the blake3 over the whole image
+  are fixed by the fingerprint format (row skipping would need a different
+  hashed format); the rest is row moves.
 - Affected *views* (≤ 20 ms) are the views worker's branch, not this one.
