@@ -1,0 +1,20 @@
+/// Phase 10 viewer window (RQ-037, RQ-142, RQ-181): the interactive handler
+/// and the headless scripted runner. Blood owns the session and every
+/// camera/input decision (`viewer_session.apply_input`); the Rust window host
+/// (`viewer/src/window.rs`) pumps raw events and paints. Contract:
+/// docs/phase10-window-contract.md.
+namespace scarpa.viewer_window
+
+extern service ViewerWindow {
+    fn open(request: [u8], scene: [u8]) -> i32 = "scarpa_viewer_window_open"
+    fn poll(mut buf: [u8], cap: u32) -> i32 = "scarpa_viewer_window_poll"
+    fn frame_begin(mut buf: [u8], cap: u32) -> i32 = "scarpa_viewer_window_frame_begin"
+    fn paint(request: [u8], target: i32) -> i32 = "scarpa_viewer_window_paint"
+    fn shot(png_path: [u8], sidecar_path: [u8], meta: [u8]) -> i32 = "scarpa_viewer_window_shot"
+    fn close() -> i32 = "scarpa_viewer_window_close"
+}
+
+/// The interactive-window refusal reason while the host is a skeleton.
+pub fn not_built_reason() -> str {
+    "interactive viewer window not implemented yet (the capture path is available: scarpa view BUILDING --capture-png OUT.png --state STATE.json)"
+}

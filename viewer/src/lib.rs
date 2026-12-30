@@ -23,6 +23,7 @@ mod render;
 mod request;
 mod scn1;
 mod text;
+mod window;
 
 use camera::{Projector, Projection};
 use render::{gpu_pick_at, RenderFailure};
