@@ -4153,7 +4153,9 @@ def main():
             faulthandler.dump_traceback(file=sys.stderr)
             sys.stderr.write('design-eval: watchdog %d s expired; exiting 3\n' % args.watchdog)
             os._exit(3)
-        threading.Timer(args.watchdog, _watchdog_fire).start()
+        _wd = threading.Timer(args.watchdog, _watchdog_fire)
+        _wd.daemon = True  # a non-daemon Timer would keep the interpreter alive until it fired
+        _wd.start()
     if args.only_list:
         for cid in ALL_CHECK_IDS:
             print('%-17s %s' % (cid, ' '.join(CHECK_STAGES[cid])))
