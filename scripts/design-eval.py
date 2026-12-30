@@ -3582,53 +3582,54 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     # target. The RQ-171 targets are recorded as measured booleans; they are
     # not asserted as pass/fail checks. Not built: streamed SCN1 chunks.
     if needed is None or need('viewer-rq171'):
-        try:
-            frame_bench = None
-            bench_lib2 = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(exe)), 'scarpa_viewer.dll'))
-            bench_lib2.scarpa_viewer_bench.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
-            bench_lib2.scarpa_viewer_bench.restype = ctypes.c_int
-            frame_path = os.path.join(out, 'viewer', 'frame-bench-rq171.json')
-            frame_spec = {'schema': 'scarpa.view.bench/1', 'mode': 'frame', 'adapter': 'gpu',
-                          'instances': [10000, 83334, 100000, 416667], 'width': 1600, 'height': 1000,
-                          'frames': 60, 'warmup': 10, 'out': frame_path}
-            frame_payload = json.dumps(frame_spec).encode('utf-8')
-            frame_rc = bench_lib2.scarpa_viewer_bench(frame_payload, len(frame_payload))
-            if frame_rc == 0 and os.path.exists(frame_path):
-                with open(frame_path, 'r', encoding='utf-8') as fh:
-                    frame_bench = json.load(fh)
-            rows = (frame_bench or {}).get('rows') or []
-            targets = {'1M_triangles_p95_ms': 16.667, '5M_triangles_p95_ms': 33.0,
-                       '100k_instances_draw_calls': 50, '10k_first_frame_ms': 1000.0}
-            measured = {'1M_triangles_p95_ms': None, '5M_triangles_p95_ms': None,
-                        '100k_instances_draw_calls': None, '10k_first_frame_ms': None}
-            row_by_inst = {r.get('instances'): r for r in rows}
-            r1m = row_by_inst.get(83334)
-            if r1m is not None and r1m.get('frame_p95_ms') is not None:
-                measured['1M_triangles_p95_ms'] = {'value_ms': r1m.get('frame_p95_ms'),
-                                                   'met': r1m.get('frame_p95_ms') <= targets['1M_triangles_p95_ms']}
-            r5m = row_by_inst.get(416667)
-            if r5m is not None and r5m.get('frame_p95_ms') is not None:
-                measured['5M_triangles_p95_ms'] = {'value_ms': r5m.get('frame_p95_ms'),
-                                                   'met': r5m.get('frame_p95_ms') <= targets['5M_triangles_p95_ms']}
-            r100k = row_by_inst.get(100000)
-            if r100k is not None and r100k.get('draw_calls') is not None:
-                measured['100k_instances_draw_calls'] = {'value': r100k.get('draw_calls'),
-                                                         'met': r100k.get('draw_calls') <= targets['100k_instances_draw_calls']}
-            r10k = row_by_inst.get(10000)
-            if r10k is not None and r10k.get('first_frame_ms') is not None:
-                measured['10k_first_frame_ms'] = {'value_ms': r10k.get('first_frame_ms'),
-                                                  'load_to_first_frame_ms': r10k.get('load_to_first_frame_ms'),
-                                                  'met': r10k.get('first_frame_ms') <= targets['10k_first_frame_ms']}
-            viewer['artefacts']['RQ-171'] = {
-                'bench': frame_bench,
-                'thresholds': targets,
-                'measured': measured,
-                'built': 'instanced draws per type, 1-2 pre-tessellated LOD shells per Scene type (1 for a box item, 2 for a larger item: exact shell + AABB box - coarse: a 32-sided cylinder becomes its box below a 48 px diameter; the synthetic bench cylinder type has 3) at projected-pixel thresholds 48 px / 12 px, CPU AABB cull first; compute compaction + indirect draws above the measured 3 000 000-instance threshold (bench-gpucull: CPU cull p50 first exceeds 16.7 ms at 3M instances; largest within budget 2.5M)',
-                'not_built': 'streamed SCN1 chunks',
-                'note': 'RQ-171 targets are recorded as measured, not asserted as a check; golden clause met for the exact instanced shell - 17 goldens unchanged (0 px), 7 of them draw instanced types (S1, S5, S6, S7, both S13 states, E1; the other 10 have instanced_types: 0); LOD shells are an approximation, not golden-covered, and no golden state selects a coarser shell; the measured[*].met booleans are host-load sensitive (5M row 21.054 ms p95 here, met; a review run on a contended host recorded 45.9 ms p95, not met - a caution noted in review, not a run recorded in the repo); see docs/phase10-viewer.md sections 6-8',
-            }
-        except Exception as exc:  # noqa: BLE001 — recorded as an artefact, never a check result
-            viewer['artefacts']['RQ-171'] = {'error': str(exc)}
+        with timed(sections, 'viewer_rq171'):
+            try:
+                frame_bench = None
+                bench_lib2 = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(exe)), 'scarpa_viewer.dll'))
+                bench_lib2.scarpa_viewer_bench.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+                bench_lib2.scarpa_viewer_bench.restype = ctypes.c_int
+                frame_path = os.path.join(out, 'viewer', 'frame-bench-rq171.json')
+                frame_spec = {'schema': 'scarpa.view.bench/1', 'mode': 'frame', 'adapter': 'gpu',
+                              'instances': [10000, 83334, 100000, 416667], 'width': 1600, 'height': 1000,
+                              'frames': 60, 'warmup': 10, 'out': frame_path}
+                frame_payload = json.dumps(frame_spec).encode('utf-8')
+                frame_rc = bench_lib2.scarpa_viewer_bench(frame_payload, len(frame_payload))
+                if frame_rc == 0 and os.path.exists(frame_path):
+                    with open(frame_path, 'r', encoding='utf-8') as fh:
+                        frame_bench = json.load(fh)
+                rows = (frame_bench or {}).get('rows') or []
+                targets = {'1M_triangles_p95_ms': 16.667, '5M_triangles_p95_ms': 33.0,
+                           '100k_instances_draw_calls': 50, '10k_first_frame_ms': 1000.0}
+                measured = {'1M_triangles_p95_ms': None, '5M_triangles_p95_ms': None,
+                            '100k_instances_draw_calls': None, '10k_first_frame_ms': None}
+                row_by_inst = {r.get('instances'): r for r in rows}
+                r1m = row_by_inst.get(83334)
+                if r1m is not None and r1m.get('frame_p95_ms') is not None:
+                    measured['1M_triangles_p95_ms'] = {'value_ms': r1m.get('frame_p95_ms'),
+                                                       'met': r1m.get('frame_p95_ms') <= targets['1M_triangles_p95_ms']}
+                r5m = row_by_inst.get(416667)
+                if r5m is not None and r5m.get('frame_p95_ms') is not None:
+                    measured['5M_triangles_p95_ms'] = {'value_ms': r5m.get('frame_p95_ms'),
+                                                       'met': r5m.get('frame_p95_ms') <= targets['5M_triangles_p95_ms']}
+                r100k = row_by_inst.get(100000)
+                if r100k is not None and r100k.get('draw_calls') is not None:
+                    measured['100k_instances_draw_calls'] = {'value': r100k.get('draw_calls'),
+                                                             'met': r100k.get('draw_calls') <= targets['100k_instances_draw_calls']}
+                r10k = row_by_inst.get(10000)
+                if r10k is not None and r10k.get('first_frame_ms') is not None:
+                    measured['10k_first_frame_ms'] = {'value_ms': r10k.get('first_frame_ms'),
+                                                      'load_to_first_frame_ms': r10k.get('load_to_first_frame_ms'),
+                                                      'met': r10k.get('first_frame_ms') <= targets['10k_first_frame_ms']}
+                viewer['artefacts']['RQ-171'] = {
+                    'bench': frame_bench,
+                    'thresholds': targets,
+                    'measured': measured,
+                    'built': 'instanced draws per type, 1-2 pre-tessellated LOD shells per Scene type (1 for a box item, 2 for a larger item: exact shell + AABB box - coarse: a 32-sided cylinder becomes its box below a 48 px diameter; the synthetic bench cylinder type has 3) at projected-pixel thresholds 48 px / 12 px, CPU AABB cull first; compute compaction + indirect draws above the measured 3 000 000-instance threshold (bench-gpucull: CPU cull p50 first exceeds 16.7 ms at 3M instances; largest within budget 2.5M)',
+                    'not_built': 'streamed SCN1 chunks',
+                    'note': 'RQ-171 targets are recorded as measured, not asserted as a check; golden clause met for the exact instanced shell - 17 goldens unchanged (0 px), 7 of them draw instanced types (S1, S5, S6, S7, both S13 states, E1; the other 10 have instanced_types: 0); LOD shells are an approximation, not golden-covered, and no golden state selects a coarser shell; the measured[*].met booleans are host-load sensitive (5M row 21.054 ms p95 here, met; a review run on a contended host recorded 45.9 ms p95, not met - a caution noted in review, not a run recorded in the repo); see docs/phase10-viewer.md sections 6-8',
+                }
+            except Exception as exc:  # noqa: BLE001 — recorded as an artefact, never a check result
+                viewer['artefacts']['RQ-171'] = {'error': str(exc)}
 
     for r in viewer['states']:
         viewer_row = {
@@ -3921,308 +3922,314 @@ def main():
                      '>= 2.5 mm', '0 mm', min_sheet_font >= 2.499, 'metrics/text-fit.json')
 
     if need('contrast'):
-        # --- 4. contrast tokens (EV-C / CO-2 / CO-4)
-        bg_sheet, bg_panel, bg_diag, bg_cell = '#FBFAF7', '#FBFAF7', '#F1EEE7', '#FFFFFF'
-        text_tokens = {'#1B222A': '#1B222A', '#4B5560': '#4B5560'}
-        text_fail = []
-        min_text_ratio = 99.0
-        for name, col in text_tokens.items():
-            for bg in (bg_sheet, bg_diag, bg_cell):
-                r = contrast(col, bg)
-                min_text_ratio = min(min_text_ratio, r)
-                if r < 4.5:
-                    text_fail.append({'token': name, 'bg': bg, 'ratio': round(r, 2)})
-        # structural non-text stroke tokens: every distinct stroke colour in the
-        # regenerated SVGs that is not also used as a polygon/rect fill of the
-        # same element family (fill-seam strokes carry the fill colour).
-        stroke_colours = {}
-        fill_colours = set()
-        for path in svg_files:
-            s = open(path, encoding='utf-8').read()
-            for m in re.finditer(r'(?:fill)="(#[0-9A-Fa-f]{6})"', s):
-                fill_colours.add(m.group(1).upper())
-            for m in re.finditer(r'stroke="(#[0-9A-Fa-f]{6})"', s):
-                c = m.group(1).upper()
-                stroke_colours[c] = stroke_colours.get(c, 0) + 1
-        structural = {c: n for c, n in stroke_colours.items() if c not in fill_colours}
-        struct_fail = []
-        min_struct = 99.0
-        struct_rows = []
-        for c, n in sorted(structural.items()):
-            worst = min(contrast(c, bg_sheet), contrast(c, bg_diag), contrast(c, bg_cell))
-            struct_rows.append({'colour': c, 'count': n, 'min_ratio': round(worst, 2)})
-            min_struct = min(min_struct, worst)
-            if worst < 3.0:
-                struct_fail.append({'colour': c, 'ratio': round(worst, 2)})
-        with open(os.path.join(out, 'metrics', 'contrast.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'text_min_ratio': round(min_text_ratio, 2), 'text_failures': text_fail,
-                       'structural_min_ratio': round(min_struct, 2), 'structural_tokens': struct_rows,
-                       'structural_failures': struct_fail,
-                       'palette_fill_count': len(fill_colours)}, fh, indent=1)
-        counts_check(checks, 'EV-C-text', 'EV-C / CO-1 text contrast',
-                     'minimum text token contrast against its backgrounds %.2f:1' % min_text_ratio,
-                     '>= 4.5:1', '0', not text_fail, 'metrics/contrast.json')
-        counts_check(checks, 'CO-2', 'EV-C / CO-2 non-text structural contrast',
-                     'minimum structural stroke contrast %.2f:1 over %d structural colours (%s)' % (
-                         min_struct, len(structural), ', '.join(sorted(structural))[:120]),
-                     '>= 3:1', '0', not struct_fail, 'metrics/contrast.json')
+        with timed(sections, 'contrast'):
+            # --- 4. contrast tokens (EV-C / CO-2 / CO-4)
+            bg_sheet, bg_panel, bg_diag, bg_cell = '#FBFAF7', '#FBFAF7', '#F1EEE7', '#FFFFFF'
+            text_tokens = {'#1B222A': '#1B222A', '#4B5560': '#4B5560'}
+            text_fail = []
+            min_text_ratio = 99.0
+            for name, col in text_tokens.items():
+                for bg in (bg_sheet, bg_diag, bg_cell):
+                    r = contrast(col, bg)
+                    min_text_ratio = min(min_text_ratio, r)
+                    if r < 4.5:
+                        text_fail.append({'token': name, 'bg': bg, 'ratio': round(r, 2)})
+            # structural non-text stroke tokens: every distinct stroke colour in the
+            # regenerated SVGs that is not also used as a polygon/rect fill of the
+            # same element family (fill-seam strokes carry the fill colour).
+            stroke_colours = {}
+            fill_colours = set()
+            for path in svg_files:
+                s = open(path, encoding='utf-8').read()
+                for m in re.finditer(r'(?:fill)="(#[0-9A-Fa-f]{6})"', s):
+                    fill_colours.add(m.group(1).upper())
+                for m in re.finditer(r'stroke="(#[0-9A-Fa-f]{6})"', s):
+                    c = m.group(1).upper()
+                    stroke_colours[c] = stroke_colours.get(c, 0) + 1
+            structural = {c: n for c, n in stroke_colours.items() if c not in fill_colours}
+            struct_fail = []
+            min_struct = 99.0
+            struct_rows = []
+            for c, n in sorted(structural.items()):
+                worst = min(contrast(c, bg_sheet), contrast(c, bg_diag), contrast(c, bg_cell))
+                struct_rows.append({'colour': c, 'count': n, 'min_ratio': round(worst, 2)})
+                min_struct = min(min_struct, worst)
+                if worst < 3.0:
+                    struct_fail.append({'colour': c, 'ratio': round(worst, 2)})
+            with open(os.path.join(out, 'metrics', 'contrast.json'), 'w', encoding='utf-8') as fh:
+                json.dump({'text_min_ratio': round(min_text_ratio, 2), 'text_failures': text_fail,
+                           'structural_min_ratio': round(min_struct, 2), 'structural_tokens': struct_rows,
+                           'structural_failures': struct_fail,
+                           'palette_fill_count': len(fill_colours)}, fh, indent=1)
+            counts_check(checks, 'EV-C-text', 'EV-C / CO-1 text contrast',
+                         'minimum text token contrast against its backgrounds %.2f:1' % min_text_ratio,
+                         '>= 4.5:1', '0', not text_fail, 'metrics/contrast.json')
+            counts_check(checks, 'CO-2', 'EV-C / CO-2 non-text structural contrast',
+                         'minimum structural stroke contrast %.2f:1 over %d structural colours (%s)' % (
+                             min_struct, len(structural), ', '.join(sorted(structural))[:120]),
+                         '>= 3:1', '0', not struct_fail, 'metrics/contrast.json')
 
     if need('fidelity'):
-        # --- 4b. renderer fragment fidelity [P9-15] (faults A/B/C)
-        def ink_lines(svg):
-            out = []
-            for m in re.finditer(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#20262C" stroke-width="([\d.]+)"', svg):
-                out.append((float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), float(m.group(5))))
-            return out
+        with timed(sections, 'fidelity'):
+            # --- 4b. renderer fragment fidelity [P9-15] (faults A/B/C)
+            def ink_lines(svg):
+                out = []
+                for m in re.finditer(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#20262C" stroke-width="([\d.]+)"', svg):
+                    out.append((float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), float(m.group(5))))
+                return out
 
-        def column_check(svg, x_left, x_right, y_top, y_bottom):
-            # (A) a round tessellated column: inside its bbox only the two
-            # silhouette lines run vertically; no interior facet seam.
-            inner = 0
-            sil = 0
-            for (x1, y1, x2, y2, w) in ink_lines(svg):
-                if abs(x1 - x2) < 0.05 and abs(y2 - y1) > 20.0:
-                    lo, hi = min(y1, y2), max(y1, y2)
-                    if lo < y_bottom - 5 and hi > y_top + 5:
-                        if abs(x1 - x_left) < 0.05 or abs(x1 - x_right) < 0.05:
-                            sil += 1
-                        elif x_left + 0.1 < x1 < x_right - 0.1:
-                            inner += 1
-            return sil, inner
+            def column_check(svg, x_left, x_right, y_top, y_bottom):
+                # (A) a round tessellated column: inside its bbox only the two
+                # silhouette lines run vertically; no interior facet seam.
+                inner = 0
+                sil = 0
+                for (x1, y1, x2, y2, w) in ink_lines(svg):
+                    if abs(x1 - x2) < 0.05 and abs(y2 - y1) > 20.0:
+                        lo, hi = min(y1, y2), max(y1, y2)
+                        if lo < y_bottom - 5 and hi > y_top + 5:
+                            if abs(x1 - x_left) < 0.05 or abs(x1 - x_right) < 0.05:
+                                sil += 1
+                            elif x_left + 0.1 < x1 < x_right - 0.1:
+                                inner += 1
+                return sil, inner
 
-        elevation = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-elevation.svg'), encoding='utf-8').read()
-        axo = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-axonometric.svg'), encoding='utf-8').read()
-        # column c in the elevation: timber x 487.46..494.88, y 399.6..473.8
-        col_sil, col_inner = column_check(elevation, 487.46, 494.88, 399.6, 473.81)
+            elevation = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-elevation.svg'), encoding='utf-8').read()
+            axo = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-axonometric.svg'), encoding='utf-8').read()
+            # column c in the elevation: timber x 487.46..494.88, y 399.6..473.8
+            col_sil, col_inner = column_check(elevation, 487.46, 494.88, 399.6, 473.81)
 
-        def stub_check(svg):
-            # (B) the clip-seam regression at x = 226.37: only the genuine 8.47 px
-            # source edge (406.60..415.07) may be stroked there; the old SVG also
-            # stroked the 375.13..406.60 clip seam (twice).
-            n = 0
-            bad = 0
-            for (x1, y1, x2, y2, w) in ink_lines(svg):
-                if abs(x1 - 226.37) < 0.05 and abs(x2 - 226.37) < 0.05:
-                    n += 1
-                    lo, hi = min(y1, y2), max(y1, y2)
-                    if lo < 406.55 or hi > 415.12:
-                        bad += 1
-            return n, bad
+            def stub_check(svg):
+                # (B) the clip-seam regression at x = 226.37: only the genuine 8.47 px
+                # source edge (406.60..415.07) may be stroked there; the old SVG also
+                # stroked the 375.13..406.60 clip seam (twice).
+                n = 0
+                bad = 0
+                for (x1, y1, x2, y2, w) in ink_lines(svg):
+                    if abs(x1 - 226.37) < 0.05 and abs(x2 - 226.37) < 0.05:
+                        n += 1
+                        lo, hi = min(y1, y2), max(y1, y2)
+                        if lo < 406.55 or hi > 415.12:
+                            bad += 1
+                return n, bad
 
-        stub_n, stub_bad = stub_check(axo)
+            stub_n, stub_bad = stub_check(axo)
 
-        def fill_seam_check(svg, floor):
-            # (C) every polygon carries fill-coloured stroke at >= the face weight
-            ok = True
-            count = 0
-            for m in re.finditer(r'<polygon points="[^"]+" fill="(#[0-9A-Fa-f]{6})" stroke="(#[0-9A-Fa-f]{6})" stroke-width="([\d.]+)"', svg):
-                count += 1
-                if m.group(1).upper() != m.group(2).upper() or float(m.group(3)) < floor - 0.001:
-                    ok = False
-            return ok, count
+            def fill_seam_check(svg, floor):
+                # (C) every polygon carries fill-coloured stroke at >= the face weight
+                ok = True
+                count = 0
+                for m in re.finditer(r'<polygon points="[^"]+" fill="(#[0-9A-Fa-f]{6})" stroke="(#[0-9A-Fa-f]{6})" stroke-width="([\d.]+)"', svg):
+                    count += 1
+                    if m.group(1).upper() != m.group(2).upper() or float(m.group(3)) < floor - 0.001:
+                        ok = False
+                return ok, count
 
-        elev_seam_ok, elev_polys = fill_seam_check(elevation, 0.9)
-        sheet_svg = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.svg'), encoding='utf-8').read()
-        sheet_seam_ok, sheet_polys = fill_seam_check(sheet_svg, 0.25)
+            elev_seam_ok, elev_polys = fill_seam_check(elevation, 0.9)
+            sheet_svg = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.svg'), encoding='utf-8').read()
+            sheet_seam_ok, sheet_polys = fill_seam_check(sheet_svg, 0.25)
 
-        # positive controls: synthetic documents that must be caught
-        control_col = ('<line x1="487.46" y1="399.6" x2="487.46" y2="473.8" stroke="#20262C" stroke-width="0.9"/>'
-                       '<line x1="494.88" y1="399.6" x2="494.88" y2="473.8" stroke="#20262C" stroke-width="0.9"/>'
-                       '<line x1="491.00" y1="399.6" x2="491.00" y2="473.8" stroke="#20262C" stroke-width="0.9"/>')
-        c_sil, c_inner = column_check(control_col, 487.46, 494.88, 399.6, 473.81)
-        control_stub = '<line x1="226.37" y1="375.13" x2="226.37" y2="406.60" stroke="#20262C" stroke-width="0.9"/>'
-        cs_n, cs_bad = stub_check(control_stub)
-        control_seam = '<polygon points="0,0 1,0 1,1" fill="#5B8FC7" stroke="#5B8FC7" stroke-width="0.5"/>'
-        c_seam_ok, _ = fill_seam_check(control_seam, 0.9)
-        controls = {'column_facet_seams_caught': c_inner == 1 and c_sil == 2, 'clip_seam_stub_caught': cs_bad == 1,
-                    'light_fill_seam_caught': not c_seam_ok}
-        # ink contrast over every fill colour drawn
-        palette16 = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#B07AA1', '#76B7B2', '#D9B41F', '#9C755F',
-                     '#7F9F3A', '#D37295', '#5B8FC7', '#C25B2A', '#8E7CC3', '#2F8E8E', '#B6992D', '#A4576E']
-        min_ink_contrast = min(contrast('#20262C', f) for f in palette16)
-        fid = {'column_silhouettes': col_sil, 'column_interior_seams': col_inner,
-               'clip_stub_lines_at_226_37': stub_n, 'clip_stub_out_of_source_extent': stub_bad,
-               'elevation_fill_seams_ok': elev_seam_ok, 'elevation_polygons': elev_polys,
-               'sheet_fill_seams_ok': sheet_seam_ok, 'sheet_polygons': sheet_polys,
-               'min_ink_vs_fill_contrast': round(min_ink_contrast, 2), 'controls': controls}
-        ok15 = (col_sil == 2 and col_inner == 0 and stub_n == 1 and stub_bad == 0 and elev_seam_ok and sheet_seam_ok
-                and min_ink_contrast >= 3.0 and all(controls.values()))
-        with open(os.path.join(out, 'metrics', 'fragment-fidelity.json'), 'w', encoding='utf-8') as fh:
-            json.dump(fid, fh, indent=1)
-        counts_check(checks, 'P9-15', 'P9-15 renderer fragment fidelity (A facet seams, B clip seams, C fill-seam weights)',
-                     'ordinary-house elevation round timber column (x 487.46..494.88): %d silhouette lines, %d interior facet seams; ordinary-house axonometric at x=226.37: %d ink line(s), %d outside the 8.47 px source edge; fill-seam strokes at face weight: elevation %s (%d polygons), sheet %s (%d polygons); min ink-vs-fill contrast %.2f:1; positive controls: facet seam %s, clip stub %s, light fill seam %s' % (
-                         col_sil, col_inner, stub_n, stub_bad, elev_seam_ok, elev_polys, sheet_seam_ok, sheet_polys,
-                         min_ink_contrast, controls['column_facet_seams_caught'], controls['clip_seam_stub_caught'],
-                         controls['light_fill_seam_caught']),
-                     'zero stroked facet seams inside the curved column (silhouettes only), zero stroked clip seams at the x=226.37 repro, fill seams at the face weight; positive controls flagged',
-                     '0 / 0 / 0', ok15, 'metrics/fragment-fidelity.json')
+            # positive controls: synthetic documents that must be caught
+            control_col = ('<line x1="487.46" y1="399.6" x2="487.46" y2="473.8" stroke="#20262C" stroke-width="0.9"/>'
+                           '<line x1="494.88" y1="399.6" x2="494.88" y2="473.8" stroke="#20262C" stroke-width="0.9"/>'
+                           '<line x1="491.00" y1="399.6" x2="491.00" y2="473.8" stroke="#20262C" stroke-width="0.9"/>')
+            c_sil, c_inner = column_check(control_col, 487.46, 494.88, 399.6, 473.81)
+            control_stub = '<line x1="226.37" y1="375.13" x2="226.37" y2="406.60" stroke="#20262C" stroke-width="0.9"/>'
+            cs_n, cs_bad = stub_check(control_stub)
+            control_seam = '<polygon points="0,0 1,0 1,1" fill="#5B8FC7" stroke="#5B8FC7" stroke-width="0.5"/>'
+            c_seam_ok, _ = fill_seam_check(control_seam, 0.9)
+            controls = {'column_facet_seams_caught': c_inner == 1 and c_sil == 2, 'clip_seam_stub_caught': cs_bad == 1,
+                        'light_fill_seam_caught': not c_seam_ok}
+            # ink contrast over every fill colour drawn
+            palette16 = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#B07AA1', '#76B7B2', '#D9B41F', '#9C755F',
+                         '#7F9F3A', '#D37295', '#5B8FC7', '#C25B2A', '#8E7CC3', '#2F8E8E', '#B6992D', '#A4576E']
+            min_ink_contrast = min(contrast('#20262C', f) for f in palette16)
+            fid = {'column_silhouettes': col_sil, 'column_interior_seams': col_inner,
+                   'clip_stub_lines_at_226_37': stub_n, 'clip_stub_out_of_source_extent': stub_bad,
+                   'elevation_fill_seams_ok': elev_seam_ok, 'elevation_polygons': elev_polys,
+                   'sheet_fill_seams_ok': sheet_seam_ok, 'sheet_polygons': sheet_polys,
+                   'min_ink_vs_fill_contrast': round(min_ink_contrast, 2), 'controls': controls}
+            ok15 = (col_sil == 2 and col_inner == 0 and stub_n == 1 and stub_bad == 0 and elev_seam_ok and sheet_seam_ok
+                    and min_ink_contrast >= 3.0 and all(controls.values()))
+            with open(os.path.join(out, 'metrics', 'fragment-fidelity.json'), 'w', encoding='utf-8') as fh:
+                json.dump(fid, fh, indent=1)
+            counts_check(checks, 'P9-15', 'P9-15 renderer fragment fidelity (A facet seams, B clip seams, C fill-seam weights)',
+                         'ordinary-house elevation round timber column (x 487.46..494.88): %d silhouette lines, %d interior facet seams; ordinary-house axonometric at x=226.37: %d ink line(s), %d outside the 8.47 px source edge; fill-seam strokes at face weight: elevation %s (%d polygons), sheet %s (%d polygons); min ink-vs-fill contrast %.2f:1; positive controls: facet seam %s, clip stub %s, light fill seam %s' % (
+                             col_sil, col_inner, stub_n, stub_bad, elev_seam_ok, elev_polys, sheet_seam_ok, sheet_polys,
+                             min_ink_contrast, controls['column_facet_seams_caught'], controls['clip_seam_stub_caught'],
+                             controls['light_fill_seam_caught']),
+                         'zero stroked facet seams inside the curved column (silhouettes only), zero stroked clip seams at the x=226.37 repro, fill seams at the face weight; positive controls flagged',
+                         '0 / 0 / 0', ok15, 'metrics/fragment-fidelity.json')
 
     if need('bands'):
-        # --- 5. layer bands (P9-03)
-        band_rows = []
-        band_ok = True
-        for rel in CANONICAL_PLANS + CANONICAL_SECTIONS:
-            s = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
-            fills = [m.upper() for m in re.findall(r'<polygon points="[^"]+" fill="(#[0-9A-Fa-f]{6})"', s)]
-            neutral = sum(1 for f in fills if f == NEUTRAL)
-            share = 100.0 * neutral / max(1, len(fills))
-            distinct = len(set(fills))
-            row = {'artifact': rel, 'polygons': len(fills), 'neutral': neutral, 'neutral_pct': round(share, 2),
-                   'distinct_fills': distinct}
-            if rel in CANONICAL_PLANS:
-                ok = share <= 5.0 and distinct >= 3
-            else:
-                ok = distinct >= 3
-            row['result'] = 'PASS' if ok else 'FAIL'
-            if not ok:
-                band_ok = False
-            band_rows.append(row)
-        with open(os.path.join(out, 'metrics', 'layer-bands.json'), 'w', encoding='utf-8') as fh:
-            json.dump(band_rows, fh, indent=1)
-        counts_check(checks, 'P9-03', 'P9-03 layer-band cuts',
-                     'neutral-role polygon share in canonical plans/sections: %s' % ', '.join(
-                         '%s %.2f%% (%d fills)' % (r['artifact'].split('/')[-1].replace('.svg', ''), r['neutral_pct'], r['distinct_fills']) for r in band_rows),
-                     'neutral share <= 5% in every canonical plan; >= 3 distinct fills in every plan and section',
-                     '5%', band_ok, 'metrics/layer-bands.json')
+        with timed(sections, 'bands'):
+            # --- 5. layer bands (P9-03)
+            band_rows = []
+            band_ok = True
+            for rel in CANONICAL_PLANS + CANONICAL_SECTIONS:
+                s = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
+                fills = [m.upper() for m in re.findall(r'<polygon points="[^"]+" fill="(#[0-9A-Fa-f]{6})"', s)]
+                neutral = sum(1 for f in fills if f == NEUTRAL)
+                share = 100.0 * neutral / max(1, len(fills))
+                distinct = len(set(fills))
+                row = {'artifact': rel, 'polygons': len(fills), 'neutral': neutral, 'neutral_pct': round(share, 2),
+                       'distinct_fills': distinct}
+                if rel in CANONICAL_PLANS:
+                    ok = share <= 5.0 and distinct >= 3
+                else:
+                    ok = distinct >= 3
+                row['result'] = 'PASS' if ok else 'FAIL'
+                if not ok:
+                    band_ok = False
+                band_rows.append(row)
+            with open(os.path.join(out, 'metrics', 'layer-bands.json'), 'w', encoding='utf-8') as fh:
+                json.dump(band_rows, fh, indent=1)
+            counts_check(checks, 'P9-03', 'P9-03 layer-band cuts',
+                         'neutral-role polygon share in canonical plans/sections: %s' % ', '.join(
+                             '%s %.2f%% (%d fills)' % (r['artifact'].split('/')[-1].replace('.svg', ''), r['neutral_pct'], r['distinct_fills']) for r in band_rows),
+                         'neutral share <= 5% in every canonical plan; >= 3 distinct fills in every plan and section',
+                         '5%', band_ok, 'metrics/layer-bands.json')
 
     if need('extlines'):
-        # --- 6. extension lines (P9-06)
-        witness_rows = []
-        witness_ok = True
-        for rel in ['docs/renders/ordinary-house-plan-ground.svg', 'docs/renders/ordinary-house-section-x6m.svg',
-                    'docs/renders/school-archetype-plan.svg', 'docs/renders/ordinary-house-sheet-a101.svg', 'docs/renders/school-archetype-sheet-a101.svg']:
-            s = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
-            witnesses = re.findall(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="[^"]+" stroke-width="([\d.]+)"/>', s)
-            dims = len(re.findall(r'class="ann-dim"', s))
-            is_sheet = rel in [x[0] for x in SHEETS] or rel in [x[0] for x in AD_SHEETS]
-            expected_w = 0.18 if is_sheet else 0.6
-            widths_ok = all(abs(float(w[4]) - expected_w) < 0.001 for w in witnesses)
-            # overshoot: the far endpoint lies past the dimension line; measured as
-            # the distance from the witness's far end to the perpendicular
-            # dimension line (a plain ink line of the same stroke width whose
-            # span crosses the witness axis).
-            lines = re.findall(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', s)
-            overshoots = []
-            for (x1, y1, x2, y2, w) in witnesses:
-                x1, y1, x2, y2 = float(x1), float(y1), float(x2), float(y2)
-                horizontal_w = abs(y2 - y1) < 0.01
-                for (lx1, ly1, lx2, ly2, lw) in lines:
-                    lx1, ly1, lx2, ly2 = float(lx1), float(ly1), float(lx2), float(ly2)
-                    if horizontal_w:
-                        # witness runs horizontally at y = y1; its dimension line is vertical at x = lx1
-                        if abs(lx1 - lx2) > 0.01:
-                            continue
-                        if not (min(ly1, ly2) - 0.01 <= y1 <= max(ly1, ly2) + 0.01):
-                            continue
-                        if (x2 - lx1) * (x1 - lx1) <= 0.0:
-                            overshoots.append(abs(x2 - lx1))
-                            break
-                    else:
-                        # witness runs vertically at x = x1; its dimension line is horizontal at y = ly1
-                        if abs(ly1 - ly2) > 0.01:
-                            continue
-                        if not (min(lx1, lx2) - 0.01 <= x1 <= max(lx1, lx2) + 0.01):
-                            continue
-                        if (y2 - ly1) * (y1 - ly1) <= 0.0:
-                            overshoots.append(abs(y2 - ly1))
-                            break
-            expected_over = 2.0 if is_sheet else 4.0
-            over_ok = len(overshoots) > 0 and all(abs(o - expected_over) <= (0.5 if is_sheet else 1.0) for o in overshoots)
-            perpendicular = all(abs(float(w[0]) - float(w[2])) < 0.02 or abs(float(w[1]) - float(w[3])) < 0.02 for w in witnesses)
-            row = {'artifact': rel, 'witness_lines': len(witnesses), 'dimension_labels': dims, 'widths_ok': widths_ok,
-                   'perpendicular': perpendicular,
-                   'measured_overshoot': [round(o, 2) for o in overshoots[:8]], 'expected_overshoot': expected_over,
-                   'overshoot_ok': over_ok}
-            row['result'] = 'PASS' if (len(witnesses) == 2 * dims and widths_ok and over_ok and perpendicular) else 'FAIL'
-            if row['result'] == 'FAIL':
-                witness_ok = False
-            witness_rows.append(row)
-        with open(os.path.join(out, 'metrics', 'extension-lines.json'), 'w', encoding='utf-8') as fh:
-            json.dump(witness_rows, fh, indent=1)
-        counts_check(checks, 'P9-06', 'P9-06 / LW-5 dimension extension lines',
-                     'witness lines = 2 x dimension labels with 0.18 mm / 0.6 px stroke and measured overshoot 2.0 mm / 4.0 px: ' +
-                     ', '.join('%s %d/%d over %s' % (r['artifact'].split('/')[-1], r['witness_lines'], 2 * r['dimension_labels'], r['measured_overshoot'][:1]) for r in witness_rows),
-                     'two per dimension, gap 1.0-1.5 mm, overshoot 1.5-2.5 mm (2-3 px / 3-5 px)', '0.5 mm / 1 px',
-                     witness_ok, 'metrics/extension-lines.json')
+        with timed(sections, 'extlines'):
+            # --- 6. extension lines (P9-06)
+            witness_rows = []
+            witness_ok = True
+            for rel in ['docs/renders/ordinary-house-plan-ground.svg', 'docs/renders/ordinary-house-section-x6m.svg',
+                        'docs/renders/school-archetype-plan.svg', 'docs/renders/ordinary-house-sheet-a101.svg', 'docs/renders/school-archetype-sheet-a101.svg']:
+                s = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
+                witnesses = re.findall(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="[^"]+" stroke-width="([\d.]+)"/>', s)
+                dims = len(re.findall(r'class="ann-dim"', s))
+                is_sheet = rel in [x[0] for x in SHEETS] or rel in [x[0] for x in AD_SHEETS]
+                expected_w = 0.18 if is_sheet else 0.6
+                widths_ok = all(abs(float(w[4]) - expected_w) < 0.001 for w in witnesses)
+                # overshoot: the far endpoint lies past the dimension line; measured as
+                # the distance from the witness's far end to the perpendicular
+                # dimension line (a plain ink line of the same stroke width whose
+                # span crosses the witness axis).
+                lines = re.findall(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', s)
+                overshoots = []
+                for (x1, y1, x2, y2, w) in witnesses:
+                    x1, y1, x2, y2 = float(x1), float(y1), float(x2), float(y2)
+                    horizontal_w = abs(y2 - y1) < 0.01
+                    for (lx1, ly1, lx2, ly2, lw) in lines:
+                        lx1, ly1, lx2, ly2 = float(lx1), float(ly1), float(lx2), float(ly2)
+                        if horizontal_w:
+                            # witness runs horizontally at y = y1; its dimension line is vertical at x = lx1
+                            if abs(lx1 - lx2) > 0.01:
+                                continue
+                            if not (min(ly1, ly2) - 0.01 <= y1 <= max(ly1, ly2) + 0.01):
+                                continue
+                            if (x2 - lx1) * (x1 - lx1) <= 0.0:
+                                overshoots.append(abs(x2 - lx1))
+                                break
+                        else:
+                            # witness runs vertically at x = x1; its dimension line is horizontal at y = ly1
+                            if abs(ly1 - ly2) > 0.01:
+                                continue
+                            if not (min(lx1, lx2) - 0.01 <= x1 <= max(lx1, lx2) + 0.01):
+                                continue
+                            if (y2 - ly1) * (y1 - ly1) <= 0.0:
+                                overshoots.append(abs(y2 - ly1))
+                                break
+                expected_over = 2.0 if is_sheet else 4.0
+                over_ok = len(overshoots) > 0 and all(abs(o - expected_over) <= (0.5 if is_sheet else 1.0) for o in overshoots)
+                perpendicular = all(abs(float(w[0]) - float(w[2])) < 0.02 or abs(float(w[1]) - float(w[3])) < 0.02 for w in witnesses)
+                row = {'artifact': rel, 'witness_lines': len(witnesses), 'dimension_labels': dims, 'widths_ok': widths_ok,
+                       'perpendicular': perpendicular,
+                       'measured_overshoot': [round(o, 2) for o in overshoots[:8]], 'expected_overshoot': expected_over,
+                       'overshoot_ok': over_ok}
+                row['result'] = 'PASS' if (len(witnesses) == 2 * dims and widths_ok and over_ok and perpendicular) else 'FAIL'
+                if row['result'] == 'FAIL':
+                    witness_ok = False
+                witness_rows.append(row)
+            with open(os.path.join(out, 'metrics', 'extension-lines.json'), 'w', encoding='utf-8') as fh:
+                json.dump(witness_rows, fh, indent=1)
+            counts_check(checks, 'P9-06', 'P9-06 / LW-5 dimension extension lines',
+                         'witness lines = 2 x dimension labels with 0.18 mm / 0.6 px stroke and measured overshoot 2.0 mm / 4.0 px: ' +
+                         ', '.join('%s %d/%d over %s' % (r['artifact'].split('/')[-1], r['witness_lines'], 2 * r['dimension_labels'], r['measured_overshoot'][:1]) for r in witness_rows),
+                         'two per dimension, gap 1.0-1.5 mm, overshoot 1.5-2.5 mm (2-3 px / 3-5 px)', '0.5 mm / 1 px',
+                         witness_ok, 'metrics/extension-lines.json')
 
     if need('storey'):
-        # --- 7. opening storey column (P9-08)
-        storey_rows = []
-        storey_ok = True
-        for fixture in ['ordinary-house', 'office-archetype', 'office-archetype-families', 'school-archetype']:
-            txt = open(os.path.join(out, 'regen', 'docs/schedules/%s-openings.txt' % fixture), encoding='utf-8').read()
-            svg = open(os.path.join(out, 'regen', 'docs/schedules/%s-openings.svg' % fixture), encoding='utf-8').read()
-            header_ok = 'Columns: opening_id | kind | host | host_kind | host_level | storey |' in txt
-            cols_ok = 'host_level</text>' in svg and '>storey</text>' in svg
-            rows_txt = [l for l in txt.split('\n') if l.count(' | ') >= 12 and not l.startswith(('Columns', 'Register', 'Basis', 'Note'))]
-            storey_cells = [r.split(' | ')[5] for r in rows_txt]
-            format_ok = all(c == 'not claimed' or re.match(r'.+ [+-]\d+\.\d{3} m$', c) for c in storey_cells)
-            svg_text = re.findall(r'<text[^>]*>([^<]*)</text>', svg)
-            svg_text_set = set(svg_text)
-            opening_ids = [r.split(' | ')[0] for r in rows_txt]
-            svg_rows = sum(1 for oid in opening_ids if oid in svg_text_set)
-            missing_storeys = sorted(set(c for c in storey_cells if c not in svg_text_set))
-            row = {'fixture': fixture, 'header_ok': header_ok, 'svg_header_ok': cols_ok, 'rows': len(rows_txt),
-                   'storey_format_ok': format_ok, 'svg_rows_matching_text': svg_rows,
-                   'svg_missing_storey_values': missing_storeys,
-                   'claimed': sum(1 for c in storey_cells if c != 'not claimed'),
-                   'not_claimed': sum(1 for c in storey_cells if c == 'not claimed')}
-            ok = header_ok and cols_ok and format_ok and svg_rows == len(rows_txt) and not missing_storeys
-            row['result'] = 'PASS' if ok else 'FAIL'
-            if not ok:
-                storey_ok = False
-            storey_rows.append(row)
-        # embedded panel: the ordinary-house A101 openings panel carries the column
-        oh_sheet = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.svg'), encoding='utf-8').read()
-        panel_ok = '>storey</text>' in oh_sheet and '>host_level</text>' in oh_sheet
-        with open(os.path.join(out, 'metrics', 'storey-column.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'fixtures': storey_rows, 'embedded_panel_storey_header': panel_ok}, fh, indent=1)
-        counts_check(checks, 'P9-08', 'P9-08 opening storey column',
-                     'text + schedule SVG + embedded A101 panel carry the storey column: ' + ', '.join(
-                         '%s %d rows (%d claimed, %d not claimed)' % (r['fixture'], r['rows'], r['claimed'], r['not_claimed']) for r in storey_rows) +
-                     '; panel header %s' % panel_ok,
-                     'storey column with declared level + elevation or not claimed; text rows = SVG rows',
-                     'exact', storey_ok and panel_ok, 'metrics/storey-column.json')
+        with timed(sections, 'storey'):
+            # --- 7. opening storey column (P9-08)
+            storey_rows = []
+            storey_ok = True
+            for fixture in ['ordinary-house', 'office-archetype', 'office-archetype-families', 'school-archetype']:
+                txt = open(os.path.join(out, 'regen', 'docs/schedules/%s-openings.txt' % fixture), encoding='utf-8').read()
+                svg = open(os.path.join(out, 'regen', 'docs/schedules/%s-openings.svg' % fixture), encoding='utf-8').read()
+                header_ok = 'Columns: opening_id | kind | host | host_kind | host_level | storey |' in txt
+                cols_ok = 'host_level</text>' in svg and '>storey</text>' in svg
+                rows_txt = [l for l in txt.split('\n') if l.count(' | ') >= 12 and not l.startswith(('Columns', 'Register', 'Basis', 'Note'))]
+                storey_cells = [r.split(' | ')[5] for r in rows_txt]
+                format_ok = all(c == 'not claimed' or re.match(r'.+ [+-]\d+\.\d{3} m$', c) for c in storey_cells)
+                svg_text = re.findall(r'<text[^>]*>([^<]*)</text>', svg)
+                svg_text_set = set(svg_text)
+                opening_ids = [r.split(' | ')[0] for r in rows_txt]
+                svg_rows = sum(1 for oid in opening_ids if oid in svg_text_set)
+                missing_storeys = sorted(set(c for c in storey_cells if c not in svg_text_set))
+                row = {'fixture': fixture, 'header_ok': header_ok, 'svg_header_ok': cols_ok, 'rows': len(rows_txt),
+                       'storey_format_ok': format_ok, 'svg_rows_matching_text': svg_rows,
+                       'svg_missing_storey_values': missing_storeys,
+                       'claimed': sum(1 for c in storey_cells if c != 'not claimed'),
+                       'not_claimed': sum(1 for c in storey_cells if c == 'not claimed')}
+                ok = header_ok and cols_ok and format_ok and svg_rows == len(rows_txt) and not missing_storeys
+                row['result'] = 'PASS' if ok else 'FAIL'
+                if not ok:
+                    storey_ok = False
+                storey_rows.append(row)
+            # embedded panel: the ordinary-house A101 openings panel carries the column
+            oh_sheet = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.svg'), encoding='utf-8').read()
+            panel_ok = '>storey</text>' in oh_sheet and '>host_level</text>' in oh_sheet
+            with open(os.path.join(out, 'metrics', 'storey-column.json'), 'w', encoding='utf-8') as fh:
+                json.dump({'fixtures': storey_rows, 'embedded_panel_storey_header': panel_ok}, fh, indent=1)
+            counts_check(checks, 'P9-08', 'P9-08 opening storey column',
+                         'text + schedule SVG + embedded A101 panel carry the storey column: ' + ', '.join(
+                             '%s %d rows (%d claimed, %d not claimed)' % (r['fixture'], r['rows'], r['claimed'], r['not_claimed']) for r in storey_rows) +
+                         '; panel header %s' % panel_ok,
+                         'storey column with declared level + elevation or not claimed; text rows = SVG rows',
+                         'exact', storey_ok and panel_ok, 'metrics/storey-column.json')
 
     if need('titleblock'):
-        # --- 8. titleblock composition (P9-09)
-        tb_rows = []
-        tb_ok = True
-        tb_specs = [(rel, 594.0, 420.0, 456.0, 60.0) for rel, _f, _i, _t, _p in SHEETS] + \
-                   [(rel, 420.0, 297.0, 286.0, 60.0 * 297.0 / 420.0) for rel, _f, _i, _t, _p in AD_SHEETS]
-        for rel, page_w, page_h, tb_x, gap_cap in tb_specs:
-            s = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
-            texts = []
-            for m in re.finditer(r'<text x="([-\d.]+)" y="([-\d.]+)" font-size="([\d.]+)"[^>]*>([^<]*)</text>', s):
-                x, y, fs, body = float(m.group(1)), float(m.group(2)), float(m.group(3)), m.group(4)
-                if x >= tb_x:
-                    texts.append((y, fs, x, body))
-            texts.sort()
-            max_gap = 0.0
-            for i in range(len(texts) - 1):
-                gap = texts[i + 1][0] - texts[i][0] - texts[i][1]
-                if gap > max_gap:
-                    max_gap = gap
-            # legend bottom anchor: last legend swatch rect bottom (stroke #1B222A, width 0.18)
-            sw = re.findall(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="4.00" height="3.00" fill="#[0-9A-Fa-f]{6}" stroke="#1B222A" stroke-width="0.18"/>', s)
-            legend_bottom = max(float(y) + 3.0 for x, y in sw) if sw else None
-            left_margin = min(t[2] for t in texts)
-            fences = sorted(set(round(t[2], 2) for t in texts))
-            row = {'sheet': rel.split('/')[-1], 'largest_gap_mm': round(max_gap, 2),
-                   'legend_bottom_mm': None if legend_bottom is None else round(legend_bottom, 2),
-                   'left_margins': fences[:4], 'text_lines': len(texts)}
-            ok = max_gap <= gap_cap + 0.0001 and left_margin >= tb_x - 0.01 and (legend_bottom is None or abs(legend_bottom - (page_h - 10.0)) <= 0.1)
-            row['result'] = 'PASS' if ok else 'FAIL'
-            if not ok:
-                tb_ok = False
-            tb_rows.append(row)
-        with open(os.path.join(out, 'metrics', 'titleblock.json'), 'w', encoding='utf-8') as fh:
-            json.dump(tb_rows, fh, indent=1)
-        counts_check(checks, 'P9-09', 'P9-09 titleblock vertical composition',
-                     'largest empty vertical gap per sheet: ' + ', '.join('%s %.1f mm' % (r['sheet'].replace('-sheet-', ' ').replace('.svg', ''), r['largest_gap_mm']) for r in tb_rows) +
-                     '; legend bottom anchors: ' + ', '.join(str(r['legend_bottom_mm']) for r in tb_rows),
-                     '<= 60 mm on A2 (60 x page_h / 420 on A3); legend bottom-anchored at page_h - 10 mm +/-0.1 mm; shared left margin',
-                     '0.1 mm', tb_ok, 'metrics/titleblock.json')
+        with timed(sections, 'titleblock'):
+            # --- 8. titleblock composition (P9-09)
+            tb_rows = []
+            tb_ok = True
+            tb_specs = [(rel, 594.0, 420.0, 456.0, 60.0) for rel, _f, _i, _t, _p in SHEETS] + \
+                       [(rel, 420.0, 297.0, 286.0, 60.0 * 297.0 / 420.0) for rel, _f, _i, _t, _p in AD_SHEETS]
+            for rel, page_w, page_h, tb_x, gap_cap in tb_specs:
+                s = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
+                texts = []
+                for m in re.finditer(r'<text x="([-\d.]+)" y="([-\d.]+)" font-size="([\d.]+)"[^>]*>([^<]*)</text>', s):
+                    x, y, fs, body = float(m.group(1)), float(m.group(2)), float(m.group(3)), m.group(4)
+                    if x >= tb_x:
+                        texts.append((y, fs, x, body))
+                texts.sort()
+                max_gap = 0.0
+                for i in range(len(texts) - 1):
+                    gap = texts[i + 1][0] - texts[i][0] - texts[i][1]
+                    if gap > max_gap:
+                        max_gap = gap
+                # legend bottom anchor: last legend swatch rect bottom (stroke #1B222A, width 0.18)
+                sw = re.findall(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="4.00" height="3.00" fill="#[0-9A-Fa-f]{6}" stroke="#1B222A" stroke-width="0.18"/>', s)
+                legend_bottom = max(float(y) + 3.0 for x, y in sw) if sw else None
+                left_margin = min(t[2] for t in texts)
+                fences = sorted(set(round(t[2], 2) for t in texts))
+                row = {'sheet': rel.split('/')[-1], 'largest_gap_mm': round(max_gap, 2),
+                       'legend_bottom_mm': None if legend_bottom is None else round(legend_bottom, 2),
+                       'left_margins': fences[:4], 'text_lines': len(texts)}
+                ok = max_gap <= gap_cap + 0.0001 and left_margin >= tb_x - 0.01 and (legend_bottom is None or abs(legend_bottom - (page_h - 10.0)) <= 0.1)
+                row['result'] = 'PASS' if ok else 'FAIL'
+                if not ok:
+                    tb_ok = False
+                tb_rows.append(row)
+            with open(os.path.join(out, 'metrics', 'titleblock.json'), 'w', encoding='utf-8') as fh:
+                json.dump(tb_rows, fh, indent=1)
+            counts_check(checks, 'P9-09', 'P9-09 titleblock vertical composition',
+                         'largest empty vertical gap per sheet: ' + ', '.join('%s %.1f mm' % (r['sheet'].replace('-sheet-', ' ').replace('.svg', ''), r['largest_gap_mm']) for r in tb_rows) +
+                         '; legend bottom anchors: ' + ', '.join(str(r['legend_bottom_mm']) for r in tb_rows),
+                         '<= 60 mm on A2 (60 x page_h / 420 on A3); legend bottom-anchored at page_h - 10 mm +/-0.1 mm; shared left margin',
+                         '0.1 mm', tb_ok, 'metrics/titleblock.json')
 
     # --- 8. A3 capture (DC non-blocking request): three A3 (420 x 297 mm) sheets
     # rendered through the CLI `page:A3` token, measured with real getBBox boxes
@@ -4804,58 +4811,59 @@ def main():
                          'each state passes for its output kind or fails typed (exit 1, typed message, no output file)',
                          'exact', state_ok, 'metrics/state-matrix.json')
     if need('cross'):
-        # --- 8e. cross-output consistency sweep [P9-13]
-        cross_rows = []
-        cross_ok = True
-        # One fact: the ordinary-house ground-floor south room declared floor area
-        # (44.868 m2) and the register line must agree across render caption/tag,
-        # spaces schedule text, spaces schedule SVG, the A101 sheet panel and the
-        # extracted PDF text.
-        oh_plan = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-plan-ground.svg'), encoding='utf-8').read()
-        oh_txt = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-spaces.txt'), encoding='utf-8').read()
-        oh_svg = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-spaces.svg'), encoding='utf-8').read()
-        oh_sheet = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.svg'), encoding='utf-8').read()
-        oh_pdf = pdf_extract_text(open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.pdf'), 'rb').read())
-        area = re.search(r'ground-south-interior \| Ground floor south room \| ground \| \d+ \| ([\d.]+) \|', oh_txt)
-        area_text = area.group(1) if area else ''
-        oh_open = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-openings.txt'), encoding='utf-8').read()
-        oh_open_svg = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-openings.svg'), encoding='utf-8').read()
-        op = re.search(r'south-door \| door \| south-wall \| boundary:wall \| ground \| [^|]+ \| ([\d.]+) \|', oh_open)
-        door_w = op.group(1) if op else ''
-        checks_fact = [
-            ('plain_render_tag', ('Ground floor south room (%s m²)' % area_text) in oh_plan or ('(%s m2)' % area_text) in oh_plan),
-            ('schedule_text_contains', area_text != '' and ('| %s |' % area_text) in oh_txt),
-            ('schedule_svg_contains', ('>%s</text>' % area_text) in oh_svg),
-            ('openings_door_width_schedule_text', door_w != '' and ('| %s |' % door_w) in oh_open),
-            ('openings_door_width_schedule_svg', door_w != '' and ('>%s</text>' % door_w) in oh_open_svg),
-            ('sheet_panel_contains_door_width', door_w != '' and ('>%s</text>' % door_w) in oh_sheet),
-            ('pdf_text_contains', area_text != '' and area_text in ' '.join(oh_pdf)),
-        ]
-        register = 'derived from the declared nominal model' if 'derived from the declared nominal model' in oh_txt else ''
-        cross_rows = [{'fact': 'ground-south-interior floor area', 'value': area_text, 'check': c, 'result': 'PASS' if v else 'FAIL'} for c, v in checks_fact]
-        for c, v in checks_fact:
-            if not v:
-                cross_ok = False
-        # register line verbatim on every output kind of the same model
-        reg_sched = [l.strip() for l in oh_txt.split('\n') if l.startswith('Register: ')]
-        reg_sched_line = reg_sched[0][len('Register: '):] if reg_sched else ''
-        register_checks = [
-            ('schedule_text', reg_sched_line != '' and reg_sched_line in ' '.join(oh_txt.replace('\n', ' ').split())),
-            ('schedule_svg', ' '.join(oh_svg.split()).find('FACTS 0 / DERIVED 19 / ESTIMATES 0;') >= 0),
-            ('sheet', ' '.join(oh_sheet.split()).find('FACTS 0 / DERIVED 30 / ESTIMATES 0;') >= 0 or 'FACTS 0 / DERIVED' in oh_sheet),
-            ('pdf', 'FACTS 0 / DERIVED 30 / ESTIMATES 0;' in ' '.join(oh_pdf)),
-            ('plain_render', 'Model representation: nominal' in oh_plan),
-        ]
-        for c, v in register_checks:
-            cross_rows.append({'fact': 'register line verbatim', 'value': reg_sched_line[:70], 'check': c, 'result': 'PASS' if v else 'FAIL'})
-            if not v:
-                cross_ok = False
-        with open(os.path.join(out, 'metrics', 'cross-output.json'), 'w', encoding='utf-8') as fh:
-            json.dump(cross_rows, fh, indent=1)
-        counts_check(checks, 'P9-13', 'P9-13 cross-output consistency sweep',
-                     'fact ground-south-interior floor area %s m2 equal across plain render tag, spaces schedule text, spaces schedule SVG, sheet A101 panel and extracted PDF text; register clause present on every output kind' % area_text,
-                     'the same fact equals across render caption, sheet, schedule text, schedule SVG and PDF', 'exact',
-                     cross_ok, 'metrics/cross-output.json')
+        with timed(sections, 'cross'):
+            # --- 8e. cross-output consistency sweep [P9-13]
+            cross_rows = []
+            cross_ok = True
+            # One fact: the ordinary-house ground-floor south room declared floor area
+            # (44.868 m2) and the register line must agree across render caption/tag,
+            # spaces schedule text, spaces schedule SVG, the A101 sheet panel and the
+            # extracted PDF text.
+            oh_plan = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-plan-ground.svg'), encoding='utf-8').read()
+            oh_txt = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-spaces.txt'), encoding='utf-8').read()
+            oh_svg = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-spaces.svg'), encoding='utf-8').read()
+            oh_sheet = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.svg'), encoding='utf-8').read()
+            oh_pdf = pdf_extract_text(open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-sheet-a101.pdf'), 'rb').read())
+            area = re.search(r'ground-south-interior \| Ground floor south room \| ground \| \d+ \| ([\d.]+) \|', oh_txt)
+            area_text = area.group(1) if area else ''
+            oh_open = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-openings.txt'), encoding='utf-8').read()
+            oh_open_svg = open(os.path.join(out, 'regen', 'docs/schedules/ordinary-house-openings.svg'), encoding='utf-8').read()
+            op = re.search(r'south-door \| door \| south-wall \| boundary:wall \| ground \| [^|]+ \| ([\d.]+) \|', oh_open)
+            door_w = op.group(1) if op else ''
+            checks_fact = [
+                ('plain_render_tag', ('Ground floor south room (%s m²)' % area_text) in oh_plan or ('(%s m2)' % area_text) in oh_plan),
+                ('schedule_text_contains', area_text != '' and ('| %s |' % area_text) in oh_txt),
+                ('schedule_svg_contains', ('>%s</text>' % area_text) in oh_svg),
+                ('openings_door_width_schedule_text', door_w != '' and ('| %s |' % door_w) in oh_open),
+                ('openings_door_width_schedule_svg', door_w != '' and ('>%s</text>' % door_w) in oh_open_svg),
+                ('sheet_panel_contains_door_width', door_w != '' and ('>%s</text>' % door_w) in oh_sheet),
+                ('pdf_text_contains', area_text != '' and area_text in ' '.join(oh_pdf)),
+            ]
+            register = 'derived from the declared nominal model' if 'derived from the declared nominal model' in oh_txt else ''
+            cross_rows = [{'fact': 'ground-south-interior floor area', 'value': area_text, 'check': c, 'result': 'PASS' if v else 'FAIL'} for c, v in checks_fact]
+            for c, v in checks_fact:
+                if not v:
+                    cross_ok = False
+            # register line verbatim on every output kind of the same model
+            reg_sched = [l.strip() for l in oh_txt.split('\n') if l.startswith('Register: ')]
+            reg_sched_line = reg_sched[0][len('Register: '):] if reg_sched else ''
+            register_checks = [
+                ('schedule_text', reg_sched_line != '' and reg_sched_line in ' '.join(oh_txt.replace('\n', ' ').split())),
+                ('schedule_svg', ' '.join(oh_svg.split()).find('FACTS 0 / DERIVED 19 / ESTIMATES 0;') >= 0),
+                ('sheet', ' '.join(oh_sheet.split()).find('FACTS 0 / DERIVED 30 / ESTIMATES 0;') >= 0 or 'FACTS 0 / DERIVED' in oh_sheet),
+                ('pdf', 'FACTS 0 / DERIVED 30 / ESTIMATES 0;' in ' '.join(oh_pdf)),
+                ('plain_render', 'Model representation: nominal' in oh_plan),
+            ]
+            for c, v in register_checks:
+                cross_rows.append({'fact': 'register line verbatim', 'value': reg_sched_line[:70], 'check': c, 'result': 'PASS' if v else 'FAIL'})
+                if not v:
+                    cross_ok = False
+            with open(os.path.join(out, 'metrics', 'cross-output.json'), 'w', encoding='utf-8') as fh:
+                json.dump(cross_rows, fh, indent=1)
+            counts_check(checks, 'P9-13', 'P9-13 cross-output consistency sweep',
+                         'fact ground-south-interior floor area %s m2 equal across plain render tag, spaces schedule text, spaces schedule SVG, sheet A101 panel and extracted PDF text; register clause present on every output kind' % area_text,
+                         'the same fact equals across render caption, sheet, schedule text, schedule SVG and PDF', 'exact',
+                         cross_ok, 'metrics/cross-output.json')
 
     # --- 9. captures, goldens, greyscale (EV-E / P9-12 / P9-11)
     goldens_dir = os.path.join('docs', 'design-eval', 'goldens')
@@ -4916,962 +4924,965 @@ def main():
                          'metrics/goldens.json')
 
     if need('greyscale'):
-        Image = pillow()
-        # greyscale proof (P9-11): convert the canonical A101 golden to greyscale and
-        # report the luminance separation of the material fills drawn in its plan.
-        grey_dir = os.path.join('docs', 'design-eval', 'phase9')
-        os.makedirs(grey_dir, exist_ok=True)
-        grey_path = os.path.join(grey_dir, 'greyscale-ordinary-house-a101.png')
-        Image.open(sheet_pngs['ordinary-house-sheet-a101']).convert('L').save(grey_path)
-        plan_svg = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-plan-ground.svg'), encoding='utf-8').read()
-        fills = sorted(set(m.upper() for m in re.findall(r'<polygon points="[^"]+" fill="(#[0-9A-Fa-f]{6})"', plan_svg)))
-        lums = sorted((rel_lum(c), c) for c in fills)
-        min_sep = min((lums[i + 1][0] - lums[i][0] for i in range(len(lums) - 1)), default=1.0)
-        grey_rows = [{'colour': c, 'luminance': round(l, 4)} for l, c in lums]
-        with open(os.path.join(out, 'metrics', 'greyscale.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'proof': os.path.relpath(grey_path, '.').replace('\\', '/'), 'plan_fill_luminance': grey_rows,
-                       'min_luminance_separation': round(min_sep, 4)}, fh, indent=1)
-        counts_check(checks, 'P9-11', 'P9-11 greyscale proof',
-                     'greyscale proof saved at %s; plan fills %d colours, minimum luminance separation %.4f' % (
-                         grey_path.replace('\\', '/'), len(fills), min_sep),
-                     'bands and fills distinguishable in greyscale (nearest two plan fills differ by >= 0.01 relative luminance; distinct hatch patterns back the palette)',
-                     '0.01', min_sep >= 0.01, 'metrics/greyscale.json')
+        with timed(sections, 'greyscale'):
+            Image = pillow()
+            # greyscale proof (P9-11): convert the canonical A101 golden to greyscale and
+            # report the luminance separation of the material fills drawn in its plan.
+            grey_dir = os.path.join('docs', 'design-eval', 'phase9')
+            os.makedirs(grey_dir, exist_ok=True)
+            grey_path = os.path.join(grey_dir, 'greyscale-ordinary-house-a101.png')
+            Image.open(sheet_pngs['ordinary-house-sheet-a101']).convert('L').save(grey_path)
+            plan_svg = open(os.path.join(out, 'regen', 'docs/renders/ordinary-house-plan-ground.svg'), encoding='utf-8').read()
+            fills = sorted(set(m.upper() for m in re.findall(r'<polygon points="[^"]+" fill="(#[0-9A-Fa-f]{6})"', plan_svg)))
+            lums = sorted((rel_lum(c), c) for c in fills)
+            min_sep = min((lums[i + 1][0] - lums[i][0] for i in range(len(lums) - 1)), default=1.0)
+            grey_rows = [{'colour': c, 'luminance': round(l, 4)} for l, c in lums]
+            with open(os.path.join(out, 'metrics', 'greyscale.json'), 'w', encoding='utf-8') as fh:
+                json.dump({'proof': os.path.relpath(grey_path, '.').replace('\\', '/'), 'plan_fill_luminance': grey_rows,
+                           'min_luminance_separation': round(min_sep, 4)}, fh, indent=1)
+            counts_check(checks, 'P9-11', 'P9-11 greyscale proof',
+                         'greyscale proof saved at %s; plan fills %d colours, minimum luminance separation %.4f' % (
+                             grey_path.replace('\\', '/'), len(fills), min_sep),
+                         'bands and fills distinguishable in greyscale (nearest two plan fills differ by >= 0.01 relative luminance; distinct hatch patterns back the palette)',
+                         '0.01', min_sep >= 0.01, 'metrics/greyscale.json')
 
     # --- 10. not implemented checks (honest milestone blockers)
     if need('hatch'):
-        # --- 5b. hatch (P9-04 / CO-6)
-        palette = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#B07AA1', '#76B7B2', '#D9B41F', '#9C755F',
-                   '#7F9F3A', '#D37295', '#5B8FC7', '#C25B2A', '#8E7CC3', '#2F8E8E', '#B6992D', '#A4576E']
-        sigs = []
-        for i, c in enumerate(palette):
-            family = ['none', 'horizontal', 'vertical', 'diag45', 'diag135', 'cross'][i % 6]
-            cls = i // 6
-            sigs.append((family, cls))
-        non_none = [sg for sg in sigs if sg[0] != 'none']
-        unique_hatch = len(set(non_none)) == len(non_none)
-        hatch_rows = []
-        hatch_ok = unique_hatch
-        for rel in ['docs/renders/ordinary-house-plan-ground.svg', 'docs/renders/school-archetype-plan.svg',
-                    'docs/renders/office-archetype-plan-ground.svg', 'docs/renders/office-archetype-families-plan-ground.svg',
-                    'docs/renders/ordinary-house-sheet-a101.svg', 'docs/renders/office-archetype-families-sheet-a101.svg']:
-            s = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
-            is_sheet = rel in [x[0] for x in SHEETS] or rel in [x[0] for x in AD_SHEETS]
-            stroke = '0.13' if is_sheet else '0.5'
-            hatch_re = re.compile(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#20262C" stroke-width="' + re.escape(stroke) + r'"/>')
-            hatch = hatch_re.findall(s)
-            polys = []
-            for m in re.finditer(r'<polygon points="([^"]+)" fill="(#[0-9A-Fa-f]{6})"', s):
-                pts = [tuple(float(v) for v in p.split(',')) for p in m.group(1).split(' ')]
-                xs = [q[0] for q in pts]
-                ys = [q[1] for q in pts]
-                polys.append((min(xs), min(ys), max(xs), max(ys), m.group(2).upper()))
-            # legend swatch rectangles are hatch containers too (24x18 px / 4x3 mm)
-            for m in re.finditer(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="(24|4(?:\.00)?)" height="(18|3(?:\.00)?)" fill="(#[0-9A-Fa-f]{6})"', s):
-                rx, ry, rw, rh, fill = float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), m.group(5).upper()
-                polys.append((rx, ry, rx + rw, ry + rh, fill, 'swatch'))
-            outside = 0
-            hatch_len = 0.0
-            for (x1, y1, x2, y2) in hatch:
-                x1, y1, x2, y2 = float(x1), float(y1), float(x2), float(y2)
-                hatch_len += ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
-                hx0, hx1 = min(x1, x2), max(x1, x2)
-                hy0, hy1 = min(y1, y2), max(y1, y2)
-                inside = False
+        with timed(sections, 'hatch'):
+            # --- 5b. hatch (P9-04 / CO-6)
+            palette = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#B07AA1', '#76B7B2', '#D9B41F', '#9C755F',
+                       '#7F9F3A', '#D37295', '#5B8FC7', '#C25B2A', '#8E7CC3', '#2F8E8E', '#B6992D', '#A4576E']
+            sigs = []
+            for i, c in enumerate(palette):
+                family = ['none', 'horizontal', 'vertical', 'diag45', 'diag135', 'cross'][i % 6]
+                cls = i // 6
+                sigs.append((family, cls))
+            non_none = [sg for sg in sigs if sg[0] != 'none']
+            unique_hatch = len(set(non_none)) == len(non_none)
+            hatch_rows = []
+            hatch_ok = unique_hatch
+            for rel in ['docs/renders/ordinary-house-plan-ground.svg', 'docs/renders/school-archetype-plan.svg',
+                        'docs/renders/office-archetype-plan-ground.svg', 'docs/renders/office-archetype-families-plan-ground.svg',
+                        'docs/renders/ordinary-house-sheet-a101.svg', 'docs/renders/office-archetype-families-sheet-a101.svg']:
+                s = open(os.path.join(out, 'regen', rel), encoding='utf-8').read()
+                is_sheet = rel in [x[0] for x in SHEETS] or rel in [x[0] for x in AD_SHEETS]
+                stroke = '0.13' if is_sheet else '0.5'
+                hatch_re = re.compile(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#20262C" stroke-width="' + re.escape(stroke) + r'"/>')
+                hatch = hatch_re.findall(s)
+                polys = []
+                for m in re.finditer(r'<polygon points="([^"]+)" fill="(#[0-9A-Fa-f]{6})"', s):
+                    pts = [tuple(float(v) for v in p.split(',')) for p in m.group(1).split(' ')]
+                    xs = [q[0] for q in pts]
+                    ys = [q[1] for q in pts]
+                    polys.append((min(xs), min(ys), max(xs), max(ys), m.group(2).upper()))
+                # legend swatch rectangles are hatch containers too (24x18 px / 4x3 mm)
+                for m in re.finditer(r'<rect x="([-\d.]+)" y="([-\d.]+)" width="(24|4(?:\.00)?)" height="(18|3(?:\.00)?)" fill="(#[0-9A-Fa-f]{6})"', s):
+                    rx, ry, rw, rh, fill = float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), m.group(5).upper()
+                    polys.append((rx, ry, rx + rw, ry + rh, fill, 'swatch'))
+                outside = 0
+                hatch_len = 0.0
+                for (x1, y1, x2, y2) in hatch:
+                    x1, y1, x2, y2 = float(x1), float(y1), float(x2), float(y2)
+                    hatch_len += ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+                    hx0, hx1 = min(x1, x2), max(x1, x2)
+                    hy0, hy1 = min(y1, y2), max(y1, y2)
+                    inside = False
+                    for poly in polys:
+                        px0, py0, px1, py1, fill = poly[0], poly[1], poly[2], poly[3], poly[4]
+                        if fill == '#B9C0C7':
+                            continue
+                        if hx0 >= px0 - 0.02 and hx1 <= px1 + 0.02 and hy0 >= py0 - 0.02 and hy1 <= py1 + 0.02:
+                            inside = True
+                            break
+                    if not inside:
+                        outside += 1
+                # ink coverage: total hatch length * stroke width / total cut polygon area
+                area = 0.0
                 for poly in polys:
-                    px0, py0, px1, py1, fill = poly[0], poly[1], poly[2], poly[3], poly[4]
-                    if fill == '#B9C0C7':
-                        continue
-                    if hx0 >= px0 - 0.02 and hx1 <= px1 + 0.02 and hy0 >= py0 - 0.02 and hy1 <= py1 + 0.02:
-                        inside = True
-                        break
-                if not inside:
-                    outside += 1
-            # ink coverage: total hatch length * stroke width / total cut polygon area
-            area = 0.0
-            for poly in polys:
-                if poly[4] != '#B9C0C7':
-                    area += (poly[2] - poly[0]) * (poly[3] - poly[1])
-            width_unit = 0.13 if is_sheet else 0.5
-            coverage = 100.0 * hatch_len * width_unit / max(1e-9, area)
-            vector_only = '<image' not in s
-            ok = outside == 0 and coverage <= 35.0 and vector_only and len(hatch) > 0
-            hatch_rows.append({'artifact': rel, 'hatch_lines': len(hatch), 'outside_any_fill_polygon': outside,
-                               'ink_coverage_pct_estimate': round(coverage, 2), 'vector_only': vector_only,
-                               'result': 'PASS' if ok else 'FAIL'})
-            if not ok:
-                hatch_ok = False
-        with open(os.path.join(out, 'metrics', 'hatch.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'palette_signatures_unique': unique_hatch, 'signature_count': len(set(non_none)),
-                       'artifacts': hatch_rows}, fh, indent=1)
-        counts_check(checks, 'P9-04', 'P9-04 / CO-6 hatch',
-                     '%d unique hatch signatures over the 16-slot palette (neutral none); hatch lines in %d artifacts, clipped inside fill polygons, ink coverage <= 35%%, vector only: %s' % (
-                         len(set(non_none)), len(hatch_rows), ', '.join('%s %.1f%%' % (r['artifact'].split('/')[-1].replace('.svg', ''), r['ink_coverage_pct_estimate']) for r in hatch_rows)),
-                     'unique signatures; hatch clipped inside polygons; coverage <= 35%; vector only; legend swatch carries hatch',
-                     '0.02 unit / 35%', hatch_ok, 'metrics/hatch.json')
+                    if poly[4] != '#B9C0C7':
+                        area += (poly[2] - poly[0]) * (poly[3] - poly[1])
+                width_unit = 0.13 if is_sheet else 0.5
+                coverage = 100.0 * hatch_len * width_unit / max(1e-9, area)
+                vector_only = '<image' not in s
+                ok = outside == 0 and coverage <= 35.0 and vector_only and len(hatch) > 0
+                hatch_rows.append({'artifact': rel, 'hatch_lines': len(hatch), 'outside_any_fill_polygon': outside,
+                                   'ink_coverage_pct_estimate': round(coverage, 2), 'vector_only': vector_only,
+                                   'result': 'PASS' if ok else 'FAIL'})
+                if not ok:
+                    hatch_ok = False
+            with open(os.path.join(out, 'metrics', 'hatch.json'), 'w', encoding='utf-8') as fh:
+                json.dump({'palette_signatures_unique': unique_hatch, 'signature_count': len(set(non_none)),
+                           'artifacts': hatch_rows}, fh, indent=1)
+            counts_check(checks, 'P9-04', 'P9-04 / CO-6 hatch',
+                         '%d unique hatch signatures over the 16-slot palette (neutral none); hatch lines in %d artifacts, clipped inside fill polygons, ink coverage <= 35%%, vector only: %s' % (
+                             len(set(non_none)), len(hatch_rows), ', '.join('%s %.1f%%' % (r['artifact'].split('/')[-1].replace('.svg', ''), r['ink_coverage_pct_estimate']) for r in hatch_rows)),
+                         'unique signatures; hatch clipped inside polygons; coverage <= 35%; vector only; legend swatch carries hatch',
+                         '0.02 unit / 35%', hatch_ok, 'metrics/hatch.json')
 
     if need('ad'):
-        # --- 9b. ArchDetail minimum-viability benchmark (Phase 9b, AD-*) ------
-        # The benchmark reference is FreeCAD's ArchDetail example: oracle only,
-        # never copied. The committed fixture is an AUTHORED, nominal metric
-        # detail; every expected value below is derived from the declared model
-        # (layer thicknesses, stack totals, opening height) and every verdict
-        # from the regenerated sheet SVG/PDF bytes, never from hand-typed text.
-        AD_PALETTE = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#B07AA1', '#76B7B2', '#D9B41F', '#9C755F',
-                      '#7F9F3A', '#D37295', '#5B8FC7', '#C25B2A', '#8E7CC3', '#2F8E8E', '#B6992D', '#A4576E']
-        AD_NEUTRAL = '#B9C0C7'
-        from collections import Counter as _AdCounter
-        import math as _ad_math
+        with timed(sections, 'ad'):
+            # --- 9b. ArchDetail minimum-viability benchmark (Phase 9b, AD-*) ------
+            # The benchmark reference is FreeCAD's ArchDetail example: oracle only,
+            # never copied. The committed fixture is an AUTHORED, nominal metric
+            # detail; every expected value below is derived from the declared model
+            # (layer thicknesses, stack totals, opening height) and every verdict
+            # from the regenerated sheet SVG/PDF bytes, never from hand-typed text.
+            AD_PALETTE = ['#4E79A7', '#F28E2B', '#59A14F', '#E15759', '#B07AA1', '#76B7B2', '#D9B41F', '#9C755F',
+                          '#7F9F3A', '#D37295', '#5B8FC7', '#C25B2A', '#8E7CC3', '#2F8E8E', '#B6992D', '#A4576E']
+            AD_NEUTRAL = '#B9C0C7'
+            from collections import Counter as _AdCounter
+            import math as _ad_math
 
-        def ad_stable_hash(text):
-            # replicate scarpa.scene.stable_hash (FNV-style, 32-bit masked)
-            h = 2166136261
-            for ch in text.encode('utf-8'):
-                h = ((h * 31) + ch) & 4294967295
-            return h
+            def ad_stable_hash(text):
+                # replicate scarpa.scene.stable_hash (FNV-style, 32-bit masked)
+                h = 2166136261
+                for ch in text.encode('utf-8'):
+                    h = ((h * 31) + ch) & 4294967295
+                return h
 
-        def ad_slots(material_ids):
-            # replicate scarpa.scene.material_palette: preferred slot by hash,
-            # deterministic forward probing keeps materials distinct
-            used = set()
-            out = {}
-            for mid in material_ids:
-                pref = ad_stable_hash(mid) % 16
-                chosen = pref
-                if pref in used:
-                    for step in range(1, 16):
-                        cand = (pref + step) % 16
-                        if cand not in used:
-                            chosen = cand
-                            break
-                used.add(chosen)
-                out[mid] = chosen
-            return out
+            def ad_slots(material_ids):
+                # replicate scarpa.scene.material_palette: preferred slot by hash,
+                # deterministic forward probing keeps materials distinct
+                used = set()
+                out = {}
+                for mid in material_ids:
+                    pref = ad_stable_hash(mid) % 16
+                    chosen = pref
+                    if pref in used:
+                        for step in range(1, 16):
+                            cand = (pref + step) % 16
+                            if cand not in used:
+                                chosen = cand
+                                break
+                    used.add(chosen)
+                    out[mid] = chosen
+                return out
 
-        def ad_fade(colour):
-            # replicate scarpa.scene.fade_colour (45 % toward white, half away)
-            h = colour.lstrip('#')
-            r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
-            def f(c):
-                return int(_ad_math.floor(c * 0.45 + 140.25 + 0.5))
-            return '#%02X%02X%02X' % (f(r), f(g), f(b))
+            def ad_fade(colour):
+                # replicate scarpa.scene.fade_colour (45 % toward white, half away)
+                h = colour.lstrip('#')
+                r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+                def f(c):
+                    return int(_ad_math.floor(c * 0.45 + 140.25 + 0.5))
+                return '#%02X%02X%02X' % (f(r), f(g), f(b))
 
-        def ad_polys(svg):
-            out = []
-            for m in re.finditer(r'<polygon points="([^"]+)" fill="(#[0-9A-Fa-f]{6})" stroke="(#[0-9A-Fa-f]{6})" stroke-width="([\d.]+)"', svg):
-                pts = [tuple(float(v) for v in p.split(',')) for p in m.group(1).split(' ')]
-                xs = [p[0] for p in pts]
-                ys = [p[1] for p in pts]
-                out.append({'x0': min(xs), 'x1': max(xs), 'y0': min(ys), 'y1': max(ys),
-                            'fill': m.group(2).upper(), 'stroke': m.group(3).upper(), 'sw': float(m.group(4))})
-            return out
+            def ad_polys(svg):
+                out = []
+                for m in re.finditer(r'<polygon points="([^"]+)" fill="(#[0-9A-Fa-f]{6})" stroke="(#[0-9A-Fa-f]{6})" stroke-width="([\d.]+)"', svg):
+                    pts = [tuple(float(v) for v in p.split(',')) for p in m.group(1).split(' ')]
+                    xs = [p[0] for p in pts]
+                    ys = [p[1] for p in pts]
+                    out.append({'x0': min(xs), 'x1': max(xs), 'y0': min(ys), 'y1': max(ys),
+                                'fill': m.group(2).upper(), 'stroke': m.group(3).upper(), 'sw': float(m.group(4))})
+                return out
 
-        def ad_texts(svg):
-            out = []
-            for m in re.finditer(r'<text ([^>]*)>([^<]*)</text>', svg):
-                attrs = m.group(1)
-                def attr(key):
-                    mm = re.search(r'(?:^| )' + key + r'="([^"]*)"', attrs)
-                    return mm.group(1) if mm else ''
-                def num(key):
-                    try:
-                        return float(attr(key))
-                    except ValueError:
-                        return 0.0
-                out.append({'x': num('x'), 'y': num('y'), 'fs': num('font-size'), 'cls': attr('class'),
-                            'fill': attr('fill'), 'body': html.unescape(m.group(2))})
-            return out
+            def ad_texts(svg):
+                out = []
+                for m in re.finditer(r'<text ([^>]*)>([^<]*)</text>', svg):
+                    attrs = m.group(1)
+                    def attr(key):
+                        mm = re.search(r'(?:^| )' + key + r'="([^"]*)"', attrs)
+                        return mm.group(1) if mm else ''
+                    def num(key):
+                        try:
+                            return float(attr(key))
+                        except ValueError:
+                            return 0.0
+                    out.append({'x': num('x'), 'y': num('y'), 'fs': num('font-size'), 'cls': attr('class'),
+                                'fill': attr('fill'), 'body': html.unescape(m.group(2))})
+                return out
 
-        def ad_stack(model, entity_id):
-            for e in model['entities']['material_stacks']:
-                if e['entity_id'] == entity_id:
-                    return e['value']['layers']
-            return []
+            def ad_stack(model, entity_id):
+                for e in model['entities']['material_stacks']:
+                    if e['entity_id'] == entity_id:
+                        return e['value']['layers']
+                return []
 
-        ad_model = json.load(open('examples/archdetail-detail.scarpa.json', encoding='utf-8'))
-        ad_edited = json.load(open('examples/archdetail-detail-edited.scarpa.json', encoding='utf-8'))
-        ad_svg_rel = 'docs/renders/archdetail-detail-sheet-a501.svg'
-        ad_edit_rel = 'docs/renders/archdetail-detail-edited-sheet-a501.svg'
-        ad_svg = open(os.path.join(out, 'regen', ad_svg_rel), encoding='utf-8').read()
-        ad_edit_svg = open(os.path.join(out, 'regen', ad_edit_rel), encoding='utf-8').read()
-        ad_pdf_path = os.path.join(out, 'regen', ad_svg_rel[:-4] + '.pdf')
-        ad_pdf = open(ad_pdf_path, 'rb').read() if os.path.exists(ad_pdf_path) else b''
-        ad_names = {m['id']: m['name'] for m in ad_model['materials']}
-        ad_slot = ad_slots([m['id'] for m in ad_model['materials']])
-        ad_colour = {mid: AD_PALETTE[slot] for mid, slot in ad_slot.items()}
-        ad_mat_of = {v: k for k, v in ad_colour.items()}
-        ad_palette_set = set(ad_colour.values())
-        ad_faded_set = set(ad_fade(c) for c in ad_palette_set)
+            ad_model = json.load(open('examples/archdetail-detail.scarpa.json', encoding='utf-8'))
+            ad_edited = json.load(open('examples/archdetail-detail-edited.scarpa.json', encoding='utf-8'))
+            ad_svg_rel = 'docs/renders/archdetail-detail-sheet-a501.svg'
+            ad_edit_rel = 'docs/renders/archdetail-detail-edited-sheet-a501.svg'
+            ad_svg = open(os.path.join(out, 'regen', ad_svg_rel), encoding='utf-8').read()
+            ad_edit_svg = open(os.path.join(out, 'regen', ad_edit_rel), encoding='utf-8').read()
+            ad_pdf_path = os.path.join(out, 'regen', ad_svg_rel[:-4] + '.pdf')
+            ad_pdf = open(ad_pdf_path, 'rb').read() if os.path.exists(ad_pdf_path) else b''
+            ad_names = {m['id']: m['name'] for m in ad_model['materials']}
+            ad_slot = ad_slots([m['id'] for m in ad_model['materials']])
+            ad_colour = {mid: AD_PALETTE[slot] for mid, slot in ad_slot.items()}
+            ad_mat_of = {v: k for k, v in ad_colour.items()}
+            ad_palette_set = set(ad_colour.values())
+            ad_faded_set = set(ad_fade(c) for c in ad_palette_set)
 
-        def ad_layers(layers):
-            return [{'material_id': l['base']['material_id'], 'thickness_um': l['base']['thickness_um'],
-                     'name': ad_names.get(l['base']['material_id'], '')} for l in layers]
+            def ad_layers(layers):
+                return [{'material_id': l['base']['material_id'], 'thickness_um': l['base']['thickness_um'],
+                         'name': ad_names.get(l['base']['material_id'], '')} for l in layers]
 
-        ad_wall = ad_layers(ad_stack(ad_model, 'wall-external'))
-        ad_roof = ad_layers(ad_stack(ad_model, 'roof-flat'))
-        ad_floor = ad_layers(ad_stack(ad_model, 'floor-ground'))
-        ad_pane = ad_layers(ad_stack(ad_model, 'window-south-01'))
-        ad_openings = ad_model['entities'].get('openings', [])
-        ad_window = next((o['value'] for o in ad_openings if o['entity_id'] == 'window-south-01'), None)
-        ad_polys_svg = ad_polys(ad_svg)
-        ad_strong = [p for p in ad_polys_svg if p['fill'] in ad_palette_set]
-        ad_faded = [p for p in ad_polys_svg if p['fill'] in ad_faded_set]
-        ad_hatch_lines = [(float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
-                          for m in re.finditer(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#20262C" stroke-width="0.13"/>', ad_svg)]
+            ad_wall = ad_layers(ad_stack(ad_model, 'wall-external'))
+            ad_roof = ad_layers(ad_stack(ad_model, 'roof-flat'))
+            ad_floor = ad_layers(ad_stack(ad_model, 'floor-ground'))
+            ad_pane = ad_layers(ad_stack(ad_model, 'window-south-01'))
+            ad_openings = ad_model['entities'].get('openings', [])
+            ad_window = next((o['value'] for o in ad_openings if o['entity_id'] == 'window-south-01'), None)
+            ad_polys_svg = ad_polys(ad_svg)
+            ad_strong = [p for p in ad_polys_svg if p['fill'] in ad_palette_set]
+            ad_faded = [p for p in ad_polys_svg if p['fill'] in ad_faded_set]
+            ad_hatch_lines = [(float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
+                              for m in re.finditer(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#20262C" stroke-width="0.13"/>', ad_svg)]
 
-        wall_fills = set(ad_colour[l['material_id']] for l in ad_wall)
-        roof_fills = set(ad_colour[l['material_id']] for l in ad_roof)
-        floor_fills = set(ad_colour[l['material_id']] for l in ad_floor)
-        pane_fills = set(ad_colour[l['material_id']] for l in ad_pane)
+            wall_fills = set(ad_colour[l['material_id']] for l in ad_wall)
+            roof_fills = set(ad_colour[l['material_id']] for l in ad_roof)
+            floor_fills = set(ad_colour[l['material_id']] for l in ad_floor)
+            pane_fills = set(ad_colour[l['material_id']] for l in ad_pane)
 
-        def ad_band_polys(fills):
-            return [p for p in ad_strong if p['fill'] in fills]
+            def ad_band_polys(fills):
+                return [p for p in ad_strong if p['fill'] in fills]
 
-        # The wall, roof and floor bands are partitioned by where they sit: the
-        # concrete material is shared by the roof deck and the floor slab, so the
-        # fill alone cannot tell those two bands apart. The wall bands (fills
-        # unique to the wall) fix the wall's drawn y extent; the roof bands lie
-        # above the wall top and the floor bands below the wall base.
-        wall_bands = ad_band_polys(wall_fills)
-        wall_x0 = min((p['x0'] for p in wall_bands), default=0.0)
-        wall_x1 = max((p['x1'] for p in wall_bands), default=0.0)
-        wall_y0 = min((p['y0'] for p in wall_bands), default=0.0)
-        wall_y1 = max((p['y1'] for p in wall_bands), default=0.0)
-        roof_bands = [p for p in ad_strong if p['fill'] in roof_fills and p['y1'] <= wall_y0 + 0.01]
-        floor_bands = [p for p in ad_strong if p['fill'] in floor_fills and p['y0'] >= wall_y1 - 0.01]
-        pane_bands = ad_band_polys(pane_fills)
-        roof_y0 = min((p['y0'] for p in roof_bands), default=0.0)
-        roof_y1 = max((p['y1'] for p in roof_bands), default=0.0)
-        roof_x0 = min((p['x0'] for p in roof_bands), default=0.0)
-        roof_x1 = max((p['x1'] for p in roof_bands), default=0.0)
-        floor_y0 = min((p['y0'] for p in floor_bands), default=0.0)
-        floor_y1 = max((p['y1'] for p in floor_bands), default=0.0)
-        floor_x0 = min((p['x0'] for p in floor_bands), default=0.0)
-        floor_x1 = max((p['x1'] for p in floor_bands), default=0.0)
-        # the lower cut wall segment (below the opening) is the wall band set at
-        # the greatest y (the sheet bottom); its x-order is outside -> inside.
-        wall_lower_sorted = sorted([p for p in wall_bands if abs(p['y1'] - wall_y1) <= 0.01], key=lambda p: p['x0'])
-        MM_PER_UM = 1.0 / 10000.0   # 1:10: one micrometre on the model is 0.0001 mm on the sheet
-        ad_bench = {'fixture': 'examples/archdetail-detail.scarpa.json',
-                    'edited_fixture': 'examples/archdetail-detail-edited.scarpa.json'}
+            # The wall, roof and floor bands are partitioned by where they sit: the
+            # concrete material is shared by the roof deck and the floor slab, so the
+            # fill alone cannot tell those two bands apart. The wall bands (fills
+            # unique to the wall) fix the wall's drawn y extent; the roof bands lie
+            # above the wall top and the floor bands below the wall base.
+            wall_bands = ad_band_polys(wall_fills)
+            wall_x0 = min((p['x0'] for p in wall_bands), default=0.0)
+            wall_x1 = max((p['x1'] for p in wall_bands), default=0.0)
+            wall_y0 = min((p['y0'] for p in wall_bands), default=0.0)
+            wall_y1 = max((p['y1'] for p in wall_bands), default=0.0)
+            roof_bands = [p for p in ad_strong if p['fill'] in roof_fills and p['y1'] <= wall_y0 + 0.01]
+            floor_bands = [p for p in ad_strong if p['fill'] in floor_fills and p['y0'] >= wall_y1 - 0.01]
+            pane_bands = ad_band_polys(pane_fills)
+            roof_y0 = min((p['y0'] for p in roof_bands), default=0.0)
+            roof_y1 = max((p['y1'] for p in roof_bands), default=0.0)
+            roof_x0 = min((p['x0'] for p in roof_bands), default=0.0)
+            roof_x1 = max((p['x1'] for p in roof_bands), default=0.0)
+            floor_y0 = min((p['y0'] for p in floor_bands), default=0.0)
+            floor_y1 = max((p['y1'] for p in floor_bands), default=0.0)
+            floor_x0 = min((p['x0'] for p in floor_bands), default=0.0)
+            floor_x1 = max((p['x1'] for p in floor_bands), default=0.0)
+            # the lower cut wall segment (below the opening) is the wall band set at
+            # the greatest y (the sheet bottom); its x-order is outside -> inside.
+            wall_lower_sorted = sorted([p for p in wall_bands if abs(p['y1'] - wall_y1) <= 0.01], key=lambda p: p['x0'])
+            MM_PER_UM = 1.0 / 10000.0   # 1:10: one micrometre on the model is 0.0001 mm on the sheet
+            ad_bench = {'fixture': 'examples/archdetail-detail.scarpa.json',
+                        'edited_fixture': 'examples/archdetail-detail-edited.scarpa.json'}
 
-        # --- AD-M1: external wall build-up, >= 6 named layers, true mm, order
-        drawn_order = [ad_mat_of[p['fill']] for p in wall_lower_sorted]
-        ad_m1_fields = (len(ad_wall) >= 6
-                        and all(l['name'] and l['thickness_um'] > 0 for l in ad_wall)
-                        and drawn_order == [l['material_id'] for l in ad_wall]
-                        and len(wall_lower_sorted) == len(ad_wall))
-        ad_bench['model_wall_layers'] = ad_wall
-        ad_bench['drawn_wall_order_outside_in'] = drawn_order
-        counts_check(checks, 'AD-M1', 'AD-M1 external wall build-up: >= 6 named layers, true mm, outside -> inside',
-                     '%d declared layers (%s); drawn left-to-right order equals the declared outside -> inside order = %s' % (
-                         len(ad_wall), ', '.join('%s %s mm' % (l['material_id'], l['thickness_um'] / 1000.0) for l in ad_wall),
-                         drawn_order == [l['material_id'] for l in ad_wall]),
-                     '>= 6 named layers with positive thickness, declared and drawn outside -> inside',
-                     'exact', ad_m1_fields, 'metrics/ad-benchmark.json')
+            # --- AD-M1: external wall build-up, >= 6 named layers, true mm, order
+            drawn_order = [ad_mat_of[p['fill']] for p in wall_lower_sorted]
+            ad_m1_fields = (len(ad_wall) >= 6
+                            and all(l['name'] and l['thickness_um'] > 0 for l in ad_wall)
+                            and drawn_order == [l['material_id'] for l in ad_wall]
+                            and len(wall_lower_sorted) == len(ad_wall))
+            ad_bench['model_wall_layers'] = ad_wall
+            ad_bench['drawn_wall_order_outside_in'] = drawn_order
+            counts_check(checks, 'AD-M1', 'AD-M1 external wall build-up: >= 6 named layers, true mm, outside -> inside',
+                         '%d declared layers (%s); drawn left-to-right order equals the declared outside -> inside order = %s' % (
+                             len(ad_wall), ', '.join('%s %s mm' % (l['material_id'], l['thickness_um'] / 1000.0) for l in ad_wall),
+                             drawn_order == [l['material_id'] for l in ad_wall]),
+                         '>= 6 named layers with positive thickness, declared and drawn outside -> inside',
+                         'exact', ad_m1_fields, 'metrics/ad-benchmark.json')
 
-        # --- AD-M2: roof build-up, >= 3 named layers, meeting the wall at a junction
-        ad_roof_ok = len(ad_roof) >= 3 and all(l['name'] and l['thickness_um'] > 0 for l in ad_roof)
-        ad_roof_junction = (abs(roof_y1 - wall_y0) <= 0.01 and roof_x0 <= wall_x0 + 0.01 and roof_x1 >= wall_x1 - 0.01
-                            and len(roof_bands) == len(ad_roof))
-        ad_bench['model_roof_layers'] = ad_roof
-        ad_bench['roof_junction'] = {'roof_bottom_y': roof_y1, 'wall_top_y': wall_y0, 'roof_x': [roof_x0, roof_x1],
-                                     'wall_x': [wall_x0, wall_x1]}
-        counts_check(checks, 'AD-M2', 'AD-M2 roof build-up: >= 3 named layers meeting the wall at a junction',
-                     '%d declared roof layers (%s); roof bottom y %.2f mm, wall top y %.2f mm; roof x %.1f..%.1f covers the wall thickness x %.1f..%.1f = %s' % (
-                         len(ad_roof), ', '.join('%s %s mm' % (l['material_id'], l['thickness_um'] / 1000.0) for l in ad_roof),
-                         roof_y1, wall_y0, roof_x0, roof_x1, wall_x0, wall_x1, ad_roof_junction),
-                     '>= 3 named roof layers; the roof bands meet the wall bands at a shared junction with the roof covering the wall thickness',
-                     '0.01 mm', ad_roof_ok and ad_roof_junction, 'metrics/ad-benchmark.json')
+            # --- AD-M2: roof build-up, >= 3 named layers, meeting the wall at a junction
+            ad_roof_ok = len(ad_roof) >= 3 and all(l['name'] and l['thickness_um'] > 0 for l in ad_roof)
+            ad_roof_junction = (abs(roof_y1 - wall_y0) <= 0.01 and roof_x0 <= wall_x0 + 0.01 and roof_x1 >= wall_x1 - 0.01
+                                and len(roof_bands) == len(ad_roof))
+            ad_bench['model_roof_layers'] = ad_roof
+            ad_bench['roof_junction'] = {'roof_bottom_y': roof_y1, 'wall_top_y': wall_y0, 'roof_x': [roof_x0, roof_x1],
+                                         'wall_x': [wall_x0, wall_x1]}
+            counts_check(checks, 'AD-M2', 'AD-M2 roof build-up: >= 3 named layers meeting the wall at a junction',
+                         '%d declared roof layers (%s); roof bottom y %.2f mm, wall top y %.2f mm; roof x %.1f..%.1f covers the wall thickness x %.1f..%.1f = %s' % (
+                             len(ad_roof), ', '.join('%s %s mm' % (l['material_id'], l['thickness_um'] / 1000.0) for l in ad_roof),
+                             roof_y1, wall_y0, roof_x0, roof_x1, wall_x0, wall_x1, ad_roof_junction),
+                         '>= 3 named roof layers; the roof bands meet the wall bands at a shared junction with the roof covering the wall thickness',
+                         '0.01 mm', ad_roof_ok and ad_roof_junction, 'metrics/ad-benchmark.json')
 
-        # --- AD-M3: base build-up: the wall meeting a floor slab, >= 2 named layers
-        ad_floor_ok = len(ad_floor) >= 2 and all(l['name'] and l['thickness_um'] > 0 for l in ad_floor)
-        ad_floor_junction = (abs(floor_y0 - wall_y1) <= 0.01 and floor_x0 <= wall_x0 + 0.01 and floor_x1 >= wall_x1 - 0.01
-                             and len(floor_bands) == len(ad_floor))
-        ad_bench['model_floor_layers'] = ad_floor
-        ad_bench['floor_junction'] = {'floor_top_y': floor_y0, 'wall_bottom_y': wall_y1, 'floor_x': [floor_x0, floor_x1], 'wall_x': [wall_x0, wall_x1]}
-        counts_check(checks, 'AD-M3', 'AD-M3 base build-up: the wall meeting a floor slab, >= 2 named layers',
-                     '%d declared floor layers (%s); floor top y %.2f mm, wall bottom y %.2f mm; floor x %.1f..%.1f covers the wall thickness = %s' % (
-                         len(ad_floor), ', '.join('%s %s mm' % (l['material_id'], l['thickness_um'] / 1000.0) for l in ad_floor),
-                         floor_y0, wall_y1, floor_x0, floor_x1, ad_floor_junction),
-                     '>= 2 named floor layers; the floor bands meet the wall bands at a shared junction',
-                     '0.01 mm', ad_floor_ok and ad_floor_junction, 'metrics/ad-benchmark.json')
+            # --- AD-M3: base build-up: the wall meeting a floor slab, >= 2 named layers
+            ad_floor_ok = len(ad_floor) >= 2 and all(l['name'] and l['thickness_um'] > 0 for l in ad_floor)
+            ad_floor_junction = (abs(floor_y0 - wall_y1) <= 0.01 and floor_x0 <= wall_x0 + 0.01 and floor_x1 >= wall_x1 - 0.01
+                                 and len(floor_bands) == len(ad_floor))
+            ad_bench['model_floor_layers'] = ad_floor
+            ad_bench['floor_junction'] = {'floor_top_y': floor_y0, 'wall_bottom_y': wall_y1, 'floor_x': [floor_x0, floor_x1], 'wall_x': [wall_x0, wall_x1]}
+            counts_check(checks, 'AD-M3', 'AD-M3 base build-up: the wall meeting a floor slab, >= 2 named layers',
+                         '%d declared floor layers (%s); floor top y %.2f mm, wall bottom y %.2f mm; floor x %.1f..%.1f covers the wall thickness = %s' % (
+                             len(ad_floor), ', '.join('%s %s mm' % (l['material_id'], l['thickness_um'] / 1000.0) for l in ad_floor),
+                             floor_y0, wall_y1, floor_x0, floor_x1, ad_floor_junction),
+                         '>= 2 named floor layers; the floor bands meet the wall bands at a shared junction',
+                         '0.01 mm', ad_floor_ok and ad_floor_junction, 'metrics/ad-benchmark.json')
 
-        # --- AD-M4: >= 8 distinct named materials incl. an insulation layer
-        ad_used = sorted(set(l['material_id'] for l in ad_wall + ad_roof + ad_floor + ad_pane))
-        ad_named = all(ad_names.get(mid, '') for mid in ad_used)
-        ad_insulation = [mid for mid in ad_used if 'insulation' in mid.lower() or 'insulation' in ad_names.get(mid, '').lower()]
-        ad_m4_ok = len(ad_used) >= 8 and ad_named and len(ad_insulation) >= 1
-        ad_bench['materials_used'] = ad_used
-        ad_bench['insulation_materials'] = ad_insulation
-        counts_check(checks, 'AD-M4', 'AD-M4 >= 8 distinct named materials including an insulation layer',
-                     '%d distinct materials used as layers (%s); all named = %s; insulation: %s' % (
-                         len(ad_used), ', '.join(ad_used), ad_named, ', '.join(ad_insulation)),
-                     '>= 8 distinct materials with architectural names; at least one insulation layer',
-                     'exact', ad_m4_ok, 'metrics/ad-benchmark.json')
+            # --- AD-M4: >= 8 distinct named materials incl. an insulation layer
+            ad_used = sorted(set(l['material_id'] for l in ad_wall + ad_roof + ad_floor + ad_pane))
+            ad_named = all(ad_names.get(mid, '') for mid in ad_used)
+            ad_insulation = [mid for mid in ad_used if 'insulation' in mid.lower() or 'insulation' in ad_names.get(mid, '').lower()]
+            ad_m4_ok = len(ad_used) >= 8 and ad_named and len(ad_insulation) >= 1
+            ad_bench['materials_used'] = ad_used
+            ad_bench['insulation_materials'] = ad_insulation
+            counts_check(checks, 'AD-M4', 'AD-M4 >= 8 distinct named materials including an insulation layer',
+                         '%d distinct materials used as layers (%s); all named = %s; insulation: %s' % (
+                             len(ad_used), ', '.join(ad_used), ad_named, ', '.join(ad_insulation)),
+                         '>= 8 distinct materials with architectural names; at least one insulation layer',
+                         'exact', ad_m4_ok, 'metrics/ad-benchmark.json')
 
-        # --- AD-M5: opening in the layered wall shown in the same section; wall
-        # layers stop at the opening; placeholder pane drawn.
-        ad_pane_w = None
-        ad_pane_h = None
-        if len(pane_bands) == 1:
-            ad_pane_w = pane_bands[0]['x1'] - pane_bands[0]['x0']
-            ad_pane_h = pane_bands[0]['y1'] - pane_bands[0]['y0']
-        pane_y0 = pane_bands[0]['y0'] if len(pane_bands) == 1 else 0.0
-        pane_y1 = pane_bands[0]['y1'] if len(pane_bands) == 1 else 0.0
-        wall_stops = len(wall_bands) > 0 and all((p['y1'] <= pane_y0 + 0.01 or p['y0'] >= pane_y1 - 0.01) for p in wall_bands)
-        ad_opening_declared = (ad_window is not None and ad_window.get('kind') in ('Window', {'Window': {}})
-                               and ad_window.get('host_entity_id') == 'wall-external')
-        ad_m5_ok = (ad_opening_declared and len(pane_bands) == 1 and wall_stops
-                    and ad_window is not None
-                    and abs(ad_pane_h - ad_window.get('height_um', 0) * MM_PER_UM) <= 0.01
-                    and abs(ad_pane_w - ad_pane[0]['thickness_um'] * MM_PER_UM) <= 0.01)
-        ad_bench['opening'] = {'declared': ad_window, 'pane_drawn_mm': [ad_pane_w, ad_pane_h],
-                               'pane_y_mm': [pane_y0, pane_y1], 'wall_bands_stop_at_opening': wall_stops,
-                               'wall_band_polygons': len(wall_bands), 'pane_polygons': len(pane_bands)}
-        counts_check(checks, 'AD-M5', 'AD-M5 one opening in the layered wall shown in the same section; wall layers stop at the opening; placeholder pane',
-                     'declared %s opening in wall-external %d x %d mm (sill %d mm); drawn placeholder pane %s x %s mm at 1:10; %d cut wall band polygons, every one clear of the opening band y %.2f..%.2f = %s' % (
-                         (ad_window or {}).get('kind', 'none'), (ad_window or {}).get('width_um', 0) // 1000, (ad_window or {}).get('height_um', 0) // 1000,
-                         (ad_window or {}).get('min_v_um', 0) // 1000,
-                         None if ad_pane_w is None else round(ad_pane_w, 2), None if ad_pane_h is None else round(ad_pane_h, 2),
-                         len(wall_bands), pane_y0, pane_y1, wall_stops),
-                     'opening declared in the layered wall; the wall cut bands stop at the opening; a placeholder pane spans the opening',
-                     '0.01 mm', ad_m5_ok, 'metrics/ad-benchmark.json')
+            # --- AD-M5: opening in the layered wall shown in the same section; wall
+            # layers stop at the opening; placeholder pane drawn.
+            ad_pane_w = None
+            ad_pane_h = None
+            if len(pane_bands) == 1:
+                ad_pane_w = pane_bands[0]['x1'] - pane_bands[0]['x0']
+                ad_pane_h = pane_bands[0]['y1'] - pane_bands[0]['y0']
+            pane_y0 = pane_bands[0]['y0'] if len(pane_bands) == 1 else 0.0
+            pane_y1 = pane_bands[0]['y1'] if len(pane_bands) == 1 else 0.0
+            wall_stops = len(wall_bands) > 0 and all((p['y1'] <= pane_y0 + 0.01 or p['y0'] >= pane_y1 - 0.01) for p in wall_bands)
+            ad_opening_declared = (ad_window is not None and ad_window.get('kind') in ('Window', {'Window': {}})
+                                   and ad_window.get('host_entity_id') == 'wall-external')
+            ad_m5_ok = (ad_opening_declared and len(pane_bands) == 1 and wall_stops
+                        and ad_window is not None
+                        and abs(ad_pane_h - ad_window.get('height_um', 0) * MM_PER_UM) <= 0.01
+                        and abs(ad_pane_w - ad_pane[0]['thickness_um'] * MM_PER_UM) <= 0.01)
+            ad_bench['opening'] = {'declared': ad_window, 'pane_drawn_mm': [ad_pane_w, ad_pane_h],
+                                   'pane_y_mm': [pane_y0, pane_y1], 'wall_bands_stop_at_opening': wall_stops,
+                                   'wall_band_polygons': len(wall_bands), 'pane_polygons': len(pane_bands)}
+            counts_check(checks, 'AD-M5', 'AD-M5 one opening in the layered wall shown in the same section; wall layers stop at the opening; placeholder pane',
+                         'declared %s opening in wall-external %d x %d mm (sill %d mm); drawn placeholder pane %s x %s mm at 1:10; %d cut wall band polygons, every one clear of the opening band y %.2f..%.2f = %s' % (
+                             (ad_window or {}).get('kind', 'none'), (ad_window or {}).get('width_um', 0) // 1000, (ad_window or {}).get('height_um', 0) // 1000,
+                             (ad_window or {}).get('min_v_um', 0) // 1000,
+                             None if ad_pane_w is None else round(ad_pane_w, 2), None if ad_pane_h is None else round(ad_pane_h, 2),
+                             len(wall_bands), pane_y0, pane_y1, wall_stops),
+                         'opening declared in the layered wall; the wall cut bands stop at the opening; a placeholder pane spans the opening',
+                         '0.01 mm', ad_m5_ok, 'metrics/ad-benchmark.json')
 
-        # --- AD-S1: fixed-size A3 landscape sheet, border, margins, titleblock
-        ad_root = ET.fromstring(ad_svg)
-        ad_vb = (ad_root.get('viewBox') or '').split()
-        ad_size_ok = (ad_root.get('width') == '420mm' and ad_root.get('height') == '297mm' and ad_vb == ['0', '0', '420', '297'])
-        ad_border_ok = '<rect x="8" y="8" width="404" height="281" fill="none" stroke="#857F72" stroke-width="0.5"/>' in ad_svg
-        ad_tb_box_ok = '<rect x="282.00" y="10.00" width="128.00" height="277.00" fill="#FFFFFF" stroke="#857F72" stroke-width="0.35"/>' in ad_svg
-        ad_bench['sheet'] = {'width': ad_root.get('width'), 'height': ad_root.get('height'), 'viewBox': ' '.join(ad_vb)}
-        counts_check(checks, 'AD-S1', 'AD-S1 one fixed-size A3 sheet with border, margins and titleblock',
-                     'SVG %s x %s, viewBox %s; 8 mm inset border = %s; 128 mm titleblock column at x = 282 mm = %s' % (
-                         ad_root.get('width'), ad_root.get('height'), ' '.join(ad_vb), ad_border_ok, ad_tb_box_ok),
-                     'A3 landscape 420 x 297 mm fixed size; border present; titleblock column present',
-                     'exact', ad_size_ok and ad_border_ok and ad_tb_box_ok, 'metrics/ad-benchmark.json')
+            # --- AD-S1: fixed-size A3 landscape sheet, border, margins, titleblock
+            ad_root = ET.fromstring(ad_svg)
+            ad_vb = (ad_root.get('viewBox') or '').split()
+            ad_size_ok = (ad_root.get('width') == '420mm' and ad_root.get('height') == '297mm' and ad_vb == ['0', '0', '420', '297'])
+            ad_border_ok = '<rect x="8" y="8" width="404" height="281" fill="none" stroke="#857F72" stroke-width="0.5"/>' in ad_svg
+            ad_tb_box_ok = '<rect x="282.00" y="10.00" width="128.00" height="277.00" fill="#FFFFFF" stroke="#857F72" stroke-width="0.35"/>' in ad_svg
+            ad_bench['sheet'] = {'width': ad_root.get('width'), 'height': ad_root.get('height'), 'viewBox': ' '.join(ad_vb)}
+            counts_check(checks, 'AD-S1', 'AD-S1 one fixed-size A3 sheet with border, margins and titleblock',
+                         'SVG %s x %s, viewBox %s; 8 mm inset border = %s; 128 mm titleblock column at x = 282 mm = %s' % (
+                             ad_root.get('width'), ad_root.get('height'), ' '.join(ad_vb), ad_border_ok, ad_tb_box_ok),
+                         'A3 landscape 420 x 297 mm fixed size; border present; titleblock column present',
+                         'exact', ad_size_ok and ad_border_ok and ad_tb_box_ok, 'metrics/ad-benchmark.json')
 
-        # --- AD-S2: the drawing is truly at 1:10 (a 100 mm layer measures 10 mm +/-0.15)
-        ad_scale_rows = []
-        ad_scale_ok = True
-        tol = 0.15
+            # --- AD-S2: the drawing is truly at 1:10 (a 100 mm layer measures 10 mm +/-0.15)
+            ad_scale_rows = []
+            ad_scale_ok = True
+            tol = 0.15
 
-        def ad_band_within_tol(measured_mm, expected_mm):
-            # the measuring predicate: a band's measured drawn width against its
-            # declared thickness x 0.1 mm, within the 0.15 mm tolerance
-            return measured_mm is not None and abs(measured_mm - expected_mm) <= tol
+            def ad_band_within_tol(measured_mm, expected_mm):
+                # the measuring predicate: a band's measured drawn width against its
+                # declared thickness x 0.1 mm, within the 0.15 mm tolerance
+                return measured_mm is not None and abs(measured_mm - expected_mm) <= tol
 
-        for l in ad_wall:
-            p = next((q for q in wall_lower_sorted if q['fill'] == ad_colour[l['material_id']]), None)
-            measured = None if p is None else p['x1'] - p['x0']
-            expected = l['thickness_um'] * MM_PER_UM
-            ok = ad_band_within_tol(measured, expected)
-            ad_scale_rows.append({'stack': 'wall-external', 'material': l['material_id'], 'thickness_mm': l['thickness_um'] / 1000.0,
-                                  'expected_mm': round(expected, 3), 'measured_mm': None if measured is None else round(measured, 3),
-                                  'result': 'PASS' if ok else 'FAIL'})
-            ad_scale_ok = ad_scale_ok and ok
-        for stack_name, stack_layers, bands in [('roof-flat', ad_roof, roof_bands), ('floor-ground', ad_floor, floor_bands)]:
-            for l in stack_layers:
-                p = next((q for q in bands if q['fill'] == ad_colour[l['material_id']]), None)
-                measured = None if p is None else p['y1'] - p['y0']
+            for l in ad_wall:
+                p = next((q for q in wall_lower_sorted if q['fill'] == ad_colour[l['material_id']]), None)
+                measured = None if p is None else p['x1'] - p['x0']
                 expected = l['thickness_um'] * MM_PER_UM
                 ok = ad_band_within_tol(measured, expected)
-                ad_scale_rows.append({'stack': stack_name, 'material': l['material_id'], 'thickness_mm': l['thickness_um'] / 1000.0,
+                ad_scale_rows.append({'stack': 'wall-external', 'material': l['material_id'], 'thickness_mm': l['thickness_um'] / 1000.0,
                                       'expected_mm': round(expected, 3), 'measured_mm': None if measured is None else round(measured, 3),
                                       'result': 'PASS' if ok else 'FAIL'})
                 ad_scale_ok = ad_scale_ok and ok
-        # Positive control: a REAL perturbation of the measured band — the
-        # insulation band's own measured width scaled by 1.05 (10.00 -> 10.50 mm)
-        # is run through the same predicate and must be flagged.
-        ad_ins_measured = next((r['measured_mm'] for r in ad_scale_rows if r['material'] == 'insulation-batt' and r['stack'] == 'wall-external'), None)
-        ad_ins_expected = next((r['expected_mm'] for r in ad_scale_rows if r['material'] == 'insulation-batt' and r['stack'] == 'wall-external'), None)
-        ad_ins_perturbed = None if ad_ins_measured is None else round(ad_ins_measured * 1.05, 3)
-        ad_scale_control = (ad_ins_perturbed is not None and ad_ins_expected is not None
-                            and ad_band_within_tol(ad_ins_measured, ad_ins_expected)
-                            and not ad_band_within_tol(ad_ins_perturbed, ad_ins_expected))
-        ad_bench['scale_rows'] = ad_scale_rows
-        ad_bench['scale_positive_control'] = {'measured_mm': ad_ins_measured, 'perturbed_x1.05_mm': ad_ins_perturbed,
-                                               'expected_mm': ad_ins_expected, 'flagged': ad_scale_control}
-        counts_check(checks, 'AD-S2', 'AD-S2 the 1:10 detail: a 100 mm layer measures 10 mm (+/-0.15 mm)',
-                     '%d layer bands measured on the committed sheet at 1:10: %s; positive control: the measured insulation band %.2f mm scaled x1.05 = %s mm is flagged by the same predicate = %s' % (
-                         len(ad_scale_rows),
-                         ', '.join('%s %.2f/%.2f' % (r['material'], r['measured_mm'] if r['measured_mm'] is not None else -1, r['expected_mm']) for r in ad_scale_rows),
-                         ad_ins_measured if ad_ins_measured is not None else -1, ad_ins_perturbed, ad_scale_control),
-                     'every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm; a 5 % perturbation of the measured band is rejected',
-                     '0.15 mm', ad_scale_ok and ad_scale_control and len(ad_scale_rows) == len(ad_wall) + len(ad_roof) + len(ad_floor),
-                     'metrics/ad-benchmark.json')
+            for stack_name, stack_layers, bands in [('roof-flat', ad_roof, roof_bands), ('floor-ground', ad_floor, floor_bands)]:
+                for l in stack_layers:
+                    p = next((q for q in bands if q['fill'] == ad_colour[l['material_id']]), None)
+                    measured = None if p is None else p['y1'] - p['y0']
+                    expected = l['thickness_um'] * MM_PER_UM
+                    ok = ad_band_within_tol(measured, expected)
+                    ad_scale_rows.append({'stack': stack_name, 'material': l['material_id'], 'thickness_mm': l['thickness_um'] / 1000.0,
+                                          'expected_mm': round(expected, 3), 'measured_mm': None if measured is None else round(measured, 3),
+                                          'result': 'PASS' if ok else 'FAIL'})
+                    ad_scale_ok = ad_scale_ok and ok
+            # Positive control: a REAL perturbation of the measured band — the
+            # insulation band's own measured width scaled by 1.05 (10.00 -> 10.50 mm)
+            # is run through the same predicate and must be flagged.
+            ad_ins_measured = next((r['measured_mm'] for r in ad_scale_rows if r['material'] == 'insulation-batt' and r['stack'] == 'wall-external'), None)
+            ad_ins_expected = next((r['expected_mm'] for r in ad_scale_rows if r['material'] == 'insulation-batt' and r['stack'] == 'wall-external'), None)
+            ad_ins_perturbed = None if ad_ins_measured is None else round(ad_ins_measured * 1.05, 3)
+            ad_scale_control = (ad_ins_perturbed is not None and ad_ins_expected is not None
+                                and ad_band_within_tol(ad_ins_measured, ad_ins_expected)
+                                and not ad_band_within_tol(ad_ins_perturbed, ad_ins_expected))
+            ad_bench['scale_rows'] = ad_scale_rows
+            ad_bench['scale_positive_control'] = {'measured_mm': ad_ins_measured, 'perturbed_x1.05_mm': ad_ins_perturbed,
+                                                   'expected_mm': ad_ins_expected, 'flagged': ad_scale_control}
+            counts_check(checks, 'AD-S2', 'AD-S2 the 1:10 detail: a 100 mm layer measures 10 mm (+/-0.15 mm)',
+                         '%d layer bands measured on the committed sheet at 1:10: %s; positive control: the measured insulation band %.2f mm scaled x1.05 = %s mm is flagged by the same predicate = %s' % (
+                             len(ad_scale_rows),
+                             ', '.join('%s %.2f/%.2f' % (r['material'], r['measured_mm'] if r['measured_mm'] is not None else -1, r['expected_mm']) for r in ad_scale_rows),
+                             ad_ins_measured if ad_ins_measured is not None else -1, ad_ins_perturbed, ad_scale_control),
+                         'every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm; a 5 % perturbation of the measured band is rejected',
+                         '0.15 mm', ad_scale_ok and ad_scale_control and len(ad_scale_rows) == len(ad_wall) + len(ad_roof) + len(ad_floor),
+                         'metrics/ad-benchmark.json')
 
-        # --- AD-S3: every cut layer a band of its true thickness and order, with
-        # a distinct fill or hatch per material, none neutral.
-        ad_distinct_fills = sorted(set(p['fill'] for p in ad_strong))
-        ad_neutral_in_cut = sum(1 for p in ad_strong if p['fill'] == AD_NEUTRAL)
-        ad_sig = set((ad_slot[mid] % 6, ad_slot[mid] // 6) for mid in ad_used)
-        ad_sig_ok = len(ad_sig) == len(ad_used)
-        ad_hatch_ok = True
-        ad_hatch_rows = []
-        ad_spacings = [0.9, 1.15, 1.4]   # hatch spacing class (slot // 6), paper mm
-        for mid in ad_used:
-            col = ad_colour[mid]
-            slot = ad_slot[mid]
-            family = slot % 6
-            spacing = ad_spacings[slot // 6]
-            ps = [p for p in ad_strong if p['fill'] == col]
-            inside = 0
-            for (x1, y1, x2, y2) in ad_hatch_lines:
-                for p in ps:
-                    if (min(x1, x2) >= p['x0'] - 0.02 and max(x1, x2) <= p['x1'] + 0.02
-                            and min(y1, y2) >= p['y0'] - 0.02 and max(y1, y2) <= p['y1'] + 0.02):
-                        inside += 1
-                        break
-            # A band narrower than its own hatch spacing can honestly carry fill
-            # only (the 1.0 mm roof-membrane band is thinner than its 1.15 mm
-            # spacing); every wider hatched band must carry hatch lines and a
-            # fill-only (family 0) material must carry none.
-            minor = min((min(p['x1'] - p['x0'], p['y1'] - p['y0']) for p in ps), default=0.0)
-            if family == 0:
-                ok = inside == 0
-            elif minor < spacing:
-                ok = True
-            else:
-                ok = inside > 0
-            ad_hatch_rows.append({'material': mid, 'colour': col, 'slot': slot, 'family': family,
-                                  'spacing_mm': spacing, 'thinnest_band_mm': round(minor, 3),
-                                  'hatch_lines_inside': inside, 'result': 'PASS' if ok else 'FAIL'})
-            ad_hatch_ok = ad_hatch_ok and ok
-        ad_s3_ok = len(ad_distinct_fills) == len(ad_used) and ad_neutral_in_cut == 0 and ad_sig_ok and ad_hatch_ok
-        ad_bench['cut_bands'] = {'distinct_fills': ad_distinct_fills, 'neutral_in_cut': ad_neutral_in_cut,
-                                 'hatch_rows': ad_hatch_rows, 'hatch_signatures_unique': ad_sig_ok}
-        counts_check(checks, 'AD-S3', 'AD-S3 every cut layer a band of its true thickness and order, distinct fill or hatch per material, none neutral',
-                     '%d distinct palette fills for %d materials used; neutral fills among cut bands %d; %d unique (hatch family, spacing class) signatures; hatch inside every hatched band wider than its spacing (the 1.0 mm roof-membrane band is thinner than its 1.15 mm spacing and carries fill only) and none in a fill-only band = %s' % (
-                         len(ad_distinct_fills), len(ad_used), ad_neutral_in_cut, len(ad_sig), ad_hatch_ok),
-                     'one distinct fill/hatch signature per drawn material; no neutral band in the cut; bands in true thickness order',
-                     'exact', ad_s3_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-S4: the insulation layer is recognisable (own fill/hatch + legend name)
-        ad_ins_colours = set(ad_colour[m] for m in ad_insulation)
-        ad_ins_hatch = sum(r['hatch_lines_inside'] for r in ad_hatch_rows if r['material'] in ad_insulation)
-        ad_ins_legend = [t['body'] for t in ad_texts(ad_svg) if t['x'] >= 286.0 and t['body'].startswith('insulation-batt')]
-        ad_s4_ok = bool(ad_ins_colours) and ad_ins_hatch > 0 and len(ad_ins_legend) == 1 and '100 mm' in ad_ins_legend[0]
-        ad_bench['insulation'] = {'materials': ad_insulation, 'colours': sorted(ad_ins_colours),
-                                  'hatch_lines': ad_ins_hatch, 'legend_row': ad_ins_legend}
-        counts_check(checks, 'AD-S4', 'AD-S4 the insulation layer is recognisable: own fill and hatch, named in the legend',
-                     'insulation-batt fill %s with %d hatch lines inside its band; legend row: %s' % (
-                         ', '.join(sorted(ad_ins_colours)), ad_ins_hatch, ad_ins_legend[0] if ad_ins_legend else 'absent'),
-                     'insulation layer has its own fill/hatch and its name in the material key',
-                     'exact', ad_s4_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-S5: lineweight hierarchy >= 3 weights from one declared set
-        ad_widths = {}
-        for m in re.finditer(r'<(polygon|line|rect|path|circle)\b[^>]*stroke-width="([\d.]+)"', ad_svg):
-            ad_widths.setdefault(m.group(2), 0)
-            ad_widths[m.group(2)] += 1
-        ad_set = set(float(k) for k in ad_widths)
-        ad_iso = {0.13, 0.18, 0.25, 0.35, 0.5}
-        ad_cut_outline = [ln for ln in ad_svg.split('\n') if ln.startswith('<line') and 'stroke="#20262C"' in ln and 'stroke-width="0.35"' in ln]
-        ad_poly_sw = sorted(set(p['sw'] for p in ad_strong))
-        ad_ann_weights = sorted(set(re.findall(r'<line class="ann-[a-z]+"[^>]*stroke-width="([\d.]+)"', ad_svg)))
-        ad_s5_ok = (ad_set == ad_iso and len(ad_cut_outline) > 0 and ad_poly_sw == [0.25] and ad_ann_weights == ['0.18'])
-        ad_bench['lineweights'] = {'stroke_widths_present': {k: ad_widths[k] for k in sorted(ad_widths, key=float)},
-                                   'cut_outline_lines_0_35': len(ad_cut_outline), 'cut_band_fill_seams': ad_poly_sw,
-                                   'annotation_line_weights': ad_ann_weights, 'declared_set': sorted(ad_iso)}
-        counts_check(checks, 'AD-S5', 'AD-S5 lineweight hierarchy from one declared set: cut outline heaviest, visible face next, hatch and annotation lightest',
-                     'stroke widths present %s; %d cut outline lines at 0.35 mm; cut band fill seams %s; annotation lines %s; hatch 0.13 mm' % (
-                         ', '.join('%s x %d' % (k, ad_widths[k]) for k in sorted(ad_widths, key=float)),
-                         len(ad_cut_outline), ad_poly_sw, ad_ann_weights),
-                     'every stroke width in {0.13, 0.18, 0.25, 0.35, 0.50} mm; cut outline (0.35) > face (0.25) > annotation (0.18) > hatch (0.13)',
-                     'exact', ad_s5_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-S6: >= 6 dimension strings equal to the model values, each with witness lines
-        ad_dims = [t['body'] for t in ad_texts(ad_svg) if t['cls'] == 'ann-dim']
-        ad_expected_dims = ['%.3f m' % (l['thickness_um'] / 1e6) for l in ad_wall]
-        ad_expected_dims.append('%.3f m' % (sum(l['thickness_um'] for l in ad_wall) / 1e6))
-        ad_expected_dims.append('%.3f m' % (ad_window['height_um'] / 1e6))
-        ad_expected_dims.append('%.3f m' % (sum(l['thickness_um'] for l in ad_roof) / 1e6))
-        ad_expected_dims.append('%.3f m' % (sum(l['thickness_um'] for l in ad_floor) / 1e6))
-        ad_dims_match = _AdCounter(ad_dims) == _AdCounter(ad_expected_dims)
-        ad_witness = re.findall(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', ad_svg)
-        ad_witness_ok = (len(ad_witness) == 2 * len(ad_dims)
-                         and all(abs(float(w[4]) - 0.18) < 1e-6 for w in ad_witness)
-                         and all(abs(float(w[0]) - float(w[2])) < 0.02 or abs(float(w[1]) - float(w[3])) < 0.02 for w in ad_witness))
-        ad_s6_ok = len(ad_dims) >= 6 and ad_dims_match and ad_witness_ok
-        ad_bench['dimensions'] = {'printed': sorted(ad_dims), 'expected_from_model': sorted(ad_expected_dims),
-                                  'witness_lines': len(ad_witness), 'witness_expected': 2 * len(ad_dims)}
-        counts_check(checks, 'AD-S6', 'AD-S6 >= 6 dimension strings equal to the model values at printed precision, each with extension lines',
-                     '%d dimension labels printed: %s; equal to the model multiset %s at 3 decimals = %s; %d witness lines (2 per dimension, 0.18 mm, perpendicular) = %s' % (
-                         len(ad_dims), ', '.join(sorted(ad_dims)), ', '.join(sorted(ad_expected_dims)), ad_dims_match,
-                         len(ad_witness), ad_witness_ok),
-                     '>= 6 dimension strings incl. overall wall thickness, every layer thickness and the opening height; each equals the model value; two witness lines per dimension',
-                     'exact / 1e-6', ad_s6_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-S6a: every dimension label sits ON its own span, and AD-S6b: no
-        # ann-dim / ann-leader text box is crossed by any witness, dimension or
-        # tick line (P9b-1 / P9b-2). The dimension lines are read from the SVG
-        # itself: an ink line with a perpendicular tick crossing each end.
-        def ad_ink_segments(svg):
-            is_a3_sheet = 'viewBox="0 0 420 297"' in svg or 'viewBox="0 0 594 420"' in svg or 'viewBox="0 0 841 594"' in svg or 'viewBox="0 0 1189 841"' in svg
-            solid = 0.18 if is_a3_sheet else 0.8
-            tick_len = 1.6 if is_a3_sheet else 7.0
-            segs = []
-            for m in re.finditer(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', svg):
-                x1, y1, x2, y2, sw = (float(m.group(i)) for i in range(1, 6))
-                if abs(sw - solid) < 0.001:
-                    segs.append((x1, y1, x2, y2, sw))
-            wit = []
-            for m in re.finditer(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', svg):
-                wit.append((float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), float(m.group(5))))
-            return segs, wit, tick_len
-
-        def ad_dim_lines(svg):
-            segs, _wit, tick_len = ad_ink_segments(svg)
-            v_ticks = [(s[0], s[1], s[3]) for s in segs if abs(s[0] - s[2]) < 0.01 and abs(abs(s[3] - s[1]) - tick_len) < 0.05]
-            h_ticks = [(s[1], s[0], s[2]) for s in segs if abs(s[1] - s[3]) < 0.01 and abs(abs(s[2] - s[0]) - tick_len) < 0.05]
-            out = []
-            for (x1, y1, x2, y2, _sw) in segs:
-                if abs(y1 - y2) < 0.01:
-                    lo, hi = min(x1, x2), max(x1, x2)
-                    a = any(abs(tx - lo) <= 0.02 and min(ty1, ty2) < y1 < max(ty1, ty2) for tx, ty1, ty2 in v_ticks)
-                    b = any(abs(tx - hi) <= 0.02 and min(ty1, ty2) < y1 < max(ty1, ty2) for tx, ty1, ty2 in v_ticks)
-                    if a and b and hi - lo > 0.05:
-                        out.append({'axis': 'h', 'lo': lo, 'hi': hi, 'mid': (lo + hi) / 2.0, 'len': hi - lo})
-                elif abs(x1 - x2) < 0.01:
-                    lo, hi = min(y1, y2), max(y1, y2)
-                    a = any(abs(ty - lo) <= 0.02 and min(tx1, tx2) < x1 < max(tx1, tx2) for ty, tx1, tx2 in h_ticks)
-                    b = any(abs(ty - hi) <= 0.02 and min(tx1, tx2) < x1 < max(tx1, tx2) for ty, tx1, tx2 in h_ticks)
-                    if a and b and hi - lo > 0.05:
-                        out.append({'axis': 'v', 'lo': lo, 'hi': hi, 'mid': (lo + hi) / 2.0, 'len': hi - lo})
-            return out
-
-        def ad_text_em_width(text):
-            def cw(c):
-                c = ord(c)
-                if c == 32: return 0.30
-                if c in (46, 44, 58, 59, 39, 124, 33, 96): return 0.32
-                if c in (105, 108, 106, 116, 102, 114, 73, 40, 41, 91, 93, 47, 45): return 0.38
-                if c in (109, 119, 77, 87, 64, 37, 38): return 0.92
-                if 65 <= c <= 90: return 0.72
-                if 48 <= c <= 57: return 0.60
-                if 97 <= c <= 122: return 0.58
-                if c < 128: return 0.60
-                return 1.0
-            return sum(cw(ch) for ch in text)
-
-        def ad_association(svg, label_shift=None):
-            # label -> own span: one-to-one match by value, nearest along the
-            # dimension line's axis; every label's along-axis centre must lie
-            # within 0.5 mm of its own span's centre.
-            dims = ad_dim_lines(svg)
-            labels = []
-            for t in ad_texts(svg):
-                if t['cls'] != 'ann-dim':
-                    continue
-                mm = re.match(r'^(-?[\d.]+) m$', t['body'])
-                if not mm:
-                    continue
-                val_um = int(round(float(mm.group(1)) * 1000000.0))
-                w = ad_text_em_width(t['body']) * t['fs']
-                cx = t['x'] + w / 2.0
-                cy = t['y'] - t['fs'] / 2.0
-                if label_shift and label_shift[0] == t['body']:
-                    cx += label_shift[1]
-                labels.append({'text': t['body'], 'value_um': val_um, 'cx': cx, 'cy': cy})
-            used = [False] * len(dims)
-            rows = []
-            ok = True
-            for lab in labels:
-                best = None
-                best_d = 1e9
-                for i, d in enumerate(dims):
-                    if used[i]:
-                        continue
-                    if abs(d['len'] * 10000.0 - lab['value_um']) > 150.0:
-                        continue
-                    dist = abs(lab['cx'] - d['mid']) if d['axis'] == 'h' else abs(lab['cy'] - d['mid'])
-                    if dist < best_d:
-                        best_d = dist
-                        best = i
-                if best is None:
-                    rows.append({'label': lab['text'], 'span_centre': None, 'label_centre': None, 'distance_mm': None, 'result': 'FAIL'})
-                    ok = False
-                    continue
-                used[best] = True
-                d = dims[best]
-                within = best_d <= 0.5
-                ok = ok and within
-                rows.append({'label': lab['text'], 'axis': d['axis'], 'span_centre': round(d['mid'], 3),
-                             'label_centre': round(lab['cx'] if d['axis'] == 'h' else lab['cy'], 3),
-                             'distance_mm': round(best_d, 3), 'result': 'PASS' if within else 'FAIL'})
-            unmatched_dims = sum(1 for u in used if not u)
-            if unmatched_dims:
-                ok = False
-            return {'ok': ok, 'labels': len(labels), 'dim_lines': len(dims), 'unmatched_dim_lines': unmatched_dims, 'rows': rows}
-
-        ad_assoc = ad_association(ad_svg)
-        ad_assoc_edit = ad_association(ad_edit_svg)
-        # Positive control: the 0.012 m label moved one span over (its centre moved
-        # onto the 0.100 m span centre, the defect the reviewer measured) is flagged.
-        ad_probe_shift = None
-        for r in ad_assoc['rows']:
-            if r['label'] == '0.012 m' and r.get('span_centre') is not None:
-                for r2 in ad_assoc['rows']:
-                    if r2['label'] == '0.100 m' and r2.get('span_centre') is not None and r2.get('axis') == 'h':
-                        ad_probe_shift = r2['span_centre'] - r['span_centre']
-        ad_assoc_control = False
-        if ad_probe_shift is not None:
-            ad_assoc_bad = ad_association(ad_svg, label_shift=('0.012 m', ad_probe_shift))
-            ad_assoc_control = not ad_assoc_bad['ok']
-        ad_s6a_ok = ad_assoc['ok'] and ad_assoc_edit['ok'] and ad_assoc_control
-        ad_bench['association'] = {'detail': ad_assoc, 'edited': ad_assoc_edit,
-                                   'positive_control_shift_mm': None if ad_probe_shift is None else round(ad_probe_shift, 3),
-                                   'positive_control_flagged': ad_assoc_control}
-        counts_check(checks, 'AD-S6a', 'AD-S6a every dimension label is centred on its own span (<= 0.5 mm); a label one span over is flagged',
-                     'detail sheet: %d labels, %d dimension lines, every label centre within %.3f mm of its own span centre = %s; edited sheet = %s; positive control (0.012 m label moved %s mm onto the 0.100 m span) flagged = %s' % (
-                         ad_assoc['labels'], ad_assoc['dim_lines'],
-                         max([r['distance_mm'] for r in ad_assoc['rows'] if r.get('distance_mm') is not None] or [-1]),
-                         ad_assoc['ok'], ad_assoc_edit['ok'],
-                         None if ad_probe_shift is None else round(ad_probe_shift, 2), ad_assoc_control),
-                     'each ann-dim label centre equals its own dimension span centre within 0.5 mm, one-to-one, on both detail sheets',
-                     '0.5 mm', ad_s6a_ok, 'metrics/ad-benchmark.json')
-
-        def ad_ink_crossings(svg):
-            segs, wit, _tick_len = ad_ink_segments(svg)
-            boxes = []
-            for t in ad_texts(svg):
-                if t['cls'] in ('ann-dim', 'ann-leader'):
-                    w = ad_text_em_width(t['body']) * t['fs']
-                    boxes.append((t['cls'], t['body'], t['x'], t['x'] + w, t['y'] - t['fs'], t['y']))
-            # every witness, dimension and tick line, widened by its own stroke half
-            lines = segs + wit
-            hits = []
-            for (cls, body, x0, x1, y0, y1) in boxes:
-                for (ax, ay, bx, by, sw) in lines:
-                    h = sw / 2.0
-                    sx0, sx1 = min(ax, bx) - h, max(ax, bx) + h
-                    sy0, sy1 = min(ay, by) - h, max(ay, by) + h
-                    if min(x1, sx1) - max(x0, sx0) > 0.01 and min(y1, sy1) - max(y0, sy0) > 0.01:
-                        hits.append({'class': cls, 'text': body, 'line': [ax, ay, bx, by]})
-                        break
-            return {'boxes': len(boxes), 'hits': hits}
-
-        ad_ink_files = [ad_svg_rel, ad_edit_rel] + [r for r, _f, _s in RENDERS] + [s[0] for s in SHEETS]
-        ad_ink_rows = []
-        ad_ink_total = 0
-        ad_ink_boxes = 0
-        ad_ink_bad = []
-        for rel in ad_ink_files:
-            path = os.path.join(out, 'regen', rel)
-            if not os.path.exists(path):
-                ad_ink_bad.append({'artifact': rel, 'error': 'missing'})
-                continue
-            res = ad_ink_crossings(open(path, encoding='utf-8').read())
-            ad_ink_boxes += res['boxes']
-            ad_ink_total += len(res['hits'])
-            if res['hits']:
-                ad_ink_bad.append({'artifact': rel, 'hits': res['hits'][:6]})
-            ad_ink_rows.append({'artifact': rel, 'labels': res['boxes'], 'ink_crossings': len(res['hits'])})
-        # Positive control: a dimension label sitting on a witness line is flagged,
-        # and the same label moved clear of it is not. The sheet's first drawing
-        # cell is the probe: a top chain label drown over the witness that runs
-        # through it, exactly the defect the reviewer measured.
-        ad_ink_probe_svg = ad_svg
-        ad_ink_probe_witness = None
-        for m in re.finditer(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', ad_svg):
-            x1, y1, x2, y2 = float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4))
-            if abs(x1 - x2) < 0.01 and abs(y2 - y1) > 1.0:
-                ad_ink_probe_witness = (x1, min(y1, y2), max(y1, y2))
-                break
-        ad_ink_control = False
-        if ad_ink_probe_witness is not None:
-            wx, wlo, whi = ad_ink_probe_witness
-            wmid = (wlo + whi) / 2.0
-            probe = (ad_svg + '\n<text class="ann-dim" x="%.2f" y="%.2f" font-size="2.5" fill="#4B5560">0.012 m</text>' % (wx - 4.2, wmid + 0.9))
-            ad_ink_control = len(ad_ink_crossings(probe)['hits']) >= 1
-        ad_s6b_ok = ad_ink_total == 0 and not ad_ink_bad and ad_ink_control and len(ad_ink_files) >= 50
-        ad_bench['ink_crossings'] = {'files': len(ad_ink_files), 'label_boxes': ad_ink_boxes, 'crossings': ad_ink_total,
-                                     'offenders': ad_ink_bad[:10], 'positive_control_flagged': ad_ink_control}
-        counts_check(checks, 'AD-S6b', 'AD-S6b no ann-dim / ann-leader text box is crossed by a witness, dimension or tick line',
-                     '%d regenerated SVGs scanned (all renders, all sheets, both detail sheets): %d annotation label boxes, %d ink crossings (witness / dimension / tick lines, text box from the conservative em width); positive control (a label printed over a witness line) flagged = %s' % (
-                         len(ad_ink_files), ad_ink_boxes, ad_ink_total, ad_ink_control),
-                     'zero intersections between any ann-dim/ann-leader label box and any ann-witness, dimension-line or tick segment in every regenerated SVG',
-                     '0.01 mm / 0.01 mm', ad_s6b_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-S7: >= 1 leader note per material layer visible in the cut, attached
-        ad_leaders_declared = ad_model.get('leaders', [])
-        ad_expected_notes = []
-        for spec in ad_leaders_declared:
-            a = spec['anchor']
-            if 'LayerBand' in a:
-                lb = a['LayerBand']
-                layers_here = ad_stack(ad_model, lb['entity_id'])
-                k = lb['layer_index']
-                th = layers_here[k]['base']['thickness_um'] if k < len(layers_here) else 0
-                ad_expected_notes.append('%s — %s mm' % (spec['text'], '%g' % round(th / 1000.0, 2)))
-        ad_notes = [t for t in ad_texts(ad_svg) if t['cls'] == 'ann-leader']
-        ad_notes_match = _AdCounter([t['body'] for t in ad_notes]) == _AdCounter(ad_expected_notes)
-        ad_leader_lines = [(float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
-                           for m in re.finditer(r'<line class="ann-leader" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)"', ad_svg)]
-        def ad_in_strong(x, y):
-            for p in ad_strong:
-                if p['x0'] - 0.02 <= x <= p['x1'] + 0.02 and p['y0'] - 0.02 <= y <= p['y1'] + 0.02:
-                    return True
-            return False
-        ad_attached = 0
-        for t in ad_notes:
-            mid_y = t['y'] - 0.35 * t['fs']
-            label_x = t['x'] - 0.3
-            # An attached note has two drawn parts: a leader line whose anchor end
-            # lies inside a drawn material band and whose elbow sits on the note's
-            # row, and a line (the shoulder, or the leader itself) reaching the
-            # label at label_x on that same row.
-            anchored = False
-            reaches = False
-            for (x1, y1, x2, y2) in ad_leader_lines:
-                if abs(y2 - mid_y) <= 0.05:
-                    if ad_in_strong(x1, y1):
-                        anchored = True
-                    if abs(x2 - label_x) <= 0.05 and x1 <= x2:
-                        reaches = True
-            if anchored and reaches:
-                ad_attached += 1
-        ad_layers_visible = len(ad_wall) + len(ad_roof) + len(ad_floor) + len(ad_pane)
-        ad_s7_ok = (len(ad_notes) == len(ad_leaders_declared) and ad_notes_match
-                    and ad_attached == len(ad_notes) and len(ad_notes) == ad_layers_visible)
-        ad_bench['leaders'] = {'notes_printed': len(ad_notes), 'notes_expected': len(ad_leaders_declared),
-                               'notes_match_declared': ad_notes_match, 'notes_attached_to_a_band_anchor': ad_attached,
-                               'layers_visible': ad_layers_visible}
-        counts_check(checks, 'AD-S7', 'AD-S7 >= 1 leader note per material layer visible in the cut, attached to that layer',
-                     '%d leader notes printed for %d material layers visible in the cut (wall %d, roof %d, floor %d, pane %d); text = declared text + evaluated thickness = %s; %d of %d notes carry a leader line from an anchor inside that layer band to the label' % (
-                         len(ad_notes), ad_layers_visible, len(ad_wall), len(ad_roof), len(ad_floor), len(ad_pane),
-                         ad_notes_match, ad_attached, len(ad_notes)),
-                     'one leader note per cut material layer, anchored on that layer, no note floating without its leader',
-                     'exact', ad_s7_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-S8: material key naming every material shown with its swatch
-        def ad_legend_rows_of(svg):
-            rows = []
-            for m in re.finditer(r'<rect x="([\d.]+)" y="([\d.]+)" width="4.00" height="3.00" fill="(#[0-9A-Fa-f]{6})" stroke="#1B222A" stroke-width="0.18"/>', svg):
-                ry = float(m.group(2))
-                label = next((t['body'] for t in ad_texts(svg) if t['x'] >= 286.0 and t['cls'] != 'ann-leader'
-                              and abs(t['y'] - (ry + 2.8)) <= 0.02), None)
-                rows.append({'fill': m.group(3).upper(), 'label': label})
-            return rows
-
-        ad_legend_rows = ad_legend_rows_of(ad_svg)
-        ad_legend_ok = len(ad_legend_rows) == len(ad_used)
-        for mid in ad_used:
-            row = next((r for r in ad_legend_rows if r['label'] and r['label'].split(' — ')[0] == mid), None)
-            if row is None or row['fill'] != ad_colour[mid]:
-                ad_legend_ok = False
-        ad_bench['legend'] = {'rows': ad_legend_rows, 'materials_shown': ad_used}
-        counts_check(checks, 'AD-S8', 'AD-S8 material key naming every material shown with its fill swatch',
-                     '%d key rows for %d materials drawn; every drawn material has a row whose swatch fill equals its band fill = %s; rows: %s' % (
-                         len(ad_legend_rows), len(ad_used), ad_legend_ok, ', '.join(r['label'] or '?' for r in ad_legend_rows)),
-                     'every material drawn in the sheet appears in the key with a matching swatch',
-                     'exact', ad_legend_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-S9: titleblock fields: title, sheet id, scale, paper size,
-        # revision, date or undated, model digest, honesty register line
-        ad_tb = [t for t in ad_texts(ad_svg) if t['x'] >= 286.0]
-        ad_tb_bodies = [t['body'] for t in ad_tb]
-        ad_tb_flat = ' '.join(ad_tb_bodies)
-        ad_digest_m = re.search(r'schema v\d+ \| design ([0-9a-f]{12}) \|', ad_tb_flat)
-        ad_title_text = ' '.join(t['body'] for t in ad_tb if abs(t['fs'] - 3.5) < 0.01)
-        ad_label_value = {}
-        for i, t in enumerate(ad_tb):
-            if t['fs'] == 2.5 and t['fill'].upper() == '#4B5560' and t['body'] in ('Paper', 'Revision', 'Date', 'Register'):
-                ad_label_value[t['body']] = ad_tb[i + 1]['body'] if i + 1 < len(ad_tb) else ''
-        ad_s9_fields = {
-            'sheet_id': any(t['body'] == 'A501' and abs(t['fs'] - 9.0) < 0.01 for t in ad_tb),
-            'title': 'detail section at 1:10' in ad_title_text and 'not a survey' in ad_title_text,
-            'scale': 'exact scale 1:10' in ad_tb_flat,
-            'paper': ad_label_value.get('Paper', '') == 'A3 — 420 x 297 mm landscape',
-            'revision': ad_label_value.get('Revision', '') == 'A',
-            'date_or_undated': ad_label_value.get('Date', '') == 'undated',
-            'no_invented_date': not re.search(r'\b(19|20)\d\d\b', ' '.join(b for b in ad_tb_bodies if 'design ' not in b)),
-            'digest': ad_digest_m is not None,
-            'register': 'FACTS 0 / DERIVED 1 / ESTIMATES 0; model-derived drawing from the declared nominal model' in ad_tb_flat,
-            'honesty_nominal': 'nominal source, not a surveyed building' in ad_tb_flat,
-        }
-        ad_s9_ok = all(ad_s9_fields.values())
-        ad_bench['titleblock'] = {'fields': ad_s9_fields, 'label_values': ad_label_value,
-                                  'digest': ad_digest_m.group(1) if ad_digest_m else None}
-        counts_check(checks, 'AD-S9', 'AD-S9 titleblock carries title, sheet id, scale, paper size, revision, date or undated, model digest and the honesty register line',
-                     'fields %s; paper "%s"; revision "%s"; date "%s"; digest %s' % (
-                         ', '.join('%s=%s' % (k, v) for k, v in ad_s9_fields.items()),
-                         ad_label_value.get('Paper', ''), ad_label_value.get('Revision', ''),
-                         ad_label_value.get('Date', ''), ad_digest_m.group(1) if ad_digest_m else 'absent'),
-                     'every required titleblock field present; paper A3; revision A; date or the word undated; digest printed; nominal, not a survey',
-                     'exact', ad_s9_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-S10: sheet text >= 2.5 mm on paper and no labels collide
-        ad_doc = next((d for d in (metrics or []) if d.get('file', '').endswith('archdetail-detail-sheet-a501.svg')), None)
-        ad_boxes = ad_doc.get('boxes', []) if ad_doc else []
-        ad_min_fs = min((b['fs'] for b in ad_boxes), default=0.0)
-        ad_overlaps = 0
-        ad_cb = [{'x': b['x'], 'x1': b['x'] + b['w'], 'y0': b['base'] - b['fs'], 'y1': b['base']} for b in ad_boxes]
-        for i in range(len(ad_cb)):
-            for j in range(i + 1, len(ad_cb)):
-                a, b = ad_cb[i], ad_cb[j]
-                if min(a['x1'], b['x1']) - max(a['x'], b['x']) > 0.3 and min(a['y1'], b['y1']) - max(a['y0'], b['y0']) > 0.3:
-                    ad_overlaps += 1
-        ad_geo_x0 = min((p['x0'] for p in ad_polys_svg), default=0.0)
-        ad_geo_x1 = max((p['x1'] for p in ad_polys_svg), default=0.0)
-        ad_geo_y0 = min((p['y0'] for p in ad_polys_svg), default=0.0)
-        ad_geo_y1 = max((p['y1'] for p in ad_polys_svg), default=0.0)
-        ad_label_over_geo = 0
-        for b in ad_boxes:
-            if b.get('cls') in ('ann-dim', 'ann-leader'):
-                bx0, bx1, by0, by1 = b['x'], b['x'] + b['w'], b['base'] - b['fs'], b['base']
-                if bx0 < ad_geo_x1 - 0.01 and bx1 > ad_geo_x0 + 0.01 and by0 < ad_geo_y1 - 0.01 and by1 > ad_geo_y0 + 0.01:
-                    ad_label_over_geo += 1
-        ad_s10_ok = len(ad_boxes) > 0 and ad_min_fs >= 2.499 and ad_overlaps == 0 and ad_label_over_geo == 0
-        ad_bench['text'] = {'measured_boxes': len(ad_boxes), 'min_font_mm': round(ad_min_fs, 3), 'text_overlaps': ad_overlaps,
-                            'annotation_labels_over_geometry': ad_label_over_geo}
-        counts_check(checks, 'AD-S10', 'AD-S10 sheet text >= 2.5 mm on paper and no labels collide',
-                     '%d texts measured in Edge: min font %.2f mm; text/text overlaps %d; annotation labels overlapping the drawn geometry box %d' % (
-                         len(ad_boxes), ad_min_fs, ad_overlaps, ad_label_over_geo),
-                     'measured min text >= 2.5 mm; zero text overlaps; zero labels over geometry',
-                     '0.3 mm overlap floor', ad_s10_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-S11: vector PDF of the detail sheet at A3, one page
-        def ad_pdf_text(pdf_bytes):
-            t = pdf_bytes.decode('latin-1')
-            out = []
-            for mm in re.finditer(r'BT\n.*?\n<([0-9A-Fa-f]+)> Tj\nET', t, re.S):
-                out.append(bytes.fromhex(mm.group(1)).decode('cp1252', 'replace'))
-            return out
-        ad_pdf_mb = re.search(r'/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]', ad_pdf.decode('latin-1')) if ad_pdf else None
-        ad_pdf_w = float(ad_pdf_mb.group(1)) / 72.0 * 25.4 if ad_pdf_mb else 0.0
-        ad_pdf_h = float(ad_pdf_mb.group(2)) / 72.0 * 25.4 if ad_pdf_mb else 0.0
-        ad_pdf_pages = len(re.findall(r'/Type /Page\b', ad_pdf.decode('latin-1'))) if ad_pdf else 0
-        ad_pdf_words = _AdCounter(' '.join(ad_pdf_text(ad_pdf)).split())
-        ad_svg_words = _AdCounter(' '.join(t['body'] for t in ad_texts(ad_svg)).split())
-        ad_s11_ok = (ad_pdf_mb is not None and abs(ad_pdf_w - 420.0) <= 0.1 and abs(ad_pdf_h - 297.0) <= 0.1
-                     and ad_pdf_pages == 1 and ad_pdf_words == ad_svg_words
-                     and b'/Subtype /Image' not in ad_pdf and b'CreationDate' not in ad_pdf)
-        ad_bench['pdf'] = {'page_mm': [round(ad_pdf_w, 2), round(ad_pdf_h, 2)], 'pages': ad_pdf_pages,
-                           'words_equal_svg': ad_pdf_words == ad_svg_words, 'vector_only': b'/Subtype /Image' not in ad_pdf}
-        counts_check(checks, 'AD-S11', 'AD-S11 a vector PDF of the detail sheet at the stated paper size, one page',
-                     'PDF page box %.2f x %.2f mm, %d page, extracted word multiset equals the SVG text = %s, vector only = %s' % (
-                         ad_pdf_w, ad_pdf_h, ad_pdf_pages, ad_pdf_words == ad_svg_words, b'/Subtype /Image' not in ad_pdf),
-                     'one-page vector PDF at 420 x 297 mm with the same text as the SVG',
-                     '0.1 mm / exact words', ad_s11_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-E1: one command, no hand editing; regeneration is byte-identical
-        ad_committed = open(ad_svg_rel, 'rb').read()
-        ad_regen_bytes = open(os.path.join(out, 'regen', ad_svg_rel), 'rb').read()
-        ad_regen2 = os.path.join(out, 'regen', 'ad-detail-rerun.svg')
-        # SCMB v1: `scarpa example` writes the canonical binary; the committed
-        # authored fixture is examples/archdetail-detail.scarpa.
-        ad_regen_bin = os.path.join(out, 'regen', 'ad-detail-rerun.scarpa')
-        ad_rerun_proc, _ = run([os.path.abspath(args.exe), 'example', 'archdetail-detail', ad_regen_bin])
-        ad_proc, _ = run([os.path.abspath(args.exe), 'sheet', 'examples/archdetail-detail.scarpa.json', ad_regen2, 'A501',
-                          AD_DETAIL_TITLE, 'section:x:1200:-x@10', 'page:A3', 'rev:A'])
-        ad_rerun_ok = (ad_rerun_proc.returncode == 0 and ad_proc.returncode == 0 and os.path.exists(ad_regen2)
-                       and open(ad_regen2, 'rb').read() == ad_regen_bytes)
-        ad_fixture_regen_ok = (ad_rerun_proc.returncode == 0 and os.path.exists(ad_regen_bin)
-                               and open(ad_regen_bin, 'rb').read() == open('examples/archdetail-detail.scarpa', 'rb').read())
-        ad_sheet_regen_ok = ad_committed == ad_regen_bytes
-        ad_bench['determinism'] = {'sheet_committed_equals_regen': ad_sheet_regen_ok, 'sheet_rerun_identical': ad_rerun_ok,
-                                   'fixture_equals_example_generator': ad_fixture_regen_ok}
-        counts_check(checks, 'AD-E1', 'AD-E1 the sheet comes from the model by one CLI command; regeneration is byte-identical',
-                     'committed sheet == regenerated bytes = %s; a second sheet run byte-identical = %s; the example generator reproduces the committed .scarpa binary = %s' % (
-                         ad_sheet_regen_ok, ad_rerun_ok, ad_fixture_regen_ok),
-                     'fixture .scarpa = generator output; one `scarpa sheet` command; byte-identical re-run',
-                     'exact bytes', ad_sheet_regen_ok and ad_rerun_ok and ad_fixture_regen_ok, 'metrics/ad-benchmark.json')
-
-        # --- AD-E2: one layer thickness edit changes that band, its dimension and
-        # the legend, and nothing else.
-        def ad_json_diff(x, y, path=''):
-            out = []
-            if type(x) is not type(y):
-                out.append((path, x, y))
-                return out
-            if isinstance(x, dict):
-                for k in sorted(set(x) | set(y)):
-                    if k not in x:
-                        out.append((path + '/' + k, '<absent>', y[k]))
-                    elif k not in y:
-                        out.append((path + '/' + k, x[k], '<absent>'))
-                    else:
-                        out += ad_json_diff(x[k], y[k], path + '/' + k)
-            elif isinstance(x, list):
-                if len(x) != len(y):
-                    out.append((path + '/len', len(x), len(y)))
-                for i in range(min(len(x), len(y))):
-                    out += ad_json_diff(x[i], y[i], path + '/%d' % i)
-            else:
-                if x != y:
-                    out.append((path, x, y))
-            return out
-
-        ad_model_diff = ad_json_diff(ad_model, ad_edited)
-        ad_expected_diff = {
-            ('/entities/material_stacks/1/value/layers/1/base/thickness_um', 100000, 120000),
-            ('/entities/geometry/1/value/source/tree/nodes/0/operation/Extrusion/rectangle/max/y_um', 250000, 270000),
-            ('/entities/geometry/1/value/source/tree/nodes/1/operation/Extrusion/rectangle/max/y_um', 250000, 270000),
-        }
-        ad_model_diff_ok = set(ad_model_diff) == ad_expected_diff
-
-        def ad_band_sizes(svg):
-            polys = ad_polys(svg)
-            strong = [p for p in polys if p['fill'] in ad_palette_set]
-            sizes = {}
+            # --- AD-S3: every cut layer a band of its true thickness and order, with
+            # a distinct fill or hatch per material, none neutral.
+            ad_distinct_fills = sorted(set(p['fill'] for p in ad_strong))
+            ad_neutral_in_cut = sum(1 for p in ad_strong if p['fill'] == AD_NEUTRAL)
+            ad_sig = set((ad_slot[mid] % 6, ad_slot[mid] // 6) for mid in ad_used)
+            ad_sig_ok = len(ad_sig) == len(ad_used)
+            ad_hatch_ok = True
+            ad_hatch_rows = []
+            ad_spacings = [0.9, 1.15, 1.4]   # hatch spacing class (slot // 6), paper mm
             for mid in ad_used:
                 col = ad_colour[mid]
-                ps = [p for p in strong if p['fill'] == col]
-                if mid in set(ad_mat_of[c] for c in wall_fills):
-                    vals = sorted(round(p['x1'] - p['x0'], 3) for p in ps if (p['y1'] - p['y0']) > 5.0)
+                slot = ad_slot[mid]
+                family = slot % 6
+                spacing = ad_spacings[slot // 6]
+                ps = [p for p in ad_strong if p['fill'] == col]
+                inside = 0
+                for (x1, y1, x2, y2) in ad_hatch_lines:
+                    for p in ps:
+                        if (min(x1, x2) >= p['x0'] - 0.02 and max(x1, x2) <= p['x1'] + 0.02
+                                and min(y1, y2) >= p['y0'] - 0.02 and max(y1, y2) <= p['y1'] + 0.02):
+                            inside += 1
+                            break
+                # A band narrower than its own hatch spacing can honestly carry fill
+                # only (the 1.0 mm roof-membrane band is thinner than its 1.15 mm
+                # spacing); every wider hatched band must carry hatch lines and a
+                # fill-only (family 0) material must carry none.
+                minor = min((min(p['x1'] - p['x0'], p['y1'] - p['y0']) for p in ps), default=0.0)
+                if family == 0:
+                    ok = inside == 0
+                elif minor < spacing:
+                    ok = True
                 else:
-                    vals = sorted(round(p['y1'] - p['y0'], 3) for p in ps)
-                sizes[mid] = vals
-            return sizes
+                    ok = inside > 0
+                ad_hatch_rows.append({'material': mid, 'colour': col, 'slot': slot, 'family': family,
+                                      'spacing_mm': spacing, 'thinnest_band_mm': round(minor, 3),
+                                      'hatch_lines_inside': inside, 'result': 'PASS' if ok else 'FAIL'})
+                ad_hatch_ok = ad_hatch_ok and ok
+            ad_s3_ok = len(ad_distinct_fills) == len(ad_used) and ad_neutral_in_cut == 0 and ad_sig_ok and ad_hatch_ok
+            ad_bench['cut_bands'] = {'distinct_fills': ad_distinct_fills, 'neutral_in_cut': ad_neutral_in_cut,
+                                     'hatch_rows': ad_hatch_rows, 'hatch_signatures_unique': ad_sig_ok}
+            counts_check(checks, 'AD-S3', 'AD-S3 every cut layer a band of its true thickness and order, distinct fill or hatch per material, none neutral',
+                         '%d distinct palette fills for %d materials used; neutral fills among cut bands %d; %d unique (hatch family, spacing class) signatures; hatch inside every hatched band wider than its spacing (the 1.0 mm roof-membrane band is thinner than its 1.15 mm spacing and carries fill only) and none in a fill-only band = %s' % (
+                             len(ad_distinct_fills), len(ad_used), ad_neutral_in_cut, len(ad_sig), ad_hatch_ok),
+                         'one distinct fill/hatch signature per drawn material; no neutral band in the cut; bands in true thickness order',
+                         'exact', ad_s3_ok, 'metrics/ad-benchmark.json')
 
-        ad_sizes_before = ad_band_sizes(ad_svg)
-        ad_sizes_after = ad_band_sizes(ad_edit_svg)
-        ad_ins_before = ad_sizes_before.get('insulation-batt', [])
-        ad_ins_after = ad_sizes_after.get('insulation-batt', [])
-        ad_ins_delta_ok = (len(ad_ins_before) > 0 and len(ad_ins_before) == len(ad_ins_after)
-                           and all(abs((b - a) - 2.0) <= 0.02 for a, b in zip(ad_ins_before, ad_ins_after)))
-        ad_other_bands_same = all(ad_sizes_before[mid] == ad_sizes_after[mid] for mid in ad_used if mid != 'insulation-batt')
-        ad_note_bodies = [t['body'] for t in ad_notes]
-        ad_edit_dims = [t['body'] for t in ad_texts(ad_edit_svg) if t['cls'] == 'ann-dim']
-        ad_edit_notes = [t['body'] for t in ad_texts(ad_edit_svg) if t['cls'] == 'ann-leader']
-        ad_legend_before = [r['label'] for r in ad_legend_rows_of(ad_svg) if r['label']]
-        ad_legend_after = [r['label'] for r in ad_legend_rows_of(ad_edit_svg) if r['label']]
-        ad_dims_added = _AdCounter(ad_edit_dims) - _AdCounter(ad_dims)
-        ad_dims_removed = _AdCounter(ad_dims) - _AdCounter(ad_edit_dims)
-        ad_notes_added = _AdCounter(ad_edit_notes) - _AdCounter(ad_note_bodies)
-        ad_notes_removed = _AdCounter(ad_note_bodies) - _AdCounter(ad_edit_notes)
-        ad_e2_ok = (
-            ad_model_diff_ok
-            and ad_ins_delta_ok
-            and ad_dims_added == _AdCounter({'0.120 m': 1, '0.270 m': 1})
-            and ad_dims_removed == _AdCounter({'0.100 m': 1, '0.250 m': 1})
-            and ad_notes_added == _AdCounter({'Mineral-wool batt insulation — 120 mm': 1})
-            and ad_notes_removed == _AdCounter({'Mineral-wool batt insulation — 100 mm': 1})
-            and 'insulation-batt — 120 mm' in ad_legend_after and 'insulation-batt — 100 mm' in ad_legend_before
-            and sorted(x for x in ad_legend_after if 'insulation-batt' not in x) == sorted(x for x in ad_legend_before if 'insulation-batt' not in x)
-            and ad_other_bands_same
-            and 'FACTS 0 / DERIVED 1 / ESTIMATES 0' in ad_edit_svg and 'FACTS 0 / DERIVED 1 / ESTIMATES 0' in ad_svg
-            and ad_edited['id'] == ad_model['id'] and ad_edited['name'] == ad_model['name']
-        )
-        ad_bench['edit'] = {
-            'model_diff': [list(x) for x in sorted(ad_model_diff, key=lambda t: t[0])],
-            'insulation_band_mm': [ad_ins_before, ad_ins_after],
-            'dimension_delta_added': sorted(ad_dims_added.items()), 'dimension_delta_removed': sorted(ad_dims_removed.items()),
-            'leader_delta_added': sorted(ad_notes_added.items()), 'leader_delta_removed': sorted(ad_notes_removed.items()),
-            'other_band_widths_unchanged': ad_other_bands_same,
-            'legend_before': ad_legend_before, 'legend_after': ad_legend_after,
-            'band_sizes_before': ad_sizes_before, 'band_sizes_after': ad_sizes_after,
-        }
-        counts_check(checks, 'AD-E2', 'AD-E2 one layer thickness edit changes that band, its dimension and the legend and nothing else',
-                     'model diff: %s; insulation band %s -> %s mm; printed dimensions added %s removed %s; leader notes added %s removed %s; other band widths unchanged = %s; legend insulation row 100 -> 120 mm' % (
-                         '; '.join('%s %s -> %s' % (p, a, b) for p, a, b in sorted(ad_model_diff)),
-                         ad_ins_before, ad_ins_after, sorted(ad_dims_added.items()), sorted(ad_dims_removed.items()),
-                         sorted(ad_notes_added.items()), sorted(ad_notes_removed.items()), ad_other_bands_same),
-                     'exactly the edited layer thickness and the coupled wall depth change in the model; the band width, its layer and total dimensions, the leader note and the legend row change; every other layer band, dimension, note and legend row is unchanged',
-                     '0.02 mm / exact labels', ad_e2_ok, 'metrics/ad-benchmark.json')
-        with open(os.path.join(out, 'metrics', 'ad-benchmark.json'), 'w', encoding='utf-8') as fh:
-            json.dump(ad_bench, fh, indent=1)
+            # --- AD-S4: the insulation layer is recognisable (own fill/hatch + legend name)
+            ad_ins_colours = set(ad_colour[m] for m in ad_insulation)
+            ad_ins_hatch = sum(r['hatch_lines_inside'] for r in ad_hatch_rows if r['material'] in ad_insulation)
+            ad_ins_legend = [t['body'] for t in ad_texts(ad_svg) if t['x'] >= 286.0 and t['body'].startswith('insulation-batt')]
+            ad_s4_ok = bool(ad_ins_colours) and ad_ins_hatch > 0 and len(ad_ins_legend) == 1 and '100 mm' in ad_ins_legend[0]
+            ad_bench['insulation'] = {'materials': ad_insulation, 'colours': sorted(ad_ins_colours),
+                                      'hatch_lines': ad_ins_hatch, 'legend_row': ad_ins_legend}
+            counts_check(checks, 'AD-S4', 'AD-S4 the insulation layer is recognisable: own fill and hatch, named in the legend',
+                         'insulation-batt fill %s with %d hatch lines inside its band; legend row: %s' % (
+                             ', '.join(sorted(ad_ins_colours)), ad_ins_hatch, ad_ins_legend[0] if ad_ins_legend else 'absent'),
+                         'insulation layer has its own fill/hatch and its name in the material key',
+                         'exact', ad_s4_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-S5: lineweight hierarchy >= 3 weights from one declared set
+            ad_widths = {}
+            for m in re.finditer(r'<(polygon|line|rect|path|circle)\b[^>]*stroke-width="([\d.]+)"', ad_svg):
+                ad_widths.setdefault(m.group(2), 0)
+                ad_widths[m.group(2)] += 1
+            ad_set = set(float(k) for k in ad_widths)
+            ad_iso = {0.13, 0.18, 0.25, 0.35, 0.5}
+            ad_cut_outline = [ln for ln in ad_svg.split('\n') if ln.startswith('<line') and 'stroke="#20262C"' in ln and 'stroke-width="0.35"' in ln]
+            ad_poly_sw = sorted(set(p['sw'] for p in ad_strong))
+            ad_ann_weights = sorted(set(re.findall(r'<line class="ann-[a-z]+"[^>]*stroke-width="([\d.]+)"', ad_svg)))
+            ad_s5_ok = (ad_set == ad_iso and len(ad_cut_outline) > 0 and ad_poly_sw == [0.25] and ad_ann_weights == ['0.18'])
+            ad_bench['lineweights'] = {'stroke_widths_present': {k: ad_widths[k] for k in sorted(ad_widths, key=float)},
+                                       'cut_outline_lines_0_35': len(ad_cut_outline), 'cut_band_fill_seams': ad_poly_sw,
+                                       'annotation_line_weights': ad_ann_weights, 'declared_set': sorted(ad_iso)}
+            counts_check(checks, 'AD-S5', 'AD-S5 lineweight hierarchy from one declared set: cut outline heaviest, visible face next, hatch and annotation lightest',
+                         'stroke widths present %s; %d cut outline lines at 0.35 mm; cut band fill seams %s; annotation lines %s; hatch 0.13 mm' % (
+                             ', '.join('%s x %d' % (k, ad_widths[k]) for k in sorted(ad_widths, key=float)),
+                             len(ad_cut_outline), ad_poly_sw, ad_ann_weights),
+                         'every stroke width in {0.13, 0.18, 0.25, 0.35, 0.50} mm; cut outline (0.35) > face (0.25) > annotation (0.18) > hatch (0.13)',
+                         'exact', ad_s5_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-S6: >= 6 dimension strings equal to the model values, each with witness lines
+            ad_dims = [t['body'] for t in ad_texts(ad_svg) if t['cls'] == 'ann-dim']
+            ad_expected_dims = ['%.3f m' % (l['thickness_um'] / 1e6) for l in ad_wall]
+            ad_expected_dims.append('%.3f m' % (sum(l['thickness_um'] for l in ad_wall) / 1e6))
+            ad_expected_dims.append('%.3f m' % (ad_window['height_um'] / 1e6))
+            ad_expected_dims.append('%.3f m' % (sum(l['thickness_um'] for l in ad_roof) / 1e6))
+            ad_expected_dims.append('%.3f m' % (sum(l['thickness_um'] for l in ad_floor) / 1e6))
+            ad_dims_match = _AdCounter(ad_dims) == _AdCounter(ad_expected_dims)
+            ad_witness = re.findall(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', ad_svg)
+            ad_witness_ok = (len(ad_witness) == 2 * len(ad_dims)
+                             and all(abs(float(w[4]) - 0.18) < 1e-6 for w in ad_witness)
+                             and all(abs(float(w[0]) - float(w[2])) < 0.02 or abs(float(w[1]) - float(w[3])) < 0.02 for w in ad_witness))
+            ad_s6_ok = len(ad_dims) >= 6 and ad_dims_match and ad_witness_ok
+            ad_bench['dimensions'] = {'printed': sorted(ad_dims), 'expected_from_model': sorted(ad_expected_dims),
+                                      'witness_lines': len(ad_witness), 'witness_expected': 2 * len(ad_dims)}
+            counts_check(checks, 'AD-S6', 'AD-S6 >= 6 dimension strings equal to the model values at printed precision, each with extension lines',
+                         '%d dimension labels printed: %s; equal to the model multiset %s at 3 decimals = %s; %d witness lines (2 per dimension, 0.18 mm, perpendicular) = %s' % (
+                             len(ad_dims), ', '.join(sorted(ad_dims)), ', '.join(sorted(ad_expected_dims)), ad_dims_match,
+                             len(ad_witness), ad_witness_ok),
+                         '>= 6 dimension strings incl. overall wall thickness, every layer thickness and the opening height; each equals the model value; two witness lines per dimension',
+                         'exact / 1e-6', ad_s6_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-S6a: every dimension label sits ON its own span, and AD-S6b: no
+            # ann-dim / ann-leader text box is crossed by any witness, dimension or
+            # tick line (P9b-1 / P9b-2). The dimension lines are read from the SVG
+            # itself: an ink line with a perpendicular tick crossing each end.
+            def ad_ink_segments(svg):
+                is_a3_sheet = 'viewBox="0 0 420 297"' in svg or 'viewBox="0 0 594 420"' in svg or 'viewBox="0 0 841 594"' in svg or 'viewBox="0 0 1189 841"' in svg
+                solid = 0.18 if is_a3_sheet else 0.8
+                tick_len = 1.6 if is_a3_sheet else 7.0
+                segs = []
+                for m in re.finditer(r'<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', svg):
+                    x1, y1, x2, y2, sw = (float(m.group(i)) for i in range(1, 6))
+                    if abs(sw - solid) < 0.001:
+                        segs.append((x1, y1, x2, y2, sw))
+                wit = []
+                for m in re.finditer(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', svg):
+                    wit.append((float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)), float(m.group(5))))
+                return segs, wit, tick_len
+
+            def ad_dim_lines(svg):
+                segs, _wit, tick_len = ad_ink_segments(svg)
+                v_ticks = [(s[0], s[1], s[3]) for s in segs if abs(s[0] - s[2]) < 0.01 and abs(abs(s[3] - s[1]) - tick_len) < 0.05]
+                h_ticks = [(s[1], s[0], s[2]) for s in segs if abs(s[1] - s[3]) < 0.01 and abs(abs(s[2] - s[0]) - tick_len) < 0.05]
+                out = []
+                for (x1, y1, x2, y2, _sw) in segs:
+                    if abs(y1 - y2) < 0.01:
+                        lo, hi = min(x1, x2), max(x1, x2)
+                        a = any(abs(tx - lo) <= 0.02 and min(ty1, ty2) < y1 < max(ty1, ty2) for tx, ty1, ty2 in v_ticks)
+                        b = any(abs(tx - hi) <= 0.02 and min(ty1, ty2) < y1 < max(ty1, ty2) for tx, ty1, ty2 in v_ticks)
+                        if a and b and hi - lo > 0.05:
+                            out.append({'axis': 'h', 'lo': lo, 'hi': hi, 'mid': (lo + hi) / 2.0, 'len': hi - lo})
+                    elif abs(x1 - x2) < 0.01:
+                        lo, hi = min(y1, y2), max(y1, y2)
+                        a = any(abs(ty - lo) <= 0.02 and min(tx1, tx2) < x1 < max(tx1, tx2) for ty, tx1, tx2 in h_ticks)
+                        b = any(abs(ty - hi) <= 0.02 and min(tx1, tx2) < x1 < max(tx1, tx2) for ty, tx1, tx2 in h_ticks)
+                        if a and b and hi - lo > 0.05:
+                            out.append({'axis': 'v', 'lo': lo, 'hi': hi, 'mid': (lo + hi) / 2.0, 'len': hi - lo})
+                return out
+
+            def ad_text_em_width(text):
+                def cw(c):
+                    c = ord(c)
+                    if c == 32: return 0.30
+                    if c in (46, 44, 58, 59, 39, 124, 33, 96): return 0.32
+                    if c in (105, 108, 106, 116, 102, 114, 73, 40, 41, 91, 93, 47, 45): return 0.38
+                    if c in (109, 119, 77, 87, 64, 37, 38): return 0.92
+                    if 65 <= c <= 90: return 0.72
+                    if 48 <= c <= 57: return 0.60
+                    if 97 <= c <= 122: return 0.58
+                    if c < 128: return 0.60
+                    return 1.0
+                return sum(cw(ch) for ch in text)
+
+            def ad_association(svg, label_shift=None):
+                # label -> own span: one-to-one match by value, nearest along the
+                # dimension line's axis; every label's along-axis centre must lie
+                # within 0.5 mm of its own span's centre.
+                dims = ad_dim_lines(svg)
+                labels = []
+                for t in ad_texts(svg):
+                    if t['cls'] != 'ann-dim':
+                        continue
+                    mm = re.match(r'^(-?[\d.]+) m$', t['body'])
+                    if not mm:
+                        continue
+                    val_um = int(round(float(mm.group(1)) * 1000000.0))
+                    w = ad_text_em_width(t['body']) * t['fs']
+                    cx = t['x'] + w / 2.0
+                    cy = t['y'] - t['fs'] / 2.0
+                    if label_shift and label_shift[0] == t['body']:
+                        cx += label_shift[1]
+                    labels.append({'text': t['body'], 'value_um': val_um, 'cx': cx, 'cy': cy})
+                used = [False] * len(dims)
+                rows = []
+                ok = True
+                for lab in labels:
+                    best = None
+                    best_d = 1e9
+                    for i, d in enumerate(dims):
+                        if used[i]:
+                            continue
+                        if abs(d['len'] * 10000.0 - lab['value_um']) > 150.0:
+                            continue
+                        dist = abs(lab['cx'] - d['mid']) if d['axis'] == 'h' else abs(lab['cy'] - d['mid'])
+                        if dist < best_d:
+                            best_d = dist
+                            best = i
+                    if best is None:
+                        rows.append({'label': lab['text'], 'span_centre': None, 'label_centre': None, 'distance_mm': None, 'result': 'FAIL'})
+                        ok = False
+                        continue
+                    used[best] = True
+                    d = dims[best]
+                    within = best_d <= 0.5
+                    ok = ok and within
+                    rows.append({'label': lab['text'], 'axis': d['axis'], 'span_centre': round(d['mid'], 3),
+                                 'label_centre': round(lab['cx'] if d['axis'] == 'h' else lab['cy'], 3),
+                                 'distance_mm': round(best_d, 3), 'result': 'PASS' if within else 'FAIL'})
+                unmatched_dims = sum(1 for u in used if not u)
+                if unmatched_dims:
+                    ok = False
+                return {'ok': ok, 'labels': len(labels), 'dim_lines': len(dims), 'unmatched_dim_lines': unmatched_dims, 'rows': rows}
+
+            ad_assoc = ad_association(ad_svg)
+            ad_assoc_edit = ad_association(ad_edit_svg)
+            # Positive control: the 0.012 m label moved one span over (its centre moved
+            # onto the 0.100 m span centre, the defect the reviewer measured) is flagged.
+            ad_probe_shift = None
+            for r in ad_assoc['rows']:
+                if r['label'] == '0.012 m' and r.get('span_centre') is not None:
+                    for r2 in ad_assoc['rows']:
+                        if r2['label'] == '0.100 m' and r2.get('span_centre') is not None and r2.get('axis') == 'h':
+                            ad_probe_shift = r2['span_centre'] - r['span_centre']
+            ad_assoc_control = False
+            if ad_probe_shift is not None:
+                ad_assoc_bad = ad_association(ad_svg, label_shift=('0.012 m', ad_probe_shift))
+                ad_assoc_control = not ad_assoc_bad['ok']
+            ad_s6a_ok = ad_assoc['ok'] and ad_assoc_edit['ok'] and ad_assoc_control
+            ad_bench['association'] = {'detail': ad_assoc, 'edited': ad_assoc_edit,
+                                       'positive_control_shift_mm': None if ad_probe_shift is None else round(ad_probe_shift, 3),
+                                       'positive_control_flagged': ad_assoc_control}
+            counts_check(checks, 'AD-S6a', 'AD-S6a every dimension label is centred on its own span (<= 0.5 mm); a label one span over is flagged',
+                         'detail sheet: %d labels, %d dimension lines, every label centre within %.3f mm of its own span centre = %s; edited sheet = %s; positive control (0.012 m label moved %s mm onto the 0.100 m span) flagged = %s' % (
+                             ad_assoc['labels'], ad_assoc['dim_lines'],
+                             max([r['distance_mm'] for r in ad_assoc['rows'] if r.get('distance_mm') is not None] or [-1]),
+                             ad_assoc['ok'], ad_assoc_edit['ok'],
+                             None if ad_probe_shift is None else round(ad_probe_shift, 2), ad_assoc_control),
+                         'each ann-dim label centre equals its own dimension span centre within 0.5 mm, one-to-one, on both detail sheets',
+                         '0.5 mm', ad_s6a_ok, 'metrics/ad-benchmark.json')
+
+            def ad_ink_crossings(svg):
+                segs, wit, _tick_len = ad_ink_segments(svg)
+                boxes = []
+                for t in ad_texts(svg):
+                    if t['cls'] in ('ann-dim', 'ann-leader'):
+                        w = ad_text_em_width(t['body']) * t['fs']
+                        boxes.append((t['cls'], t['body'], t['x'], t['x'] + w, t['y'] - t['fs'], t['y']))
+                # every witness, dimension and tick line, widened by its own stroke half
+                lines = segs + wit
+                hits = []
+                for (cls, body, x0, x1, y0, y1) in boxes:
+                    for (ax, ay, bx, by, sw) in lines:
+                        h = sw / 2.0
+                        sx0, sx1 = min(ax, bx) - h, max(ax, bx) + h
+                        sy0, sy1 = min(ay, by) - h, max(ay, by) + h
+                        if min(x1, sx1) - max(x0, sx0) > 0.01 and min(y1, sy1) - max(y0, sy0) > 0.01:
+                            hits.append({'class': cls, 'text': body, 'line': [ax, ay, bx, by]})
+                            break
+                return {'boxes': len(boxes), 'hits': hits}
+
+            ad_ink_files = [ad_svg_rel, ad_edit_rel] + [r for r, _f, _s in RENDERS] + [s[0] for s in SHEETS]
+            ad_ink_rows = []
+            ad_ink_total = 0
+            ad_ink_boxes = 0
+            ad_ink_bad = []
+            for rel in ad_ink_files:
+                path = os.path.join(out, 'regen', rel)
+                if not os.path.exists(path):
+                    ad_ink_bad.append({'artifact': rel, 'error': 'missing'})
+                    continue
+                res = ad_ink_crossings(open(path, encoding='utf-8').read())
+                ad_ink_boxes += res['boxes']
+                ad_ink_total += len(res['hits'])
+                if res['hits']:
+                    ad_ink_bad.append({'artifact': rel, 'hits': res['hits'][:6]})
+                ad_ink_rows.append({'artifact': rel, 'labels': res['boxes'], 'ink_crossings': len(res['hits'])})
+            # Positive control: a dimension label sitting on a witness line is flagged,
+            # and the same label moved clear of it is not. The sheet's first drawing
+            # cell is the probe: a top chain label drown over the witness that runs
+            # through it, exactly the defect the reviewer measured.
+            ad_ink_probe_svg = ad_svg
+            ad_ink_probe_witness = None
+            for m in re.finditer(r'<line class="ann-witness" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)" stroke="#1B222A" stroke-width="([\d.]+)"/>', ad_svg):
+                x1, y1, x2, y2 = float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4))
+                if abs(x1 - x2) < 0.01 and abs(y2 - y1) > 1.0:
+                    ad_ink_probe_witness = (x1, min(y1, y2), max(y1, y2))
+                    break
+            ad_ink_control = False
+            if ad_ink_probe_witness is not None:
+                wx, wlo, whi = ad_ink_probe_witness
+                wmid = (wlo + whi) / 2.0
+                probe = (ad_svg + '\n<text class="ann-dim" x="%.2f" y="%.2f" font-size="2.5" fill="#4B5560">0.012 m</text>' % (wx - 4.2, wmid + 0.9))
+                ad_ink_control = len(ad_ink_crossings(probe)['hits']) >= 1
+            ad_s6b_ok = ad_ink_total == 0 and not ad_ink_bad and ad_ink_control and len(ad_ink_files) >= 50
+            ad_bench['ink_crossings'] = {'files': len(ad_ink_files), 'label_boxes': ad_ink_boxes, 'crossings': ad_ink_total,
+                                         'offenders': ad_ink_bad[:10], 'positive_control_flagged': ad_ink_control}
+            counts_check(checks, 'AD-S6b', 'AD-S6b no ann-dim / ann-leader text box is crossed by a witness, dimension or tick line',
+                         '%d regenerated SVGs scanned (all renders, all sheets, both detail sheets): %d annotation label boxes, %d ink crossings (witness / dimension / tick lines, text box from the conservative em width); positive control (a label printed over a witness line) flagged = %s' % (
+                             len(ad_ink_files), ad_ink_boxes, ad_ink_total, ad_ink_control),
+                         'zero intersections between any ann-dim/ann-leader label box and any ann-witness, dimension-line or tick segment in every regenerated SVG',
+                         '0.01 mm / 0.01 mm', ad_s6b_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-S7: >= 1 leader note per material layer visible in the cut, attached
+            ad_leaders_declared = ad_model.get('leaders', [])
+            ad_expected_notes = []
+            for spec in ad_leaders_declared:
+                a = spec['anchor']
+                if 'LayerBand' in a:
+                    lb = a['LayerBand']
+                    layers_here = ad_stack(ad_model, lb['entity_id'])
+                    k = lb['layer_index']
+                    th = layers_here[k]['base']['thickness_um'] if k < len(layers_here) else 0
+                    ad_expected_notes.append('%s — %s mm' % (spec['text'], '%g' % round(th / 1000.0, 2)))
+            ad_notes = [t for t in ad_texts(ad_svg) if t['cls'] == 'ann-leader']
+            ad_notes_match = _AdCounter([t['body'] for t in ad_notes]) == _AdCounter(ad_expected_notes)
+            ad_leader_lines = [(float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
+                               for m in re.finditer(r'<line class="ann-leader" x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)"', ad_svg)]
+            def ad_in_strong(x, y):
+                for p in ad_strong:
+                    if p['x0'] - 0.02 <= x <= p['x1'] + 0.02 and p['y0'] - 0.02 <= y <= p['y1'] + 0.02:
+                        return True
+                return False
+            ad_attached = 0
+            for t in ad_notes:
+                mid_y = t['y'] - 0.35 * t['fs']
+                label_x = t['x'] - 0.3
+                # An attached note has two drawn parts: a leader line whose anchor end
+                # lies inside a drawn material band and whose elbow sits on the note's
+                # row, and a line (the shoulder, or the leader itself) reaching the
+                # label at label_x on that same row.
+                anchored = False
+                reaches = False
+                for (x1, y1, x2, y2) in ad_leader_lines:
+                    if abs(y2 - mid_y) <= 0.05:
+                        if ad_in_strong(x1, y1):
+                            anchored = True
+                        if abs(x2 - label_x) <= 0.05 and x1 <= x2:
+                            reaches = True
+                if anchored and reaches:
+                    ad_attached += 1
+            ad_layers_visible = len(ad_wall) + len(ad_roof) + len(ad_floor) + len(ad_pane)
+            ad_s7_ok = (len(ad_notes) == len(ad_leaders_declared) and ad_notes_match
+                        and ad_attached == len(ad_notes) and len(ad_notes) == ad_layers_visible)
+            ad_bench['leaders'] = {'notes_printed': len(ad_notes), 'notes_expected': len(ad_leaders_declared),
+                                   'notes_match_declared': ad_notes_match, 'notes_attached_to_a_band_anchor': ad_attached,
+                                   'layers_visible': ad_layers_visible}
+            counts_check(checks, 'AD-S7', 'AD-S7 >= 1 leader note per material layer visible in the cut, attached to that layer',
+                         '%d leader notes printed for %d material layers visible in the cut (wall %d, roof %d, floor %d, pane %d); text = declared text + evaluated thickness = %s; %d of %d notes carry a leader line from an anchor inside that layer band to the label' % (
+                             len(ad_notes), ad_layers_visible, len(ad_wall), len(ad_roof), len(ad_floor), len(ad_pane),
+                             ad_notes_match, ad_attached, len(ad_notes)),
+                         'one leader note per cut material layer, anchored on that layer, no note floating without its leader',
+                         'exact', ad_s7_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-S8: material key naming every material shown with its swatch
+            def ad_legend_rows_of(svg):
+                rows = []
+                for m in re.finditer(r'<rect x="([\d.]+)" y="([\d.]+)" width="4.00" height="3.00" fill="(#[0-9A-Fa-f]{6})" stroke="#1B222A" stroke-width="0.18"/>', svg):
+                    ry = float(m.group(2))
+                    label = next((t['body'] for t in ad_texts(svg) if t['x'] >= 286.0 and t['cls'] != 'ann-leader'
+                                  and abs(t['y'] - (ry + 2.8)) <= 0.02), None)
+                    rows.append({'fill': m.group(3).upper(), 'label': label})
+                return rows
+
+            ad_legend_rows = ad_legend_rows_of(ad_svg)
+            ad_legend_ok = len(ad_legend_rows) == len(ad_used)
+            for mid in ad_used:
+                row = next((r for r in ad_legend_rows if r['label'] and r['label'].split(' — ')[0] == mid), None)
+                if row is None or row['fill'] != ad_colour[mid]:
+                    ad_legend_ok = False
+            ad_bench['legend'] = {'rows': ad_legend_rows, 'materials_shown': ad_used}
+            counts_check(checks, 'AD-S8', 'AD-S8 material key naming every material shown with its fill swatch',
+                         '%d key rows for %d materials drawn; every drawn material has a row whose swatch fill equals its band fill = %s; rows: %s' % (
+                             len(ad_legend_rows), len(ad_used), ad_legend_ok, ', '.join(r['label'] or '?' for r in ad_legend_rows)),
+                         'every material drawn in the sheet appears in the key with a matching swatch',
+                         'exact', ad_legend_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-S9: titleblock fields: title, sheet id, scale, paper size,
+            # revision, date or undated, model digest, honesty register line
+            ad_tb = [t for t in ad_texts(ad_svg) if t['x'] >= 286.0]
+            ad_tb_bodies = [t['body'] for t in ad_tb]
+            ad_tb_flat = ' '.join(ad_tb_bodies)
+            ad_digest_m = re.search(r'schema v\d+ \| design ([0-9a-f]{12}) \|', ad_tb_flat)
+            ad_title_text = ' '.join(t['body'] for t in ad_tb if abs(t['fs'] - 3.5) < 0.01)
+            ad_label_value = {}
+            for i, t in enumerate(ad_tb):
+                if t['fs'] == 2.5 and t['fill'].upper() == '#4B5560' and t['body'] in ('Paper', 'Revision', 'Date', 'Register'):
+                    ad_label_value[t['body']] = ad_tb[i + 1]['body'] if i + 1 < len(ad_tb) else ''
+            ad_s9_fields = {
+                'sheet_id': any(t['body'] == 'A501' and abs(t['fs'] - 9.0) < 0.01 for t in ad_tb),
+                'title': 'detail section at 1:10' in ad_title_text and 'not a survey' in ad_title_text,
+                'scale': 'exact scale 1:10' in ad_tb_flat,
+                'paper': ad_label_value.get('Paper', '') == 'A3 — 420 x 297 mm landscape',
+                'revision': ad_label_value.get('Revision', '') == 'A',
+                'date_or_undated': ad_label_value.get('Date', '') == 'undated',
+                'no_invented_date': not re.search(r'\b(19|20)\d\d\b', ' '.join(b for b in ad_tb_bodies if 'design ' not in b)),
+                'digest': ad_digest_m is not None,
+                'register': 'FACTS 0 / DERIVED 1 / ESTIMATES 0; model-derived drawing from the declared nominal model' in ad_tb_flat,
+                'honesty_nominal': 'nominal source, not a surveyed building' in ad_tb_flat,
+            }
+            ad_s9_ok = all(ad_s9_fields.values())
+            ad_bench['titleblock'] = {'fields': ad_s9_fields, 'label_values': ad_label_value,
+                                      'digest': ad_digest_m.group(1) if ad_digest_m else None}
+            counts_check(checks, 'AD-S9', 'AD-S9 titleblock carries title, sheet id, scale, paper size, revision, date or undated, model digest and the honesty register line',
+                         'fields %s; paper "%s"; revision "%s"; date "%s"; digest %s' % (
+                             ', '.join('%s=%s' % (k, v) for k, v in ad_s9_fields.items()),
+                             ad_label_value.get('Paper', ''), ad_label_value.get('Revision', ''),
+                             ad_label_value.get('Date', ''), ad_digest_m.group(1) if ad_digest_m else 'absent'),
+                         'every required titleblock field present; paper A3; revision A; date or the word undated; digest printed; nominal, not a survey',
+                         'exact', ad_s9_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-S10: sheet text >= 2.5 mm on paper and no labels collide
+            ad_doc = next((d for d in (metrics or []) if d.get('file', '').endswith('archdetail-detail-sheet-a501.svg')), None)
+            ad_boxes = ad_doc.get('boxes', []) if ad_doc else []
+            ad_min_fs = min((b['fs'] for b in ad_boxes), default=0.0)
+            ad_overlaps = 0
+            ad_cb = [{'x': b['x'], 'x1': b['x'] + b['w'], 'y0': b['base'] - b['fs'], 'y1': b['base']} for b in ad_boxes]
+            for i in range(len(ad_cb)):
+                for j in range(i + 1, len(ad_cb)):
+                    a, b = ad_cb[i], ad_cb[j]
+                    if min(a['x1'], b['x1']) - max(a['x'], b['x']) > 0.3 and min(a['y1'], b['y1']) - max(a['y0'], b['y0']) > 0.3:
+                        ad_overlaps += 1
+            ad_geo_x0 = min((p['x0'] for p in ad_polys_svg), default=0.0)
+            ad_geo_x1 = max((p['x1'] for p in ad_polys_svg), default=0.0)
+            ad_geo_y0 = min((p['y0'] for p in ad_polys_svg), default=0.0)
+            ad_geo_y1 = max((p['y1'] for p in ad_polys_svg), default=0.0)
+            ad_label_over_geo = 0
+            for b in ad_boxes:
+                if b.get('cls') in ('ann-dim', 'ann-leader'):
+                    bx0, bx1, by0, by1 = b['x'], b['x'] + b['w'], b['base'] - b['fs'], b['base']
+                    if bx0 < ad_geo_x1 - 0.01 and bx1 > ad_geo_x0 + 0.01 and by0 < ad_geo_y1 - 0.01 and by1 > ad_geo_y0 + 0.01:
+                        ad_label_over_geo += 1
+            ad_s10_ok = len(ad_boxes) > 0 and ad_min_fs >= 2.499 and ad_overlaps == 0 and ad_label_over_geo == 0
+            ad_bench['text'] = {'measured_boxes': len(ad_boxes), 'min_font_mm': round(ad_min_fs, 3), 'text_overlaps': ad_overlaps,
+                                'annotation_labels_over_geometry': ad_label_over_geo}
+            counts_check(checks, 'AD-S10', 'AD-S10 sheet text >= 2.5 mm on paper and no labels collide',
+                         '%d texts measured in Edge: min font %.2f mm; text/text overlaps %d; annotation labels overlapping the drawn geometry box %d' % (
+                             len(ad_boxes), ad_min_fs, ad_overlaps, ad_label_over_geo),
+                         'measured min text >= 2.5 mm; zero text overlaps; zero labels over geometry',
+                         '0.3 mm overlap floor', ad_s10_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-S11: vector PDF of the detail sheet at A3, one page
+            def ad_pdf_text(pdf_bytes):
+                t = pdf_bytes.decode('latin-1')
+                out = []
+                for mm in re.finditer(r'BT\n.*?\n<([0-9A-Fa-f]+)> Tj\nET', t, re.S):
+                    out.append(bytes.fromhex(mm.group(1)).decode('cp1252', 'replace'))
+                return out
+            ad_pdf_mb = re.search(r'/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]', ad_pdf.decode('latin-1')) if ad_pdf else None
+            ad_pdf_w = float(ad_pdf_mb.group(1)) / 72.0 * 25.4 if ad_pdf_mb else 0.0
+            ad_pdf_h = float(ad_pdf_mb.group(2)) / 72.0 * 25.4 if ad_pdf_mb else 0.0
+            ad_pdf_pages = len(re.findall(r'/Type /Page\b', ad_pdf.decode('latin-1'))) if ad_pdf else 0
+            ad_pdf_words = _AdCounter(' '.join(ad_pdf_text(ad_pdf)).split())
+            ad_svg_words = _AdCounter(' '.join(t['body'] for t in ad_texts(ad_svg)).split())
+            ad_s11_ok = (ad_pdf_mb is not None and abs(ad_pdf_w - 420.0) <= 0.1 and abs(ad_pdf_h - 297.0) <= 0.1
+                         and ad_pdf_pages == 1 and ad_pdf_words == ad_svg_words
+                         and b'/Subtype /Image' not in ad_pdf and b'CreationDate' not in ad_pdf)
+            ad_bench['pdf'] = {'page_mm': [round(ad_pdf_w, 2), round(ad_pdf_h, 2)], 'pages': ad_pdf_pages,
+                               'words_equal_svg': ad_pdf_words == ad_svg_words, 'vector_only': b'/Subtype /Image' not in ad_pdf}
+            counts_check(checks, 'AD-S11', 'AD-S11 a vector PDF of the detail sheet at the stated paper size, one page',
+                         'PDF page box %.2f x %.2f mm, %d page, extracted word multiset equals the SVG text = %s, vector only = %s' % (
+                             ad_pdf_w, ad_pdf_h, ad_pdf_pages, ad_pdf_words == ad_svg_words, b'/Subtype /Image' not in ad_pdf),
+                         'one-page vector PDF at 420 x 297 mm with the same text as the SVG',
+                         '0.1 mm / exact words', ad_s11_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-E1: one command, no hand editing; regeneration is byte-identical
+            ad_committed = open(ad_svg_rel, 'rb').read()
+            ad_regen_bytes = open(os.path.join(out, 'regen', ad_svg_rel), 'rb').read()
+            ad_regen2 = os.path.join(out, 'regen', 'ad-detail-rerun.svg')
+            # SCMB v1: `scarpa example` writes the canonical binary; the committed
+            # authored fixture is examples/archdetail-detail.scarpa.
+            ad_regen_bin = os.path.join(out, 'regen', 'ad-detail-rerun.scarpa')
+            ad_rerun_proc, _ = run([os.path.abspath(args.exe), 'example', 'archdetail-detail', ad_regen_bin])
+            ad_proc, _ = run([os.path.abspath(args.exe), 'sheet', 'examples/archdetail-detail.scarpa.json', ad_regen2, 'A501',
+                              AD_DETAIL_TITLE, 'section:x:1200:-x@10', 'page:A3', 'rev:A'])
+            ad_rerun_ok = (ad_rerun_proc.returncode == 0 and ad_proc.returncode == 0 and os.path.exists(ad_regen2)
+                           and open(ad_regen2, 'rb').read() == ad_regen_bytes)
+            ad_fixture_regen_ok = (ad_rerun_proc.returncode == 0 and os.path.exists(ad_regen_bin)
+                                   and open(ad_regen_bin, 'rb').read() == open('examples/archdetail-detail.scarpa', 'rb').read())
+            ad_sheet_regen_ok = ad_committed == ad_regen_bytes
+            ad_bench['determinism'] = {'sheet_committed_equals_regen': ad_sheet_regen_ok, 'sheet_rerun_identical': ad_rerun_ok,
+                                       'fixture_equals_example_generator': ad_fixture_regen_ok}
+            counts_check(checks, 'AD-E1', 'AD-E1 the sheet comes from the model by one CLI command; regeneration is byte-identical',
+                         'committed sheet == regenerated bytes = %s; a second sheet run byte-identical = %s; the example generator reproduces the committed .scarpa binary = %s' % (
+                             ad_sheet_regen_ok, ad_rerun_ok, ad_fixture_regen_ok),
+                         'fixture .scarpa = generator output; one `scarpa sheet` command; byte-identical re-run',
+                         'exact bytes', ad_sheet_regen_ok and ad_rerun_ok and ad_fixture_regen_ok, 'metrics/ad-benchmark.json')
+
+            # --- AD-E2: one layer thickness edit changes that band, its dimension and
+            # the legend, and nothing else.
+            def ad_json_diff(x, y, path=''):
+                out = []
+                if type(x) is not type(y):
+                    out.append((path, x, y))
+                    return out
+                if isinstance(x, dict):
+                    for k in sorted(set(x) | set(y)):
+                        if k not in x:
+                            out.append((path + '/' + k, '<absent>', y[k]))
+                        elif k not in y:
+                            out.append((path + '/' + k, x[k], '<absent>'))
+                        else:
+                            out += ad_json_diff(x[k], y[k], path + '/' + k)
+                elif isinstance(x, list):
+                    if len(x) != len(y):
+                        out.append((path + '/len', len(x), len(y)))
+                    for i in range(min(len(x), len(y))):
+                        out += ad_json_diff(x[i], y[i], path + '/%d' % i)
+                else:
+                    if x != y:
+                        out.append((path, x, y))
+                return out
+
+            ad_model_diff = ad_json_diff(ad_model, ad_edited)
+            ad_expected_diff = {
+                ('/entities/material_stacks/1/value/layers/1/base/thickness_um', 100000, 120000),
+                ('/entities/geometry/1/value/source/tree/nodes/0/operation/Extrusion/rectangle/max/y_um', 250000, 270000),
+                ('/entities/geometry/1/value/source/tree/nodes/1/operation/Extrusion/rectangle/max/y_um', 250000, 270000),
+            }
+            ad_model_diff_ok = set(ad_model_diff) == ad_expected_diff
+
+            def ad_band_sizes(svg):
+                polys = ad_polys(svg)
+                strong = [p for p in polys if p['fill'] in ad_palette_set]
+                sizes = {}
+                for mid in ad_used:
+                    col = ad_colour[mid]
+                    ps = [p for p in strong if p['fill'] == col]
+                    if mid in set(ad_mat_of[c] for c in wall_fills):
+                        vals = sorted(round(p['x1'] - p['x0'], 3) for p in ps if (p['y1'] - p['y0']) > 5.0)
+                    else:
+                        vals = sorted(round(p['y1'] - p['y0'], 3) for p in ps)
+                    sizes[mid] = vals
+                return sizes
+
+            ad_sizes_before = ad_band_sizes(ad_svg)
+            ad_sizes_after = ad_band_sizes(ad_edit_svg)
+            ad_ins_before = ad_sizes_before.get('insulation-batt', [])
+            ad_ins_after = ad_sizes_after.get('insulation-batt', [])
+            ad_ins_delta_ok = (len(ad_ins_before) > 0 and len(ad_ins_before) == len(ad_ins_after)
+                               and all(abs((b - a) - 2.0) <= 0.02 for a, b in zip(ad_ins_before, ad_ins_after)))
+            ad_other_bands_same = all(ad_sizes_before[mid] == ad_sizes_after[mid] for mid in ad_used if mid != 'insulation-batt')
+            ad_note_bodies = [t['body'] for t in ad_notes]
+            ad_edit_dims = [t['body'] for t in ad_texts(ad_edit_svg) if t['cls'] == 'ann-dim']
+            ad_edit_notes = [t['body'] for t in ad_texts(ad_edit_svg) if t['cls'] == 'ann-leader']
+            ad_legend_before = [r['label'] for r in ad_legend_rows_of(ad_svg) if r['label']]
+            ad_legend_after = [r['label'] for r in ad_legend_rows_of(ad_edit_svg) if r['label']]
+            ad_dims_added = _AdCounter(ad_edit_dims) - _AdCounter(ad_dims)
+            ad_dims_removed = _AdCounter(ad_dims) - _AdCounter(ad_edit_dims)
+            ad_notes_added = _AdCounter(ad_edit_notes) - _AdCounter(ad_note_bodies)
+            ad_notes_removed = _AdCounter(ad_note_bodies) - _AdCounter(ad_edit_notes)
+            ad_e2_ok = (
+                ad_model_diff_ok
+                and ad_ins_delta_ok
+                and ad_dims_added == _AdCounter({'0.120 m': 1, '0.270 m': 1})
+                and ad_dims_removed == _AdCounter({'0.100 m': 1, '0.250 m': 1})
+                and ad_notes_added == _AdCounter({'Mineral-wool batt insulation — 120 mm': 1})
+                and ad_notes_removed == _AdCounter({'Mineral-wool batt insulation — 100 mm': 1})
+                and 'insulation-batt — 120 mm' in ad_legend_after and 'insulation-batt — 100 mm' in ad_legend_before
+                and sorted(x for x in ad_legend_after if 'insulation-batt' not in x) == sorted(x for x in ad_legend_before if 'insulation-batt' not in x)
+                and ad_other_bands_same
+                and 'FACTS 0 / DERIVED 1 / ESTIMATES 0' in ad_edit_svg and 'FACTS 0 / DERIVED 1 / ESTIMATES 0' in ad_svg
+                and ad_edited['id'] == ad_model['id'] and ad_edited['name'] == ad_model['name']
+            )
+            ad_bench['edit'] = {
+                'model_diff': [list(x) for x in sorted(ad_model_diff, key=lambda t: t[0])],
+                'insulation_band_mm': [ad_ins_before, ad_ins_after],
+                'dimension_delta_added': sorted(ad_dims_added.items()), 'dimension_delta_removed': sorted(ad_dims_removed.items()),
+                'leader_delta_added': sorted(ad_notes_added.items()), 'leader_delta_removed': sorted(ad_notes_removed.items()),
+                'other_band_widths_unchanged': ad_other_bands_same,
+                'legend_before': ad_legend_before, 'legend_after': ad_legend_after,
+                'band_sizes_before': ad_sizes_before, 'band_sizes_after': ad_sizes_after,
+            }
+            counts_check(checks, 'AD-E2', 'AD-E2 one layer thickness edit changes that band, its dimension and the legend and nothing else',
+                         'model diff: %s; insulation band %s -> %s mm; printed dimensions added %s removed %s; leader notes added %s removed %s; other band widths unchanged = %s; legend insulation row 100 -> 120 mm' % (
+                             '; '.join('%s %s -> %s' % (p, a, b) for p, a, b in sorted(ad_model_diff)),
+                             ad_ins_before, ad_ins_after, sorted(ad_dims_added.items()), sorted(ad_dims_removed.items()),
+                             sorted(ad_notes_added.items()), sorted(ad_notes_removed.items()), ad_other_bands_same),
+                         'exactly the edited layer thickness and the coupled wall depth change in the model; the band width, its layer and total dimensions, the leader note and the legend row change; every other layer band, dimension, note and legend row is unchanged',
+                         '0.02 mm / exact labels', ad_e2_ok, 'metrics/ad-benchmark.json')
+            with open(os.path.join(out, 'metrics', 'ad-benchmark.json'), 'w', encoding='utf-8') as fh:
+                json.dump(ad_bench, fh, indent=1)
 
 
     # --- 11. Phase 10 viewer contract (Rust/wgpu backend: real captures)
