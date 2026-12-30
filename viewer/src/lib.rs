@@ -35,7 +35,7 @@ use std::time::Instant;
 
 /// SHA-256 of the running executable (the `scarpa` CLI binary that called the
 /// backend in-process; a test runner binary when called from `blood test`).
-fn current_exe_sha256() -> String {
+pub(crate) fn current_exe_sha256() -> String {
     let Ok(path) = std::env::current_exe() else {
         return String::new();
     };
@@ -294,7 +294,7 @@ fn run_inner(req: &Request, scene_bytes: &[u8], start: Instant) -> Result<(), (F
     Ok(())
 }
 
-fn write_png(path: &str, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
+pub(crate) fn write_png(path: &str, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
     let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     enc.set_color(png::ColorType::Rgba);
@@ -316,7 +316,7 @@ const KEYLINE: &str = "#857F72";
 const INK: &str = "#1B222A";
 const HATCH_INK: &str = "#20262C";
 
-fn build_ui(req: &Request, measured: &text::MeasuredLayout, atlas: &text::GlyphAtlas) -> Vec<text::UiVertex> {
+pub(crate) fn build_ui(req: &Request, measured: &text::MeasuredLayout, atlas: &text::GlyphAtlas) -> Vec<text::UiVertex> {
     let dpr = req.dpr as f32;
     let mut b = text::UiBatch::default();
     let regions = req.layout.get("regions").and_then(|v| v.as_array()).cloned().unwrap_or_default();

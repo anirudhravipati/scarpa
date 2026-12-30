@@ -148,7 +148,7 @@ pub fn report(building: scarpa.model.Building) -> () needs { std.sys.Stdio } fai
     }
 }
 
-fn model_error_detail(error: scarpa.model.ModelError) -> str {
+pub fn model_error_detail(error: scarpa.model.ModelError) -> str {
     match error {
         .InvalidModel { detail } => detail.clone(),
         .UnknownId { kind, id } => "unknown $kind: $id",
@@ -437,7 +437,7 @@ priv fn render_command(arguments: Vec<str>, view: scarpa.render.View) -> () need
 
 /// Building input for the schedule/sheet commands: same typed diagnostics as
 /// the render command, prefixed with the command name.
-fn document_input(command: str, path: str) -> scarpa.model.Building needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+pub fn document_input(command: str, path: str) -> scarpa.model.Building needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
     let bytes = std.sys.Fs.read(path) catch {
         std.sys.IoError { kind, path: io_path } => {
             let error = std.sys.IoError { kind: kind, path: io_path.clone() }
@@ -1213,7 +1213,7 @@ pub fn export_json_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sy
     emit_line("Exported ${building.id} to ${out_path}: JSON debug export, ${encoded.len()} bytes, design ${hash12(building.design_hash())} (re-read to the same digest)")?
 }
 
-fn parse_plain_u64(text: str) -> Option<u64> {
+pub fn parse_plain_u64(text: str) -> Option<u64> {
     let trimmed = text.trim()
     if trimmed.is_empty() { return .None }
     let value: u64 = 0
@@ -1226,242 +1226,12 @@ fn parse_plain_u64(text: str) -> Option<u64> {
     .Some(value)
 }
 
-fn parse_size_spec(text: str) -> Option<(u64, u64)> {
+pub fn parse_size_spec(text: str) -> Option<(u64, u64)> {
     let parts = text.split("x")
     if parts.len() != 2 { return .None }
     let .Some(w) = parse_plain_u64(parts[0]) else { return .None }
     let .Some(h) = parse_plain_u64(parts[1]) else { return .None }
     .Some((w, h))
-}
-
-/// `scarpa view BUILDING.json [VIEW]` / `scarpa view BUILDING.json --capture-png OUT.png --state STATE.json ...`
-/// Phase 10 viewer entry (capture contract: Design Consultant brief ac847b40 rev 1).
-/// Exit codes: 0 success (all requested files written — only with the Rust
-/// backend); 1 typed failure on stderr `scarpa view for <path>: <reason>` with
-/// no output files; 2 usage / state error with nothing written. Pre-Rust the
-/// pure-Blood half validates the CLI, the state, the view, the camera, the
-/// layout and the CPU picks, then refuses typed `viewer backend not available`
-/// because no renderer (PNG / id buffer) is built yet. Nothing is written.
-fn view_command(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    let positionals: Vec<str> = []
-    let mut_capture_png: Option<str> = .None
-    let mut_state_path: Option<str> = .None
-    let mut_manifest_path: Option<str> = .None
-    let mut_layout_path: Option<str> = .None
-    let mut_picks_path: Option<str> = .None
-    let mut_size_w: u64 = scarpa.viewer.default_size_w()
-    let mut_size_h: u64 = scarpa.viewer.default_size_h()
-    let mut_dpr: u64 = 1
-    let mut_frames: u64 = 1
-    let mut_adapter = scarpa.viewer.AdapterKind.Auto
-    let mut_adapter_probe = false
-    let size_given = false
-    let dpr_given = false
-    let frames_given = false
-    let adapter_given = false
-    let i: u64 = 1
-    while i < arguments.len() {
-        let token = arguments[i].clone()
-        if token == "--adapter-probe" {
-            if mut_adapter_probe { return reject_input("view: duplicate --adapter-probe") }
-            mut_adapter_probe = true
-            i += 1
-        } else if token == "--capture-png" || token == "--state" || token == "--capture-manifest" || token == "--capture-layout" || token == "--capture-picks" || token == "--size" || token == "--dpr" || token == "--adapter" || token == "--frames" {
-            if i + 1 >= arguments.len() { return reject_input("view: ${token} needs a value") }
-            let value = arguments[i + 1].clone()
-            if token == "--capture-png" {
-                if mut_capture_png is .Some(_) { return reject_input("view: duplicate --capture-png") }
-                mut_capture_png = .Some(value.clone())
-            } else if token == "--state" {
-                if mut_state_path is .Some(_) { return reject_input("view: duplicate --state") }
-                mut_state_path = .Some(value.clone())
-            } else if token == "--capture-manifest" {
-                if mut_manifest_path is .Some(_) { return reject_input("view: duplicate --capture-manifest") }
-                mut_manifest_path = .Some(value.clone())
-            } else if token == "--capture-layout" {
-                if mut_layout_path is .Some(_) { return reject_input("view: duplicate --capture-layout") }
-                mut_layout_path = .Some(value.clone())
-            } else if token == "--capture-picks" {
-                if mut_picks_path is .Some(_) { return reject_input("view: duplicate --capture-picks") }
-                mut_picks_path = .Some(value.clone())
-            } else if token == "--size" {
-                if size_given { return reject_input("view: duplicate --size") }
-                size_given = true
-                match parse_size_spec(value) {
-                    .Some(dims) => {
-                        if dims.0 < scarpa.viewer.min_size_w() || dims.0 > scarpa.viewer.max_size_w() || dims.1 < scarpa.viewer.min_size_h() || dims.1 > scarpa.viewer.max_size_h() {
-                            return reject_input("view: --size must be WxH within 320x200 .. 4096x2560")
-                        }
-                        mut_size_w = dims.0
-                        mut_size_h = dims.1
-                    },
-                    .None => return reject_input("view: --size must be WxH (two positive integers separated by x)"),
-                }
-            } else if token == "--dpr" {
-                if dpr_given { return reject_input("view: duplicate --dpr") }
-                dpr_given = true
-                if value == "1" { mut_dpr = 1 } else if value == "2" { mut_dpr = 2 } else { return reject_input("view: --dpr must be 1 or 2") }
-            } else if token == "--frames" {
-                if frames_given { return reject_input("view: duplicate --frames") }
-                frames_given = true
-                match parse_plain_u64(value) {
-                    .Some(count) => {
-                        if count == 0 || count > 1_000_000 { return reject_input("view: --frames must be a positive integer (1..1000000)") }
-                        mut_frames = count
-                    },
-                    .None => return reject_input("view: --frames must be a positive integer"),
-                }
-            } else {
-                if adapter_given { return reject_input("view: duplicate --adapter") }
-                adapter_given = true
-                match scarpa.viewer.parse_adapter(value) {
-                    .Some(kind) => { mut_adapter = kind },
-                    .None => return reject_input("view: --adapter must be auto, cpu or gpu"),
-                }
-            }
-            i += 2
-        } else if token.starts_with("--") {
-            return reject_input("view: unknown flag ${token}")
-        } else {
-            positionals.push(token.clone())
-            i += 1
-        }
-    }
-    if mut_adapter_probe {
-        if positionals.len() > 0 || mut_capture_png is .Some(_) || mut_state_path is .Some(_) || size_given || dpr_given || frames_given || adapter_given {
-            return reject_input("view: --adapter-probe takes no other arguments")
-        }
-        let probe_code = provide { scarpa.viewer_host.ViewerHost } { scarpa.viewer_host.ViewerHost.probe() }
-        if probe_code == 0 { return 0 }
-        return 1
-    }
-    if positionals.len() == 0 { return reject_input("view needs BUILDING [VIEW], or BUILDING --capture-png OUT.png --state STATE.json ...") }
-    if positionals.len() > 2 { return reject_input("view takes BUILDING and at most one VIEW token") }
-    let building_path = positionals[0].clone()
-    let view_token: Option<str> = if positionals.len() == 2 { .Some(positionals[1].clone()) } else { .None }
-    let capture_mode = false
-    if mut_capture_png is .Some(_) { capture_mode = true }
-    if capture_mode {
-        if view_token is .Some(token_value) { return reject_input("view: a positional VIEW (${token_value}) is not allowed with --capture-png; the --state JSON is the only camera source in capture mode") }
-        let .Some(state_file) = mut_state_path else { return reject_input("view: --capture-png requires --state STATE.json") }
-        let state_read = false
-        let state_read_detail = ""
-        let state_text = std.sys.Fs.read_text(state_file) catch {
-            std.sys.IoError { kind, path: io_path } => {
-                state_read = true
-                state_read_detail = std.text.show(std.sys.IoError { kind: kind, path: io_path.clone() })
-                ""
-            },
-            std.Malformed { at } => {
-                state_read = true
-                state_read_detail = "not valid UTF-8 text at byte ${at}"
-                ""
-            },
-        }
-        if state_read {
-            std.sys.Stdio.eprintln("scarpa view: state ${state_file}: cannot read state file (${state_read_detail})")
-            return 2
-        }
-        let parsed = try { scarpa.viewer_state.parse_state(state_text)? }
-        let state = match parsed {
-            .Ok(value) => value,
-            .Err(problem) => {
-                std.sys.Stdio.eprintln("scarpa view: state ${state_file}: ${problem.field} ${problem.problem}")
-                return 2
-            },
-        }
-        let building = document_input("view", building_path)?
-        let .Some(png_out) = mut_capture_png else { return reject_input("view: --capture-png needs a PNG output path") }
-        let paths = scarpa.viewer.capture_paths(png_out, mut_manifest_path, mut_layout_path, mut_picks_path)
-        let options = scarpa.viewer.CaptureOptions {
-            window_w: mut_size_w,
-            window_h: mut_size_h,
-            dpr: mut_dpr,
-            frames: mut_frames,
-            adapter: mut_adapter,
-            paths: paths,
-        }
-        let prepared_attempt = try { scarpa.viewer.prepare(building, state, options)? }
-        match prepared_attempt {
-            .Ok(prepared) => {
-                // The Blood half validated the state and model, built the
-                // layout and the CPU pick truth, and packed the drawn ViewDraw
-                // into SCN1; the Rust/wgpu backend renders offscreen and
-                // writes the PNG + manifest/layout/picks (typed failures are
-                // printed by the backend and leave no files behind).
-                let samples = scarpa.viewer.sample_grid(prepared)
-                let request_text = scarpa.viewer_host.request_json(prepared, options, building_path, "", scarpa.viewer_host.blood_toolchain_version(), samples)
-                let request_bytes: Vec<u8> = []
-                for k in 0..request_text.len() { request_bytes.push(request_text.byte(k)) }
-                let scene_bytes = if prepared.visible_items == 0 {
-                    scarpa.scene_pack.pack_empty(prepared.origin_x_um, prepared.origin_y_um, prepared.origin_z_um)
-                } else {
-                    scarpa.scene_pack.pack_view(prepared.draw, prepared.origin_x_um, prepared.origin_y_um, prepared.origin_z_um)
-                }
-                let code = provide { scarpa.viewer_host.ViewerHost } { scarpa.viewer_host.ViewerHost.run(request_bytes, scene_bytes) }
-                if code == 0 { 0 } else { 1 }
-            },
-            .Err(failure) => {
-                let code: u8 = 1
-                match failure {
-                    .State { field, problem } => {
-                        std.sys.Stdio.eprintln("scarpa view: state ${state_file}: ${field} ${problem}")
-                        code = 2
-                    },
-                    .Model { error } => {
-                        std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${model_error_detail(error)}")
-                        code = 1
-                    },
-                    .Backend { reason } => {
-                        std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${reason}")
-                        code = 1
-                    },
-                }
-                code
-            },
-        }
-    } else {
-        if mut_state_path is .Some(_) { return reject_input("view: --state requires --capture-png (capture mode needs a PNG output path)") }
-        if mut_manifest_path is .Some(_) || mut_layout_path is .Some(_) || mut_picks_path is .Some(_) || size_given || dpr_given || frames_given || adapter_given {
-            return reject_input("view: --capture-* / --size / --dpr / --adapter / --frames are only valid with --capture-png")
-        }
-        let mut_view = scarpa.render.View.Axonometric
-        match view_token {
-            .Some(token_value) => match scarpa.render.parse_view_spec(token_value) {
-                .Some(view) => { mut_view = view },
-                .None => return reject_input("view token must be axonometric, top, elevation[:<+x|-x|+y|-y>] (bare elevation = direction -Y), plan:<level_id>[:<cut_height_mm>] or section:<x|y>:<offset_mm>:<+x|-x|+y|-y>"),
-            },
-            .None => {},
-        }
-        let building = document_input("view", building_path)?
-        let resolved = try { scarpa.render.View.resolve(mut_view, building)? }
-        match resolved {
-            .Ok(definition) => {
-                // Open the v1 interactive session (home camera + fit-all over the
-                // evaluated Scene bounds, transition policy) through the same
-                // session model the winit loop will drive; then refuse typed
-                // because the Rust/wgpu backend is not built.
-                let session_attempt = try { scarpa.viewer.open_interactive(building, definition, 1600.0, 1000.0)? }
-                match session_attempt {
-                    .Ok(_session) => {},
-                    .Err(failure) => {
-                        match failure {
-                            .State { field, problem } => std.sys.Stdio.eprintln("scarpa view: ${field} ${problem}"),
-                            .Model { error: cause } => std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${model_error_detail(cause)}"),
-                            .Backend { reason } => std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${reason}"),
-                        }
-                        return 1
-                    },
-                }
-            },
-            .Err(error) => {
-                std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${model_error_detail(error)}")
-                return 1
-            },
-        }
-        std.sys.Stdio.eprintln("scarpa view for ${building_path}: ${scarpa.viewer.backend_unavailable_reason()}")
-        1
-    }
 }
 
 pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
@@ -1631,19 +1401,28 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
         }
     }
     else if arguments[0] == "view" {
-        view_command(arguments)?
+        // `scarpa view` needs the viewer window host (RQ-037): main dispatches it
+        // to scarpa.viewer_window.view_entry, which holds ViewerWindow. This
+        // branch never runs from the CLI; call view_entry directly (a test root
+        // can provide ViewerWindow) or run the executable.
+        reject_input("view needs the viewer window host: run `scarpa view ...` or call scarpa.viewer_window.view_entry from a caller that provides scarpa.viewer_window.ViewerWindow")
     }
     else if arguments.len() == 1 { report(load_diagnostic(arguments[0])?)?; 0 }
     else { reject_input("unknown command ${arguments[0]}; run scarpa help") }
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.Clock.Live, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.Clock.Live, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let arguments = std.os.args()
         if arguments.len() >= 1 && arguments[0] == "bench" {
             if arguments.len() < 3 {
                 reject_input("bench needs BUILDING WORKLOAD (open | edit-type TYPE_ID PARAMETER VALUE_UM | move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER VALUE_UM | undo | edits)")
             } else { bench_command(arguments)?; 0 }
+        } else if arguments.len() >= 1 && arguments[0] == "view" {
+            // RQ-037: the view CLI (capture, adapter probe, interactive window,
+            // scripted mode) runs in scarpa.viewer_window.view_entry, which
+            // needs the viewer window host provided here.
+            scarpa.viewer_window.view_entry(arguments)?
         } else { dispatch(arguments)? }
     }
 }

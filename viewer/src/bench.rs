@@ -182,6 +182,7 @@ fn bench_request(width: u32, height: u32, dpr: u32, adapter: &str, scn1: &Scn1, 
         hover: None,
         layout: json!({"regions": [{"id": "viewport", "rect_px": [0.0, 0.0, width as f64, height as f64]}]}),
         picks: PicksInput { viewport: [width as f64, height as f64], samples: Vec::new() },
+        window: None,
     }
 }
 
