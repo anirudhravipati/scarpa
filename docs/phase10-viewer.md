@@ -840,6 +840,13 @@ on stdout before exiting 0. Any winit/wgpu/surface failure exits 1 with the
 typed `cannot open window: <reason>` message and claims nothing presented.
 This is the check that would have caught the display-handle defect: the
 scripted mode and the capture path never created a window or a surface.
+**Needs an interactive desktop session** (the one the harness runs in): on a
+locked or headless session the window cannot be created and the smoke exits 1
+typed (`cannot open window: <reason>`), never faking a presented frame; P10-16
+then fails with that message. A frame the host skipped for one frame (surface
+texture and frame size disagreed after a resize, or the window was occluded)
+does not count toward N — the smoke paints a bounded number of extra frames
+until the host reports N presented frames (`frames_presented >= N`).
 - **Hover is the async product path (RQ-142).** Each painted frame whose
 request asks for a pick copies a 5 × 5 texel tile of the viewport id texture
 around the hover point into a `MAP_READ` staging buffer and registers
@@ -934,7 +941,12 @@ configured with `COPY_SRC` when the capabilities list it), copies that
 texture to a readback buffer in the same submission before `present()`, and
 writes `"kind": "presented"`, `"presented": true` with an RFC 3339 UTC
 `captured_at`; when the surface cannot be copied the shot refuses typed and
-never substitutes an offscreen frame.
+never substitutes an offscreen frame. **What `presented` claims:** the pixels
+were copied from the acquired swapchain texture just before `present()` was
+issued — the frame handed to the compositor. It does not claim what the
+compositor or the display then showed (no screen capture is taken, no
+compositing is observed); that limit stays with the GPU/OS, not with the
+viewer.
 
 ### 10.3 What the scripted mode does not claim — no hidden state
 

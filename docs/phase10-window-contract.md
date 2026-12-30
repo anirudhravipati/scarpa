@@ -33,9 +33,31 @@ notes live in [docs/phase10-viewer.md](phase10-viewer.md); this file is the inte
 ```
 scarpa view BUILDING [VIEW] [--window] [--size WxH] [--dpr 1|2] [--adapter auto|cpu|gpu]
 scarpa view BUILDING [VIEW] --script FILE.scenario.json --out DIR [--size WxH] [--dpr 1|2] [--adapter auto|cpu|gpu]
+scarpa view BUILDING [VIEW] --window-smoke [N] [--capture-png OUT.png] [--size WxH] [--adapter auto|cpu|gpu]   (added with the display-handle fix; P10-16)
 scarpa view BUILDING --capture-png OUT.png --state STATE.json ...      (unchanged)
 scarpa view --adapter-probe                                            (unchanged)
 ```
+
+- `--window-smoke [N]` (added 2026-12-30, RQ-037 / RQ-181, harness check
+  P10-16) is the real-window E2E smoke: it opens the real winit window, wgpu
+  surface and swapchain on the desktop, pumps the OS event queue and paints N
+  frames (default 8) through the same `frame_once` → `frame_begin` / `layout` /
+  `paint(surface)` path the interactive window runs, reads the PRESENTED
+  swapchain frame back through the key-`S` path (copy before `present()`),
+  writes the PNG (`--capture-png PATH`, default `window-smoke.png`) and its
+  `scarpa.view.shot/1` sidecar (`kind: presented`, `presented: true`, RFC 3339
+  `captured_at`, app build hash) and prints one `scarpa.view.window-smoke/1`
+  JSON line on stdout (frames requested/painted, `events_seen`, shot, `host`:
+  `created`, `format`, `presented_copy`, `size_px`, `dpi_scale`,
+  `frames_presented`, `present_skips`, `readback_ok`), exit 0. Any
+  winit/wgpu/surface failure exits 1 with the typed `cannot open window:
+  <reason>` wording and claims nothing presented. A frame the host skipped
+  (surface/texture size mismatch for one frame, occluded window) does not
+  count toward N: the smoke paints a bounded number of extra frames until the
+  host reports N presented frames. Usage errors (N = 0, `--script` or
+  `--state` with `--window-smoke`, `--capture-manifest` etc.) exit 2, nothing
+  written. `--capture-png` is interpreted as the smoke's shot path only when
+  `--window-smoke` is given.
 
 - `--window` is the default interactive mode; it is also accepted explicitly
   (`scarpa view BUILDING VIEW --window`). `--script` selects headless scripted mode and

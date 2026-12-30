@@ -716,6 +716,18 @@ impl WindowHost {
             }
             Acquired::Fail(reason) => return report_failure(&self.meta.building_path, 1, &reason),
         };
+        // The frame's attachments (colour/depth) are sized for the layout's
+        // window size; the swapchain texture is the surface's real size. If
+        // they differ (a first frame painted before the OS resize event told
+        // the handler the real size, a mid-resize acquire) encoding would
+        // trip wgpu validation ("Attachments have differing sizes"), so skip
+        // this frame and reconfigure on the next one.
+        if tex.texture.width() != built.render.width_px || tex.texture.height() != built.render.height_px {
+            self.present_skips += 1;
+            self.app.dirty_config = true;
+            self.frame += 1;
+            return 0;
+        }
         let view = tex.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let cmd = built.render.encode_frame(&view, false);
         let mut cmds = vec![cmd];
@@ -775,6 +787,17 @@ impl WindowHost {
             }
         };
         let (w, h) = (built.render.width_px, built.render.height_px);
+        if tex.texture.width() != w || tex.texture.height() != h {
+            return report_failure(
+                &self.meta.building_path,
+                1,
+                &format!(
+                    "presented shot: surface texture {}x{} != frame {w}x{h} (the window was resized; retry after the next frame)",
+                    tex.texture.width(),
+                    tex.texture.height()
+                ),
+            );
+        }
         let view = tex.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let cmd = built.render.encode_frame(&view, false);
         let bpr = ((w * 4 + 255) / 256) * 256;

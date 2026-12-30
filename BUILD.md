@@ -1380,7 +1380,13 @@ layout goldens are committed under `docs/design-eval/goldens/viewer/` (captured
 on WARP with `--adapter cpu`; performance and WARP↔GPU parity use
 `--adapter gpu`), plus 16 legend-region crops under `goldens/viewer/legend/`.
 Harness (`scripts\design-eval.ps1` + `scripts\design-eval.py`):
-viewer-window pass (final code commit `1147d48`): `P10-CLI` (21 cases) + `P10-01`..`P10-15`,
+window display-handle fix (RQ-037, branch `feature/window-display-handle`): adds
+`P10-16` (real window opens and presents through `scarpa view BUILDING [VIEW]
+--window-smoke [N] [--capture-png OUT.png]` on this desktop; blank, chrome-only
+and truncated PNG positive controls) — **59 checks: 59 PASS, 0 FAIL, 0 NOT
+IMPLEMENTED, overall PASS** (60 with `-SensitivityProbe`; `build\evalkit.exe`
+beside the exe). The 58-check viewer-window pass (final code commit `1147d48`):
+`P10-CLI` (21 cases) + `P10-01`..`P10-15`,
 each with a positive control — **58 checks: 58 PASS, 0 FAIL, 0 NOT IMPLEMENTED,
 overall PASS** (59 with `-SensitivityProbe`); the 42 Phase 9 / 9b checks (22 + 20 AD)
 are unchanged and PASS, and so are the 15 sheet goldens, the 17 viewer goldens, the

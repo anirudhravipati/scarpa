@@ -1836,15 +1836,28 @@ def window_png_problems(path, sidecar, summary, Image):
     if colors is None:
         distinct = 1 << 20
         majority = 0
+        sat = 0
+        for r, g, b in rgb.getdata():
+            if max(r, g, b) - min(r, g, b) > 40:
+                sat += 1
     else:
         distinct = len(colors)
         majority = max(c for c, _col in colors)
+        # Saturated pixels: the model's flat material colours (brick purple, roof
+        # blue, teal insulation, yellow timber) — the chrome (field beige,
+        # white panels, grey ink) is unsaturated. A frame that draws only chrome
+        # has ~0 % saturated pixels.
+        sat = sum(c for c, (r, g, b) in colors if max(r, g, b) - min(r, g, b) > 40)
+    sat_pct = 100.0 * sat / total
     stats = {'size': [w, h], 'distinct_colours': distinct,
-             'majority_pct': round(100.0 * majority / total, 2)}
+             'majority_pct': round(100.0 * majority / total, 2),
+             'saturated_pct': round(sat_pct, 2)}
     if distinct < 8:
         probs.append('PNG is blank or flat: %d distinct colour(s) (need >= 8)' % distinct)
     if majority > total * 98 // 100:
         probs.append('PNG is %.2f %% one colour (blank)' % (100.0 * majority / total))
+    if sat_pct < 1.0:
+        probs.append('PNG has %.2f %% saturated (model material) pixels (need >= 1 %%): the building is not drawn' % sat_pct)
     return probs, stats
 
 
@@ -1893,11 +1906,17 @@ def viewer_window_smoke_job(exe, out):
     if summary is not None:
         if summary.get('schema') != 'scarpa.view.window-smoke/1':
             probs.append('summary schema %r' % summary.get('schema'))
-        if summary.get('frames_requested') != frames or summary.get('frames_painted') != frames:
-            probs.append('summary frames requested/painted %r/%r (want %d/%d)' % (
-                summary.get('frames_requested'), summary.get('frames_painted'), frames, frames))
+        # painted >= requested: a frame the host skipped for one frame does not
+        # count as presented, so the smoke may paint a bounded number of extra
+        # frames; host frames_presented must still be >= N (checked below).
+        fpainted = summary.get('frames_painted')
+        if summary.get('frames_requested') != frames or not isinstance(fpainted, int) or fpainted < frames:
+            probs.append('summary frames requested/painted %r/%r (want %d/%d+)' % (
+                summary.get('frames_requested'), fpainted, frames, frames))
         if summary.get('exit') != 0 or summary.get('shot') is not True:
             probs.append('summary exit/shot %r/%r' % (summary.get('exit'), summary.get('shot')))
+        if not isinstance(summary.get('events_seen'), int) or summary.get('events_seen', 0) < 1:
+            probs.append('summary events_seen %r (the winit translator never delivered an event)' % summary.get('events_seen'))
         if host.get('mode') != 'window' or host.get('created') is not True:
             probs.append('host mode/created %r/%r %r' % (host.get('mode'), host.get('created'), host.get('create_error')))
         if host.get('format') not in ('rgba8unorm', 'bgra8unorm'):
@@ -1911,8 +1930,8 @@ def viewer_window_smoke_job(exe, out):
             probs.append('host frames_presented %r < %d painted frames' % (fp, frames))
         if host.get('readback_ok') is not True:
             probs.append('host readback_ok %r (presented readback did not complete)' % host.get('readback_ok'))
-        if host.get('present_skips') != 0:
-            probs.append('host present_skips %r (a painted frame was not presented)' % host.get('present_skips'))
+        if not isinstance(host.get('present_skips'), int):
+            probs.append('host present_skips %r is not an integer' % host.get('present_skips'))
     if sidecar is not None:
         if sidecar.get('schema') != 'scarpa.view.shot/1':
             probs.append('sidecar schema %r' % sidecar.get('schema'))
@@ -1943,6 +1962,18 @@ def viewer_window_smoke_job(exe, out):
         info['control_blank_problems'] = blank_probs
         if not info['control_blank_flagged']:
             probs.append('positive control: a blank PNG was not flagged (%r)' % blank_probs)
+        # a chrome-only frame (field + a white strip, no model colours) is not
+        # blank but must be flagged by the saturated-pixel content check.
+        chrome = os.path.join(base, 'control-chrome-only.png')
+        cim = Image.new('RGB', tuple(rect), (241, 238, 231))
+        from PIL import ImageDraw
+        ImageDraw.Draw(cim).rectangle([0, 0, rect[0] - 1, 40], fill=(255, 255, 255))
+        cim.save(chrome)
+        chrome_probs, _ = window_png_problems(chrome, sidecar, summary, Image)
+        info['control_chrome_flagged'] = any('saturated' in p for p in chrome_probs)
+        info['control_chrome_problems'] = chrome_probs
+        if not info['control_chrome_flagged']:
+            probs.append('positive control: a chrome-only PNG (no model) was not flagged (%r)' % chrome_probs)
         trunc = os.path.join(base, 'control-truncated.png')
         raw = open(png, 'rb').read() if os.path.exists(png) else b''
         open(trunc, 'wb').write(raw[:64])
@@ -2558,16 +2589,18 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
         viewer['window_smoke'] = window_info
         whost = (window_info.get('summary') or {}).get('host') or {}
         counts_check(checks, 'P10-16',
-                     'P10-16 real window opens and presents (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop\'s display handle — the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), equals sidecar window_rect_px == host size_px; frames_presented >= N, present_skips 0, readback_ok; positive controls: a blank PNG and a truncated PNG are flagged by the same predicate',
-                     'exit %d in %d ms; painted %r requested %r; host format %r presented_copy %r frames_presented %r skips %r readback_ok %r dpi_scale %r size %r; PNG %r; controls blank=%r truncated=%r; problems %s' % (
+                     'P10-16 real window opens and presents (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop\'s display handle — the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), draws the model (>= 1 % saturated material pixels), equals sidecar window_rect_px == host size_px; events_seen >= 1 (the winit translator delivered events), frames_presented >= N, readback_ok; positive controls: a blank PNG, a chrome-only PNG (no model colours) and a truncated PNG are flagged by the same predicate; needs the interactive desktop session the harness runs in (a locked/headless session fails typed `cannot open window`, never fakes a frame)',
+                     'exit %d in %d ms; painted %r requested %r events %r; host format %r presented_copy %r frames_presented %r skips %r readback_ok %r dpi_scale %r size %r; PNG %r; controls blank=%r chrome=%r truncated=%r; problems %s' % (
                          window_info.get('exit'), window_info.get('ms'),
                          (window_info.get('summary') or {}).get('frames_painted'),
                          (window_info.get('summary') or {}).get('frames_requested'),
+                         (window_info.get('summary') or {}).get('events_seen'),
                          whost.get('format'), whost.get('presented_copy'), whost.get('frames_presented'),
                          whost.get('present_skips'), whost.get('readback_ok'), whost.get('dpi_scale'), whost.get('size_px'),
                          window_info.get('png_stats'), window_info.get('control_blank_flagged'),
-                         window_info.get('control_truncated_flagged'), window_info['problems'][:4]),
-                     'exit 0; host created + presented_copy + frames_presented >= N + present_skips 0 + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank; blank and truncated controls flagged',
+                         window_info.get('control_chrome_flagged'), window_info.get('control_truncated_flagged'),
+                         window_info['problems'][:4]),
+                     'exit 0; host created + presented_copy + frames_presented >= N + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank, model drawn; blank, chrome-only and truncated controls flagged',
                      'exact', not window_info['problems'], 'metrics/viewer.json:window_smoke')
 
     if need('viewer-analysis'):

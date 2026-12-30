@@ -2402,6 +2402,27 @@ pub fn run_window(building_path: str, building: scarpa.model.Building, view_toke
     exit_code
 }
 
+/// The host's `frames_presented` counter from `scarpa_viewer_window_info`
+/// (the host JSON has no spaces after `:`, so a field scan is enough); 0
+/// when the host is not a window session.
+fn smoke_frames_presented() -> u64 needs { scarpa.viewer_window.ViewerWindow } {
+    let b: Vec<u8> = []
+    std.Vec.resize_u8(mut b, 8192, 0)
+    let n = ViewerWindow.info(mut b, 8192)
+    if n <= 0 { return 0 }
+    let text = std.text.from_utf8_lossy(b.view_of()[0..n.to_u64()])
+    if !text.contains("\"frames_presented\":") { return 0 }
+    let parts = text.split("\"frames_presented\":")
+    if parts.len() < 2 { return 0 }
+    let tail = parts[1]
+    let k = tail.find(",") ?? tail.len()
+    let numtext = tail[0..k]
+    match scarpa.cli.parse_plain_u64(pull_str_of(numtext)) {
+        .Some(fp) => fp,
+        .None => 0,
+    }
+}
+
 /// `scarpa view BUILDING [VIEW] --window-smoke [N] [--capture-png OUT.png]`:
 /// the real-window E2E smoke (RQ-037, RQ-181; harness check P10-16).
 /// Opens the one real winit window, wgpu surface and swapchain on this
@@ -2443,9 +2464,19 @@ pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, vie
     let poll_buf: Vec<u8> = []
     std.Vec.resize_u8(mut poll_buf, 131_072, 0)
     // The guard bounds the pump loop if the window never comes up: each
-    // iteration is one 16 ms poll timeout plus one paint.
+    // iteration is one 16 ms poll timeout plus one paint. A frame the host
+    // skipped (the surface texture and the frame size disagreed for a moment,
+    // or the window was occluded) does not count as presented: keep painting
+    // a bounded number of extra frames until the host reports `target`
+    // presented frames.
     let guard: u64 = 0
-    while painted < target && guard < target * 40 + 400 && exit_code == 0 {
+    let extra_painted: u64 = 0
+    while guard < target * 40 + 400 && exit_code == 0 {
+        if painted >= target {
+            if smoke_frames_presented() >= target { break }
+            if extra_painted >= 32 { break }
+            extra_painted += 1
+        }
         guard += 1
         let n = ViewerWindow.poll(mut poll_buf, 131_072)
         if n == -3 || n == -2 {
@@ -2480,7 +2511,7 @@ pub fn run_window_smoke(building_path: str, building: scarpa.model.Building, vie
     let shot_png = if opts.smoke_png.len() > 0 { opts.smoke_png.clone() } else { "window-smoke.png" }
     let shot_sidecar = "${shot_png}.shot.json"
     let shot_ok = false
-    if exit_code == 0 && painted == target {
+    if exit_code == 0 && painted >= target {
         // The key-S presented shot: copy the acquired swapchain texture
         // before present() and read it back (Rust WindowHost::shot).
         let meta = "{\"schema\": \"scarpa.view.shot/1\", \"kind\": \"presented\", \"captured_at\": \"\", \"app_build_sha256\": \"\", \"design_hash\": ${scarpa.viewer_json.quote(scene.design_hash)}, \"state_hash\": ${scarpa.viewer_json.quote(state_hash_of(ws))}, \"note\": \"\"}"
