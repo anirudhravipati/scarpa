@@ -1656,7 +1656,7 @@ in docs/scmb-format.md §10–§11).
   merge with main; main added P10-13/P10-14 and made P10-06 PASS.
 - **Validation.** `blood check --all-errors` ok; `blood lint src tests` 0
   findings; `BLOOD_TEST_COHORT=0` + `build/` on PATH, `blood test
-  --all-reaching --engine native --timeout 600` → **VALIDATION_LINE**. 13/13
+  --all-reaching --engine native --timeout 600` → **348 of 348 passed** (exit 0). 13/13
   design digests unchanged (`tests/scmb_tests.blood`);
   `python scripts/scmb_v7_regenerate.py --check --exe build\scarpa-spine.exe`
   → 21 committed binaries checked, exit 0.

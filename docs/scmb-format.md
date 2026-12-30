@@ -1642,7 +1642,8 @@ The committed `.scarpa` set is **every authored model fixture** — the 8
 `insulated-wall`, the 2 legacy v2 fixtures (`layered-wall.v2`,
 `highrise-topology.v2`) and the 7 design-eval stress fixtures — plus
 `examples/spine/spine-10k.scarpa` (the spine benchmark fixture, also pinned in
-`tests/spine_tests.blood`): 21 files in all (`git ls-files "examples/*.scarpa"`; the
+`tests/spine_tests.blood`): 21 files in all (the `examples/` paths from
+`git ls-files "*.scarpa"`; the
 `nordic-envelope.v2.json` fixture has no `.scarpa` because `scarpa load`
 reports its unsupported discrete scenario before saving — a CLI-level
 refusal, not a format one). The code is the source of truth; the committed

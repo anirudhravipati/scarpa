@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Re-encode the committed SCMB binaries from schema 6 to schema 7, deterministically.
 
-Every authored `.scarpa` binary under `examples/` (the set is
-`git ls-files "examples/*.scarpa"`) is decoded and re-encoded through the
+Every authored `.scarpa` binary under `examples/` (the set is the
+`examples/` paths from `git ls-files "*.scarpa"`) is decoded and re-encoded through the
 Scarpa CLI built from the schema-7 source. The pinned schema-6 fixture
 `tests/fixtures/insulated-wall.v6.scarpa` is deliberately NOT re-encoded: it
 must stay schema 6 so the frozen v6 decoder and the migration stay tested
