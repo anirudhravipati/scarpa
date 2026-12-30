@@ -315,13 +315,13 @@ sized to its **content** — header + one row per shown material + 8 px bottom
 pad, snapped up to the 8 px grid and clamped to the viewport inset (max
 896 px): 7 materials → 264×192 (S1), 18 → 264×408 (S8), 18 with a wrapped
 label → 264×696 (S14). It never draws over the status bar or the top strip: the
-clamped height holds as many rows as fit (`legend.more` names the rest), a
-height that holds no row at all drops the row list and draws only the header
-`Materials (n)` + `Hide (L)` (e.g. 320×200, viewport 64 px, panel 48 px), and
-a height that cannot hold the header block (title + toggle, 40 px at
-`ui_scale` 1) hides the panel altogether (e.g. 320×200 with a 48 px viewport,
-where the clamp is `floor8(48 - 16) = 32 px`; the collapsed chip is the compact
-form and `L` toggles).
+clamped height holds as many rows as fit (`legend.more` names the rest, one
+row reserved for it), and the panel is drawn only when it can hold its header
+block (title + toggle, 40 px at `ui_scale` 1) plus at least one row; otherwise
+it is not drawn at all — no `legend` region, no `legend.*` text, no
+`legend-toggle` hit target (e.g. 320×200: the clamp is `floor8(64 − 16) = 48 px`
+idle and 32 px with a wrapped selection, below the 40 px header + 20 px row —
+the collapsed chip is the compact form and `L` toggles).
 It no longer blankets the full 896 px column: at the
 previous head the panel was 896 tall on every open state, hiding 47,042 model
 pixels of the V0 S1 golden (2.9 % of the frame) behind empty panel. White
@@ -996,13 +996,14 @@ scenario can therefore drive the clear-then-close sequence with two `key`
 steps, as the smoke scenario does.
 - **The status bar's shape depends on the window width only.** A wide window
 single row `units | cursor | selection`; a narrow window (the single-row
-selection slot under 400 × ui_scale px) always uses two rows — row 1 units
-and cursor, row 2 the selection summary across the window — so the bar is
-two lines tall with or without a selection and the viewport rect is constant
-for a given window size whatever is selected. The 1600 × 1000 goldens keep
-the single-row layout (unchanged). A multi-item selection long enough to
-wrap on row 2 still adds lines — the declared escape hatch (one selection id
-fits row 2 at any width down to 320 px). Before any pick ray is cast the
+selection slot under 400 × ui_scale px) always uses at least two rows — row 1
+units and cursor, row 2 the selection summary across the window. A summary
+that fits row 2 keeps the bar two lines tall and the viewport rect constant
+for a given window size. The 1600 × 1000 goldens keep the single-row layout
+(unchanged). A summary that wraps adds a line per wrapped row — the declared
+escape hatch: at 320 px wide a single office-archetype item id already takes
+three rows (status 80 px, viewport 32 px, against 64 px idle), so a selection
+can shorten the viewport. Before any pick ray is cast the
 session's viewport is refreshed from the frame's layout, so the CPU ray, the
 hover sampling and the cursor readout use the viewport the frame is drawn
 in (the window's `hover_agree` holds after a selection changes the layout,
@@ -1298,13 +1299,12 @@ Layout rules (all in `src/viewer_layout.blood`, deterministic, logical px,
   inset and never draws over the status bar or the top strip: when the clamped
   height cannot hold every row it holds as many rows as fit and an explicit
   `legend.more` run inside the panel counts the omitted rows (never triggered
-  at 1600×1000; the 18-material fixture shows all 18); when it holds no row at
-  all the row list and `legend.more` are dropped and only the header is drawn
-  (e.g. 320×200, viewport 64 px, panel 48 px); when it cannot hold the header
-  block (title + toggle, 40 px at `ui_scale` 1) the panel is not drawn at all
-  — no `legend` region, no `legend.*` text, no `legend-toggle` hit target
-  (e.g. 320×200 with a 48 px viewport; `L` still toggles and the collapsed chip
-  is the compact form).
+  at 1600×1000; the 18-material fixture shows all 18); when it cannot hold the
+  header block (title + toggle, 40 px at `ui_scale` 1) plus at least one row
+  (20 px at `ui_scale` 1, or 36 px when a label wraps) the panel is not drawn
+  at all — no `legend` region, no `legend.*` text, no `legend-toggle` hit
+  target (e.g. 320×200, clamp 48 px idle / 32 px with a wrapped selection;
+  `L` still toggles and the collapsed chip is the compact form).
 - **tooltip** (only when the hover hit exists): `tooltip.entity` (`hover:
   <entity_id>`), `tooltip.face` (`face: Datum|Opposite|Cut|Top|Bottom|End`),
   `tooltip.material` (`material: <id>` or `material: not claimed`),

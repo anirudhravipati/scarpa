@@ -649,9 +649,10 @@ test "layout (chrome overlap): at the 320x200 minimum the tooltip never covers t
         assert rects_overlap_px(scarpa.viewer_layout.Rect { x: 0.0, y: 0.0, w: 8.0, h: 8.0 }, scarpa.viewer_layout.Rect { x: 4.0, y: 4.0, w: 8.0, h: 8.0 })
         assert !rects_overlap_px(scarpa.viewer_layout.Rect { x: 0.0, y: 0.0, w: 8.0, h: 8.0 }, scarpa.viewer_layout.Rect { x: 8.0, y: 0.0, w: 8.0, h: 8.0 })
         // (a) 320x200, nothing hovered or selected: the viewport is 64 px tall.
-        // The open legend panel can hold its header (title + Hide (L) toggle)
-        // and nothing else: the row list and the `legend.more` run are dropped,
-        // so no legend text lies outside the legend region.
+        // The clamped height is floor8(64 - 16) = 48 px — less than the 40 px
+        // header block plus one 20 px row — so the open legend panel is not
+        // drawn at all (no region, no text, no hit target): a legend with no
+        // row at all shows no colour and would cover most of the viewport.
         let open = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
             window_w: 320, window_h: 200, dpr: 1, state: s1.clone(),
             building_id: "ordinary-house", building_name: "Ordinary house", design_prefix: "13be9e55ca69",
@@ -663,24 +664,42 @@ test "layout (chrome overlap): at the 320x200 minimum the tooltip never covers t
         assert all_texts_inside_their_regions(open)
         let open_vp = open.viewport
         assert open_vp.h == 64.0
-        match find_region(open, "legend") {
+        assert find_region(open, "legend") is .None
+        assert count_text_with_prefix(open, "legend.") == 0
+        assert open.swatches.len() == 0
+        assert open.hit_targets.len() == 0
+        // Positive control: one size up (320x260, viewport 124 px, clamp 104
+        // px) the open legend IS drawn — header + one material row + the
+        // `legend.more` run, all inside the panel.
+        let taller = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {
+            window_w: 320, window_h: 260, dpr: 1, state: s1.clone(),
+            building_id: "ordinary-house", building_name: "Ordinary house", design_prefix: "13be9e55ca69",
+            register_clause: "nominal — not a surveyed building", palette: palette.clone(), hover_pick: .None, hover_entity_level: "",
+            draw_item_count: 10, cut_active: false, focus_id: "",
+        })
+        assert no_chrome_overlap(taller)
+        assert no_text_overlap(taller)
+        assert all_texts_inside_their_regions(taller)
+        let taller_vp = taller.viewport
+        assert taller_vp.h == 124.0
+        match find_region(taller, "legend") {
             .Some(leg) => {
-                assert leg.rect.y >= open_vp.y && leg.rect.y + leg.rect.h <= open_vp.y + open_vp.h
-                assert leg.rect.h == 48.0
+                assert leg.rect.y >= taller_vp.y && leg.rect.y + leg.rect.h <= taller_vp.y + taller_vp.h
+                assert leg.rect.h == 88.0
             },
             .None => assert false,
         }
-        assert find_text(open, "legend.title") is .Some(_)
-        assert find_text(open, "legend.toggle") is .Some(_)
-        assert find_text(open, "legend.more") is .None
-        assert count_text_with_prefix(open, "legend.name.") == 0
-        assert open.swatches.len() == 0
-        assert open.hit_targets.len() == 1
+        assert find_text(taller, "legend.title") is .Some(_)
+        assert find_text(taller, "legend.toggle") is .Some(_)
+        assert find_text(taller, "legend.more") is .Some(_)
+        assert count_text_with_prefix(taller, "legend.name.") == 1
+        assert taller.swatches.len() == 1
+        assert taller.hit_targets.len() == 1
         // (b) 320x200, one item selected (the pinned label): the status bar grows
         // to three rows, the viewport is 48 px tall. The 4-line label (80 px)
         // cannot fit in it — it is hidden, never printed over the top strip; and
-        // the legend panel cannot hold its header (40 px) plus its bottom pad in
-        // the 48 px inset — it is hidden too, never drawn over the status bar.
+        // the legend panel cannot hold its header block plus a row in the 48 px
+        // viewport (clamp 32 px) — it is hidden too, never drawn over the status bar.
         let pinned = s1.clone()
         pinned.selected = ["slab-roof/s0/end/gen/surface-face/concrete/0/0"]
         let pinned_layout = scarpa.viewer_layout.build_layout(scarpa.viewer_layout.LayoutInput {

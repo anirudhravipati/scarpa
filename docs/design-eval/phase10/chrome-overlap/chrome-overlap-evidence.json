@@ -1043,14 +1043,13 @@
    "base_exit": 0,
    "fixed_exit": 0,
    "notes": [],
-   "identical": [
-    "a10-collapsed"
-   ],
+   "identical": [],
    "changed": [
     "a01-open",
     "a03-hover",
     "a06-selected",
     "a08-hover2",
+    "a10-collapsed",
     "a12-open"
    ]
   },
@@ -1059,14 +1058,13 @@
    "base_exit": 0,
    "fixed_exit": 0,
    "notes": [],
-   "identical": [
-    "a10-collapsed"
-   ],
+   "identical": [],
    "changed": [
     "a01-open",
     "a03-hover",
     "a06-selected",
     "a08-hover2",
+    "a10-collapsed",
     "a12-open"
    ]
   },
@@ -1075,14 +1073,13 @@
    "base_exit": 0,
    "fixed_exit": 0,
    "notes": [],
-   "identical": [
-    "a10-collapsed"
-   ],
+   "identical": [],
    "changed": [
     "a01-open",
     "a03-hover",
     "a06-selected",
     "a08-hover2",
+    "a10-collapsed",
     "a12-open"
    ]
   },
