@@ -50,6 +50,11 @@ pub enum SdkError {
     Forbidden { operation: str, capability: str },
     BudgetExceeded { resource: str, limit: u64, actual: u64 },
     InvalidCommand { command: str, detail: str },
+    /// An undo or redo that cannot be applied: the named edit is unknown,
+    /// already undone or already applied, is not the next edit that undo/redo
+    /// may step to, or has no named inverse command. The document and any
+    /// cached state are left exactly as they were (no partial application).
+    UndoConflict { edit: str, detail: str },
     Model { error: scarpa.model.ModelError },
 }
 
@@ -60,6 +65,7 @@ pub fn SdkError.describe(error: SdkError) -> str {
         .Forbidden { operation, capability } => "forbidden: $operation requires the $capability capability",
         .BudgetExceeded { resource, limit, actual } => "budget exceeded for $resource: $actual > $limit",
         .InvalidCommand { command, detail } => "invalid command $command: $detail",
+        .UndoConflict { edit, detail } => "undo conflict for edit $edit: $detail",
         .Model { error: cause } => "$cause",
     }
 }
@@ -612,8 +618,11 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                 fail .UnknownId { kind: "type", id: edit.type_id.clone() }
             }
             let before_value = scarpa.families.type_parameter_value(existing, edit.parameter)?
-            let candidate = scarpa.families.set_type_parameter(building, edit.type_id, edit.parameter, edit.value_um)?
-            candidate.validate()?
+            // RQ-083 incremental evaluation: only the edited type's own bytes and
+            // the derived rows of the instances it touches are rebuilt; the
+            // building is bit for bit the one `set_type_parameter` returns.
+            let (candidate, _affected) = scarpa.families.apply_type_parameter_incremental(building, edit.type_id, edit.parameter, edit.value_um)?
+            scarpa.model.validate_building_after_family_edit(candidate)?
             let after = candidate.design_hash()
             let changed = after != before
             let summary = ChangeSummary {
@@ -679,8 +688,11 @@ fn apply_command(building: scarpa.model.Building, command: Command) -> (scarpa.m
                 }
             }
             if !found { fail .UnknownId { kind: "instance", id: edit.instance_id.clone() } }
-            let candidate = scarpa.families.move_instance(building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)?
-            candidate.validate()?
+            // RQ-083 incremental evaluation: only the moved instance's host group
+            // is re-derived; the building is bit for bit the one `move_instance`
+            // returns.
+            let (candidate, _affected) = scarpa.families.apply_move_instance_incremental(building, edit.instance_id, edit.dx_um, edit.dy_um, edit.dz_um)?
+            scarpa.model.validate_building_after_family_edit(candidate)?
             let after_origin = scarpa.model.Point3 {
                 x_um: scarpa.geometry.checked_add_um(before_origin.x_um, edit.dx_um)?,
                 y_um: scarpa.geometry.checked_add_um(before_origin.y_um, edit.dy_um)?,

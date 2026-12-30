@@ -384,6 +384,23 @@ pub fn validate_building_version(building: Building, version: u64) -> () fails {
 /// `Building.validate` and by the explicit migration steps so each migration
 /// validates the shape it produces.
 pub fn validate_building_content(building: Building) -> () fails { ModelError } {
+    validate_building_parts(building, true)?
+}
+
+/// Additive (RQ-083 incremental evaluation): the content contract of a
+/// building produced by an incremental family edit. It runs every check
+/// `validate_building_content` runs except the whole-model family rebuild
+/// (`scarpa.families.validate_families`): the edit path that calls this has
+/// already validated the edited types table (`validate_types`), the affected
+/// instance records (`validate_instances_at`) and spliced the derived rows of
+/// exactly the affected host groups from a fresh `derive_instances`, so every
+/// unchanged table and family is the one the validated input building carried.
+/// A caller that has not done those steps must use `validate_building_content`.
+pub fn validate_building_after_family_edit(building: Building) -> () fails { ModelError } {
+    validate_building_parts(building, false)?
+}
+
+fn validate_building_parts(building: Building, check_families: bool) -> () fails { ModelError } {
     building.budget.validate()?
     scarpa.datums.validate_levels(building.levels)?
     scarpa.datums.validate_grids(building.grids)?
@@ -400,7 +417,7 @@ pub fn validate_building_content(building: Building) -> () fails { ModelError } 
         fail .InvalidModel { detail: "site coordinates/azimuth convention are invalid or unsupported" }
     }
     building.entities.validate_tables(building.budget)?
-    scarpa.families.validate_families(building)?
+    if check_families { scarpa.families.validate_families(building)? }
     validate_source_facts(building)?
     validate_import_source(building)?
     scarpa.annotations.validate_annotations(building)?

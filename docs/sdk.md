@@ -301,11 +301,51 @@ No dead API: the SDK is on real execution paths.
   targets; they do not create or delete entities, add profiles or add levels.
 - No JSON serialisation of commands, previews or commit records yet; they are
   in-memory Blood values. Journals remain the replay format for agent effects.
-- No undo/redo stack beyond the existing journal/replay; no async/streaming;
-  single-threaded synchronous execution.
+- Named-edit undo/redo is in memory only: `scarpa.spine.Session` (below) undoes
+  and redoes `edit-type`, `move-instance`, `edit-layer` and `rename-building`
+  by applying the named inverse command through this same commit path; no
+  history is persisted across processes, and journal/replay remains the replay
+  format for agent effects. No async/streaming; single-threaded synchronous
+  execution.
 - Capabilities are coarse (read/commit) with one shared budget; no identity,
   authentication, audit log or per-entity restriction.
 - Queries are read-only snapshots; there are no incremental caches yet.
+
+## M-spine: incremental family edits, change record and undo by named edit
+
+`scarpa.spine` sits over `scarpa.sdk` and adds two things without changing the
+command contract:
+
+- **Change record (RQ-023).** `scarpa.spine.ChangeRecord` is
+  `{command, args, base_hash, result_hash, affected_ids}`; `change_record`
+  builds it from a committed `CommitResult` and `error_record` builds a
+  deterministic record for a typed failure (`result_hash` is the blake3 of the
+  typed error text, never a design hash; `affected_ids` empty). `args` is
+  canonical text (fixed field order, decimal integers); `affected_ids` are the
+  exact declared instance ids whose derived rows differ between the two
+  buildings, sorted ascending (an opening lists itself and the host wall whose
+  cut tree moved; an override that shields an instance keeps it off the list).
+- **Undo and redo by named edit (RQ-007).** `Session.open(caps, building)`
+  caches the design hash; `apply(name, command)` commits through the SDK and
+  records the command, its named inverse and its change record; `undo(name)`
+  applies the inverse and accepts it only when the result hash equals the
+  edit's recorded `base_hash`; `redo(name)` re-applies and accepts only the
+  recorded `result_hash`. Only the most recently applied edit can be undone
+  (an intervening edit, an already-undone edit, an unknown name, an edit with
+  no named inverse such as `edit-assembly`, or a divergent hash is a typed
+  `SdkError.UndoConflict` and leaves the session exactly as it was). A new
+  edit after an undo drops the redo tail. History lives in the session value
+  only.
+- **Incremental evaluation (RQ-083).** `edit-type` and `move-instance` re-derive
+  only the instances whose derived rows depend on the edit (the edited type's
+  own instances plus, through hosting, the walls and openings grouped with
+  them) and validate the edited types table, the affected instance records and
+  every non-family table, then splice the derived rows into the existing
+  store. `scarpa.families.apply_type_parameter_incremental` and
+  `apply_move_instance_incremental` return a building bit-for-bit equal to the
+  full `set_type_parameter` / `move_instance` rebuild plus the sorted ids of
+  the instances whose rows changed. The input must be a resolved building (a
+  stale or declared-only building fails typed as stale).
 
 ## Phase 8 IFC-imported models
 

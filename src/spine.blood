@@ -1,0 +1,370 @@
+/// M-spine step 4: the named-edit spine over the public SDK.
+///
+/// Two pieces live here, both thin over `scarpa.sdk` and `scarpa.model`:
+///
+/// 1. The **change record** (RQ-023). Every edit that commits returns or can
+///    produce a `ChangeRecord` with exactly what the caller asked for:
+///    `{ command, args, base_hash, result_hash, affected_ids }`.
+///    `base_hash` is the design hash of the building the edit was applied to;
+///    `result_hash` is the design hash of the building it produced (or, for a
+///    failed edit reported through `error_record`, a deterministic hash of the
+///    typed error text). `affected_ids` are the exact element ids whose rows
+///    differ between the two buildings, sorted ascending; an edit that changes
+///    nothing lists none.
+///    `args` is a canonical text rendering of the command arguments (fixed
+///    field order, decimal integers, no locale). A record states only what
+///    happened; it does not claim intent or causality.
+///
+/// 2. **Undo and redo by named edit** (RQ-007). `Session` holds the current
+///    building, the design hash of that building (so a conflict check never
+///    needs to re-hash), and the linear list of named edits applied to it.
+///    Each edit is a named command with its inverse: `undo(name)` applies the
+///    named edit's inverse command through the same SDK commit path and
+///    accepts the result only when the resulting design hash equals the
+///    edit's `base_hash` (a divergence is a typed conflict and nothing
+///    changes). `redo(name)` re-applies the forward command and accepts only
+///    the recorded `result_hash`. Undoing an edit that is not the most recent
+///    applied edit — already undone, already applied, or overtaken by an
+///    intervening edit — is a typed `SdkError.UndoConflict`: the session's
+///    building and cached hash are left exactly as they were. `undo` and
+///    `redo` fail typed; they never emit a change record and never write.
+///
+/// Limits stated plainly: the edit list lives in the session value only — no
+/// journal file is written and nothing here persists history across
+/// processes. `edit-assembly` is recorded but has no named inverse command
+/// (its undo is refused as a typed conflict naming that). Every other SDK
+/// command (`edit-type`, `move-instance`, `edit-layer`, `rename-building`)
+/// undoes and redoes by its named inverse.
+namespace scarpa.spine
+
+// ------------------------------------------------------------ change record ----
+
+/// One declared change record (RQ-023): the unit a caller reads to know what
+/// an edit was, what it applied to, what it produced and which element ids
+/// changed. Hashes are full design-hash hex strings.
+@derive(std.Json, std.Eq)
+pub struct ChangeRecord {
+    pub command: str,
+    pub args: str,
+    pub base_hash: str,
+    pub result_hash: str,
+    pub affected_ids: Vec<str>,
+}
+
+/// Canonical text of one command's arguments: fixed field order, `;`
+/// separated `name=value` pairs, decimal integers. Stable for replay checks.
+pub fn command_args(command: scarpa.sdk.Command) -> str {
+    match command {
+        .EditType { edit } => "type_id=${edit.type_id};parameter=${edit.parameter.key()};value_um=${edit.value_um}",
+        .MoveInstance { edit } => "instance_id=${edit.instance_id};dx_um=${edit.dx_um};dy_um=${edit.dy_um};dz_um=${edit.dz_um}",
+        .EditLayer { edit } => match edit {
+            .Thickness { target_id, layer_index, thickness_um } => "target_id=${target_id};layer_index=${layer_index};thickness_um=${thickness_um}",
+            .Material { target_id, layer_index, material_id } => "target_id=${target_id};layer_index=${layer_index};material_id=${material_id}",
+        },
+        .RenameBuilding { edit } => "new_name=${edit.new_name}",
+        .EditAssembly { edit } => "entity_id=${edit.entity_id};layer_index=${edit.layer_index};node_count=${edit.nodes.len()}",
+    }
+}
+
+/// The exact element ids one committed edit changed, sorted ascending.
+/// `before` is the building the edit was applied to and `after` the building
+/// it produced (`CommitResult.building`). When the edit changed no design
+/// value (`changed` false) the list is empty: a no-op edit affects no
+/// element. Derived-instance edits (`edit-type`, `move-instance`, and an
+/// `edit-layer` whose target is a type) report the instances whose derived
+/// rows actually differ between the two buildings: an opening move lists the
+/// opening and the host wall whose cut tree moved, and an instance whose
+/// override shielded it from a type edit is not listed. An authored-element
+/// edit (`edit-layer` on one element, `edit-assembly`) reports its named
+/// element id; a rename reports none.
+pub fn affected_ids(before: scarpa.model.Building, after: scarpa.model.Building, command: scarpa.sdk.Command, changed: bool) -> Vec<str> {
+    let ids: Vec<str> = []
+    if !changed { return ids }
+    match command {
+        .EditType { .. } => return scarpa.families.changed_instance_ids(before, after),
+        .MoveInstance { .. } => return scarpa.families.changed_instance_ids(before, after),
+        .EditLayer { edit } => {
+            let target_id = match edit {
+                .Thickness { target_id, .. } => target_id.clone(),
+                .Material { target_id, .. } => target_id.clone(),
+            }
+            let is_type = false
+            for element_type in after.types {
+                if scarpa.families.ElementType.id(element_type) == target_id { is_type = true }
+            }
+            if is_type {
+                return scarpa.families.changed_instance_ids(before, after)
+            }
+            ids.push(target_id.clone())
+        },
+        // A rename changes no element id.
+        .RenameBuilding { .. } => {},
+        .EditAssembly { edit } => {
+            ids.push(edit.entity_id.clone())
+        },
+    }
+    ids.sort()
+    ids
+}
+
+/// The change record of one committed SDK edit: `before` is the building the
+/// edit was applied to, `after` the committed building
+/// (`CommitResult.building`) and `summary` its `CommitResult.record`.
+pub fn change_record(before: scarpa.model.Building, after: scarpa.model.Building, command: scarpa.sdk.Command, summary: scarpa.sdk.ChangeSummary) -> ChangeRecord {
+    ChangeRecord {
+        command: summary.command.clone(),
+        args: command_args(command),
+        base_hash: summary.before_design_hash.clone(),
+        result_hash: summary.after_design_hash.clone(),
+        affected_ids: affected_ids(before, after, command, summary.design_hash_changed),
+    }
+}
+
+@derive(std.Json)
+struct ErrorText {
+    error: str,
+}
+
+/// The change record of an edit that failed (RQ-023): `base_hash` is the
+/// design hash of the building it was applied to and `result_hash` is a
+/// deterministic hash of the typed error text (`blake3` over the canonical
+/// `{"error": ...}` JSON), never a design hash and never a success hash.
+/// `affected_ids` is empty because nothing changed.
+pub fn error_record(current_hash: str, command: scarpa.sdk.Command, error: scarpa.sdk.SdkError) -> ChangeRecord {
+    ChangeRecord {
+        command: scarpa.sdk.Command.name(command),
+        args: command_args(command),
+        base_hash: current_hash.clone(),
+        result_hash: scarpa.geometry.canonical_hash(ErrorText { error: scarpa.sdk.SdkError.describe(error) }),
+        affected_ids: [],
+    }
+}
+
+/// One line rendering a change record for evidence output: command, args,
+/// base_hash, result_hash and the sorted affected ids (comma separated; empty
+/// when none). Nothing is elided: a large edit prints its full id list.
+pub fn ChangeRecord.evidence_line(record: ChangeRecord) -> str {
+    let ids = std.text.join(record.affected_ids, ",")
+    "change-record command=${record.command}; args=${record.args}; base_hash=${record.base_hash}; result_hash=${record.result_hash}; affected_ids=${ids}"
+}
+
+// ------------------------------------------------------------ named-edit undo ----
+
+/// One named edit in a session: its forward command, the inverse command
+/// that reverses it (`None` when the command has no named inverse) and the
+/// change record produced when it was applied.
+pub struct EditEntry {
+    pub name: str,
+    pub command: scarpa.sdk.Command,
+    pub inverse: Option<scarpa.sdk.Command>,
+    pub record: ChangeRecord,
+}
+
+/// A named-edit session over one building: the building, its design hash,
+/// and the linear list of named edits with the count currently applied.
+/// `applied` is a prefix length: entries at indices below `applied` are
+/// applied and the rest are the redo tail.
+pub struct Session {
+    pub caps: scarpa.sdk.Capabilities,
+    pub building: scarpa.model.Building,
+    pub current_hash: str,
+    pub entries: Vec<EditEntry>,
+    pub applied: u64,
+}
+
+fn parse_thickness_text(text: str) -> Option<i64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() { return .None }
+    let value: i64 = 0
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+        if value > 100_000_000_000_000 { return .None }
+        value = value * 10 + (b - 48u8).to_i64()
+    }
+    .Some(value)
+}
+
+/// The named inverse command of one applied edit, where one exists.
+fn inverse_of(command: scarpa.sdk.Command, detail: scarpa.sdk.ChangeDetail) -> Option<scarpa.sdk.Command> {
+    match command {
+        .EditType { edit } => match detail {
+            .EditType { before_value_um, .. } => .Some(scarpa.sdk.Command.EditType {
+                edit: scarpa.sdk.EditType { type_id: edit.type_id.clone(), parameter: edit.parameter, value_um: before_value_um },
+            }),
+            _ => .None,
+        },
+        .MoveInstance { edit } => .Some(scarpa.sdk.Command.MoveInstance {
+            edit: scarpa.sdk.MoveInstance { instance_id: edit.instance_id.clone(), dx_um: -edit.dx_um, dy_um: -edit.dy_um, dz_um: -edit.dz_um },
+        }),
+        .EditLayer { edit } => match edit {
+            .Thickness { target_id, layer_index, .. } => match detail {
+                .EditLayer { before, .. } => match parse_thickness_text(before) {
+                    .Some(thickness_um) => .Some(scarpa.sdk.Command.EditLayer {
+                        edit: scarpa.sdk.EditLayer.Thickness { target_id: target_id.clone(), layer_index: layer_index, thickness_um: thickness_um },
+                    }),
+                    .None => .None,
+                },
+                _ => .None,
+            },
+            .Material { target_id, layer_index, .. } => match detail {
+                .EditLayer { before, .. } => .Some(scarpa.sdk.Command.EditLayer {
+                    edit: scarpa.sdk.EditLayer.Material { target_id: target_id.clone(), layer_index: layer_index, material_id: before.clone() },
+                }),
+                _ => .None,
+            },
+        },
+        .RenameBuilding { .. } => match detail {
+            .RenameBuilding { before_name, .. } => .Some(scarpa.sdk.Command.RenameBuilding {
+                edit: scarpa.sdk.RenameBuilding { new_name: before_name.clone() },
+            }),
+            _ => .None,
+        },
+        // An assembly edit changes geometry nodes and a material formula;
+        // its before-values are not carried by the change detail, so there is
+        // no named inverse command (undo refuses typed and names this).
+        .EditAssembly { .. } => .None,
+    }
+}
+
+fn find_entry(entries: [EditEntry], name: str) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < entries.len() {
+        if entries[i].name == name { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Open a named-edit session on a validated building. Computes the design
+/// hash once and caches it; the building value itself is not mutated.
+pub fn Session.open(caps: scarpa.sdk.Capabilities, building: scarpa.model.Building) -> Session {
+    let hash = building.design_hash()
+    Session { caps: caps, building: building.clone(), current_hash: hash, entries: [], applied: 0u64 }
+}
+
+/// The design hash of the session's current building (cached from the last
+/// applied edit or undo/redo; never recomputed lazily or resurrected).
+pub fn Session.design_hash(session: Session) -> str {
+    session.current_hash.clone()
+}
+
+/// How many named edits are currently applied.
+pub fn Session.applied_count(session: Session) -> u64 {
+    session.applied
+}
+
+/// How many undone edits are waiting on the redo tail.
+pub fn Session.redo_count(session: Session) -> u64 {
+    session.entries.len() - session.applied
+}
+
+/// The change record of the named edit, whether applied or undone.
+pub fn Session.record(session: Session, name: str) -> Option<ChangeRecord> {
+    match find_entry(session.entries, name) {
+        .Some(index) => .Some(session.entries[index].record.clone()),
+        .None => .None,
+    }
+}
+
+/// Apply one named edit through the SDK commit path and record it with its
+/// change record and its inverse command. Any undone edits past the cursor
+/// are dropped first (a new edit starts a new branch of history). Names are
+/// unique within a session. On any failure the session is unchanged and no
+/// entry is added.
+pub fn Session.apply(mut session: Session, name: str, command: scarpa.sdk.Command) -> ChangeRecord fails { scarpa.sdk.SdkError } {
+    if name.trim().is_empty() {
+        fail .InvalidCommand { command: "apply", detail: "edit name must be nonempty and not whitespace-only" }
+    }
+    match find_entry(session.entries, name) {
+        .Some(_) => fail .InvalidCommand { command: "apply", detail: "edit name ${name} is already used in this session" },
+        .None => {},
+    }
+    let result = scarpa.sdk.commit(session.caps, session.building, command)?
+    if result.record.before_design_hash != session.current_hash {
+        fail .InvalidCommand { command: "apply", detail: "session hash is stale: cached ${session.current_hash}, sdk applied to ${result.record.before_design_hash}" }
+    }
+    let record = change_record(session.building, result.building, command, result.record)
+    let inverse = inverse_of(command, result.record.detail)
+    let kept: Vec<EditEntry> = []
+    let i: u64 = 0u64
+    while i < session.applied {
+        kept.push(session.entries[i].clone())
+        i += 1u64
+    }
+    kept.push(EditEntry { name: name.clone(), command: command.clone(), inverse: inverse, record: record.clone() })
+    let next_applied = session.applied + 1u64
+    session.entries = kept
+    session.applied = next_applied
+    session.building = result.building
+    session.current_hash = record.result_hash.clone()
+    record
+}
+
+/// Undo one named edit by applying its inverse command. Only the most
+/// recently applied edit can be undone: an edit that is already undone, or
+/// that has another applied edit after it, or an unknown name, is a typed
+/// `UndoConflict` and leaves the session exactly as it was (building and
+/// cached hash unchanged, no stale entry resurrected). The inverse result is
+/// accepted only when its design hash equals the edit's recorded `base_hash`;
+/// a divergence is a typed conflict and changes nothing. Returns the change
+/// record of the undo command itself (base_hash = hash before the undo,
+/// result_hash = restored base hash).
+pub fn Session.undo(mut session: Session, name: str) -> ChangeRecord fails { scarpa.sdk.SdkError } {
+    let .Some(index) = find_entry(session.entries, name) else {
+        fail .UndoConflict { edit: name.clone(), detail: "no edit named ${name} in this session" }
+    }
+    if index >= session.applied {
+        fail .UndoConflict { edit: name.clone(), detail: "edit ${name} is already undone" }
+    }
+    if index + 1u64 != session.applied {
+        fail .UndoConflict { edit: name.clone(), detail: "a conflicting edit intervenes: edit ${name} is not the most recent applied edit (current design hash ${session.current_hash})" }
+    }
+    let entry = session.entries[index].clone()
+    let .Some(inverse) = entry.inverse else {
+        fail .UndoConflict { edit: name.clone(), detail: "edit ${name} (${entry.record.command}) has no named inverse command" }
+    }
+    let result = scarpa.sdk.commit(session.caps, session.building, inverse)?
+    if result.record.before_design_hash != entry.record.result_hash {
+        fail .UndoConflict { edit: name.clone(), detail: "undo applied to design hash ${result.record.before_design_hash}, expected ${entry.record.result_hash}" }
+    }
+    if result.record.after_design_hash != entry.record.base_hash {
+        fail .UndoConflict { edit: name.clone(), detail: "undo did not restore the base design hash: expected ${entry.record.base_hash}, got ${result.record.after_design_hash}" }
+    }
+    let record = change_record(session.building, result.building, inverse, result.record)
+    session.building = result.building
+    session.current_hash = record.result_hash.clone()
+    session.applied = index
+    record
+}
+
+/// Redo one undone named edit by re-applying its forward command. Only the
+/// next undone edit on the redo tail can be redone; its recorded `base_hash`
+/// must equal the session's current design hash and the committed
+/// `result_hash` must equal the recorded one, or the call is a typed
+/// `UndoConflict` that leaves the session unchanged. Returns the change
+/// record of the re-applied command.
+pub fn Session.redo(mut session: Session, name: str) -> ChangeRecord fails { scarpa.sdk.SdkError } {
+    let .Some(index) = find_entry(session.entries, name) else {
+        fail .UndoConflict { edit: name.clone(), detail: "no edit named ${name} in this session" }
+    }
+    if index < session.applied {
+        fail .UndoConflict { edit: name.clone(), detail: "edit ${name} is already applied" }
+    }
+    if index != session.applied {
+        fail .UndoConflict { edit: name.clone(), detail: "redo must re-apply the next undone edit, not ${name}" }
+    }
+    let entry = session.entries[index].clone()
+    if session.current_hash != entry.record.base_hash {
+        fail .UndoConflict { edit: name.clone(), detail: "redo base changed: edit ${name} was based on design hash ${entry.record.base_hash}, current design hash is ${session.current_hash}" }
+    }
+    let result = scarpa.sdk.commit(session.caps, session.building, entry.command)?
+    if result.record.after_design_hash != entry.record.result_hash {
+        fail .UndoConflict { edit: name.clone(), detail: "redo divergence: expected design hash ${entry.record.result_hash}, got ${result.record.after_design_hash}" }
+    }
+    let record = change_record(session.building, result.building, entry.command, result.record)
+    session.building = result.building
+    session.current_hash = record.result_hash.clone()
+    session.applied = index + 1u64
+    record
+}
