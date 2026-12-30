@@ -6,12 +6,17 @@ was built and measured; the summary table is in
 [docs/performance.md](../performance.md) under “Design-eval harness (RQ-182)
 — parallel and native”.
 
-**Status: the 60 s target is NOT met.** Two full proof runs on the same commit
-and the same built executable: 115.4 s (native evalkit kernels, default) and
-116.9 s (`--reference-python`); W1's own quiet default run at the same
-schedule was 108.0 s. Both proof runs passed 58/58 checks and the two reports
-are equal apart from timing values (58/58 check rows equal, 0 non-timing
-differences). The remaining gap and the next levers are at the end.
+**Status: the 60 s target is NOT met.** Best and final numbers, all 58/58
+PASS, GPU quiet before and after each: **the gate run at the code head
+`a16e562` 103.9 s** (103 922 ms, native evalkit kernels, committed as
+`docs/design-eval/harness-speed/gate-report-native.json`); W1's quiet default
+run at the same schedule 108.0 s; the two proof runs on `a6e561c` 115.4 s
+(native) and 116.9 s (`--reference-python`). Against the ≈ 510 s baseline
+(cited from the measurement record, not re-measured here) that is 4.4–4.9×
+faster; the gap to 60 s is ≈ 44 s at the best number and the levers are at
+the end. The proof reports are equal apart from timing values (58/58 check
+rows, 0 non-timing differences in the checks; outside them the two RQ-171
+artefact `met` booleans, see §6).
 
 ## 1. What changed
 
@@ -133,10 +138,14 @@ differences). The remaining gap and the next levers are at the end.
   wiring + comparator), `c4423a2` (merge W1 `64d53ab`), `438dcc3`, `2025e91`
   (comparator fixes), **`a6e561c`** (merge W1 final `216b66e`) — the proof
   commit — then `bb135c0` (docs + evidence), `e6dfe59` (comparator out-root
-  fix), and the review-fix commit on top (strict comparator masking, RQ-171
-  artefact `met` compared, `--ignore-header` /
-  `--ignore-rq171-artefact-met`, evalkit response shape validation, `header.only`
-  for `-Only` runs, `-Jobs 0` rejected, E1 focused-scenario wait).
+  fix), **`a16e562`** — the review-fix commit (strict comparator masking,
+  RQ-171 artefact `met` compared, `--ignore-header` /
+  `--ignore-rq171-artefact-met`, evalkit response shape validation,
+  `header.only` for `-Only` runs, `-Jobs 0` rejected, E1 focused-scenario
+  wait): **the code head**, and the commit the gate run was made at — and a
+  final commit after it that changes docs/evidence only (no `scripts/` or
+  `viewer/` file; the gate report's `header.commit` is `a16e562`, the code
+  head).
 - `build/scarpa-phase10.exe` sha256
   `b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6`
   (built at `9152a83`; Blood sources unchanged from main since `20f575e`, so
@@ -157,9 +166,16 @@ differences). The remaining gap and the next levers are at the end.
 
 ## 4. Before — baseline and intermediate runs
 
-All numbers below are actual runs; out dirs under
-`%TMPDIR%\river-pilot-0bb64bbe\88a9d120-68a6\` (W1's runs) and
-`%TMPDIR%\river-pilot-0bb64bbe\3c9ed775-5de6\` (this branch's runs).
+All numbers below are actual runs. **In the repository**: the two proof
+reports (`report-reference-python.json`, `report-parallel-native.json`), the
+gate report (`gate-report-native.json`) and `timing.txt` (every run's timing,
+sections and gpu_use lines). **Cited from TMPDIR runs** (out dirs under
+`%TMPDIR%\river-pilot-0bb64bbe\88a9d120-68a6\` for W1's runs and
+`%TMPDIR%\river-pilot-0bb64bbe\3c9ed775-5de6\` for this branch's proof and
+spot runs; the numbers are recorded in `timing.txt`, the out dirs are not
+committed) and **the ≈ 510 s eval-final4 baseline is cited from the
+measurement record** (its out dir is no longer on disk; not re-measured
+here).
 
 | Run | Commit | Pool | Wall | Checks | Host / notes |
 | --- | --- | ---: | ---: | --- | --- |
@@ -175,6 +191,7 @@ All numbers below are actual runs; out dirs under
 | w1-safe-j8 (W1 final default) | 20f575e + W1 branch (`216b66e` schedule) | 8 | 107 951 ms | 58/58 | safe schedule: P10-03 perf and P10-13 pick both quiet at t = 0; gpu quiet before/after |
 | w1-e1-j8-a (`--perf-overlap`, not adopted) | 20f575e + W1 branch | 8 | 106 058 ms | 57/58 | pick ran beside the scripted poles: P10-13 FAIL — `pick latency p95 16.727 ms` (budget 16.7 ms) |
 | w1-e1-j8-b (`--perf-overlap`, not adopted) | 20f575e + W1 branch | 8 | 95 798 ms | 58/58 | experiment only; the pick latency beside the pool is load-sensitive, so the flag stays default off |
+| gate at `e6dfe59` (earlier gate) | e6dfe59 | 8 | 115 170 ms | 58/58 | native evalkit 90 calls / 5 339 ms / 0 fallbacks; the gate report was in TMPDIR only (superseded by the gate at `a16e562`) |
 
 W4's linework work (in `viewer/src/linework.rs`, merged into W1's branch:
 `1d3789f` parallel CPU reference, `b1f3b0f` per-process pipeline cache keyed
@@ -182,7 +199,8 @@ by adapter): W4's own measurement — reference leg 4.1–4.3 s → 0.86–0.91 
 run-2 GPU leg 20.8 s → 0.047 s, two-call total ≈ 29.5 s. Measured in the
 committed runs here (`P10-14 bench timings_ms`, reference / gpu): w1-full-j12
 6 081.1 / 21 632.2 ms; w1-safe-j8 788.4 / 42 907.1 ms; proof reference-Python
-768.7 / 47 104.4 ms; proof native 816.2 / 42 872.7 ms — the GPU leg is
+768.7 / 47 104.4 ms; proof native 816.2 / 42 872.7 ms; gate at `a16e562`
+770.5 / 41 455.5 ms — the GPU leg is
 load-dependent (21–60 s across the runs: 60 562 ms in w1-ov4-full-j12,
 52 950 ms in w1-ov6-full-j12).
 
@@ -252,6 +270,31 @@ Conditions in both runs (safe schedule): P10-03 perf and P10-13 pick ran
 quiet at t = 0, before the pool started; their observed strings carry no
 “measured while …” clause (verified in both reports). The viewer parity and
 RQ-171 benches ran on the RTX thread during the pool.
+
+### The final gate run at the code head (`a16e562`)
+
+The gate run (by the captain) at `a16e562` — the review-fix commit, which
+added the strict comparator masking, the evalkit response shape check, the
+`-Only` `header.only` marker and the `-Jobs 0` rejection; no harness logic
+that runs a check changed — full native run, pool 8, same binaries as §3,
+`gpu_use.ps1` QUIET before (17:35:2x) and after (17:37:1x), 0 `python.exe`
+left after: **58/58 PASS, `timing.wall_ms` 103 922 (103.9 s), evalkit 90
+calls / 4 930 ms / 0 fallbacks**, `regen_mismatches []`, `goldens_changed
+[]`, `waivers []`, no `header.only` key (full run). Committed as
+`docs/design-eval/harness-speed/gate-report-native.json` (not TMPDIR-only).
+The docs/evidence commit after `a16e562` changes no script or viewer file
+(`git diff a16e562..HEAD --stat` shows only `docs/design-eval/**` and
+`docs/performance.md`), so the gate report's `header.commit` is the code
+head. Its `timing.sections` (ms): viewer_captures 76 222; viewer_scripted
+46 940; viewer_linework 43 271; pdf_parity 23 034; dom_metrics 20 172;
+viewer_parity 14 377; viewer_rq171 12 974; regen 9 325; captures 9 643;
+viewer_perf 9 099; viewer_pick 5 773; a3 5 933; viewer_analysis 5 291;
+viewer_cli 3 838; pdf 2 988; viewer_controls 2 934; pdf_vector 1 079; hatch
+926; ad 525; stress 346; contrast 276; pagination 263; titleblock 72;
+greyscale 61; extlines 27; storey 24; bands 20; cross 13; fidelity 8; wall
+103 922. Its P10-03/P10-13 observed strings are clause-free (both ran quiet
+at t = 0). The earlier gate run at `e6dfe59` (58/58 PASS, 115 170 ms, evalkit
+90 calls / 5 339 ms) was in TMPDIR only and is superseded by this one.
 
 ## 6. Equality proof
 
@@ -345,19 +388,22 @@ DIFF even with `--ignore-header`.
 **Gate comparison across commits** — `docs/design-eval/harness-speed/gate-compare.txt`:
 
 ```
-python scripts/eval-report-compare.py <TMPDIR>\...\gate-e6dfe59\report.json docs/design-eval/harness-speed/report-reference-python.json --label-a gate-e6dfe59 --label-b reference-python --ignore-header --ignore-rq171-artefact-met
+python scripts/eval-report-compare.py docs/design-eval/harness-speed/gate-report-native.json docs/design-eval/harness-speed/report-reference-python.json --label-a gate-a16e562 --label-b reference-python --ignore-header --ignore-rq171-artefact-met
 ```
 
 → `checks: 58 rows — 54 equal, 4 timing-only, 0 DIFF`, `non-check report.json
-structure: 244 timing-only field(s), 0 DIFF`, 3 fields masked by the options
-(`/header/blood_version`, `/header/commit` e6dfe59 vs a6e561c,
-`/viewer/artefacts/RQ-171/measured/5M_triangles_p95_ms/met`), RESULT: EQUAL,
-exit 0; `report.md` skipped (no report.md next to the committed reference
-report). The gate report is the full native run at `e6dfe59` (58/58 PASS,
-115 170 ms, evalkit 90 calls / 5 339 ms / 0 fallbacks); `--ignore-header`
-masks ONLY those five header fields (and the `- commit:` / `- built binary:`
-/ `- blood:` values in report.md) and `--ignore-rq171-artefact-met` only the
-RQ-171 `met` booleans; neither ever masks a check field.
+structure: 241 timing-only field(s), 0 DIFF`, 3 fields masked by the options
+(`/header/blood_version`, `/header/commit` a16e562 vs a6e561c,
+`/viewer/artefacts/RQ-171/measured/1M_triangles_p95_ms/met` false vs true),
+RESULT: EQUAL, exit 0; `report.md` skipped (no report.md next to the
+committed reports). The gate report is the full native run at `a16e562`
+(58/58 PASS, 103 922 ms, evalkit 90 calls / 4 930 ms / 0 fallbacks);
+`--ignore-header` masks ONLY those five header fields (and the `- commit:` /
+`- built binary:` / `- blood:` values in report.md) and
+`--ignore-rq171-artefact-met` only the RQ-171 `met` booleans; neither ever
+masks a check field. (An earlier gate comparison against the e6dfe59 gate
+report — 115 170 ms, 244 timing-only fields, the `met` flip on 5M p95 — gave
+the same result; it was regenerated for `a16e562`.)
 
 **Tested on two historical reports** (before the proof, re-run under the
 strict comparator): W1's w1-full-j12 vs w1-ov4-full-j12 (both 58/58
@@ -410,17 +456,20 @@ mainly on the 3200×2000 DPR-2 pair. `pdf-vector-equality` is not ported
 
 ## 9. The gap to 60 s, and the next levers
 
-- Measured: 115.4 s native / 116.9 s reference-Python (proof runs, pool 8),
-  108.0 s in W1's quiet default run at the same schedule; baseline ≈ 510 s
-  (eval-final4) and 594 s (Chief's post-merge baseline with
-  `-SensitivityProbe`). About 4.4× faster than the baseline (77 % less wall);
-  **the 60 s target is not met** — the honest gap is ≈ 48 s against 108 s
-  (≈ 55 s against the proof runs).
+- Measured: **103.9 s** — the gate run at the code head `a16e562` (103 922
+  ms, native evalkit, committed gate report) — and 108.0 s in W1's quiet
+  default run at the same schedule; the two proof runs at `a6e561c` were
+  115.4 s (native) and 116.9 s (reference-Python). Baseline ≈ 510 s
+  (eval-final4, cited from the measurement record) and 594 s (Chief's
+  post-merge baseline with `-SensitivityProbe`). Against ≈ 510 s the harness
+  is **4.4–4.9× faster** (77–80 % less wall); **the 60 s target is not met**
+  — the honest gap is ≈ 44 s against the best number (103.9 s) and ≈ 48 s
+  against 108.0 s (≈ 55–57 s against the proof runs).
 - Why: the wall is now set by the longest overlapped poles, not by the
   Python kernels. `viewer_captures` (40 WARP captures, 75–86 s spread across
-  the run), `viewer_scripted` (46–49 s), `viewer_linework` (45–49 s) and
-  `pdf_parity` (25–27 s) are the large stages; `dom_metrics` (10–19 s) and
-  the analysis tail (5.9 s native / 10.4 s reference-Python) follow. Native
+  the run), `viewer_scripted` (46–49 s), `viewer_linework` (43–49 s) and
+  `pdf_parity` (23–27 s) are the large stages; `dom_metrics` (10–20 s) and
+  the analysis tail (5.3 s native / 10.4 s reference-Python) follow. Native
   evalkit saved its 4.4 s inside the analysis stage, which is mostly hidden
   under the background poles in the full run.
 - The safe schedule deliberately runs P10-03 perf and P10-13 pick quiet at
@@ -443,17 +492,20 @@ mainly on the 3200×2000 DPR-2 pair. `pdf-vector-equality` is not ported
 
 ## 10. Files
 
-- `docs/design-eval/harness-speed/report-parallel-native.json` — the final
-  native full-run `report.json` (out_nat, commit `a6e561c`).
-- `docs/design-eval/harness-speed/report-reference-python.json` — the same
-  commit and exe with `--reference-python` (out_ref).
+- `docs/design-eval/harness-speed/gate-report-native.json` — the final gate
+  run's `report.json` (full native run at the code head `a16e562`, 58/58
+  PASS, 103 922 ms, evalkit 90 calls / 4 930 ms / 0 fallbacks).
+- `docs/design-eval/harness-speed/report-parallel-native.json` — the proof
+  run: native full-run `report.json` (out_nat, commit `a6e561c`).
+- `docs/design-eval/harness-speed/report-reference-python.json` — the proof
+  run: the same commit and exe with `--reference-python` (out_ref).
 - `docs/design-eval/harness-speed/compare.txt` — the comparator output on the
   two proof reports: the plain default comparison (58/58 check rows, 0 DIFF;
   the two RQ-171 artefact `met` booleans reported as the only non-timing
   differences) and the same comparison with `--ignore-rq171-artefact-met`.
 - `docs/design-eval/harness-speed/gate-compare.txt` — the gate report (full
-  native run at `e6dfe59`) against the committed reference report with
+  native run at `a16e562`) against the committed reference report with
   `--ignore-header --ignore-rq171-artefact-met`: 58/58 check rows, 0 DIFF.
 - `docs/design-eval/harness-speed/timing.txt` — per-run timing, sections,
   P10-03/P10-09/P10-14 rows, evalkit summaries and the gpu_use lines for
-  every run cited here.
+  every run cited here (including w1-ov7-full-j8 and the gate run).

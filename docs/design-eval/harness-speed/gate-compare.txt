@@ -1,6 +1,6 @@
-$ python scripts/eval-report-compare.py <TMPDIR>\gate-e6dfe59\report.json docs/design-eval/harness-speed/report-reference-python.json --label-a gate-e6dfe59 --label-b reference-python --ignore-header --ignore-rq171-artefact-met
+$ python scripts/eval-report-compare.py docs/design-eval/harness-speed/gate-report-native.json docs/design-eval/harness-speed/report-reference-python.json --label-a gate-a16e562 --label-b reference-python --ignore-header --ignore-rq171-artefact-met
 eval-report-compare
-  A (gate-e6dfe59): C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\7ef875cc-0cfe\river-pilot-0bb64bbe\7ef875cc-0cfe\gate-e6dfe59\report.json
+  A (gate-a16e562): docs\design-eval\harness-speed\gate-report-native.json
   B (reference-python): docs\design-eval\harness-speed\report-reference-python.json
   options: --ignore-header --ignore-rq171-artefact-met
 
@@ -49,10 +49,10 @@ AD-S11             equal
 AD-E1              equal        
 AD-E2              equal        
 P10-CLI            equal        
-P10-15             timing-only  observed "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 59294, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 49038, 'files': 24}]; byte-identical True; smoke su... -> "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 48927, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 49088, 'files': 24}]; byte-identical True; smoke su...
+P10-15             timing-only  observed "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 45466, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 46797, 'files': 24}]; byte-identical True; smoke su... -> "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 48927, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 49088, 'files': 24}]; byte-identical True; smoke su...
 P10-01             equal        
 P10-02             equal        
-P10-03             timing-only  observed "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.518 / p95 1.067 ms, S4 p50 0.318 / p95 0.873 ms, S6 p50 0.465 / p95 0.752 ms; big fixture B1 p50... -> "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.496 / p95 0.979 ms, S4 p50 0.275 / p95 0.473 ms, S6 p50 0.525 / p95 0.909 ms; big fixture B1 p50...
+P10-03             timing-only  observed "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.472 / p95 0.805 ms, S4 p50 0.297 / p95 0.715 ms, S6 p50 0.526 / p95 1.155 ms; big fixture B1 p50... -> "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.496 / p95 0.979 ms, S4 p50 0.275 / p95 0.473 ms, S6 p50 0.525 / p95 0.909 ms; big fixture B1 p50...
 P10-04             equal        
 P10-05             equal        
 P10-06             equal        
@@ -65,76 +65,76 @@ P10-12             timing-only  observed "B1 agreement 557/557, B2 agreement 530
 P10-13             timing-only  observed "bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; f... -> "bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; f...
 P10-14             equal        
 
-non-check report.json structure: 244 timing-only field(s), 0 DIFF
+non-check report.json structure: 241 timing-only field(s), 0 DIFF
   timing-only fields outside checks:
-    /captures[0]/capture_ms: 4278 -> 3631
-    /captures[1]/capture_ms: 4011 -> 3611
-    /captures[2]/capture_ms: 4109 -> 3648
-    /captures[3]/capture_ms: 4032 -> 3616
-    /captures[4]/capture_ms: 3823 -> 3676
-    /captures[5]/capture_ms: 4226 -> 3728
-    /captures[6]/capture_ms: 4042 -> 3623
-    /captures[7]/capture_ms: 4332 -> 3649
-    /captures[8]/capture_ms: 4114 -> 3315
-    /captures[9]/capture_ms: 4512 -> 3231
-    /captures[10]/capture_ms: 4238 -> 3279
-    /captures[11]/capture_ms: 4150 -> 3145
-    /captures[12]/capture_ms: 4395 -> 3137
-    /captures[13]/capture_ms: 4277 -> 3134
-    /captures[14]/capture_ms: 4208 -> 3143
-    /states[0]/capture_ms: 6286 -> 4260
-    /states[0]/frame_p50_ms: 1204.885 -> 1133.155
-    /states[0]/frame_p95_ms: 1204.885 -> 1133.155
-    /states[1]/capture_ms: 5350 -> 5497
-    /states[1]/frame_p50_ms: 1009.126 -> 1022.785
-    /states[1]/frame_p95_ms: 1009.126 -> 1022.785
-    /states[2]/capture_ms: 4267 -> 6171
-    /states[2]/frame_p50_ms: 819.031 -> 1038.593
-    /states[2]/frame_p95_ms: 819.031 -> 1038.593
-    /states[3]/capture_ms: 4225 -> 4527
-    /states[3]/frame_p50_ms: 894.956 -> 1082.483
-    /states[3]/frame_p95_ms: 894.956 -> 1082.483
-    /states[4]/capture_ms: 5440 -> 5646
-    /states[4]/frame_p50_ms: 1292.133 -> 2037.41
-    /states[4]/frame_p95_ms: 1292.133 -> 2037.41
-    /states[5]/capture_ms: 4537 -> 4234
-    /states[5]/frame_p50_ms: 1168.772 -> 996.109
-    /states[5]/frame_p95_ms: 1168.772 -> 996.109
-    /states[6]/capture_ms: 4481 -> 4102
-    /states[6]/frame_p50_ms: 1170.467 -> 973.472
-    /states[6]/frame_p95_ms: 1170.467 -> 973.472
-    /states[7]/capture_ms: 4835 -> 4053
-    /states[7]/frame_p50_ms: 1536.516 -> 862.607
-    /states[7]/frame_p95_ms: 1536.516 -> 862.607
-    /states[8]/capture_ms: 4597 -> 4102
-    /states[8]/frame_p50_ms: 957.992 -> 828.303
-    /states[8]/frame_p95_ms: 957.992 -> 828.303
-    /states[9]/capture_ms: 4157 -> 4084
-    /states[9]/frame_p50_ms: 837.173 -> 817.259
-    /states[9]/frame_p95_ms: 837.173 -> 817.259
-    /states[10]/capture_ms: 5743 -> 4236
-    /states[10]/frame_p50_ms: 938.267 -> 788.664
-    /states[10]/frame_p95_ms: 938.267 -> 788.664
-    /states[11]/capture_ms: 5621 -> 3998
-    /states[11]/frame_p50_ms: 1666.995 -> 814.772
-    /states[11]/frame_p95_ms: 1666.995 -> 814.772
-    /states[12]/capture_ms: 6014 -> 4207
-    /states[12]/frame_p50_ms: 1445.008 -> 1240.164
-    /states[12]/frame_p95_ms: 1445.008 -> 1240.164
-    /states[13]/capture_ms: 5174 -> 4843
-    /states[13]/frame_p50_ms: 1558.098 -> 1280.779
-    /states[13]/frame_p95_ms: 1558.098 -> 1280.779
-    /states[14]/capture_ms: 5357 -> 4290
-    /states[14]/frame_p50_ms: 1268.397 -> 1044.637
-    /states[14]/frame_p95_ms: 1268.397 -> 1044.637
-    ... 184 more
+    /captures[0]/capture_ms: 4487 -> 3631
+    /captures[1]/capture_ms: 7717 -> 3611
+    /captures[2]/capture_ms: 3977 -> 3648
+    /captures[3]/capture_ms: 5606 -> 3616
+    /captures[4]/capture_ms: 4041 -> 3676
+    /captures[5]/capture_ms: 5015 -> 3728
+    /captures[6]/capture_ms: 5919 -> 3623
+    /captures[7]/capture_ms: 6027 -> 3649
+    /captures[8]/capture_ms: 2270 -> 3315
+    /captures[9]/capture_ms: 1996 -> 3231
+    /captures[10]/capture_ms: 3343 -> 3279
+    /captures[11]/capture_ms: 2834 -> 3145
+    /captures[12]/capture_ms: 2132 -> 3137
+    /captures[13]/capture_ms: 1814 -> 3134
+    /captures[14]/capture_ms: 1817 -> 3143
+    /states[0]/capture_ms: 4181 -> 4260
+    /states[0]/frame_p50_ms: 1115.916 -> 1133.155
+    /states[0]/frame_p95_ms: 1115.916 -> 1133.155
+    /states[1]/capture_ms: 3943 -> 5497
+    /states[1]/frame_p50_ms: 828.701 -> 1022.785
+    /states[1]/frame_p95_ms: 828.701 -> 1022.785
+    /states[2]/capture_ms: 4705 -> 6171
+    /states[2]/frame_p50_ms: 886.65 -> 1038.593
+    /states[2]/frame_p95_ms: 886.65 -> 1038.593
+    /states[3]/capture_ms: 4314 -> 4527
+    /states[3]/frame_p50_ms: 907.464 -> 1082.483
+    /states[3]/frame_p95_ms: 907.464 -> 1082.483
+    /states[4]/capture_ms: 6003 -> 5646
+    /states[4]/frame_p50_ms: 1815.828 -> 2037.41
+    /states[4]/frame_p95_ms: 1815.828 -> 2037.41
+    /states[5]/capture_ms: 3825 -> 4234
+    /states[5]/frame_p50_ms: 1029.337 -> 996.109
+    /states[5]/frame_p95_ms: 1029.337 -> 996.109
+    /states[6]/capture_ms: 3535 -> 4102
+    /states[6]/frame_p50_ms: 939.942 -> 973.472
+    /states[6]/frame_p95_ms: 939.942 -> 973.472
+    /states[7]/capture_ms: 3125 -> 4053
+    /states[7]/frame_p50_ms: 754.24 -> 862.607
+    /states[7]/frame_p95_ms: 754.24 -> 862.607
+    /states[8]/capture_ms: 3261 -> 4102
+    /states[8]/frame_p50_ms: 873.861 -> 828.303
+    /states[8]/frame_p95_ms: 873.861 -> 828.303
+    /states[9]/capture_ms: 4322 -> 4084
+    /states[9]/frame_p50_ms: 735.285 -> 817.259
+    /states[9]/frame_p95_ms: 735.285 -> 817.259
+    /states[10]/capture_ms: 5297 -> 4236
+    /states[10]/frame_p50_ms: 1340.682 -> 788.664
+    /states[10]/frame_p95_ms: 1340.682 -> 788.664
+    /states[11]/capture_ms: 4218 -> 3998
+    /states[11]/frame_p50_ms: 843.175 -> 814.772
+    /states[11]/frame_p95_ms: 843.175 -> 814.772
+    /states[12]/capture_ms: 4694 -> 4207
+    /states[12]/frame_p50_ms: 1168.227 -> 1240.164
+    /states[12]/frame_p95_ms: 1168.227 -> 1240.164
+    /states[13]/capture_ms: 5057 -> 4843
+    /states[13]/frame_p50_ms: 1675.577 -> 1280.779
+    /states[13]/frame_p95_ms: 1675.577 -> 1280.779
+    /states[14]/capture_ms: 4308 -> 4290
+    /states[14]/frame_p50_ms: 1476.33 -> 1044.637
+    /states[14]/frame_p95_ms: 1476.33 -> 1044.637
+    ... 181 more
   masked by option(s) --ignore-header --ignore-rq171-artefact-met: 3 field(s)
     /header/blood_version: "blood 0.0.23" -> "blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)"
-    /header/commit: "e6dfe5915a6b1a8b14210c620e6c70218f7a4693" -> "a6e561c56f4756046b35dce6459da4fabd575153"
-    /viewer/artefacts/RQ-171/measured/5M_triangles_p95_ms/met: true -> false
+    /header/commit: "a16e562bbae0b7ec02e76b32fd6d085a4ec4c7c3" -> "a6e561c56f4756046b35dce6459da4fabd575153"
+    /viewer/artefacts/RQ-171/measured/1M_triangles_p95_ms/met: false -> true
 
 report.md: skipped (missing next to one of the report.json files)
 
-RESULT: EQUAL — 58/58 check rows equal, 248 timing-only (masked), 0 non-timing differences; 3 field(s) masked by option(s) --ignore-header --ignore-rq171-artefact-met
+RESULT: EQUAL — 58/58 check rows equal, 245 timing-only (masked), 0 non-timing differences; 3 field(s) masked by option(s) --ignore-header --ignore-rq171-artefact-met
 
 [exit 0]

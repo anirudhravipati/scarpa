@@ -870,16 +870,21 @@ Rows: `examples/spine/perf-spine-before.csv` / `perf-spine-after.csv`.
 **One host's recording, not a benchmark claim**: Windows 11, AMD Ryzen 7
 8845HS, NVIDIA GeForce RTX 4050 Laptop GPU (WARP for the golden captures),
 **shared with other workers**; `gpu_use.ps1` was checked before and after
-every timed run in the proof (`GPU QUIET - fine to take a timing number.`,
-exit 0, all four checks). Evidence record: [docs/design-eval/harness-speed.md](design-eval/harness-speed.md)
-and `docs/design-eval/harness-speed/` (`report-parallel-native.json`,
+every timed run (`GPU QUIET - fine to take a timing number.`, exit 0; the
+proof runs and the final gate run). Evidence record: [docs/design-eval/harness-speed.md](design-eval/harness-speed.md)
+and `docs/design-eval/harness-speed/` (`gate-report-native.json`,
+`gate-compare.txt`, `report-parallel-native.json`,
 `report-reference-python.json`, `compare.txt`, `timing.txt`).
 
 RQ-182 target: the full `scripts/design-eval.ps1` run (58 checks) in
-**≤ 60 s**, from ≈ 510 s measured. **Status: NOT met** — 115.4 s measured
-(native) / 116.9 s (reference-Python) on the proof commit, 108.0 s in W1's
-quiet default run at the same schedule: about 4.4× faster than the ≈ 510 s
-baseline, but ≈ 48 s above the target.
+**≤ 60 s**, from ≈ 510 s measured (cited from the measurement record:
+eval-final4, out dir no longer on disk; not re-measured here). **Status: NOT
+met** — **103.9 s** is the best and final number (the gate run at the code
+head `a16e562`: 103 922 ms, 58/58 PASS, native evalkit 90 calls / 4 930 ms /
+0 fallbacks, committed as `gate-report-native.json`); 108.0 s in W1's quiet
+default run at the same schedule; the two proof runs at `a6e561c` 115.4 s
+(native) / 116.9 s (reference-Python). Against ≈ 510 s that is **4.4–4.9×
+faster**, but ≈ 44 s above the target at the best number (≈ 48 s at 108.0 s).
 
 **What changed.** `scripts/design-eval.py` runs the independent subprocess
 work through one bounded worker pool (`--jobs N`, default 8; `1` = the serial
@@ -922,11 +927,23 @@ report has no such key.
 | W1 final default (safe schedule) | 20f575e + W1 branch (`216b66e`) | 8 | 58/58 | 108.0 s |
 | **proof, native evalkit (default)** | **a6e561c** | 8 | **58/58** | **115.4 s** (115 386 ms; evalkit 90 calls, 5 413 ms, 0 fallbacks) |
 | **proof, `--reference-python`** | **a6e561c** (same exe) | 8 | **58/58** | **116.9 s** (116 851 ms; evalkit calls 0) |
+| gate at `e6dfe59` (earlier gate; TMPDIR only) | e6dfe59 | 8 | 58/58 | 115.2 s (115 170 ms; evalkit 90 calls, 5 339 ms) |
+| **gate at the code head `a16e562` (final, committed)** | **a16e562** | 8 | **58/58** | **103.9 s** (103 922 ms; evalkit 90 calls, 4 930 ms, 0 fallbacks; `regen_mismatches []`, `goldens_changed []`, `waivers []`) |
 
-The proof runs and W1's 108.0 s run share the same schedule; the 108–117 s
-spread is run-to-run variance on the shared host (e.g. `dom_metrics` 18.9 s
-in the native proof run vs 16.1 s in w1-safe-j8; `viewer_captures` 85.7 vs
-75.5 s). Both proof runs: 0 `python.exe` left after exit.
+The proof runs, W1's 108.0 s run and the gate run share the same schedule; the
+104–117 s spread is run-to-run variance on the shared host (e.g. `dom_metrics`
+18.9 s in the native proof run vs 16.1 s in w1-safe-j8 vs 20.2 s in the gate
+run; `viewer_captures` 85.7 vs 75.5 vs 76.2 s). Both proof runs and the gate
+run: 0 `python.exe` left after exit. The gate run is the final one: it ran at
+`a16e562`, the code head (the docs/evidence commit after it changes no script
+or viewer file). Its per-section `timing.sections` (ms): viewer_captures
+76 222; viewer_scripted 46 940; viewer_linework 43 271; pdf_parity 23 034;
+dom_metrics 20 172; viewer_parity 14 377; viewer_rq171 12 974; regen 9 325;
+captures 9 643; viewer_perf 9 099; a3 5 933; viewer_pick 5 773;
+viewer_analysis 5 291; viewer_cli 3 838; pdf 2 988; viewer_controls 2 934;
+pdf_vector 1 079; hatch 926; ad 525; stress 346; contrast 276; pagination 263;
+titleblock 72; greyscale 61; extlines 27; storey 24; bands 20; cross 13;
+fidelity 8; wall 103 922.
 
 Per-section `timing.sections` of the two proof runs (ms; sections overlap in
 time — backgrounded stages run while others execute — so they do not add up
@@ -990,10 +1007,14 @@ goldens 0 problems, P10-15 byte-identical True. Comparator self-test: 31
 assertions, 0 failed (17 on the committed report, which has no `report.md`) —
 including threshold changes in expected/tolerance/requirement → DIFFERENT,
 a flipped RQ-171 `met` → DIFFERENT unless the flag, `pick_latency_frames_max`
-compared exactly. Against the gate report (native run at `e6dfe59`) with
+compared exactly. Against the gate report (full native run at the code head
+`a16e562`, 58/58 PASS, 103.9 s, committed as `gate-report-native.json`) with
 `--ignore-header --ignore-rq171-artefact-met` (header fields and RQ-171
-`met` only — never a check field): 58/58 rows, 0 DIFF
-(`docs/design-eval/harness-speed/gate-compare.txt`).
+`met` only — never a check field): 58/58 rows (54 equal, 4 timing-only),
+0 DIFF, 3 fields masked by the options (header/commit, header/blood_version,
+RQ-171 1M `met`), exit 0 (`docs/design-eval/harness-speed/gate-compare.txt`).
+The earlier gate at `e6dfe59` (115.2 s) compared the same way (244 timing-only
+fields, the `met` flip on 5M p95).
 
 **`-Only` spot runs** (commit `c4423a2`, pool 12, inline path, GPU quiet;
 native vs `--reference-python`):
@@ -1007,12 +1028,12 @@ native vs `--reference-python`):
 
 **The gap to 60 s.** The wall is now set by the longest overlapped poles,
 not by the Python kernels: `viewer_captures` (40 WARP captures, 75–86 s
-spread over the run), `viewer_scripted` 46–49 s, `viewer_linework` 45–49 s,
-`pdf_parity` 25–27 s; then `dom_metrics` 10–19 s and the analysis tail
-(5.9 s native / 10.4 s reference-Python — the native kernels saved 4.4 s
+spread over the run), `viewer_scripted` 46–49 s, `viewer_linework` 43–49 s,
+`pdf_parity` 23–27 s; then `dom_metrics` 10–20 s and the analysis tail
+(5.3 s native / 10.4 s reference-Python — the native kernels saved 4.4 s
 there, mostly hidden under the background poles). An arithmetic estimate of
-the remaining floor of this schedule (regen ~12.5 s plus the longest
-overlapped poles) is ≈ 72 s — above 60 s; it is an estimate, not a
+the remaining floor of this schedule (regen ~9–12.5 s plus the longest
+overlapped poles) is ≈ 70–72 s — above 60 s; it is an estimate, not a
 measurement. Next levers (none done here): port `pdf-vector-equality` / cut
 `pdf_parity`; split or shrink `dom_metrics`; trim the 40 WARP captures and
 13 scripted runs; move more of the P10-01..12 analysis into native code; and
