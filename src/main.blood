@@ -207,12 +207,13 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("    TARGET_ID: a wall/column/slab type id (every instance re-resolves) or an authored EnvelopeCoupled element id")?
     emit_line("  scarpa import-ifc FILE.ifc SAVED.scarpa [REPORT.txt]  read-only IFC2X3/IFC4 subset import to a schema v6 building + disposition report")?
     emit_line("    subset: IfcProject/IfcSite/IfcBuilding/IfcBuildingStorey/IfcSpace, walls, slabs, roofs, columns, doors, windows, openings; no IFC export")?
-    emit_line("  scarpa view BUILDING [VIEW]                    open the interactive viewer window (default VIEW axonometric)")?
+    emit_line("  scarpa view BUILDING [VIEW] [--window]      open the interactive viewer window (default VIEW axonometric)")?
+    emit_line("    scarpa view BUILDING [VIEW] --script FILE.scenario.json --out DIR   headless scripted mode (same handler, no window)")?
     emit_line("  scarpa view BUILDING --capture-png OUT.png --state STATE.json [--capture-manifest PATH] [--capture-layout PATH]")?
     emit_line("                              [--capture-picks PATH] [--size WxH] [--dpr N] [--adapter auto|cpu|gpu] [--frames N]")?
     emit_line("    capture is headless (wgpu offscreen via scarpa_viewer.dll); the state JSON is the only camera source")?
     emit_line("    scarpa view --adapter-probe                    list the DX12 adapters (name, backend, device type)")?
-    emit_line("    interactive window: not implemented yet; the capture path is available")?
+    emit_line("    window keys: drag orbit, middle/Shift drag pan, wheel zoom at cursor, F fit, R reset, P projection, L legend, S shot, Esc close")?
     emit_line("All geometry uses integer micrometres, Z-up. Currency and carbon factors are user inputs.")?
     0
 }
