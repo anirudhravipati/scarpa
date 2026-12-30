@@ -29,6 +29,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 pub const CARD_W: u32 = 720;
@@ -378,158 +379,280 @@ fn hatch_dist(p: [f64; 2], families: &[Family]) -> f64 {
 /// from the pixel centre (1/sqrt(2) rounded up).
 const HALF_DIAG_PX: f64 = 0.70711;
 
+/// Per-pixel accumulation state of the CPU reference while the card's
+/// primitives are applied in card order. One pixel's state depends only on
+/// its centre and the primitive list, never on another pixel: that is what
+/// lets `compute_reference` evaluate pixels in parallel with bit-identical
+/// output.
+#[derive(Clone, Copy)]
+struct PixelState {
+    acc: [f64; 3],
+    cov: f64,
+    weight: i8,
+    base_r: f32,
+    contrast_r: f32,
+    edge_band: u8,
+}
+
+impl PixelState {
+    fn blank(field: [f64; 3]) -> Self {
+        PixelState {
+            acc: field,
+            cov: 0.0,
+            weight: -1,
+            base_r: FIELD_RGB[0] as f32,
+            contrast_r: (FIELD_RGB[0] as f64 - INK_RGB[0] as f64) as f32,
+            edge_band: 0,
+        }
+    }
+}
+
+/// Apply one primitive to one pixel: the body of the serial reference loop,
+/// a pure function of the pixel centre (px, py) and the primitive, with the
+/// exact same per-sample arithmetic in the same order.
+fn eval_pixel(
+    st: &mut PixelState,
+    prim: &Prim,
+    px: usize,
+    py: usize,
+    n: u32,
+    inv_n: f64,
+    nn: f64,
+    inv_nn: f64,
+    field: [f64; 3],
+    ink: [f64; 3],
+    face: [f64; 3],
+) {
+    let half = prim.half_px;
+    let centre = [px as f64 + 0.5, py as f64 + 0.5];
+    let mut ink_samples = 0u32;
+    let mut face_samples = 0u32;
+    // Exact early-outs: every sample of the pixel lies within
+    // HALF_DIAG_PX of the pixel centre, so a pixel whose centre is
+    // further than half + HALF_DIAG_PX from the ink set has no ink
+    // sample, and one whose centre is inside the polygon by more
+    // than HALF_DIAG_PX and further than that from every hatch line
+    // is all face. Neither shortcut changes a single sample.
+    let mut outside = false;
+    match &prim.shape {
+        Shape::Segment { a, b } => {
+            let d = dist_point_seg(centre, *a, *b);
+            if d > half + HALF_DIAG_PX {
+                outside = true;
+            } else if d < half - HALF_DIAG_PX {
+                ink_samples = nn as u32;
+            } else {
+                for sy in 0..n {
+                    let y = py as f64 + (sy as f64 + 0.5) * inv_n;
+                    for sx in 0..n {
+                        let x = px as f64 + (sx as f64 + 0.5) * inv_n;
+                        if seg_ink([x, y], *a, *b, half) {
+                            ink_samples += 1;
+                        }
+                    }
+                }
+            }
+        }
+        Shape::Arc { c, r, a0, sweep } => {
+            let d = dist_point_arc(centre, *c, *r, *a0, *sweep);
+            if d > half + HALF_DIAG_PX {
+                outside = true;
+            } else if d < half - HALF_DIAG_PX {
+                ink_samples = nn as u32;
+            } else {
+                for sy in 0..n {
+                    let y = py as f64 + (sy as f64 + 0.5) * inv_n;
+                    for sx in 0..n {
+                        let x = px as f64 + (sx as f64 + 0.5) * inv_n;
+                        if arc_ink([x, y], *c, *r, *a0, *sweep, half) {
+                            ink_samples += 1;
+                        }
+                    }
+                }
+            }
+        }
+        Shape::Hatch { poly, families } => {
+            let inside = point_in_poly(centre, poly);
+            let db = dist_poly_boundary(centre, poly);
+            if inside {
+                if db > HALF_DIAG_PX && hatch_dist(centre, families) > half + HALF_DIAG_PX {
+                    face_samples = nn as u32;
+                } else {
+                    for sy in 0..n {
+                        let y = py as f64 + (sy as f64 + 0.5) * inv_n;
+                        for sx in 0..n {
+                            let x = px as f64 + (sx as f64 + 0.5) * inv_n;
+                            let p = [x, y];
+                            if point_in_poly(p, poly) {
+                                if hatch_ink(p, families, half) {
+                                    ink_samples += 1;
+                                } else {
+                                    face_samples += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if db <= HALF_DIAG_PX {
+                // The hard polygon edge may cross this pixel.
+                for sy in 0..n {
+                    let y = py as f64 + (sy as f64 + 0.5) * inv_n;
+                    for sx in 0..n {
+                        let x = px as f64 + (sx as f64 + 0.5) * inv_n;
+                        let p = [x, y];
+                        if point_in_poly(p, poly) {
+                            if hatch_ink(p, families, half) {
+                                ink_samples += 1;
+                            } else {
+                                face_samples += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            // GPU hatch ink is recovered against the face when the
+            // pixel centre is inside the polygon (the GPU's
+            // hard-edged inside test), otherwise against the field.
+            if inside {
+                st.base_r = FACE_RGB[0] as f32;
+                st.contrast_r = (FACE_RGB[0] as f64 - INK_RGB[0] as f64) as f32;
+            } else {
+                st.base_r = FIELD_RGB[0] as f32;
+                st.contrast_r = (FIELD_RGB[0] as f64 - INK_RGB[0] as f64) as f32;
+            }
+            if db < EDGE_BAND_PX {
+                st.edge_band = 1;
+            }
+        }
+    }
+    st.weight = prim.weight as i8;
+    if matches!(prim.shape, Shape::Segment { .. } | Shape::Arc { .. }) {
+        st.base_r = FIELD_RGB[0] as f32;
+        st.contrast_r = (FIELD_RGB[0] as f64 - INK_RGB[0] as f64) as f32;
+    }
+    if outside {
+        // No ink sample: the pixel stays pure field, coverage 0.
+        return;
+    }
+    let field_samples = nn as u32 - ink_samples - face_samples;
+    let ifr = ink_samples as f64 * inv_nn;
+    let ffr = face_samples as f64 * inv_nn;
+    let fld = field_samples as f64 * inv_nn;
+    st.acc = [
+        field[0] * fld + face[0] * ffr + ink[0] * ifr,
+        field[1] * fld + face[1] * ffr + ink[1] * ifr,
+        field[2] * fld + face[2] * ffr + ink[2] * ifr,
+    ];
+    st.cov = ifr;
+}
+
+/// Pixel range (x0, y0, x1, y1) one primitive can write: its geometry bbox
+/// grown by BOX_MARGIN_PX, clamped to the card, upper bounds exclusive.
+fn prim_pixel_box(prim: &Prim, w: usize, h: usize) -> (usize, usize, usize, usize) {
+    let b = prim.bbox;
+    let x0 = ((b[0] - BOX_MARGIN_PX).floor().max(0.0) as usize).min(w);
+    let y0 = ((b[1] - BOX_MARGIN_PX).floor().max(0.0) as usize).min(h);
+    let x1 = ((b[2] + BOX_MARGIN_PX).ceil().max(0.0) as usize).min(w);
+    let y1 = ((b[3] + BOX_MARGIN_PX).ceil().max(0.0) as usize).min(h);
+    (x0, y0, x1, y1)
+}
+
 fn compute_reference(card: &[Prim], n: u32) -> Reference {
     let w = CARD_W as usize;
     let h = CARD_H as usize;
     let field = [FIELD_RGB[0] as f64, FIELD_RGB[1] as f64, FIELD_RGB[2] as f64];
     let ink = [INK_RGB[0] as f64, INK_RGB[1] as f64, INK_RGB[2] as f64];
     let face = [FACE_RGB[0] as f64, FACE_RGB[1] as f64, FACE_RGB[2] as f64];
-    let mut acc = vec![field; w * h];
+    let inv_n = 1.0 / n as f64;
+    let nn = (n as f64) * (n as f64);
+    let inv_nn = 1.0 / nn;
+    let boxes: Vec<(usize, usize, usize, usize)> = card.iter().map(|prim| prim_pixel_box(prim, w, h)).collect();
+
+    // Deterministic pixel-parallel evaluation. A pixel's accumulation is a
+    // pure function of its centre and the primitive list (applied in card
+    // order): no sample of one pixel reads another pixel's state. The card is
+    // therefore cut into one-row column-segment tasks; each task replays the
+    // serial primitive loop over its own pixels with the exact same per-sample
+    // arithmetic in the same order, and the results are assembled in a fixed
+    // task order, so the output is bit-identical to the serial loop whatever
+    // the thread schedule. Workers pull tasks from a shared counter, so the
+    // heavy rows (the hatched regions) spread evenly over the threads.
+    const TASK_W: usize = 90;
+    let n_chunks = (w + TASK_W - 1) / TASK_W;
+    let n_tasks = h * n_chunks;
+    let run_task = |task: usize| -> Vec<PixelState> {
+        let py = task / n_chunks;
+        let cx = task % n_chunks;
+        let c0 = cx * TASK_W;
+        let c1 = (c0 + TASK_W).min(w);
+        let mut st = vec![PixelState::blank(field); c1 - c0];
+        for (prim, &(x0, y0, x1, y1)) in card.iter().zip(boxes.iter()) {
+            if py < y0 || py >= y1 || x0 >= c1 || x1 <= c0 {
+                continue;
+            }
+            for px in x0.max(c0)..x1.min(c1) {
+                eval_pixel(&mut st[px - c0], prim, px, py, n, inv_n, nn, inv_nn, field, ink, face);
+            }
+        }
+        st
+    };
+    let n_threads = std::thread::available_parallelism()
+        .map(|v| v.get())
+        .unwrap_or(1)
+        .clamp(1, 8)
+        .min(n_tasks.max(1));
+    let mut gathered: Vec<(usize, Vec<PixelState>)> = Vec::with_capacity(n_tasks);
+    if n_threads <= 1 {
+        for task in 0..n_tasks {
+            gathered.push((task, run_task(task)));
+        }
+    } else {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            let mut workers = Vec::with_capacity(n_threads);
+            for _ in 0..n_threads {
+                let run_task = &run_task;
+                let next = &next;
+                workers.push(scope.spawn(move || {
+                    let mut mine: Vec<(usize, Vec<PixelState>)> = Vec::new();
+                    loop {
+                        let task = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if task >= n_tasks {
+                            break;
+                        }
+                        mine.push((task, run_task(task)));
+                    }
+                    mine
+                }));
+            }
+            for worker in workers {
+                let mine = worker.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+                gathered.extend(mine);
+            }
+        });
+    }
+
+    // Fixed-order assembly into the reference arrays.
+    let mut rgb = vec![0u8; w * h * 3];
     let mut cov = vec![0.0f64; w * h];
     let mut weight = vec![-1i8; w * h];
     let mut base_r = vec![FIELD_RGB[0] as f32; w * h];
     let mut contrast_r = vec![(FIELD_RGB[0] as f64 - INK_RGB[0] as f64) as f32; w * h];
     let mut edge_band = vec![0u8; w * h];
-    let inv_n = 1.0 / n as f64;
-    let nn = (n as f64) * (n as f64);
-    let inv_nn = 1.0 / nn;
-    for prim in card {
-        let b = prim.bbox;
-        let x0 = ((b[0] - BOX_MARGIN_PX).floor().max(0.0) as usize).min(w);
-        let y0 = ((b[1] - BOX_MARGIN_PX).floor().max(0.0) as usize).min(h);
-        let x1 = ((b[2] + BOX_MARGIN_PX).ceil().max(0.0) as usize).min(w);
-        let y1 = ((b[3] + BOX_MARGIN_PX).ceil().max(0.0) as usize).min(h);
-        let half = prim.half_px;
-        for py in y0..y1 {
-            for px in x0..x1 {
-                let idx = py * w + px;
-                let centre = [px as f64 + 0.5, py as f64 + 0.5];
-                let mut ink_samples = 0u32;
-                let mut face_samples = 0u32;
-                // Exact early-outs: every sample of the pixel lies within
-                // HALF_DIAG_PX of the pixel centre, so a pixel whose centre is
-                // further than half + HALF_DIAG_PX from the ink set has no ink
-                // sample, and one whose centre is inside the polygon by more
-                // than HALF_DIAG_PX and further than that from every hatch line
-                // is all face. Neither shortcut changes a single sample.
-                let mut outside = false;
-                match &prim.shape {
-                    Shape::Segment { a, b } => {
-                        let d = dist_point_seg(centre, *a, *b);
-                        if d > half + HALF_DIAG_PX {
-                            outside = true;
-                        } else if d < half - HALF_DIAG_PX {
-                            ink_samples = nn as u32;
-                        } else {
-                            for sy in 0..n {
-                                let y = py as f64 + (sy as f64 + 0.5) * inv_n;
-                                for sx in 0..n {
-                                    let x = px as f64 + (sx as f64 + 0.5) * inv_n;
-                                    if seg_ink([x, y], *a, *b, half) {
-                                        ink_samples += 1;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Shape::Arc { c, r, a0, sweep } => {
-                        let d = dist_point_arc(centre, *c, *r, *a0, *sweep);
-                        if d > half + HALF_DIAG_PX {
-                            outside = true;
-                        } else if d < half - HALF_DIAG_PX {
-                            ink_samples = nn as u32;
-                        } else {
-                            for sy in 0..n {
-                                let y = py as f64 + (sy as f64 + 0.5) * inv_n;
-                                for sx in 0..n {
-                                    let x = px as f64 + (sx as f64 + 0.5) * inv_n;
-                                    if arc_ink([x, y], *c, *r, *a0, *sweep, half) {
-                                        ink_samples += 1;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Shape::Hatch { poly, families } => {
-                        let inside = point_in_poly(centre, poly);
-                        let db = dist_poly_boundary(centre, poly);
-                        if inside {
-                            if db > HALF_DIAG_PX && hatch_dist(centre, families) > half + HALF_DIAG_PX {
-                                face_samples = nn as u32;
-                            } else {
-                                for sy in 0..n {
-                                    let y = py as f64 + (sy as f64 + 0.5) * inv_n;
-                                    for sx in 0..n {
-                                        let x = px as f64 + (sx as f64 + 0.5) * inv_n;
-                                        let p = [x, y];
-                                        if point_in_poly(p, poly) {
-                                            if hatch_ink(p, families, half) {
-                                                ink_samples += 1;
-                                            } else {
-                                                face_samples += 1;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        } else if db <= HALF_DIAG_PX {
-                            // The hard polygon edge may cross this pixel.
-                            for sy in 0..n {
-                                let y = py as f64 + (sy as f64 + 0.5) * inv_n;
-                                for sx in 0..n {
-                                    let x = px as f64 + (sx as f64 + 0.5) * inv_n;
-                                    let p = [x, y];
-                                    if point_in_poly(p, poly) {
-                                        if hatch_ink(p, families, half) {
-                                            ink_samples += 1;
-                                        } else {
-                                            face_samples += 1;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        // GPU hatch ink is recovered against the face when the
-                        // pixel centre is inside the polygon (the GPU's
-                        // hard-edged inside test), otherwise against the field.
-                        if inside {
-                            base_r[idx] = FACE_RGB[0] as f32;
-                            contrast_r[idx] = (FACE_RGB[0] as f64 - INK_RGB[0] as f64) as f32;
-                        } else {
-                            base_r[idx] = FIELD_RGB[0] as f32;
-                            contrast_r[idx] = (FIELD_RGB[0] as f64 - INK_RGB[0] as f64) as f32;
-                        }
-                        if db < EDGE_BAND_PX {
-                            edge_band[idx] = 1;
-                        }
-                    }
-                }
-                weight[idx] = prim.weight as i8;
-                if matches!(prim.shape, Shape::Segment { .. } | Shape::Arc { .. }) {
-                    base_r[idx] = FIELD_RGB[0] as f32;
-                    contrast_r[idx] = (FIELD_RGB[0] as f64 - INK_RGB[0] as f64) as f32;
-                }
-                if outside {
-                    // No ink sample: the pixel stays pure field, coverage 0.
-                    continue;
-                }
-                let field_samples = nn as u32 - ink_samples - face_samples;
-                let ifr = ink_samples as f64 * inv_nn;
-                let ffr = face_samples as f64 * inv_nn;
-                let fld = field_samples as f64 * inv_nn;
-                acc[idx] = [
-                    field[0] * fld + face[0] * ffr + ink[0] * ifr,
-                    field[1] * fld + face[1] * ffr + ink[1] * ifr,
-                    field[2] * fld + face[2] * ffr + ink[2] * ifr,
-                ];
-                cov[idx] = ifr;
+    gathered.sort_by_key(|(task, _)| *task);
+    for (task, st) in &gathered {
+        let py = task / n_chunks;
+        let c0 = (task % n_chunks) * TASK_W;
+        for (j, p) in st.iter().enumerate() {
+            let idx = py * w + c0 + j;
+            for k in 0..3 {
+                rgb[idx * 3 + k] = p.acc[k].round().clamp(0.0, 255.0) as u8;
             }
-        }
-    }
-    let mut rgb = vec![0u8; w * h * 3];
-    for i in 0..w * h {
-        for k in 0..3 {
-            rgb[i * 3 + k] = acc[i][k].round().clamp(0.0, 255.0) as u8;
+            cov[idx] = p.cov;
+            weight[idx] = p.weight;
+            base_r[idx] = p.base_r;
+            contrast_r[idx] = p.contrast_r;
+            edge_band[idx] = p.edge_band;
         }
     }
     Reference { rgb, cov, weight, base_r, contrast_r, edge_band }
@@ -1283,7 +1406,39 @@ fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, tex: &wgpu::Texture,
     Ok(out)
 }
 
-fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_controls: bool) -> Result<Rendered, String> {
+/// Compiled per-device linework GPU state. Creating the two D3D12 render
+/// pipelines costs ~15 s and the first draw's WARP shader JIT another ~10 s
+/// on the basic render driver: one-time costs per device and pipeline. The
+/// state is therefore cached per process, keyed by the requested adapter
+/// string ("cpu", "gpu", ...), so a second bench call in the same process
+/// reuses the compiled pipelines. Every buffer, bind group and texture is
+/// still created per call, and the rendered pixels are unchanged.
+struct LineworkGpu {
+    info: wgpu::AdapterInfo,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    card_layout: wgpu::BindGroupLayout,
+    msaa_layout: wgpu::BindGroupLayout,
+    card_pipeline: wgpu::RenderPipeline,
+    msaa_pipeline: wgpu::RenderPipeline,
+}
+
+static LINEWORK_GPU: OnceLock<Mutex<std::collections::HashMap<String, Arc<LineworkGpu>>>> = OnceLock::new();
+
+fn linework_gpu(adapter_want: &str) -> Result<Arc<LineworkGpu>, String> {
+    let cache = LINEWORK_GPU.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    let mut guard = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(gpu) = guard.get(adapter_want) {
+        return Ok(Arc::clone(gpu));
+    }
+    let gpu = Arc::new(build_linework_gpu(adapter_want)?);
+    guard.insert(adapter_want.to_string(), Arc::clone(&gpu));
+    Ok(gpu)
+}
+
+/// Select the adapter named by `adapter_want`, request its device and create
+/// the two compiled linework pipelines (the good card and the 4x MSAA control).
+fn build_linework_gpu(adapter_want: &str) -> Result<LineworkGpu, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::DX12,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -1318,8 +1473,6 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { label: Some("scarpa-viewer-linework"), ..Default::default() }))
         .map_err(|e| format!("linework: device request failed: {e}"))?;
 
-    let w = CARD_W;
-    let h = CARD_H;
     let mk_module = |label: &str, src: &str| -> Result<wgpu::ShaderModule, String> {
         let guard = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let m = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) });
@@ -1424,6 +1577,19 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
         cache: None,
     });
 
+    Ok(LineworkGpu { info, device, queue, card_layout, msaa_layout, card_pipeline, msaa_pipeline })
+}
+
+fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_controls: bool) -> Result<Rendered, String> {
+    let gpu = linework_gpu(adapter_want)?;
+    let device = &gpu.device;
+    let queue = &gpu.queue;
+    let card_layout = &gpu.card_layout;
+    let msaa_layout = &gpu.msaa_layout;
+    let card_pipeline = &gpu.card_pipeline;
+    let msaa_pipeline = &gpu.msaa_pipeline;
+    let w = CARD_W;
+    let h = CARD_H;
     let prim_buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("linework-prims"),
         size: (gprim.len().max(1) * std::mem::size_of::<GpuPrim>()) as u64,
@@ -1453,7 +1619,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
     let mk_card_bg = |label: &str, globals: &wgpu::Buffer| -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
-            layout: &card_layout,
+            layout: card_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: prim_buf.as_entire_binding() },
@@ -1500,7 +1666,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&card_pipeline);
+            pass.set_pipeline(card_pipeline);
             pass.set_bind_group(0, &bg_good, &[]);
             pass.draw(0..6, 0..gprim.len() as u32);
             draw_calls += 1;
@@ -1509,7 +1675,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
         queue.submit(std::iter::once(enc.finish()));
         let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
     }
-    let good = read_texture(&device, &queue, &good_tex, w, h)?;
+    let good = read_texture(device, queue, &good_tex, w, h)?;
 
     let mut defect: Option<Vec<u8>> = None;
     let mut msaa_only: Option<Vec<u8>> = None;
@@ -1536,7 +1702,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_pipeline(&card_pipeline);
+                pass.set_pipeline(card_pipeline);
                 pass.set_bind_group(0, &bg_defect, &[]);
                 pass.draw(0..6, 0..gprim.len() as u32);
                 draw_calls += 1;
@@ -1544,7 +1710,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
             queue.submit(std::iter::once(enc.finish()));
             let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         }
-        defect = Some(read_texture(&device, &queue, &defect_tex, w, h)?);
+        defect = Some(read_texture(device, queue, &defect_tex, w, h)?);
 
         // --- control: 4x hardware MSAA, flat colour, no analytic coverage --
         let mesh = build_msaa_mesh(card);
@@ -1567,7 +1733,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
         queue.write_buffer(&mglob, 0, bytemuck::bytes_of(&mg));
         let msaa_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("linework-msaa-bg"),
-            layout: &msaa_layout,
+            layout: msaa_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: mglob.as_entire_binding() }],
         });
         let msaa_tex = mk_tex("linework-msaa4", 4, wgpu::TextureUsages::RENDER_ATTACHMENT);
@@ -1590,7 +1756,7 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                pass.set_pipeline(&msaa_pipeline);
+                pass.set_pipeline(msaa_pipeline);
                 pass.set_bind_group(0, &msaa_bg, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.draw(0..msaa_vertices, 0..1);
@@ -1599,10 +1765,10 @@ fn render_card(card: &[Prim], gprim: &[GpuPrim], adapter_want: &str, with_contro
             queue.submit(std::iter::once(enc.finish()));
             let _ = device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
         }
-        msaa_only = Some(read_texture(&device, &queue, &resolve_tex, w, h)?);
+        msaa_only = Some(read_texture(device, queue, &resolve_tex, w, h)?);
     }
 
-    Ok(Rendered { info, good, msaa_only, defect, msaa_vertices, msaa_triangles, good_draw_calls, draw_calls })
+    Ok(Rendered { info: gpu.info.clone(), good, msaa_only, defect, msaa_vertices, msaa_triangles, good_draw_calls, draw_calls })
 }
 
 // ----------------------------------------------------------- metrics ------

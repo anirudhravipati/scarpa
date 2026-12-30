@@ -1,0 +1,5287 @@
+{
+ "header": {
+  "commit": "a6e561c56f4756046b35dce6459da4fabd575153",
+  "branch": "feature/scarpa-eval-integrate",
+  "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\scarpa-phase10.exe",
+  "built_binary_sha256": "b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6",
+  "blood_version": "blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)",
+  "os": "Windows-11-10.0.26300-SP0",
+  "edge_version": "159.0.4402.78",
+  "font_resolved": "'Segoe UI' (pinned stack first family; system font, no downloads)",
+  "python": "3.14.5",
+  "pillow": "12.3.0"
+ },
+ "summary": {
+  "total": 58,
+  "passed": 58,
+  "failed": 0,
+  "waived": 0,
+  "not_implemented": 0,
+  "overall": "PASS"
+ },
+ "captures": [
+  {
+   "id": "ordinary-house-sheet-a101",
+   "input": "docs/renders/ordinary-house-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/ordinary-house-sheet-a101.png",
+   "sha256": "24ea51b4d694501b16a2d0719ebd76368757adcdcdbffaf8628c8d862d9fd1e8",
+   "bytes": 163192,
+   "capture_ms": 3631
+  },
+  {
+   "id": "hapco-house-26-4-sheet-a101",
+   "input": "docs/renders/hapco-house-26-4-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/hapco-house-26-4-sheet-a101.png",
+   "sha256": "116b229135cf6f2a3a964b7ba8a0b778bf7eb9883dc3891ce362874e9a324542",
+   "bytes": 160980,
+   "capture_ms": 3611
+  },
+  {
+   "id": "hapco-house-26-4-sheet-a201",
+   "input": "docs/renders/hapco-house-26-4-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/hapco-house-26-4-sheet-a201.png",
+   "sha256": "852b1c55aa8e2b95b47bede023828098d9e33facfaf11de9c6e8a88e4f8236b9",
+   "bytes": 149944,
+   "capture_ms": 3648
+  },
+  {
+   "id": "school-archetype-sheet-a101",
+   "input": "docs/renders/school-archetype-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/school-archetype-sheet-a101.png",
+   "sha256": "67d8b6cbfb718e14138ded32a8dc5771dd07cec3ab0f7bd331c25a78567a58ac",
+   "bytes": 214592,
+   "capture_ms": 3616
+  },
+  {
+   "id": "school-archetype-sheet-a201",
+   "input": "docs/renders/school-archetype-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/school-archetype-sheet-a201.png",
+   "sha256": "28d1e11d22468da30da744b9854ee1308ec88746a8799c6db40e1454dad5117f",
+   "bytes": 118142,
+   "capture_ms": 3676
+  },
+  {
+   "id": "school-archetype-sheet-a301",
+   "input": "docs/renders/school-archetype-sheet-a301.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/school-archetype-sheet-a301.png",
+   "sha256": "4d1a4b6e9053b5c269c909b3e5ae8ea587941d21c08d24e784796e8bfb058622",
+   "bytes": 261257,
+   "capture_ms": 3728
+  },
+  {
+   "id": "office-archetype-sheet-a101",
+   "input": "docs/renders/office-archetype-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-sheet-a101.png",
+   "sha256": "8a5f500f5017a927794caa4b57f4c32e6ceb307170acb45c70944df94a2df538",
+   "bytes": 262146,
+   "capture_ms": 3623
+  },
+  {
+   "id": "office-archetype-sheet-a201",
+   "input": "docs/renders/office-archetype-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-sheet-a201.png",
+   "sha256": "f15e01fd86bd555e99b4467a4865191ce5ea207676c204a65065781f0e24e67a",
+   "bytes": 279196,
+   "capture_ms": 3649
+  },
+  {
+   "id": "office-archetype-families-sheet-a101",
+   "input": "docs/renders/office-archetype-families-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-sheet-a101.png",
+   "sha256": "ad28c9f86d6621d2f72e49bac09f0a2e1d9f0255ae7cd4a8a63d688c66455dc5",
+   "bytes": 299385,
+   "capture_ms": 3315
+  },
+  {
+   "id": "office-archetype-families-sheet-a201",
+   "input": "docs/renders/office-archetype-families-sheet-a201.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-sheet-a201.png",
+   "sha256": "5463e4706f54bc31d0f763a9a2eddc433f38802a6fb933b8bac104458e56fa82",
+   "bytes": 210011,
+   "capture_ms": 3231
+  },
+  {
+   "id": "office-archetype-families-sheet-a301",
+   "input": "docs/renders/office-archetype-families-sheet-a301.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-sheet-a301.png",
+   "sha256": "da7bb719bc0dd472e2f8133d8155662e020c68f6d24e4c0f9f2dc762527046e0",
+   "bytes": 121716,
+   "capture_ms": 3279
+  },
+  {
+   "id": "office-archetype-families-materials-sheet-a101",
+   "input": "docs/renders/office-archetype-families-materials-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-materials-sheet-a101.png",
+   "sha256": "066b620e45294df0fe230bddfc803007a8372ef9f7d7002f314b016b4adf1507",
+   "bytes": 280682,
+   "capture_ms": 3145
+  },
+  {
+   "id": "office-archetype-families-materials-edited-sheet-a101",
+   "input": "docs/renders/office-archetype-families-materials-edited-sheet-a101.svg",
+   "viewport": "2245x1587",
+   "dpr": 1,
+   "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
+   "sha256": "59c38634a0d7b1a2de98ceb27f24e5ad1441ca8ebf503ea2a888b326429b24f8",
+   "bytes": 281559,
+   "capture_ms": 3137
+  },
+  {
+   "id": "archdetail-detail-sheet-a501",
+   "input": "docs/renders/archdetail-detail-sheet-a501.svg",
+   "viewport": "1587x1122",
+   "dpr": 1,
+   "png": "captures/archdetail-detail-sheet-a501.png",
+   "sha256": "a3e15bc38d6f6d3665e4884e686ebd40065d898e694d6bca462e36e1803d5c95",
+   "bytes": 138771,
+   "capture_ms": 3134
+  },
+  {
+   "id": "archdetail-detail-edited-sheet-a501",
+   "input": "docs/renders/archdetail-detail-edited-sheet-a501.svg",
+   "viewport": "1587x1122",
+   "dpr": 1,
+   "png": "captures/archdetail-detail-edited-sheet-a501.png",
+   "sha256": "f53bd38ac282f2a80e5607a74f1df40d063182c2e859405bad3bc78693ca8e77",
+   "bytes": 136237,
+   "capture_ms": 3143
+  }
+ ],
+ "checks": [
+  {
+   "id": "P9-14",
+   "requirement": "EV-H / P9-14 artifact byte identity",
+   "observed": "145 of 145 committed artifacts regenerate byte-identically",
+   "expected": "every committed render, sheet and schedule byte-identical to regeneration",
+   "tolerance": "exact bytes",
+   "result": "PASS",
+   "evidence": "report.json:regen_mismatches"
+  },
+  {
+   "id": "EV-H",
+   "requirement": "EV-H determinism",
+   "observed": "re-render of the A101 sheet and the instances schedule byte-identical: True",
+   "expected": "byte-identical",
+   "tolerance": "exact bytes",
+   "result": "PASS",
+   "evidence": "report.json:determinism"
+  },
+  {
+   "id": "P9-01",
+   "requirement": "EV-B / P9-01 / TY-1 / AC-8 header and text fit",
+   "observed": "worst measured text right overrun 0.00 px (none); 26823 texts measured; outside-canvas texts 0",
+   "expected": "zero text right edge beyond the canvas (<= 0.5 px)",
+   "tolerance": "0.5 px",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "EV-B-clearance",
+   "requirement": "EV-B text/text clearance",
+   "observed": "0 text/text box overlaps (>0.3 unit both axes)",
+   "expected": "0 overlaps",
+   "tolerance": "0.3 unit",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "TY-1",
+   "requirement": "TY-1 diagnostic type floor",
+   "observed": "minimum diagnostic/schedule text 10.00 px",
+   "expected": ">= 10 px",
+   "tolerance": "0 px",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "P9-02",
+   "requirement": "P9-02 / TY-3 sheet type floor",
+   "observed": "minimum sheet text 2.50 mm (docs/renders/ordinary-house-sheet-a101.svg); 2945 sheet texts",
+   "expected": ">= 2.5 mm",
+   "tolerance": "0 mm",
+   "result": "PASS",
+   "evidence": "metrics/text-fit.json"
+  },
+  {
+   "id": "EV-C-text",
+   "requirement": "EV-C / CO-1 text contrast",
+   "observed": "minimum text token contrast against its backgrounds 6.55:1",
+   "expected": ">= 4.5:1",
+   "tolerance": "0",
+   "result": "PASS",
+   "evidence": "metrics/contrast.json"
+  },
+  {
+   "id": "CO-2",
+   "requirement": "EV-C / CO-2 non-text structural contrast",
+   "observed": "minimum structural stroke contrast 3.00:1 over 4 structural colours (#20262C, #7B8590, #857F72, #8F897B)",
+   "expected": ">= 3:1",
+   "tolerance": "0",
+   "result": "PASS",
+   "evidence": "metrics/contrast.json"
+  },
+  {
+   "id": "P9-15",
+   "requirement": "P9-15 renderer fragment fidelity (A facet seams, B clip seams, C fill-seam weights)",
+   "observed": "ordinary-house elevation round timber column (x 487.46..494.88): 2 silhouette lines, 0 interior facet seams; ordinary-house axonometric at x=226.37: 1 ink line(s), 0 outside the 8.47 px source edge; fill-seam strokes at face weight: elevation True (69 polygons), sheet True (1716 polygons); min ink-vs-fill contrast 3.03:1; positive controls: facet seam True, clip stub True, light fill seam True",
+   "expected": "zero stroked facet seams inside the curved column (silhouettes only), zero stroked clip seams at the x=226.37 repro, fill seams at the face weight; positive controls flagged",
+   "tolerance": "0 / 0 / 0",
+   "result": "PASS",
+   "evidence": "metrics/fragment-fidelity.json"
+  },
+  {
+   "id": "P9-03",
+   "requirement": "P9-03 layer-band cuts",
+   "observed": "neutral-role polygon share in canonical plans/sections: ordinary-house-plan-ground 0.00% (7 fills), school-archetype-plan 0.00% (5 fills), office-archetype-plan-ground 0.00% (5 fills), office-archetype-families-plan-ground 0.00% (5 fills), office-archetype-families-materials-plan-ground 0.00% (5 fills), school-archetype-section-cross 0.00% (11 fills), office-archetype-section-y19m 17.34% (6 fills), office-archetype-section-x13m5 0.00% (12 fills), office-archetype-families-section-x13m5 0.00% (13 fills), office-archetype-families-section-y19m 2.84% (10 fills)",
+   "expected": "neutral share <= 5% in every canonical plan; >= 3 distinct fills in every plan and section",
+   "tolerance": "5%",
+   "result": "PASS",
+   "evidence": "metrics/layer-bands.json"
+  },
+  {
+   "id": "P9-06",
+   "requirement": "P9-06 / LW-5 dimension extension lines",
+   "observed": "witness lines = 2 x dimension labels with 0.18 mm / 0.6 px stroke and measured overshoot 2.0 mm / 4.0 px: ordinary-house-plan-ground.svg 4/4 over [4.0], ordinary-house-section-x6m.svg 2/2 over [4.0], school-archetype-plan.svg 4/4 over [4.0], ordinary-house-sheet-a101.svg 6/6 over [2.0], school-archetype-sheet-a101.svg 8/8 over [2.0]",
+   "expected": "two per dimension, gap 1.0-1.5 mm, overshoot 1.5-2.5 mm (2-3 px / 3-5 px)",
+   "tolerance": "0.5 mm / 1 px",
+   "result": "PASS",
+   "evidence": "metrics/extension-lines.json"
+  },
+  {
+   "id": "P9-08",
+   "requirement": "P9-08 opening storey column",
+   "observed": "text + schedule SVG + embedded A101 panel carry the storey column: ordinary-house 5 rows (5 claimed, 0 not claimed), office-archetype 121 rows (121 claimed, 0 not claimed), office-archetype-families 121 rows (121 claimed, 0 not claimed), school-archetype 57 rows (57 claimed, 0 not claimed); panel header True",
+   "expected": "storey column with declared level + elevation or not claimed; text rows = SVG rows",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/storey-column.json"
+  },
+  {
+   "id": "P9-09",
+   "requirement": "P9-09 titleblock vertical composition",
+   "observed": "largest empty vertical gap per sheet: ordinary-house a101 35.9 mm, hapco-house-26-4 a101 36.5 mm, hapco-house-26-4 a201 36.6 mm, school-archetype a101 35.9 mm, school-archetype a201 36.0 mm, school-archetype a301 41.3 mm, office-archetype a101 34.8 mm, office-archetype a201 35.5 mm, office-archetype-families a101 34.8 mm, office-archetype-families a201 35.5 mm, office-archetype-families a301 41.3 mm, office-archetype-families-materials a101 33.5 mm, office-archetype-families-materials-edited a101 33.5 mm, archdetail-detail a501 15.1 mm, archdetail-detail-edited a501 15.1 mm; legend bottom anchors: 410.0, 410.0, 410.0, 410.0, 410.0, None, 410.0, 410.0, 410.0, 410.0, None, 410.0, 410.0, 287.0, 287.0",
+   "expected": "<= 60 mm on A2 (60 x page_h / 420 on A3); legend bottom-anchored at page_h - 10 mm +/-0.1 mm; shared left margin",
+   "tolerance": "0.1 mm",
+   "result": "PASS",
+   "evidence": "metrics/titleblock.json"
+  },
+  {
+   "id": "P9-02-a3",
+   "requirement": "P9-02 / TY-3 A3 capture (420 x 297 mm): type floor, titleblock gap cap, legend anchor",
+   "observed": "ordinary-house-a3 viewBox A3, min font 2.50 mm (measured 2.50 mm), titleblock largest gap 17.0 mm (cap 42.4), legend bottom 287.0 mm, capture [1587, 1122]; school-archetype-a3 viewBox A3, min font 2.50 mm (measured 2.50 mm), titleblock largest gap 18.2 mm (cap 42.4), legend bottom 287.0 mm, capture [1587, 1122]; office-archetype-a3 viewBox A3, min font 2.50 mm (measured 2.50 mm), titleblock largest gap 17.6 mm (cap 42.4), legend bottom 287.0 mm, capture [1587, 1122]",
+   "expected": "three A3 sheets: viewBox 0 0 420 297; min text >= 2.5 mm (font-size and measured); titleblock largest gap <= 60 x 297/420 = 42.4 mm; legend bottom-anchored at 287.0 mm; text inside the canvas; Edge capture at 1587 x 1122",
+   "tolerance": "2.5 mm / 42.4 mm / 0.5 px",
+   "result": "PASS",
+   "evidence": "metrics/a3-capture.json"
+  },
+  {
+   "id": "P9-05",
+   "requirement": "P9-05 vector PDF",
+   "observed": "sheet PDFs: 15/15 page box = paper mm +/-0.1, 1 page, text = SVG text set, Title/Subject, no timestamps, byte-identical re-run; schedule PDFs: 19, page count = schedule pages, A2 box, text covered; raster parity at 150 dpi (3508 x 2480, WinRT rasterised at 300 dpi and box-filtered; text boxes masked for the declared Helvetica-vs-Segoe-UI font substitution): ordinary-house-sheet-a101 0.000%, school-archetype-sheet-a101 0.000%, office-archetype-families-sheet-a101 0.000%",
+   "expected": "page box = paper mm +/-0.1; one PDF page per sheet/schedule page; extracted text = SVG text; differing pixels <= 0.5% outside substituted-font glyph boxes; deterministic; metadata; no timestamps; no /Image",
+   "tolerance": "0.1 mm / 0.5% / exact bytes",
+   "result": "PASS",
+   "evidence": "metrics/pdf.json, metrics/pdf-parity.json"
+  },
+  {
+   "id": "P9-05-vector",
+   "requirement": "P9-05 vector-content equality with the SVG (DC brief rev 3): arcs, sweeps and element counts",
+   "observed": "15 sheet PDFs: 128 SVG arcs, 128 matched to a PDF stroked polyline, 0 missing, 0 wrong sweep (>7.5 deg), 0 wrong radius (>0.02 mm); max |sweep error| 0.01 deg; element counts (rect/line/polygon/circle/path) equal: True",
+   "expected": "every SVG arc has a matching PDF stroked polyline with the same endpoints, constant radius and exact sweep (<= 7.5 deg); PDF element counts equal the SVG element counts",
+   "tolerance": "0 missing / 0 wrong / 7.5 deg",
+   "result": "PASS",
+   "evidence": "metrics/pdf-vector-equality.json"
+  },
+  {
+   "id": "P9-07",
+   "requirement": "P9-07 paginated schedule sheets",
+   "observed": "19 schedules: fixed page frame (height = width * 420/594), page k of N once per page, totals once on the last page, every text-schedule row present exactly once; multi-page schedules: school-archetype-spaces 2 pages / 31 rows, school-archetype-openings 3 pages / 57 rows, school-archetype-takeoff 2 pages / 36 rows, office-archetype-spaces 5 pages / 119 rows, office-archetype-openings 5 pages / 121 rows, office-archetype-takeoff 9 pages / 239 rows, office-archetype-families-spaces 5 pages / 119 rows, office-archetype-families-openings 5 pages / 121 rows, office-archetype-families-takeoff 9 pages / 239 rows, office-archetype-families-types 2 pages / 39 rows, office-archetype-families-instances 18 pages / 479 rows",
+   "expected": "fixed page size; repeated header and register on every page; totals once; rows cover the source exactly once; page k of N; zero-row page explicit",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/pagination.json"
+  },
+  {
+   "id": "P9-10",
+   "requirement": "P9-10 / EV-F stress state matrix",
+   "observed": "14 states across 6 stress fixtures (empty, long names + CJK/emoji, 18 materials, missing claims, 121 openings, 5-12 mm layers): empty-building/schedule_svg=PASS, long-names/render=PASS, long-names/schedule_svg=PASS, long-names/schedule_pdf=PASS, many-materials/render=PASS, many-materials/schedule_svg=PASS, missing-claims/render=PASS, missing-claims/schedule_svg=PASS ...",
+   "expected": "each state passes for its output kind or fails typed (exit 1, typed message, no output file)",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/state-matrix.json"
+  },
+  {
+   "id": "P9-13",
+   "requirement": "P9-13 cross-output consistency sweep",
+   "observed": "fact ground-south-interior floor area 44.969 m2 equal across plain render tag, spaces schedule text, spaces schedule SVG, sheet A101 panel and extracted PDF text; register clause present on every output kind",
+   "expected": "the same fact equals across render caption, sheet, schedule text, schedule SVG and PDF",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/cross-output.json"
+  },
+  {
+   "id": "P9-12",
+   "requirement": "EV-E / P9-12 goldens",
+   "observed": "15 canonical sheet captures compared with the committed goldens; max differing px 0.0%",
+   "expected": "diff budget 0.10% at DPR 1 with per-channel tolerance 2",
+   "tolerance": "0.10%",
+   "result": "PASS",
+   "evidence": "metrics/goldens.json"
+  },
+  {
+   "id": "P9-11",
+   "requirement": "P9-11 greyscale proof",
+   "observed": "greyscale proof saved at docs/design-eval/phase9/greyscale-ordinary-house-a101.png; plan fills 7 colours, minimum luminance separation 0.0129",
+   "expected": "bands and fills distinguishable in greyscale (nearest two plan fills differ by >= 0.01 relative luminance; distinct hatch patterns back the palette)",
+   "tolerance": "0.01",
+   "result": "PASS",
+   "evidence": "metrics/greyscale.json"
+  },
+  {
+   "id": "P9-04",
+   "requirement": "P9-04 / CO-6 hatch",
+   "observed": "13 unique hatch signatures over the 16-slot palette (neutral none); hatch lines in 6 artifacts, clipped inside fill polygons, ink coverage <= 35%, vector only: ordinary-house-plan-ground 0.1%, school-archetype-plan 0.5%, office-archetype-plan-ground 0.7%, office-archetype-families-plan-ground 1.0%, ordinary-house-sheet-a101 0.6%, office-archetype-families-sheet-a101 0.5%",
+   "expected": "unique signatures; hatch clipped inside polygons; coverage <= 35%; vector only; legend swatch carries hatch",
+   "tolerance": "0.02 unit / 35%",
+   "result": "PASS",
+   "evidence": "metrics/hatch.json"
+  },
+  {
+   "id": "AD-M1",
+   "requirement": "AD-M1 external wall build-up: >= 6 named layers, true mm, outside -> inside",
+   "observed": "6 declared layers (render 18.0 mm, insulation-batt 100.0 mm, sheathing 12.0 mm, framing 80.0 mm, service-cavity 25.0 mm, gypsum 15.0 mm); drawn left-to-right order equals the declared outside -> inside order = True",
+   "expected": ">= 6 named layers with positive thickness, declared and drawn outside -> inside",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-M2",
+   "requirement": "AD-M2 roof build-up: >= 3 named layers meeting the wall at a junction",
+   "observed": "3 declared roof layers (roof-membrane 10.0 mm, roof-insulation 100.0 mm, concrete 140.0 mm); roof bottom y 72.90 mm, wall top y 72.90 mm; roof x 104.0..164.0 covers the wall thickness x 124.0..149.0 = True",
+   "expected": ">= 3 named roof layers; the roof bands meet the wall bands at a shared junction with the roof covering the wall thickness",
+   "tolerance": "0.01 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-M3",
+   "requirement": "AD-M3 base build-up: the wall meeting a floor slab, >= 2 named layers",
+   "observed": "3 declared floor layers (floor-screed 20.0 mm, floor-insulation 80.0 mm, concrete 150.0 mm); floor top y 222.90 mm, wall bottom y 222.90 mm; floor x 109.0..184.0 covers the wall thickness = True",
+   "expected": ">= 2 named floor layers; the floor bands meet the wall bands at a shared junction",
+   "tolerance": "0.01 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-M4",
+   "requirement": "AD-M4 >= 8 distinct named materials including an insulation layer",
+   "observed": "12 distinct materials used as layers (clear-glass, concrete, floor-insulation, floor-screed, framing, gypsum, insulation-batt, render, roof-insulation, roof-membrane, service-cavity, sheathing); all named = True; insulation: floor-insulation, insulation-batt, roof-insulation",
+   "expected": ">= 8 distinct materials with architectural names; at least one insulation layer",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-M5",
+   "requirement": "AD-M5 one opening in the layered wall shown in the same section; wall layers stop at the opening; placeholder pane",
+   "observed": "declared Window opening in wall-external 600 x 700 mm (sill 400 mm); drawn placeholder pane 2.4 x 70.0 mm at 1:10; 12 cut wall band polygons, every one clear of the opening band y 112.90..182.90 = True",
+   "expected": "opening declared in the layered wall; the wall cut bands stop at the opening; a placeholder pane spans the opening",
+   "tolerance": "0.01 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S1",
+   "requirement": "AD-S1 one fixed-size A3 sheet with border, margins and titleblock",
+   "observed": "SVG 420mm x 297mm, viewBox 0 0 420 297; 8 mm inset border = True; 128 mm titleblock column at x = 282 mm = True",
+   "expected": "A3 landscape 420 x 297 mm fixed size; border present; titleblock column present",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S2",
+   "requirement": "AD-S2 the 1:10 detail: a 100 mm layer measures 10 mm (+/-0.15 mm)",
+   "observed": "12 layer bands measured on the committed sheet at 1:10: render 1.80/1.80, insulation-batt 10.00/10.00, sheathing 1.20/1.20, framing 8.00/8.00, service-cavity 2.50/2.50, gypsum 1.50/1.50, roof-membrane 1.00/1.00, roof-insulation 10.00/10.00, concrete 14.00/14.00, floor-screed 2.00/2.00, floor-insulation 8.00/8.00, concrete 15.00/15.00; positive control: the measured insulation band 10.00 mm scaled x1.05 = 10.5 mm is flagged by the same predicate = True",
+   "expected": "every declared layer band measures its declared thickness x 0.1 mm within 0.15 mm; a 5 % perturbation of the measured band is rejected",
+   "tolerance": "0.15 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S3",
+   "requirement": "AD-S3 every cut layer a band of its true thickness and order, distinct fill or hatch per material, none neutral",
+   "observed": "12 distinct palette fills for 12 materials used; neutral fills among cut bands 0; 12 unique (hatch family, spacing class) signatures; hatch inside every hatched band wider than its spacing (the 1.0 mm roof-membrane band is thinner than its 1.15 mm spacing and carries fill only) and none in a fill-only band = True",
+   "expected": "one distinct fill/hatch signature per drawn material; no neutral band in the cut; bands in true thickness order",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S4",
+   "requirement": "AD-S4 the insulation layer is recognisable: own fill and hatch, named in the legend",
+   "observed": "insulation-batt fill #9C755F, #B07AA1, #D9B41F with 124 hatch lines inside its band; legend row: insulation-batt \u2014 100 mm",
+   "expected": "insulation layer has its own fill/hatch and its name in the material key",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S5",
+   "requirement": "AD-S5 lineweight hierarchy from one declared set: cut outline heaviest, visible face next, hatch and annotation lightest",
+   "observed": "stroke widths present 0.13 x 590, 0.18 x 116, 0.25 x 29, 0.35 x 49, 0.5 x 1; 48 cut outline lines at 0.35 mm; cut band fill seams [0.25]; annotation lines ['0.18']; hatch 0.13 mm",
+   "expected": "every stroke width in {0.13, 0.18, 0.25, 0.35, 0.50} mm; cut outline (0.35) > face (0.25) > annotation (0.18) > hatch (0.13)",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S6",
+   "requirement": "AD-S6 >= 6 dimension strings equal to the model values at printed precision, each with extension lines",
+   "observed": "10 dimension labels printed: 0.012 m, 0.015 m, 0.018 m, 0.025 m, 0.080 m, 0.100 m, 0.250 m, 0.250 m, 0.250 m, 0.700 m; equal to the model multiset 0.012 m, 0.015 m, 0.018 m, 0.025 m, 0.080 m, 0.100 m, 0.250 m, 0.250 m, 0.250 m, 0.700 m at 3 decimals = True; 20 witness lines (2 per dimension, 0.18 mm, perpendicular) = True",
+   "expected": ">= 6 dimension strings incl. overall wall thickness, every layer thickness and the opening height; each equals the model value; two witness lines per dimension",
+   "tolerance": "exact / 1e-6",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S6a",
+   "requirement": "AD-S6a every dimension label is centred on its own span (<= 0.5 mm); a label one span over is flagged",
+   "observed": "detail sheet: 10 labels, 10 dimension lines, every label centre within 0.380 mm of its own span centre = True; edited sheet = True; positive control (0.012 m label moved -5.6 mm onto the 0.100 m span) flagged = True",
+   "expected": "each ann-dim label centre equals its own dimension span centre within 0.5 mm, one-to-one, on both detail sheets",
+   "tolerance": "0.5 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S6b",
+   "requirement": "AD-S6b no ann-dim / ann-leader text box is crossed by a witness, dimension or tick line",
+   "observed": "66 regenerated SVGs scanned (all renders, all sheets, both detail sheets): 147 annotation label boxes, 0 ink crossings (witness / dimension / tick lines, text box from the conservative em width); positive control (a label printed over a witness line) flagged = True",
+   "expected": "zero intersections between any ann-dim/ann-leader label box and any ann-witness, dimension-line or tick segment in every regenerated SVG",
+   "tolerance": "0.01 mm / 0.01 mm",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S7",
+   "requirement": "AD-S7 >= 1 leader note per material layer visible in the cut, attached to that layer",
+   "observed": "13 leader notes printed for 13 material layers visible in the cut (wall 6, roof 3, floor 3, pane 1); text = declared text + evaluated thickness = True; 13 of 13 notes carry a leader line from an anchor inside that layer band to the label",
+   "expected": "one leader note per cut material layer, anchored on that layer, no note floating without its leader",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S8",
+   "requirement": "AD-S8 material key naming every material shown with its fill swatch",
+   "observed": "12 key rows for 12 materials drawn; every drawn material has a row whose swatch fill equals its band fill = True; rows: render \u2014 18 mm, insulation-batt \u2014 100 mm, sheathing \u2014 12 mm, framing \u2014 80 mm, service-cavity \u2014 25 mm, gypsum \u2014 15 mm, roof-membrane \u2014 10 mm, roof-insulation \u2014 100 mm, concrete, floor-screed \u2014 20 mm, floor-insulation \u2014 80 mm, clear-glass \u2014 24 mm",
+   "expected": "every material drawn in the sheet appears in the key with a matching swatch",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S9",
+   "requirement": "AD-S9 titleblock carries title, sheet id, scale, paper size, revision, date or undated, model digest and the honesty register line",
+   "observed": "fields sheet_id=True, title=True, scale=True, paper=True, revision=True, date_or_undated=True, no_invented_date=True, digest=True, register=True, honesty_nominal=True; paper \"A3 \u2014 420 x 297 mm landscape\"; revision \"A\"; date \"undated\"; digest ff82289109f3",
+   "expected": "every required titleblock field present; paper A3; revision A; date or the word undated; digest printed; nominal, not a survey",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S10",
+   "requirement": "AD-S10 sheet text >= 2.5 mm on paper and no labels collide",
+   "observed": "69 texts measured in Edge: min font 2.50 mm; text/text overlaps 0; annotation labels overlapping the drawn geometry box 0",
+   "expected": "measured min text >= 2.5 mm; zero text overlaps; zero labels over geometry",
+   "tolerance": "0.3 mm overlap floor",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-S11",
+   "requirement": "AD-S11 a vector PDF of the detail sheet at the stated paper size, one page",
+   "observed": "PDF page box 420.00 x 297.00 mm, 1 page, extracted word multiset equals the SVG text = True, vector only = True",
+   "expected": "one-page vector PDF at 420 x 297 mm with the same text as the SVG",
+   "tolerance": "0.1 mm / exact words",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-E1",
+   "requirement": "AD-E1 the sheet comes from the model by one CLI command; regeneration is byte-identical",
+   "observed": "committed sheet == regenerated bytes = True; a second sheet run byte-identical = True; the example generator reproduces the committed .scarpa binary = True",
+   "expected": "fixture .scarpa = generator output; one `scarpa sheet` command; byte-identical re-run",
+   "tolerance": "exact bytes",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "AD-E2",
+   "requirement": "AD-E2 one layer thickness edit changes that band, its dimension and the legend and nothing else",
+   "observed": "model diff: /entities/geometry/1/value/source/tree/nodes/0/operation/Extrusion/rectangle/max/y_um 250000 -> 270000; /entities/geometry/1/value/source/tree/nodes/1/operation/Extrusion/rectangle/max/y_um 250000 -> 270000; /entities/material_stacks/1/value/layers/1/base/thickness_um 100000 -> 120000; insulation band [10.0, 10.0] -> [12.0, 12.0] mm; printed dimensions added [('0.120 m', 1), ('0.270 m', 1)] removed [('0.100 m', 1), ('0.250 m', 1)]; leader notes added [('Mineral-wool batt insulation \u2014 120 mm', 1)] removed [('Mineral-wool batt insulation \u2014 100 mm', 1)]; other band widths unchanged = True; legend insulation row 100 -> 120 mm",
+   "expected": "exactly the edited layer thickness and the coupled wall depth change in the model; the band width, its layer and total dimensions, the leader note and the legend row change; every other layer band, dimension, note and legend row is unchanged",
+   "tolerance": "0.02 mm / exact labels",
+   "result": "PASS",
+   "evidence": "metrics/ad-benchmark.json"
+  },
+  {
+   "id": "P10-CLI",
+   "requirement": "P10 / contract \u00a71 CLI surface: exit codes, state errors, sidecar defaults, adapter probe, typed failure with no partial files",
+   "observed": "21 of 21 CLI cases matched the contract (exit code, stderr wording, files written/absent); adapter probe: 3 DX12 adapter(s)",
+   "expected": "usage/state errors exit 2 writing nothing; a valid capture exits 0 writing PNG + 3 sidecars; a missing building exits 1 typed writing nothing; `--adapter-probe` exits 0 listing adapters; window/script usage errors exit 2; the scripted mode itself is P10-15",
+   "tolerance": "exact exit codes and substrings",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:cli"
+  },
+  {
+   "id": "P10-15",
+   "requirement": "P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (--adapter cpu WARP): raw window events in, per-step observers out (canonical state JSON, measured layout, pick, event log, offscreen shot + scarpa.view.shot/1 sidecar saying presented: false); two runs byte-identical; async hover pick resolves one frame later \u2014 `sync_waits` 0 (synchronous readback waits: 0 by construction on the product path, the counter is not incremented there) with the pacing waits counted in `fence_waits` (>= frames_used - 1) and the picks resolved within the budget; focused scenarios (orbit-drag, zoom-at-cursor, fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, focus, resize, close) pass \u2014 including the legend shielding hover and wheel, the tooltip never overlapping the open legend, the viewport rect constant across open/hover/selection/pointer moves (narrow two-row status bar), the post-selection pick cast against the drawn viewport (hover_agree true), the focus ring and the legend-toggle role/name; a tampered expect fails closed with exit 1 naming the step and writes nothing",
+   "observed": "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 48927, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 49088, 'files': 24}]; byte-identical True; smoke summary {'frames_used': 36, 'sync_waits': 0, 'fence_waits': 35, 'picks_requested': 8, 'picks_resolved': 7, 'closed': True, 'steps': 26, 'expects_checked': 15}; focused scenarios exit codes {'orbit-drag': 0, 'zoom-at-cursor': 0, 'fit-reset': 0, 'toggle-projection': 0, 'hover-pick': 0, 'click-select': 0, 'legend-toggle': 0, 'focus': 0, 'resize': 0, 'close': 0}; tampered control {'exit': 1, 'files': 0}; problems []",
+   "expected": "exit 0 on every scenario; observers complete; byte-identical repeated runs; tampered expect exit 1, no artefacts",
+   "tolerance": "exact",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:scripted"
+  },
+  {
+   "id": "P10-01",
+   "requirement": "P10-01 chrome layout: texts inside regions (0 px overrun on measured boxes), no overlaps, font floors, weights, hit targets >= 24x24, 8 px grid, text >= 4.5:1, swatch 14x14 + keyline >= 3:1, rendered glyph ink inside every measured rect, glyph_missing == 0 on every run (per-glyph fallback chain)",
+   "observed": "20 layouts checked (0 layout problems, 0 with missing ink or missing glyphs); measured boxes are renderer font metrics (fontdue Segoe UI + per-glyph fallback); positive controls: text pushed out of its region + white keyline flagged=True, text rect moved off its ink flagged=True, glyph_missing > 0 flagged=True",
+   "expected": "zero layout problems, every non-empty text shows ink inside its measured rect, and every code point resolved to a real glyph (0 missing); controls flagged",
+   "tolerance": "0 px overrun; 4.5:1 text, 3:1 keyline; 24x24 targets; 0 missing glyphs",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-01"
+  },
+  {
+   "id": "P10-02",
+   "requirement": "P10-02 camera invariants: 0.25 deg/px orbit, +/-89 pitch clamp, cursor-anchored zoom <= 1 px drift, 1:1 pan, ortho<->persp pivot, fit-all 10 % margin, <= 180 ms interruptible transitions, reduced motion \u2014 unit tests + state captures",
+   "observed": "hover world->px agrees within 0.01 px; fit corners inside margins (nearest 0.000 px); x10 zoom exact; S12 midpoint matches smoothstep lerp; 9/9 camera/session unit tests present (miss []); controls: 1 deg yaw nudge flagged=True, 0.9x fit flagged=True, anchor-disabled + pitch-clamp controls present=True",
+   "expected": "camera unit tests + state captures verify every invariant; controls flagged",
+   "tolerance": "0.01 px projection; 1.0 px margin; 1e-4 camera fields",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-02"
+  },
+  {
+   "id": "P10-03",
+   "requirement": "P10-03 performance: --frames 120 (10 warm-up excluded), p95 <= 16.7 ms at 1600x1000 DPR 1 on S1/S4/S6, adapter recorded, big fixture p50/p95 reported, load_to_first_frame_ms recorded",
+   "observed": "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.496 / p95 0.979 ms, S4 p50 0.275 / p95 0.473 ms, S6 p50 0.525 / p95 0.909 ms; big fixture B1 p50 0.456 / p95 0.952 ms (reported); load_to_first_frame_ms S1 1965.0 ms; control (p95 predicate on a synthetic list) flagged=True",
+   "expected": "S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter; big fixture p50/p95 reported truthfully; loads recorded; control flagged",
+   "tolerance": "16.7 ms p95; 120 frames",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:perf"
+  },
+  {
+   "id": "P10-04",
+   "requirement": "P10-04 depth order, palette, adapter parity: >= 100 non-edge grid samples (ortho S1/S4 + perspective S2) show the nearest face colour within +/-2 per channel (edge AA blends of the same colour recorded separately, chrome-occluded samples skipped); >= 20 interior samples per material equal the Scene palette hex +/-2; WARP-vs-GPU parity <= 0.5 % of pixels over channel diff 8; controls: +/-2 tolerance, wrong-face colour flagged",
+   "observed": "361 non-edge samples compared with the expected nearest material colour: 0 problems (2 same-colour edge blends, 0 under chrome); grid per-material (S1): {'concrete': '181/182', 'clear-glass': '63/64', 'precast-concrete': '17/17'}; palette interior pixels for 11 drawn materials across S1/S2/S4/S8 (min 456 px, all within +/-2), not drawn in these views: []; problems: []; parity: S1-idle-ortho-office 0.038%, S2-idle-persp-house 0.029%, S4-section-clip-house 0.000%, S6-selected-single-office 0.038%, E1-elevation-minus-x-office 0.000%; controls: tolerance predicate ok=True, tampered colour flagged=True",
+   "expected": "every non-edge sample pixel equals the CPU hit colour +/-2 (or a same-colour edge blend); every scene material has >= 20 interior samples all matching; cross-adapter parity within 0.5 %; controls flagged",
+   "tolerance": "+/-2 per channel; 0 wrong-face; 0.5 % parity",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-04"
+  },
+  {
+   "id": "P10-05",
+   "requirement": "P10-05 picking: every non-edge sample agrees gpu == cpu (32x20 grid, >= 640 samples per capture); every id exists in the Scene visible set; manifest pick == tooltip == cursor; highlight confined to the element (+1 px); hover != selected in more than hue; multi-select count; control: 2 px shift fails",
+   "observed": "20 captures x 640 samples: 11263 non-edge samples, 11263 agreed (gpu id buffer vs Blood ray cast), 0 problems; S5 highlight: 1596 differing viewport pixels, 1574 within the picked element colour mask + 1 px (98.6 %), 0 outside mask + 2 px (outline half-width 1 px + AA); hover vs selected luminance 0.204 / 0.075; control (camera panned 2 px): shifted GPU id buffer disagrees with the original S1 CPU truth on 9 of 640 samples (1.4 % -> below threshold=True)",
+   "expected": "gpu == cpu on every non-edge sample; ids exist; hover pick and highlight agree (all differing pixels within the element mask + 2 px, the 2 px outline half-width + AA); hover and selected differ in luminance, outline width and text; shift control flagged",
+   "tolerance": "exact identity; +2 px (outline half + AA); ratio reported",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-05"
+  },
+  {
+   "id": "P10-06",
+   "requirement": "P10-06 legend: swatch count == Scene materials, canonical order, fill == Scene palette, hatch signature, keyline >= 3:1, label verbatim, 18-material fixture complete, collapsed chip count, open overlay on the right edge 264 px wide at content height (header + shown rows x row pitch + 8 px pad, clamped to the viewport inset), hidden on every state with no loaded materials (S10 empty, S11 error, L1 loading, E2 empty: no legend region, no chip, no legend.* text, 0 swatches)",
+   "observed": "15 legend states open + 1 collapsed + hidden (no region, no chip, 0 swatches) on every state with no loaded materials; 0 problems; S8: 18 swatches for 18 materials; S14: 60-char id verbatim over 2 wrapped lines; legend-region goldens: 16 checked (0 problems); positive controls flagged=True (swatch fill != Scene palette=True, swatch hatch signature=True, swatch keyline contrast=True, label not verbatim=True, collapsed chip count=True, collapsed legend still lists swatches=True, missing swatch=True, legend panel width != 264 px=True, single-line row pitch != 20 px (S8 row 1 moved 1 px)=True, wrapped row pitch != 36 px (S14 rows squeezed to 20 px)=True, hidden legend region injected into S10=True) + legend crop tamper=True",
+   "expected": "open legend: one 14x14 swatch per Scene material in canonical order (20 px row pitch, 36 px rows when a label wraps), 264 px wide panel at content height (clamped to the viewport inset), fill == Scene palette, hatch == declared signature, ink keyline >= 3:1, label verbatim; collapsed: `Materials (n)` chip and no swatches; hidden with no loaded materials (S10, S11, L1, E2: no legend region at all); legend-region pixels pinned exactly; controls flagged",
+   "tolerance": "exact match; 18 of 18; <= 2 wrapped lines; contrast >= 3:1",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-06"
+  },
+  {
+   "id": "P10-07",
+   "requirement": "P10-07 state matrix: S1-S13 (+E1 elevation:-x, E2 empty long-names) captured and committed as PNG goldens; S10 empty shows identity + why-empty with non-background pixels; S11 error names model/reason/remedy in rendered pixels on a backing band with NO model pixels; E2 long name wraps <= 2 lines not truncated; loading shows progress; all text passes P10-01",
+   "observed": "S states: 15; 0 problems; S10 empty viewport non-background pixels present; S11 error text rendered on the error-band with 0 model-coloured pixels in the viewport; E2 long name wrapped to 2 lines; positive controls: empty state with viewport texts stripped flagged=True, model drawn under an error message flagged=True",
+   "expected": "every S state has a real PNG capture and the three state messages complete; control flagged",
+   "tolerance": "exact text/role/contrast; PNG pixels",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-07"
+  },
+  {
+   "id": "P10-08",
+   "requirement": "P10-08 provenance/status: model id + 12-hex design prefix + Scene register clause verbatim in the top strip; view label == CLI token; units m; cursor coords 3 dp == CPU pick world_m; selection summary",
+   "observed": "20 states: top strip identity, prefix 5fe6c2ea5e38, register clause verbatim, view token, units m, selection summary all present; S5 cursor 3 dp == pick world_m; positive control (register removed) flagged=True",
+   "expected": "every capture carries the model id, the 12-hex prefix and the Scene register clause verbatim; status values agree with the CPU truth; control flagged",
+   "tolerance": "0.001 m coords; exact strings",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-08"
+  },
+  {
+   "id": "P10-09",
+   "requirement": "P10-09 determinism and goldens: two runs of the same capture command give byte-identical stable manifest, layout and picks, and byte-identical PNG on WARP; PNG + manifest + layout goldens committed for S1-S13 under docs/design-eval/goldens/viewer/; changed-golden budget <= 0.10 % pixels at per-channel tolerance 2; control: 1 deg camera move exceeds the budget",
+   "observed": "20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)",
+   "expected": "stable manifest/layout/picks byte-identical across runs; PNG byte-identical on the recorded adapter; goldens within 0.10 % budget; 1 deg control exceeds it",
+   "tolerance": "exact bytes; 0.10 % pixels, tolerance 2",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-09"
+  },
+  {
+   "id": "P10-10",
+   "requirement": "P10-10 greyscale / not colour-only: greyscale conversions of S4/S5/S6 keep hover, selected and clip distinguishable (luminance, outline width, text label); indicator pixels present in the captures; contrast >= 3:1",
+   "observed": "hover 3.57:1 / selected 7.25:1 / clip 4.92:1 on the field; hover luminance 0.2039 vs selected 0.0750; outline widths hover 2 px vs selected 3 px; greyscale PNGs written (S4-section-clip-house: 1567 px, S5-hover-office: 42 px, S6-selected-single-office: 135 px); greyscale contrast {'S4-section-clip-house': 2.8, 'S5-hover-office': 2.05, 'S6-selected-single-office': 3.81}; text labels hover:/selection:/clip: present; positive control (field colour as an indicator) flagged=True",
+   "expected": "indicator tokens >= 3:1 on colour and in greyscale, hover and selected differ in luminance, outline width and text labels; greyscale evidence PNGs saved; control flagged",
+   "tolerance": "3:1; 0.05 luminance; 2 vs 3 px outline",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-10"
+  },
+  {
+   "id": "P10-11",
+   "requirement": "P10-11 section clip pixels: S4 cut cap pixels equal the Scene cut material colours +/-2, neutral share <= 5 %, clip_active + plane text in the layout, no clip on other states, typed no-visible-geometry message; control: clip text removed flagged",
+   "observed": "S4 cut-cap samples 3 (neutral share 0.00 %, materials {'concrete': 3}); clip plane text \"clip: x = 6.000 m, keep negative\"; 0 picks beyond x = 6 m; empty-clip message: cut plane leaves no visible geometry for this view; positive control (clip text removed) flagged=True",
+   "expected": "cut-cap pixels agree with the Scene cut data; clip layout and kept-side truth agree; typed message present; control flagged",
+   "tolerance": "1e-3 m plane; +/-2 colour",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-11"
+  },
+  {
+   "id": "P10-12",
+   "requirement": "P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %); declared culling threshold only < 1 px2 (nothing culled in this build); p50/p95 recorded on the big fixture (steady state --frames 120, 10 warm-up excluded, and the single-frame golden run reported separately as a cold first frame); controls: 0.9x fit and 10 % dropped samples flagged",
+   "observed": "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 26, 'instanced_types': 11, 'instanced_visible_instances': 728, 'instanced_draws': 22}; B1 steady state (--frames 120, 10 warm-up excluded, GPU NVIDIA GeForce RTX 4050 Laptop GPU) p50 0.456 / p95 0.952 ms; B1 cold first frame (single-frame golden run, pipeline warm-up included) p50 1110.78 ms; B2 ortho height 6.119213 m (= B1/10); cull threshold declared 1 px2, items culled 0; positive controls: 0.9x fit flagged=True, 10 % dropped agreement flagged=True",
+   "expected": "fit margins, zoom ratio, counts and >= 99 % GPU sample agreement pass; steady-state and cold-first-frame p50/p95 both recorded and labelled; controls flagged",
+   "tolerance": "1.0 px margin; exact ratio; 99 % agreement",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-12"
+  },
+  {
+   "id": "P10-13",
+   "requirement": "P10-13 hover pick latency (RQ-142) \u2014 bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hover pick <= 1 frame (16.7 ms) at 1M triangles, async readback from the previous frame, zero blocking readback waits; scope: the bench mechanism of RQ-142 \u2014 the product hover path is the window loop running the same picker (`sync_waits` 0, one-frame latency; P10-15) and the capture path still reads picks synchronously; control flags a synchronous readback; CPU pick agreement 100 % non-edge (P10-05) and goldens byte-identical on --adapter cpu (P10-09)",
+   "observed": "bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue, not a readback wait); pick latency p50 4.844 / p95 6.027 ms over 119 resolved picks (picked id 41761, 119 non-zero), latency 1 frame(s) max (`pick_latency_frames_max`, the max of wait_frames); frame p50 4.835 / p95 6.019 ms; 0 blocking readback waits on the async path (sync_readback_count 0); control (sync readback) blocking waits 130 -> flagged=True; product hover path: the window loop runs the same picker (P10-15)",
+   "expected": "bench mechanism PASS; the product window loop runs the same picker (P10-15): pick latency <= 16.7 ms and <= 1 frame (max); zero synchronous readback waits (0 blocking readback waits, one frame-fence wait per frame); control with blocking readback flagged",
+   "tolerance": "<= 16.7 ms; <= 1 frame (max of wait_frames); zero synchronous readback waits (one frame-fence wait per frame is pacing, not a readback wait); control flagged",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-13"
+  },
+  {
+   "id": "P10-14",
+   "requirement": "P10-14 linework-card-v1 (RQ-172): synthetic linework card (four ISO pen weights 0.13/0.18/0.25/0.35 mm at 1:100 => 0.491/0.680/0.945/1.323 px at 96 dpi DPR 1; straight strokes, circular arcs, 45 deg single hatch and 90 deg cross hatch; hatch faces hard-edged \u2014 stated limit) rendered on WARP through the viewer DLL bench mode linework with single-pass analytic fragment-shader coverage (no history, sample_count 1) and compared against the Rust f64 CPU supersampled reference (N = 128, 16 384 samples/px); coverage error |cov_gpu - cov_ref| * line_width_px <= 0.5 px over ALL compared pixels; channel error <= 2/255 with \u00b11 px around hatch polygon boundaries excluded; positive controls 4x hardware MSAA (flat alpha 1) and 1-bit quantised coverage both flagged; WARP golden linework-card-v1.png within the <= 0.10 % / tol 2 budget; two WARP runs byte-identical",
+   "observed": "linework card [720, 480] Microsoft Basic Render Driver (dx12, cpu), 1 DPR 1, N=128: 0.13 mm (0.491 px): cov 0.0034 px / ch 1, 0.18 mm (0.680 px): cov 0.0037 px / ch 1, 0.25 mm (0.945 px): cov 0.0051 px / ch 1, 0.35 mm (1.323 px): cov 0.0075 px / ch 1; overall cov 0.0075 px (all px) / ch 1 (polygon edges excluded), compared 64080 px, excluded 2880; controls: defect flagged=True (cov 0.6621 px / ch 110); msaa_only flagged=True (cov 0.3196 px / ch 80); golden changed 0 px (0.0000 %) deterministic_png=True; 0 problems",
+   "expected": "every weight coverage error <= 0.5 px (all compared pixels, AA edge pixels included) and channel error <= 2/255 (polygon-boundary pixels excluded); msaa_only and defect controls flagged; golden within 0.10 % at tol 2; repeat run byte-identical",
+   "tolerance": "<= 0.5 px coverage; <= 2/255 channel; 0.10 % golden budget, tol 2",
+   "result": "PASS",
+   "evidence": "metrics/viewer.json:P10-14"
+  }
+ ],
+ "regen_mismatches": [],
+ "pixel_diffs": [
+  {
+   "golden": "ordinary-house-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "hapco-house-26-4-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "hapco-house-26-4-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "school-archetype-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "school-archetype-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "school-archetype-sheet-a301",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-sheet-a201",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-sheet-a301",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-materials-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "office-archetype-families-materials-edited-sheet-a101",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "archdetail-detail-sheet-a501",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  },
+  {
+   "golden": "archdetail-detail-edited-sheet-a501",
+   "differing_px": 0,
+   "pct": 0.0,
+   "boxes": [],
+   "result": "PASS"
+  }
+ ],
+ "goldens_changed": [],
+ "state_matrix": [],
+ "waivers": [],
+ "states": [
+  {
+   "id": "S1-idle-ortho-office",
+   "role": "S1",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S1-idle-ortho-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 14,
+   "layout_regions": 4,
+   "swatches": 7,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "ceb02e7b7c1c4f9a754ad01d7fd82385cf922e9eb30cdad85a385e6180347f8c",
+   "png_bytes": 61910,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4260,
+   "frame_p50_ms": 1133.155,
+   "frame_p95_ms": 1133.155
+  },
+  {
+   "id": "S2-idle-persp-house",
+   "role": "S2",
+   "building": "examples/ordinary-house.scarpa.json",
+   "state": "examples/design-eval/viewer/S2-idle-persp-house.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 644,
+   "triangles": 911,
+   "layout_texts": 16,
+   "layout_regions": 4,
+   "swatches": 9,
+   "picks_hits": 77,
+   "picks_edges": 23,
+   "picks_agree": 617,
+   "picks_non_edge": 617,
+   "captured_png": true,
+   "png_sha256": "13daac151ef46a631df888489630565295c23a198088f22e30e221fa350e17f4",
+   "png_bytes": 73418,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 5497,
+   "frame_p50_ms": 1022.785,
+   "frame_p95_ms": 1022.785
+  },
+  {
+   "id": "S3-zoom-top-house",
+   "role": "S3",
+   "building": "examples/ordinary-house.scarpa.json",
+   "state": "examples/design-eval/viewer/S3-zoom-top-house.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 434,
+   "triangles": 493,
+   "layout_texts": 16,
+   "layout_regions": 4,
+   "swatches": 9,
+   "picks_hits": 482,
+   "picks_edges": 89,
+   "picks_agree": 551,
+   "picks_non_edge": 551,
+   "captured_png": true,
+   "png_sha256": "8bae3dd2b20a6e1b0af1e83033946ff2855701ac3b5539e097e7e41c71ad6279",
+   "png_bytes": 41011,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 6171,
+   "frame_p50_ms": 1038.593,
+   "frame_p95_ms": 1038.593
+  },
+  {
+   "id": "S4-section-clip-house",
+   "role": "S4",
+   "building": "examples/ordinary-house.scarpa.json",
+   "state": "examples/design-eval/viewer/S4-section-clip-house.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 99,
+   "triangles": 196,
+   "layout_texts": 17,
+   "layout_regions": 5,
+   "swatches": 9,
+   "picks_hits": 24,
+   "picks_edges": 26,
+   "picks_agree": 614,
+   "picks_non_edge": 614,
+   "captured_png": true,
+   "png_sha256": "c9b74c086565a4ebcaaf36ef952a29fd90eb5b653a1285d4fa183b768d25ffb9",
+   "png_bytes": 65719,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4527,
+   "frame_p50_ms": 1082.483,
+   "frame_p95_ms": 1082.483
+  },
+  {
+   "id": "S5-hover-office",
+   "role": "S5",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S5-hover-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 18,
+   "layout_regions": 5,
+   "swatches": 7,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "43da3a0c6af16aac30eabb4c9ef8e2c88217f4a3a1af10ca95e86df5c50c024b",
+   "png_bytes": 69796,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 5646,
+   "frame_p50_ms": 2037.41,
+   "frame_p95_ms": 2037.41
+  },
+  {
+   "id": "S6-selected-single-office",
+   "role": "S6",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S6-selected-single-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 18,
+   "layout_regions": 5,
+   "swatches": 7,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "2531309ea933cfe5511662b7001b9d0969fbb7fcdec0b7ab8ccedea0e16d4517",
+   "png_bytes": 70273,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4234,
+   "frame_p50_ms": 996.109,
+   "frame_p95_ms": 996.109
+  },
+  {
+   "id": "S7-multiselect-office",
+   "role": "S7",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S7-multiselect-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 18,
+   "layout_regions": 5,
+   "swatches": 7,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "41a72a04e22fbae677872ea09ef5cb6d1ae9ab64efa60f7957cd2cd51a56e3f3",
+   "png_bytes": 72474,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4102,
+   "frame_p50_ms": 973.472,
+   "frame_p95_ms": 973.472
+  },
+  {
+   "id": "S8-legend-open-many-materials",
+   "role": "S8",
+   "building": "examples/design-eval/many-materials.scarpa.json",
+   "state": "examples/design-eval/viewer/S8-legend-open-many-materials.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 644,
+   "triangles": 911,
+   "layout_texts": 25,
+   "layout_regions": 4,
+   "swatches": 18,
+   "picks_hits": 183,
+   "picks_edges": 43,
+   "picks_agree": 597,
+   "picks_non_edge": 597,
+   "captured_png": true,
+   "png_sha256": "240b2193fc4be8a9cbdf62f5cb11828a6781da51252cd8dc0bf148ac87aab6e4",
+   "png_bytes": 61796,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4053,
+   "frame_p50_ms": 862.607,
+   "frame_p95_ms": 862.607
+  },
+  {
+   "id": "S9-legend-collapsed-many-materials",
+   "role": "S9",
+   "building": "examples/design-eval/many-materials.scarpa.json",
+   "state": "examples/design-eval/viewer/S9-legend-collapsed-many-materials.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 644,
+   "triangles": 911,
+   "layout_texts": 6,
+   "layout_regions": 4,
+   "swatches": 0,
+   "picks_hits": 183,
+   "picks_edges": 43,
+   "picks_agree": 597,
+   "picks_non_edge": 597,
+   "captured_png": true,
+   "png_sha256": "cb83ae5175e388aa416e7d56bf98e69a86d39b8e7b75e3cd1dbc79b376f59759",
+   "png_bytes": 37173,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4102,
+   "frame_p50_ms": 828.303,
+   "frame_p95_ms": 828.303
+  },
+  {
+   "id": "S10-empty-building",
+   "role": "S10",
+   "building": "examples/design-eval/empty-building.scarpa.json",
+   "state": "examples/design-eval/viewer/S10-empty-building.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 0,
+   "triangles": 0,
+   "layout_texts": 7,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 0,
+   "picks_edges": 0,
+   "picks_agree": 640,
+   "picks_non_edge": 640,
+   "captured_png": true,
+   "png_sha256": "916de005432b7e3dc770f3743a1378ca4b3b9e9dccfffc183761929684279b1e",
+   "png_bytes": 26953,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4084,
+   "frame_p50_ms": 817.259,
+   "frame_p95_ms": 817.259
+  },
+  {
+   "id": "S11-error-state-house",
+   "role": "S11",
+   "building": "examples/ordinary-house.scarpa.json",
+   "state": "examples/design-eval/viewer/S11-error-state-house.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 0,
+   "triangles": 0,
+   "layout_texts": 6,
+   "layout_regions": 4,
+   "swatches": 0,
+   "picks_hits": 0,
+   "picks_edges": 0,
+   "picks_agree": 640,
+   "picks_non_edge": 640,
+   "captured_png": true,
+   "png_sha256": "a21c944751dcf5a27179f1b4df9d2b34ede8085e9d1ea2a69cb391d71ace0cea",
+   "png_bytes": 25542,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4236,
+   "frame_p50_ms": 788.664,
+   "frame_p95_ms": 788.664
+  },
+  {
+   "id": "S12-motion-mid-long-names",
+   "role": "S12",
+   "building": "examples/design-eval/long-names.scarpa.json",
+   "state": "examples/design-eval/viewer/S12-motion-mid-long-names.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 644,
+   "triangles": 911,
+   "layout_texts": 16,
+   "layout_regions": 4,
+   "swatches": 9,
+   "picks_hits": 100,
+   "picks_edges": 33,
+   "picks_agree": 607,
+   "picks_non_edge": 607,
+   "captured_png": true,
+   "png_sha256": "8be6acdff5db0c7f8e2fa57e09bc4905c544002a268f24bae22082adf39df524",
+   "png_bytes": 64656,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 3998,
+   "frame_p50_ms": 814.772,
+   "frame_p95_ms": 814.772
+  },
+  {
+   "id": "S13-dpr2-s1-idle-ortho-office",
+   "role": "S13",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S13-dpr2-s1-idle-ortho-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 2,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 14,
+   "layout_regions": 4,
+   "swatches": 7,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "d0acc7be2bba924a1f855f53fb590566ea9a6245ea6bf3c9afb7b528b912eb96",
+   "png_bytes": 145492,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4207,
+   "frame_p50_ms": 1240.164,
+   "frame_p95_ms": 1240.164
+  },
+  {
+   "id": "S13-dpr2-s6-selected-single-office",
+   "role": "S13",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/S13-dpr2-s6-selected-single-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 2,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 18,
+   "layout_regions": 5,
+   "swatches": 7,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "f0ee196c887aeecd6fbb2b8c96df474fc58c8d9957a5dc7b6b0cf53f30187327",
+   "png_bytes": 167860,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4843,
+   "frame_p50_ms": 1280.779,
+   "frame_p95_ms": 1280.779
+  },
+  {
+   "id": "L1-loading-office",
+   "role": "preflight-extra",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/L1-loading-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2323,
+   "triangles": 4646,
+   "layout_texts": 6,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 410,
+   "picks_edges": 149,
+   "picks_agree": 491,
+   "picks_non_edge": 491,
+   "captured_png": true,
+   "png_sha256": "a44ab50995db7d255985e2998d9cad1ae2a46e43182dd9405f808e1efbe96356",
+   "png_bytes": 53146,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4290,
+   "frame_p50_ms": 1044.637,
+   "frame_p95_ms": 1044.637
+  },
+  {
+   "id": "B1-fit-families",
+   "role": "preflight-extra",
+   "building": "examples/office-archetype-families.scarpa.json",
+   "state": "examples/design-eval/viewer/B1-fit-families.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2274,
+   "triangles": 4548,
+   "layout_texts": 14,
+   "layout_regions": 4,
+   "swatches": 7,
+   "picks_hits": 188,
+   "picks_edges": 83,
+   "picks_agree": 557,
+   "picks_non_edge": 557,
+   "captured_png": true,
+   "png_sha256": "31f9d347ca5dc022be73df577db4ecb818b7118ed77b6e1941c3912a4c08b181",
+   "png_bytes": 54109,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4438,
+   "frame_p50_ms": 1110.78,
+   "frame_p95_ms": 1110.78
+  },
+  {
+   "id": "B2-zoom10-families",
+   "role": "preflight-extra",
+   "building": "examples/office-archetype-families.scarpa.json",
+   "state": "examples/design-eval/viewer/B2-zoom10-families.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 2274,
+   "triangles": 4548,
+   "layout_texts": 14,
+   "layout_regions": 4,
+   "swatches": 7,
+   "picks_hits": 640,
+   "picks_edges": 110,
+   "picks_agree": 530,
+   "picks_non_edge": 530,
+   "captured_png": true,
+   "png_sha256": "b513b1cd92fd26c7ccf3a24281788116beddffc37135f188e5c501a0a7d000a5",
+   "png_bytes": 36811,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 6839,
+   "frame_p50_ms": 1515.685,
+   "frame_p95_ms": 1515.685
+  },
+  {
+   "id": "E1-elevation-minus-x-office",
+   "role": "preview-extra",
+   "building": "examples/office-archetype.scarpa.json",
+   "state": "examples/design-eval/viewer/E1-elevation-minus-x-office.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 853,
+   "triangles": 1706,
+   "layout_texts": 14,
+   "layout_regions": 4,
+   "swatches": 7,
+   "picks_hits": 33,
+   "picks_edges": 1,
+   "picks_agree": 639,
+   "picks_non_edge": 639,
+   "captured_png": true,
+   "png_sha256": "0d44d0db1d9b1bc3f6426fe1550f6f15da3b36d4ed7af73ccef022a75e30459b",
+   "png_bytes": 36279,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 4868,
+   "frame_p50_ms": 1001.315,
+   "frame_p95_ms": 1001.315
+  },
+  {
+   "id": "E2-empty-long-names",
+   "role": "preview-extra",
+   "building": "examples/design-eval/long-names-empty.scarpa.json",
+   "state": "examples/design-eval/viewer/E2-empty-long-names.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 0,
+   "triangles": 0,
+   "layout_texts": 8,
+   "layout_regions": 3,
+   "swatches": 0,
+   "picks_hits": 0,
+   "picks_edges": 0,
+   "picks_agree": 640,
+   "picks_non_edge": 640,
+   "captured_png": true,
+   "png_sha256": "f15a24541567fd626ecdb7bb9064f00b0ccaed81380778180496cb27548be94f",
+   "png_bytes": 33374,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 5176,
+   "frame_p50_ms": 954.007,
+   "frame_p95_ms": 954.007
+  },
+  {
+   "id": "S14-long-material-name",
+   "role": "S14",
+   "building": "examples/design-eval/viewer/long-material-name.scarpa.json",
+   "state": "examples/design-eval/viewer/S14-long-material-name.json",
+   "size": [
+    1600,
+    1000
+   ],
+   "dpr": 1,
+   "frames": 1,
+   "visible_items": 644,
+   "triangles": 911,
+   "layout_texts": 26,
+   "layout_regions": 4,
+   "swatches": 18,
+   "picks_hits": 183,
+   "picks_edges": 43,
+   "picks_agree": 597,
+   "picks_non_edge": 597,
+   "captured_png": true,
+   "png_sha256": "3bd52820d7cf185c399098d59bc4a82fa9304e5470d838ee5d48453792d20f98",
+   "png_bytes": 66140,
+   "adapter": "Microsoft Basic Render Driver",
+   "capture_ms": 5684,
+   "frame_p50_ms": 1181.195,
+   "frame_p95_ms": 1181.195
+  }
+ ],
+ "viewer": {
+  "emit_exe": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\scarpa-phase10.exe",
+  "emit_exe_sha256": "b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6",
+  "adapter": {
+   "kind": "cpu",
+   "name": "Microsoft Basic Render Driver",
+   "backend": "dx12",
+   "driver": "10.0.26100.10248"
+  },
+  "adapter_probe": [
+   "adapter-probe: 3 DX12 adapter(s)",
+   "adapter[0]: name=\"AMD Radeon 780M Graphics\" | backend=dx12 | device_type=integrated_gpu | kind=gpu | driver=\"32.0.31033.3\" | vendor=0x1002 device=0x1900",
+   "adapter[1]: name=\"NVIDIA GeForce RTX 4050 Laptop GPU\" | backend=dx12 | device_type=discrete_gpu | kind=gpu | driver=\"32.0.16.1719\" | vendor=0x10de device=0x28e1",
+   "adapter[2]: name=\"Microsoft Basic Render Driver\" | backend=dx12 | device_type=cpu | kind=cpu | driver=\"10.0.26100.10248\" | vendor=0x1414 device=0x8c"
+  ],
+  "cli": [
+   {
+    "case": "adapter-probe",
+    "argv": [
+     "view",
+     "--adapter-probe"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "stdout": "]: name=\"NVIDIA GeForce RTX 4050 Laptop GPU\" | backend=dx12 | device_type=discrete_gpu | kind=gpu | driver=\"32.0.16.1719\" | vendor=0x10de device=0x28e1\nadapter[2]: name=\"Microsoft Basic Render Driver\" | backend=dx12 | device_type=cpu | kind=cpu | driver=\"10.0.26100.10248\" | vendor=0x1414 device=0x8c",
+    "expect_exit": 0,
+    "expect_stderr_contains": "adapter[",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 515
+   },
+   {
+    "case": "capture-s1-valid",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "examples/design-eval/viewer/S1-idle-ortho-office.json",
+     "--size",
+     "640x400",
+     "--adapter",
+     "cpu"
+    ],
+    "exit": 0,
+    "stderr": "",
+    "stdout": "",
+    "expect_exit": 0,
+    "expect_stderr_contains": "",
+    "files_written": [
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png.manifest.json",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png.layout.json",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png.picks.json"
+    ],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 2805
+   },
+   {
+    "case": "positional-view-with-capture",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "axonometric",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "examples/design-eval/viewer/S1-idle-ortho-office.json"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: a positional VIEW (axonometric) is not allowed with --capture-png; the --state JSON is the only camera source in capture mode",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "positional VIEW",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 23
+   },
+   {
+    "case": "capture-png-without-state",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --capture-png requires --state STATE.json",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--capture-png requires --state",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 24
+   },
+   {
+    "case": "state-without-capture-png",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--state",
+     "examples/design-eval/viewer/S1-idle-ortho-office.json"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --state requires --capture-png (capture mode needs a PNG output path)",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--state requires --capture-png",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 22
+   },
+   {
+    "case": "size-out-of-range",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "examples/design-eval/viewer/S1-idle-ortho-office.json",
+     "--size",
+     "100x100"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --size must be WxH within 320x200 .. 4096x2560",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--size must be WxH within",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 21
+   },
+   {
+    "case": "dpr-out-of-range",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "examples/design-eval/viewer/S1-idle-ortho-office.json",
+     "--dpr",
+     "3"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --dpr must be 1 or 2",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--dpr must be 1 or 2",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 26
+   },
+   {
+    "case": "adapter-unknown",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "examples/design-eval/viewer/S1-idle-ortho-office.json",
+     "--adapter",
+     "metal"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --adapter must be auto, cpu or gpu",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--adapter must be auto, cpu or gpu",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 21
+   },
+   {
+    "case": "frames-zero",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "examples/design-eval/viewer/S1-idle-ortho-office.json",
+     "--frames",
+     "0"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --frames must be a positive integer (1..1000000)",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--frames must be a positive integer",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 22
+   },
+   {
+    "case": "unknown-flag",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "examples/design-eval/viewer/S1-idle-ortho-office.json",
+     "--bogus",
+     "1"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: unknown flag --bogus",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "unknown flag --bogus",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 19
+   },
+   {
+    "case": "interactive-unknown-view",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "front"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view token must be axonometric, top, elevation[:<+x|-x|+y|-y>] (bare elevation = direction -Y), plan:<level_id>[:<cut_height_mm>] or section:<x|y>:<offset_mm>:<+x|-x|+y|-y>",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "view token must be",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 22
+   },
+   {
+    "case": "script-without-out",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "axonometric",
+     "--script",
+     "examples/design-eval/viewer/scripts\\smoke.scenario.json"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --script requires --out DIR",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--script requires --out DIR",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 25
+   },
+   {
+    "case": "out-without-script",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--out",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\script-out"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --out requires --script",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--out requires --script",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 21
+   },
+   {
+    "case": "script-and-window-exclusive",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "axonometric",
+     "--script",
+     "examples/design-eval/viewer/scripts\\smoke.scenario.json",
+     "--out",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\script-out",
+     "--window"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --script and --window are exclusive",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--script and --window are exclusive",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 20
+   },
+   {
+    "case": "window-frames-rejected",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "axonometric",
+     "--window",
+     "--frames",
+     "2"
+    ],
+    "exit": 2,
+    "stderr": "scarpa: view: --capture-* / --frames are only valid with --capture-png",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "--frames are only valid with --capture-png",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 21
+   },
+   {
+    "case": "script-missing-file",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "axonometric",
+     "--script",
+     "examples/no-such-scenario.json",
+     "--out",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\script-out"
+    ],
+    "exit": 2,
+    "stderr": "scarpa view: script examples/no-such-scenario.json: cannot read script file (examples/no-such-scenario.json: No such file or directory)",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "cannot read script file",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 38
+   },
+   {
+    "case": "state-unknown-key",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\bad-state-unknown-key.json"
+    ],
+    "exit": 2,
+    "stderr": "scarpa view: state C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\bad-state-unknown-key.json: mystery unknown key",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\bad-state-unknown-key.json: mystery unknown key",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 24
+   },
+   {
+    "case": "state-selected-not-visible",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\bad-state-selected.json"
+    ],
+    "exit": 2,
+    "stderr": "scarpa view: state C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\bad-state-selected.json: selected[0] no-such-item/s0/x is not in the Scene's visible item set for view axonometric",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "selected[0] no-such-item/s0/x is not in the Scene's visible item set for view axonometric",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 93
+   },
+   {
+    "case": "state-hover-outside-viewport",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\bad-state-hover.json"
+    ],
+    "exit": 2,
+    "stderr": "scarpa view: state C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\bad-state-hover.json: hover x_px/y_px must lie inside the viewport (0 <= x_px < 1600, 0 <= y_px < 912)",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\bad-state-hover.json: hover",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 75
+   },
+   {
+    "case": "state-missing-file",
+    "argv": [
+     "view",
+     "examples/office-archetype.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\no-such-state.json"
+    ],
+    "exit": 2,
+    "stderr": "scarpa view: state C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\no-such-state.json: cannot read state file (C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\no-such-state.json: No such file or directory)",
+    "stdout": "",
+    "expect_exit": 2,
+    "expect_stderr_contains": "cannot read state file",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 26
+   },
+   {
+    "case": "model-missing-file",
+    "argv": [
+     "view",
+     "examples/no-such-building.scarpa.json",
+     "--capture-png",
+     "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\cli\\cli-s1.png",
+     "--state",
+     "examples/design-eval/viewer/S1-idle-ortho-office.json",
+     "--size",
+     "640x400"
+    ],
+    "exit": 1,
+    "stderr": "scarpa view for examples/no-such-building.scarpa.json: cannot read building input: examples/no-such-building.scarpa.json: No such file or directory at examples/no-such-building.scarpa.json\nblood failure: std.sys.IoError",
+    "stdout": "",
+    "expect_exit": 1,
+    "expect_stderr_contains": "scarpa view for examples/no-such-building.scarpa.json: cannot read building input",
+    "files_written": [],
+    "expect_files_present": true,
+    "ok": true,
+    "ms": 19
+   }
+  ],
+  "artefacts": {
+   "captures": {
+    "problems": [],
+    "states": 20
+   },
+   "P10-01": {
+    "problems": {},
+    "ink_problems": {},
+    "positive_control_flagged": true,
+    "control_problems": [
+     "text top.line1 outside region top-strip",
+     "text top.line1 outside the window",
+     "swatch precast-concrete keyline contrast below 3:1"
+    ],
+    "ink_control_flagged": true,
+    "ink_control_problems": [
+     "text viewport.empty-reason has no rendered ink inside its measured rect"
+    ],
+    "glyph_missing_control_flagged": true,
+    "glyph_faces": "Segoe UI 400/600/700 \u2192 msyh.ttc Microsoft YaHei \u2192 seguisym.ttf Segoe UI Symbol \u2192 seguiemj.ttf Segoe UI Emoji (monochrome)",
+    "text_metrics": "fontdue 0.9.5 Segoe UI (segoeui.ttf 400 / seguisb.ttf 600 / segoeuib.ttf 700), per-glyph fallback: msyh.ttc Microsoft YaHei \u2192 seguisym.ttf Segoe UI Symbol \u2192 seguiemj.ttf Segoe UI Emoji (monochrome): measured advance widths and glyph ink boxes at capture DPR, converted to logical px (no kerning)"
+   },
+   "P10-02": {
+    "problems": [],
+    "fit_problems": [],
+    "fit_nearest_margin_px": 8.823691786119525e-07,
+    "hover_projection_control_flagged": true,
+    "fit_control_flagged": true,
+    "unit_tests_present": 9,
+    "unit_tests_missing": [],
+    "camera_controls_present": true
+   },
+   "P10-04": {
+    "depth_order_samples": 361,
+    "edge_blend_samples": 2,
+    "palette_drawn_materials": [
+     "brick",
+     "clear-glass",
+     "concrete",
+     "extra-material-08",
+     "extra-material-09",
+     "gypsum",
+     "insulation-wool",
+     "precast-concrete",
+     "screed",
+     "timber",
+     "waterproofing"
+    ],
+    "palette_not_drawn_materials": [],
+    "occluded_samples": 0,
+    "depth_problems": [],
+    "material_samples": {
+     "concrete": {
+      "samples": 182,
+      "matched": 181
+     },
+     "clear-glass": {
+      "samples": 64,
+      "matched": 63
+     },
+     "precast-concrete": {
+      "samples": 17,
+      "matched": 17
+     }
+    },
+    "palette_pixels": {
+     "S1-idle-ortho-office": {
+      "precast-concrete": 83883,
+      "insulation-wool": 12079,
+      "gypsum": 279,
+      "clear-glass": 192248,
+      "concrete": 619689,
+      "screed": 4030,
+      "waterproofing": 1341
+     },
+     "S2-idle-persp-house": {
+      "brick": 47223,
+      "insulation-wool": 19148,
+      "gypsum": 113,
+      "clear-glass": 3991,
+      "concrete": 61141,
+      "screed": 0,
+      "timber": 37903,
+      "plaster": 0,
+      "waterproofing": 63
+     },
+     "S4-section-clip-house": {
+      "brick": 4178,
+      "insulation-wool": 9733,
+      "gypsum": 178,
+      "clear-glass": 138,
+      "concrete": 10283,
+      "screed": 775,
+      "timber": 298,
+      "plaster": 0,
+      "waterproofing": 915
+     },
+     "S8-legend-open-many-materials": {
+      "brick": 103482,
+      "insulation-wool": 28348,
+      "gypsum": 456,
+      "clear-glass": 10737,
+      "concrete": 196508,
+      "screed": 0,
+      "timber": 64040,
+      "plaster": 0,
+      "waterproofing": 7,
+      "extra-material-01": 0,
+      "extra-material-02": 0,
+      "extra-material-03": 0,
+      "extra-material-04": 0,
+      "extra-material-05": 0,
+      "extra-material-06": 0,
+      "extra-material-07": 0,
+      "extra-material-08": 103482,
+      "extra-material-09": 28348
+     }
+    },
+    "materials_below_20": [],
+    "palette_tolerance_control": true,
+    "wrong_face_control_flagged": true,
+    "adapter_parity": {
+     "rows": {
+      "S1-idle-ortho-office": {
+       "adapter": {
+        "kind": "gpu",
+        "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backend": "dx12",
+        "driver": "32.0.16.1719"
+       },
+       "pixels_over_8": 605,
+       "total": 1600000,
+       "pct": 0.0378125,
+       "within_0_5": true
+      },
+      "S2-idle-persp-house": {
+       "adapter": {
+        "kind": "gpu",
+        "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backend": "dx12",
+        "driver": "32.0.16.1719"
+       },
+       "pixels_over_8": 465,
+       "total": 1600000,
+       "pct": 0.0290625,
+       "within_0_5": true
+      },
+      "S4-section-clip-house": {
+       "adapter": {
+        "kind": "gpu",
+        "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backend": "dx12",
+        "driver": "32.0.16.1719"
+       },
+       "pixels_over_8": 0,
+       "total": 1600000,
+       "pct": 0.0,
+       "within_0_5": true
+      },
+      "S6-selected-single-office": {
+       "adapter": {
+        "kind": "gpu",
+        "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backend": "dx12",
+        "driver": "32.0.16.1719"
+       },
+       "pixels_over_8": 605,
+       "total": 1600000,
+       "pct": 0.0378125,
+       "within_0_5": true
+      },
+      "E1-elevation-minus-x-office": {
+       "adapter": {
+        "kind": "gpu",
+        "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backend": "dx12",
+        "driver": "32.0.16.1719"
+       },
+       "pixels_over_8": 0,
+       "total": 1600000,
+       "pct": 0.0,
+       "within_0_5": true
+      }
+     },
+     "problems": [],
+     "ok": true
+    }
+   },
+   "P10-05": {
+    "problems": [],
+    "cpu_hits": 3460,
+    "non_edge_total": 11263,
+    "agree_total": 11263,
+    "highlight": {
+     "differing": 1596,
+     "inside_colour_mask_plus1": 1574,
+     "outside_mask_plus2": 0,
+     "inside_share": 98.62155388471177,
+     "mask_px": 93297
+    },
+    "hover_not_selected": true,
+    "shift_control": {
+     "disagree_all": 9,
+     "total": 640,
+     "pct": 1.40625,
+     "below_threshold": true
+    }
+   },
+   "P10-06": {
+    "rows": [
+     {
+      "id": "S1-idle-ortho-office",
+      "legend": "open",
+      "materials": 7,
+      "swatches": 7,
+      "problems": []
+     },
+     {
+      "id": "S2-idle-persp-house",
+      "legend": "open",
+      "materials": 9,
+      "swatches": 9,
+      "problems": []
+     },
+     {
+      "id": "S3-zoom-top-house",
+      "legend": "open",
+      "materials": 9,
+      "swatches": 9,
+      "problems": []
+     },
+     {
+      "id": "S4-section-clip-house",
+      "legend": "open",
+      "materials": 9,
+      "swatches": 9,
+      "problems": []
+     },
+     {
+      "id": "S5-hover-office",
+      "legend": "open",
+      "materials": 7,
+      "swatches": 7,
+      "problems": []
+     },
+     {
+      "id": "S6-selected-single-office",
+      "legend": "open",
+      "materials": 7,
+      "swatches": 7,
+      "problems": []
+     },
+     {
+      "id": "S7-multiselect-office",
+      "legend": "open",
+      "materials": 7,
+      "swatches": 7,
+      "problems": []
+     },
+     {
+      "id": "S8-legend-open-many-materials",
+      "legend": "open",
+      "materials": 18,
+      "swatches": 18,
+      "problems": []
+     },
+     {
+      "id": "S9-legend-collapsed-many-materials",
+      "legend": "collapsed",
+      "materials": 18,
+      "swatches": 0,
+      "problems": []
+     },
+     {
+      "id": "S10-empty-building",
+      "legend": "hidden",
+      "problems": []
+     },
+     {
+      "id": "S11-error-state-house",
+      "legend": "hidden",
+      "problems": []
+     },
+     {
+      "id": "S12-motion-mid-long-names",
+      "legend": "open",
+      "materials": 9,
+      "swatches": 9,
+      "problems": []
+     },
+     {
+      "id": "S13-dpr2-s1-idle-ortho-office",
+      "legend": "open",
+      "materials": 7,
+      "swatches": 7,
+      "problems": []
+     },
+     {
+      "id": "S13-dpr2-s6-selected-single-office",
+      "legend": "open",
+      "materials": 7,
+      "swatches": 7,
+      "problems": []
+     },
+     {
+      "id": "L1-loading-office",
+      "legend": "hidden",
+      "problems": []
+     },
+     {
+      "id": "B1-fit-families",
+      "legend": "open",
+      "materials": 7,
+      "swatches": 7,
+      "problems": []
+     },
+     {
+      "id": "B2-zoom10-families",
+      "legend": "open",
+      "materials": 7,
+      "swatches": 7,
+      "problems": []
+     },
+     {
+      "id": "E1-elevation-minus-x-office",
+      "legend": "open",
+      "materials": 7,
+      "swatches": 7,
+      "problems": []
+     },
+     {
+      "id": "E2-empty-long-names",
+      "legend": "hidden",
+      "problems": []
+     },
+     {
+      "id": "S14-long-material-name",
+      "legend": "open",
+      "materials": 18,
+      "swatches": 18,
+      "problems": []
+     }
+    ],
+    "problems": [],
+    "S8_swatches": 18,
+    "S14_wrapped_lines": 2,
+    "controls": [
+     {
+      "control": "swatch fill != Scene palette",
+      "flagged": true
+     },
+     {
+      "control": "swatch hatch signature",
+      "flagged": true
+     },
+     {
+      "control": "swatch keyline contrast",
+      "flagged": true
+     },
+     {
+      "control": "label not verbatim",
+      "flagged": true
+     },
+     {
+      "control": "collapsed chip count",
+      "flagged": true
+     },
+     {
+      "control": "collapsed legend still lists swatches",
+      "flagged": true
+     },
+     {
+      "control": "missing swatch",
+      "flagged": true
+     },
+     {
+      "control": "legend panel width != 264 px",
+      "flagged": true
+     },
+     {
+      "control": "single-line row pitch != 20 px (S8 row 1 moved 1 px)",
+      "flagged": true
+     },
+     {
+      "control": "wrapped row pitch != 36 px (S14 rows squeezed to 20 px)",
+      "flagged": true
+     },
+     {
+      "control": "hidden legend region injected into S10",
+      "flagged": true
+     }
+    ],
+    "positive_controls_flagged": true,
+    "legend_region_goldens": [
+     {
+      "id": "S1-idle-ortho-office",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S1-idle-ortho-office.legend.png",
+      "changed_px": 0,
+      "pixels": 50688
+     },
+     {
+      "id": "S2-idle-persp-house",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S2-idle-persp-house.legend.png",
+      "changed_px": 0,
+      "pixels": 61248
+     },
+     {
+      "id": "S3-zoom-top-house",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S3-zoom-top-house.legend.png",
+      "changed_px": 0,
+      "pixels": 61248
+     },
+     {
+      "id": "S4-section-clip-house",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S4-section-clip-house.legend.png",
+      "changed_px": 0,
+      "pixels": 61248
+     },
+     {
+      "id": "S5-hover-office",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S5-hover-office.legend.png",
+      "changed_px": 0,
+      "pixels": 50688
+     },
+     {
+      "id": "S6-selected-single-office",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S6-selected-single-office.legend.png",
+      "changed_px": 0,
+      "pixels": 50688
+     },
+     {
+      "id": "S7-multiselect-office",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S7-multiselect-office.legend.png",
+      "changed_px": 0,
+      "pixels": 50688
+     },
+     {
+      "id": "S8-legend-open-many-materials",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S8-legend-open-many-materials.legend.png",
+      "changed_px": 0,
+      "pixels": 107712
+     },
+     {
+      "id": "S9-legend-collapsed-many-materials",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S9-legend-collapsed-many-materials.legend.png",
+      "changed_px": 0,
+      "pixels": 2496
+     },
+     {
+      "id": "S12-motion-mid-long-names",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S12-motion-mid-long-names.legend.png",
+      "changed_px": 0,
+      "pixels": 61248
+     },
+     {
+      "id": "S13-dpr2-s1-idle-ortho-office",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S13-dpr2-s1-idle-ortho-office.legend.png",
+      "changed_px": 0,
+      "pixels": 202752
+     },
+     {
+      "id": "S13-dpr2-s6-selected-single-office",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S13-dpr2-s6-selected-single-office.legend.png",
+      "changed_px": 0,
+      "pixels": 202752
+     },
+     {
+      "id": "B1-fit-families",
+      "path": "docs/design-eval/goldens/viewer\\legend\\B1-fit-families.legend.png",
+      "changed_px": 0,
+      "pixels": 50688
+     },
+     {
+      "id": "B2-zoom10-families",
+      "path": "docs/design-eval/goldens/viewer\\legend\\B2-zoom10-families.legend.png",
+      "changed_px": 0,
+      "pixels": 50688
+     },
+     {
+      "id": "E1-elevation-minus-x-office",
+      "path": "docs/design-eval/goldens/viewer\\legend\\E1-elevation-minus-x-office.legend.png",
+      "changed_px": 0,
+      "pixels": 50688
+     },
+     {
+      "id": "S14-long-material-name",
+      "path": "docs/design-eval/goldens/viewer\\legend\\S14-long-material-name.legend.png",
+      "changed_px": 0,
+      "pixels": 183744
+     }
+    ],
+    "legend_region_golden_problems": [],
+    "legend_region_golden_control_flagged": true
+   },
+   "P10-07": {
+    "problems": [],
+    "s_states": [
+     "S1-idle-ortho-office",
+     "S2-idle-persp-house",
+     "S3-zoom-top-house",
+     "S4-section-clip-house",
+     "S5-hover-office",
+     "S6-selected-single-office",
+     "S7-multiselect-office",
+     "S8-legend-open-many-materials",
+     "S9-legend-collapsed-many-materials",
+     "S10-empty-building",
+     "S11-error-state-house",
+     "S12-motion-mid-long-names",
+     "S13-dpr2-s1-idle-ortho-office",
+     "S13-dpr2-s6-selected-single-office",
+     "S14-long-material-name"
+    ],
+    "control_flagged": true
+   },
+   "P10-08": {
+    "problems": [],
+    "control_flagged": true,
+    "scale_readout": "none in the v1 chrome (no scale claim; world->px at target depth verified by the S5 hover projection cross-check)"
+   },
+   "P10-09": {
+    "differences": [],
+    "control_flagged": true,
+    "goldens_dir": "docs/design-eval/goldens/viewer",
+    "golden_problems": [],
+    "golden_rows": [
+     {
+      "id": "S1-idle-ortho-office",
+      "png": "docs/design-eval/goldens/viewer\\S1-idle-ortho-office.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S1-idle-ortho-office.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S1-idle-ortho-office.layout.json",
+      "legend_overlay_px_excluded": 50688,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S2-idle-persp-house",
+      "png": "docs/design-eval/goldens/viewer\\S2-idle-persp-house.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S2-idle-persp-house.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S2-idle-persp-house.layout.json",
+      "legend_overlay_px_excluded": 61248,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S3-zoom-top-house",
+      "png": "docs/design-eval/goldens/viewer\\S3-zoom-top-house.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S3-zoom-top-house.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S3-zoom-top-house.layout.json",
+      "legend_overlay_px_excluded": 61248,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S4-section-clip-house",
+      "png": "docs/design-eval/goldens/viewer\\S4-section-clip-house.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S4-section-clip-house.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S4-section-clip-house.layout.json",
+      "legend_overlay_px_excluded": 61248,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S5-hover-office",
+      "png": "docs/design-eval/goldens/viewer\\S5-hover-office.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S5-hover-office.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S5-hover-office.layout.json",
+      "legend_overlay_px_excluded": 50688,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S6-selected-single-office",
+      "png": "docs/design-eval/goldens/viewer\\S6-selected-single-office.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S6-selected-single-office.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S6-selected-single-office.layout.json",
+      "legend_overlay_px_excluded": 50688,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S7-multiselect-office",
+      "png": "docs/design-eval/goldens/viewer\\S7-multiselect-office.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S7-multiselect-office.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S7-multiselect-office.layout.json",
+      "legend_overlay_px_excluded": 50688,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S8-legend-open-many-materials",
+      "png": "docs/design-eval/goldens/viewer\\S8-legend-open-many-materials.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S8-legend-open-many-materials.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S8-legend-open-many-materials.layout.json",
+      "legend_overlay_px_excluded": 107712,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S9-legend-collapsed-many-materials",
+      "png": "docs/design-eval/goldens/viewer\\S9-legend-collapsed-many-materials.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S9-legend-collapsed-many-materials.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S9-legend-collapsed-many-materials.layout.json",
+      "legend_overlay_px_excluded": 2496,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S10-empty-building",
+      "png": "docs/design-eval/goldens/viewer\\S10-empty-building.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S10-empty-building.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S10-empty-building.layout.json",
+      "legend_overlay_px_excluded": 0,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S11-error-state-house",
+      "png": "docs/design-eval/goldens/viewer\\S11-error-state-house.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S11-error-state-house.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S11-error-state-house.layout.json",
+      "legend_overlay_px_excluded": 0,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S12-motion-mid-long-names",
+      "png": "docs/design-eval/goldens/viewer\\S12-motion-mid-long-names.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S12-motion-mid-long-names.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S12-motion-mid-long-names.layout.json",
+      "legend_overlay_px_excluded": 61248,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S13-dpr2-s1-idle-ortho-office",
+      "png": "docs/design-eval/goldens/viewer\\S13-dpr2-s1-idle-ortho-office.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S13-dpr2-s1-idle-ortho-office.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S13-dpr2-s1-idle-ortho-office.layout.json",
+      "legend_overlay_px_excluded": 202752,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S13-dpr2-s6-selected-single-office",
+      "png": "docs/design-eval/goldens/viewer\\S13-dpr2-s6-selected-single-office.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S13-dpr2-s6-selected-single-office.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S13-dpr2-s6-selected-single-office.layout.json",
+      "legend_overlay_px_excluded": 202752,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "E1-elevation-minus-x-office",
+      "png": "docs/design-eval/goldens/viewer\\E1-elevation-minus-x-office.png",
+      "manifest": "docs/design-eval/goldens/viewer\\E1-elevation-minus-x-office.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\E1-elevation-minus-x-office.layout.json",
+      "legend_overlay_px_excluded": 50688,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "E2-empty-long-names",
+      "png": "docs/design-eval/goldens/viewer\\E2-empty-long-names.png",
+      "manifest": "docs/design-eval/goldens/viewer\\E2-empty-long-names.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\E2-empty-long-names.layout.json",
+      "legend_overlay_px_excluded": 0,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     },
+     {
+      "id": "S14-long-material-name",
+      "png": "docs/design-eval/goldens/viewer\\S14-long-material-name.png",
+      "manifest": "docs/design-eval/goldens/viewer\\S14-long-material-name.manifest.json",
+      "layout": "docs/design-eval/goldens/viewer\\S14-long-material-name.layout.json",
+      "legend_overlay_px_excluded": 183744,
+      "changed_px": 0,
+      "pct": 0.0,
+      "budget_ok": true
+     }
+    ],
+    "golden_control_pct": 10.617,
+    "golden_control_flagged": true
+   },
+   "P10-10": {
+    "problems": [],
+    "hover_luminance": 0.2039,
+    "selected_luminance": 0.075,
+    "hover_contrast_field": 3.57,
+    "selected_contrast_field": 7.25,
+    "clip_contrast_field": 4.92,
+    "hover_outline_px": 2.0,
+    "selected_outline_px": 3.0,
+    "grey": {
+     "S4-section-clip-house": {
+      "token": "#7C3AED",
+      "grey_png": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\grey\\S4-section-clip-house.grey.png",
+      "indicator_pixels": 1567,
+      "grey_luminance": 84.96,
+      "relative_luminance": 0.1343,
+      "grey_contrast_vs_field": 2.8
+     },
+     "S5-hover-office": {
+      "token": "#2F7FD1",
+      "grey_png": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\grey\\S5-hover-office.grey.png",
+      "indicator_pixels": 42,
+      "grey_luminance": 115.91,
+      "relative_luminance": 0.2039,
+      "grey_contrast_vs_field": 2.05
+     },
+     "S6-selected-single-office": {
+      "token": "#8E2A1E",
+      "grey_png": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\grey\\S6-selected-single-office.grey.png",
+      "indicator_pixels": 135,
+      "grey_luminance": 62.39,
+      "relative_luminance": 0.075,
+      "grey_contrast_vs_field": 3.81
+     }
+    },
+    "control_flagged": true
+   },
+   "P10-11": {
+    "problems": [],
+    "cut_cap_samples": 3,
+    "neutral_share_pct": 0.0,
+    "cap_materials": {
+     "concrete": 3
+    },
+    "no_geometry_message": "cut plane leaves no visible geometry for this view",
+    "control_flagged": true
+   },
+   "P10-12": {
+    "problems": [],
+    "control_flagged": true,
+    "drop_10pct_control_flagged": true,
+    "cull_threshold_px2": 1.0,
+    "culled_items": 0,
+    "b1_counts": {
+     "visible_items": 2274,
+     "triangles": 4548,
+     "draw_calls": 26,
+     "instanced_types": 11,
+     "instanced_visible_instances": 728,
+     "instanced_draws": 22
+    },
+    "b1_agreement": {
+     "agree": 557,
+     "non_edge": 557
+    },
+    "b2_agreement": {
+     "agree": 530,
+     "non_edge": 530
+    },
+    "b1_cold_first_frame_p50_ms": 1110.78,
+    "b1_cold_first_frame_p95_ms": 1110.78,
+    "b1_steady_state_p50_ms": 0.456,
+    "b1_steady_state_p95_ms": 0.952,
+    "b1_steady_state_adapter": {
+     "kind": "gpu",
+     "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+     "backend": "dx12",
+     "driver": "32.0.16.1719"
+    },
+    "b2_ortho_height_m": 6.119213
+   },
+   "P10-13": {
+    "async": {
+     "schema": "scarpa.view.bench/1",
+     "mode": "pick",
+     "readback": "async_previous_frame",
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "width": 1600,
+     "height": 1000,
+     "dpr": 1,
+     "instances": 83334,
+     "triangles": 1000008,
+     "frames": 120,
+     "warmup": 10,
+     "frame_time_p50_ms": 4.835,
+     "frame_time_p95_ms": 6.019,
+     "frame_time_max_ms": 6.726,
+     "pick_latency_p50_ms": 4.844,
+     "pick_latency_p95_ms": 6.027,
+     "pick_latency_max_ms": 6.735,
+     "pick_latency_frames_max": 1,
+     "picks_resolved": 119,
+     "picks_nonzero": 119,
+     "readback_tile_px": [
+      5,
+      5
+     ],
+     "readback_bytes_per_pick": 1280,
+     "last_picked_id": 41761,
+     "sync_readback_count": 0,
+     "mesh_build_ms": 295.803,
+     "load_to_first_frame_ms": 2268.34
+    },
+    "control_sync": {
+     "schema": "scarpa.view.bench/1",
+     "mode": "pick",
+     "readback": "sync_same_frame",
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "width": 1600,
+     "height": 1000,
+     "dpr": 1,
+     "instances": 83334,
+     "triangles": 1000008,
+     "frames": 120,
+     "warmup": 10,
+     "frame_time_p50_ms": 4.71,
+     "frame_time_p95_ms": 5.978,
+     "frame_time_max_ms": 6.595,
+     "pick_latency_p50_ms": 4.161,
+     "pick_latency_p95_ms": 5.378,
+     "pick_latency_max_ms": 6.073,
+     "pick_latency_frames_max": 0,
+     "picks_resolved": 120,
+     "picks_nonzero": 120,
+     "readback_tile_px": [
+      5,
+      5
+     ],
+     "readback_bytes_per_pick": 1280,
+     "last_picked_id": 41761,
+     "sync_readback_count": 130,
+     "mesh_build_ms": 308.059,
+     "load_to_first_frame_ms": 2169.467
+    },
+    "control_flagged": true,
+    "problems": []
+   },
+   "P10-14": {
+    "bench": {
+     "schema": "scarpa.view.bench/1",
+     "mode": "linework",
+     "requirement": "RQ-172 linework-card-v1",
+     "adapter": {
+      "name": "Microsoft Basic Render Driver",
+      "backend": "dx12",
+      "kind": "cpu",
+      "device_type": "cpu",
+      "driver": "10.0.26100.10248",
+      "requested": "cpu"
+     },
+     "card": {
+      "name": "linework-card-v1",
+      "resolution_px": [
+       720,
+       480
+      ],
+      "dpr": 1,
+      "paper_mapping": {
+       "dpi": 96,
+       "px_per_paper_mm": 3.7795275590551185,
+       "scale": "1:100",
+       "model_mm_per_paper_mm": 100.0,
+       "note": "96 dpi at DPR 1: 3.779528 px per paper mm; at 1:100 a 0.25 mm pen draws a 25 mm wide line in the model"
+      },
+      "weights": [
+       {
+        "paper_mm": 0.13,
+        "px": 0.491339,
+        "model_mm_at_1_100": 13.0
+       },
+       {
+        "paper_mm": 0.18,
+        "px": 0.680315,
+        "model_mm_at_1_100": 18.0
+       },
+       {
+        "paper_mm": 0.25,
+        "px": 0.944882,
+        "model_mm_at_1_100": 25.0
+       },
+       {
+        "paper_mm": 0.35,
+        "px": 1.322835,
+        "model_mm_at_1_100": 35.0
+       }
+      ],
+      "supersample_n": 128,
+      "samples_per_pixel": 16384,
+      "colours": {
+       "field": "#F7F5EF",
+       "ink": "#1B2126",
+       "hatch_face": "#E4DED0",
+       "field_rgb": [
+        247,
+        245,
+        239
+       ],
+       "ink_rgb": [
+        27,
+        33,
+        38
+       ],
+       "face_rgb": [
+        228,
+        222,
+        208
+       ],
+       "recovery_channel": "R",
+       "recovery_rule": "cov = (base - pixel) / (base - ink) on the R channel; base = field for strokes and arcs, base = hatch_face inside a hatch polygon"
+      },
+      "hatch": {
+       "spacing_px": 6.0,
+       "pen_mm": 0.13,
+       "pen_px": 0.491339,
+       "families": [
+        {
+         "region": "hatch-45",
+         "angles_deg": [
+          45
+         ],
+         "spacing_px": 6.0
+        },
+        {
+         "region": "hatch-cross-90",
+         "angles_deg": [
+          45,
+          135
+         ],
+         "spacing_px": 6.0
+        }
+       ],
+       "face_edge": "hard-edged: polygon inside test at the pixel centre, 0 or 1, no AA (stated limit)"
+      },
+      "primitives": {
+       "total": 26,
+       "segments": 16,
+       "arcs": 8,
+       "hatch_regions": 2,
+       "boxes_disjoint": true,
+       "box_margin_px": 2.0,
+       "list": [
+        {
+         "label": "stroke-h-0.13",
+         "kind": "segment",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          16.0,
+          28.0,
+          176.0,
+          28.0
+         ]
+        },
+        {
+         "label": "stroke-v-0.13",
+         "kind": "segment",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          208.0,
+          13.0,
+          208.0,
+          43.0
+         ]
+        },
+        {
+         "label": "stroke-45-0.13",
+         "kind": "segment",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          240.0,
+          14.0,
+          254.0,
+          42.0
+         ]
+        },
+        {
+         "label": "stroke-135-0.13",
+         "kind": "segment",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          300.0,
+          14.0,
+          314.0,
+          42.0
+         ]
+        },
+        {
+         "label": "stroke-h-0.18",
+         "kind": "segment",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          16.0,
+          72.0,
+          176.0,
+          72.0
+         ]
+        },
+        {
+         "label": "stroke-v-0.18",
+         "kind": "segment",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          208.0,
+          57.0,
+          208.0,
+          87.0
+         ]
+        },
+        {
+         "label": "stroke-45-0.18",
+         "kind": "segment",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          240.0,
+          58.0,
+          254.0,
+          86.0
+         ]
+        },
+        {
+         "label": "stroke-135-0.18",
+         "kind": "segment",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          300.0,
+          58.0,
+          314.0,
+          86.0
+         ]
+        },
+        {
+         "label": "stroke-h-0.25",
+         "kind": "segment",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          16.0,
+          116.0,
+          176.0,
+          116.0
+         ]
+        },
+        {
+         "label": "stroke-v-0.25",
+         "kind": "segment",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          208.0,
+          101.0,
+          208.0,
+          131.0
+         ]
+        },
+        {
+         "label": "stroke-45-0.25",
+         "kind": "segment",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          240.0,
+          102.0,
+          254.0,
+          130.0
+         ]
+        },
+        {
+         "label": "stroke-135-0.25",
+         "kind": "segment",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          300.0,
+          102.0,
+          314.0,
+          130.0
+         ]
+        },
+        {
+         "label": "stroke-h-0.35",
+         "kind": "segment",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          16.0,
+          160.0,
+          176.0,
+          160.0
+         ]
+        },
+        {
+         "label": "stroke-v-0.35",
+         "kind": "segment",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          208.0,
+          145.0,
+          208.0,
+          175.0
+         ]
+        },
+        {
+         "label": "stroke-45-0.35",
+         "kind": "segment",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          240.0,
+          146.0,
+          254.0,
+          174.0
+         ]
+        },
+        {
+         "label": "stroke-135-0.35",
+         "kind": "segment",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          300.0,
+          146.0,
+          314.0,
+          174.0
+         ]
+        },
+        {
+         "label": "arc-r44-0.13",
+         "kind": "arc",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          80.0,
+          210.0,
+          124.0,
+          254.0
+         ]
+        },
+        {
+         "label": "arc-r44-0.18",
+         "kind": "arc",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          256.0,
+          210.0,
+          300.0,
+          254.0
+         ]
+        },
+        {
+         "label": "arc-r44-0.25",
+         "kind": "arc",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          432.0,
+          210.0,
+          476.0,
+          254.0
+         ]
+        },
+        {
+         "label": "arc-r44-0.35",
+         "kind": "arc",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          608.0,
+          210.0,
+          652.0,
+          254.0
+         ]
+        },
+        {
+         "label": "arc-r22-0.13",
+         "kind": "arc",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          58.0,
+          322.0,
+          80.0,
+          344.0
+         ]
+        },
+        {
+         "label": "arc-r22-0.18",
+         "kind": "arc",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          234.0,
+          322.0,
+          256.0,
+          344.0
+         ]
+        },
+        {
+         "label": "arc-r22-0.25",
+         "kind": "arc",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          410.0,
+          322.0,
+          432.0,
+          344.0
+         ]
+        },
+        {
+         "label": "arc-r22-0.35",
+         "kind": "arc",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          586.0,
+          322.0,
+          608.0,
+          344.0
+         ]
+        },
+        {
+         "label": "hatch-45",
+         "kind": "hatch",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          24.0,
+          388.0,
+          312.0,
+          460.0
+         ]
+        },
+        {
+         "label": "hatch-cross-90",
+         "kind": "hatch",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          392.0,
+          388.0,
+          680.0,
+          460.0
+         ]
+        }
+       ]
+      }
+     },
+     "metrics": {
+      "compared_px_rule": "a pixel is compared for weight w when its centre lies in the 2 px-expanded geometry bounding box of one of weight w's primitives; the expanded boxes are pairwise disjoint",
+      "coverage_rule": "|cov_gpu - cov_ref| * line_width_px per pixel; cov_gpu recovered from the rendered image on the R channel; cov_ref = fraction of the N*N samples of the pixel that lie in the ink set (distance to the true centreline/arc <= half_px, hatch line distance <= half_px inside the hard-edged polygon), computed in f64",
+      "coverage_headline": "coverage_err_all_px: maximum over ALL compared pixels, AA edge pixels and polygon-boundary pixels included",
+      "channel_rule": "max per-channel |gpu - cpu_rendered| in 0..255 units, rendered image vs CPU reference rendered to the same colours",
+      "channel_headline": "channel_err_polygon_edge_excluded: pixels whose centre is within 1.0 px of a hard-edged polygon boundary are excluded",
+      "violation_exclusion_rule": "pixels whose centre is within 1.0 px of a hard-edged polygon (hatch face) boundary",
+      "limits": {
+       "coverage_px": 0.5,
+       "channel": 2
+      },
+      "good": {
+       "sample_count": 1,
+       "draw_calls": 1,
+       "draw_calls_with_controls": 3,
+       "overall": {
+        "coverage_err_all_px": 0.007537,
+        "coverage_err_polygon_edge_excluded_px": 0.007537,
+        "channel_err_all": 1,
+        "channel_err_polygon_edge_excluded": 1,
+        "compared_px": 64080,
+        "excluded_polygon_edge_px": 2880,
+        "predicate_pass": true
+       },
+       "per_weight": [
+        {
+         "paper_mm": 0.13,
+         "px": 0.491339,
+         "model_mm_at_1_100": 13.0,
+         "compared_px": 49308,
+         "excluded_polygon_edge_px": 2880,
+         "coverage_err_all_px": 0.00341,
+         "coverage_err_all_at": [
+          563,
+          453
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.00341,
+         "coverage_err_polygon_edge_excluded_at": [
+          563,
+          453
+         ],
+         "channel_err_all": 1,
+         "channel_err_all_at": [
+          207,
+          12
+         ],
+         "channel_err_polygon_edge_excluded": 1,
+         "channel_err_polygon_edge_excluded_at": [
+          207,
+          12
+         ]
+        },
+        {
+         "paper_mm": 0.18,
+         "px": 0.680315,
+         "model_mm_at_1_100": 18.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.003727,
+         "coverage_err_all_at": [
+          276,
+          215
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.003727,
+         "coverage_err_polygon_edge_excluded_at": [
+          276,
+          215
+         ],
+         "channel_err_all": 1,
+         "channel_err_all_at": [
+          207,
+          57
+         ],
+         "channel_err_polygon_edge_excluded": 1,
+         "channel_err_polygon_edge_excluded_at": [
+          207,
+          57
+         ]
+        },
+        {
+         "paper_mm": 0.25,
+         "px": 0.944882,
+         "model_mm_at_1_100": 25.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.00509,
+         "coverage_err_all_at": [
+          452,
+          214
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.00509,
+         "coverage_err_polygon_edge_excluded_at": [
+          452,
+          214
+         ],
+         "channel_err_all": 1,
+         "channel_err_all_at": [
+          207,
+          101
+         ],
+         "channel_err_polygon_edge_excluded": 1,
+         "channel_err_polygon_edge_excluded_at": [
+          207,
+          101
+         ]
+        },
+        {
+         "paper_mm": 0.35,
+         "px": 1.322835,
+         "model_mm_at_1_100": 35.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.007537,
+         "coverage_err_all_at": [
+          639,
+          222
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.007537,
+         "coverage_err_polygon_edge_excluded_at": [
+          639,
+          222
+         ],
+         "channel_err_all": 1,
+         "channel_err_all_at": [
+          207,
+          145
+         ],
+         "channel_err_polygon_edge_excluded": 1,
+         "channel_err_polygon_edge_excluded_at": [
+          207,
+          145
+         ]
+        }
+       ]
+      }
+     },
+     "predicate": {
+      "pass": true,
+      "rule": "every ISO weight: coverage_err_all_px <= 0.5 px AND channel_err_polygon_edge_excluded <= 2/255",
+      "controls_flagged": true
+     },
+     "controls": {
+      "defect": {
+       "description": "analytic coverage quantised to 1 bit (cov >= 0.5 -> 1, else 0), sample_count 1",
+       "sample_count": 1,
+       "flagged": true,
+       "predicate_pass": false,
+       "overall": {
+        "coverage_err_all_px": 0.662144,
+        "coverage_err_polygon_edge_excluded_px": 0.662144,
+        "channel_err_all": 110,
+        "channel_err_polygon_edge_excluded": 110,
+        "compared_px": 64080,
+        "excluded_polygon_edge_px": 2880,
+        "predicate_pass": false
+       },
+       "per_weight": [
+        {
+         "paper_mm": 0.13,
+         "px": 0.491339,
+         "model_mm_at_1_100": 13.0,
+         "compared_px": 49308,
+         "excluded_polygon_edge_px": 2880,
+         "coverage_err_all_px": 0.245909,
+         "coverage_err_all_at": [
+          488,
+          428
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.245909,
+         "coverage_err_polygon_edge_excluded_at": [
+          488,
+          428
+         ],
+         "channel_err_all": 110,
+         "channel_err_all_at": [
+          87,
+          210
+         ],
+         "channel_err_polygon_edge_excluded": 110,
+         "channel_err_polygon_edge_excluded_at": [
+          87,
+          210
+         ]
+        },
+        {
+         "paper_mm": 0.18,
+         "px": 0.680315,
+         "model_mm_at_1_100": 18.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.332185,
+         "coverage_err_all_at": [
+          246,
+          325
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.332185,
+         "coverage_err_polygon_edge_excluded_at": [
+          246,
+          325
+         ],
+         "channel_err_all": 107,
+         "channel_err_all_at": [
+          236,
+          322
+         ],
+         "channel_err_polygon_edge_excluded": 107,
+         "channel_err_polygon_edge_excluded_at": [
+          236,
+          322
+         ]
+        },
+        {
+         "paper_mm": 0.25,
+         "px": 0.944882,
+         "model_mm_at_1_100": 25.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.473306,
+         "coverage_err_all_at": [
+          433,
+          210
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.473306,
+         "coverage_err_polygon_edge_excluded_at": [
+          433,
+          210
+         ],
+         "channel_err_all": 110,
+         "channel_err_all_at": [
+          433,
+          210
+         ],
+         "channel_err_polygon_edge_excluded": 110,
+         "channel_err_polygon_edge_excluded_at": [
+          433,
+          210
+         ]
+        },
+        {
+         "paper_mm": 0.35,
+         "px": 1.322835,
+         "model_mm_at_1_100": 35.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.662144,
+         "coverage_err_all_at": [
+          624,
+          212
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.662144,
+         "coverage_err_polygon_edge_excluded_at": [
+          624,
+          212
+         ],
+         "channel_err_all": 110,
+         "channel_err_all_at": [
+          624,
+          212
+         ],
+         "channel_err_polygon_edge_excluded": 110,
+         "channel_err_polygon_edge_excluded_at": [
+          624,
+          212
+         ]
+        }
+       ]
+      },
+      "msaa_only": {
+       "description": "the same card geometry tessellated into triangles, 4x hardware MSAA, flat alpha 1 inside the geometry (no analytic coverage in the fragment shader), resolved to a 1-sample target",
+       "sample_count": 4,
+       "msaa_vertices": 4194,
+       "msaa_triangles": 1398,
+       "flagged": true,
+       "predicate_pass": false,
+       "overall": {
+        "coverage_err_all_px": 0.319647,
+        "coverage_err_polygon_edge_excluded_px": 0.319647,
+        "channel_err_all": 80,
+        "channel_err_polygon_edge_excluded": 80,
+        "compared_px": 64080,
+        "excluded_polygon_edge_px": 2880,
+        "predicate_pass": false
+       },
+       "per_weight": [
+        {
+         "paper_mm": 0.13,
+         "px": 0.491339,
+         "model_mm_at_1_100": 13.0,
+         "compared_px": 49308,
+         "excluded_polygon_edge_px": 2880,
+         "coverage_err_all_px": 0.196499,
+         "coverage_err_all_at": [
+          492,
+          432
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.196499,
+         "coverage_err_polygon_edge_excluded_at": [
+          492,
+          432
+         ],
+         "channel_err_all": 80,
+         "channel_err_all_at": [
+          492,
+          432
+         ],
+         "channel_err_polygon_edge_excluded": 80,
+         "channel_err_polygon_edge_excluded_at": [
+          492,
+          432
+         ]
+        },
+        {
+         "paper_mm": 0.18,
+         "px": 0.680315,
+         "model_mm_at_1_100": 18.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.195408,
+         "coverage_err_all_at": [
+          278,
+          215
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.195408,
+         "coverage_err_polygon_edge_excluded_at": [
+          278,
+          215
+         ],
+         "channel_err_all": 63,
+         "channel_err_all_at": [
+          278,
+          215
+         ],
+         "channel_err_polygon_edge_excluded": 63,
+         "channel_err_polygon_edge_excluded_at": [
+          278,
+          215
+         ]
+        },
+        {
+         "paper_mm": 0.25,
+         "px": 0.944882,
+         "model_mm_at_1_100": 25.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.27065,
+         "coverage_err_all_at": [
+          420,
+          325
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.27065,
+         "coverage_err_polygon_edge_excluded_at": [
+          420,
+          325
+         ],
+         "channel_err_all": 63,
+         "channel_err_all_at": [
+          420,
+          325
+         ],
+         "channel_err_polygon_edge_excluded": 63,
+         "channel_err_polygon_edge_excluded_at": [
+          420,
+          325
+         ]
+        },
+        {
+         "paper_mm": 0.35,
+         "px": 1.322835,
+         "model_mm_at_1_100": 35.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.319647,
+         "coverage_err_all_at": [
+          632,
+          218
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.319647,
+         "coverage_err_polygon_edge_excluded_at": [
+          632,
+          218
+         ],
+         "channel_err_all": 53,
+         "channel_err_all_at": [
+          632,
+          218
+         ],
+         "channel_err_polygon_edge_excluded": 53,
+         "channel_err_polygon_edge_excluded_at": [
+          632,
+          218
+         ]
+        }
+       ]
+      }
+     },
+     "png": {
+      "path": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\linework-card-v1-run1.png",
+      "bytes": 40351,
+      "sha256": "09904a0c0215238dcc2c51be3d89dff2a714dd141dfdd5926bdf0ba855db84bf"
+     },
+     "png_reference": {
+      "path": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\linework-card-v1-reference.png",
+      "bytes": 39871,
+      "sha256": "104e0301698da1cecdf5b380b82038df4e179d8e42b99c7059758709a2fc96fc"
+     },
+     "timings_ms": {
+      "reference": 768.6609,
+      "gpu": 47104.4462,
+      "total": 47971.6324
+     }
+    },
+    "repeat": {
+     "schema": "scarpa.view.bench/1",
+     "mode": "linework",
+     "requirement": "RQ-172 linework-card-v1",
+     "adapter": {
+      "name": "Microsoft Basic Render Driver",
+      "backend": "dx12",
+      "kind": "cpu",
+      "device_type": "cpu",
+      "driver": "10.0.26100.10248",
+      "requested": "cpu"
+     },
+     "card": {
+      "name": "linework-card-v1",
+      "resolution_px": [
+       720,
+       480
+      ],
+      "dpr": 1,
+      "paper_mapping": {
+       "dpi": 96,
+       "px_per_paper_mm": 3.7795275590551185,
+       "scale": "1:100",
+       "model_mm_per_paper_mm": 100.0,
+       "note": "96 dpi at DPR 1: 3.779528 px per paper mm; at 1:100 a 0.25 mm pen draws a 25 mm wide line in the model"
+      },
+      "weights": [
+       {
+        "paper_mm": 0.13,
+        "px": 0.491339,
+        "model_mm_at_1_100": 13.0
+       },
+       {
+        "paper_mm": 0.18,
+        "px": 0.680315,
+        "model_mm_at_1_100": 18.0
+       },
+       {
+        "paper_mm": 0.25,
+        "px": 0.944882,
+        "model_mm_at_1_100": 25.0
+       },
+       {
+        "paper_mm": 0.35,
+        "px": 1.322835,
+        "model_mm_at_1_100": 35.0
+       }
+      ],
+      "supersample_n": 128,
+      "samples_per_pixel": 16384,
+      "colours": {
+       "field": "#F7F5EF",
+       "ink": "#1B2126",
+       "hatch_face": "#E4DED0",
+       "field_rgb": [
+        247,
+        245,
+        239
+       ],
+       "ink_rgb": [
+        27,
+        33,
+        38
+       ],
+       "face_rgb": [
+        228,
+        222,
+        208
+       ],
+       "recovery_channel": "R",
+       "recovery_rule": "cov = (base - pixel) / (base - ink) on the R channel; base = field for strokes and arcs, base = hatch_face inside a hatch polygon"
+      },
+      "hatch": {
+       "spacing_px": 6.0,
+       "pen_mm": 0.13,
+       "pen_px": 0.491339,
+       "families": [
+        {
+         "region": "hatch-45",
+         "angles_deg": [
+          45
+         ],
+         "spacing_px": 6.0
+        },
+        {
+         "region": "hatch-cross-90",
+         "angles_deg": [
+          45,
+          135
+         ],
+         "spacing_px": 6.0
+        }
+       ],
+       "face_edge": "hard-edged: polygon inside test at the pixel centre, 0 or 1, no AA (stated limit)"
+      },
+      "primitives": {
+       "total": 26,
+       "segments": 16,
+       "arcs": 8,
+       "hatch_regions": 2,
+       "boxes_disjoint": true,
+       "box_margin_px": 2.0,
+       "list": [
+        {
+         "label": "stroke-h-0.13",
+         "kind": "segment",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          16.0,
+          28.0,
+          176.0,
+          28.0
+         ]
+        },
+        {
+         "label": "stroke-v-0.13",
+         "kind": "segment",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          208.0,
+          13.0,
+          208.0,
+          43.0
+         ]
+        },
+        {
+         "label": "stroke-45-0.13",
+         "kind": "segment",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          240.0,
+          14.0,
+          254.0,
+          42.0
+         ]
+        },
+        {
+         "label": "stroke-135-0.13",
+         "kind": "segment",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          300.0,
+          14.0,
+          314.0,
+          42.0
+         ]
+        },
+        {
+         "label": "stroke-h-0.18",
+         "kind": "segment",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          16.0,
+          72.0,
+          176.0,
+          72.0
+         ]
+        },
+        {
+         "label": "stroke-v-0.18",
+         "kind": "segment",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          208.0,
+          57.0,
+          208.0,
+          87.0
+         ]
+        },
+        {
+         "label": "stroke-45-0.18",
+         "kind": "segment",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          240.0,
+          58.0,
+          254.0,
+          86.0
+         ]
+        },
+        {
+         "label": "stroke-135-0.18",
+         "kind": "segment",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          300.0,
+          58.0,
+          314.0,
+          86.0
+         ]
+        },
+        {
+         "label": "stroke-h-0.25",
+         "kind": "segment",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          16.0,
+          116.0,
+          176.0,
+          116.0
+         ]
+        },
+        {
+         "label": "stroke-v-0.25",
+         "kind": "segment",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          208.0,
+          101.0,
+          208.0,
+          131.0
+         ]
+        },
+        {
+         "label": "stroke-45-0.25",
+         "kind": "segment",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          240.0,
+          102.0,
+          254.0,
+          130.0
+         ]
+        },
+        {
+         "label": "stroke-135-0.25",
+         "kind": "segment",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          300.0,
+          102.0,
+          314.0,
+          130.0
+         ]
+        },
+        {
+         "label": "stroke-h-0.35",
+         "kind": "segment",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          16.0,
+          160.0,
+          176.0,
+          160.0
+         ]
+        },
+        {
+         "label": "stroke-v-0.35",
+         "kind": "segment",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          208.0,
+          145.0,
+          208.0,
+          175.0
+         ]
+        },
+        {
+         "label": "stroke-45-0.35",
+         "kind": "segment",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          240.0,
+          146.0,
+          254.0,
+          174.0
+         ]
+        },
+        {
+         "label": "stroke-135-0.35",
+         "kind": "segment",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          300.0,
+          146.0,
+          314.0,
+          174.0
+         ]
+        },
+        {
+         "label": "arc-r44-0.13",
+         "kind": "arc",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          80.0,
+          210.0,
+          124.0,
+          254.0
+         ]
+        },
+        {
+         "label": "arc-r44-0.18",
+         "kind": "arc",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          256.0,
+          210.0,
+          300.0,
+          254.0
+         ]
+        },
+        {
+         "label": "arc-r44-0.25",
+         "kind": "arc",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          432.0,
+          210.0,
+          476.0,
+          254.0
+         ]
+        },
+        {
+         "label": "arc-r44-0.35",
+         "kind": "arc",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          608.0,
+          210.0,
+          652.0,
+          254.0
+         ]
+        },
+        {
+         "label": "arc-r22-0.13",
+         "kind": "arc",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          58.0,
+          322.0,
+          80.0,
+          344.0
+         ]
+        },
+        {
+         "label": "arc-r22-0.18",
+         "kind": "arc",
+         "paper_mm": 0.18,
+         "bbox_px": [
+          234.0,
+          322.0,
+          256.0,
+          344.0
+         ]
+        },
+        {
+         "label": "arc-r22-0.25",
+         "kind": "arc",
+         "paper_mm": 0.25,
+         "bbox_px": [
+          410.0,
+          322.0,
+          432.0,
+          344.0
+         ]
+        },
+        {
+         "label": "arc-r22-0.35",
+         "kind": "arc",
+         "paper_mm": 0.35,
+         "bbox_px": [
+          586.0,
+          322.0,
+          608.0,
+          344.0
+         ]
+        },
+        {
+         "label": "hatch-45",
+         "kind": "hatch",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          24.0,
+          388.0,
+          312.0,
+          460.0
+         ]
+        },
+        {
+         "label": "hatch-cross-90",
+         "kind": "hatch",
+         "paper_mm": 0.13,
+         "bbox_px": [
+          392.0,
+          388.0,
+          680.0,
+          460.0
+         ]
+        }
+       ]
+      }
+     },
+     "metrics": {
+      "compared_px_rule": "a pixel is compared for weight w when its centre lies in the 2 px-expanded geometry bounding box of one of weight w's primitives; the expanded boxes are pairwise disjoint",
+      "coverage_rule": "|cov_gpu - cov_ref| * line_width_px per pixel; cov_gpu recovered from the rendered image on the R channel; cov_ref = fraction of the N*N samples of the pixel that lie in the ink set (distance to the true centreline/arc <= half_px, hatch line distance <= half_px inside the hard-edged polygon), computed in f64",
+      "coverage_headline": "coverage_err_all_px: maximum over ALL compared pixels, AA edge pixels and polygon-boundary pixels included",
+      "channel_rule": "max per-channel |gpu - cpu_rendered| in 0..255 units, rendered image vs CPU reference rendered to the same colours",
+      "channel_headline": "channel_err_polygon_edge_excluded: pixels whose centre is within 1.0 px of a hard-edged polygon boundary are excluded",
+      "violation_exclusion_rule": "pixels whose centre is within 1.0 px of a hard-edged polygon (hatch face) boundary",
+      "limits": {
+       "coverage_px": 0.5,
+       "channel": 2
+      },
+      "good": {
+       "sample_count": 1,
+       "draw_calls": 1,
+       "draw_calls_with_controls": 3,
+       "overall": {
+        "coverage_err_all_px": 0.007537,
+        "coverage_err_polygon_edge_excluded_px": 0.007537,
+        "channel_err_all": 1,
+        "channel_err_polygon_edge_excluded": 1,
+        "compared_px": 64080,
+        "excluded_polygon_edge_px": 2880,
+        "predicate_pass": true
+       },
+       "per_weight": [
+        {
+         "paper_mm": 0.13,
+         "px": 0.491339,
+         "model_mm_at_1_100": 13.0,
+         "compared_px": 49308,
+         "excluded_polygon_edge_px": 2880,
+         "coverage_err_all_px": 0.00341,
+         "coverage_err_all_at": [
+          563,
+          453
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.00341,
+         "coverage_err_polygon_edge_excluded_at": [
+          563,
+          453
+         ],
+         "channel_err_all": 1,
+         "channel_err_all_at": [
+          207,
+          12
+         ],
+         "channel_err_polygon_edge_excluded": 1,
+         "channel_err_polygon_edge_excluded_at": [
+          207,
+          12
+         ]
+        },
+        {
+         "paper_mm": 0.18,
+         "px": 0.680315,
+         "model_mm_at_1_100": 18.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.003727,
+         "coverage_err_all_at": [
+          276,
+          215
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.003727,
+         "coverage_err_polygon_edge_excluded_at": [
+          276,
+          215
+         ],
+         "channel_err_all": 1,
+         "channel_err_all_at": [
+          207,
+          57
+         ],
+         "channel_err_polygon_edge_excluded": 1,
+         "channel_err_polygon_edge_excluded_at": [
+          207,
+          57
+         ]
+        },
+        {
+         "paper_mm": 0.25,
+         "px": 0.944882,
+         "model_mm_at_1_100": 25.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.00509,
+         "coverage_err_all_at": [
+          452,
+          214
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.00509,
+         "coverage_err_polygon_edge_excluded_at": [
+          452,
+          214
+         ],
+         "channel_err_all": 1,
+         "channel_err_all_at": [
+          207,
+          101
+         ],
+         "channel_err_polygon_edge_excluded": 1,
+         "channel_err_polygon_edge_excluded_at": [
+          207,
+          101
+         ]
+        },
+        {
+         "paper_mm": 0.35,
+         "px": 1.322835,
+         "model_mm_at_1_100": 35.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.007537,
+         "coverage_err_all_at": [
+          639,
+          222
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.007537,
+         "coverage_err_polygon_edge_excluded_at": [
+          639,
+          222
+         ],
+         "channel_err_all": 1,
+         "channel_err_all_at": [
+          207,
+          145
+         ],
+         "channel_err_polygon_edge_excluded": 1,
+         "channel_err_polygon_edge_excluded_at": [
+          207,
+          145
+         ]
+        }
+       ]
+      }
+     },
+     "predicate": {
+      "pass": true,
+      "rule": "every ISO weight: coverage_err_all_px <= 0.5 px AND channel_err_polygon_edge_excluded <= 2/255",
+      "controls_flagged": true
+     },
+     "controls": {
+      "defect": {
+       "description": "analytic coverage quantised to 1 bit (cov >= 0.5 -> 1, else 0), sample_count 1",
+       "sample_count": 1,
+       "flagged": true,
+       "predicate_pass": false,
+       "overall": {
+        "coverage_err_all_px": 0.662144,
+        "coverage_err_polygon_edge_excluded_px": 0.662144,
+        "channel_err_all": 110,
+        "channel_err_polygon_edge_excluded": 110,
+        "compared_px": 64080,
+        "excluded_polygon_edge_px": 2880,
+        "predicate_pass": false
+       },
+       "per_weight": [
+        {
+         "paper_mm": 0.13,
+         "px": 0.491339,
+         "model_mm_at_1_100": 13.0,
+         "compared_px": 49308,
+         "excluded_polygon_edge_px": 2880,
+         "coverage_err_all_px": 0.245909,
+         "coverage_err_all_at": [
+          488,
+          428
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.245909,
+         "coverage_err_polygon_edge_excluded_at": [
+          488,
+          428
+         ],
+         "channel_err_all": 110,
+         "channel_err_all_at": [
+          87,
+          210
+         ],
+         "channel_err_polygon_edge_excluded": 110,
+         "channel_err_polygon_edge_excluded_at": [
+          87,
+          210
+         ]
+        },
+        {
+         "paper_mm": 0.18,
+         "px": 0.680315,
+         "model_mm_at_1_100": 18.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.332185,
+         "coverage_err_all_at": [
+          246,
+          325
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.332185,
+         "coverage_err_polygon_edge_excluded_at": [
+          246,
+          325
+         ],
+         "channel_err_all": 107,
+         "channel_err_all_at": [
+          236,
+          322
+         ],
+         "channel_err_polygon_edge_excluded": 107,
+         "channel_err_polygon_edge_excluded_at": [
+          236,
+          322
+         ]
+        },
+        {
+         "paper_mm": 0.25,
+         "px": 0.944882,
+         "model_mm_at_1_100": 25.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.473306,
+         "coverage_err_all_at": [
+          433,
+          210
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.473306,
+         "coverage_err_polygon_edge_excluded_at": [
+          433,
+          210
+         ],
+         "channel_err_all": 110,
+         "channel_err_all_at": [
+          433,
+          210
+         ],
+         "channel_err_polygon_edge_excluded": 110,
+         "channel_err_polygon_edge_excluded_at": [
+          433,
+          210
+         ]
+        },
+        {
+         "paper_mm": 0.35,
+         "px": 1.322835,
+         "model_mm_at_1_100": 35.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.662144,
+         "coverage_err_all_at": [
+          624,
+          212
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.662144,
+         "coverage_err_polygon_edge_excluded_at": [
+          624,
+          212
+         ],
+         "channel_err_all": 110,
+         "channel_err_all_at": [
+          624,
+          212
+         ],
+         "channel_err_polygon_edge_excluded": 110,
+         "channel_err_polygon_edge_excluded_at": [
+          624,
+          212
+         ]
+        }
+       ]
+      },
+      "msaa_only": {
+       "description": "the same card geometry tessellated into triangles, 4x hardware MSAA, flat alpha 1 inside the geometry (no analytic coverage in the fragment shader), resolved to a 1-sample target",
+       "sample_count": 4,
+       "msaa_vertices": 4194,
+       "msaa_triangles": 1398,
+       "flagged": true,
+       "predicate_pass": false,
+       "overall": {
+        "coverage_err_all_px": 0.319647,
+        "coverage_err_polygon_edge_excluded_px": 0.319647,
+        "channel_err_all": 80,
+        "channel_err_polygon_edge_excluded": 80,
+        "compared_px": 64080,
+        "excluded_polygon_edge_px": 2880,
+        "predicate_pass": false
+       },
+       "per_weight": [
+        {
+         "paper_mm": 0.13,
+         "px": 0.491339,
+         "model_mm_at_1_100": 13.0,
+         "compared_px": 49308,
+         "excluded_polygon_edge_px": 2880,
+         "coverage_err_all_px": 0.196499,
+         "coverage_err_all_at": [
+          492,
+          432
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.196499,
+         "coverage_err_polygon_edge_excluded_at": [
+          492,
+          432
+         ],
+         "channel_err_all": 80,
+         "channel_err_all_at": [
+          492,
+          432
+         ],
+         "channel_err_polygon_edge_excluded": 80,
+         "channel_err_polygon_edge_excluded_at": [
+          492,
+          432
+         ]
+        },
+        {
+         "paper_mm": 0.18,
+         "px": 0.680315,
+         "model_mm_at_1_100": 18.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.195408,
+         "coverage_err_all_at": [
+          278,
+          215
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.195408,
+         "coverage_err_polygon_edge_excluded_at": [
+          278,
+          215
+         ],
+         "channel_err_all": 63,
+         "channel_err_all_at": [
+          278,
+          215
+         ],
+         "channel_err_polygon_edge_excluded": 63,
+         "channel_err_polygon_edge_excluded_at": [
+          278,
+          215
+         ]
+        },
+        {
+         "paper_mm": 0.25,
+         "px": 0.944882,
+         "model_mm_at_1_100": 25.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.27065,
+         "coverage_err_all_at": [
+          420,
+          325
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.27065,
+         "coverage_err_polygon_edge_excluded_at": [
+          420,
+          325
+         ],
+         "channel_err_all": 63,
+         "channel_err_all_at": [
+          420,
+          325
+         ],
+         "channel_err_polygon_edge_excluded": 63,
+         "channel_err_polygon_edge_excluded_at": [
+          420,
+          325
+         ]
+        },
+        {
+         "paper_mm": 0.35,
+         "px": 1.322835,
+         "model_mm_at_1_100": 35.0,
+         "compared_px": 4924,
+         "excluded_polygon_edge_px": 0,
+         "coverage_err_all_px": 0.319647,
+         "coverage_err_all_at": [
+          632,
+          218
+         ],
+         "coverage_err_polygon_edge_excluded_px": 0.319647,
+         "coverage_err_polygon_edge_excluded_at": [
+          632,
+          218
+         ],
+         "channel_err_all": 53,
+         "channel_err_all_at": [
+          632,
+          218
+         ],
+         "channel_err_polygon_edge_excluded": 53,
+         "channel_err_polygon_edge_excluded_at": [
+          632,
+          218
+         ]
+        }
+       ]
+      }
+     },
+     "png": {
+      "path": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\linework-card-v1-run2.png",
+      "bytes": 40351,
+      "sha256": "09904a0c0215238dcc2c51be3d89dff2a714dd141dfdd5926bdf0ba855db84bf"
+     },
+     "png_reference": {
+      "path": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\linework-card-v1-reference.png",
+      "bytes": 39871,
+      "sha256": "104e0301698da1cecdf5b380b82038df4e179d8e42b99c7059758709a2fc96fc"
+     },
+     "timings_ms": {
+      "reference": 804.7933,
+      "gpu": 169.1427,
+      "total": 1056.804
+     }
+    },
+    "golden": {
+     "deterministic_png": true,
+     "png_sha256": "09904a0c0215238dcc2c51be3d89dff2a714dd141dfdd5926bdf0ba855db84bf",
+     "png_bytes": 40351,
+     "golden": "docs/design-eval/goldens/viewer\\linework-card-v1.png",
+     "changed_px": 0,
+     "total_px": 345600,
+     "pct": 0.0,
+     "budget_ok": true
+    },
+    "problems": []
+   },
+   "RQ-171": {
+    "bench": {
+     "schema": "scarpa.view.bench/1",
+     "mode": "frame",
+     "path": "instanced",
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "width": 1600,
+     "height": 1000,
+     "dpr": 1,
+     "rows": [
+      {
+       "instances": 10000,
+       "triangles": 120000,
+       "edges": 120000,
+       "path": "instanced",
+       "draw_calls": 3,
+       "instanced_types": 1,
+       "instanced_visible_instances": 10000,
+       "instanced_draws": 2,
+       "frames": 60,
+       "warmup": 10,
+       "frame_p50_ms": 1.054,
+       "frame_p95_ms": 1.36,
+       "frame_max_ms": 2.08,
+       "mesh_build_ms": 35.155,
+       "load_to_first_frame_ms": 728.807,
+       "first_frame_ms": 736.667
+      },
+      {
+       "instances": 83334,
+       "triangles": 1000008,
+       "edges": 1000008,
+       "path": "instanced",
+       "draw_calls": 3,
+       "instanced_types": 1,
+       "instanced_visible_instances": 83334,
+       "instanced_draws": 2,
+       "frames": 60,
+       "warmup": 10,
+       "frame_p50_ms": 5.906,
+       "frame_p95_ms": 11.5,
+       "frame_max_ms": 25.199,
+       "mesh_build_ms": 336.157,
+       "load_to_first_frame_ms": 1254.87,
+       "first_frame_ms": 1272.376
+      },
+      {
+       "instances": 100000,
+       "triangles": 1200000,
+       "edges": 1200000,
+       "path": "instanced",
+       "draw_calls": 3,
+       "instanced_types": 1,
+       "instanced_visible_instances": 100000,
+       "instanced_draws": 2,
+       "frames": 60,
+       "warmup": 10,
+       "frame_p50_ms": 6.104,
+       "frame_p95_ms": 10.077,
+       "frame_max_ms": 12.565,
+       "mesh_build_ms": 446.025,
+       "load_to_first_frame_ms": 1589.183,
+       "first_frame_ms": 1606.248
+      },
+      {
+       "instances": 416667,
+       "triangles": 5000004,
+       "edges": 5000004,
+       "path": "instanced",
+       "draw_calls": 3,
+       "instanced_types": 1,
+       "instanced_visible_instances": 416667,
+       "instanced_draws": 2,
+       "frames": 60,
+       "warmup": 10,
+       "frame_p50_ms": 21.998,
+       "frame_p95_ms": 45.593,
+       "frame_max_ms": 64.04,
+       "mesh_build_ms": 2181.658,
+       "load_to_first_frame_ms": 4397.462,
+       "first_frame_ms": 4747.954
+      }
+     ]
+    },
+    "thresholds": {
+     "1M_triangles_p95_ms": 16.667,
+     "5M_triangles_p95_ms": 33.0,
+     "100k_instances_draw_calls": 50,
+     "10k_first_frame_ms": 1000.0
+    },
+    "measured": {
+     "1M_triangles_p95_ms": {
+      "value_ms": 11.5,
+      "met": true
+     },
+     "5M_triangles_p95_ms": {
+      "value_ms": 45.593,
+      "met": false
+     },
+     "100k_instances_draw_calls": {
+      "value": 3,
+      "met": true
+     },
+     "10k_first_frame_ms": {
+      "value_ms": 736.667,
+      "load_to_first_frame_ms": 728.807,
+      "met": true
+     }
+    },
+    "built": "instanced draws per type, 1-2 pre-tessellated LOD shells per Scene type (1 for a box item, 2 for a larger item: exact shell + AABB box - coarse: a 32-sided cylinder becomes its box below a 48 px diameter; the synthetic bench cylinder type has 3) at projected-pixel thresholds 48 px / 12 px, CPU AABB cull first; compute compaction + indirect draws above the measured 3 000 000-instance threshold (bench-gpucull: CPU cull p50 first exceeds 16.7 ms at 3M instances; largest within budget 2.5M)",
+    "not_built": "streamed SCN1 chunks",
+    "note": "RQ-171 targets are recorded as measured, not asserted as a check; golden clause met for the exact instanced shell - 17 goldens unchanged (0 px), 7 of them draw instanced types (S1, S5, S6, S7, both S13 states, E1; the other 10 have instanced_types: 0); LOD shells are an approximation, not golden-covered, and no golden state selects a coarser shell; the measured[*].met booleans are host-load sensitive (5M row 21.054 ms p95 here, met; a review run on a contended host recorded 45.9 ms p95, not met - a caution noted in review, not a run recorded in the repo); see docs/phase10-viewer.md sections 6-8"
+   }
+  },
+  "checks_evidence": {},
+  "perf": {
+   "rows": {
+    "S1-idle-ortho-office": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "frame_time_p50_ms": 0.496,
+     "frame_time_p95_ms": 0.979,
+     "frame_time_p99_ms": 1.355,
+     "load_to_first_frame_ms": 1965.031,
+     "capture_ms": 2062.904,
+     "frames": 120,
+     "p95": 0.979,
+     "draw_calls": 34,
+     "triangles": 4646
+    },
+    "S4-section-clip-house": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "frame_time_p50_ms": 0.275,
+     "frame_time_p95_ms": 0.473,
+     "frame_time_p99_ms": 0.65,
+     "load_to_first_frame_ms": 1777.022,
+     "capture_ms": 1840.844,
+     "frames": 120,
+     "p95": 0.473,
+     "draw_calls": 4,
+     "triangles": 196
+    },
+    "S6-selected-single-office": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "frame_time_p50_ms": 0.525,
+     "frame_time_p95_ms": 0.909,
+     "frame_time_p99_ms": 1.103,
+     "load_to_first_frame_ms": 1889.434,
+     "capture_ms": 1992.833,
+     "frames": 120,
+     "p95": 0.909,
+     "draw_calls": 36,
+     "triangles": 4646
+    },
+    "B1-fit-families": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "frame_time_p50_ms": 0.456,
+     "frame_time_p95_ms": 0.952,
+     "frame_time_p99_ms": 1.04,
+     "load_to_first_frame_ms": 1863.632,
+     "capture_ms": 1957.156,
+     "frames": 120,
+     "p95": 0.952,
+     "draw_calls": 26,
+     "triangles": 4548
+    }
+   },
+   "problems": [],
+   "adapter": {
+    "kind": "gpu",
+    "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "backend": "dx12",
+    "driver": "32.0.16.1719"
+   },
+   "p95_predicate_control_ms": 25.0,
+   "control_flagged": true
+  },
+  "parity": {
+   "rows": {
+    "S1-idle-ortho-office": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "pixels_over_8": 605,
+     "total": 1600000,
+     "pct": 0.0378125,
+     "within_0_5": true
+    },
+    "S2-idle-persp-house": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "pixels_over_8": 465,
+     "total": 1600000,
+     "pct": 0.0290625,
+     "within_0_5": true
+    },
+    "S4-section-clip-house": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "pixels_over_8": 0,
+     "total": 1600000,
+     "pct": 0.0,
+     "within_0_5": true
+    },
+    "S6-selected-single-office": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "pixels_over_8": 605,
+     "total": 1600000,
+     "pct": 0.0378125,
+     "within_0_5": true
+    },
+    "E1-elevation-minus-x-office": {
+     "adapter": {
+      "kind": "gpu",
+      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "backend": "dx12",
+      "driver": "32.0.16.1719"
+     },
+     "pixels_over_8": 0,
+     "total": 1600000,
+     "pct": 0.0,
+     "within_0_5": true
+    }
+   },
+   "problems": [],
+   "ok": true
+  },
+  "grey": {
+   "S4-section-clip-house": {
+    "token": "#7C3AED",
+    "grey_png": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\grey\\S4-section-clip-house.grey.png",
+    "indicator_pixels": 1567,
+    "grey_luminance": 84.96,
+    "relative_luminance": 0.1343,
+    "grey_contrast_vs_field": 2.8
+   },
+   "S5-hover-office": {
+    "token": "#2F7FD1",
+    "grey_png": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\grey\\S5-hover-office.grey.png",
+    "indicator_pixels": 42,
+    "grey_luminance": 115.91,
+    "relative_luminance": 0.2039,
+    "grey_contrast_vs_field": 2.05
+   },
+   "S6-selected-single-office": {
+    "token": "#8E2A1E",
+    "grey_png": "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\3c9ed775-5de6\\w3-proof-ref\\viewer\\grey\\S6-selected-single-office.grey.png",
+    "indicator_pixels": 135,
+    "grey_luminance": 62.39,
+    "relative_luminance": 0.075,
+    "grey_contrast_vs_field": 3.81
+   }
+  },
+  "adapter_probe_exit": 0,
+  "capture_wall_ms": 83461,
+  "scripted": {
+   "runs": [
+    {
+     "tag": "smoke-a",
+     "exit": 0,
+     "ms": 48927,
+     "files": 24
+    },
+    {
+     "tag": "smoke-b",
+     "exit": 0,
+     "ms": 49088,
+     "files": 24
+    }
+   ],
+   "scenarios": {
+    "orbit-drag": {
+     "exit": 0,
+     "ms": 7567,
+     "files": 6
+    },
+    "zoom-at-cursor": {
+     "exit": 0,
+     "ms": 8506,
+     "files": 7
+    },
+    "fit-reset": {
+     "exit": 0,
+     "ms": 38756,
+     "files": 6
+    },
+    "toggle-projection": {
+     "exit": 0,
+     "ms": 7643,
+     "files": 6
+    },
+    "hover-pick": {
+     "exit": 0,
+     "ms": 8590,
+     "files": 9
+    },
+    "click-select": {
+     "exit": 0,
+     "ms": 16418,
+     "files": 15
+    },
+    "legend-toggle": {
+     "exit": 0,
+     "ms": 16866,
+     "files": 14
+    },
+    "focus": {
+     "exit": 0,
+     "ms": 11519,
+     "files": 10
+    },
+    "resize": {
+     "exit": 0,
+     "ms": 6944,
+     "files": 9
+    },
+    "close": {
+     "exit": 0,
+     "ms": 7118,
+     "files": 5
+    }
+   },
+   "smoke": {
+    "frames_used": 36,
+    "sync_waits": 0,
+    "fence_waits": 35,
+    "picks_requested": 8,
+    "picks_resolved": 7,
+    "closed": true,
+    "steps": 26,
+    "expects_checked": 15
+   },
+   "identical": true,
+   "tampered": {
+    "exit": 1,
+    "files": 0
+   },
+   "problems": []
+  },
+  "summary_rows": [
+   {
+    "id": "S1-idle-ortho-office",
+    "role": "S1",
+    "building": "examples/office-archetype.scarpa.json",
+    "state": "examples/design-eval/viewer/S1-idle-ortho-office.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 2323,
+    "triangles": 4646,
+    "layout_texts": 14,
+    "layout_regions": 4,
+    "swatches": 7,
+    "picks_hits": 410,
+    "picks_edges": 149,
+    "picks_agree": 491,
+    "picks_non_edge": 491,
+    "captured_png": true,
+    "png_sha256": "ceb02e7b7c1c4f9a754ad01d7fd82385cf922e9eb30cdad85a385e6180347f8c",
+    "png_bytes": 61910,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4260,
+    "frame_p50_ms": 1133.155,
+    "frame_p95_ms": 1133.155
+   },
+   {
+    "id": "S2-idle-persp-house",
+    "role": "S2",
+    "building": "examples/ordinary-house.scarpa.json",
+    "state": "examples/design-eval/viewer/S2-idle-persp-house.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 644,
+    "triangles": 911,
+    "layout_texts": 16,
+    "layout_regions": 4,
+    "swatches": 9,
+    "picks_hits": 77,
+    "picks_edges": 23,
+    "picks_agree": 617,
+    "picks_non_edge": 617,
+    "captured_png": true,
+    "png_sha256": "13daac151ef46a631df888489630565295c23a198088f22e30e221fa350e17f4",
+    "png_bytes": 73418,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 5497,
+    "frame_p50_ms": 1022.785,
+    "frame_p95_ms": 1022.785
+   },
+   {
+    "id": "S3-zoom-top-house",
+    "role": "S3",
+    "building": "examples/ordinary-house.scarpa.json",
+    "state": "examples/design-eval/viewer/S3-zoom-top-house.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 434,
+    "triangles": 493,
+    "layout_texts": 16,
+    "layout_regions": 4,
+    "swatches": 9,
+    "picks_hits": 482,
+    "picks_edges": 89,
+    "picks_agree": 551,
+    "picks_non_edge": 551,
+    "captured_png": true,
+    "png_sha256": "8bae3dd2b20a6e1b0af1e83033946ff2855701ac3b5539e097e7e41c71ad6279",
+    "png_bytes": 41011,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 6171,
+    "frame_p50_ms": 1038.593,
+    "frame_p95_ms": 1038.593
+   },
+   {
+    "id": "S4-section-clip-house",
+    "role": "S4",
+    "building": "examples/ordinary-house.scarpa.json",
+    "state": "examples/design-eval/viewer/S4-section-clip-house.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 99,
+    "triangles": 196,
+    "layout_texts": 17,
+    "layout_regions": 5,
+    "swatches": 9,
+    "picks_hits": 24,
+    "picks_edges": 26,
+    "picks_agree": 614,
+    "picks_non_edge": 614,
+    "captured_png": true,
+    "png_sha256": "c9b74c086565a4ebcaaf36ef952a29fd90eb5b653a1285d4fa183b768d25ffb9",
+    "png_bytes": 65719,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4527,
+    "frame_p50_ms": 1082.483,
+    "frame_p95_ms": 1082.483
+   },
+   {
+    "id": "S5-hover-office",
+    "role": "S5",
+    "building": "examples/office-archetype.scarpa.json",
+    "state": "examples/design-eval/viewer/S5-hover-office.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 2323,
+    "triangles": 4646,
+    "layout_texts": 18,
+    "layout_regions": 5,
+    "swatches": 7,
+    "picks_hits": 410,
+    "picks_edges": 149,
+    "picks_agree": 491,
+    "picks_non_edge": 491,
+    "captured_png": true,
+    "png_sha256": "43da3a0c6af16aac30eabb4c9ef8e2c88217f4a3a1af10ca95e86df5c50c024b",
+    "png_bytes": 69796,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 5646,
+    "frame_p50_ms": 2037.41,
+    "frame_p95_ms": 2037.41
+   },
+   {
+    "id": "S6-selected-single-office",
+    "role": "S6",
+    "building": "examples/office-archetype.scarpa.json",
+    "state": "examples/design-eval/viewer/S6-selected-single-office.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 2323,
+    "triangles": 4646,
+    "layout_texts": 18,
+    "layout_regions": 5,
+    "swatches": 7,
+    "picks_hits": 410,
+    "picks_edges": 149,
+    "picks_agree": 491,
+    "picks_non_edge": 491,
+    "captured_png": true,
+    "png_sha256": "2531309ea933cfe5511662b7001b9d0969fbb7fcdec0b7ab8ccedea0e16d4517",
+    "png_bytes": 70273,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4234,
+    "frame_p50_ms": 996.109,
+    "frame_p95_ms": 996.109
+   },
+   {
+    "id": "S7-multiselect-office",
+    "role": "S7",
+    "building": "examples/office-archetype.scarpa.json",
+    "state": "examples/design-eval/viewer/S7-multiselect-office.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 2323,
+    "triangles": 4646,
+    "layout_texts": 18,
+    "layout_regions": 5,
+    "swatches": 7,
+    "picks_hits": 410,
+    "picks_edges": 149,
+    "picks_agree": 491,
+    "picks_non_edge": 491,
+    "captured_png": true,
+    "png_sha256": "41a72a04e22fbae677872ea09ef5cb6d1ae9ab64efa60f7957cd2cd51a56e3f3",
+    "png_bytes": 72474,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4102,
+    "frame_p50_ms": 973.472,
+    "frame_p95_ms": 973.472
+   },
+   {
+    "id": "S8-legend-open-many-materials",
+    "role": "S8",
+    "building": "examples/design-eval/many-materials.scarpa.json",
+    "state": "examples/design-eval/viewer/S8-legend-open-many-materials.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 644,
+    "triangles": 911,
+    "layout_texts": 25,
+    "layout_regions": 4,
+    "swatches": 18,
+    "picks_hits": 183,
+    "picks_edges": 43,
+    "picks_agree": 597,
+    "picks_non_edge": 597,
+    "captured_png": true,
+    "png_sha256": "240b2193fc4be8a9cbdf62f5cb11828a6781da51252cd8dc0bf148ac87aab6e4",
+    "png_bytes": 61796,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4053,
+    "frame_p50_ms": 862.607,
+    "frame_p95_ms": 862.607
+   },
+   {
+    "id": "S9-legend-collapsed-many-materials",
+    "role": "S9",
+    "building": "examples/design-eval/many-materials.scarpa.json",
+    "state": "examples/design-eval/viewer/S9-legend-collapsed-many-materials.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 644,
+    "triangles": 911,
+    "layout_texts": 6,
+    "layout_regions": 4,
+    "swatches": 0,
+    "picks_hits": 183,
+    "picks_edges": 43,
+    "picks_agree": 597,
+    "picks_non_edge": 597,
+    "captured_png": true,
+    "png_sha256": "cb83ae5175e388aa416e7d56bf98e69a86d39b8e7b75e3cd1dbc79b376f59759",
+    "png_bytes": 37173,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4102,
+    "frame_p50_ms": 828.303,
+    "frame_p95_ms": 828.303
+   },
+   {
+    "id": "S10-empty-building",
+    "role": "S10",
+    "building": "examples/design-eval/empty-building.scarpa.json",
+    "state": "examples/design-eval/viewer/S10-empty-building.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 0,
+    "triangles": 0,
+    "layout_texts": 7,
+    "layout_regions": 3,
+    "swatches": 0,
+    "picks_hits": 0,
+    "picks_edges": 0,
+    "picks_agree": 640,
+    "picks_non_edge": 640,
+    "captured_png": true,
+    "png_sha256": "916de005432b7e3dc770f3743a1378ca4b3b9e9dccfffc183761929684279b1e",
+    "png_bytes": 26953,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4084,
+    "frame_p50_ms": 817.259,
+    "frame_p95_ms": 817.259
+   },
+   {
+    "id": "S11-error-state-house",
+    "role": "S11",
+    "building": "examples/ordinary-house.scarpa.json",
+    "state": "examples/design-eval/viewer/S11-error-state-house.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 0,
+    "triangles": 0,
+    "layout_texts": 6,
+    "layout_regions": 4,
+    "swatches": 0,
+    "picks_hits": 0,
+    "picks_edges": 0,
+    "picks_agree": 640,
+    "picks_non_edge": 640,
+    "captured_png": true,
+    "png_sha256": "a21c944751dcf5a27179f1b4df9d2b34ede8085e9d1ea2a69cb391d71ace0cea",
+    "png_bytes": 25542,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4236,
+    "frame_p50_ms": 788.664,
+    "frame_p95_ms": 788.664
+   },
+   {
+    "id": "S12-motion-mid-long-names",
+    "role": "S12",
+    "building": "examples/design-eval/long-names.scarpa.json",
+    "state": "examples/design-eval/viewer/S12-motion-mid-long-names.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 644,
+    "triangles": 911,
+    "layout_texts": 16,
+    "layout_regions": 4,
+    "swatches": 9,
+    "picks_hits": 100,
+    "picks_edges": 33,
+    "picks_agree": 607,
+    "picks_non_edge": 607,
+    "captured_png": true,
+    "png_sha256": "8be6acdff5db0c7f8e2fa57e09bc4905c544002a268f24bae22082adf39df524",
+    "png_bytes": 64656,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 3998,
+    "frame_p50_ms": 814.772,
+    "frame_p95_ms": 814.772
+   },
+   {
+    "id": "S13-dpr2-s1-idle-ortho-office",
+    "role": "S13",
+    "building": "examples/office-archetype.scarpa.json",
+    "state": "examples/design-eval/viewer/S13-dpr2-s1-idle-ortho-office.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 2,
+    "frames": 1,
+    "visible_items": 2323,
+    "triangles": 4646,
+    "layout_texts": 14,
+    "layout_regions": 4,
+    "swatches": 7,
+    "picks_hits": 410,
+    "picks_edges": 149,
+    "picks_agree": 491,
+    "picks_non_edge": 491,
+    "captured_png": true,
+    "png_sha256": "d0acc7be2bba924a1f855f53fb590566ea9a6245ea6bf3c9afb7b528b912eb96",
+    "png_bytes": 145492,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4207,
+    "frame_p50_ms": 1240.164,
+    "frame_p95_ms": 1240.164
+   },
+   {
+    "id": "S13-dpr2-s6-selected-single-office",
+    "role": "S13",
+    "building": "examples/office-archetype.scarpa.json",
+    "state": "examples/design-eval/viewer/S13-dpr2-s6-selected-single-office.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 2,
+    "frames": 1,
+    "visible_items": 2323,
+    "triangles": 4646,
+    "layout_texts": 18,
+    "layout_regions": 5,
+    "swatches": 7,
+    "picks_hits": 410,
+    "picks_edges": 149,
+    "picks_agree": 491,
+    "picks_non_edge": 491,
+    "captured_png": true,
+    "png_sha256": "f0ee196c887aeecd6fbb2b8c96df474fc58c8d9957a5dc7b6b0cf53f30187327",
+    "png_bytes": 167860,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4843,
+    "frame_p50_ms": 1280.779,
+    "frame_p95_ms": 1280.779
+   },
+   {
+    "id": "L1-loading-office",
+    "role": "preflight-extra",
+    "building": "examples/office-archetype.scarpa.json",
+    "state": "examples/design-eval/viewer/L1-loading-office.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 2323,
+    "triangles": 4646,
+    "layout_texts": 6,
+    "layout_regions": 3,
+    "swatches": 0,
+    "picks_hits": 410,
+    "picks_edges": 149,
+    "picks_agree": 491,
+    "picks_non_edge": 491,
+    "captured_png": true,
+    "png_sha256": "a44ab50995db7d255985e2998d9cad1ae2a46e43182dd9405f808e1efbe96356",
+    "png_bytes": 53146,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4290,
+    "frame_p50_ms": 1044.637,
+    "frame_p95_ms": 1044.637
+   },
+   {
+    "id": "B1-fit-families",
+    "role": "preflight-extra",
+    "building": "examples/office-archetype-families.scarpa.json",
+    "state": "examples/design-eval/viewer/B1-fit-families.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 2274,
+    "triangles": 4548,
+    "layout_texts": 14,
+    "layout_regions": 4,
+    "swatches": 7,
+    "picks_hits": 188,
+    "picks_edges": 83,
+    "picks_agree": 557,
+    "picks_non_edge": 557,
+    "captured_png": true,
+    "png_sha256": "31f9d347ca5dc022be73df577db4ecb818b7118ed77b6e1941c3912a4c08b181",
+    "png_bytes": 54109,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4438,
+    "frame_p50_ms": 1110.78,
+    "frame_p95_ms": 1110.78
+   },
+   {
+    "id": "B2-zoom10-families",
+    "role": "preflight-extra",
+    "building": "examples/office-archetype-families.scarpa.json",
+    "state": "examples/design-eval/viewer/B2-zoom10-families.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 2274,
+    "triangles": 4548,
+    "layout_texts": 14,
+    "layout_regions": 4,
+    "swatches": 7,
+    "picks_hits": 640,
+    "picks_edges": 110,
+    "picks_agree": 530,
+    "picks_non_edge": 530,
+    "captured_png": true,
+    "png_sha256": "b513b1cd92fd26c7ccf3a24281788116beddffc37135f188e5c501a0a7d000a5",
+    "png_bytes": 36811,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 6839,
+    "frame_p50_ms": 1515.685,
+    "frame_p95_ms": 1515.685
+   },
+   {
+    "id": "E1-elevation-minus-x-office",
+    "role": "preview-extra",
+    "building": "examples/office-archetype.scarpa.json",
+    "state": "examples/design-eval/viewer/E1-elevation-minus-x-office.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 853,
+    "triangles": 1706,
+    "layout_texts": 14,
+    "layout_regions": 4,
+    "swatches": 7,
+    "picks_hits": 33,
+    "picks_edges": 1,
+    "picks_agree": 639,
+    "picks_non_edge": 639,
+    "captured_png": true,
+    "png_sha256": "0d44d0db1d9b1bc3f6426fe1550f6f15da3b36d4ed7af73ccef022a75e30459b",
+    "png_bytes": 36279,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 4868,
+    "frame_p50_ms": 1001.315,
+    "frame_p95_ms": 1001.315
+   },
+   {
+    "id": "E2-empty-long-names",
+    "role": "preview-extra",
+    "building": "examples/design-eval/long-names-empty.scarpa.json",
+    "state": "examples/design-eval/viewer/E2-empty-long-names.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 0,
+    "triangles": 0,
+    "layout_texts": 8,
+    "layout_regions": 3,
+    "swatches": 0,
+    "picks_hits": 0,
+    "picks_edges": 0,
+    "picks_agree": 640,
+    "picks_non_edge": 640,
+    "captured_png": true,
+    "png_sha256": "f15a24541567fd626ecdb7bb9064f00b0ccaed81380778180496cb27548be94f",
+    "png_bytes": 33374,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 5176,
+    "frame_p50_ms": 954.007,
+    "frame_p95_ms": 954.007
+   },
+   {
+    "id": "S14-long-material-name",
+    "role": "S14",
+    "building": "examples/design-eval/viewer/long-material-name.scarpa.json",
+    "state": "examples/design-eval/viewer/S14-long-material-name.json",
+    "size": [
+     1600,
+     1000
+    ],
+    "dpr": 1,
+    "frames": 1,
+    "visible_items": 644,
+    "triangles": 911,
+    "layout_texts": 26,
+    "layout_regions": 4,
+    "swatches": 18,
+    "picks_hits": 183,
+    "picks_edges": 43,
+    "picks_agree": 597,
+    "picks_non_edge": 597,
+    "captured_png": true,
+    "png_sha256": "3bd52820d7cf185c399098d59bc4a82fa9304e5470d838ee5d48453792d20f98",
+    "png_bytes": 66140,
+    "adapter": "Microsoft Basic Render Driver",
+    "capture_ms": 5684,
+    "frame_p50_ms": 1181.195,
+    "frame_p95_ms": 1181.195
+   }
+  ]
+ },
+ "timing": {
+  "pool": 8,
+  "wall_ms": 116851,
+  "sections": {
+   "viewer_perf": 9137,
+   "viewer_pick": 6194,
+   "regen": 14786,
+   "viewer_parity": 15554,
+   "viewer_rq171": 12715,
+   "dom_metrics": 14286,
+   "contrast": 521,
+   "fidelity": 10,
+   "bands": 16,
+   "extlines": 23,
+   "storey": 9,
+   "titleblock": 80,
+   "a3": 8716,
+   "pdf": 4570,
+   "viewer_linework": 49066,
+   "viewer_scripted": 49222,
+   "pdf_parity": 27194,
+   "pdf_vector": 1090,
+   "pagination": 223,
+   "stress": 250,
+   "cross": 8,
+   "captures": 8446,
+   "greyscale": 54,
+   "hatch": 897,
+   "ad": 535,
+   "viewer_captures": 83461,
+   "viewer_controls": 3019,
+   "viewer_cli": 3898,
+   "viewer_analysis": 10363,
+   "wall": 116851
+  },
+  "evalkit": {
+   "exe": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\evalkit.exe",
+   "reference_python": true,
+   "native": false,
+   "calls": 0,
+   "fallbacks": 0,
+   "ms": 0
+  }
+ },
+ "rerun": {
+  "command": "pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha>",
+  "command_with_sensitivity_probe": "pwsh -NoProfile scripts/design-eval.ps1 -Out design-eval-out -Commit <sha> -SensitivityProbe",
+  "sensitivity_probe_enabled": false,
+  "environment": "Windows, Blood 0.0.23, Edge 159 headless, Python 3.14.5 + Pillow 12.3.0, Segoe UI"
+ }
+}

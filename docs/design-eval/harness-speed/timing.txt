@@ -1,0 +1,202 @@
+w1-full-j12 (stage-by-stage pool 12)
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 12  wall_ms 254717  evalkit null
+  sections (ms): regen 2998, dom_metrics 6185, a3 4438, pdf 705, pdf_parity 25232, pdf_vector 1702, pagination 302, stress 313, captures 11414, viewer_captures 23144, viewer_controls 3946, viewer_cli 4844, viewer_scripted 40784, viewer_perf 12172, viewer_parity 14115, viewer_analysis 46745, viewer_pick 7490, viewer_linework 55824, wall 254717
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.567 / p95 0.933 ms, S4 p50 0.372 / p95 0.607 ms, S6 p50 0.552 / p95 0.955 ms; big fixture B1 p50 0.484 / p95 0.694 ms (reported); load_to_first_frame_ms S1 2546.0 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 6081.1497, "gpu": 21632.1507, "total": 27794.9238}
+  viewer capture_wall_ms: 23144
+
+w1-ov-full-j12 (overlap attempt 1, 56/58)
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 56 failed 1 overall FAIL
+  pool 12  wall_ms 195250  evalkit null
+  sections (ms): regen 12323, dom_metrics 14797, contrast 1744, fidelity 40, bands 112, extlines 91, storey 100, titleblock 393, viewer_cli 35898, a3 36855, viewer_linework 79325, pdf 13687, viewer_perf 100586, viewer_scripted 129794, viewer_captures 143515, viewer_controls 7045, viewer_parity 50705, pdf_parity 71768, pdf_vector 2091, pagination 430, stress 411, cross 75, viewer_pick 11533, captures 18641, greyscale 87, hatch 1507, ad 895, viewer_rq171 17501, viewer_analysis 15878, wall 195250
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 NOT IMPLEMENTED: NOT IMPLEMENTED: gpu --frames 120 captures did not meet the target: S1-idle-ortho-office: frame p95 38.456 ms > 16.7 ms target; S6-selected-single-office: frame p95 25.466 ms > 16.7 ms target
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 1353.9165, "gpu": 76418.719, "total": 77900.7851}
+  viewer capture_wall_ms: 143515
+
+w1-ov2-full-j12 (overlap attempt 2)
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 12  wall_ms 166394  evalkit null
+  sections (ms): regen 9752, dom_metrics 8407, contrast 573, fidelity 14, bands 48, extlines 34, storey 18, titleblock 100, a3 8876, pdf 1726, viewer_parity 37213, viewer_pick 20029, viewer_linework 60933, viewer_scripted 68719, viewer_rq171 14482, pdf_parity 49088, pdf_vector 1951, pagination 337, stress 258, cross 13, captures 14025, greyscale 77, hatch 1415, ad 775, viewer_captures 28093, viewer_controls 4710, viewer_cli 5374, viewer_perf 12233, viewer_analysis 27894, wall 166394
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.594 / p95 1.079 ms, S4 p50 0.335 / p95 0.597 ms, S6 p50 0.572 / p95 0.839 ms; big fixture B1 p50 0.489 / p95 0.992 ms (reported); load_to_first_frame_ms S1 2528.0 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 1306.0768, "gpu": 58186.1789, "total": 59632.3445}
+  viewer capture_wall_ms: 28093
+
+w1-ov4-full-j12 (priority-pool overlap)
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 12  wall_ms 145527  evalkit null
+  sections (ms): viewer_perf 12885, regen 15926, dom_metrics 13227, contrast 652, fidelity 11, bands 17, extlines 42, storey 42, titleblock 88, viewer_parity 32216, viewer_pick 11682, a3 28725, viewer_linework 63410, pdf 3439, viewer_rq171 20684, viewer_scripted 67894, pdf_parity 23261, pdf_vector 1863, pagination 341, stress 348, cross 14, captures 14028, greyscale 80, hatch 1373, ad 746, viewer_captures 107205, viewer_controls 3844, viewer_cli 4964, viewer_analysis 15681, wall 145527
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.612 / p95 1.302 ms, S4 p50 0.376 / p95 1.087 ms, S6 p50 0.506 / p95 0.621 ms; big fixture B1 p50 0.507 / p95 0.660 ms (reported); load_to_first_frame_ms S1 2661.8 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 1093.3819, "gpu": 60562.1959, "total": 61916.3029}
+  viewer capture_wall_ms: 107205
+
+w1-ov6-full-j12
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 12  wall_ms 134418  evalkit null
+  sections (ms): viewer_perf 11838, regen 19317, dom_metrics 10059, viewer_parity 30763, contrast 681, fidelity 11, bands 25, extlines 45, storey 18, titleblock 97, viewer_pick 11550, a3 19773, viewer_linework 55817, pdf 4165, viewer_scripted 59875, viewer_rq171 21128, pdf_parity 24279, pdf_vector 1987, pagination 315, stress 279, cross 13, captures 10555, greyscale 61, hatch 1318, ad 732, viewer_captures 96830, viewer_controls 3837, viewer_cli 4747, viewer_analysis 16205, wall 134418
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.579 / p95 1.341 ms, S4 p50 0.423 / p95 0.809 ms, S6 p50 0.585 / p95 0.751 ms; big fixture B1 p50 0.423 / p95 0.702 ms (reported); load_to_first_frame_ms S1 2704.0 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 1087.2295, "gpu": 52949.8352, "total": 54259.7312}
+  viewer capture_wall_ms: 96830
+
+w1-ov6-full-j10
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 10  wall_ms 125562  evalkit null
+  sections (ms): viewer_perf 12069, regen 11538, viewer_parity 23467, dom_metrics 15513, contrast 659, fidelity 11, bands 24, extlines 27, storey 13, titleblock 129, viewer_pick 10880, a3 11866, pdf 4649, viewer_linework 52306, viewer_rq171 18062, viewer_scripted 57249, pdf_parity 26532, pdf_vector 2146, pagination 343, stress 352, cross 18, captures 9566, greyscale 67, hatch 1430, ad 787, viewer_captures 87740, viewer_controls 3751, viewer_cli 4380, viewer_analysis 16711, wall 125562
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.736 / p95 1.491 ms, S4 p50 0.349 / p95 0.657 ms, S6 p50 0.604 / p95 1.093 ms; big fixture B1 p50 0.478 / p95 0.658 ms (reported); load_to_first_frame_ms S1 2618.6 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 1030.0317, "gpu": 49216.237, "total": 50378.9045}
+  viewer capture_wall_ms: 87740
+
+w1-ov7-full-j8 (pool 8 on the overlap schedule, before the safe schedule; the old '111.6 s' cited earlier)
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 8  wall_ms 110871  evalkit null
+  sections (ms): viewer_perf 9386, regen 13845, viewer_parity 21684, viewer_pick 8768, dom_metrics 19955, contrast 372, fidelity 18, bands 11, extlines 14, storey 7, titleblock 61, a3 8206, viewer_rq171 14090, pdf 3732, viewer_linework 49065, viewer_scripted 55264, pdf_parity 23615, pdf_vector 1073, pagination 215, stress 271, cross 8, captures 9499, greyscale 39, hatch 964, ad 501, viewer_captures 83992, viewer_controls 3002, viewer_cli 3850, viewer_analysis 9994, wall 110871
+  regen_mismatches []  goldens_changed []  waivers []
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.500 / p95 0.965 ms, S4 p50 0.337 / p95 0.831 ms, S6 p50 0.719 / p95 1.322 ms; big fixture B1 p50 0.481 / p95 0.767 ms (reported); load_to_first_frame_ms S1 1838.3 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 813.0595, "gpu": 47191.2258, "total": 48080.0433}
+  viewer capture_wall_ms: 83992
+
+w1-safe-j8 (final default, W1 branch)
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 8  wall_ms 107951  evalkit null
+  sections (ms): viewer_perf 8535, viewer_pick 5816, regen 9508, viewer_parity 17322, dom_metrics 16142, contrast 387, fidelity 8, bands 11, extlines 18, storey 8, titleblock 66, viewer_rq171 12622, a3 7970, pdf 3728, viewer_linework 44831, viewer_scripted 46488, pdf_parity 24765, pdf_vector 1154, pagination 213, stress 184, cross 9, captures 8300, greyscale 46, hatch 884, ad 489, viewer_captures 75450, viewer_controls 2959, viewer_cli 3946, viewer_analysis 10446, wall 107951
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.512 / p95 0.834 ms, S4 p50 0.223 / p95 0.377 ms, S6 p50 0.502 / p95 0.898 ms; big fixture B1 p50 0.396 / p95 0.704 ms (reported); load_to_first_frame_ms S1 1891.7 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 788.4135, "gpu": 42907.1031, "total": 43777.6235}
+  viewer capture_wall_ms: 75450
+
+w1-e1-j8-a (--perf-overlap experiment, not adopted)
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 57 failed 1 overall FAIL
+  pool 8  wall_ms 106058  evalkit null
+  sections (ms): viewer_perf 10237, regen 7933, viewer_parity 18036, viewer_pick 7779, dom_metrics 19042, contrast 581, fidelity 9, bands 26, extlines 20, storey 24, titleblock 140, viewer_rq171 14052, viewer_scripted 51016, a3 12778, pdf 3268, viewer_linework 63129, pdf_parity 20622, pdf_vector 1125, pagination 200, stress 215, cross 6, captures 8707, greyscale 44, hatch 911, ad 491, viewer_captures 78089, viewer_controls 3021, viewer_cli 3809, viewer_analysis 10218, wall 106058
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.440 / p95 0.736 ms, S4 p50 0.299 / p95 0.797 ms, S6 p50 0.573 / p95 0.971 ms; big fixture B1 p50 0.557 / p95 5.692 ms (reported); load_to_first_frame_ms S1 1991.9 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 FAIL: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 965.4506, "gpu": 60674.9503, "total": 61729.1311}
+  viewer capture_wall_ms: 78089
+
+w1-e1-j8-b (--perf-overlap experiment, not adopted)
+  commit 20f575e  branch feature/scarpa-eval-parallel  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 8  wall_ms 95798  evalkit null
+  sections (ms): viewer_perf 9836, regen 7457, viewer_parity 17443, dom_metrics 12070, contrast 481, fidelity 8, bands 40, extlines 24, storey 12, titleblock 86, viewer_pick 6908, a3 9554, pdf 4100, viewer_rq171 11677, viewer_scripted 48328, viewer_linework 47468, pdf_parity 22273, pdf_vector 1043, pagination 198, stress 216, cross 10, captures 7861, greyscale 48, hatch 892, ad 504, viewer_captures 68391, viewer_controls 2915, viewer_cli 3811, viewer_analysis 10199, wall 95798
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.457 / p95 0.605 ms, S4 p50 0.409 / p95 2.050 ms, S6 p50 0.512 / p95 0.908 ms; big fixture B1 p50 0.535 / p95 1.111 ms (reported); load_to_first_frame_ms S1 1980.5 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 786.0716, "gpu": 44116.2819, "total": 44992.7891}
+  viewer capture_wall_ms: 68391
+
+proof ref --reference-python (this branch)
+  commit a6e561c56f4756046b35dce6459da4fabd575153  branch feature/scarpa-eval-integrate  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 8  wall_ms 116851  evalkit {"exe": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\evalkit.exe", "reference_python": true, "native": false, "calls": 0, "fallbacks": 0, "ms": 0}
+  sections (ms): viewer_perf 9137, viewer_pick 6194, regen 14786, viewer_parity 15554, viewer_rq171 12715, dom_metrics 14286, contrast 521, fidelity 10, bands 16, extlines 23, storey 9, titleblock 80, a3 8716, pdf 4570, viewer_linework 49066, viewer_scripted 49222, pdf_parity 27194, pdf_vector 1090, pagination 223, stress 250, cross 8, captures 8446, greyscale 54, hatch 897, ad 535, viewer_captures 83461, viewer_controls 3019, viewer_cli 3898, viewer_analysis 10363, wall 116851
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.496 / p95 0.979 ms, S4 p50 0.275 / p95 0.473 ms, S6 p50 0.525 / p95 0.909 ms; big fixture B1 p50 0.456 / p95 0.952 ms (reported); load_to_first_frame_ms S1 1965.0 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 768.6609, "gpu": 47104.4462, "total": 47971.6324}
+  viewer capture_wall_ms: 83461
+
+proof nat native evalkit (this branch)
+  commit a6e561c56f4756046b35dce6459da4fabd575153  branch feature/scarpa-eval-integrate  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 8  wall_ms 115386  evalkit {"exe": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\evalkit.exe", "reference_python": false, "native": true, "calls": 90, "fallbacks": 0, "ms": 5413}
+  sections (ms): viewer_perf 9090, viewer_pick 6233, regen 12527, viewer_parity 17481, viewer_rq171 13026, dom_metrics 18889, contrast 250, fidelity 12, bands 34, extlines 33, storey 28, titleblock 66, viewer_linework 45289, a3 12634, viewer_scripted 46095, pdf 1989, pdf_parity 25428, pdf_vector 1407, pagination 241, stress 212, cross 10, captures 8675, greyscale 55, hatch 1021, ad 573, viewer_captures 85703, viewer_controls 3226, viewer_cli 4498, viewer_analysis 5946, wall 115386
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.503 / p95 0.801 ms, S4 p50 0.252 / p95 0.524 ms, S6 p50 0.519 / p95 0.897 ms; big fixture B1 p50 0.553 / p95 1.045 ms (reported); load_to_first_frame_ms S1 1963.7 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 816.2398, "gpu": 42872.6874, "total": 44157.8044}
+  viewer capture_wall_ms: 85703
+
+spot P9 native
+  commit c4423a29f2c373f6a29172d91b748d9381fbbdc1  branch feature/scarpa-eval-integrate  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 3 passed 3 failed 0 overall PASS
+  pool 12  wall_ms 25073  evalkit {"exe": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\evalkit.exe", "reference_python": false, "native": true, "calls": 16, "fallbacks": 0, "ms": 1579}
+  sections (ms): regen 6318, contrast 235, captures 17725, wall 25073
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  viewer capture_wall_ms: None
+
+spot P9 ref-python
+  commit c4423a29f2c373f6a29172d91b748d9381fbbdc1  branch feature/scarpa-eval-integrate  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 3 passed 3 failed 0 overall PASS
+  pool 12  wall_ms 22683  evalkit {"exe": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\evalkit.exe", "reference_python": true, "native": false, "calls": 0, "fallbacks": 0, "ms": 0}
+  sections (ms): regen 3611, contrast 575, captures 17541, wall 22683
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  viewer capture_wall_ms: None
+
+spot P10 native
+  commit c4423a29f2c373f6a29172d91b748d9381fbbdc1  branch feature/scarpa-eval-integrate  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 4 passed 4 failed 0 overall PASS
+  pool 12  wall_ms 57021  evalkit {"exe": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\evalkit.exe", "reference_python": false, "native": true, "calls": 69, "fallbacks": 0, "ms": 4091}
+  sections (ms): viewer_captures 21407, viewer_controls 3814, viewer_analysis 6660, viewer_linework 23386, wall 57021
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-14 linework timings_ms: {"reference": 925.8675, "gpu": 21275.8894, "total": 22294.9651}
+  viewer capture_wall_ms: 21407
+
+spot P10 ref-python
+  commit c4423a29f2c373f6a29172d91b748d9381fbbdc1  branch feature/scarpa-eval-integrate  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 4 passed 4 failed 0 overall PASS
+  pool 12  wall_ms 61677  evalkit {"exe": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\evalkit.exe", "reference_python": true, "native": false, "calls": 0, "fallbacks": 0, "ms": 0}
+  sections (ms): viewer_captures 21136, viewer_controls 3844, viewer_analysis 13770, viewer_linework 21396, wall 61677
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-14 linework timings_ms: {"reference": 869.3151, "gpu": 19433.5748, "total": 20363.0135}
+  viewer capture_wall_ms: 21136
+
+gate native a16e562 (final gate run at the code head; committed as docs/design-eval/harness-speed/gate-report-native.json)
+  commit a16e562bbae0b7ec02e76b32fd6d085a4ec4c7c3  branch feature/scarpa-eval-integrate  exe sha256 b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6
+  summary total 58 passed 58 failed 0 overall PASS
+  pool 8  wall_ms 103922  evalkit {"exe": "C:\\Users\\ravip\\River Pilot\\scarpa-eval-integrate\\build\\evalkit.exe", "reference_python": false, "native": true, "calls": 90, "fallbacks": 0, "ms": 4930}
+  sections (ms): viewer_perf 9099, viewer_pick 5773, regen 9325, viewer_parity 14377, viewer_rq171 12974, dom_metrics 20172, contrast 276, fidelity 8, bands 20, extlines 27, storey 24, titleblock 72, a3 5933, pdf 2988, viewer_linework 43271, viewer_scripted 46940, pdf_parity 23034, pdf_vector 1079, pagination 263, stress 346, cross 13, captures 9643, greyscale 61, hatch 926, ad 525, viewer_captures 76222, viewer_controls 2934, viewer_cli 3838, viewer_analysis 5291, wall 103922
+  regen_mismatches []  goldens_changed []  waivers []
+  P9-14 PASS: 145 of 145 committed artifacts regenerate byte-identically
+  P10-03 PASS: adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.472 / p95 0.805 ms, S4 p50 0.297 / p95 0.715 ms, S6 p50 0.526 / p95 1.155 ms; big fixture B1 p50 0.386 / p95 0.835 ms (reported); load_to_first_frame_ms S1 2140.8 ms; control (p95 predicate on a synth
+  P10-09 PASS: 20 states captured twice: 0 differences (stable manifest excluding measured, layout, picks, PNG bytes); 17 golden triples checked (0 problems); positive control (flipped byte) flagged=True; 1 deg yaw control changed 10.62 % of pixels (flagged=True)
+  P10-13 PASS: bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue,
+  P10-14 linework timings_ms: {"reference": 770.4597, "gpu": 41455.5157, "total": 42293.3077}
+  viewer capture_wall_ms: 76222
+  gpu_use.ps1 QUIET before (17:35:2x) and after (17:37:1x) — recorded by the captain's gate run (exit 0; "GPU QUIET - fine to take a timing number.")
+  gate-compare.txt: gate-report-native.json (a16e562) vs report-reference-python.json (a6e561c) with --ignore-header --ignore-rq171-artefact-met: checks 58 rows — 54 equal, 4 timing-only, 0 DIFF; non-check 241 timing-only fields, 0 DIFF; 3 fields masked by the options (header/blood_version, header/commit, RQ-171 1M met); report.md skipped; RESULT EQUAL, exit 0
+  P10-03 and P10-13 observed strings are clause-free in this gate report (both ran quiet at t = 0); header has no `only` key (full run)
+
+gpu_use.ps1 (C:\Users\ravip\River Pilot\scarpa-integration-core-v2\build\cap\gpu_use.ps1), recorded lines:
+  proof ref  before: GPU QUIET - fine to take a timing number.  (exit 0)
+  proof ref  after:  GPU QUIET - fine to take a timing number.  (exit 0)
+  proof nat  before: GPU QUIET - fine to take a timing number.  (exit 0)
+  proof nat  after:  GPU QUIET - fine to take a timing number.  (exit 0)
+  full output sample: "gpu: NVIDIA GeForce RTX 4050 Laptop GPU, 0, 0, 27, 6141, 43" (utilisation 0 %, memory 27 MB, 6141/43 are the driver counters); "GPU QUIET - fine to take a timing number." exit 0
+  after each proof run: 0 python harness processes remained (Get-CimInstance Win32_Process Name=python.exe)

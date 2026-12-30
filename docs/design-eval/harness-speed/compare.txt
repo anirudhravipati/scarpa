@@ -1,0 +1,327 @@
+$ python scripts/eval-report-compare.py w3-proof-ref/report.json w3-proof-nat/report.json --label-a reference-python --label-b native
+eval-report-compare
+  A (reference-python): C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\3c9ed775-5de6\w3-proof-ref\report.json
+  B (native): C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\3c9ed775-5de6\w3-proof-nat\report.json
+
+checks: 58 rows — 54 equal, 4 timing-only, 0 DIFF
+check id           status       detail
+P9-14              equal        
+EV-H               equal        
+P9-01              equal        
+EV-B-clearance     equal        
+TY-1               equal        
+P9-02              equal        
+EV-C-text          equal        
+CO-2               equal        
+P9-15              equal        
+P9-03              equal        
+P9-06              equal        
+P9-08              equal        
+P9-09              equal        
+P9-02-a3           equal        
+P9-05              equal        
+P9-05-vector       equal        
+P9-07              equal        
+P9-10              equal        
+P9-13              equal        
+P9-12              equal        
+P9-11              equal        
+P9-04              equal        
+AD-M1              equal        
+AD-M2              equal        
+AD-M3              equal        
+AD-M4              equal        
+AD-M5              equal        
+AD-S1              equal        
+AD-S2              equal        
+AD-S3              equal        
+AD-S4              equal        
+AD-S5              equal        
+AD-S6              equal        
+AD-S6a             equal        
+AD-S6b             equal        
+AD-S7              equal        
+AD-S8              equal        
+AD-S9              equal        
+AD-S10             equal        
+AD-S11             equal        
+AD-E1              equal        
+AD-E2              equal        
+P10-CLI            equal        
+P10-15             timing-only  observed "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 48927, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 49088, 'files': 24}]; byte-identical True; smoke su... -> "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 46042, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 45604, 'files': 24}]; byte-identical True; smoke su...
+P10-01             equal        
+P10-02             equal        
+P10-03             timing-only  observed "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.496 / p95 0.979 ms, S4 p50 0.275 / p95 0.473 ms, S6 p50 0.525 / p95 0.909 ms; big fixture B1 p50... -> "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.503 / p95 0.801 ms, S4 p50 0.252 / p95 0.524 ms, S6 p50 0.519 / p95 0.897 ms; big fixture B1 p50...
+P10-04             equal        
+P10-05             equal        
+P10-06             equal        
+P10-07             equal        
+P10-08             equal        
+P10-09             equal        
+P10-10             equal        
+P10-11             equal        
+P10-12             timing-only  observed "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 26, 'instanced_types': 11, 'instanced_visible... -> "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 26, 'instanced_types': 11, 'instanced_visible...
+P10-13             timing-only  observed "bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; f... -> "bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; f...
+P10-14             equal        
+
+non-check report.json structure: 243 timing-only field(s), 2 DIFF
+  timing-only fields outside checks:
+    /captures[0]/capture_ms: 3631 -> 3664
+    /captures[1]/capture_ms: 3611 -> 3327
+    /captures[2]/capture_ms: 3648 -> 3755
+    /captures[3]/capture_ms: 3616 -> 3500
+    /captures[4]/capture_ms: 3676 -> 3493
+    /captures[5]/capture_ms: 3728 -> 3500
+    /captures[6]/capture_ms: 3623 -> 3403
+    /captures[7]/capture_ms: 3649 -> 3648
+    /captures[8]/capture_ms: 3315 -> 3404
+    /captures[9]/capture_ms: 3231 -> 3126
+    /captures[10]/capture_ms: 3279 -> 3250
+    /captures[11]/capture_ms: 3145 -> 3057
+    /captures[12]/capture_ms: 3137 -> 3362
+    /captures[13]/capture_ms: 3134 -> 3395
+    /captures[14]/capture_ms: 3143 -> 3222
+    /states[0]/capture_ms: 4260 -> 5291
+    /states[0]/frame_p50_ms: 1133.155 -> 1232.428
+    /states[0]/frame_p95_ms: 1133.155 -> 1232.428
+    /states[1]/capture_ms: 5497 -> 5082
+    /states[1]/frame_p50_ms: 1022.785 -> 1015.792
+    /states[1]/frame_p95_ms: 1022.785 -> 1015.792
+    /states[2]/capture_ms: 6171 -> 3616
+    /states[2]/frame_p50_ms: 1038.593 -> 838.437
+    /states[2]/frame_p95_ms: 1038.593 -> 838.437
+    /states[3]/capture_ms: 4527 -> 4935
+    /states[3]/frame_p50_ms: 1082.483 -> 2073.775
+    /states[3]/frame_p95_ms: 1082.483 -> 2073.775
+    /states[4]/capture_ms: 5646 -> 4789
+    /states[4]/frame_p50_ms: 2037.41 -> 1076.685
+    /states[4]/frame_p95_ms: 2037.41 -> 1076.685
+    /states[5]/capture_ms: 4234 -> 4793
+    /states[5]/frame_p50_ms: 996.109 -> 1011.712
+    /states[5]/frame_p95_ms: 996.109 -> 1011.712
+    /states[6]/capture_ms: 4102 -> 4588
+    /states[6]/frame_p50_ms: 973.472 -> 938.713
+    /states[6]/frame_p95_ms: 973.472 -> 938.713
+    /states[7]/capture_ms: 4053 -> 4088
+    /states[7]/frame_p50_ms: 862.607 -> 840.163
+    /states[7]/frame_p95_ms: 862.607 -> 840.163
+    /states[8]/capture_ms: 4102 -> 3965
+    /states[8]/frame_p50_ms: 828.303 -> 847.18
+    /states[8]/frame_p95_ms: 828.303 -> 847.18
+    /states[9]/capture_ms: 4084 -> 3720
+    /states[9]/frame_p50_ms: 817.259 -> 860.101
+    /states[9]/frame_p95_ms: 817.259 -> 860.101
+    /states[10]/capture_ms: 4236 -> 3643
+    /states[10]/frame_p50_ms: 788.664 -> 857.643
+    /states[10]/frame_p95_ms: 788.664 -> 857.643
+    /states[11]/capture_ms: 3998 -> 3862
+    /states[11]/frame_p50_ms: 814.772 -> 951.823
+    /states[11]/frame_p95_ms: 814.772 -> 951.823
+    /states[12]/capture_ms: 4207 -> 4672
+    /states[12]/frame_p50_ms: 1240.164 -> 1265.02
+    /states[12]/frame_p95_ms: 1240.164 -> 1265.02
+    /states[13]/capture_ms: 4843 -> 4648
+    /states[13]/frame_p50_ms: 1280.779 -> 1388.19
+    /states[13]/frame_p95_ms: 1280.779 -> 1388.19
+    /states[14]/capture_ms: 4290 -> 4402
+    /states[14]/frame_p50_ms: 1044.637 -> 1217.828
+    /states[14]/frame_p95_ms: 1044.637 -> 1217.828
+    ... 183 more
+  non-timing DIFFs:
+    /viewer/artefacts/RQ-171/measured/10k_first_frame_ms/met: A=true  B=false
+    /viewer/artefacts/RQ-171/measured/5M_triangles_p95_ms/met: A=false  B=true
+
+report.md: 161 vs 161 lines — 24 timing-only line(s), 0 DIFF
+  line 55 timing-only: A="| P10-15 | P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (-... B="| P10-15 | P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (-...
+  line 58 timing-only: A="| P10-03 | P10-03 performance: --frames 120 (10 warm-up excluded), p95 <= 16.7 ms at 1600x1000 DPR 1 on S1/S4/S6, adapter recorded, big fixture p50/p95 repo... B="| P10-03 | P10-03 performance: --frames 120 (10 warm-up excluded), p95 <= 16.7 ms at 1600x1000 DPR 1 on S1/S4/S6, adapter recorded, big fixture p50/p95 repo...
+  line 67 timing-only: A="| P10-12 | P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %)... B="| P10-12 | P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %)...
+  line 68 timing-only: A="| P10-13 | P10-13 hover pick latency (RQ-142) — bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hov... B="| P10-13 | P10-13 hover pick latency (RQ-142) — bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hov...
+  line 75 timing-only: A="| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `24ea51b4d694501b` | 163... B="| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `24ea51b4d694501b` | 163...
+  line 76 timing-only: A="| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `116b229135cf6f2a`... B="| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `116b229135cf6f2a`...
+  line 77 timing-only: A="| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `852b1c55aa8e2b95`... B="| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `852b1c55aa8e2b95`...
+  line 78 timing-only: A="| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `67d8b6cbfb718e14`... B="| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `67d8b6cbfb718e14`...
+  line 79 timing-only: A="| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `28d1e11d22468da3`... B="| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `28d1e11d22468da3`...
+  line 80 timing-only: A="| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `4d1a4b6e9053b5c2`... B="| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `4d1a4b6e9053b5c2`...
+  line 81 timing-only: A="| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `8a5f500f5017a927`... B="| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `8a5f500f5017a927`...
+  line 82 timing-only: A="| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `f15e01fd86bd555e`... B="| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `f15e01fd86bd555e`...
+  line 83 timing-only: A="| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a1... B="| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a1...
+  line 84 timing-only: A="| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a2... B="| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a2...
+  line 85 timing-only: A="| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a3... B="| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a3...
+  line 86 timing-only: A="| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archety... B="| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archety...
+  line 87 timing-only: A="| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/... B="| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/...
+  line 88 timing-only: A="| archdetail-detail-sheet-a501 | docs/renders/archdetail-detail-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-sheet-a501.png | `a3e15bc38d6f6d... B="| archdetail-detail-sheet-a501 | docs/renders/archdetail-detail-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-sheet-a501.png | `a3e15bc38d6f6d...
+  line 89 timing-only: A="| archdetail-detail-edited-sheet-a501 | docs/renders/archdetail-detail-edited-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-edited-sheet-a501.... B="| archdetail-detail-edited-sheet-a501 | docs/renders/archdetail-detail-edited-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-edited-sheet-a501....
+  line 142 timing-only: A="| S1-idle-ortho-office | 0.496 | 0.979 | 1.355 | 1965.031 | 2062.904 | 34 | 4646 |" B="| S1-idle-ortho-office | 0.503 | 0.801 | 1.235 | 1963.721 | 2067.135 | 34 | 4646 |"
+  line 143 timing-only: A="| S4-section-clip-house | 0.275 | 0.473 | 0.65 | 1777.022 | 1840.844 | 4 | 196 |" B="| S4-section-clip-house | 0.252 | 0.524 | 0.846 | 1801.485 | 1868.328 | 4 | 196 |"
+  line 144 timing-only: A="| S6-selected-single-office | 0.525 | 0.909 | 1.103 | 1889.434 | 1992.833 | 36 | 4646 |" B="| S6-selected-single-office | 0.519 | 0.897 | 1.115 | 1826.71 | 1930.917 | 36 | 4646 |"
+  line 145 timing-only: A="| B1-fit-families | 0.456 | 0.952 | 1.04 | 1863.632 | 1957.156 | 26 | 4548 |" B="| B1-fit-families | 0.553 | 1.045 | 1.549 | 1836.657 | 1953.297 | 26 | 4548 |"
+  line 149 timing-only: A="Built binary sha256 `b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6`; total capture wall ms (two full runs) 83461; CLI cases 21 of 21 matc... B="Built binary sha256 `b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6`; total capture wall ms (two full runs) 85703; CLI cases 21 of 21 matc...
+
+RESULT: DIFFERENT — 2 non-timing difference(s); 271 timing-only difference(s)
+
+[exit 1]
+
+==============================================================================
+$ python scripts/eval-report-compare.py w3-proof-ref/report.json w3-proof-nat/report.json --label-a reference-python --label-b native --ignore-rq171-artefact-met
+eval-report-compare
+  A (reference-python): C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\3c9ed775-5de6\w3-proof-ref\report.json
+  B (native): C:\Users\ravip\AppData\Local\Temp\river-pilot-0bb64bbe\3c9ed775-5de6\w3-proof-nat\report.json
+  options: --ignore-rq171-artefact-met
+
+checks: 58 rows — 54 equal, 4 timing-only, 0 DIFF
+check id           status       detail
+P9-14              equal        
+EV-H               equal        
+P9-01              equal        
+EV-B-clearance     equal        
+TY-1               equal        
+P9-02              equal        
+EV-C-text          equal        
+CO-2               equal        
+P9-15              equal        
+P9-03              equal        
+P9-06              equal        
+P9-08              equal        
+P9-09              equal        
+P9-02-a3           equal        
+P9-05              equal        
+P9-05-vector       equal        
+P9-07              equal        
+P9-10              equal        
+P9-13              equal        
+P9-12              equal        
+P9-11              equal        
+P9-04              equal        
+AD-M1              equal        
+AD-M2              equal        
+AD-M3              equal        
+AD-M4              equal        
+AD-M5              equal        
+AD-S1              equal        
+AD-S2              equal        
+AD-S3              equal        
+AD-S4              equal        
+AD-S5              equal        
+AD-S6              equal        
+AD-S6a             equal        
+AD-S6b             equal        
+AD-S7              equal        
+AD-S8              equal        
+AD-S9              equal        
+AD-S10             equal        
+AD-S11             equal        
+AD-E1              equal        
+AD-E2              equal        
+P10-CLI            equal        
+P10-15             timing-only  observed "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 48927, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 49088, 'files': 24}]; byte-identical True; smoke su... -> "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 46042, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 45604, 'files': 24}]; byte-identical True; smoke su...
+P10-01             equal        
+P10-02             equal        
+P10-03             timing-only  observed "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.496 / p95 0.979 ms, S4 p50 0.275 / p95 0.473 ms, S6 p50 0.525 / p95 0.909 ms; big fixture B1 p50... -> "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.503 / p95 0.801 ms, S4 p50 0.252 / p95 0.524 ms, S6 p50 0.519 / p95 0.897 ms; big fixture B1 p50...
+P10-04             equal        
+P10-05             equal        
+P10-06             equal        
+P10-07             equal        
+P10-08             equal        
+P10-09             equal        
+P10-10             equal        
+P10-11             equal        
+P10-12             timing-only  observed "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 26, 'instanced_types': 11, 'instanced_visible... -> "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 26, 'instanced_types': 11, 'instanced_visible...
+P10-13             timing-only  observed "bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; f... -> "bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; f...
+P10-14             equal        
+
+non-check report.json structure: 243 timing-only field(s), 0 DIFF
+  timing-only fields outside checks:
+    /captures[0]/capture_ms: 3631 -> 3664
+    /captures[1]/capture_ms: 3611 -> 3327
+    /captures[2]/capture_ms: 3648 -> 3755
+    /captures[3]/capture_ms: 3616 -> 3500
+    /captures[4]/capture_ms: 3676 -> 3493
+    /captures[5]/capture_ms: 3728 -> 3500
+    /captures[6]/capture_ms: 3623 -> 3403
+    /captures[7]/capture_ms: 3649 -> 3648
+    /captures[8]/capture_ms: 3315 -> 3404
+    /captures[9]/capture_ms: 3231 -> 3126
+    /captures[10]/capture_ms: 3279 -> 3250
+    /captures[11]/capture_ms: 3145 -> 3057
+    /captures[12]/capture_ms: 3137 -> 3362
+    /captures[13]/capture_ms: 3134 -> 3395
+    /captures[14]/capture_ms: 3143 -> 3222
+    /states[0]/capture_ms: 4260 -> 5291
+    /states[0]/frame_p50_ms: 1133.155 -> 1232.428
+    /states[0]/frame_p95_ms: 1133.155 -> 1232.428
+    /states[1]/capture_ms: 5497 -> 5082
+    /states[1]/frame_p50_ms: 1022.785 -> 1015.792
+    /states[1]/frame_p95_ms: 1022.785 -> 1015.792
+    /states[2]/capture_ms: 6171 -> 3616
+    /states[2]/frame_p50_ms: 1038.593 -> 838.437
+    /states[2]/frame_p95_ms: 1038.593 -> 838.437
+    /states[3]/capture_ms: 4527 -> 4935
+    /states[3]/frame_p50_ms: 1082.483 -> 2073.775
+    /states[3]/frame_p95_ms: 1082.483 -> 2073.775
+    /states[4]/capture_ms: 5646 -> 4789
+    /states[4]/frame_p50_ms: 2037.41 -> 1076.685
+    /states[4]/frame_p95_ms: 2037.41 -> 1076.685
+    /states[5]/capture_ms: 4234 -> 4793
+    /states[5]/frame_p50_ms: 996.109 -> 1011.712
+    /states[5]/frame_p95_ms: 996.109 -> 1011.712
+    /states[6]/capture_ms: 4102 -> 4588
+    /states[6]/frame_p50_ms: 973.472 -> 938.713
+    /states[6]/frame_p95_ms: 973.472 -> 938.713
+    /states[7]/capture_ms: 4053 -> 4088
+    /states[7]/frame_p50_ms: 862.607 -> 840.163
+    /states[7]/frame_p95_ms: 862.607 -> 840.163
+    /states[8]/capture_ms: 4102 -> 3965
+    /states[8]/frame_p50_ms: 828.303 -> 847.18
+    /states[8]/frame_p95_ms: 828.303 -> 847.18
+    /states[9]/capture_ms: 4084 -> 3720
+    /states[9]/frame_p50_ms: 817.259 -> 860.101
+    /states[9]/frame_p95_ms: 817.259 -> 860.101
+    /states[10]/capture_ms: 4236 -> 3643
+    /states[10]/frame_p50_ms: 788.664 -> 857.643
+    /states[10]/frame_p95_ms: 788.664 -> 857.643
+    /states[11]/capture_ms: 3998 -> 3862
+    /states[11]/frame_p50_ms: 814.772 -> 951.823
+    /states[11]/frame_p95_ms: 814.772 -> 951.823
+    /states[12]/capture_ms: 4207 -> 4672
+    /states[12]/frame_p50_ms: 1240.164 -> 1265.02
+    /states[12]/frame_p95_ms: 1240.164 -> 1265.02
+    /states[13]/capture_ms: 4843 -> 4648
+    /states[13]/frame_p50_ms: 1280.779 -> 1388.19
+    /states[13]/frame_p95_ms: 1280.779 -> 1388.19
+    /states[14]/capture_ms: 4290 -> 4402
+    /states[14]/frame_p50_ms: 1044.637 -> 1217.828
+    /states[14]/frame_p95_ms: 1044.637 -> 1217.828
+    ... 183 more
+  masked by option(s) --ignore-rq171-artefact-met: 2 field(s)
+    /viewer/artefacts/RQ-171/measured/10k_first_frame_ms/met: true -> false
+    /viewer/artefacts/RQ-171/measured/5M_triangles_p95_ms/met: false -> true
+
+report.md: 161 vs 161 lines — 24 timing-only line(s), 0 DIFF
+  line 55 timing-only: A="| P10-15 | P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (-... B="| P10-15 | P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (-...
+  line 58 timing-only: A="| P10-03 | P10-03 performance: --frames 120 (10 warm-up excluded), p95 <= 16.7 ms at 1600x1000 DPR 1 on S1/S4/S6, adapter recorded, big fixture p50/p95 repo... B="| P10-03 | P10-03 performance: --frames 120 (10 warm-up excluded), p95 <= 16.7 ms at 1600x1000 DPR 1 on S1/S4/S6, adapter recorded, big fixture p50/p95 repo...
+  line 67 timing-only: A="| P10-12 | P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %)... B="| P10-12 | P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %)...
+  line 68 timing-only: A="| P10-13 | P10-13 hover pick latency (RQ-142) — bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hov... B="| P10-13 | P10-13 hover pick latency (RQ-142) — bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hov...
+  line 75 timing-only: A="| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `24ea51b4d694501b` | 163... B="| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `24ea51b4d694501b` | 163...
+  line 76 timing-only: A="| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `116b229135cf6f2a`... B="| hapco-house-26-4-sheet-a101 | docs/renders/hapco-house-26-4-sheet-a101.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a101.png | `116b229135cf6f2a`...
+  line 77 timing-only: A="| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `852b1c55aa8e2b95`... B="| hapco-house-26-4-sheet-a201 | docs/renders/hapco-house-26-4-sheet-a201.svg | 2245x1587 | 1 | captures/hapco-house-26-4-sheet-a201.png | `852b1c55aa8e2b95`...
+  line 78 timing-only: A="| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `67d8b6cbfb718e14`... B="| school-archetype-sheet-a101 | docs/renders/school-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a101.png | `67d8b6cbfb718e14`...
+  line 79 timing-only: A="| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `28d1e11d22468da3`... B="| school-archetype-sheet-a201 | docs/renders/school-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a201.png | `28d1e11d22468da3`...
+  line 80 timing-only: A="| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `4d1a4b6e9053b5c2`... B="| school-archetype-sheet-a301 | docs/renders/school-archetype-sheet-a301.svg | 2245x1587 | 1 | captures/school-archetype-sheet-a301.png | `4d1a4b6e9053b5c2`...
+  line 81 timing-only: A="| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `8a5f500f5017a927`... B="| office-archetype-sheet-a101 | docs/renders/office-archetype-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a101.png | `8a5f500f5017a927`...
+  line 82 timing-only: A="| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `f15e01fd86bd555e`... B="| office-archetype-sheet-a201 | docs/renders/office-archetype-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-sheet-a201.png | `f15e01fd86bd555e`...
+  line 83 timing-only: A="| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a1... B="| office-archetype-families-sheet-a101 | docs/renders/office-archetype-families-sheet-a101.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a1...
+  line 84 timing-only: A="| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a2... B="| office-archetype-families-sheet-a201 | docs/renders/office-archetype-families-sheet-a201.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a2...
+  line 85 timing-only: A="| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a3... B="| office-archetype-families-sheet-a301 | docs/renders/office-archetype-families-sheet-a301.svg | 2245x1587 | 1 | captures/office-archetype-families-sheet-a3...
+  line 86 timing-only: A="| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archety... B="| office-archetype-families-materials-sheet-a101 | docs/renders/office-archetype-families-materials-sheet-a101.svg | 2245x1587 | 1 | captures/office-archety...
+  line 87 timing-only: A="| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/... B="| office-archetype-families-materials-edited-sheet-a101 | docs/renders/office-archetype-families-materials-edited-sheet-a101.svg | 2245x1587 | 1 | captures/...
+  line 88 timing-only: A="| archdetail-detail-sheet-a501 | docs/renders/archdetail-detail-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-sheet-a501.png | `a3e15bc38d6f6d... B="| archdetail-detail-sheet-a501 | docs/renders/archdetail-detail-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-sheet-a501.png | `a3e15bc38d6f6d...
+  line 89 timing-only: A="| archdetail-detail-edited-sheet-a501 | docs/renders/archdetail-detail-edited-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-edited-sheet-a501.... B="| archdetail-detail-edited-sheet-a501 | docs/renders/archdetail-detail-edited-sheet-a501.svg | 1587x1122 | 1 | captures/archdetail-detail-edited-sheet-a501....
+  line 142 timing-only: A="| S1-idle-ortho-office | 0.496 | 0.979 | 1.355 | 1965.031 | 2062.904 | 34 | 4646 |" B="| S1-idle-ortho-office | 0.503 | 0.801 | 1.235 | 1963.721 | 2067.135 | 34 | 4646 |"
+  line 143 timing-only: A="| S4-section-clip-house | 0.275 | 0.473 | 0.65 | 1777.022 | 1840.844 | 4 | 196 |" B="| S4-section-clip-house | 0.252 | 0.524 | 0.846 | 1801.485 | 1868.328 | 4 | 196 |"
+  line 144 timing-only: A="| S6-selected-single-office | 0.525 | 0.909 | 1.103 | 1889.434 | 1992.833 | 36 | 4646 |" B="| S6-selected-single-office | 0.519 | 0.897 | 1.115 | 1826.71 | 1930.917 | 36 | 4646 |"
+  line 145 timing-only: A="| B1-fit-families | 0.456 | 0.952 | 1.04 | 1863.632 | 1957.156 | 26 | 4548 |" B="| B1-fit-families | 0.553 | 1.045 | 1.549 | 1836.657 | 1953.297 | 26 | 4548 |"
+  line 149 timing-only: A="Built binary sha256 `b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6`; total capture wall ms (two full runs) 83461; CLI cases 21 of 21 matc... B="Built binary sha256 `b8ab975de610b5c72563b46d6383d053d8cd8d4266c91fb439d3488fd56bdaa6`; total capture wall ms (two full runs) 85703; CLI cases 21 of 21 matc...
+
+RESULT: EQUAL — 58/58 check rows equal, 271 timing-only (masked), 0 non-timing differences; 2 field(s) masked by option(s) --ignore-rq171-artefact-met
+
+[exit 0]
