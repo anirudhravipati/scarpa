@@ -1054,6 +1054,26 @@ quiet runs before the merge (`rq083-views-2026-12-30.txt`, `96e5bc9`) read
 the same: edit-type p50 8.8–10.5 / p95 11.6–14.9 ms, move p50 0.8–0.9 / p95
 1.8–2.3 ms, `ViewCache.build` 1296–1435 ms.
 
+The two spine-10k full view-equality tests were removed from the native suite
+(43592c4) because the dev-build cost (~22–24 s each: ViewCache.build 11.4 s +
+one views_equal 10.8 s) exceeds the default 30 s test timeout on a shared
+host; spine-10k view equality is proven by `bench … views` on the release exe
+(`examples/spine/rq083-views-merged-2026-12-30.txt`,
+`examples/spine/rq083-sweep-2026-12-30.txt`: facts gate + all seven views
+=yes after the last edit-type and last move-instance), and the suite keeps
+view equality on office-archetype-families (build, edit-type ribbon width,
+partition move, room move, controls, rebuild) plus the spine-10k
+`element_facts` equality over all 9,881 rows. Measured in the dev test build
+on spine-10k (2026-12-30, CPU load 0–1 %): load 0.33 s; `ViewCache.build`
+10.4 s (11.4 s in an earlier run); one from-scratch view: `type_schedule`
+1.89 s, `takeoff_schedule` 2.27 s, `instance_views` 1.88 s, `instance_list`
+1.93 s, `materials_schedule` 1.80 s, `opening_schedule` 0.035 s,
+`space_schedule` 0.089 s — so any spine-10k ViewCache check costs
+`ViewCache.build` (10.4–11.4 s) plus at least one from-scratch view
+(1.8–2.3 s) = ≥ 12 s, which does not fit the ≤ 5 s budget; the cheap
+in-suite spine-10k check that does fit is the row-by-row `element_facts`
+equality over all 9,881 rows (2.8 s dev).
+
 **Targets vs measured** (unified tree, quiet runs, one host's recording):
 
 - **Type edit ≤ 50 ms**: edit-type p95 **34.8 / 49.9 / 43.5 ms** (p50 31.3 /

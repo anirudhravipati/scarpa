@@ -309,7 +309,11 @@ Existing `tests/spine_edit_tests.blood` (4 tests) pass unchanged — the literal
 `blood check --all-errors` ok; `blood lint src tests` 0 findings;
 `blood build -o build\scarpa-spine.exe` ok; targeted tests green (12/12
 tests/edit_graph_tests.blood at 8d1ac00, 4/4 tests/spine_edit_tests.blood
-unchanged).
+unchanged). At the final head `43592c4`: `edit_graph` 13/13 (the 12 above plus
+the A1 fallback test for a building that declares agents, ports or relations),
+`edit_views` 5/5 (the two spine-10k full view-equality tests were removed at
+`43592c4`, see `docs/rq083-views-note.md` and `docs/performance.md`),
+`spine_edit` 4/4.
 
 ## Not done / deferred
 

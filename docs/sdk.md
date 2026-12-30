@@ -406,7 +406,17 @@ command contract:
     (`Session.design_hash()`; the session's cached digest is never re-derived
     either). Not in this leg: `quantities.element_report(s)` on the
     changed rows (per-row geometry hash), `scene.build_scene` and
-    `render.render_building`.
+    `render.render_building`. The two spine-10k full view-equality tests were
+    removed from the native suite (43592c4) because the dev-build cost (~22–24 s
+    each: ViewCache.build 11.4 s + one views_equal 10.8 s) exceeds the default
+    30 s test timeout on a shared host; spine-10k view equality is proven by
+    `bench … views` on the release exe
+    (`examples/spine/rq083-views-merged-2026-12-30.txt`,
+    `examples/spine/rq083-sweep-2026-12-30.txt`: facts gate + all seven views
+    =yes after the last edit-type and last move-instance), and the suite keeps
+    view equality on office-archetype-families (build, edit-type ribbon width,
+    partition move, room move, controls, rebuild) plus the spine-10k
+    `element_facts` equality over all 9,881 rows.
   - **Bench verbs** (`scarpa bench BUILDING WORKLOAD`): `open`, `edit-type`,
     `move-instance`, `breakdown`, `breakdown-session TYPE_ID PARAMETER
     VALUE_UM` (per-phase split of one edit-type and one move-instance through

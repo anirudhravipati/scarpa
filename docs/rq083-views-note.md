@@ -133,7 +133,9 @@ fix and still show its old wording "about 248 ms"; the product is
     `ViewEquality.all` and `ViewEquality.line` for the bench.
 - `src/main.blood` (bench section only): `bench <fixture> views` and
   `bench <fixture> views-breakdown`. Existing verbs untouched.
-- `tests/edit_views_tests.blood` (6 tests; no existing test changed).
+- `tests/edit_views_tests.blood` (6 tests at the merge; 5 from `43592c4` on — the
+  two spine-10k full view-equality tests were removed, see Gates and the
+  measurement in `docs/performance.md`; no existing test changed).
 
 ## Equality: why the maintained views equal from-scratch
 
@@ -180,7 +182,10 @@ Merge commit `6d1bca3` (`feature/rq083-graph` at `8d1ac00` merged into
 `feature/rq083-views`; no conflicts; `src/main.blood` keeps both the graph
 worker's verbs and the views verbs). On the merged tree: `blood check
 --all-errors` ok; `blood lint src tests` 0 findings (whole tree); `blood build
-exe` ok; targeted tests `edit_views` 6/6, `edit_graph` 12/12, `spine_edit` 4/4.
+exe` ok; targeted tests at the merged tree `edit_views` 6/6, `edit_graph`
+12/12, `spine_edit` 4/4; at the final head (`43592c4`) `edit_views` 5/5 (two
+spine-10k full view-equality tests removed, see Gates), `edit_graph` 13/13,
+`spine_edit` 4/4.
 All three evidence runs on the quiet host (GPU quiet before and after; CPU load
 0–4 % before, 0–1 % after):
 
@@ -289,8 +294,31 @@ the final file above).
 earlier views-branch-only run saw findings in the pre-merge graph files, which
 the graph branch fixed before it merged);
 `blood build -o build\scarpa-spine.exe` ok; `blood test
-tests/edit_views_tests.blood --engine native` 6/6; no full `--all-reaching`
+tests/edit_views_tests.blood --engine native --timeout 300 --slowest 8` 5/5
+(slowest 6.4 s controls, 3.8 s office equality, 2.8 s element_facts spine-10k,
+2.4 s rebuild, 0.3 s facts office/profile; GPU QUIET before and after, CPU
+load 3 % → 1 %); no full `--all-reaching`
 run here (the captain coordinates the one full run team-wide).
+
+**The two spine-10k full view-equality tests (added at the merge, removed at
+`43592c4`).** They called `cache.views_equal(building)` on spine-10k (two to
+four times) and timed out at the 30 s default test timeout in the full suite.
+Split into two tests with one `views_equal` each they still measured 22.9 s
+and 24.4 s at CPU load 1 % in the default dev test build (which is ~10×
+slower than the release exe: a clock probe gave load 0.33 s, `Session.open`
+0.5 s, `ViewCache.build` 10.4–11.4 s, `Session.apply` 0.9 s, `update` 0.03 s,
+`views_equal` 10.8 s; single from-scratch views: `type_schedule` 1.89 s,
+`takeoff_schedule` 2.27 s, `instance_views` 1.88 s, `instance_list` 1.93 s,
+`materials_schedule` 1.80 s, `opening_schedule` 0.035 s, `space_schedule`
+0.089 s). Any spine-10k ViewCache check therefore costs `ViewCache.build`
+(10.4–11.4 s) + at least one from-scratch view (1.8–2.3 s) = ≥ 12 s, which
+does not fit the ≤ 5 s budget. The tests were dropped: spine-10k view
+equality is proven by `bench … views` on the release exe (facts gate + all
+seven views =yes after the last edit-type and last move-instance, four quiet
+runs), the suite keeps view equality on office-archetype-families (build,
+edit-type ribbon width, partition move, room move, controls, rebuild), and the
+spine-10k `element_facts` equality over all 9,881 rows stays in the suite
+(2.8 s dev).
 
 ## Not done / deferred
 
