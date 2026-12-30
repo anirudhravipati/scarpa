@@ -1,9 +1,9 @@
 {
  "header": {
-  "commit": "194d04dde4c81c4b896c39fc2eddec43f0084e36",
-  "branch": "feature/window-display-handle",
-  "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\scarpa-phase10.exe",
-  "built_binary_sha256": "72a512cdb919807c8660522e6e3c7e06135c08098d50e415bc22dfa3dd6eddb3",
+  "commit": "7b64fb8f9cdc55606919fec9999714358306dedb",
+  "branch": "fix/viewer-chrome-overlap",
+  "built_binary": "C:\\Users\\ravip\\River Pilot\\scarpa-chrome-overlap\\build\\scarpa-phase10.exe",
+  "built_binary_sha256": "c39d725e64ddb23512cca4b6d428892596d5f1eb334c565ecab85c41b641f331",
   "blood_version": "blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)",
   "os": "Windows-11-10.0.26300-SP0",
   "edge_version": "159.0.4402.78",
@@ -28,7 +28,7 @@
    "png": "captures/ordinary-house-sheet-a101.png",
    "sha256": "24ea51b4d694501b16a2d0719ebd76368757adcdcdbffaf8628c8d862d9fd1e8",
    "bytes": 163192,
-   "capture_ms": 2648
+   "capture_ms": 5203
   },
   {
    "id": "hapco-house-26-4-sheet-a101",
@@ -38,7 +38,7 @@
    "png": "captures/hapco-house-26-4-sheet-a101.png",
    "sha256": "116b229135cf6f2a3a964b7ba8a0b778bf7eb9883dc3891ce362874e9a324542",
    "bytes": 160980,
-   "capture_ms": 2849
+   "capture_ms": 4889
   },
   {
    "id": "hapco-house-26-4-sheet-a201",
@@ -48,7 +48,7 @@
    "png": "captures/hapco-house-26-4-sheet-a201.png",
    "sha256": "852b1c55aa8e2b95b47bede023828098d9e33facfaf11de9c6e8a88e4f8236b9",
    "bytes": 149944,
-   "capture_ms": 2706
+   "capture_ms": 5256
   },
   {
    "id": "school-archetype-sheet-a101",
@@ -58,7 +58,7 @@
    "png": "captures/school-archetype-sheet-a101.png",
    "sha256": "67d8b6cbfb718e14138ded32a8dc5771dd07cec3ab0f7bd331c25a78567a58ac",
    "bytes": 214592,
-   "capture_ms": 2929
+   "capture_ms": 4762
   },
   {
    "id": "school-archetype-sheet-a201",
@@ -68,7 +68,7 @@
    "png": "captures/school-archetype-sheet-a201.png",
    "sha256": "28d1e11d22468da30da744b9854ee1308ec88746a8799c6db40e1454dad5117f",
    "bytes": 118142,
-   "capture_ms": 2847
+   "capture_ms": 7677
   },
   {
    "id": "school-archetype-sheet-a301",
@@ -78,7 +78,7 @@
    "png": "captures/school-archetype-sheet-a301.png",
    "sha256": "4d1a4b6e9053b5c269c909b3e5ae8ea587941d21c08d24e784796e8bfb058622",
    "bytes": 261257,
-   "capture_ms": 2962
+   "capture_ms": 7642
   },
   {
    "id": "office-archetype-sheet-a101",
@@ -88,7 +88,7 @@
    "png": "captures/office-archetype-sheet-a101.png",
    "sha256": "8a5f500f5017a927794caa4b57f4c32e6ceb307170acb45c70944df94a2df538",
    "bytes": 262146,
-   "capture_ms": 2751
+   "capture_ms": 4898
   },
   {
    "id": "office-archetype-sheet-a201",
@@ -98,7 +98,7 @@
    "png": "captures/office-archetype-sheet-a201.png",
    "sha256": "f15e01fd86bd555e99b4467a4865191ce5ea207676c204a65065781f0e24e67a",
    "bytes": 279196,
-   "capture_ms": 2805
+   "capture_ms": 4970
   },
   {
    "id": "office-archetype-families-sheet-a101",
@@ -108,7 +108,7 @@
    "png": "captures/office-archetype-families-sheet-a101.png",
    "sha256": "ad28c9f86d6621d2f72e49bac09f0a2e1d9f0255ae7cd4a8a63d688c66455dc5",
    "bytes": 299385,
-   "capture_ms": 2734
+   "capture_ms": 5471
   },
   {
    "id": "office-archetype-families-sheet-a201",
@@ -118,7 +118,7 @@
    "png": "captures/office-archetype-families-sheet-a201.png",
    "sha256": "5463e4706f54bc31d0f763a9a2eddc433f38802a6fb933b8bac104458e56fa82",
    "bytes": 210011,
-   "capture_ms": 2933
+   "capture_ms": 5500
   },
   {
    "id": "office-archetype-families-sheet-a301",
@@ -128,7 +128,7 @@
    "png": "captures/office-archetype-families-sheet-a301.png",
    "sha256": "da7bb719bc0dd472e2f8133d8155662e020c68f6d24e4c0f9f2dc762527046e0",
    "bytes": 121716,
-   "capture_ms": 2722
+   "capture_ms": 5324
   },
   {
    "id": "office-archetype-families-materials-sheet-a101",
@@ -138,7 +138,7 @@
    "png": "captures/office-archetype-families-materials-sheet-a101.png",
    "sha256": "066b620e45294df0fe230bddfc803007a8372ef9f7d7002f314b016b4adf1507",
    "bytes": 280682,
-   "capture_ms": 2719
+   "capture_ms": 5208
   },
   {
    "id": "office-archetype-families-materials-edited-sheet-a101",
@@ -148,7 +148,7 @@
    "png": "captures/office-archetype-families-materials-edited-sheet-a101.png",
    "sha256": "59c38634a0d7b1a2de98ceb27f24e5ad1441ca8ebf503ea2a888b326429b24f8",
    "bytes": 281559,
-   "capture_ms": 2603
+   "capture_ms": 4896
   },
   {
    "id": "archdetail-detail-sheet-a501",
@@ -158,7 +158,7 @@
    "png": "captures/archdetail-detail-sheet-a501.png",
    "sha256": "a3e15bc38d6f6d3665e4884e686ebd40065d898e694d6bca462e36e1803d5c95",
    "bytes": 138771,
-   "capture_ms": 2516
+   "capture_ms": 4949
   },
   {
    "id": "archdetail-detail-edited-sheet-a501",
@@ -168,7 +168,7 @@
    "png": "captures/archdetail-detail-edited-sheet-a501.png",
    "sha256": "f53bd38ac282f2a80e5607a74f1df40d063182c2e859405bad3bc78693ca8e77",
    "bytes": 136237,
-   "capture_ms": 2571
+   "capture_ms": 2706
   }
  ],
  "checks": [
@@ -562,7 +562,7 @@
   {
    "id": "P10-15",
    "requirement": "P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (--adapter cpu WARP): raw window events in, per-step observers out (canonical state JSON, measured layout, pick, event log, offscreen shot + scarpa.view.shot/1 sidecar saying presented: false); two runs byte-identical; async hover pick resolves one frame later \u2014 `sync_waits` 0 (synchronous readback waits: 0 by construction on the product path, the counter is not incremented there) with the pacing waits counted in `fence_waits` (>= frames_used - 1) and the picks resolved within the budget; focused scenarios (orbit-drag, zoom-at-cursor, fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, focus, resize, close) pass \u2014 including the legend shielding hover and wheel, the tooltip never overlapping the open legend, the viewport rect constant across open/hover/selection/pointer moves (narrow two-row status bar), the post-selection pick cast against the drawn viewport (hover_agree true), the focus ring and the legend-toggle role/name; a tampered expect fails closed with exit 1 naming the step and writes nothing",
-   "observed": "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 45943, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 45971, 'files': 24}]; byte-identical True; smoke summary {'frames_used': 36, 'sync_waits': 0, 'fence_waits': 35, 'picks_requested': 8, 'picks_resolved': 7, 'closed': True, 'steps': 26, 'expects_checked': 15}; focused scenarios exit codes {'orbit-drag': 0, 'zoom-at-cursor': 0, 'fit-reset': 0, 'toggle-projection': 0, 'hover-pick': 0, 'click-select': 0, 'legend-toggle': 0, 'focus': 0, 'resize': 0, 'close': 0}; tampered control {'exit': 1, 'files': 0}; problems []",
+   "observed": "smoke runs [{'tag': 'smoke-a', 'exit': 0, 'ms': 68139, 'files': 24}, {'tag': 'smoke-b', 'exit': 0, 'ms': 61557, 'files': 24}]; byte-identical True; smoke summary {'frames_used': 36, 'sync_waits': 0, 'fence_waits': 35, 'picks_requested': 8, 'picks_resolved': 7, 'closed': True, 'steps': 26, 'expects_checked': 15}; focused scenarios exit codes {'orbit-drag': 0, 'zoom-at-cursor': 0, 'fit-reset': 0, 'toggle-projection': 0, 'hover-pick': 0, 'click-select': 0, 'legend-toggle': 0, 'focus': 0, 'resize': 0, 'close': 0}; tampered control {'exit': 1, 'files': 0}; problems []",
    "expected": "exit 0 on every scenario; observers complete; byte-identical repeated runs; tampered expect exit 1, no artefacts",
    "tolerance": "exact",
    "result": "PASS",
@@ -571,7 +571,7 @@
   {
    "id": "P10-16",
    "requirement": "P10-16 real window opens, presents AND interacts (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop's display handle \u2014 the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, then posts REAL Win32 input messages to the window HWND (host `scarpa_viewer_window_input` -> PostMessageW -> winit's wndproc -> the translator -> handle_event): the FIRST LEFT-DRAG ORBIT (WM_LBUTTONDOWN, six WM_MOUSEMOVEs, WM_LBUTTONUP \u2014 the principal's crash case), a WM_MOUSEWHEEL zoom, keys P and L (WM_KEYDOWN/WM_CHAR/WM_KEYUP) and a left click, pumping and painting real frames between them, and asserts the view and state changed (yaw +>= 5 deg, ortho height shrinks, projection -> perspective, legend toggles, a selection, state hash differs, post_errors 0); reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), draws the model (>= 1 % saturated material pixels), equals sidecar window_rect_px == host size_px; events_seen >= 1, frames_presented >= N, readback_ok; positive controls: a blank PNG, a chrome-only PNG (no model colours) and a truncated PNG are flagged by the same predicate; needs the interactive desktop session the harness runs in (a locked/headless session fails typed `cannot open window`, never fakes a frame)",
-   "observed": "exit 0 in 4877 ms; painted 8 requested 8 events 4; interaction {'ok': True, 'posted': 15, 'post_errors': 0, 'events': 17, 'painted': 7, 'yaw_before_deg': 45, 'yaw_after_deg': 63, 'ortho_before_m': 19.322444, 'ortho_after_wheel_m': 14.086061, 'projection_before': 'ortho', 'projection_after': 'perspective', 'legend_collapsed_before': False, 'legend_collapsed_after': True, 'selected_after': 1}; host format 'rgba8unorm' presented_copy True frames_presented 16 skips 0 readback_ok True dpi_scale 1.25 size [800, 500]; PNG {'size': [800, 500], 'distinct_colours': 1934, 'majority_pct': 60.44, 'saturated_pct': 20.79}; controls blank=True chrome=True truncated=True; problems []",
+   "observed": "exit 0 in 5268 ms; painted 8 requested 8 events 4; interaction {'ok': True, 'posted': 15, 'post_errors': 0, 'events': 17, 'painted': 7, 'yaw_before_deg': 45, 'yaw_after_deg': 63, 'ortho_before_m': 19.322444, 'ortho_after_wheel_m': 14.086061, 'projection_before': 'ortho', 'projection_after': 'perspective', 'legend_collapsed_before': False, 'legend_collapsed_after': True, 'selected_after': 1}; host format 'rgba8unorm' presented_copy True frames_presented 16 skips 0 readback_ok True dpi_scale 1.25 size [800, 500]; PNG {'size': [800, 500], 'distinct_colours': 1934, 'majority_pct': 60.44, 'saturated_pct': 20.79}; controls blank=True chrome=True truncated=True; problems []",
    "expected": "exit 0; host created + presented_copy + frames_presented >= N + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank, model drawn; blank, chrome-only and truncated controls flagged",
    "tolerance": "exact",
    "result": "PASS",
@@ -598,7 +598,7 @@
   {
    "id": "P10-03",
    "requirement": "P10-03 performance: --frames 120 (10 warm-up excluded), p95 <= 16.7 ms at 1600x1000 DPR 1 on S1/S4/S6, adapter recorded, big fixture p50/p95 reported, load_to_first_frame_ms recorded",
-   "observed": "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 0.502 / p95 1.135 ms, S4 p50 0.337 / p95 0.490 ms, S6 p50 0.463 / p95 0.639 ms; big fixture B1 p50 0.452 / p95 0.971 ms (reported); load_to_first_frame_ms S1 2185.4 ms; control (p95 predicate on a synthetic list) flagged=True",
+   "observed": "adapter NVIDIA GeForce RTX 4050 Laptop GPU (dx12): S1 p50 3.186 / p95 14.327 ms, S4 p50 0.423 / p95 0.828 ms, S6 p50 0.765 / p95 1.271 ms; big fixture B1 p50 0.478 / p95 0.992 ms (reported); load_to_first_frame_ms S1 2963.3 ms; control (p95 predicate on a synthetic list) flagged=True",
    "expected": "S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter; big fixture p50/p95 reported truthfully; loads recorded; control flagged",
    "tolerance": "16.7 ms p95; 120 frames",
    "result": "PASS",
@@ -679,7 +679,7 @@
   {
    "id": "P10-12",
    "requirement": "P10-12 culling, LOD and scale: big fixture (office-archetype-families) fit-all and x10 detail zoom: gpu == cpu on every non-edge sample (>= 99 %); declared culling threshold only < 1 px2 (nothing culled in this build); p50/p95 recorded on the big fixture (steady state --frames 120, 10 warm-up excluded, and the single-frame golden run reported separately as a cold first frame); controls: 0.9x fit and 10 % dropped samples flagged",
-   "observed": "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 26, 'instanced_types': 11, 'instanced_visible_instances': 728, 'instanced_draws': 22}; B1 steady state (--frames 120, 10 warm-up excluded, GPU NVIDIA GeForce RTX 4050 Laptop GPU) p50 0.452 / p95 0.971 ms; B1 cold first frame (single-frame golden run, pipeline warm-up included) p50 971.819 ms; B2 ortho height 6.119213 m (= B1/10); cull threshold declared 1 px2, items culled 0; positive controls: 0.9x fit flagged=True, 10 % dropped agreement flagged=True",
+   "observed": "B1 agreement 557/557, B2 agreement 530/530; B1 counts {'visible_items': 2274, 'triangles': 4548, 'draw_calls': 26, 'instanced_types': 11, 'instanced_visible_instances': 728, 'instanced_draws': 22}; B1 steady state (--frames 120, 10 warm-up excluded, GPU NVIDIA GeForce RTX 4050 Laptop GPU) p50 0.478 / p95 0.992 ms; B1 cold first frame (single-frame golden run, pipeline warm-up included) p50 1456.341 ms; B2 ortho height 6.119213 m (= B1/10); cull threshold declared 1 px2, items culled 0; positive controls: 0.9x fit flagged=True, 10 % dropped agreement flagged=True",
    "expected": "fit margins, zoom ratio, counts and >= 99 % GPU sample agreement pass; steady-state and cold-first-frame p50/p95 both recorded and labelled; controls flagged",
    "tolerance": "1.0 px margin; exact ratio; 99 % agreement",
    "result": "PASS",
@@ -688,7 +688,7 @@
   {
    "id": "P10-13",
    "requirement": "P10-13 hover pick latency (RQ-142) \u2014 bench mechanism: the viewer DLL development entry `scarpa_viewer_bench` (viewer/src/bench.rs) resolves a hover pick <= 1 frame (16.7 ms) at 1M triangles, async readback from the previous frame, zero blocking readback waits; scope: the bench mechanism of RQ-142 \u2014 the product hover path is the window loop running the same picker (`sync_waits` 0, one-frame latency; P10-15) and the capture path still reads picks synchronously; control flags a synchronous readback; CPU pick agreement 100 % non-edge (P10-05) and goldens byte-identical on --adapter cpu (P10-09)",
-   "observed": "bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue, not a readback wait); pick latency p50 4.813 / p95 6.56 ms over 119 resolved picks (picked id 41761, 119 non-zero), latency 1 frame(s) max (`pick_latency_frames_max`, the max of wait_frames); frame p50 4.807 / p95 6.547 ms; 0 blocking readback waits on the async path (sync_readback_count 0); control (sync readback) blocking waits 130 -> flagged=True; product hover path: the window loop runs the same picker (P10-15)",
+   "observed": "bench mechanism PASS (mode pick, NVIDIA GeForce RTX 4050 Laptop GPU, dx12): 1000008 triangles (83334 boxes), 1600x1000 DPR 1, 120 frames after 10 warm-up; frame-fence pacing: the loop waits once per frame on the previous frame's fence (headless vsync analogue, not a readback wait); pick latency p50 4.73 / p95 5.937 ms over 119 resolved picks (picked id 41761, 119 non-zero), latency 1 frame(s) max (`pick_latency_frames_max`, the max of wait_frames); frame p50 4.73 / p95 5.926 ms; 0 blocking readback waits on the async path (sync_readback_count 0); control (sync readback) blocking waits 130 -> flagged=True; product hover path: the window loop runs the same picker (P10-15)",
    "expected": "bench mechanism PASS; the product window loop runs the same picker (P10-15): pick latency <= 16.7 ms and <= 1 frame (max); zero synchronous readback waits (0 blocking readback waits, one frame-fence wait per frame); control with blocking readback flagged",
    "tolerance": "<= 16.7 ms; <= 1 frame (max of wait_frames); zero synchronous readback waits (one frame-fence wait per frame is pacing, not a readback wait); control flagged",
    "result": "PASS",
@@ -840,9 +840,9 @@
    "png_sha256": "ceb02e7b7c1c4f9a754ad01d7fd82385cf922e9eb30cdad85a385e6180347f8c",
    "png_bytes": 61910,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4890,
-   "frame_p50_ms": 1200.114,
-   "frame_p95_ms": 1200.114
+   "capture_ms": 6804,
+   "frame_p50_ms": 1306.348,
+   "frame_p95_ms": 1306.348
   },
   {
    "id": "S2-idle-persp-house",
@@ -868,9 +868,9 @@
    "png_sha256": "13daac151ef46a631df888489630565295c23a198088f22e30e221fa350e17f4",
    "png_bytes": 73418,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4365,
-   "frame_p50_ms": 850.201,
-   "frame_p95_ms": 850.201
+   "capture_ms": 6496,
+   "frame_p50_ms": 1121.129,
+   "frame_p95_ms": 1121.129
   },
   {
    "id": "S3-zoom-top-house",
@@ -896,9 +896,9 @@
    "png_sha256": "8bae3dd2b20a6e1b0af1e83033946ff2855701ac3b5539e097e7e41c71ad6279",
    "png_bytes": 41011,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4213,
-   "frame_p50_ms": 870.076,
-   "frame_p95_ms": 870.076
+   "capture_ms": 6107,
+   "frame_p50_ms": 1297.325,
+   "frame_p95_ms": 1297.325
   },
   {
    "id": "S4-section-clip-house",
@@ -924,9 +924,9 @@
    "png_sha256": "c9b74c086565a4ebcaaf36ef952a29fd90eb5b653a1285d4fa183b768d25ffb9",
    "png_bytes": 65719,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4816,
-   "frame_p50_ms": 826.785,
-   "frame_p95_ms": 826.785
+   "capture_ms": 4699,
+   "frame_p50_ms": 938.022,
+   "frame_p95_ms": 938.022
   },
   {
    "id": "S5-hover-office",
@@ -952,9 +952,9 @@
    "png_sha256": "43da3a0c6af16aac30eabb4c9ef8e2c88217f4a3a1af10ca95e86df5c50c024b",
    "png_bytes": 69796,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 5045,
-   "frame_p50_ms": 1661.673,
-   "frame_p95_ms": 1661.673
+   "capture_ms": 5290,
+   "frame_p50_ms": 1498.155,
+   "frame_p95_ms": 1498.155
   },
   {
    "id": "S6-selected-single-office",
@@ -980,9 +980,9 @@
    "png_sha256": "2531309ea933cfe5511662b7001b9d0969fbb7fcdec0b7ab8ccedea0e16d4517",
    "png_bytes": 70273,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4079,
-   "frame_p50_ms": 1008.669,
-   "frame_p95_ms": 1008.669
+   "capture_ms": 5226,
+   "frame_p50_ms": 1151.691,
+   "frame_p95_ms": 1151.691
   },
   {
    "id": "S7-multiselect-office",
@@ -1008,9 +1008,9 @@
    "png_sha256": "41a72a04e22fbae677872ea09ef5cb6d1ae9ab64efa60f7957cd2cd51a56e3f3",
    "png_bytes": 72474,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4374,
-   "frame_p50_ms": 1392.305,
-   "frame_p95_ms": 1392.305
+   "capture_ms": 6213,
+   "frame_p50_ms": 1349.948,
+   "frame_p95_ms": 1349.948
   },
   {
    "id": "S8-legend-open-many-materials",
@@ -1036,9 +1036,9 @@
    "png_sha256": "240b2193fc4be8a9cbdf62f5cb11828a6781da51252cd8dc0bf148ac87aab6e4",
    "png_bytes": 61796,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 3282,
-   "frame_p50_ms": 752.382,
-   "frame_p95_ms": 752.382
+   "capture_ms": 6690,
+   "frame_p50_ms": 1108.97,
+   "frame_p95_ms": 1108.97
   },
   {
    "id": "S9-legend-collapsed-many-materials",
@@ -1064,9 +1064,9 @@
    "png_sha256": "cb83ae5175e388aa416e7d56bf98e69a86d39b8e7b75e3cd1dbc79b376f59759",
    "png_bytes": 37173,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 3408,
-   "frame_p50_ms": 707.114,
-   "frame_p95_ms": 707.114
+   "capture_ms": 6298,
+   "frame_p50_ms": 1229.718,
+   "frame_p95_ms": 1229.718
   },
   {
    "id": "S10-empty-building",
@@ -1092,9 +1092,9 @@
    "png_sha256": "916de005432b7e3dc770f3743a1378ca4b3b9e9dccfffc183761929684279b1e",
    "png_bytes": 26953,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 3089,
-   "frame_p50_ms": 672.076,
-   "frame_p95_ms": 672.076
+   "capture_ms": 6245,
+   "frame_p50_ms": 1010.951,
+   "frame_p95_ms": 1010.951
   },
   {
    "id": "S11-error-state-house",
@@ -1120,9 +1120,9 @@
    "png_sha256": "a21c944751dcf5a27179f1b4df9d2b34ede8085e9d1ea2a69cb391d71ace0cea",
    "png_bytes": 25542,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 3104,
-   "frame_p50_ms": 747.533,
-   "frame_p95_ms": 747.533
+   "capture_ms": 6823,
+   "frame_p50_ms": 1163.207,
+   "frame_p95_ms": 1163.207
   },
   {
    "id": "S12-motion-mid-long-names",
@@ -1148,9 +1148,9 @@
    "png_sha256": "8be6acdff5db0c7f8e2fa57e09bc4905c544002a268f24bae22082adf39df524",
    "png_bytes": 64656,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4490,
-   "frame_p50_ms": 1129.598,
-   "frame_p95_ms": 1129.598
+   "capture_ms": 6469,
+   "frame_p50_ms": 1456.534,
+   "frame_p95_ms": 1456.534
   },
   {
    "id": "S13-dpr2-s1-idle-ortho-office",
@@ -1176,9 +1176,9 @@
    "png_sha256": "d0acc7be2bba924a1f855f53fb590566ea9a6245ea6bf3c9afb7b528b912eb96",
    "png_bytes": 145492,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 6379,
-   "frame_p50_ms": 1848.612,
-   "frame_p95_ms": 1848.612
+   "capture_ms": 7369,
+   "frame_p50_ms": 1805.994,
+   "frame_p95_ms": 1805.994
   },
   {
    "id": "S13-dpr2-s6-selected-single-office",
@@ -1204,9 +1204,9 @@
    "png_sha256": "f0ee196c887aeecd6fbb2b8c96df474fc58c8d9957a5dc7b6b0cf53f30187327",
    "png_bytes": 167860,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 6312,
-   "frame_p50_ms": 1831.782,
-   "frame_p95_ms": 1831.782
+   "capture_ms": 6839,
+   "frame_p50_ms": 1607.862,
+   "frame_p95_ms": 1607.862
   },
   {
    "id": "L1-loading-office",
@@ -1232,9 +1232,9 @@
    "png_sha256": "a44ab50995db7d255985e2998d9cad1ae2a46e43182dd9405f808e1efbe96356",
    "png_bytes": 53146,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4548,
-   "frame_p50_ms": 895.732,
-   "frame_p95_ms": 895.732
+   "capture_ms": 6485,
+   "frame_p50_ms": 1350.598,
+   "frame_p95_ms": 1350.598
   },
   {
    "id": "B1-fit-families",
@@ -1260,9 +1260,9 @@
    "png_sha256": "31f9d347ca5dc022be73df577db4ecb818b7118ed77b6e1941c3912a4c08b181",
    "png_bytes": 54109,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4455,
-   "frame_p50_ms": 971.819,
-   "frame_p95_ms": 971.819
+   "capture_ms": 7341,
+   "frame_p50_ms": 1456.341,
+   "frame_p95_ms": 1456.341
   },
   {
    "id": "B2-zoom10-families",
@@ -1288,9 +1288,9 @@
    "png_sha256": "b513b1cd92fd26c7ccf3a24281788116beddffc37135f188e5c501a0a7d000a5",
    "png_bytes": 36811,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4205,
-   "frame_p50_ms": 1033.101,
-   "frame_p95_ms": 1033.101
+   "capture_ms": 7089,
+   "frame_p50_ms": 1680.582,
+   "frame_p95_ms": 1680.582
   },
   {
    "id": "E1-elevation-minus-x-office",
@@ -1316,9 +1316,9 @@
    "png_sha256": "0d44d0db1d9b1bc3f6426fe1550f6f15da3b36d4ed7af73ccef022a75e30459b",
    "png_bytes": 36279,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4262,
-   "frame_p50_ms": 1286.935,
-   "frame_p95_ms": 1286.935
+   "capture_ms": 9252,
+   "frame_p50_ms": 2583.421,
+   "frame_p95_ms": 2583.421
   },
   {
    "id": "E2-empty-long-names",
@@ -1344,9 +1344,9 @@
    "png_sha256": "f15a24541567fd626ecdb7bb9064f00b0ccaed81380778180496cb27548be94f",
    "png_bytes": 33374,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4585,
-   "frame_p50_ms": 820.29,
-   "frame_p95_ms": 820.29
+   "capture_ms": 10626,
+   "frame_p50_ms": 2408.048,
+   "frame_p95_ms": 2408.048
   },
   {
    "id": "S14-long-material-name",
@@ -1372,14 +1372,14 @@
    "png_sha256": "3bd52820d7cf185c399098d59bc4a82fa9304e5470d838ee5d48453792d20f98",
    "png_bytes": 66140,
    "adapter": "Microsoft Basic Render Driver",
-   "capture_ms": 4628,
-   "frame_p50_ms": 866.127,
-   "frame_p95_ms": 866.127
+   "capture_ms": 7402,
+   "frame_p50_ms": 1156.438,
+   "frame_p95_ms": 1156.438
   }
  ],
  "viewer": {
-  "emit_exe": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\scarpa-phase10.exe",
-  "emit_exe_sha256": "72a512cdb919807c8660522e6e3c7e06135c08098d50e415bc22dfa3dd6eddb3",
+  "emit_exe": "C:\\Users\\ravip\\River Pilot\\scarpa-chrome-overlap\\build\\scarpa-phase10.exe",
+  "emit_exe_sha256": "c39d725e64ddb23512cca4b6d428892596d5f1eb334c565ecab85c41b641f331",
   "adapter": {
    "kind": "cpu",
    "name": "Microsoft Basic Render Driver",
@@ -1407,7 +1407,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 536
+    "ms": 571
    },
    {
     "case": "capture-s1-valid",
@@ -1415,7 +1415,7 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
      "examples/design-eval/viewer/S1-idle-ortho-office.json",
      "--size",
@@ -1429,14 +1429,14 @@
     "expect_exit": 0,
     "expect_stderr_contains": "",
     "files_written": [
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png.manifest.json",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png.layout.json",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png.picks.json"
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png.manifest.json",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png.layout.json",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png.picks.json"
     ],
     "expect_files_present": true,
     "ok": true,
-    "ms": 2928
+    "ms": 3142
    },
    {
     "case": "positional-view-with-capture",
@@ -1445,7 +1445,7 @@
      "examples/office-archetype.scarpa.json",
      "axonometric",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
      "examples/design-eval/viewer/S1-idle-ortho-office.json"
     ],
@@ -1457,7 +1457,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 24
+    "ms": 28
    },
    {
     "case": "capture-png-without-state",
@@ -1465,7 +1465,7 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png"
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png"
     ],
     "exit": 2,
     "stderr": "scarpa: view: --capture-png requires --state STATE.json",
@@ -1475,7 +1475,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 21
+    "ms": 51
    },
    {
     "case": "state-without-capture-png",
@@ -1493,7 +1493,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 39
    },
    {
     "case": "size-out-of-range",
@@ -1501,7 +1501,7 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
      "examples/design-eval/viewer/S1-idle-ortho-office.json",
      "--size",
@@ -1515,7 +1515,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 24
+    "ms": 28
    },
    {
     "case": "dpr-out-of-range",
@@ -1523,7 +1523,7 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
      "examples/design-eval/viewer/S1-idle-ortho-office.json",
      "--dpr",
@@ -1537,7 +1537,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 24
    },
    {
     "case": "adapter-unknown",
@@ -1545,7 +1545,7 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
      "examples/design-eval/viewer/S1-idle-ortho-office.json",
      "--adapter",
@@ -1559,7 +1559,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 21
+    "ms": 26
    },
    {
     "case": "frames-zero",
@@ -1567,7 +1567,7 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
      "examples/design-eval/viewer/S1-idle-ortho-office.json",
      "--frames",
@@ -1581,7 +1581,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 23
    },
    {
     "case": "unknown-flag",
@@ -1589,7 +1589,7 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
      "examples/design-eval/viewer/S1-idle-ortho-office.json",
      "--bogus",
@@ -1603,7 +1603,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 19
+    "ms": 21
    },
    {
     "case": "interactive-unknown-view",
@@ -1620,7 +1620,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 25
+    "ms": 20
    },
    {
     "case": "script-without-out",
@@ -1639,7 +1639,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 20
    },
    {
     "case": "out-without-script",
@@ -1647,7 +1647,7 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--out",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\script-out"
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\script-out"
     ],
     "exit": 2,
     "stderr": "scarpa: view: --out requires --script",
@@ -1668,7 +1668,7 @@
      "--script",
      "examples/design-eval/viewer/scripts\\smoke.scenario.json",
      "--out",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\script-out",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\script-out",
      "--window"
     ],
     "exit": 2,
@@ -1679,7 +1679,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 21
+    "ms": 22
    },
    {
     "case": "window-frames-rejected",
@@ -1710,7 +1710,7 @@
      "--script",
      "examples/no-such-scenario.json",
      "--out",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\script-out"
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\script-out"
     ],
     "exit": 2,
     "stderr": "scarpa view: script examples/no-such-scenario.json: cannot read script file (examples/no-such-scenario.json: No such file or directory)",
@@ -1720,7 +1720,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 40
+    "ms": 62
    },
    {
     "case": "state-unknown-key",
@@ -1728,19 +1728,19 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\bad-state-unknown-key.json"
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\bad-state-unknown-key.json"
     ],
     "exit": 2,
-    "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\bad-state-unknown-key.json: mystery unknown key",
+    "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\bad-state-unknown-key.json: mystery unknown key",
     "stdout": "",
     "expect_exit": 2,
-    "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\bad-state-unknown-key.json: mystery unknown key",
+    "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\bad-state-unknown-key.json: mystery unknown key",
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 33
+    "ms": 32
    },
    {
     "case": "state-selected-not-visible",
@@ -1748,19 +1748,19 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\bad-state-selected.json"
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\bad-state-selected.json"
     ],
     "exit": 2,
-    "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\bad-state-selected.json: selected[0] no-such-item/s0/x is not in the Scene's visible item set for view axonometric",
+    "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\bad-state-selected.json: selected[0] no-such-item/s0/x is not in the Scene's visible item set for view axonometric",
     "stdout": "",
     "expect_exit": 2,
     "expect_stderr_contains": "selected[0] no-such-item/s0/x is not in the Scene's visible item set for view axonometric",
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 83
+    "ms": 102
    },
    {
     "case": "state-hover-outside-viewport",
@@ -1768,19 +1768,19 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\bad-state-hover.json"
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\bad-state-hover.json"
     ],
     "exit": 2,
-    "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\bad-state-hover.json: hover x_px/y_px must lie inside the viewport (0 <= x_px < 1600, 0 <= y_px < 912)",
+    "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\bad-state-hover.json: hover x_px/y_px must lie inside the viewport (0 <= x_px < 1600, 0 <= y_px < 912)",
     "stdout": "",
     "expect_exit": 2,
-    "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\bad-state-hover.json: hover",
+    "expect_stderr_contains": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\bad-state-hover.json: hover",
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 97
+    "ms": 94
    },
    {
     "case": "state-missing-file",
@@ -1788,19 +1788,19 @@
      "view",
      "examples/office-archetype.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\no-such-state.json"
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\no-such-state.json"
     ],
     "exit": 2,
-    "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\no-such-state.json: cannot read state file (C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\no-such-state.json: No such file or directory)",
+    "stderr": "scarpa view: state C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\no-such-state.json: cannot read state file (C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\no-such-state.json: No such file or directory)",
     "stdout": "",
     "expect_exit": 2,
     "expect_stderr_contains": "cannot read state file",
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 22
+    "ms": 23
    },
    {
     "case": "model-missing-file",
@@ -1808,7 +1808,7 @@
      "view",
      "examples/no-such-building.scarpa.json",
      "--capture-png",
-     "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\cli\\cli-s1.png",
+     "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\cli\\cli-s1.png",
      "--state",
      "examples/design-eval/viewer/S1-idle-ortho-office.json",
      "--size",
@@ -1822,7 +1822,7 @@
     "files_written": [],
     "expect_files_present": true,
     "ok": true,
-    "ms": 23
+    "ms": 24
    }
   ],
   "artefacts": {
@@ -2537,7 +2537,7 @@
     "grey": {
      "S4-section-clip-house": {
       "token": "#7C3AED",
-      "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\grey\\S4-section-clip-house.grey.png",
+      "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\grey\\S4-section-clip-house.grey.png",
       "indicator_pixels": 1567,
       "grey_luminance": 84.96,
       "relative_luminance": 0.1343,
@@ -2545,7 +2545,7 @@
      },
      "S5-hover-office": {
       "token": "#2F7FD1",
-      "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\grey\\S5-hover-office.grey.png",
+      "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\grey\\S5-hover-office.grey.png",
       "indicator_pixels": 42,
       "grey_luminance": 115.91,
       "relative_luminance": 0.2039,
@@ -2553,7 +2553,7 @@
      },
      "S6-selected-single-office": {
       "token": "#8E2A1E",
-      "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\grey\\S6-selected-single-office.grey.png",
+      "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\grey\\S6-selected-single-office.grey.png",
       "indicator_pixels": 135,
       "grey_luminance": 62.39,
       "relative_luminance": 0.075,
@@ -2594,10 +2594,10 @@
      "agree": 530,
      "non_edge": 530
     },
-    "b1_cold_first_frame_p50_ms": 971.819,
-    "b1_cold_first_frame_p95_ms": 971.819,
-    "b1_steady_state_p50_ms": 0.452,
-    "b1_steady_state_p95_ms": 0.971,
+    "b1_cold_first_frame_p50_ms": 1456.341,
+    "b1_cold_first_frame_p95_ms": 1456.341,
+    "b1_steady_state_p50_ms": 0.478,
+    "b1_steady_state_p95_ms": 0.992,
     "b1_steady_state_adapter": {
      "kind": "gpu",
      "name": "NVIDIA GeForce RTX 4050 Laptop GPU",
@@ -2624,12 +2624,12 @@
      "triangles": 1000008,
      "frames": 120,
      "warmup": 10,
-     "frame_time_p50_ms": 4.807,
-     "frame_time_p95_ms": 6.547,
-     "frame_time_max_ms": 8.401,
-     "pick_latency_p50_ms": 4.813,
-     "pick_latency_p95_ms": 6.56,
-     "pick_latency_max_ms": 8.41,
+     "frame_time_p50_ms": 4.73,
+     "frame_time_p95_ms": 5.926,
+     "frame_time_max_ms": 15.864,
+     "pick_latency_p50_ms": 4.73,
+     "pick_latency_p95_ms": 5.937,
+     "pick_latency_max_ms": 15.872,
      "pick_latency_frames_max": 1,
      "picks_resolved": 119,
      "picks_nonzero": 119,
@@ -2640,8 +2640,8 @@
      "readback_bytes_per_pick": 1280,
      "last_picked_id": 41761,
      "sync_readback_count": 0,
-     "mesh_build_ms": 287.922,
-     "load_to_first_frame_ms": 2715.498
+     "mesh_build_ms": 323.108,
+     "load_to_first_frame_ms": 2429.392
     },
     "control_sync": {
      "schema": "scarpa.view.bench/1",
@@ -2660,12 +2660,12 @@
      "triangles": 1000008,
      "frames": 120,
      "warmup": 10,
-     "frame_time_p50_ms": 4.721,
-     "frame_time_p95_ms": 6.08,
-     "frame_time_max_ms": 15.092,
-     "pick_latency_p50_ms": 4.224,
-     "pick_latency_p95_ms": 5.534,
-     "pick_latency_max_ms": 14.653,
+     "frame_time_p50_ms": 4.78,
+     "frame_time_p95_ms": 6.273,
+     "frame_time_max_ms": 14.687,
+     "pick_latency_p50_ms": 4.202,
+     "pick_latency_p95_ms": 5.515,
+     "pick_latency_max_ms": 14.175,
      "pick_latency_frames_max": 0,
      "picks_resolved": 120,
      "picks_nonzero": 120,
@@ -2676,8 +2676,8 @@
      "readback_bytes_per_pick": 1280,
      "last_picked_id": 41761,
      "sync_readback_count": 130,
-     "mesh_build_ms": 298.646,
-     "load_to_first_frame_ms": 2598.131
+     "mesh_build_ms": 288.06,
+     "load_to_first_frame_ms": 2239.534
     },
     "control_flagged": true,
     "problems": []
@@ -3471,19 +3471,19 @@
       }
      },
      "png": {
-      "path": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\linework-card-v1-run1.png",
+      "path": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\linework-card-v1-run1.png",
       "bytes": 40351,
       "sha256": "09904a0c0215238dcc2c51be3d89dff2a714dd141dfdd5926bdf0ba855db84bf"
      },
      "png_reference": {
-      "path": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\linework-card-v1-reference.png",
+      "path": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\linework-card-v1-reference.png",
       "bytes": 39871,
       "sha256": "104e0301698da1cecdf5b380b82038df4e179d8e42b99c7059758709a2fc96fc"
      },
      "timings_ms": {
-      "reference": 817.7481,
-      "gpu": 42241.5395,
-      "total": 43139.9829
+      "reference": 1053.9739,
+      "gpu": 63169.2922,
+      "total": 64359.8532
      }
     },
     "repeat": {
@@ -4274,19 +4274,19 @@
       }
      },
      "png": {
-      "path": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\linework-card-v1-run2.png",
+      "path": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\linework-card-v1-run2.png",
       "bytes": 40351,
       "sha256": "09904a0c0215238dcc2c51be3d89dff2a714dd141dfdd5926bdf0ba855db84bf"
      },
      "png_reference": {
-      "path": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\linework-card-v1-reference.png",
+      "path": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\linework-card-v1-reference.png",
       "bytes": 39871,
       "sha256": "104e0301698da1cecdf5b380b82038df4e179d8e42b99c7059758709a2fc96fc"
      },
      "timings_ms": {
-      "reference": 804.0964,
-      "gpu": 85.5208,
-      "total": 976.7805
+      "reference": 1221.5984,
+      "gpu": 145.6765,
+      "total": 1491.5037
      }
     },
     "golden": {
@@ -4327,12 +4327,12 @@
        "instanced_draws": 2,
        "frames": 60,
        "warmup": 10,
-       "frame_p50_ms": 1.279,
-       "frame_p95_ms": 4.579,
-       "frame_max_ms": 10.553,
-       "mesh_build_ms": 34.215,
-       "load_to_first_frame_ms": 736.758,
-       "first_frame_ms": 744.655
+       "frame_p50_ms": 1.91,
+       "frame_p95_ms": 15.065,
+       "frame_max_ms": 18.247,
+       "mesh_build_ms": 48.656,
+       "load_to_first_frame_ms": 1034.441,
+       "first_frame_ms": 1048.2
       },
       {
        "instances": 83334,
@@ -4345,12 +4345,12 @@
        "instanced_draws": 2,
        "frames": 60,
        "warmup": 10,
-       "frame_p50_ms": 7.45,
-       "frame_p95_ms": 16.817,
-       "frame_max_ms": 19.054,
-       "mesh_build_ms": 372.284,
-       "load_to_first_frame_ms": 1468.32,
-       "first_frame_ms": 1486.225
+       "frame_p50_ms": 6.454,
+       "frame_p95_ms": 22.537,
+       "frame_max_ms": 42.635,
+       "mesh_build_ms": 376.834,
+       "load_to_first_frame_ms": 1696.823,
+       "first_frame_ms": 1719.965
       },
       {
        "instances": 100000,
@@ -4363,12 +4363,12 @@
        "instanced_draws": 2,
        "frames": 60,
        "warmup": 10,
-       "frame_p50_ms": 6.512,
-       "frame_p95_ms": 19.709,
-       "frame_max_ms": 24.03,
-       "mesh_build_ms": 497.074,
-       "load_to_first_frame_ms": 1455.862,
-       "first_frame_ms": 1476.027
+       "frame_p50_ms": 9.606,
+       "frame_p95_ms": 33.416,
+       "frame_max_ms": 58.24,
+       "mesh_build_ms": 479.023,
+       "load_to_first_frame_ms": 1875.839,
+       "first_frame_ms": 1952.229
       },
       {
        "instances": 416667,
@@ -4381,12 +4381,12 @@
        "instanced_draws": 2,
        "frames": 60,
        "warmup": 10,
-       "frame_p50_ms": 21.802,
-       "frame_p95_ms": 23.931,
-       "frame_max_ms": 35.465,
-       "mesh_build_ms": 2002.842,
-       "load_to_first_frame_ms": 4275.271,
-       "first_frame_ms": 4476.32
+       "frame_p50_ms": 25.163,
+       "frame_p95_ms": 74.751,
+       "frame_max_ms": 129.737,
+       "mesh_build_ms": 2217.806,
+       "load_to_first_frame_ms": 6124.163,
+       "first_frame_ms": 6278.902
       }
      ]
     },
@@ -4398,21 +4398,21 @@
     },
     "measured": {
      "1M_triangles_p95_ms": {
-      "value_ms": 16.817,
+      "value_ms": 22.537,
       "met": false
      },
      "5M_triangles_p95_ms": {
-      "value_ms": 23.931,
-      "met": true
+      "value_ms": 74.751,
+      "met": false
      },
      "100k_instances_draw_calls": {
       "value": 3,
       "met": true
      },
      "10k_first_frame_ms": {
-      "value_ms": 744.655,
-      "load_to_first_frame_ms": 736.758,
-      "met": true
+      "value_ms": 1048.2,
+      "load_to_first_frame_ms": 1034.441,
+      "met": false
      }
     },
     "built": "instanced draws per type, 1-2 pre-tessellated LOD shells per Scene type (1 for a box item, 2 for a larger item: exact shell + AABB box - coarse: a 32-sided cylinder becomes its box below a 48 px diameter; the synthetic bench cylinder type has 3) at projected-pixel thresholds 48 px / 12 px, CPU AABB cull first; compute compaction + indirect draws above the measured 3 000 000-instance threshold (bench-gpucull: CPU cull p50 first exceeds 16.7 ms at 3M instances; largest within budget 2.5M)",
@@ -4430,13 +4430,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.502,
-     "frame_time_p95_ms": 1.135,
-     "frame_time_p99_ms": 1.605,
-     "load_to_first_frame_ms": 2185.365,
-     "capture_ms": 2303.236,
+     "frame_time_p50_ms": 3.186,
+     "frame_time_p95_ms": 14.327,
+     "frame_time_p99_ms": 25.716,
+     "load_to_first_frame_ms": 2963.329,
+     "capture_ms": 3639.633,
      "frames": 120,
-     "p95": 1.135,
+     "p95": 14.327,
      "draw_calls": 34,
      "triangles": 4646
     },
@@ -4447,13 +4447,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.337,
-     "frame_time_p95_ms": 0.49,
-     "frame_time_p99_ms": 0.593,
-     "load_to_first_frame_ms": 2065.816,
-     "capture_ms": 2140.934,
+     "frame_time_p50_ms": 0.423,
+     "frame_time_p95_ms": 0.828,
+     "frame_time_p99_ms": 1.1,
+     "load_to_first_frame_ms": 4656.617,
+     "capture_ms": 4757.571,
      "frames": 120,
-     "p95": 0.49,
+     "p95": 0.828,
      "draw_calls": 4,
      "triangles": 196
     },
@@ -4464,13 +4464,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.463,
-     "frame_time_p95_ms": 0.639,
-     "frame_time_p99_ms": 0.935,
-     "load_to_first_frame_ms": 1856.116,
-     "capture_ms": 1957.955,
+     "frame_time_p50_ms": 0.765,
+     "frame_time_p95_ms": 1.271,
+     "frame_time_p99_ms": 1.662,
+     "load_to_first_frame_ms": 4489.522,
+     "capture_ms": 4648.53,
      "frames": 120,
-     "p95": 0.639,
+     "p95": 1.271,
      "draw_calls": 36,
      "triangles": 4646
     },
@@ -4481,13 +4481,13 @@
       "backend": "dx12",
       "driver": "32.0.16.1719"
      },
-     "frame_time_p50_ms": 0.452,
-     "frame_time_p95_ms": 0.971,
-     "frame_time_p99_ms": 1.022,
-     "load_to_first_frame_ms": 1906.503,
-     "capture_ms": 2008.335,
+     "frame_time_p50_ms": 0.478,
+     "frame_time_p95_ms": 0.992,
+     "frame_time_p99_ms": 1.226,
+     "load_to_first_frame_ms": 2511.665,
+     "capture_ms": 2611.512,
      "frames": 120,
-     "p95": 0.971,
+     "p95": 0.992,
      "draw_calls": 26,
      "triangles": 4548
     }
@@ -4571,7 +4571,7 @@
   "grey": {
    "S4-section-clip-house": {
     "token": "#7C3AED",
-    "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\grey\\S4-section-clip-house.grey.png",
+    "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\grey\\S4-section-clip-house.grey.png",
     "indicator_pixels": 1567,
     "grey_luminance": 84.96,
     "relative_luminance": 0.1343,
@@ -4579,7 +4579,7 @@
    },
    "S5-hover-office": {
     "token": "#2F7FD1",
-    "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\grey\\S5-hover-office.grey.png",
+    "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\grey\\S5-hover-office.grey.png",
     "indicator_pixels": 42,
     "grey_luminance": 115.91,
     "relative_luminance": 0.2039,
@@ -4587,7 +4587,7 @@
    },
    "S6-selected-single-office": {
     "token": "#8E2A1E",
-    "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\grey\\S6-selected-single-office.grey.png",
+    "grey_png": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\grey\\S6-selected-single-office.grey.png",
     "indicator_pixels": 135,
     "grey_luminance": 62.39,
     "relative_luminance": 0.075,
@@ -4595,71 +4595,71 @@
    }
   },
   "adapter_probe_exit": 0,
-  "capture_wall_ms": 75857,
+  "capture_wall_ms": 116616,
   "scripted": {
    "runs": [
     {
      "tag": "smoke-a",
      "exit": 0,
-     "ms": 45943,
+     "ms": 68139,
      "files": 24
     },
     {
      "tag": "smoke-b",
      "exit": 0,
-     "ms": 45971,
+     "ms": 61557,
      "files": 24
     }
    ],
    "scenarios": {
     "orbit-drag": {
      "exit": 0,
-     "ms": 8504,
+     "ms": 11522,
      "files": 6
     },
     "zoom-at-cursor": {
      "exit": 0,
-     "ms": 9917,
+     "ms": 13514,
      "files": 7
     },
     "fit-reset": {
      "exit": 0,
-     "ms": 37356,
+     "ms": 49661,
      "files": 6
     },
     "toggle-projection": {
      "exit": 0,
-     "ms": 7574,
+     "ms": 11869,
      "files": 6
     },
     "hover-pick": {
      "exit": 0,
-     "ms": 9197,
+     "ms": 10666,
      "files": 9
     },
     "click-select": {
      "exit": 0,
-     "ms": 15837,
+     "ms": 19748,
      "files": 15
     },
     "legend-toggle": {
      "exit": 0,
-     "ms": 16833,
+     "ms": 21522,
      "files": 14
     },
     "focus": {
      "exit": 0,
-     "ms": 11357,
+     "ms": 14596,
      "files": 10
     },
     "resize": {
      "exit": 0,
-     "ms": 9727,
+     "ms": 9520,
      "files": 9
     },
     "close": {
      "exit": 0,
-     "ms": 7347,
+     "ms": 11164,
      "files": 5
     }
    },
@@ -4682,21 +4682,21 @@
   },
   "window_smoke": {
    "argv": [
-    "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\scarpa-phase10.exe",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-chrome-overlap\\build\\scarpa-phase10.exe",
     "view",
     "examples/ordinary-house.scarpa",
     "--window-smoke",
     "8",
     "--capture-png",
-    "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\window\\ordinary-house.window.png",
+    "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\window\\ordinary-house.window.png",
     "--size",
     "640x400"
    ],
    "exit": 0,
-   "ms": 4877,
+   "ms": 5268,
    "stderr": "",
-   "stdout": "{\"schema\": \"scarpa.view.window-smoke/1\", \"building\": \"examples/ordinary-house.scarpa\", \"view\": \"axonometric\", \"frames_requested\": 8, \"frames_painted\": 8, \"events_seen\": 4, \"shot\": true, \"png\": \"C:\\\\Users\\\\ravip\\\\River Pilot\\\\scarpa-window-fix\\\\build\\\\eval-full\\\\viewer\\\\window\\\\ordinary-house.window.png\", \"sidecar\": \"C:\\\\Users\\\\ravip\\\\River Pilot\\\\scarpa-window-fix\\\\build\\\\eval-full\\\\viewer\\\\window\\\\ordinary-house.window.png.shot.json\", \"exit\": 0, \"interaction\": {\"ok\": true, \"posted\": 15, \"post_errors\": 0, \"events\": 17, \"painted\": 7, \"yaw_before_deg\": 45, \"yaw_after_deg\": 63, \"pitch_before_deg\": 35.26439, \"pitch_after_deg\": 35.26439, \"ortho_before_m\": 19.322444, \"ortho_after_wheel_m\": 14.086061, \"projection_before\": \"ortho\", \"projection_after\": \"perspective\", \"legend_collapsed_before\": false, \"legend_collapsed_after\": true, \"selected_after\": 1, \"state_hash_before\": \"9500552ed6cdf297042545e022969e12906504dc950d5f8fedef75110169335f\", \"state_hash_after\": \"912a9a8a7ab0d3abe91de8b0ef63350d0e313bcd21967c236c077af044546f17\"}, \"host\": {\"mode\":\"window\",\"created\":true,\"create_error\":\"\",\"format\":\"rgba8unorm\",\"presented_copy\":true,\"size_px\":[800,500],\"dpi_scale\":1.25,\"painted_frames\":15,\"frames_presented\":16,\"present_skips\":0,\"readback_ok\":true}}\n",
-   "png": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\window\\ordinary-house.window.png",
+   "stdout": "{\"schema\": \"scarpa.view.window-smoke/1\", \"building\": \"examples/ordinary-house.scarpa\", \"view\": \"axonometric\", \"frames_requested\": 8, \"frames_painted\": 8, \"events_seen\": 4, \"shot\": true, \"png\": \"C:\\\\Users\\\\ravip\\\\River Pilot\\\\scarpa-integration-core-v2\\\\build\\\\captain-chrome-overlap\\\\eval-out\\\\viewer\\\\window\\\\ordinary-house.window.png\", \"sidecar\": \"C:\\\\Users\\\\ravip\\\\River Pilot\\\\scarpa-integration-core-v2\\\\build\\\\captain-chrome-overlap\\\\eval-out\\\\viewer\\\\window\\\\ordinary-house.window.png.shot.json\", \"exit\": 0, \"interaction\": {\"ok\": true, \"posted\": 15, \"post_errors\": 0, \"events\": 17, \"painted\": 7, \"yaw_before_deg\": 45, \"yaw_after_deg\": 63, \"pitch_before_deg\": 35.26439, \"pitch_after_deg\": 35.26439, \"ortho_before_m\": 19.322444, \"ortho_after_wheel_m\": 14.086061, \"projection_before\": \"ortho\", \"projection_after\": \"perspective\", \"legend_collapsed_before\": false, \"legend_collapsed_after\": true, \"selected_after\": 1, \"state_hash_before\": \"9500552ed6cdf297042545e022969e12906504dc950d5f8fedef75110169335f\", \"state_hash_after\": \"912a9a8a7ab0d3abe91de8b0ef63350d0e313bcd21967c236c077af044546f17\"}, \"host\": {\"mode\":\"window\",\"created\":true,\"create_error\":\"\",\"format\":\"rgba8unorm\",\"presented_copy\":true,\"size_px\":[800,500],\"dpi_scale\":1.25,\"painted_frames\":15,\"frames_presented\":16,\"present_skips\":0,\"readback_ok\":true}}\n",
+   "png": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\window\\ordinary-house.window.png",
    "problems": [],
    "summary": {
     "schema": "scarpa.view.window-smoke/1",
@@ -4706,8 +4706,8 @@
     "frames_painted": 8,
     "events_seen": 4,
     "shot": true,
-    "png": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\window\\ordinary-house.window.png",
-    "sidecar": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\eval-full\\viewer\\window\\ordinary-house.window.png.shot.json",
+    "png": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\window\\ordinary-house.window.png",
+    "sidecar": "C:\\Users\\ravip\\River Pilot\\scarpa-integration-core-v2\\build\\captain-chrome-overlap\\eval-out\\viewer\\window\\ordinary-house.window.png.shot.json",
     "exit": 0,
     "interaction": {
      "ok": true,
@@ -4755,8 +4755,8 @@
      500
     ],
     "dpi_scale": 1.25,
-    "captured_at": "2026-12-30T17:33:53Z",
-    "app_build_sha256": "72a512cdb919807c8660522e6e3c7e06135c08098d50e415bc22dfa3dd6eddb3",
+    "captured_at": "2026-12-30T21:20:08Z",
+    "app_build_sha256": "c39d725e64ddb23512cca4b6d428892596d5f1eb334c565ecab85c41b641f331",
     "design_hash": "13be9e55ca699da7ea4f1b3ec6d7d0f9e429d7ed0fb6ffc405905629a41d144a",
     "state_hash": "912a9a8a7ab0d3abe91de8b0ef63350d0e313bcd21967c236c077af044546f17",
     "presented": true,
@@ -4812,9 +4812,9 @@
     "png_sha256": "ceb02e7b7c1c4f9a754ad01d7fd82385cf922e9eb30cdad85a385e6180347f8c",
     "png_bytes": 61910,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4890,
-    "frame_p50_ms": 1200.114,
-    "frame_p95_ms": 1200.114
+    "capture_ms": 6804,
+    "frame_p50_ms": 1306.348,
+    "frame_p95_ms": 1306.348
    },
    {
     "id": "S2-idle-persp-house",
@@ -4840,9 +4840,9 @@
     "png_sha256": "13daac151ef46a631df888489630565295c23a198088f22e30e221fa350e17f4",
     "png_bytes": 73418,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4365,
-    "frame_p50_ms": 850.201,
-    "frame_p95_ms": 850.201
+    "capture_ms": 6496,
+    "frame_p50_ms": 1121.129,
+    "frame_p95_ms": 1121.129
    },
    {
     "id": "S3-zoom-top-house",
@@ -4868,9 +4868,9 @@
     "png_sha256": "8bae3dd2b20a6e1b0af1e83033946ff2855701ac3b5539e097e7e41c71ad6279",
     "png_bytes": 41011,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4213,
-    "frame_p50_ms": 870.076,
-    "frame_p95_ms": 870.076
+    "capture_ms": 6107,
+    "frame_p50_ms": 1297.325,
+    "frame_p95_ms": 1297.325
    },
    {
     "id": "S4-section-clip-house",
@@ -4896,9 +4896,9 @@
     "png_sha256": "c9b74c086565a4ebcaaf36ef952a29fd90eb5b653a1285d4fa183b768d25ffb9",
     "png_bytes": 65719,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4816,
-    "frame_p50_ms": 826.785,
-    "frame_p95_ms": 826.785
+    "capture_ms": 4699,
+    "frame_p50_ms": 938.022,
+    "frame_p95_ms": 938.022
    },
    {
     "id": "S5-hover-office",
@@ -4924,9 +4924,9 @@
     "png_sha256": "43da3a0c6af16aac30eabb4c9ef8e2c88217f4a3a1af10ca95e86df5c50c024b",
     "png_bytes": 69796,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 5045,
-    "frame_p50_ms": 1661.673,
-    "frame_p95_ms": 1661.673
+    "capture_ms": 5290,
+    "frame_p50_ms": 1498.155,
+    "frame_p95_ms": 1498.155
    },
    {
     "id": "S6-selected-single-office",
@@ -4952,9 +4952,9 @@
     "png_sha256": "2531309ea933cfe5511662b7001b9d0969fbb7fcdec0b7ab8ccedea0e16d4517",
     "png_bytes": 70273,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4079,
-    "frame_p50_ms": 1008.669,
-    "frame_p95_ms": 1008.669
+    "capture_ms": 5226,
+    "frame_p50_ms": 1151.691,
+    "frame_p95_ms": 1151.691
    },
    {
     "id": "S7-multiselect-office",
@@ -4980,9 +4980,9 @@
     "png_sha256": "41a72a04e22fbae677872ea09ef5cb6d1ae9ab64efa60f7957cd2cd51a56e3f3",
     "png_bytes": 72474,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4374,
-    "frame_p50_ms": 1392.305,
-    "frame_p95_ms": 1392.305
+    "capture_ms": 6213,
+    "frame_p50_ms": 1349.948,
+    "frame_p95_ms": 1349.948
    },
    {
     "id": "S8-legend-open-many-materials",
@@ -5008,9 +5008,9 @@
     "png_sha256": "240b2193fc4be8a9cbdf62f5cb11828a6781da51252cd8dc0bf148ac87aab6e4",
     "png_bytes": 61796,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 3282,
-    "frame_p50_ms": 752.382,
-    "frame_p95_ms": 752.382
+    "capture_ms": 6690,
+    "frame_p50_ms": 1108.97,
+    "frame_p95_ms": 1108.97
    },
    {
     "id": "S9-legend-collapsed-many-materials",
@@ -5036,9 +5036,9 @@
     "png_sha256": "cb83ae5175e388aa416e7d56bf98e69a86d39b8e7b75e3cd1dbc79b376f59759",
     "png_bytes": 37173,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 3408,
-    "frame_p50_ms": 707.114,
-    "frame_p95_ms": 707.114
+    "capture_ms": 6298,
+    "frame_p50_ms": 1229.718,
+    "frame_p95_ms": 1229.718
    },
    {
     "id": "S10-empty-building",
@@ -5064,9 +5064,9 @@
     "png_sha256": "916de005432b7e3dc770f3743a1378ca4b3b9e9dccfffc183761929684279b1e",
     "png_bytes": 26953,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 3089,
-    "frame_p50_ms": 672.076,
-    "frame_p95_ms": 672.076
+    "capture_ms": 6245,
+    "frame_p50_ms": 1010.951,
+    "frame_p95_ms": 1010.951
    },
    {
     "id": "S11-error-state-house",
@@ -5092,9 +5092,9 @@
     "png_sha256": "a21c944751dcf5a27179f1b4df9d2b34ede8085e9d1ea2a69cb391d71ace0cea",
     "png_bytes": 25542,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 3104,
-    "frame_p50_ms": 747.533,
-    "frame_p95_ms": 747.533
+    "capture_ms": 6823,
+    "frame_p50_ms": 1163.207,
+    "frame_p95_ms": 1163.207
    },
    {
     "id": "S12-motion-mid-long-names",
@@ -5120,9 +5120,9 @@
     "png_sha256": "8be6acdff5db0c7f8e2fa57e09bc4905c544002a268f24bae22082adf39df524",
     "png_bytes": 64656,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4490,
-    "frame_p50_ms": 1129.598,
-    "frame_p95_ms": 1129.598
+    "capture_ms": 6469,
+    "frame_p50_ms": 1456.534,
+    "frame_p95_ms": 1456.534
    },
    {
     "id": "S13-dpr2-s1-idle-ortho-office",
@@ -5148,9 +5148,9 @@
     "png_sha256": "d0acc7be2bba924a1f855f53fb590566ea9a6245ea6bf3c9afb7b528b912eb96",
     "png_bytes": 145492,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 6379,
-    "frame_p50_ms": 1848.612,
-    "frame_p95_ms": 1848.612
+    "capture_ms": 7369,
+    "frame_p50_ms": 1805.994,
+    "frame_p95_ms": 1805.994
    },
    {
     "id": "S13-dpr2-s6-selected-single-office",
@@ -5176,9 +5176,9 @@
     "png_sha256": "f0ee196c887aeecd6fbb2b8c96df474fc58c8d9957a5dc7b6b0cf53f30187327",
     "png_bytes": 167860,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 6312,
-    "frame_p50_ms": 1831.782,
-    "frame_p95_ms": 1831.782
+    "capture_ms": 6839,
+    "frame_p50_ms": 1607.862,
+    "frame_p95_ms": 1607.862
    },
    {
     "id": "L1-loading-office",
@@ -5204,9 +5204,9 @@
     "png_sha256": "a44ab50995db7d255985e2998d9cad1ae2a46e43182dd9405f808e1efbe96356",
     "png_bytes": 53146,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4548,
-    "frame_p50_ms": 895.732,
-    "frame_p95_ms": 895.732
+    "capture_ms": 6485,
+    "frame_p50_ms": 1350.598,
+    "frame_p95_ms": 1350.598
    },
    {
     "id": "B1-fit-families",
@@ -5232,9 +5232,9 @@
     "png_sha256": "31f9d347ca5dc022be73df577db4ecb818b7118ed77b6e1941c3912a4c08b181",
     "png_bytes": 54109,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4455,
-    "frame_p50_ms": 971.819,
-    "frame_p95_ms": 971.819
+    "capture_ms": 7341,
+    "frame_p50_ms": 1456.341,
+    "frame_p95_ms": 1456.341
    },
    {
     "id": "B2-zoom10-families",
@@ -5260,9 +5260,9 @@
     "png_sha256": "b513b1cd92fd26c7ccf3a24281788116beddffc37135f188e5c501a0a7d000a5",
     "png_bytes": 36811,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4205,
-    "frame_p50_ms": 1033.101,
-    "frame_p95_ms": 1033.101
+    "capture_ms": 7089,
+    "frame_p50_ms": 1680.582,
+    "frame_p95_ms": 1680.582
    },
    {
     "id": "E1-elevation-minus-x-office",
@@ -5288,9 +5288,9 @@
     "png_sha256": "0d44d0db1d9b1bc3f6426fe1550f6f15da3b36d4ed7af73ccef022a75e30459b",
     "png_bytes": 36279,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4262,
-    "frame_p50_ms": 1286.935,
-    "frame_p95_ms": 1286.935
+    "capture_ms": 9252,
+    "frame_p50_ms": 2583.421,
+    "frame_p95_ms": 2583.421
    },
    {
     "id": "E2-empty-long-names",
@@ -5316,9 +5316,9 @@
     "png_sha256": "f15a24541567fd626ecdb7bb9064f00b0ccaed81380778180496cb27548be94f",
     "png_bytes": 33374,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4585,
-    "frame_p50_ms": 820.29,
-    "frame_p95_ms": 820.29
+    "capture_ms": 10626,
+    "frame_p50_ms": 2408.048,
+    "frame_p95_ms": 2408.048
    },
    {
     "id": "S14-long-material-name",
@@ -5344,55 +5344,55 @@
     "png_sha256": "3bd52820d7cf185c399098d59bc4a82fa9304e5470d838ee5d48453792d20f98",
     "png_bytes": 66140,
     "adapter": "Microsoft Basic Render Driver",
-    "capture_ms": 4628,
-    "frame_p50_ms": 866.127,
-    "frame_p95_ms": 866.127
+    "capture_ms": 7402,
+    "frame_p50_ms": 1156.438,
+    "frame_p95_ms": 1156.438
    }
   ]
  },
  "timing": {
   "pool": 8,
-  "wall_ms": 111644,
+  "wall_ms": 161051,
   "sections": {
-   "viewer_perf": 9827,
-   "viewer_pick": 7147,
-   "regen": 17454,
-   "viewer_parity": 18615,
-   "viewer_rq171": 12603,
-   "dom_metrics": 14438,
-   "contrast": 262,
-   "fidelity": 9,
-   "bands": 17,
-   "extlines": 18,
-   "storey": 22,
-   "titleblock": 102,
-   "a3": 6694,
-   "pdf": 3858,
-   "viewer_linework": 44143,
-   "viewer_scripted": 46047,
-   "pdf_parity": 20573,
-   "pdf_vector": 1214,
-   "pagination": 227,
-   "stress": 280,
-   "cross": 9,
-   "captures": 7585,
-   "greyscale": 47,
-   "hatch": 901,
-   "ad": 524,
-   "viewer_captures": 75857,
-   "viewer_controls": 2922,
-   "viewer_cli": 4068,
-   "viewer_window": 4965,
-   "viewer_analysis": 6090,
-   "wall": 111644
+   "viewer_perf": 17380,
+   "viewer_pick": 6507,
+   "regen": 22817,
+   "viewer_parity": 24737,
+   "viewer_rq171": 18178,
+   "dom_metrics": 22137,
+   "contrast": 590,
+   "fidelity": 24,
+   "bands": 29,
+   "extlines": 21,
+   "storey": 44,
+   "titleblock": 80,
+   "a3": 15337,
+   "viewer_linework": 65906,
+   "pdf": 4143,
+   "viewer_scripted": 68269,
+   "pdf_parity": 33380,
+   "pdf_vector": 1153,
+   "pagination": 271,
+   "stress": 303,
+   "cross": 12,
+   "captures": 12856,
+   "greyscale": 62,
+   "hatch": 975,
+   "ad": 573,
+   "viewer_captures": 116616,
+   "viewer_controls": 3575,
+   "viewer_cli": 4417,
+   "viewer_window": 5363,
+   "viewer_analysis": 6132,
+   "wall": 161051
   },
   "evalkit": {
-   "exe": "C:\\Users\\ravip\\River Pilot\\scarpa-window-fix\\build\\evalkit.exe",
+   "exe": "C:\\Users\\ravip\\River Pilot\\scarpa-chrome-overlap\\build\\evalkit.exe",
    "reference_python": false,
    "native": true,
    "calls": 90,
    "fallbacks": 0,
-   "ms": 5383
+   "ms": 6119
   }
  },
  "rerun": {

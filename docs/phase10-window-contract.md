@@ -144,10 +144,11 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   laid out outside the legend region.
 - **Hover:** while the pointer is inside the viewport (and not over chrome), the hover
   point is the pointer's viewport-local `(x_px, y_px)`; it is what the async picker
-  samples (§5). **The hover tooltip (and the pinned `selected:` label) is drawn
-  inside the viewport inset** — clamped there, never over the top strip or the status
-  bar — and when the viewport is too short to hold the 4-line label plus the 8 px
-  inset it is hidden (no `tooltip` region, no `tooltip.*` text).
+  samples (§5). **The hover tooltip (and the pinned `selected:` label) is never drawn
+  over the top strip or the status bar:** a position the window clamp already lands
+  inside the viewport is kept; one that would land on a strip is re-clamped inside
+  the viewport inset (8 px); when the viewport is too short to hold the 4-line label
+  plus that inset the label is hidden (no `tooltip` region, no `tooltip.*` text).
 - **Click select:** a left click in the viewport (down+up, no drag ≥ 4 px, no Shift) on
   empty space clears the selection.
 - **Status bar:** `units: m`, the cursor coordinate (3 dp, equal to the CPU pick's

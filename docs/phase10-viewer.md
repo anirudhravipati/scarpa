@@ -294,7 +294,7 @@ things**:
 | --- | --- |
 | **The picture** | the evaluated Scene's per-view `ViewDraw` (the same truth the sheets draw from): flat material colours + feature edges, depth-tested; field `#F1EEE7`, edge ink `#20262C` |
 | **The eye** | orbit / pan / zoom / ortho↔perspective / fit / reset — the camera math and input map (`src/viewer_camera.blood`, `src/viewer_session.blood`) are implemented and unit-tested; a capture state sets the pose |
-| **The finger** | the 4-line label — `<prefix>: <entity_id>` / `face: <FaceGroup>` / `material: <material_id or not claimed>` / `level: <declared level or not claimed>` — anchored at the cursor (+16 px, snapped to 8 px, never off-screen and never over another piece of chrome: clamped inside the viewport inset, so it never covers the top strip or the status bar, and hidden when the viewport cannot hold it). The prefix names its source: **`hover:`** only when the state hovers (`hover` set), **`selected:`** when the label is the selection pin (no hover, a selected item): the same 4 lines are then pinned at the first selected item's face centre. Inspection only |
+| **The finger** | the 4-line label — `<prefix>: <entity_id>` / `face: <FaceGroup>` / `material: <material_id or not claimed>` / `level: <declared level or not claimed>` — anchored at the cursor (+16 px, snapped to 8 px, never off-screen and never over another piece of chrome: a position the window clamp lands inside the viewport is kept, one that would land on the top strip or the status bar is re-clamped inside the viewport inset (8 px), and the label is hidden when the viewport cannot hold it). The prefix names its source: **`hover:`** only when the state hovers (`hover` set), **`selected:`** when the label is the selection pin (no hover, a selected item): the same 4 lines are then pinned at the first selected item's face centre. Inspection only |
 | **The knife** | one clip plane (the state's `clip`, or a `section:`/`plan:` view token); the cut cap is drawn from the Scene's cut data with the clip indicator outline `#7C3AED`; `clip: x = 6.000 m, keep negative` in the status bar; beyond-cut geometry keeps the Scene's 55 % fade role colour |
 | **The register line** | top strip line 2, 11 px muted, never truncated: `<register clause verbatim> · a view, not the issued drawing` — e.g. `nominal — not a surveyed building · a view, not the issued drawing`; the long documented-reconstruction clause wraps inside the strip |
 
@@ -1294,17 +1294,30 @@ Layout rules (all in `src/viewer_layout.blood`, deterministic, logical px,
   Scene material in canonical `Scene.palette` order (14×14 swatch with fill,
   hatch signature and ink keyline 1 px; `legend.name.<material_id>` verbatim,
   wrapped to ≤ 2 lines or more). Collapsed: `legend.chip` `Materials (18)`
-  and the chip is the hit target. If a window is too small for every row the
-  panel stops at the status bar and an explicit `legend.more` run counts the
-  omitted rows (never triggered at 1600×1000; the 18-material fixture shows
-  all 18).
+  and the chip is the hit target. The open panel is clamped to the viewport
+  inset and never draws over the status bar or the top strip: when the clamped
+  height cannot hold every row it holds as many rows as fit and an explicit
+  `legend.more` run inside the panel counts the omitted rows (never triggered
+  at 1600×1000; the 18-material fixture shows all 18); when it holds no row at
+  all the row list and `legend.more` are dropped and only the header is drawn
+  (e.g. 320×200, viewport 64 px, panel 48 px); when it cannot hold the header
+  block (title + toggle, 40 px at `ui_scale` 1) the panel is not drawn at all
+  — no `legend` region, no `legend.*` text, no `legend-toggle` hit target
+  (e.g. 320×200 with a 48 px viewport; `L` still toggles and the collapsed chip
+  is the compact form).
 - **tooltip** (only when the hover hit exists): `tooltip.entity` (`hover:
   <entity_id>`), `tooltip.face` (`face: Datum|Opposite|Cut|Top|Bottom|End`),
   `tooltip.material` (`material: <id>` or `material: not claimed`),
   `tooltip.level` (`level: <declared level>` from the model's declared
   level references or `level: not claimed`). Anchored 16 px right/below the
   cursor, flipped left/above when it would leave the window and snapped to
-  the 8 px grid — never off-screen.
+  the 8 px grid — never off-screen, and never over another piece of chrome:
+  a position the window clamp lands inside the viewport is kept; one that
+  would land on the top strip or the status bar is re-clamped inside the
+  viewport inset (8 px); when the viewport is too short to hold the 4-line
+  label plus that inset the label is hidden (no `tooltip` region, no
+  `tooltip.*` text). The `L` key (the collapsed `Materials (n)` chip is the
+  compact form) still toggles the legend at such sizes.
 - **viewport** (content region between the strips): `viewport.error` lines
   (`phase: error`, the state's `error_message`), `viewport.loading`
   (`Loading model… 40 %`), or the empty state: `viewport.empty-title` (model
@@ -1328,6 +1341,15 @@ Layout rules (all in `src/viewer_layout.blood`, deterministic, logical px,
   type, 11 px secondary; no gradients, shadows, glass or ambient motion.
 - text ids are namespaced by region: `top.*`, `status.*`, `clip.*`,
   `legend.*`, `tooltip.*`, `viewport.*`.
+- **layout invariants** (`tests/viewer_contract_tests.blood`, the two `layout
+  (chrome overlap)` tests): no tooltip region overlaps the top strip, the
+  status bar, the open legend or the clip control; the open legend never
+  overlaps the status bar; no two text runs overlap; every text lies inside
+  its own region. The recorded scenario
+  `examples/design-eval/viewer/scripts/min-window-chrome.scenario.json`
+  (640×400 → 320×200 → 640×200) replays the same states with the layout
+  observers; it is evidence and a recorded scenario in this pass — the
+  harness focused-check entry is a follow-up in `scripts/design-eval.py`.
 - `[P10-N2]` **no capture state sets `focus`**: a state JSON has no focus
   field, so `focus` is `null` in every fixture state. The focus-ring code
   path (`LayoutInput.focus_id` → `focus {id, rect_px, ring_px: 2, colour}`)
