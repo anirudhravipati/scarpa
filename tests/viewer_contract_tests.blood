@@ -1080,6 +1080,97 @@ test "window: the Blood handler feeds viewer_session.apply_input for every input
     }
 }
 
+// ------------------------------------------------------ RQ-037 orbit-faces --
+
+test "window: uncut window scenes draw every outward face; cut views keep view_draw" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
+        let building = load_building("examples/office-archetype.scarpa.json")?
+        let axo = scarpa.scene.view_axonometric()
+        let core = scarpa.scene.build_scene(building)?
+        // RQ-037: an uncut window view carries the full outward face set in
+        // SCN1 (so faces never disappear when the camera orbits); the 2D
+        // per-direction selection is unchanged.
+        let axo_attempt = try { scarpa.viewer_window.window_scene(building, "examples/office-archetype.scarpa.json", "axonometric", axo)? }
+        match axo_attempt {
+            .Err(_) => assert false,
+            .Ok(win) => {
+                assert !win.cut_active && !win.draw.general_path
+                assert win.visible_items == 4646
+                assert win.triangles == 9292
+                assert win.draw.quads.len() == 4646
+                assert win.draw.visible_face_count == core.faces.len()
+                assert win.faces.len() == 4646
+                // A face that faces away from the home camera (-X) is drawn in
+                // the window draw and packable, and its item is visible to
+                // the hover/selection gate; the old view draw never had it.
+                let mut_back_id = ""
+                for q in win.draw.quads {
+                    if mut_back_id.is_empty() && !scarpa.scene.face_toward_viewer(q.face_axis, q.face_sign, axo) {
+                        mut_back_id = q.item_id.clone()
+                    }
+                }
+                assert !mut_back_id.is_empty()
+                assert scarpa.viewer_pick.item_is_visible(win.draw, mut_back_id)
+                let mut_in_faces = false
+                for f in win.faces {
+                    if f.item_id == mut_back_id { mut_in_faces = true }
+                }
+                assert mut_in_faces
+                let old_draw = scarpa.scene.view_draw(core, axo)?
+                assert scarpa.viewer_pick.visible_item_count(old_draw) == 2323
+                assert !scarpa.viewer_pick.item_is_visible(old_draw, mut_back_id)
+                // The same outward item set is visible: every facing item and every back item.
+                for q in old_draw.quads { assert scarpa.viewer_pick.item_is_visible(win.draw, q.item_id) }
+            },
+        }
+        // A cut view (plan token) keeps `view_draw`'s per-view cut product exactly.
+        match scarpa.render.parse_view_spec("plan:l2") {
+            .Some(plan_view) => {
+                let plan_def = scarpa.render.View.resolve(plan_view, building)?
+                assert plan_def.cut is .Some(_)
+                let plan_draw = scarpa.scene.view_draw(core, plan_def)?
+                assert plan_draw.cut_active
+                let plan_attempt = try { scarpa.viewer_window.window_scene(building, "examples/office-archetype.scarpa.json", "plan:l2", plan_def)? }
+                match plan_attempt {
+                    .Err(_) => assert false,
+                    .Ok(win) => {
+                        assert win.cut_active && win.draw.cut_active
+                        assert win.visible_items == scarpa.viewer_pick.visible_item_count(plan_draw)
+                        assert win.triangles == scarpa.viewer_pick.triangle_count(plan_draw)
+                        assert win.draw.quads.len() == plan_draw.quads.len()
+                        assert win.draw.visible_face_count == plan_draw.visible_face_count
+                        assert win.visible_items == 344 && win.triangles == 688
+                    },
+                }
+            },
+            .None => assert false,
+        }
+        // General-geometry building (ordinary-house): the uncut window scene
+        // draws all Scene polygons (strictly more than the facing selection).
+        let house = load_building("examples/ordinary-house.scarpa.json")?
+        let house_core = scarpa.scene.build_scene(house)?
+        let house_facing = scarpa.scene.view_draw(house_core, axo)?
+        match scarpa.render.parse_view_spec("axonometric") {
+            .Some(house_view) => {
+                let house_def = scarpa.render.View.resolve(house_view, house)?
+                let house_attempt = try { scarpa.viewer_window.window_scene(house, "examples/ordinary-house.scarpa.json", "axonometric", house_def)? }
+                match house_attempt {
+                    .Err(_) => assert false,
+                    .Ok(win) => {
+                        assert !win.cut_active && win.draw.general_path
+                        assert win.draw.quads.len() == 0
+                        assert scarpa.viewer_pick.visible_item_count(win.draw) == 1292
+                        assert win.visible_items == 1292
+                        assert win.triangles == 1830
+                        assert scarpa.viewer_pick.visible_item_count(house_facing) == 644
+                    },
+                }
+            },
+            .None => assert false,
+        }
+    }
+}
+
 // -------------------------------------------------------------- fixtures ----
 
 test "fixtures: every S1-S13 state prepares, lays out and picks deterministically" {

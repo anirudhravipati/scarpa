@@ -213,10 +213,30 @@ pub fn window_scene(building: scarpa.model.Building, building_path: str, view_to
             .Ok(value) => value,
             .Err(error) => fail .Model { error: error },
         }
-        let draw_attempt = try { scarpa.scene.view_draw(scene, definition)? }
-        mut_draw = match draw_attempt {
-            .Ok(value) => value,
-            .Err(error) => fail .Model { error: error },
+        // RQ-037 orbit-faces: the interactive window camera orbits freely
+        // after open, so an UNCUT window view draws the full outward face set
+        // (`scarpa.scene.outward_view_draw`) — the per-direction visible-face
+        // selection of `view_draw` only matches one fixed view direction and
+        // the faces it drops can never appear once the camera turns away
+        // from it. The host paints every packed face with a depth test and
+        // no cull, so the depth test shows the nearest front surface. A CUT
+        // view (plan cut / section cut token) keeps `view_draw`'s per-view
+        // cut product unchanged: cut semantics are out of this fix.
+        // `ensure_view_supported` still rejects an incomplete reserved view
+        // request (bare `plan`/`section`) typed before any draw is built.
+        if definition.cut is .None {
+            let support_attempt = try { scarpa.scene.ensure_view_supported(definition)? }
+            match support_attempt {
+                .Ok(_) => {},
+                .Err(error) => fail .Model { error: error },
+            }
+            mut_draw = scarpa.scene.outward_view_draw(scene)
+        } else {
+            let draw_attempt = try { scarpa.scene.view_draw(scene, definition)? }
+            mut_draw = match draw_attempt {
+                .Ok(value) => value,
+                .Err(error) => fail .Model { error: error },
+            }
         }
         let facts = scene.facts.clone()
         mut_palette = scene.palette.clone()
@@ -1053,7 +1073,12 @@ fn frame_view(ws: WindowSession, scene: WindowScene) -> FrameView {
     let mut_pinned_y: f64 = 0.0
     let mut_pinned_level: str = ""
     if state.hover is .None && state.selected.len() > 0 && scarpa.viewer_pick.item_is_visible(scene.draw, state.selected[0]) {
-        match scarpa.viewer_pick.pinned_label(scene.draw, state.selected[0], camera, vp.w, vp.h) {
+        // RQ-037 orbit-faces: the window draw carries every outward face, so
+        // the pin anchors on the selected item's camera-facing face nearest
+        // the camera (`pinned_label_facing`) rather than the first drawn face,
+        // which may be a back face once the camera has orbited. The capture
+        // path (`scarpa.viewer.prepare`) keeps `pinned_label` unchanged.
+        match scarpa.viewer_pick.pinned_label_facing(scene.draw, state.selected[0], camera, vp.w, vp.h) {
             .Some(pin) => {
                 mut_pinned_pick = .Some(pin.hit.clone())
                 mut_pinned_x = pin.x_px

@@ -1,0 +1,288 @@
+/// RQ-037 orbit-faces: the interactive window draws the full outward face set
+/// for uncut views (`scarpa.scene.outward_view_draw`) and pins a selection on
+/// its camera-facing face (`scarpa.viewer_pick.pinned_label_facing`). The 2D
+/// per-direction selection (`view_draw`, `visible_quads`,
+/// `general_view_polygons`) and the capture pin `pinned_label` stay unchanged
+/// for the SVG sheets and the `--capture-*` path.
+namespace scarpa.orbit_faces_tests
+
+fn load(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    scarpa.model.Building.from_json(std.sys.Fs.read_text(path)?)?
+}
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+fn quad_ids(quads: [scarpa.scene.SceneQuad]) -> Vec<str> {
+    let out: Vec<str> = []
+    for q in quads { out.push(q.item_id.clone()) }
+    out
+}
+
+fn polygon_ids(polygons: [scarpa.scene.ScenePolygon]) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in polygons { out.push(p.item_id.clone()) }
+    out
+}
+
+fn same_strings(a: [str], b: [str]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+/// True when `small` is a subsequence of `big`: the same items in the same
+/// relative order (not necessarily contiguous).
+fn is_subsequence_of(small: [str], big: [str]) -> bool {
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < small.len() && j < big.len() {
+        if small[i] == big[j] { i += 1 }
+        j += 1
+    }
+    i == small.len()
+}
+
+fn count_face_sign(quads: [scarpa.scene.SceneQuad], axis: u8, sign: i64) -> u64 {
+    let count: u64 = 0
+    for q in quads {
+        if q.face_axis == axis && q.face_sign == sign { count += 1 }
+    }
+    count
+}
+
+test "outward_view_draw draws every outward axis face in canonical Scene order (no facing filter)" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let wall = load("examples/insulated-wall.scarpa.json")?
+        let scene = scarpa.scene.build_scene(wall)?
+        assert !scene.has_general_geometry
+        assert scene.faces.len() == 24
+        let draw = scarpa.scene.outward_view_draw(scene)
+        assert !draw.general_path
+        assert !draw.cut_active
+        assert draw.annotations.len() == 0
+        assert draw.polygons.len() == 0
+        assert draw.visible_face_count == scene.faces.len()
+        // quads == the concatenation of every face's quads, in face index
+        // order and each face's quad order.
+        let expected: Vec<scarpa.scene.SceneQuad> = []
+        for face in scene.faces {
+            for q in face.quads { expected.push(q.clone()) }
+        }
+        assert draw.quads.len() == expected.len()
+        for i in 0..expected.len() {
+            assert draw.quads[i].item_id == expected[i].item_id
+            assert draw.quads[i].lo == expected[i].lo && draw.quads[i].hi == expected[i].hi
+            assert draw.quads[i].face_axis == expected[i].face_axis && draw.quads[i].face_sign == expected[i].face_sign
+        }
+        // Both signs of every axis are drawn (all six box faces of every solid).
+        for axis_index in 0..3 {
+            let axis: u8 = axis_index.to_u8()
+            assert count_face_sign(draw.quads, axis, 1) > 0
+            assert count_face_sign(draw.quads, axis, -1) > 0
+        }
+        // The old per-direction selection for the axonometric view is exactly
+        // the facing subsequence of the outward draw, in the same order.
+        let axo = scarpa.scene.view_axonometric()
+        let facing = scene.visible_quads(axo)
+        assert facing.len() < draw.quads.len()
+        assert is_subsequence_of(quad_ids(facing), quad_ids(draw.quads))
+        let expected_facing: Vec<str> = []
+        for face in scene.faces {
+            if scarpa.scene.face_toward_viewer(face.axis, face.sign, axo) {
+                for q in face.quads { expected_facing.push(q.item_id.clone()) }
+            }
+        }
+        assert same_strings(quad_ids(facing), expected_facing)
+        // At axonometric only +X, -Y and +Z faces face the viewer.
+        assert count_face_sign(facing, 0, 1) > 0 && count_face_sign(facing, 0, -1) == 0
+        assert count_face_sign(facing, 1, -1) > 0 && count_face_sign(facing, 1, 1) == 0
+        assert count_face_sign(facing, 2, 1) > 0 && count_face_sign(facing, 2, -1) == 0
+        // view_draw is unchanged: still the per-direction selection.
+        let old_view_draw = scarpa.scene.view_draw(scene, axo)?
+        assert !old_view_draw.general_path && !old_view_draw.cut_active
+        assert same_strings(quad_ids(old_view_draw.quads), quad_ids(facing))
+        assert old_view_draw.visible_face_count == scene.visible_face_indices(axo).len()
+
+        // office-archetype: the same facts at the example's scale.
+        let office = load("examples/office-archetype.scarpa.json")?
+        let office_scene = scarpa.scene.build_scene(office)?
+        assert !office_scene.has_general_geometry
+        let office_draw = scarpa.scene.outward_view_draw(office_scene)
+        assert !office_draw.general_path && !office_draw.cut_active
+        assert office_draw.annotations.len() == 0 && office_draw.polygons.len() == 0
+        assert office_draw.visible_face_count == office_scene.faces.len()
+        assert office_scene.faces.len() == 3702
+        assert office_draw.quads.len() == 4646
+        let total_quads: u64 = 0
+        for face in office_scene.faces { total_quads += face.quads.len() }
+        assert office_draw.quads.len() == total_quads
+        let office_axo = scarpa.scene.view_axonometric()
+        let office_facing = office_scene.visible_quads(office_axo)
+        assert office_facing.len() == 2323
+        assert is_subsequence_of(quad_ids(office_facing), quad_ids(office_draw.quads))
+        let office_view_draw = scarpa.scene.view_draw(office_scene, office_axo)?
+        assert office_view_draw.quads.len() == office_facing.len()
+        assert same_strings(quad_ids(office_view_draw.quads), quad_ids(office_facing))
+        // The outward draw carries faces the view direction never sees
+        // (back faces: -X, +Y, -Z and the opposite sides generally).
+        assert count_face_sign(office_draw.quads, 0, -1) > 0
+        assert count_face_sign(office_draw.quads, 1, 1) > 0
+        assert count_face_sign(office_draw.quads, 2, -1) > 0
+        assert !is_subsequence_of(quad_ids(office_draw.quads), quad_ids(office_facing))
+    }
+}
+
+test "outward_view_draw draws every general polygon for scenes with general geometry" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let house = load("examples/ordinary-house.scarpa.json")?
+        let scene = scarpa.scene.build_scene(house)?
+        assert scene.has_general_geometry
+        let axo = scarpa.scene.view_axonometric()
+        let draw = scarpa.scene.outward_view_draw(scene)
+        assert draw.general_path
+        assert !draw.cut_active
+        assert draw.annotations.len() == 0
+        assert draw.quads.len() == 0
+        assert draw.visible_face_count == draw.polygons.len()
+        // Every evaluated Scene polygon is in the outward draw; the axis-face
+        // part (if any) precedes them, then the Scene polygons in order.
+        assert draw.polygons.len() >= scene.polygons.len()
+        assert draw.polygons.len() == 1292
+        let offset = draw.polygons.len() - scene.polygons.len()
+        for i in 0..scene.polygons.len() {
+            assert draw.polygons[offset + i].item_id == scene.polygons[i].item_id
+            assert draw.polygons[offset + i].normal == scene.polygons[i].normal
+            assert draw.polygons[offset + i].vertices == scene.polygons[i].vertices
+        }
+        // The old per-direction selection is the facing subsequence of the
+        // full polygon list; the outward draw has strictly more.
+        let facing = scarpa.scene.general_view_polygons(scene, axo)?
+        assert facing.len() < draw.polygons.len()
+        assert facing.len() == 644
+        assert is_subsequence_of(polygon_ids(facing), polygon_ids(draw.polygons))
+        assert !is_subsequence_of(polygon_ids(draw.polygons), polygon_ids(facing))
+        let old_view_draw = scarpa.scene.view_draw(scene, axo)?
+        assert old_view_draw.general_path && !old_view_draw.cut_active
+        assert old_view_draw.quads.len() == 0
+        assert same_strings(polygon_ids(old_view_draw.polygons), polygon_ids(facing))
+        assert old_view_draw.visible_face_count == facing.len()
+    }
+}
+
+test "pinned_label_facing anchors on the camera-facing face and refuses a back face; pinned_label is unchanged" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
+        let building = load("examples/office-archetype.scarpa.json")?
+        let definition = scarpa.scene.view_axonometric()
+        let attempt = try { scarpa.viewer_window.window_scene(building, "examples/office-archetype.scarpa.json", "axonometric", definition)? }
+        match attempt {
+            .Err(_) => assert false,
+            .Ok(win) => {
+                let ws = scarpa.viewer_window.open_session(win, "examples/office-archetype.scarpa.json", "axonometric", 640, 400, 1, 16.0, 64, false)
+                let home = ws.session.camera
+                assert home.projection == .Ortho
+                assert close(home.yaw_deg, 45.0, 0.000_001)
+                assert close(home.pitch_deg, 35.26439, 0.000_1)
+                assert close(home.ortho_height_m, 64.809416, 0.000_1)
+                let vw = ws.session.viewport_w
+                let vh = ws.session.viewport_h
+                assert close(vw, 640.0, 0.000_1) && close(vh, 296.0, 0.000_1)
+                // wall-s-l4's +X end face item: find its drawn quad and use its
+                // centre (the quad lies on the x = 38.0 plane of the wall).
+                let wall_id = "wall-s-l4/s1/cut/a0+/section-layer/precast-concrete/0/0"
+                let roof_id = "slab-roof/s0/datum/a2+/projected-field/concrete/-/0"
+                assert scarpa.viewer_pick.item_is_visible(win.draw, wall_id)
+                assert scarpa.viewer_pick.item_is_visible(win.draw, roof_id)
+                let mut_wall_quads: u64 = 0
+                let mut_wcx: f64 = 0.0
+                let mut_wcy: f64 = 0.0
+                let mut_wcz: f64 = 0.0
+                for q in win.draw.quads {
+                    if q.item_id == wall_id {
+                        mut_wall_quads += 1
+                        mut_wcx = ((q.lo.x_um + q.hi.x_um) / 2).to_f64() / 1_000_000.0
+                        mut_wcy = ((q.lo.y_um + q.hi.y_um) / 2).to_f64() / 1_000_000.0
+                        mut_wcz = ((q.lo.z_um + q.hi.z_um) / 2).to_f64() / 1_000_000.0
+                    }
+                }
+                assert mut_wall_quads >= 1
+                assert close(mut_wcx, 38.0, 0.000_001)
+                assert mut_wcy >= 0.0 && mut_wcy <= 0.3
+                assert mut_wcz >= 14.4 && mut_wcz <= 17.7
+                // Home (yaw 45): the +X face faces the camera; the pin anchors on its centre.
+                match scarpa.viewer_pick.pinned_label_facing(win.draw, wall_id, home, vw, vh) {
+                    .Some(pin) => {
+                        assert pin.hit.item_id == wall_id
+                        assert pin.hit.face_group == .Cut
+                        assert pin.hit.material_id == "precast-concrete"
+                        assert close(pin.hit.world_x_m, 38.0, 0.000_001)
+                        assert close(pin.hit.world_x_m, mut_wcx, 0.000_001)
+                        assert close(pin.hit.world_y_m, mut_wcy, 0.000_001)
+                        assert close(pin.hit.world_z_m, mut_wcz, 0.000_001)
+                        match scarpa.viewer_camera.project(home, vw, vh, scarpa.viewer_camera.v3(mut_wcx, mut_wcy, mut_wcz)) {
+                            .Some(p) => {
+                                assert close(pin.x_px, p.x_px, 0.000_001)
+                                assert close(pin.y_px, p.y_px, 0.000_001)
+                            },
+                            .None => assert false,
+                        }
+                        assert close(pin.x_px, 320.0, 1.0)
+                    },
+                    .None => assert false,
+                }
+                // The capture-path pin is unchanged: at home it picks the same first drawn face.
+                match scarpa.viewer_pick.pinned_label(win.draw, wall_id, home, vw, vh) {
+                    .Some(pin) => {
+                        assert close(pin.hit.world_x_m, 38.0, 0.000_001)
+                        assert close(pin.hit.world_x_m, mut_wcx, 0.000_001)
+                        assert close(pin.hit.world_z_m, mut_wcz, 0.000_001)
+                        assert close(pin.x_px, 320.0, 1.0)
+                    },
+                    .None => assert false,
+                }
+                // Orbit 180 deg to yaw 225: the +X face now faces away. The
+                // facing-aware pin refuses the hidden face; the unchanged
+                // first-face pin still returns it (the old defect).
+                let away = scarpa.viewer_camera.orbit(home, 720.0, 0.0)
+                assert close(away.yaw_deg, 225.0, 0.000_001)
+                assert scarpa.viewer_pick.pinned_label_facing(win.draw, wall_id, away, vw, vh) is .None
+                assert scarpa.viewer_pick.pinned_label(win.draw, wall_id, away, vw, vh) is .Some(_)
+                // The roof top face (+Z) faces the camera at every yaw at pitch 35:
+                // the pin stays on its centre after the orbit.
+                match scarpa.viewer_pick.pinned_label_facing(win.draw, roof_id, home, vw, vh) {
+                    .Some(pin) => {
+                        assert close(pin.hit.world_x_m, 19.0, 0.000_001)
+                        assert close(pin.hit.world_y_m, 19.0, 0.000_001)
+                        assert close(pin.hit.world_z_m, 25.2, 0.000_001)
+                        assert pin.hit.face_group == .Datum && pin.hit.material_id == "concrete"
+                    },
+                    .None => assert false,
+                }
+                match scarpa.viewer_pick.pinned_label_facing(win.draw, roof_id, away, vw, vh) {
+                    .Some(pin) => {
+                        assert close(pin.hit.world_x_m, 19.0, 0.000_001)
+                        assert close(pin.hit.world_z_m, 25.2, 0.000_001)
+                    },
+                    .None => assert false,
+                }
+                // Perspective camera: the eye-side test normal . (centre - eye) < 0.
+                let persp = scarpa.viewer_camera.toggle_projection(home, vw, vh)
+                assert persp.projection == .Perspective
+                assert scarpa.viewer_pick.pinned_label_facing(win.draw, wall_id, persp, vw, vh) is .Some(_)
+                let persp_away = scarpa.viewer_camera.orbit(persp, 720.0, 0.0)
+                assert close(persp_away.yaw_deg, 225.0, 0.000_001)
+                assert scarpa.viewer_pick.pinned_label_facing(win.draw, wall_id, persp_away, vw, vh) is .None
+                assert scarpa.viewer_pick.pinned_label(win.draw, wall_id, persp_away, vw, vh) is .Some(_)
+                match scarpa.viewer_pick.pinned_label_facing(win.draw, roof_id, persp_away, vw, vh) {
+                    .Some(pin) => { assert close(pin.hit.world_z_m, 25.2, 0.000_001) },
+                    .None => assert false,
+                }
+                // An item that is not drawn has no pin either way.
+                assert scarpa.viewer_pick.pinned_label_facing(win.draw, "no-such-item", home, vw, vh) is .None
+            },
+        }
+    }
+}

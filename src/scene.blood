@@ -4009,6 +4009,51 @@ fn leader_annotations(scene: Scene, view: ViewDefinition, quads: [SceneQuad], po
     out
 }
 
+/// RQ-037 orbit-faces: the full outward face set of the evaluated solids for
+/// an UNCUT interactive window view. The window camera orbits freely after
+/// the session opens, so the packed SCN1 draw cannot be the 2D drawing
+/// view's per-direction visible-face selection (`view_draw`, which keeps only
+/// the faces facing the fixed view direction): the Rust host paints every
+/// packed face with a depth test and no cull, so the faces the camera can
+/// see at any orbit pose must all be present and the depth test picks the
+/// nearest. This returns every outward face in canonical Scene order with
+/// no facing filter:
+///
+/// - axis solids (`!has_general_geometry`): every face in `scene.faces`, its
+///   `quads`, in `scene.faces` index order and each face's quad order —
+///   exactly `visible_quads` without the `face_toward_viewer` filter
+///   (`visible_face_count = scene.faces.len()`);
+/// - general geometry (`has_general_geometry`): every axis face quad
+///   converted with `quad_to_polygon` then every `scene.polygons` entry, in
+///   the order the uncut `general_view_polygons` branch uses, with no
+///   facing filter (`general_path: true`).
+///
+/// `annotations` is always empty (annotations are never packed into SCN1) and
+/// `cut_active` is always false: cut views keep the per-view cut product of
+/// `view_draw`, and `view_draw`, `visible_quads`, `visible_face_indices` and
+/// `general_view_polygons` are unchanged for the 2D sheets and `--capture-*`.
+/// This draw is ORDER-COMPATIBLE with `view_draw`: it is the same list, so
+/// the relative order of the front-facing faces is what the 2D view selected,
+/// and equal-depth ties among front-facing faces resolve as before.
+pub fn outward_view_draw(scene: Scene) -> ViewDraw {
+    let annotations: Vec<SceneAnnotation> = []
+    if scene.has_general_geometry {
+        let polygons: Vec<ScenePolygon> = []
+        for face in scene.faces {
+            for q in face.quads { quad_to_polygon(mut polygons, q) }
+        }
+        for p in scene.polygons { polygons.push(p.clone()) }
+        let face_count = polygons.len()
+        return ViewDraw { quads: [], polygons: polygons, annotations: annotations, general_path: true, cut_active: false, visible_face_count: face_count }
+    }
+    let quads: Vec<SceneQuad> = []
+    for i in 0..scene.faces.len() {
+        let face = scene.faces[i]
+        for q in 0..face.quads.len() { quads.push(face.quads[q].clone()) }
+    }
+    ViewDraw { quads: quads, polygons: [], annotations: annotations, general_path: false, cut_active: false, visible_face_count: scene.faces.len() }
+}
+
 /// Select what one view draws from the view-neutral Scene.
 pub fn view_draw(scene: Scene, view: ViewDefinition) -> ViewDraw fails { scarpa.model.ModelError } {
     ensure_view_supported(view)?
