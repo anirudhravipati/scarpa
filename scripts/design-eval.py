@@ -1795,6 +1795,165 @@ def viewer_capture(exe, dirpath, st, adapter='cpu', frames=None, prefix='', stat
     return rec
 
 
+# ------------------------------------------- real window smoke (P10-16) ----
+# `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` opens the
+# REAL winit window, wgpu DX12 surface and swapchain on this desktop (the wgpu
+# Instance is built with the event loop's display handle — the bug PR #26
+# missed because every earlier viewer test was headless), pumps the OS event
+# queue, paints N frames through the same frame_once / encode_frame the
+# interactive window runs, reads the PRESENTED swapchain frame back (COPY_SRC,
+# the same path as key S), writes the PNG + its scarpa.view.shot/1 sidecar
+# (`kind: presented`, `presented: true`) and prints one scarpa.view.window-smoke/1
+# JSON line on stdout. The predicate is pure over the PNG and the two JSON
+# documents so the positive controls (a blank PNG, a truncated PNG) exercise
+# the same code. A real window needs the desktop session this harness runs in.
+
+def window_png_problems(path, sidecar, summary, Image):
+    """Problems of one presented smoke shot PNG + its sidecar + summary line
+    (the pure predicate; the positive controls feed it a blank / truncated
+    PNG). Returns (problems, stats)."""
+    probs = []
+    stats = {}
+    if not os.path.exists(path):
+        return ['shot PNG missing: %s' % path], stats
+    try:
+        im = Image.open(path)
+        im.load()
+    except Exception as exc:  # noqa: BLE001 — a truncated PNG lands here
+        return ['shot PNG does not decode: %s' % exc], stats
+    w, h = im.size
+    sidecar = sidecar or {}
+    host = (summary or {}).get('host') or {}
+    if [w, h] != sidecar.get('window_rect_px'):
+        probs.append('PNG size %r != sidecar window_rect_px %r' % ([w, h], sidecar.get('window_rect_px')))
+    if [w, h] != host.get('size_px'):
+        probs.append('PNG size %r != host size_px %r' % ([w, h], host.get('size_px')))
+    if w < 320 or h < 200:
+        probs.append('PNG size %dx%d is below the 320x200 minimum' % (w, h))
+    rgb = im.convert('RGB')
+    total = max(1, w * h)
+    colors = rgb.getcolors(maxcolors=1 << 20)
+    if colors is None:
+        distinct = 1 << 20
+        majority = 0
+    else:
+        distinct = len(colors)
+        majority = max(c for c, _col in colors)
+    stats = {'size': [w, h], 'distinct_colours': distinct,
+             'majority_pct': round(100.0 * majority / total, 2)}
+    if distinct < 8:
+        probs.append('PNG is blank or flat: %d distinct colour(s) (need >= 8)' % distinct)
+    if majority > total * 98 // 100:
+        probs.append('PNG is %.2f %% one colour (blank)' % (100.0 * majority / total))
+    return probs, stats
+
+
+def viewer_window_smoke_job(exe, out):
+    """P10-16: the real-window E2E smoke on this desktop. Returns a record
+    with the captured stdout/stderr, the parsed summary line, the shot
+    sidecar, the PNG stats, the positive-control flags and `problems`."""
+    base = os.path.join(out, 'viewer', 'window')
+    shutil.rmtree(base, ignore_errors=True)
+    os.makedirs(base, exist_ok=True)
+    frames = 8
+    png = os.path.join(base, 'ordinary-house.window.png')
+    argv = [exe, 'view', 'examples/ordinary-house.scarpa', '--window-smoke', str(frames),
+            '--capture-png', png, '--size', '640x400']
+    proc, ms = run(argv, timeout=300)
+    stdout = proc.stdout.decode('utf-8', 'replace')
+    stderr = proc.stderr.decode('utf-8', 'replace')
+    info = {'argv': argv, 'exit': proc.returncode, 'ms': ms, 'stderr': stderr[-800:],
+            'stdout': stdout[-2000:], 'png': png, 'problems': []}
+    probs = info['problems']
+    if proc.returncode != 0:
+        probs.append('exit %d: %s' % (proc.returncode, (stderr or stdout)[-300:]))
+    if stderr.strip():
+        probs.append('stderr not empty: %r' % stderr[-300:])
+    lines = [ln for ln in stdout.splitlines() if ln.strip()]
+    summary = None
+    if len(lines) != 1:
+        probs.append('stdout is not one JSON summary line (%d non-empty line(s))' % len(lines))
+    if lines:
+        try:
+            summary = json.loads(lines[-1])
+        except Exception as exc:  # noqa: BLE001
+            probs.append('summary line is not JSON: %s' % exc)
+    info['summary'] = summary
+    host = (summary or {}).get('host') or {}
+    sidecar = None
+    sidecar_path = png + '.shot.json'
+    if not os.path.exists(sidecar_path):
+        probs.append('shot sidecar missing: %s' % sidecar_path)
+    else:
+        try:
+            sidecar = json.load(open(sidecar_path, encoding='utf-8'))
+        except Exception as exc:  # noqa: BLE001
+            probs.append('shot sidecar is not JSON: %s' % exc)
+    info['sidecar'] = sidecar
+    if summary is not None:
+        if summary.get('schema') != 'scarpa.view.window-smoke/1':
+            probs.append('summary schema %r' % summary.get('schema'))
+        if summary.get('frames_requested') != frames or summary.get('frames_painted') != frames:
+            probs.append('summary frames requested/painted %r/%r (want %d/%d)' % (
+                summary.get('frames_requested'), summary.get('frames_painted'), frames, frames))
+        if summary.get('exit') != 0 or summary.get('shot') is not True:
+            probs.append('summary exit/shot %r/%r' % (summary.get('exit'), summary.get('shot')))
+        if host.get('mode') != 'window' or host.get('created') is not True:
+            probs.append('host mode/created %r/%r %r' % (host.get('mode'), host.get('created'), host.get('create_error')))
+        if host.get('format') not in ('rgba8unorm', 'bgra8unorm'):
+            probs.append('host surface format %r' % host.get('format'))
+        if host.get('presented_copy') is not True:
+            probs.append('host presented_copy %r (surface does not allow COPY_SRC)' % host.get('presented_copy'))
+        if not isinstance(host.get('dpi_scale'), (int, float)) or host.get('dpi_scale', 0) <= 0:
+            probs.append('host dpi_scale %r' % host.get('dpi_scale'))
+        fp = host.get('frames_presented')
+        if not isinstance(fp, int) or fp < frames:
+            probs.append('host frames_presented %r < %d painted frames' % (fp, frames))
+        if host.get('readback_ok') is not True:
+            probs.append('host readback_ok %r (presented readback did not complete)' % host.get('readback_ok'))
+        if host.get('present_skips') != 0:
+            probs.append('host present_skips %r (a painted frame was not presented)' % host.get('present_skips'))
+    if sidecar is not None:
+        if sidecar.get('schema') != 'scarpa.view.shot/1':
+            probs.append('sidecar schema %r' % sidecar.get('schema'))
+        if sidecar.get('kind') != 'presented' or sidecar.get('presented') is not True:
+            probs.append('sidecar kind/presented %r/%r' % (sidecar.get('kind'), sidecar.get('presented')))
+        if sidecar.get('window_title') != 'Scarpa viewer: ordinary-house':
+            probs.append('sidecar window_title %r' % sidecar.get('window_title'))
+        if sidecar.get('app_build_sha256') != sha256_file(exe):
+            probs.append('sidecar app_build_sha256 is not the built exe hash')
+        for key in ('design_hash', 'state_hash'):
+            if not (isinstance(sidecar.get(key), str) and len(sidecar.get(key)) == 64):
+                probs.append('sidecar %s missing or not 64 hex chars' % key)
+        if not re.match(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$', sidecar.get('captured_at', '') or ''):
+            probs.append('sidecar captured_at %r is not RFC 3339 UTC' % sidecar.get('captured_at'))
+        if 'swapchain' not in (sidecar.get('note') or ''):
+            probs.append('sidecar note does not say the pixels came from the swapchain')
+        Image = pillow()
+        png_probs, stats = window_png_problems(png, sidecar, summary, Image)
+        info['png_stats'] = stats
+        probs.extend(png_probs)
+        # positive controls through the same predicate: a flat (blank) PNG of
+        # the same size and a truncated file must both be flagged.
+        rect = sidecar.get('window_rect_px') or [640, 400]
+        blank = os.path.join(base, 'control-blank.png')
+        Image.new('RGB', tuple(rect), (241, 238, 231)).save(blank)
+        blank_probs, _ = window_png_problems(blank, sidecar, summary, Image)
+        info['control_blank_flagged'] = len(blank_probs) > 0
+        info['control_blank_problems'] = blank_probs
+        if not info['control_blank_flagged']:
+            probs.append('positive control: a blank PNG was not flagged (%r)' % blank_probs)
+        trunc = os.path.join(base, 'control-truncated.png')
+        raw = open(png, 'rb').read() if os.path.exists(png) else b''
+        open(trunc, 'wb').write(raw[:64])
+        trunc_probs, _ = window_png_problems(trunc, sidecar, summary, Image)
+        info['control_truncated_flagged'] = len(trunc_probs) > 0
+        info['control_truncated_problems'] = trunc_probs
+        if not info['control_truncated_flagged']:
+            probs.append('positive control: a truncated PNG was not flagged')
+    return info
+
+
 def viewer_scripted_job(out, exe, pool, submitted_event=None, go_event=None, go_timeout=5.0):
     """Scripted mode (`scarpa view BUILDING VIEW --script FILE --out DIR`):
     two runs byte-identical, per-step observers (canonical state, measured
@@ -2387,6 +2546,29 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                  scripted_info['problems'][:4]),
              'exit 0 on every scenario; observers complete; byte-identical repeated runs; tampered expect exit 1, no artefacts',
              'exact', scripted_ok, 'metrics/viewer.json:scripted')
+
+    # ---------------------------------------------- real window smoke (P10-16) --
+    # Runs inline (not a pool task): it opens a REAL window on this desktop and
+    # takes a few seconds. It needs the interactive desktop session the harness
+    # runs in; if the desktop is locked or absent it fails with the typed host
+    # message (exit 1), it never fakes a presented frame.
+    if need('viewer-window'):
+        with timed(sections, 'viewer_window'):
+            window_info = viewer_window_smoke_job(exe, out)
+        viewer['window_smoke'] = window_info
+        whost = (window_info.get('summary') or {}).get('host') or {}
+        counts_check(checks, 'P10-16',
+                     'P10-16 real window opens and presents (RQ-037, RQ-181): `scarpa view BUILDING VIEW --window-smoke N --capture-png OUT.png` on this desktop opens the real winit window + wgpu DX12 surface + swapchain (the wgpu Instance is built with the event loop\'s display handle — the PR #26 gap: every test then was headless and never created a surface), pumps OS events, paints N frames through the same frame_once / encode_frame path as the interactive window, reads back the PRESENTED swapchain frame (COPY_SRC, the key-S path), writes the PNG + scarpa.view.shot/1 sidecar (kind presented, presented true, app build hash, RFC 3339 captured_at) and exits 0 printing one scarpa.view.window-smoke/1 JSON line; the PNG decodes, is non-blank (>= 8 distinct colours, majority < 98 %), equals sidecar window_rect_px == host size_px; frames_presented >= N, present_skips 0, readback_ok; positive controls: a blank PNG and a truncated PNG are flagged by the same predicate',
+                     'exit %d in %d ms; painted %r requested %r; host format %r presented_copy %r frames_presented %r skips %r readback_ok %r dpi_scale %r size %r; PNG %r; controls blank=%r truncated=%r; problems %s' % (
+                         window_info.get('exit'), window_info.get('ms'),
+                         (window_info.get('summary') or {}).get('frames_painted'),
+                         (window_info.get('summary') or {}).get('frames_requested'),
+                         whost.get('format'), whost.get('presented_copy'), whost.get('frames_presented'),
+                         whost.get('present_skips'), whost.get('readback_ok'), whost.get('dpi_scale'), whost.get('size_px'),
+                         window_info.get('png_stats'), window_info.get('control_blank_flagged'),
+                         window_info.get('control_truncated_flagged'), window_info['problems'][:4]),
+                     'exit 0; host created + presented_copy + frames_presented >= N + present_skips 0 + readback_ok; sidecar kind presented / presented true / app build hash / RFC 3339; PNG == sidecar rect == host size, non-blank; blank and truncated controls flagged',
+                     'exact', not window_info['problems'], 'metrics/viewer.json:window_smoke')
 
     if need('viewer-analysis'):
         with timed(sections, 'viewer_analysis'):
@@ -4302,9 +4484,9 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
 # names: regen, metrics, contrast, fidelity, bands, extlines, storey,
 # titleblock, a3, pdf, pdf-parity, pdf-vector, pdf-sensitivity, pagination,
 # stress, cross, captures, greyscale, hatch, ad, and the viewer sub-stages
-# viewer, viewer-captures, viewer-cli, viewer-scripted, viewer-analysis,
-# viewer-controls, viewer-perf, viewer-parity, viewer-pick, viewer-linework,
-# viewer-rq171.
+# viewer, viewer-captures, viewer-cli, viewer-scripted, viewer-window,
+# viewer-analysis, viewer-controls, viewer-perf, viewer-parity, viewer-pick,
+# viewer-linework, viewer-rq171.
 
 _CHECK_STAGES_P9 = [
     ('P9-14', ['regen']),
@@ -4337,6 +4519,7 @@ _AD_CHECK_IDS = ['AD-M1', 'AD-M2', 'AD-M3', 'AD-M4', 'AD-M5', 'AD-S1', 'AD-S2', 
 _CHECK_STAGES_P10 = [
     ('P10-CLI', ['viewer', 'viewer-cli']),
     ('P10-15', ['viewer', 'viewer-scripted']),
+    ('P10-16', ['viewer', 'viewer-window']),
     ('P10-01', ['viewer', 'viewer-captures', 'viewer-analysis']),
     ('P10-02', ['viewer', 'viewer-captures', 'viewer-analysis']),
     ('P10-03', ['viewer', 'viewer-captures', 'viewer-analysis', 'viewer-perf']),

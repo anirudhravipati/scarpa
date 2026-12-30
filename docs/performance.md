@@ -680,6 +680,16 @@ scripted mode is check **P10-15** in the harness (two byte-identical runs,
 observers, focused scenarios, tampered-expect control); the same numbers are
 summarised in `docs/design-eval/phase10/report.{md,json}` (`viewer.scripted`).
 
+**Real-window smoke (P10-16, added with the display-handle fix).**
+`scarpa view examples/ordinary-house.scarpa --window-smoke 8 --capture-png
+OUT.png --size 640x400`: 8 painted frames 640×400 logical at the OS scale
+1.25 (800×500 device px) in a real winit window on the RTX host, presented
+through the Fifo swapchain, presented frame read back and written: whole run
+3.4–3.5 s idle (process start, device creation, 8 paints, shot, exit); ~4.8 s
+incl. the harness's PNG predicate and controls. Timing only, not a frame-rate
+claim: the smoke's frames are awaited per paint (encode + present + the
+key-S copy), so this figure is not a steady-state frame time.
+
 **RQ-172 linework card v1 (P10-14 — correctness instrument, not a performance
 claim).** Measured 2026-12-29 in-process through the viewer DLL development
 entry `scarpa_viewer_bench` (mode `linework`), adapter **WARP** (Microsoft

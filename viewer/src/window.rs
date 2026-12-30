@@ -146,11 +146,20 @@ impl WindowApp {
             .with_title(meta.title.clone())
             .with_surface_size(LogicalSize::new(self.size_px[0] as f64 / meta.dpr as f64, self.size_px[1] as f64 / meta.dpr as f64));
         let window = event_loop.create_window(attrs).map_err(|e| format!("cannot open window: {e}"))?;
-        let dev = GpuDevice::new(&meta.adapter).map_err(|f| format!("cannot open window: {}", f.message()))?;
+        // The window path builds its wgpu Instance with the event loop's
+        // display handle: wgpu 31's `create_surface` needs a display handle on
+        // the Instance (or the surface target) and returns
+        // `MissingDisplayHandle` without one. The headless paths never create
+        // a surface and keep their display-handle-free Instance.
+        let display = event_loop.owned_display_handle();
+        let dev = GpuDevice::new_with_display_handle(&meta.adapter, Box::new(display)).map_err(|f| format!("cannot open window: {}", f.message()))?;
         // SAFETY: the surface is stored in the same struct as the window that
         // owns the handle and is declared before it, so the surface is always
         // dropped before the window; `create_surface_unsafe` only needs the
         // handle valid for the surface's lifetime, which this guarantees.
+        // The display handle comes from the Instance (the event loop's
+        // OwnedDisplayHandle), so `SurfaceTargetUnsafe::from_window` — which
+        // carries only the window handle — is enough.
         let surface: wgpu::Surface<'static> = unsafe {
             let target = wgpu::SurfaceTargetUnsafe::from_window(&window).map_err(|e| format!("cannot open window: {e}"))?;
             dev.instance.create_surface_unsafe(target).map_err(|e| format!("cannot open window: {e}"))?
@@ -240,9 +249,11 @@ impl ApplicationHandler for WindowApp {
                 let dpr = dpr_for_scale(scale);
                 let size = window.surface_size();
                 self.scale = scale;
-                let w = (size.width as f64 / dpr as f64).round().max(1.0);
-                let h = (size.height as f64 / dpr as f64).round().max(1.0);
-                self.events.push(json!({"kind": "resize", "width": w, "height": h, "dpr": dpr}));
+                // Integers: the raw event vocabulary's resize fields are u64
+                // on the Blood side (the same reason as in `translate`).
+                let w = (size.width as f64 / dpr as f64).round().max(1.0) as u64;
+                let h = (size.height as f64 / dpr as f64).round().max(1.0) as u64;
+                self.events.push(json!({"kind": "resize", "width": w, "height": h, "dpr": dpr as u64}));
             }
         }
     }
@@ -251,7 +262,8 @@ impl ApplicationHandler for WindowApp {
 }
 
 fn translate(cursor: &mut (f64, f64), scale: f64, event: &WindowEvent) -> Option<Value> {
-    let dpr = dpr_for_scale(scale) as f64;
+    let dpr_u = dpr_for_scale(scale) as u64;
+    let dpr = dpr_u as f64;
     match event {
         WindowEvent::PointerMoved { position, .. } => {
             let x = position.x / dpr;
@@ -292,9 +304,13 @@ fn translate(cursor: &mut (f64, f64), scale: f64, event: &WindowEvent) -> Option
             Some(json!({"kind": "modifiers", "shift": s.shift_key(), "ctrl": s.control_key(), "alt": s.alt_key()}))
         }
         WindowEvent::SurfaceResized(size) => {
-            let w = (size.width as f64 / dpr).round().max(1.0);
-            let h = (size.height as f64 / dpr).round().max(1.0);
-            Some(json!({"kind": "resize", "width": w, "height": h, "dpr": dpr}))
+            // width, height and dpr are integers in the raw event vocabulary
+            // (contract §3): Blood's poll parser reads them as u64, so a
+            // float like 2000.0 would read as 0 and the handler would clamp
+            // the window to its 320x200 minimum.
+            let w = (size.width as f64 / dpr).round().max(1.0) as u64;
+            let h = (size.height as f64 / dpr).round().max(1.0) as u64;
+            Some(json!({"kind": "resize", "width": w, "height": h, "dpr": dpr_u}))
         }
         WindowEvent::Focused(focused) => Some(json!({"kind": "focus", "focused": focused})),
         WindowEvent::CloseRequested => Some(json!({"kind": "close"})),
@@ -590,6 +606,12 @@ struct WindowHost {
     last_request: Vec<u8>,
     last_layout_json: String,
     last_begin: Option<Instant>,
+    // Window-smoke counters (`scarpa_viewer_window_info`): frames actually
+    // handed to the compositor, frames skipped (outdated/timeout/occluded),
+    // and whether the presented-frame shot read its swapchain texture back.
+    frames_presented: u64,
+    present_skips: u64,
+    readback_ok: bool,
 }
 
 enum Acquired {
@@ -685,6 +707,7 @@ impl WindowHost {
             Acquired::Skip => {
                 // Outdated/lost: reconfigure on the next frame (dirty_config);
                 // timed out/occluded: skip this frame. Never blocks.
+                self.present_skips += 1;
                 if self.app.window.is_some() {
                     self.app.dirty_config = true;
                 }
@@ -709,6 +732,7 @@ impl WindowHost {
         }
         ctx.queue.submit(cmds);
         ctx.queue.present(tex);
+        self.frames_presented += 1;
         if let (Some((slot, col, row)), Some(ring)) = (map_after, self.ring.as_mut()) {
             ring.map(slot, self.frame, col, row);
         }
@@ -769,6 +793,7 @@ impl WindowHost {
         let copy = enc.finish();
         ctx.queue.submit([cmd, copy]);
         ctx.queue.present(tex);
+        self.frames_presented += 1;
         let slice = buf.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
@@ -806,7 +831,7 @@ impl WindowHost {
         if let Err(e) = crate::write_png(png_path, w, h, &rgba) {
             return report_failure(&self.meta.building_path, 1, &format!("cannot write PNG: {e}"));
         }
-        write_sidecar(
+        let sidecar_code = write_sidecar(
             &self.meta.building_path,
             sidecar_path,
             meta_json,
@@ -817,7 +842,11 @@ impl WindowHost {
             self.app.scale,
             &utc_rfc3339(),
             "pixels copied from the acquired swapchain texture before present()",
-        )
+        );
+        if sidecar_code == 0 {
+            self.readback_ok = true;
+        }
+        sidecar_code
     }
 }
 
@@ -887,7 +916,7 @@ fn open_host(request_bytes: &[u8], scene_bytes: &[u8]) -> i32 {
             announced: false,
             events: Vec::new(),
         };
-        let host = WindowHost { event_loop, app, scn1, fonts, meta, frame: 0, ring: None, last_request: Vec::new(), last_layout_json: String::new(), last_begin: None };
+        let host = WindowHost { event_loop, app, scn1, fonts, meta, frame: 0, ring: None, last_request: Vec::new(), last_layout_json: String::new(), last_begin: None, frames_presented: 0, present_skips: 0, readback_ok: false };
         HOST.with(|h| {
             *h.borrow_mut() = Some(Host::Window(Box::new(host)));
         });
@@ -1079,6 +1108,54 @@ pub extern "C" fn scarpa_viewer_window_sha256(text: *const u8, text_len: u64, ou
         std::ptr::copy_nonoverlapping(hex.as_ptr(), out, 64);
     }
     64
+}
+
+/// Host state for the window smoke (`--window-smoke N`): one JSON object
+/// with what the real window actually did — surface created and configured,
+/// the format the pipelines were built for, whether the surface allows
+/// COPY_SRC (presented shot), the swapchain pixel size, the OS scale,
+/// frames handed to the presenter, frames skipped and whether the presented
+/// shot read back.
+#[no_mangle]
+pub extern "C" fn scarpa_viewer_window_info(buf: *mut u8, cap: u64) -> i64 {
+    if buf.is_null() {
+        return -1;
+    }
+    let slice = unsafe { std::slice::from_raw_parts_mut(buf, cap as usize) };
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        HOST.with(|h| {
+            let b = h.borrow();
+            match b.as_ref() {
+                Some(Host::Window(w)) => {
+                    let fmt = w.app.ctx.as_ref().map(|c| match c.format {
+                        wgpu::TextureFormat::Bgra8Unorm => "bgra8unorm",
+                        wgpu::TextureFormat::Rgba8Unorm => "rgba8unorm",
+                        _ => "other",
+                    }).unwrap_or("none");
+                    let doc = json!({
+                        "mode": "window",
+                        "created": w.app.created,
+                        "create_error": w.app.create_error.clone().unwrap_or_default(),
+                        "format": fmt,
+                        "presented_copy": w.app.presented_copy,
+                        "size_px": [w.app.size_px[0], w.app.size_px[1]],
+                        "dpi_scale": w.app.scale,
+                        "painted_frames": w.frame,
+                        "frames_presented": w.frames_presented,
+                        "present_skips": w.present_skips,
+                        "readback_ok": w.readback_ok,
+                    });
+                    write_buf(slice, &doc.to_string()) as i64
+                }
+                Some(Host::Offscreen(o)) => {
+                    let doc = json!({"mode": "offscreen", "created": true, "painted_frames": o.frame});
+                    write_buf(slice, &doc.to_string()) as i64
+                }
+                None => -2,
+            }
+        })
+    }));
+    r.unwrap_or(-2)
 }
 
 #[no_mangle]

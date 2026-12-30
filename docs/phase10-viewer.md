@@ -24,6 +24,7 @@ supersedes them.
   `scripts/build-viewer.ps1` builds the crate and installs
   `build/scarpa_viewer.dll` and the package-internal import library
   `viewer/lib/scarpa_viewer.lib` (committed).
+- **Window display-handle fix (RQ-037, this PR, branch `feature/window-display-handle`):** PR #26's window path built its wgpu Instance with `InstanceDescriptor::new_without_display_handle()` and then called `create_surface_unsafe`, which wgpu 31 refuses with `CreateSurfaceError::MissingDisplayHandle` (`cannot open window: No `DisplayHandle` is available to create this surface with. …`). `GpuDevice::new_with_display_handle` now builds the window path's Instance from the winit event loop's `owned_display_handle()` (`InstanceDescriptor::new_with_display_handle`); the headless capture, scripted and bench paths keep the display-handle-free Instance (`GpuDevice::new`) and their pixels are unchanged. The first real launch also exposed a second bug in the winit translator: the resize event carried float `width`/`height` values, Blood's poll parser reads them as `u64` (0), and the handler clamped the layout to 320 × 200 against a 2000 × 1250 surface (`wgpu error: Validation Error … Attachments have differing sizes … depth … (320, 200, 1) … color … (2000, 1250, 1)`); `window.rs::translate` and the first-frame resize announcement now emit integer resize fields. New: `scarpa view BUILDING [VIEW] --window-smoke [N] [--capture-png OUT.png]` and harness check **P10-16** (a real window opened on this desktop, N frames presented, the presented swapchain frame read back as PNG + `scarpa.view.shot/1` `kind: presented`, non-blank with a blank and a truncated PNG as positive controls). Committed evidence under `docs/design-eval/phase10/window/`: `window-evidence.png` is a desktop capture of `scarpa view examples/ordinary-house.scarpa` (window alive with empty stderr, the house drawn, status bar `units: m · cursor: not claimed · selection: none`); `presented-smoke.png` + `presented-smoke.png.shot.json` are the smoke's presented swapchain frame and its `scarpa.view.shot/1` sidecar.
 - **Tests (viewer-window pass, PR #26, head `23effb7`):** **349 native Blood tests**, 19 of them `tests/viewer_contract_tests.blood`; `blood check` ok, `blood lint` 0 findings; `cargo test --lib` 6 passed. The window pass touches Blood sources (`src/viewer_window.blood` new, `src/viewer_layout.blood`, `src/viewer_host.blood`, `src/viewer.blood`, `src/main.blood`) and adds `winit 0.31.0-beta.5` (a pre-release, pinned in `viewer/Cargo.lock`) to `viewer/Cargo.toml`; the import library is now 4 464 B, sha256 `f30986a2...09d7`.
 - **Tests (v1b record):** 322 native tests pass (`BLOOD_TEST_COHORT=0`, `build/` on
   `PATH` — §2; `tests/viewer_contract_tests.blood` is 18 of them); `blood
@@ -398,6 +399,7 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 | P10-11 | PASS | S4 cut-cap pixels equal Scene cut material colours ±2 (neutral share 0 %), clip_active + plane text, no picks beyond x = 6 m, no clip elsewhere, empty-clip typed message rendered; control: clip text removed flagged |
 | P10-12 | PASS | big fixture B1 fit-all and ×10 zoom B2: gpu == cpu on every non-edge sample; fit margins, ×10 ratio, cull threshold 1 px² declared / 0 culled; **two B1 timings recorded and labelled**: steady state (`--frames 120`, 10 warm-up frames excluded, RTX 4050) p50/p95 sub-millisecond (reported from `viewer.perf.rows`), and the single-frame golden run's **cold first frame** (~1 s, includes first-frame pipeline work) — never quoted as the steady-state number; controls: 0.9× fit and 10 % dropped agreement flagged |
 | P10-13 | PASS | **bench mechanism only** — hover pick latency (RQ-142) through the viewer DLL's development entry `scarpa_viewer_bench` (`viewer/src/bench.rs`, called in-process by the harness; the product CLI never calls it): 1 000 008 triangles (83 334 boxes), 1600×1000 DPR 1, GPU NVIDIA GeForce RTX 4050 (dx12), 120 frames after 10 warm-up: pick latency p50 4.511 / p95 5.669 ms (max 6.730 ms) over 119 resolved picks, latency **1 frame** max (`pick_latency_frames_max` — the max of `wait_frames`, not a p95), **0 blocking readback waits** (`sync_readback_count` 0 on the async path; the loop does block once per frame on the previous frame's fence — the headless analogue of present/vsync, pacing, not a readback wait); async readback from the previous frame (4-slot map ring); control: the same bench with `sync_readback: true` blocks on this frame's own map, 130 waits → flagged. **Scope (v1b record): the DLL bench only** — in v1b the product `scarpa view` capture path read picks synchronously and there was no window / hover path (RQ-037). The viewer-window pass runs the same picker on the product window path (one-frame latency, `sync_waits` 0 readback waits, `fence_waits` counted, P10-15); the capture path still reads picks synchronously. CPU pick agreement is P10-05, goldens P10-09 |
+| P10-16 | PASS | **real window opens and presents (RQ-037, RQ-181)** — `scarpa view examples/ordinary-house.scarpa --window-smoke 8 --capture-png OUT.png --size 640x400` on this desktop: real winit window + wgpu DX12 surface + swapchain created (Instance built with the event loop's display handle), 8 frames painted through the same `frame_once` / `encode_frame` path as the interactive window, the PRESENTED swapchain frame read back (COPY_SRC, key-S path): PNG 800×500 (OS scale 1.25) decodes, 1 542 distinct colours, majority colour 51.9 % (not blank), == sidecar `window_rect_px` == host `size_px`; sidecar `kind: presented`, `presented: true`, `app_build_sha256` == the built exe hash, RFC 3339 `captured_at`; host `created: true`, `format: rgba8unorm`, `presented_copy: true`, `frames_presented` 9 (8 paints + the shot) ≥ 8, `present_skips` 0, `readback_ok: true`; exit 0, stderr empty, one `scarpa.view.window-smoke/1` JSON line; positive controls: a flat PNG of the same size flagged (`1 distinct colour(s)`, `100.00 % one colour`), a truncated PNG flagged (`does not decode`). Runs inline in the viewer section (~3.4–4.8 s). This is the check PR #26 lacked: every earlier viewer test was headless (`--capture-png`, `--script`) and never created a window or a surface, so neither the display-handle gap nor the float resize fields were executed by a test |
 | P10-14 | PASS | **RQ-172 `linework-card-v1`** (DLL bench mode `linework`, WARP): the synthetic linework card (720×480, DPR 1, 96 dpi → 3.779528 px/paper mm at 1:100; four ISO pen weights 0.13/0.18/0.25/0.35 mm = 0.491/0.680/0.945/1.323 px; 16 straight strokes at horizontal/vertical/45°/135°, 8 circular arcs at radii 44 and 22 px, two hatched regions at 6 px spacing — the hatch face stays hard-edged, stated limit) rendered with single-pass analytic fragment-shader coverage (`sample_count 1`, one draw call, no history) versus the Rust f64 CPU supersampled reference at N = 128 (16 384 samples/px): per weight coverage error ≤ 0.0075 px over **all** compared pixels (AA edge pixels included, limit 0.5 px) and channel error ≤ 1/255 with ±1 px around hatch polygon boundaries excluded (limit 2); positive controls 4× hardware MSAA (`msaa_only`, flat alpha 1) and 1-bit quantised coverage (`defect`) both **flagged**; WARP golden `linework-card-v1.png` within 0.10 % / tol 2; two WARP runs byte-identical. See §9 |
 
 At the PR #23 base (69ee523): **56 checks — 56 passed, 0 failed, 0 NOT IMPLEMENTED — PASS**.
@@ -800,7 +802,18 @@ wgpu surface (created on the first pumped callback —
 contract's raw event JSON, paces frames, runs the async `HoverPicker`, and
 paints every frame through the one `encode_frame(target_view)` — the
 acquired surface view in window mode, the offscreen `colour_view` in scripted
-mode. The pipelines are compiled for `Rgba8Unorm`; a surface whose
+mode. The window path builds its wgpu `Instance` with the event loop's
+display handle (`event_loop.owned_display_handle()` →
+`InstanceDescriptor::new_with_display_handle` via
+`GpuDevice::new_with_display_handle`): wgpu 31 refuses `create_surface` with
+`MissingDisplayHandle` when neither the Instance nor the surface target
+carries a display handle. The headless capture, scripted and bench paths
+build the display-handle-free Instance (`GpuDevice::new`) and never create a
+surface — their pixels are unchanged. The winit resize translator (and the
+first-frame size announcement) emits integer `width`/`height`/`dpr` values:
+the raw event vocabulary's resize fields are `u64` on the Blood side, and a
+float `width` read as 0 clamped the layout to 320 × 200 against a real
+2000 × 1250 surface on the first real-window run. The pipelines are compiled for `Rgba8Unorm`; a surface whose
 capabilities list `Rgba8Unorm` is configured with it (DX12 does), otherwise
 the context is built for `Bgra8Unorm` when listed, otherwise the window
 refuses typed (`cannot open window: surface formats ...`). The capture and
@@ -809,6 +822,24 @@ scripted paths stay `Rgba8Unorm`.
 that cannot create a window or a surface fails typed
 (`scarpa view for <path>: cannot open window: <reason>`, exit 1, nothing left
 behind); `--script` never touches winit and always works headless.
+- **The real-window smoke is `scarpa view BUILDING [VIEW] --window-smoke [N]
+  [--capture-png OUT.png]` (RQ-037 / RQ-181, harness check P10-16).** It opens
+the real winit window, wgpu surface and swapchain on this desktop, pumps the
+OS event queue (the winit translator feeding `handle_event`) and paints N
+frames (default 8) through the same `frame_once` → `frame_begin` / `layout` /
+`paint(surface)` path the interactive window runs, reads the **presented**
+swapchain frame back through the key-`S` path (the acquired surface texture
+is copied to a readback buffer before `present()`; the surface is configured
+with `COPY_SRC`), writes the PNG (default `window-smoke.png`) and its
+`scarpa.view.shot/1` sidecar (`kind: presented`, `presented: true`, RFC 3339
+`captured_at`, app build hash) and prints one line of JSON
+(`scarpa.view.window-smoke/1`: frames requested/painted, shot, and a `host`
+object with `created`, surface `format`, `presented_copy`, swapchain
+`size_px`, `dpi_scale`, `frames_presented`, `present_skips`, `readback_ok`)
+on stdout before exiting 0. Any winit/wgpu/surface failure exits 1 with the
+typed `cannot open window: <reason>` message and claims nothing presented.
+This is the check that would have caught the display-handle defect: the
+scripted mode and the capture path never created a window or a surface.
 - **Hover is the async product path (RQ-142).** Each painted frame whose
 request asks for a pick copies a 5 × 5 texel tile of the viewport id texture
 around the hover point into a `MAP_READ` staging buffer and registers
@@ -942,12 +973,16 @@ P10-15).
 the sidecar says so. No swapchain, no window manager, no OS input queue:
 a scripted `resize` event is a size the window was never asked to have, and
 `window_focused` is scripted, not observed from the OS.
-- **Not the OS input translation.** The winit → raw event translator
-(`window.rs::translate`) is the only part not exercised by `--script`; the
-pumped real window feeds the same `handle_event`. DPI in the real window is
-`round(scale_factor)` to 1 or 2 (`>= 1.5` is 2); the UI is drawn at that
-dpr (on a 1.25 display the UI is smaller than the OS scale — the sidecar
-records the true `dpi_scale`).
+- **Not the OS input translation (fully).** `--script` never touches winit.
+The real-window smoke (P10-16) now exercises the winit event pump, window
+creation, surface creation and configuration, resize/focus translation,
+paint and the presented shot on a real desktop; what remains without an
+automated OS-level driver is synthetic pointer / keyboard / wheel input into
+the winit window (those translator branches feed the same `handle_event` the
+scripted scenarios exercise). DPI in the real window is `round(scale_factor)`
+to 1 or 2 (`>= 1.5` is 2); the UI is drawn at that dpr (on a 1.25 display
+the UI is smaller than the OS scale — the sidecar records the true
+`dpi_scale`).
 - **Not the canonical state's full vocabulary.** The canonical state
 document is exactly `--state`'s (id `window`, the view token, camera,
 projection, hover point, selected, legend, phase, ui_scale; clip, motion,
@@ -1355,9 +1390,12 @@ side) — it is a valid state that fails typed at view resolution.
   where the driver allows, else declared ≤ 2 pixel tolerance; cross-adapter
   ≤ 0.5 % area; pixels are never part of the design hash. Pre-Rust the
   layout/picks/preflight manifest artefacts are byte-identical across runs.
-- **Headless captures only** — the window is never opened by the harness; DPI
-  scaling and compositor compositing are outside the contract (size is
-  explicit).
+- **Headless captures only** — historical (pre-Rust text): the capture path
+  never opens a window and the capture goldens stay headless; the one check
+  that opens a real window is **P10-16** (`--window-smoke`, added with the
+  display-handle fix — §10.1), which asserts the real window opened and
+  presented a non-blank presented-frame shot. DPI scaling and compositor
+  compositing are outside the capture contract (size is explicit).
 - **Rust is not installed on this workstation:** everything in §1 ships
   before Rust; the wgpu renderer and window follow (see §2).
 - **Not a drawing:** the viewer never claims scale or dimensions; SVG/PDF
