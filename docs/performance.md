@@ -526,7 +526,7 @@ number; re-run the harness on your own host for comparable numbers.
 ## Phase 10 D7 — viewer (Rust/wgpu backend)
 
 Recorded from the committed harness report `docs/design-eval/phase10/report.json`
-(run at `d66bb64`) on the same host (Windows 11 laptop: NVIDIA GeForce RTX 4050
+(run at `ec86f62`) on the same host (Windows 11 laptop: NVIDIA GeForce RTX 4050
 Laptop GPU, AMD Radeon 780M Graphics, WARP; `rustc 1.101.0`, `cargo 1.101.0`,
 Blood 0.0.23). One host, one recording; not a benchmark. Goldens are captured
 on WARP (`--adapter cpu`); performance is measured on the RTX 4050
@@ -552,10 +552,10 @@ RTX 4050, driver 32.0.16.1719):**
 
 | State | p50 ms | p95 ms | p99 ms | `load_to_first_frame_ms` | `capture_ms` | draw calls |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| S1 idle ortho (office-archetype) | 0.513 | 0.700 | 0.856 | 2150 | 2264 | 4 |
-| S4 section clip x = 6 m (ordinary-house) | 0.270 | 0.436 | 0.743 | 2020 | 2102 | 4 |
-| S6 selected single (office-archetype) | 0.489 | 0.819 | 1.144 | 2122 | 2233 | 6 |
-| B1 fit-all (office-archetype-families) | 0.379 | 0.490 | 0.679 | 2059 | 2154 | 4 |
+| S1 idle ortho (office-archetype) | 0.439 | 0.860 | 1.109 | 1741 | 1846 | 34 |
+| S4 section clip x = 6 m (ordinary-house) | 0.230 | 0.714 | 0.997 | 1720 | 1797 | 4 |
+| S6 selected single (office-archetype) | 0.458 | 0.519 | 0.667 | 1673 | 1772 | 36 |
+| B1 fit-all (office-archetype-families) | 0.370 | 0.681 | 0.917 | 1700 | 1793 | 26 |
 
 **Capture wall ms per captured state** (whole `scarpa view --capture-png`
 process on WARP, golden run; includes Blood load/validate/pack + DX12 device
@@ -563,16 +563,16 @@ creation + font rasterisation + render + readback + PNG):
 
 | State | wall ms | State | wall ms |
 | --- | ---: | --- | ---: |
-| S1 idle ortho | 4052 | S10 empty | 3509 |
-| S2 idle persp | 3770 | S11 error state | 3581 |
-| S3 zoom top | 3830 | S12 motion mid | 3681 |
-| S4 section clip | 3596 | S13 DPR 2 (S1) | 4160 |
-| S5 hover | 3324 | S13 DPR 2 (S6) | 4126 |
-| S6 selected | 4101 | L1 loading | 4196 |
-| S7 multi-select | 3892 | B1 fit-all | 4164 |
-| S8 many-materials | 3949 | B2 ×10 zoom | 4272 |
-| S9 many-materials | 3526 | S14 long material name | 3611 |
-| E1 elevation −x | 3731 | E2 empty long-names | 3600 |
+| S1 idle ortho | 2799 | S10 empty | 2382 |
+| S2 idle persp | 2524 | S11 error state | 2420 |
+| S3 zoom top | 2535 | S12 motion mid | 2578 |
+| S4 section clip | 2461 | S13 DPR 2 (S1) | 3061 |
+| S5 hover | 2582 | S13 DPR 2 (S6) | 2919 |
+| S6 selected | 2643 | L1 loading | 2649 |
+| S7 multi-select | 2702 | B1 fit-all | 3135 |
+| S8 many-materials | 2471 | B2 ×10 zoom | 2839 |
+| S9 many-materials | 2430 | S14 long material name | 2543 |
+| E1 elevation −x | 2514 | E2 empty long-names | 2460 |
 
 **Other measured facts:**
 
@@ -580,23 +580,23 @@ creation + font rasterisation + render + readback + PNG):
 | --- | ---: |
 | adapters enumerated (`--adapter-probe`) | AMD Radeon 780M Graphics (integrated, 32.0.31033.3) · NVIDIA GeForce RTX 4050 Laptop GPU (discrete, 32.0.16.1719) · Microsoft Basic Render Driver (cpu / WARP, 10.0.26100.10248) |
 | peak working set (S1, 120 frames) | 294 MB GPU · 175 MB WARP (first milestone measurement; not re-measured in the committed report) |
-| `build/scarpa_viewer.dll` | one build's recording from `d66bb64` (the DLL is not byte-reproducible): sha256 `3486301e1cfddea0b3d6874bbae8f912aad4e2dcf8c7af7de8fd1c65a267055d`, 5 833 216 B |
+| `build/scarpa_viewer.dll` | one build's recording from `ec86f62` (the DLL is not byte-reproducible): sha256 `335fa7e934c744c68092ec679102726e73cf7b2ce1197a60c25b8ca265b60703`, 6 491 648 B |
 | `viewer/lib/scarpa_viewer.lib` | sha256 `fb80db9a8d29112cce26b86d50188b2d1d015e9d39e33d53cf3184490ff6b6d6`, 2 348 B |
 | GPU↔CPU pick agreement (non-edge samples, 20 captures) | 11 263 / 11 263 |
 | WARP↔GPU parity (pixels with channel diff > 8, budget 0.5 %; S1/S2/S4/S6/E1) | S1 0.0378 %, S2 0.0291 %, S4 0.0000 %, S6 0.0378 %, E1 0.0000 % |
 | repeat-run determinism | WARP: PNG + stable manifest + layout + picks byte-identical for all 20 states (two runs) |
-| pick latency, async readback (`scarpa_viewer_bench`, P10-13 — bench mechanism only) | 1 000 008 triangles, 1600×1000 DPR 1, RTX 4050, 120 frames after 10 warm-up: pick p50 4.992 / p95 5.882 ms (max 6.169 ms) over 120 resolved picks; latency 1 frame max (`pick_latency_frames_max`, the max of `wait_frames`); **0 blocking readback waits** — the loop waits once per frame on the previous frame's fence (headless vsync analogue), not on a readback; control (sync readback) 130 blocking waits → flagged. The product capture path still reads picks synchronously; no window / hover path (RQ-037) |
+| pick latency, async readback (`scarpa_viewer_bench`, P10-13 — bench mechanism only) | 1 000 008 triangles, 1600×1000 DPR 1, RTX 4050, 120 frames after 10 warm-up: pick p50 4.511 / p95 5.669 ms (max 6.730 ms) over 119 resolved picks; latency 1 frame max (`pick_latency_frames_max`, the max of `wait_frames`); **0 blocking readback waits** — the loop waits once per frame on the previous frame's fence (headless vsync analogue), not on a readback; control (sync readback) 130 blocking waits → flagged. The product capture path still reads picks synchronously; no window / hover path (RQ-037) |
 | frame bench (RQ-171 artefact baseline at PR #23, monolithic merged mesh) | 1 000 008 triangles p50 4.390 / p95 5.348 ms, mesh build 83.883 ms · 100 000 instances (1 200 000 triangles) p50 5.200 / p95 6.381 ms, 3 draw calls, mesh build 118.656 ms · 5 M triangles not measured (720 MB vertex buffer > 256 MB device max buffer; the v1b device request now asks for the adapter's own limits, see below) |
 
-**Reading it.** `load_to_first_frame_ms` is ~2.0–2.2 s on this recording
-(S1 2150 ms): DX12 device creation plus loading the font faces (primary + the
+**Reading it.** `load_to_first_frame_ms` is ~1.7 s on this recording
+(S1 1741 ms): DX12 device creation plus loading the font faces (primary + the
 fallback chain) at startup (cold), the same for every capture and state; it
 was 0.75–0.83 s before the [P10-V0-6] fallback faces were loaded up front. The
-steady-state frame cost on the RTX 4050 is ~0.27–0.51 ms p50 and ~0.44–0.82 ms
+steady-state frame cost on the RTX 4050 is ~0.23–0.46 ms p50 and ~0.52–0.86 ms
 p95 for every canonical state (the 16.7 ms target is met by an order of
-magnitude). WARP (the golden reference) is ~3.3–4.3 s of capture wall per
-1600×1000 state (includes the fallback-face load) and is not a performance
-claim. One host, one recording with the machine otherwise idle; re-run the
+magnitude; the S1/S6 draw calls are 34/36 with the instanced fill passes).
+WARP (the golden reference) is ~2.4–3.1 s of capture wall per state (includes
+the fallback-face load) and is not a performance claim. One host, one recording with the machine otherwise idle; re-run the
 harness on your own host for comparable numbers. The interactive window is not
 built, so there is no window frame-time figure; the pick-latency bench
 (P10-13) is the DLL mechanism only (RQ-037).
@@ -617,11 +617,14 @@ and 20 after 5 on the merged path (same host, same run):
 | 100 000 (1 200 000) | 4.990 / 5.199 | 5.775 / 6.299 | 3 | 329.0 / 91.2 | 1364.2 / 1209.5 |
 | 416 667 (5 000 004) | 20.639 / 21.031 | 21.766 / 25.119 | 3 | 1609.6 / 555.6 | 3420.8 / 3586.4 |
 
-RQ-171 targets as measured on this run (recorded in the harness report's
-`viewer.artefacts.RQ-171.measured`, not asserted as a check): 1M triangles p95
-≤ 16.7 ms — met (5.86); 5M triangles p95 ≤ 33 ms — met (21.03); 100k instances
-≤ 50 draw calls — met (3); 10k-element model→first frame ≤ 1 s — **not met**
-(1.05 s). `first_frame_ms` is the whole cold path from the synthetic model's
+RQ-171 targets as measured in the committed evidence JSONs above: 1M
+triangles p95 ≤ 16.7 ms — met (5.86); 5M triangles p95 ≤ 33 ms — met (21.03);
+100k instances ≤ 50 draw calls — met (3); 10k-element model→first frame ≤ 1 s
+— **not met** (1.05 s). The harness report's own re-run of the instanced bench
+on the final build (`viewer.artefacts.RQ-171.measured`, not asserted as a
+check; 60 frames after 10 warm-up) measures 5.859 ms / 21.054 ms / 3 draw
+calls / 1.080 s — the same verdicts (run-to-run variation). `first_frame_ms`
+is the whole cold path from the synthetic model's
 creation through `prepare_render` (DX12 device creation, font atlas, buffer
 uploads) to the first submitted frame waited on; `load_to_first_frame_ms`
 1025.2 ms of the 10k row is `prepare_render` and the steady frame is 0.94 ms.
@@ -645,7 +648,10 @@ Basic Render Driver, dx12, adapter kind `cpu`, driver 10.0.26100.10248),
 720×480 device px, DPR 1, 96 dpi → 3.779528 px/paper mm at 1:100, CPU
 reference N = 128 (16 384 samples/px). One bench call renders the card three
 times (good path, 4× MSAA control, 1-bit control) at `sample_count 1` for
-the good path and the 1-bit control:
+the good path and the 1-bit control (`linework-bench-run1.json`, the RQ-172
+branch record; the committed report's re-run on the final build measured
+reference 4 507.0 + GPU 13 487.5 = 17 994.5 ms, bench call 18 057.9 ms, with
+the same result and golden sha256):
 
 | Part | Time ms |
 | --- | ---: |

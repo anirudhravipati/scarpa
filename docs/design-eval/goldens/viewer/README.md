@@ -53,6 +53,12 @@ label wraps) — so the masked rect follows each state's panel.
 The picks JSON (`<id>.picks.json`) is regenerated and byte-compared by the
 harness rather than committed here.
 
+**Viewer v1b:** the 17 golden PNGs are unchanged — the instanced renderer is
+pixel-identical to the merged reference on every WARP golden state (P10-09).
+Only the `counts` block was re-pinned for the instanced path (draw calls:
+S1 34, S6 36 — 30 instanced draws plus the shared fill/edge/UI passes; S4 4;
+`instanced_types` 15, `instanced_visible_instances` 930 on S1/S6).
+
 **Linework card golden** (`linework-card-v1.png`, 720 × 480, 40 351 bytes,
 sha256 `09904a0c…84bf`): not a capture state — the RQ-172 synthetic linework
 card rendered on WARP through the viewer DLL bench mode `linework`
