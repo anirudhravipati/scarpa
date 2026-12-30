@@ -863,3 +863,134 @@ undo 226.8 / redo 221.7 ms on the same host.)
 process wall p50 (Stopwatch around `Process.Start`, includes start-up): open
 331.2 → 322.6 ms, move-wall 1312.8 → 846.0 ms, edit-type 1236.7 → 892.4 ms.
 Rows: `examples/spine/perf-spine-before.csv` / `perf-spine-after.csv`.
+
+
+## Design-eval harness (RQ-182) — parallel and native
+
+**One host's recording, not a benchmark claim**: Windows 11, AMD Ryzen 7
+8845HS, NVIDIA GeForce RTX 4050 Laptop GPU (WARP for the golden captures),
+**shared with other workers**; `gpu_use.ps1` was checked before and after
+every timed run in the proof (`GPU QUIET - fine to take a timing number.`,
+exit 0, all four checks). Evidence record: [docs/design-eval/harness-speed.md](design-eval/harness-speed.md)
+and `docs/design-eval/harness-speed/` (`report-parallel-native.json`,
+`report-reference-python.json`, `compare.txt`, `timing.txt`).
+
+RQ-182 target: the full `scripts/design-eval.ps1` run (58 checks) in
+**≤ 60 s**, from ≈ 510 s measured. **Status: NOT met** — 115.4 s measured
+(native) / 116.9 s (reference-Python) on the proof commit, 108.0 s in W1's
+quiet default run at the same schedule: about 4.4× faster than the ≈ 510 s
+baseline, but ≈ 48 s above the target.
+
+**What changed.** `scripts/design-eval.py` runs the independent subprocess
+work through one bounded worker pool (`--jobs N`, default 8; `1` = the serial
+harness) and overlaps the viewer long poles (the 40 WARP captures, the 13
+scripted runs, the pick and linework DLL benches, the RQ-171 frame bench)
+with the Phase 9 stages on a priority pool. The safe schedule runs P10-03
+perf and P10-13 pick quiet at t = 0 (an opt-in `--perf-overlap` experiment
+that put the pick beside the scripted poles failed once at 16.727 ms p95 —
+not adopted); parity and RQ-171 run on the RTX thread during the pool. Two
+hangs found while measuring were fixed: a `dom_metrics` wait that outlived a
+dead Edge process (now stops on `proc.poll()`, 120 s deadline, one retry on a
+fresh profile) and a `--watchdog` Timer that kept the interpreter alive after
+the report was written (now a daemon thread). The hot pixel kernels run in
+the native Rust binary `tools/evalkit` (six subcommands, bit-identical to the
+Pillow reference: `png-diff`, `highlight-count`, `palette-counts`,
+`grey-indicator`, `text-ink`, `svg-colour-scan`) when `build/evalkit.exe`
+(or `tools/evalkit/target/release/evalkit.exe`) exists; `--reference-python`
+(PS: `-ReferencePython`) forces the pure-Python kernels. Every evalkit call is
+`evalkit <sub> req.json resp.json`; on any error the harness prints one
+warning and runs the Python kernel, so the native path cannot turn a passing
+kernel into a failure. `report.json timing.evalkit` records calls, fallbacks
+and ms.
+
+**Before → after (full run, same 58 checks).**
+
+| Run | Commit | Pool | Checks | Wall |
+| --- | --- | ---: | --- | ---: |
+| baseline eval-final4 | 1147d48 (PR #26 head) | serial | 58/58 | ≈ 510 s (Phase 9 122 s, Viewer 380 s) |
+| Chief post-merge quiet baseline | 20f575e1 (main) | serial | 59/59 incl. `-SensitivityProbe` | 594 s |
+| W1 stage-by-stage pool | 20f575e + W1 branch | 12 | 58/58 | 254.7 s |
+| W1 overlap attempt 1 | 20f575e + W1 branch | 12 | 56/58 — P10-03 failed under full CPU overlap (S1 p95 38.5 / S6 25.5 ms) | 195.3 s |
+| W1 overlap attempt 2 | 20f575e + W1 branch | 12 | 58/58 | 166.4 s |
+| W1 priority-pool overlap | 20f575e + W1 branch | 12 | 58/58 | 145.5 s |
+| W1 priority-pool, tuned | 20f575e + W1 branch | 12 / 10 | 58/58 | 134.4 s / 125.6 s |
+| W1 final default (safe schedule) | 20f575e + W1 branch (`216b66e`) | 8 | 58/58 | 108.0 s |
+| **proof, native evalkit (default)** | **a6e561c** | 8 | **58/58** | **115.4 s** (115 386 ms; evalkit 90 calls, 5 413 ms, 0 fallbacks) |
+| **proof, `--reference-python`** | **a6e561c** (same exe) | 8 | **58/58** | **116.9 s** (116 851 ms; evalkit calls 0) |
+
+The proof runs and W1's 108.0 s run share the same schedule; the 108–117 s
+spread is run-to-run variance on the shared host (e.g. `dom_metrics` 18.9 s
+in the native proof run vs 16.1 s in w1-safe-j8; `viewer_captures` 85.7 vs
+75.5 s). Both proof runs: 0 `python.exe` left after exit.
+
+Per-section `timing.sections` of the two proof runs (ms; sections overlap in
+time — backgrounded stages run while others execute — so they do not add up
+to the wall): viewer_captures 85 703 native / 83 461 reference; viewer_scripted
+46 095 / 49 222; viewer_linework 45 289 / 49 066; pdf_parity 25 428 / 27 194;
+dom_metrics 18 889 / 14 286; viewer_parity 17 481 / 15 554; viewer_rq171
+13 026 / 12 715; a3 12 634 / 8 716; regen 12 527 / 14 786; viewer_perf 9 090
+/ 9 137; captures 8 675 / 8 446; viewer_pick 6 233 / 6 194; **viewer_analysis
+5 946 / 10 363**; viewer_cli 4 498 / 3 898; viewer_controls 3 226 / 3 019;
+pdf 1 989 / 4 570; pdf_vector 1 407 / 1 090; hatch 1 021 / 897; ad 573 / 535;
+contrast 250 / 521; pagination 241 / 223; stress 212 / 250; titleblock 66 /
+80; greyscale 55 / 54; bands 34 / 16; extlines 33 / 23; storey 28 / 9;
+fidelity 12 / 10; cross 10 / 8; wall 115 386 / 116 851.
+
+**What was parallelised** (all through the one pool, results collected by
+index so the report order is unchanged): the 145 CLI regenerations (renders,
+sheets, schedules, PDFs), the Edge DOM metrics and the sheet captures (each
+capture its own Edge profile dir), the PDF rasters, the stress regen, the AD
+detail captures, the 40 WARP state captures (run1/run2), the 21 CLI cases,
+the 13 scripted P10-15 runs, the 5 GPU parity captures, the 3 GPU perf
+captures, the 3 controls; the viewer long poles run in background jobs on a
+priority pool while the Phase 9 stages execute.
+
+**What is native** (`tools/evalkit`, W2; Python in-process vs evalkit
+subprocess wall min/med/max, indicative on the same shared host — see
+[tools/evalkit/README.md](../tools/evalkit/README.md)):
+
+| Kernel | Python ms | evalkit ms |
+| --- | ---: | --- |
+| `highlight-count` S1 vs S5 1600×1000 (P10-05) | 4 400.9 | 38.2 / 42.6 / 50.5 |
+| `grey-indicator` S5 1600×1000 + grey PNG (P10-10) | 587.0 | 35.6 / 37.4 / 50.9 |
+| `palette-counts` S1 / S8 (P10-04) | 175.2 / 187.6 | 35.5–46.4 / 69.0–85.4 |
+| `svg-colour-scan` all committed SVGs (EV-C/CO-2) | 291.7 | 120.3 / 126.2 / 131.5 |
+| `png-diff` 1600×1000 / 2245×1587 / 3200×2000 (P10-09, P10-04 parity, P10-06, P9-12, P10-14) | 45.9 / 81.1 / 171.4 | 39.2–61.0 / 52.1–66.8 / 86.1–112.6 |
+| `text-ink` S1 1600×1000 (P10-01, P10-07) | 16.1 | 17.1 / 22.1 / 22.2 |
+
+`text-ink` and `png-diff` are near parity per call; they pay off mainly on
+the 3200×2000 DPR-2 pair. `pdf-vector-equality` is not ported.
+
+**Equality proof** (same commit `a6e561c`, same exe and DLL, same pool; the
+two proof runs above; `scripts/eval-report-compare.py` masks only declared
+timing keys and timing figures inside strings): **58 of 58 check rows equal**
+(54 equal, 4 timing-only: P10-03, P10-12, P10-13, P10-15 — only timing
+figures differ), 240 timing-only fields outside the checks, `report.md`
+161 vs 161 lines with 24 timing-only lines, **0 non-timing differences**;
+exit 0. The P10-03 and P10-13 observed strings are clause-free in both runs
+(both ran quiet at t = 0). Two-run proofs hold in both: P9-14 145/145,
+P10-09 0 differences and 17 goldens 0 problems, P10-15 byte-identical True.
+Comparator self-test: 8 assertions, 0 failed.
+
+**`-Only` spot runs** (commit `c4423a2`, pool 12, inline path, GPU quiet;
+native vs `--reference-python`):
+
+| `-Only` ids | native wall | evalkit | reference-Python wall | comparator |
+| --- | ---: | --- | ---: | --- |
+| P9-14, CO-2, P9-12 | 25 073 ms | 16 calls, 1 579 ms, 0 fallbacks | 22 683 ms | 3/3 rows equal, 31 timing-only, 0 DIFF |
+| P10-14, P10-05, P10-09, P10-10 | 57 021 ms | 69 calls, 4 091 ms, 0 fallbacks | 61 677 ms | 4/4 rows equal, 127 timing-only, 0 DIFF |
+
+(viewer_analysis on the P10 pair: 6 660 ms native vs 13 770 ms Python.)
+
+**The gap to 60 s.** The wall is now set by the longest overlapped poles,
+not by the Python kernels: `viewer_captures` (40 WARP captures, 75–86 s
+spread over the run), `viewer_scripted` 46–49 s, `viewer_linework` 45–49 s,
+`pdf_parity` 25–27 s; then `dom_metrics` 10–19 s and the analysis tail
+(5.9 s native / 10.4 s reference-Python — the native kernels saved 4.4 s
+there, mostly hidden under the background poles). An arithmetic estimate of
+the remaining floor of this schedule (regen ~12.5 s plus the longest
+overlapped poles) is ≈ 72 s — above 60 s; it is an estimate, not a
+measurement. Next levers (none done here): port `pdf-vector-equality` / cut
+`pdf_parity`; split or shrink `dom_metrics`; trim the 40 WARP captures and
+13 scripted runs; move more of the P10-01..12 analysis into native code; and
+reconsider the quiet-perf head of the schedule.
