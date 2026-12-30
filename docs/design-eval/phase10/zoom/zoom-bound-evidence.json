@@ -2,14 +2,14 @@
  "schema": "scarpa.view.zoom-bound-evidence/1",
  "scenario": "examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json",
  "argv": [
-  "C:\\Users\\ravip\\River Pilot\\scarpa-zoom-impl\\build\\scarpa-phase10.exe",
+  "C:\\Users\\ravip\\River Pilot\\scarpa-zoom-defect\\build\\scarpa-phase10.exe",
   "view",
   "examples/ordinary-house.scarpa",
   "axonometric",
   "--script",
   "examples/design-eval/viewer/scripts/zoom-in-bound.scenario.json",
   "--out",
-  "C:\\Users\\ravip\\AppData\\Local\\Temp\\river-pilot-0bb64bbe\\6368f3eb-6710\\zoom-eval-full3\\viewer\\zoom-bound\\run",
+  "C:\\Users\\ravip\\River Pilot\\scarpa-zoom-defect\\build\\eval-zoom-final\\viewer\\zoom-bound\\run",
   "--size",
   "640x400",
   "--dpr",
@@ -18,7 +18,7 @@
   "cpu"
  ],
  "exit": 0,
- "ms": 30228,
+ "ms": 24102,
  "summary": {
   "frames_used": 35,
   "steps": 64,
