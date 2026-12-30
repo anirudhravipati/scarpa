@@ -1294,7 +1294,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     office_b = 'examples/office-archetype.scarpa.json'
     png = os.path.join(cli_dir, 'cli-s1.png')
     guard = [png, png + '.manifest.json', png + '.layout.json', png + '.picks.json']
-    interactive_reason = 'interactive viewer window not implemented yet'
+    script_dir = 'examples/design-eval/viewer/scripts'
+    smoke_script = os.path.join(script_dir, 'smoke.scenario.json')
     cli_case('adapter-probe', ['view', '--adapter-probe'], 0, 'adapter[', [], ())
     cli_case('capture-s1-valid', ['view', office_b, '--capture-png', png, '--state', s1_state, '--size', '640x400', '--adapter', 'cpu'], 0, '', guard, guard)
     cli_case('positional-view-with-capture', ['view', office_b, 'axonometric', '--capture-png', png, '--state', s1_state], 2, 'positional VIEW', guard)
@@ -1305,8 +1306,12 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     cli_case('adapter-unknown', ['view', office_b, '--capture-png', png, '--state', s1_state, '--adapter', 'metal'], 2, '--adapter must be auto, cpu or gpu', guard)
     cli_case('frames-zero', ['view', office_b, '--capture-png', png, '--state', s1_state, '--frames', '0'], 2, '--frames must be a positive integer', guard)
     cli_case('unknown-flag', ['view', office_b, '--capture-png', png, '--state', s1_state, '--bogus', '1'], 2, 'unknown flag --bogus', guard)
-    cli_case('interactive-valid', ['view', office_b], 1, 'scarpa view for examples/office-archetype.scarpa.json: ' + interactive_reason, [])
     cli_case('interactive-unknown-view', ['view', office_b, 'front'], 2, 'view token must be', [])
+    cli_case('script-without-out', ['view', office_b, 'axonometric', '--script', smoke_script], 2, '--script requires --out DIR', [])
+    cli_case('out-without-script', ['view', office_b, '--out', os.path.join(cli_dir, 'script-out')], 2, '--out requires --script', [])
+    cli_case('script-and-window-exclusive', ['view', office_b, 'axonometric', '--script', smoke_script, '--out', os.path.join(cli_dir, 'script-out'), '--window'], 2, '--script and --window are exclusive', [])
+    cli_case('window-frames-rejected', ['view', office_b, 'axonometric', '--window', '--frames', '2'], 2, '--frames are only valid with --capture-png', [])
+    cli_case('script-missing-file', ['view', office_b, 'axonometric', '--script', 'examples/no-such-scenario.json', '--out', os.path.join(cli_dir, 'script-out')], 2, 'cannot read script file', [])
     base_state = open(s1_state, encoding='utf-8').read()
     bad_state = os.path.join(cli_dir, 'bad-state-unknown-key.json')
     open(bad_state, 'w', encoding='utf-8').write(base_state.replace('"phase": "ready"', '"mystery": 1, "phase": "ready"'))
@@ -1325,8 +1330,195 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
     counts_check(checks, 'P10-CLI', 'P10 / contract §1 CLI surface: exit codes, state errors, sidecar defaults, adapter probe, typed failure with no partial files',
                  '%d of %d CLI cases matched the contract (exit code, stderr wording, files written/absent); adapter probe: %d DX12 adapter(s)' % (
                      sum(1 for r in cli_rows if r['ok']), len(cli_rows), len([ln for ln in probe_lines if 'adapter[' in ln])),
-                 'usage/state errors exit 2 writing nothing; a valid capture exits 0 writing PNG + 3 sidecars; a missing building exits 1 typed writing nothing; `--adapter-probe` exits 0 listing adapters; interactive exits 1 typed',
+                 'usage/state errors exit 2 writing nothing; a valid capture exits 0 writing PNG + 3 sidecars; a missing building exits 1 typed writing nothing; `--adapter-probe` exits 0 listing adapters; window/script usage errors exit 2; the scripted mode itself is P10-15',
                  'exact exit codes and substrings', cli_ok, 'metrics/viewer.json:cli')
+
+    # ---------------------------------------------- scripted viewer (RQ-181) --
+    def run_scripted_section():
+        """Scripted mode (`scarpa view BUILDING VIEW --script FILE --out DIR`):
+        two runs byte-identical, per-step observers (canonical state, measured
+        layout, pick, event log, offscreen shot + sidecar), expects pass, the
+        nine focused scenarios pass, and a tampered expect fails closed."""
+        probs = []
+        info = {'runs': [], 'scenarios': {}}
+        base = os.path.join(root, 'scripted')
+        shutil.rmtree(base, ignore_errors=True)
+        os.makedirs(base, exist_ok=True)
+
+        def run_one(tag, scenario):
+            d = os.path.join(base, tag)
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d, exist_ok=True)
+            p, ms = run([exe, 'view', office_b, 'axonometric', '--script', scenario, '--out', d,
+                         '--size', '640x400', '--dpr', '1', '--adapter', 'cpu'], timeout=600)
+            err = p.stderr.decode('utf-8', 'replace').strip()
+            files = {}
+            for name in sorted(os.listdir(d)):
+                fp = os.path.join(d, name)
+                if os.path.isfile(fp):
+                    files[name] = sha256_file(fp)
+            return {'exit': p.returncode, 'stderr': err[-800:], 'ms': int(ms), 'files': files, 'dir': d}
+
+        def read_json(d, name):
+            with open(os.path.join(d, name), encoding='utf-8') as fh:
+                return json.load(fh)
+
+        smoke_runs = []
+        for tag in ('smoke-a', 'smoke-b'):
+            r = run_one(tag, smoke_script)
+            smoke_runs.append(r)
+            info['runs'].append({'tag': tag, 'exit': r['exit'], 'ms': r['ms'], 'files': len(r['files'])})
+            if r['exit'] != 0:
+                probs.append('%s: smoke exit %d: %s' % (tag, r['exit'], r['stderr'][-200:]))
+        a, b = smoke_runs
+        if a['files'] != b['files']:
+            diff = [k for k in sorted(set(a['files']) | set(b['files'])) if a['files'].get(k) != b['files'].get(k)]
+            probs.append('two scripted smoke runs are not byte-identical: %s' % diff[:8])
+        need = ['event-log.json', 'state.json', 'layout.json', 'summary.json',
+                's01-open.state.json', 's01-open.layout.json', 's01-open.pick.json',
+                's03-hover-resolved.state.json', 's03-hover-resolved.layout.json', 's03-hover-resolved.pick.json',
+                's06-click-resolved.state.json', 's07-selected-shot.png', 's07-selected-shot.png.shot.json',
+                's17-legend-collapsed.layout.json', 's23-resized.layout.json']
+        for n in need:
+            if n not in a['files']:
+                probs.append('smoke artefact missing: %s' % n)
+        if not probs:
+            d = a['dir']
+            summary = read_json(d, 'summary.json')
+            if summary.get('schema') != 'scarpa.view.script/1':
+                probs.append('summary schema %r' % summary.get('schema'))
+            if summary.get('frames_used') != 38:
+                probs.append('summary frames_used %r != 38' % summary.get('frames_used'))
+            if summary.get('sync_waits') != 0:
+                probs.append('summary sync_waits %r != 0 (a synchronous readback wait was taken)' % summary.get('sync_waits'))
+            if summary.get('picks_requested', 0) < 5 or summary.get('picks_resolved', 0) < 5:
+                probs.append('async picker requests %r resolved %r (expected >= 5 resolved)' % (summary.get('picks_requested'), summary.get('picks_resolved')))
+            if not summary.get('closed'):
+                probs.append('summary closed is not true after Escape')
+            # the canonical state document is the same one --state takes (fail-closed parse) and echoes the final state
+            final_state = open(os.path.join(d, 'state.json'), encoding='utf-8').read()
+            if '"legend": "collapsed"' not in final_state or '"selected": ["wall-s-l5/s1/cut/a0+/section-layer/precast-concrete/0/0"]' not in final_state:
+                probs.append('final state.json does not carry the scripted selection/legend')
+            # event log: one record per step, deterministic virtual clock, the actions named
+            ev = read_json(d, 'event-log.json')
+            if ev.get('schema') != 'scarpa.view.eventlog/1' or len(ev.get('steps', [])) != 25:
+                probs.append('event log schema/steps %r/%d' % (ev.get('schema'), len(ev.get('steps', []))))
+            else:
+                acts = [st.get('action') for st in ev['steps']]
+                for want in ('tick', 'hover', 'click', 'orbit', 'zoom', 'toggle_projection', 'toggle_legend', 'fit', 'reset', 'escape', 'shot'):
+                    if want not in acts:
+                        probs.append('event log has no %s action' % want)
+                if [st.get('t_ms') for st in ev['steps']][:3] != [32, 32, 64]:
+                    probs.append('event log virtual clock %r' % [st.get('t_ms') for st in ev['steps']][:3])
+            # layout observer: the measured layout (renderer font metrics), register line, units m, legend toggle hit target
+            lay = read_json(d, 's01-open.layout.json')
+            regs = {r['id']: r for r in lay.get('regions', [])}
+            if regs.get('viewport', {}).get('rect_px') != [0.0, 56.0, 640.0, 312.0]:
+                probs.append('s01 layout viewport rect %r' % regs.get('viewport', {}).get('rect_px'))
+            if lay.get('viewport', {}).get('logical') != [640, 400]:
+                probs.append('s01 layout logical %r' % lay.get('viewport', {}).get('logical'))
+            texts = {t['id']: t for t in lay.get('texts', [])}
+            if 'fontdue' not in lay.get('text_metrics', '') and 'Segoe' not in lay.get('text_metrics', ''):
+                probs.append('s01 layout text_metrics is not the renderer font metrics: %r' % lay.get('text_metrics'))
+            if 'units: m' not in texts.get('status.units', {}).get('text', ''):
+                probs.append('s01 layout status.units %r' % texts.get('status.units', {}).get('text'))
+            if not any('a view, not the issued drawing' in t.get('text', '') for t in lay.get('texts', [])):
+                probs.append('s01 layout has no register line')
+            if not any(h.get('id') == 'legend-toggle' for h in lay.get('hit_targets', [])):
+                probs.append('s01 layout has no legend-toggle hit target')
+            if lay.get('glyph_missing') != 0:
+                probs.append('s01 layout glyph_missing %r' % lay.get('glyph_missing'))
+            # pick observer + status bar: hover identity is the async GPU pick; the cursor world point (3 dp) equals the CPU pick
+            pick = read_json(d, 's03-hover-resolved.pick.json')
+            want_item = 'wall-s-l5/s1/cut/a0+/section-layer/precast-concrete/0/0'
+            if pick.get('hover_item') != want_item or pick.get('hover_agree') is not True:
+                probs.append('s03 pick observer hover_item/hover_agree %r/%r' % (pick.get('hover_item'), pick.get('hover_agree')))
+            if pick.get('hover_source') != 'gpu-async' or not isinstance(pick.get('gpu_item_index'), int) or pick.get('gpu_item_index', 0) <= 0:
+                probs.append('s03 pick observer source/index %r/%r' % (pick.get('hover_source'), pick.get('gpu_item_index')))
+            cpu = pick.get('cpu') or {}
+            if cpu.get('item_id') != want_item:
+                probs.append('s03 pick observer cpu item %r' % cpu.get('item_id'))
+            w3 = cpu.get('world_m') or [0, 0, 0]
+            want_cursor = 'cursor: %.3f, %.3f, %.3f m' % (w3[0], w3[1], w3[2])
+            lay3 = read_json(d, 's03-hover-resolved.layout.json')
+            t3 = {t['id']: t for t in lay3.get('texts', [])}
+            if t3.get('status.cursor', {}).get('text') != want_cursor:
+                probs.append('s03 status.cursor %r != CPU pick world %r' % (t3.get('status.cursor', {}).get('text'), want_cursor))
+            if 'tooltip.entity' not in t3:
+                probs.append('s03 layout has no hover tooltip')
+            # click selection: state observer after the click
+            st6 = open(os.path.join(d, 's06-click-resolved.state.json'), encoding='utf-8').read()
+            if '"selected": ["%s"]' % want_item not in st6:
+                probs.append('s06 state observer has no click selection')
+            # shot: offscreen PNG + sidecar that never claims a presented frame
+            shot = read_json(d, 's07-selected-shot.png.shot.json')
+            if shot.get('schema') != 'scarpa.view.shot/1' or shot.get('kind') != 'offscreen' or shot.get('presented') is not False:
+                probs.append('shot sidecar schema/kind/presented %r/%r/%r' % (shot.get('schema'), shot.get('kind'), shot.get('presented')))
+            if shot.get('window_title') != 'Scarpa viewer: office-archetype' or shot.get('window_rect_px') != [640, 400]:
+                probs.append('shot sidecar title/rect %r/%r' % (shot.get('window_title'), shot.get('window_rect_px')))
+            if shot.get('captured_at') != 'virtual-frame:6':
+                probs.append('shot sidecar captured_at %r (a virtual frame, never a wall-clock time)' % shot.get('captured_at'))
+            if len(shot.get('app_build_sha256', '')) != 64 or len(shot.get('state_hash', '')) != 64 or len(shot.get('design_hash', '')) != 64:
+                probs.append('shot sidecar hashes missing')
+            Image = pillow()
+            im = Image.open(os.path.join(d, 's07-selected-shot.png'))
+            if list(im.size) != [640, 400]:
+                probs.append('shot PNG size %r' % list(im.size))
+            if not (shot.get('note') or '').lower().startswith('offscreen'):
+                probs.append('shot sidecar note does not say offscreen')
+        # focused scenarios: one behaviour each
+        focused = ['orbit-drag', 'zoom-at-cursor', 'fit-reset', 'toggle-projection', 'hover-pick',
+                   'click-select', 'legend-toggle', 'resize', 'close']
+        for name in focused:
+            path = os.path.join(script_dir, name + '.scenario.json')
+            if not os.path.exists(path):
+                probs.append('scenario file missing: %s' % path)
+                continue
+            r = run_one('focused-' + name, path)
+            info['scenarios'][name] = {'exit': r['exit'], 'ms': r['ms'], 'files': len(r['files'])}
+            if r['exit'] != 0:
+                probs.append('%s: exit %d: %s' % (name, r['exit'], r['stderr'][-200:]))
+            elif name == 'resize':
+                l3 = read_json(r['dir'], 'r03-800x600.layout.json')
+                l5 = read_json(r['dir'], 'r05-400x300-dpr2.layout.json')
+                if l3.get('viewport') != {'logical': [800, 600], 'dpr': 1}:
+                    probs.append('resize: r03 layout viewport %r' % l3.get('viewport'))
+                if l5.get('viewport') != {'logical': [400, 300], 'dpr': 2}:
+                    probs.append('resize: r05 layout viewport %r' % l5.get('viewport'))
+                regs5 = {x['id']: x for x in l5.get('regions', [])}
+                if regs5.get('viewport', {}).get('rect_px') != [0.0, 56.0, 400.0, 208.0]:
+                    probs.append('resize: r05 viewport rect %r' % regs5.get('viewport', {}).get('rect_px'))
+        # tampered-state control: one expected value changed -> exit 1 naming the step, nothing written
+        tampered = os.path.join(base, 'tampered.scenario.json')
+        smoke_text = open(smoke_script, encoding='utf-8').read()
+        bad_text = smoke_text.replace('"yaw_deg": 55.0', '"yaw_deg": 65.0')
+        if bad_text == smoke_text:
+            probs.append('tampered control: could not build the tampered scenario')
+        open(tampered, 'w', encoding='utf-8').write(bad_text)
+        tr = run_one('tampered', tampered)
+        want_err = 'script step 10 (s11-orbit): camera.yaw_deg expected 65 got 55'
+        if tr['exit'] != 1 or want_err not in tr['stderr']:
+            probs.append('tampered control: exit %d stderr %r (expected exit 1 with %r)' % (tr['exit'], tr['stderr'][-200:], want_err))
+        if tr['files']:
+            probs.append('tampered control left artefacts: %s' % sorted(tr['files'].keys())[:6])
+        info['tampered'] = {'exit': tr['exit'], 'files': len(tr['files'])}
+        info['problems'] = probs[:16]
+        return len(probs) == 0, info
+
+    scripted_ok, scripted_info = run_scripted_section()
+    viewer['scripted'] = scripted_info
+    counts_check(checks, 'P10-15', 'P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (--adapter cpu WARP): raw window events in, per-step observers out (canonical state JSON, measured layout, pick, event log, offscreen shot + scarpa.view.shot/1 sidecar saying presented: false); two runs byte-identical; async hover pick resolves one frame later with sync_waits 0; focused scenarios (orbit-drag, zoom-at-cursor, fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, resize, close) pass; a tampered expect fails closed with exit 1 naming the step and writes nothing',
+                 'smoke: %d frames, sync_waits %r, picks %r/%r; two runs byte-identical: %s; focused scenarios passed: %d/9; tampered control: exit %r files %r; problems: %s' % (
+                     smoke_runs[0]['exit'] == 0 and 38 or -1,
+                     smoke_runs[0]['exit'] == 0 and read_json(smoke_runs[0]['dir'], 'summary.json').get('sync_waits'),
+                     smoke_runs[0]['exit'] == 0 and read_json(smoke_runs[0]['dir'], 'summary.json').get('picks_requested'),
+                     smoke_runs[0]['exit'] == 0 and read_json(smoke_runs[0]['dir'], 'summary.json').get('picks_resolved'),
+                     smoke_runs[0]['files'] == smoke_runs[1]['files'],
+                     sum(1 for k, v in scripted_info['scenarios'].items() if v['exit'] == 0),
+                     scripted_info.get('tampered', {}).get('exit'), scripted_info.get('tampered', {}).get('files'),
+                     scripted_info['problems'][:3]),
+                 'exit 0 on every scenario; observers complete; byte-identical repeated runs; tampered expect exit 1, no artefacts',
+                 'exact', scripted_ok, 'metrics/viewer.json:scripted')
 
     # ------------------------------------------------------ capture presence --
     cap_problems = []

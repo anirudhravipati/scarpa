@@ -65,8 +65,10 @@ fn round3(v: f64) -> f64 {
 /// only; nothing is written into any artefact).
 fn trace(msg: &str) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("SCARPA_WINDOW_TRACE").is_some()) {
-        eprintln!("[window] {msg}");
+        let t0 = T0.get_or_init(Instant::now);
+        eprintln!("[window {:8.1} ms] {msg}", t0.elapsed().as_secs_f64() * 1000.0);
     }
 }
 
@@ -452,28 +454,26 @@ struct OffscreenHost {
 impl OffscreenHost {
     fn frame_begin(&mut self) -> Value {
         trace("frame_begin: start");
-        // Frame pacing without a blocking wait: non-blocking `poll` until the
-        // previous frame's async pick copy (if any) has completed and been
-        // drained, or a generous spin budget elapses. A blocking
-        // `poll(Wait)` on this wgpu/WARP build was observed to stop returning
-        // after ~20 frames of per-frame resource rebuilds; polling only ever
-        // returns immediately, and the GPU work finishes in milliseconds.
-        let mut spins: u32 = 0;
+        // Frame pacing and pick resolution: wait (bounded) until the work
+        // submitted so far — the previous paint and its async pick copy — has
+        // completed, so the HoverPicker's map callback has fired and `drain`
+        // reads the answer. `Wait { submission_index: None, timeout }` is the
+        // wait the capture path does per frame; the timeout bounds it so a
+        // wedged device can never block the loop forever (a pick that misses
+        // its frame simply resolves on a later one).
+        let deadline = Instant::now() + Duration::from_secs(120);
         loop {
-            let _ = self.ctx.device.poll(wgpu::PollType::Poll);
+            let _ = self.ctx.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_millis(2000)) });
             self.ring.drain(self.frame, 0);
             let pending = (0..self.ring.slots()).any(|s| self.ring.in_flight(s));
-            if !pending {
+            if !pending || Instant::now() > deadline {
                 break;
             }
-            spins += 1;
-            if spins > 500_000 {
-                break;
-            }
-            std::thread::yield_now();
         }
         trace("frame_begin: drained");
-        status_json(&self.ring, self.frame, 0.0)
+        let st = status_json(&self.ring, self.frame, 0.0);
+        trace(&format!("frame_begin: status {st}"));
+        st
     }
 
     fn paint(&mut self, request_bytes: &[u8]) -> i32 {
@@ -495,6 +495,8 @@ impl OffscreenHost {
                 let (col, row) = self.ring.copy_at(&mut enc, &built.render.id_tex, built.render.vp_px[2], built.render.vp_px[3], px, py, slot);
                 cmds.push(enc.finish());
                 map_after = Some((slot, col, row));
+            } else {
+                trace("paint: pick skipped, slot in flight");
             }
         }
         self.ctx.queue.submit(cmds);
@@ -518,7 +520,7 @@ impl OffscreenHost {
         let cmd = built.render.encode_frame(&built.render.colour_view, false);
         self.ctx.queue.submit(std::iter::once(cmd));
         trace("shot: submitted, waiting");
-        let _ = self.ctx.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
+        let _ = self.ctx.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_secs(60)) });
         trace("shot: waited, reading colour");
         let rgba = match built.render.read_colour() {
             Ok(v) => v,

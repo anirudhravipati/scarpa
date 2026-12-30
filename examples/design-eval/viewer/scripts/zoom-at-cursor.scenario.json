@@ -1,0 +1,20 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "zoom-at-cursor",
+  "description": "The wheel zooms anchored at the cursor (0.9^n per notch, positive = in): the world point under the cursor stays under it; a wheel outside the viewport is ignored; the anchor round-trips.",
+  "frame_ms": 16,
+  "frame_budget": 8,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "z01-open",
+      "expect": { "camera": { "ortho_height_m": 64.809416, "target_m": [19.0, 19.0, 12.45] } } },
+    { "op": "event", "kind": "wheel", "delta_y": 2.0, "x_px": 400.0, "y_px": 300.0, "id": "z02-wheel-in" },
+    { "op": "tick", "frames": 1, "id": "z03-zoomed-in", "observe": ["state"],
+      "expect": { "camera": { "ortho_height_m": 52.495627, "target_m": [22.650501, 19.814711, 9.614209] } } },
+    { "op": "event", "kind": "wheel", "delta_y": -2.0, "x_px": 400.0, "y_px": 300.0, "id": "z04-wheel-out" },
+    { "op": "tick", "frames": 1, "id": "z05-round-trip", "observe": ["state"],
+      "expect": { "camera": { "ortho_height_m": 64.809416, "target_m": [19.0, 19.0, 12.45] } } },
+    { "op": "event", "kind": "wheel", "delta_y": 1.0, "x_px": 10.0, "y_px": 10.0, "id": "z06-wheel-outside" },
+    { "op": "tick", "frames": 1, "id": "z07-ignored", "observe": ["state"],
+      "expect": { "camera": { "ortho_height_m": 64.809416 } } }
+  ]
+}

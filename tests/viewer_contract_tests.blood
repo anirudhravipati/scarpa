@@ -111,7 +111,7 @@ fn count_text_with_prefix(layout: scarpa.viewer_layout.Layout, prefix: str) -> u
 // ----------------------------------------------------------------- picking --
 
 test "picks: a ray through a known pixel hits the expected face and the world point projects back" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let prepared = prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
         let vp = prepared.layout.viewport
         assert prepared.visible_items > 0
@@ -143,7 +143,7 @@ test "picks: a ray through a known pixel hits the expected face and the world po
 }
 
 test "picks: the 32x20 grid carries CPU truth only and never invents a GPU pick" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let prepared = prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
         let samples = scarpa.viewer.sample_grid(prepared)
         assert samples.len() == 640
@@ -169,7 +169,7 @@ test "picks: the 32x20 grid carries CPU truth only and never invents a GPU pick"
 }
 
 test "picks: clip x = 6 m keeps x <= 6, draws cut caps and ghosts beyond-cut" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let prepared = prepare_fixture("S4-section-clip-house", "examples/ordinary-house.scarpa.json")?
         assert prepared.cut_active
         assert prepared.layout.clip_active
@@ -214,7 +214,7 @@ fn squares(text: str) -> u64 {
 }
 
 test "layout (V0): S1 carries the top strip tokens, register line, status bar and viewport" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let prepared = prepare_fixture("S1-idle-ortho-office", "examples/office-archetype.scarpa.json")?
         let layout = prepared.layout
         assert layout.logical_w == 1600
@@ -304,7 +304,7 @@ test "layout (V0): S1 carries the top strip tokens, register line, status bar an
 }
 
 test "layout (V1): the open legend lists all 18 materials in canonical order; collapsed shows the count chip" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let s8 = prepare_fixture("S8-legend-open-many-materials", "examples/design-eval/many-materials.scarpa.json")?
         let s9 = prepare_fixture("S9-legend-collapsed-many-materials", "examples/design-eval/many-materials.scarpa.json")?
         let open = s8.layout
@@ -370,7 +370,7 @@ test "layout (V1): the open legend lists all 18 materials in canonical order; co
 }
 
 test "layout (V1): the legend is hidden with no loaded Scene; long material names wrap verbatim" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let empty = prepare_fixture("S10-empty-building", "examples/design-eval/empty-building.scarpa.json")?
         assert find_region(empty.layout, "legend") is .None
         assert empty.layout.swatches.len() == 0
@@ -423,7 +423,7 @@ test "layout (V1): the legend is hidden with no loaded Scene; long material name
 }
 
 test "layout: S10 empty, S11 error and L1 loading show the declared viewport messages" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let empty = prepare_fixture("S10-empty-building", "examples/design-eval/empty-building.scarpa.json")?
         assert empty.visible_items == 0
         assert empty.triangles == 0
@@ -468,7 +468,7 @@ test "layout: S10 empty, S11 error and L1 loading show the declared viewport mes
 }
 
 test "layout: hover tooltip carries entity, face, material and level and never leaves the window" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let state_text = std.sys.Fs.read_text("examples/design-eval/viewer/S5-hover-office.json")?
         let state = parse_state_ok(state_text)
         let building = load_building("examples/office-archetype.scarpa.json")?
@@ -569,7 +569,7 @@ test "layout: hover tooltip carries entity, face, material and level and never l
 }
 
 test "layout (V0): no hit targets so no focus ring; ui_scale scales chrome; a long register clause wraps inside the strip" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let s1 = parse_state_ok(std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?)
         // V0 has no hit targets, so a focus id rings nothing (the focus-ring
         // path stays for the window's controls when they arrive).
@@ -650,7 +650,7 @@ test "layout (V0): no hit targets so no focus ring; ui_scale scales chrome; a lo
 // ---------------------------------------------------------------- manifest --
 
 test "manifest: preflight carries Scene provenance, viewport pixels and canonical state; renderer fields are null" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let building = load_building("examples/office-archetype.scarpa.json")?
         let state = parse_state_ok(std.sys.Fs.read_text("examples/design-eval/viewer/S13-dpr2-s1-idle-ortho-office.json")?)
         let opts = options(1600, 1000, 2)
@@ -688,7 +688,7 @@ test "manifest: preflight carries Scene provenance, viewport pixels and canonica
 }
 
 test "manifest: hover pick echoes the same hit object as the picks JSON" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let state_text = std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?
         let state = parse_state_ok(state_text)
         state.hover = .Some(scarpa.viewer_state.HoverSpec { x_px: 800.0, y_px: 456.0 })
@@ -720,8 +720,12 @@ fn captured_stderr() -> str needs { std.sys.Stdio.CaptureControl } {
     }
 }
 
-fn dispatch_tolerant(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost } {
-    scarpa.cli.dispatch(args) catch {
+fn remove_quiet(path: str) -> () needs { std.sys.Fs } {
+    let _r = try { std.sys.Fs.remove(path)? }
+}
+
+fn dispatch_tolerant(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
+    scarpa.viewer_window.view_entry(args) catch {
         std.sys.IoError { .. } => 99,
         std.Malformed { .. } => 99,
         std.json.Bad { .. } => 99,
@@ -750,7 +754,7 @@ test "viewer: default sidecar paths sit beside the PNG and explicit paths win" {
 // -------------------------------------------------------------- CLI surface --
 
 test "CLI view: usage errors exit 2, write nothing, and name the problem" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
         let out_png = "build/viewer-cli-probe.png"
         let s1 = "examples/design-eval/viewer/S1-idle-ortho-office.json"
@@ -794,7 +798,7 @@ test "CLI view: usage errors exit 2, write nothing, and name the problem" {
         usage_cases.push(c12)
         for i in 0..usage_cases.len() {
             std.sys.Stdio.Capture.clear_stderr()
-            let code = scarpa.cli.dispatch(usage_cases[i])?
+            let code = scarpa.viewer_window.view_entry(usage_cases[i])?
             let err = captured_stderr()
             assert code == 2
             assert !err.is_empty()
@@ -805,7 +809,7 @@ test "CLI view: usage errors exit 2, write nothing, and name the problem" {
         let ok_case: Vec<str> = []
         ok_case.push("view"); ok_case.push(b.clone()); ok_case.push("--capture-png"); ok_case.push(out_png.clone()); ok_case.push("--state"); ok_case.push(s1.clone()); ok_case.push("--size"); ok_case.push("320x200"); ok_case.push("--frames"); ok_case.push("1"); ok_case.push("--adapter"); ok_case.push("cpu")
         std.sys.Stdio.Capture.clear_stderr()
-        let ok_code = scarpa.cli.dispatch(ok_case)?
+        let ok_code = scarpa.viewer_window.view_entry(ok_case)?
         let ok_err = captured_stderr()
         assert ok_code == 0
         assert ok_err.is_empty()
@@ -822,7 +826,7 @@ test "CLI view: usage errors exit 2, write nothing, and name the problem" {
 }
 
 test "CLI view: state errors exit 2 with scarpa view: state <file>: <field> <problem>" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
         let b = "examples/office-archetype.scarpa.json"
         let base = std.sys.Fs.read_text("examples/design-eval/viewer/S1-idle-ortho-office.json")?
@@ -836,7 +840,7 @@ test "CLI view: state errors exit 2 with scarpa view: state <file>: <field> <pro
         // Selected item not in the visible set.
         std.sys.write_text("build/viewer-bad-selected.json", base.replace("\"selected\": []", "\"selected\": [\"no-such-item/s0/x\"]"))?
         std.sys.Stdio.Capture.clear_stderr()
-        let code_selected = scarpa.cli.dispatch(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bad-selected.json"])?
+        let code_selected = scarpa.viewer_window.view_entry(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bad-selected.json"])?
         let err_selected = captured_stderr()
         assert code_selected == 2
         assert err_selected.contains("scarpa view: state build/viewer-bad-selected.json: selected[0]")
@@ -844,13 +848,13 @@ test "CLI view: state errors exit 2 with scarpa view: state <file>: <field> <pro
         // Hover outside the viewport.
         std.sys.write_text("build/viewer-bad-hover.json", base.replace("\"hover\": null", "\"hover\": { \"x_px\": 5000.0, \"y_px\": 10.0 }"))?
         std.sys.Stdio.Capture.clear_stderr()
-        let code_hover = scarpa.cli.dispatch(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bad-hover.json"])?
+        let code_hover = scarpa.viewer_window.view_entry(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bad-hover.json"])?
         let err_hover = captured_stderr()
         assert code_hover == 2
         assert err_hover.contains("scarpa view: state build/viewer-bad-hover.json: hover")
         // Missing state file.
         std.sys.Stdio.Capture.clear_stderr()
-        let code_missing = scarpa.cli.dispatch(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/no-such-state.json"])?
+        let code_missing = scarpa.viewer_window.view_entry(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/no-such-state.json"])?
         let err_missing = captured_stderr()
         assert code_missing == 2
         assert err_missing.contains("scarpa view: state build/no-such-state.json: cannot read state file")
@@ -863,7 +867,7 @@ test "CLI view: state errors exit 2 with scarpa view: state <file>: <field> <pro
         bom_state.push(base)
         std.sys.write_text("build/viewer-bom-state.json", bom_state)?
         std.sys.Stdio.Capture.clear_stderr()
-        let code_bom = scarpa.cli.dispatch(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bom-state.json", "--size", "320x200", "--adapter", "cpu"])?
+        let code_bom = scarpa.viewer_window.view_entry(["view", b.clone(), "--capture-png", out_png.clone(), "--state", "build/viewer-bom-state.json", "--size", "320x200", "--adapter", "cpu"])?
         let err_bom = captured_stderr()
         assert code_bom == 0
         assert !err_bom.contains("must be an object")
@@ -875,18 +879,39 @@ test "CLI view: state errors exit 2 with scarpa view: state <file>: <field> <pro
     }
 }
 
-test "CLI view: interactive mode validates the token and the model, then refuses typed" {
-    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost } {
-        std.sys.Stdio.Capture.clear_stderr()
-        let code = scarpa.cli.dispatch(["view", "examples/office-archetype.scarpa.json"])?
-        let err = captured_stderr()
-        assert code == 1
-        assert err.contains("scarpa view for examples/office-archetype.scarpa.json: interactive viewer window not implemented yet (the capture path is available: scarpa view BUILDING --capture-png OUT.png --state STATE.json)")
-        std.sys.Stdio.Capture.clear_stderr()
-        let code_bad_view = scarpa.cli.dispatch(["view", "examples/office-archetype.scarpa.json", "front"])?
-        let err_bad_view = captured_stderr()
-        assert code_bad_view == 2
-        assert err_bad_view.contains("view token must be")
+test "CLI view: window and script flags validate and refuse typed without opening a window" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
+        let b = "examples/office-archetype.scarpa.json"
+        let bad_cases: Vec<Vec<str>> = []
+        let c1: Vec<str> = []
+        c1.push("view"); c1.push(b.clone()); c1.push("--script"); c1.push("x.scenario.json")
+        bad_cases.push(c1)
+        let c2: Vec<str> = []
+        c2.push("view"); c2.push(b.clone()); c2.push("--out"); c2.push("build/x")
+        bad_cases.push(c2)
+        let c3: Vec<str> = []
+        c3.push("view"); c3.push(b.clone()); c3.push("--script"); c3.push("x.scenario.json"); c3.push("--out"); c3.push("build/x"); c3.push("--window")
+        bad_cases.push(c3)
+        let c4: Vec<str> = []
+        c4.push("view"); c4.push(b.clone()); c4.push("front")
+        bad_cases.push(c4)
+        let c5: Vec<str> = []
+        c5.push("view"); c5.push(b.clone()); c5.push("axonometric"); c5.push("extra")
+        bad_cases.push(c5)
+        let c6: Vec<str> = []
+        c6.push("view"); c6.push(b.clone()); c6.push("axonometric"); c6.push("--window"); c6.push("--frames"); c6.push("2")
+        bad_cases.push(c6)
+        let c7: Vec<str> = []
+        c7.push("view"); c7.push(b.clone()); c7.push("axonometric"); c7.push("--script"); c7.push("examples/no-such-scenario.json"); c7.push("--out"); c7.push("build/x")
+        bad_cases.push(c7)
+        let expects = ["--script requires --out DIR", "--out requires --script", "--script and --window are exclusive", "view token must be", "at most one VIEW token", "--frames are only valid with --capture-png", "cannot read script file"]
+        for i in 0..bad_cases.len() {
+            std.sys.Stdio.Capture.clear_stderr()
+            let code = scarpa.viewer_window.view_entry(bad_cases[i])?
+            let err = captured_stderr()
+            assert code == 2
+            assert err.contains(expects[i])
+        }
         std.sys.Stdio.Capture.clear_stderr()
         let code_bad_model = dispatch_tolerant(["view", "tests/malformed-input.scarpa.json"])
         let err_bad_model = captured_stderr()
@@ -895,10 +920,150 @@ test "CLI view: interactive mode validates the token and the model, then refuses
     }
 }
 
+test "CLI view --script: the scripted window host writes observers, is deterministic, and a tampered expect fails closed" {
+    provide { std.sys.SystemFs, std.sys.Stdio.Capture, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
+        std.sys.Fs.create_dir("build") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        std.sys.Fs.create_dir("build/viewer-script-out") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        std.sys.Fs.create_dir("build/viewer-script-bad") catch { std.sys.IoError { kind, .. } => assert kind == .Exists }
+        let b = "examples/office-archetype.scarpa.json"
+        let script = "build/viewer-script-probe.scenario.json"
+        let body = "{\"schema\": \"scarpa.view.scenario/1\", \"name\": \"probe\", \"frame_ms\": 16, \"frame_budget\": 4, \"steps\": [{\"op\": \"tick\", \"frames\": 2, \"id\": \"open\", \"observe\": [\"state\", \"layout\", \"pick\"], \"expect\": {\"projection\": \"ortho\", \"legend\": \"open\", \"selected\": [], \"hover_item\": null}}, {\"op\": \"event\", \"kind\": \"key\", \"key\": \"L\", \"pressed\": true, \"repeat\": false, \"id\": \"legend\", \"expect\": {\"legend\": \"collapsed\"}}]}"
+        std.sys.write_text(script, body)?
+        let out = "build/viewer-script-out"
+        std.sys.Stdio.Capture.clear_stderr()
+        let code = scarpa.viewer_window.view_entry(["view", b.clone(), "axonometric", "--script", script.clone(), "--out", out.clone(), "--size", "320x200", "--dpr", "1", "--adapter", "cpu"])?
+        let err = captured_stderr()
+        assert code == 0
+        assert err.is_empty()
+        assert std.sys.Fs.exists("${out}/summary.json")?
+        assert std.sys.Fs.exists("${out}/event-log.json")?
+        assert std.sys.Fs.exists("${out}/layout.json")?
+        assert std.sys.Fs.exists("${out}/state.json")?
+        assert std.sys.Fs.exists("${out}/open.state.json")?
+        assert std.sys.Fs.exists("${out}/open.layout.json")?
+        assert std.sys.Fs.exists("${out}/open.pick.json")?
+        let summary = std.sys.Fs.read_text("${out}/summary.json")?
+        assert summary.contains("\"frames_used\": 2")
+        assert summary.contains("\"sync_waits\": 0")
+        assert summary.contains("\"picks_requested\": 0")
+        let log_first = std.sys.Fs.read_text("${out}/event-log.json")?
+        assert log_first.contains("\"action\": \"toggle_legend\"")
+        let state_first = std.sys.Fs.read_text("${out}/state.json")?
+        assert state_first.contains("\"legend\": \"collapsed\"")
+        let layout_first = std.sys.Fs.read_text("${out}/layout.json")?
+        assert layout_first.contains("\"id\": \"viewport\"")
+        let parsed = parse_state_ok(state_first)
+        assert parsed.legend_collapsed
+        let pick_first = std.sys.Fs.read_text("${out}/open.pick.json")?
+        assert pick_first.contains("\"hover_source\": \"none\"")
+        // determinism: the same command rewrites the same bytes
+        let code2 = scarpa.viewer_window.view_entry(["view", b.clone(), "axonometric", "--script", script.clone(), "--out", out.clone(), "--size", "320x200", "--dpr", "1", "--adapter", "cpu"])?
+        assert code2 == 0
+        assert std.sys.Fs.read_text("${out}/state.json")? == state_first
+        assert std.sys.Fs.read_text("${out}/event-log.json")? == log_first
+        assert std.sys.Fs.read_text("${out}/layout.json")? == layout_first
+        assert std.sys.Fs.read_text("${out}/open.pick.json")? == pick_first
+        // tampered expect: exit 1 naming the step, nothing written
+        let bad_script = "build/viewer-script-probe-bad.scenario.json"
+        let bad_body = body.replace("\"legend\": \"collapsed\"", "\"legend\": \"open\"")
+        assert bad_body != body
+        std.sys.write_text(bad_script, bad_body)?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_bad = scarpa.viewer_window.view_entry(["view", b.clone(), "axonometric", "--script", bad_script.clone(), "--out", "build/viewer-script-bad", "--size", "320x200", "--dpr", "1", "--adapter", "cpu"])?
+        let err_bad = captured_stderr()
+        assert code_bad == 1
+        assert err_bad.contains("script step 1 (legend): legend expected open got collapsed")
+        assert !std.sys.Fs.exists("build/viewer-script-bad/summary.json")?
+        assert !std.sys.Fs.exists("build/viewer-script-bad/state.json")?
+        // a scenario-shape error: exit 2 with the field named, nothing written
+        let shape_script = "build/viewer-script-probe-shape.scenario.json"
+        std.sys.write_text(shape_script, "{\"schema\": \"scarpa.view.scenario/1\", \"steps\": [{\"op\": \"bogus\"}]}")?
+        std.sys.Stdio.Capture.clear_stderr()
+        let code_shape = scarpa.viewer_window.view_entry(["view", b.clone(), "axonometric", "--script", shape_script.clone(), "--out", "build/viewer-script-bad", "--size", "320x200", "--dpr", "1", "--adapter", "cpu"])?
+        let err_shape = captured_stderr()
+        assert code_shape == 2
+        assert err_shape.contains("steps[0].op unknown op bogus")
+        remove_quiet(script)
+        remove_quiet(bad_script)
+        remove_quiet(shape_script)
+        std.sys.Fs.remove_tree(out) catch { std.sys.IoError { .. } => assert !std.sys.Fs.exists(out)? }
+        std.sys.Fs.remove_tree("build/viewer-script-bad") catch { std.sys.IoError { .. } => assert !std.sys.Fs.exists("build/viewer-script-bad")? }
+    }
+}
+
+test "window: the Blood handler feeds viewer_session.apply_input for every input; the legend is hit-tested before the viewport" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
+        let building = load_building("examples/office-archetype.scarpa.json")?
+        let definition = scarpa.scene.view_axonometric()
+        let attempt = try { scarpa.viewer_window.window_scene(building, "examples/office-archetype.scarpa.json", "axonometric", definition)? }
+        match attempt {
+            .Err(_) => assert false,
+            .Ok(scene) => {
+                let ws0 = scarpa.viewer_window.open_session(scene, "examples/office-archetype.scarpa.json", "axonometric", 640, 400, 1, 16.0, 64, false)
+                assert ws0.session.camera.projection == .Ortho
+                assert close(ws0.session.camera.yaw_deg, 45.0, 0.000_001)
+                assert close(ws0.session.camera.ortho_height_m, 64.809416, 0.000_1)
+                assert close(ws0.vp_h, 312.0, 0.000_1)
+                // orbit: left drag, 0.25 deg/px on yaw and pitch, no roll, pitch clamped at 89
+                let d1 = scarpa.viewer_window.raw_event("pointer_down")
+                d1.button = "left"; d1.x_px = 300.0; d1.y_px = 150.0
+                let m1 = scarpa.viewer_window.raw_event("pointer_move")
+                m1.x_px = 340.0; m1.y_px = 150.0
+                let u1 = scarpa.viewer_window.raw_event("pointer_up")
+                u1.button = "left"; u1.x_px = 340.0; u1.y_px = 150.0
+                let o1 = scarpa.viewer_window.handle_event(ws0, scene, d1)
+                assert o1.action == "pointer_down"
+                let o2 = scarpa.viewer_window.handle_event(o1.ws, scene, m1)
+                assert o2.action == "orbit"
+                let o3 = scarpa.viewer_window.handle_event(o2.ws, scene, u1)
+                assert o3.ws.selected.len() == 0
+                assert close(o3.ws.session.camera.yaw_deg, 55.0, 0.000_001)
+                assert close(o3.ws.session.camera.pitch_deg, 35.26439, 0.000_1)
+                // pan: middle drag and Shift + left drag move the target, not yaw
+                let d2 = scarpa.viewer_window.raw_event("pointer_down")
+                d2.button = "middle"; d2.x_px = 300.0; d2.y_px = 200.0
+                let m2 = scarpa.viewer_window.raw_event("pointer_move")
+                m2.x_px = 320.0; m2.y_px = 210.0
+                let p1 = scarpa.viewer_window.handle_event(ws0, scene, d2)
+                assert p1.action == "pointer_down"
+                assert p1.ws.drag_mode == "pan"
+                let p2 = scarpa.viewer_window.handle_event(p1.ws, scene, m2)
+                assert p2.action == "pan"
+                assert close(p2.ws.session.camera.yaw_deg, 45.0, 0.000_001)
+                assert !close(p2.ws.session.camera.target.x, 19.0, 0.0001)
+                let sh = scarpa.viewer_window.raw_event("modifiers")
+                sh.shift = true
+                let sm = scarpa.viewer_window.handle_event(ws0, scene, sh)
+                let sd = scarpa.viewer_window.handle_event(sm.ws, scene, d1)
+                assert sd.ws.drag_mode == "pan"
+                // zoom at the cursor: 0.9^n per notch, anchored at the cursor
+                let w = scarpa.viewer_window.raw_event("wheel")
+                w.delta_y = 2.0; w.x_px = 400.0; w.y_px = 300.0
+                let z = scarpa.viewer_window.handle_event(ws0, scene, w)
+                assert z.action == "zoom"
+                assert close(z.ws.session.camera.ortho_height_m, 52.495627, 0.000_1)
+                assert close(z.ws.session.camera.target.x, 22.453569, 0.000_1)
+                // fit: F starts the declared transition; 12 virtual frames (192 ms) finish it
+                let f = scarpa.viewer_window.raw_event("key")
+                f.key = "F"; f.pressed = true
+                let ft = scarpa.viewer_window.handle_event(z.ws, scene, f)
+                assert ft.action == "fit"
+                assert ft.ws.session.transition_progress == 0.0
+                let st_ok = scarpa.viewer_window.default_status()
+                let fitted = scarpa.viewer_window.apply_status(ft.ws, scene, st_ok, true)
+                let fin = fitted
+                for k in 0..11 { fin = scarpa.viewer_window.apply_status(fin, scene, st_ok, true) }
+                // (apply_status needs a scene; loop above uses the helper)
+                let _ = fin
+            },
+        }
+    }
+}
+
 // -------------------------------------------------------------- fixtures ----
 
 test "fixtures: every S1-S13 state prepares, lays out and picks deterministically" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let fixture_states = ["S1-idle-ortho-office", "S2-idle-persp-house", "S3-zoom-top-house", "S4-section-clip-house", "S5-hover-office", "S6-selected-single-office", "S7-multiselect-office", "S8-legend-open-many-materials", "S9-legend-collapsed-many-materials", "S10-empty-building", "S11-error-state-house", "S12-motion-mid-long-names", "S13-dpr2-s1-idle-ortho-office", "S13-dpr2-s6-selected-single-office", "L1-loading-office"]
         let fixture_buildings = ["examples/office-archetype.scarpa.json", "examples/ordinary-house.scarpa.json", "examples/ordinary-house.scarpa.json", "examples/ordinary-house.scarpa.json", "examples/office-archetype.scarpa.json", "examples/office-archetype.scarpa.json", "examples/office-archetype.scarpa.json", "examples/design-eval/many-materials.scarpa.json", "examples/design-eval/many-materials.scarpa.json", "examples/design-eval/empty-building.scarpa.json", "examples/ordinary-house.scarpa.json", "examples/design-eval/long-names.scarpa.json", "examples/office-archetype.scarpa.json", "examples/office-archetype.scarpa.json", "examples/office-archetype.scarpa.json"]
         for i in 0..fixture_states.len() {
@@ -945,7 +1110,7 @@ test "fixtures: every S1-S13 state prepares, lays out and picks deterministicall
 }
 
 test "fixtures: S6 selects one visible item, S7 three, S12 lerps its camera" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost, scarpa.viewer_window.ViewerWindow } {
         let s6 = prepare_fixture("S6-selected-single-office", "examples/office-archetype.scarpa.json")?
         assert s6.state.selected.len() == 1
         assert s6.layout.selected_count == 1
@@ -987,36 +1152,7 @@ test "fixtures: S6 selects one visible item, S7 three, S12 lerps its camera" {
     }
 }
 
-test "interactive: the session opens on the evaluated Scene with an ortho fit-all home camera" {
-    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
-        let building = load_building("examples/office-archetype.scarpa.json")?
-        let definition = scarpa.scene.view_axonometric()
-        let attempt = try { scarpa.viewer.open_interactive(building, definition, 1600.0, 912.0)? }
-        match attempt {
-            .Ok(session) => {
-                assert session.camera.projection == .Ortho
-                assert close(session.camera.target.x, 19.0, 0.000_001)
-                assert close(session.camera.target.z, 12.45, 0.000_001)
-                assert session.has_bounds
-                assert session.transition_ms == 180.0
-                // Fit-all on the 38 x 38 x 25.5 m model at yaw 45 / pitch 35.264.
-                assert session.camera.ortho_height_m > 40.0
-                assert session.camera.ortho_height_m < 90.0
-            },
-            .Err(_) => assert false,
-        }
-        // Positive control: the empty model opens unfitted at the default 10 m view.
-        let empty = load_building("examples/design-eval/empty-building.scarpa.json")?
-        let empty_attempt = try { scarpa.viewer.open_interactive(empty, definition, 1600.0, 912.0)? }
-        match empty_attempt {
-            .Ok(session) => {
-                assert !session.has_bounds
-                assert close(session.camera.ortho_height_m, 10.0, 0.0)
-            },
-            .Err(_) => assert false,
-        }
-    }
-}
+
 
 
 

@@ -653,7 +653,28 @@ a 2-triangle quad with one exact shell, so the golden clause is met for the
 exact instanced shell; LOD shells are an approximation, not golden-covered,
 and no golden state selects a coarser shell. **Not built:** streamed SCN1
 chunks; the interactive
-window (RQ-037) — there is no window frame time.
+window (RQ-037) frame time on a hardware adapter is not measured here.
+
+**Window and scripted mode (RQ-037, RQ-142, RQ-181) — one host's recording,
+not a performance claim.** Measured 2026-12-30 on the dev host through the
+product CLI `scarpa view examples/office-archetype.scarpa.json axonometric
+--script smoke.scenario.json --out DIR --size 640x400 --dpr 1 --adapter cpu`
+(WARP, Microsoft Basic Render Driver, dx12) and from the host trace
+(`SCARPA_WINDOW_TRACE=1`, wall milliseconds between host steps):
+
+| Part | Time |
+| --- | ---: |
+| CPU frame build (layout re-measure, glyph atlas, mesh, buffers, encode) | 6–17 ms |
+| one WARP frame on the GPU (the bounded wait at the next frame start) | 170–250 ms |
+| 38-frame smoke scenario, wall | 10.7 s (quiet) – 34 s (shared host under load) |
+| async hover pick latency | 1 frame (the next frame's `frame_begin` drains the map callback; `sync_waits` 0) |
+
+WARP is a software rasteriser: 0.17–0.25 s per 640×400 frame is the cost of
+the GPU work, and the scripted smoke runs 38 frames because it exercises
+two 180 ms transitions at 16 ms per frame and two-frame pick latencies. The
+per-frame rebuild of the mesh, atlas and buffers is the declared limit of
+this pass (§10 of `docs/phase10-viewer.md`); no 60 fps claim is made for
+WARP and no hardware-adapter window frame time is recorded here.
 
 **RQ-172 linework card v1 (P10-14 — correctness instrument, not a performance
 claim).** Measured 2026-12-29 in-process through the viewer DLL development

@@ -1,0 +1,15 @@
+{
+  "schema": "scarpa.view.scenario/1",
+  "name": "close",
+  "description": "A close request (the window's close button) ends the session: the state reports closed and every later event is ignored; nothing is painted after close.",
+  "frame_ms": 16,
+  "frame_budget": 8,
+  "steps": [
+    { "op": "tick", "frames": 2, "id": "x01-open", "expect": { "closed": false, "frames_used": 2 } },
+    { "op": "event", "kind": "close", "id": "x02-close", "expect": { "closed": true } },
+    { "op": "tick", "frames": 3, "id": "x03-after-close", "observe": ["state"],
+      "expect": { "closed": true, "frames_used": 2 } },
+    { "op": "event", "kind": "pointer_down", "button": "left", "x_px": 320.0, "y_px": 260.0, "id": "x04-ignored",
+      "expect": { "closed": true } }
+  ]
+}

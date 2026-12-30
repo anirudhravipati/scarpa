@@ -10,8 +10,13 @@ finger, the knife, the register line — five things and nothing else**.
 real frames through `scarpa_viewer.dll` (Rust, wgpu), writes the PNG and its
 manifest / layout / picks JSON, and every S1–S13 state has a committed golden
 triple under `docs/design-eval/goldens/viewer/`. **The interactive winit
-window is not implemented** — the capture path and the renderer are
-(§8).
+window, the product hover path and the scripted mode are built in the
+viewer-window pass (§10; interface contract in
+[docs/phase10-window-contract.md](phase10-window-contract.md))**:
+`scarpa view BUILDING [VIEW]` opens the real window, `--script FILE --out DIR`
+runs the same handler headless. This section's v1b statements that called the
+window "not implemented" are kept below as the record of the v1b pass; §10
+supersedes them.
 
 - **Packaging: option A** — `view` lives in `scarpa.cli.main`; `scarpa.exe`
   imports `scarpa_viewer.dll` statically, so the DLL must sit **beside the
@@ -50,7 +55,8 @@ window is not implemented** — the capture path and the renderer are
   instances), 10k model→first frame 1.05 s committed JSON / 1.08 s harness
   re-run (≤ 1 s: **not met** — ~1.0 s of it is DX12 device creation + font
   loading).
-  **RQ-037 (the interactive window) is not built in this pass** — see §8.
+  **RQ-037 (the interactive window), the product RQ-142 hover path and
+  RQ-181's scripted mode are built in the viewer-window pass** — see §10.
 - **Design digests unchanged**, every committed SVG/PDF/schedule/golden
   byte-identical (`P9-14`, `AD-E1`), recorded on schema v6 — **schema 7 since
   the M-spine rebuild** (`feature/scarpa-spine`, merged with main `a824eda`).
@@ -72,7 +78,7 @@ window is not implemented** — the capture path and the renderer are
 | Import library | `cargo build --release` emits `scarpa_viewer.dll.lib`; copied to `viewer/lib/scarpa_viewer.lib` (package-internal, committed, 2,348 bytes, sha256 `fb80db9a…b6d6`) |
 | wgpu adapter list (`scarpa view --adapter-probe`) | **3 DX12 adapters**: `AMD Radeon 780M Graphics` (integrated, driver 32.0.31033.3) · `NVIDIA GeForce RTX 4050 Laptop GPU` (discrete, 32.0.16.1719) · `Microsoft Basic Render Driver` (cpu = WARP, 10.0.26100.10248). `auto`/`gpu` prefer discrete → integrated; `cpu` picks WARP |
 | wgpu offscreen | **verified**: DX12 instance (`wgpu 31.0.1`, `default-features = false`, features `dx12`, `wgsl`, `std`), offscreen texture at `--size × --dpr`, `copy_texture_to_buffer` readback, `png` encode. WARP and RTX 4050 both render the canonical captures |
-| winit window | **not built** — no window code exists; `winit` is not a dependency of the crate (removed from `viewer/Cargo.toml` in v1b) — deferred behind the capture path and V0 (§8) |
+| winit window | **built in the viewer-window pass** (§10): `winit 0.31.0-beta.5` in `viewer/Cargo.toml`, `viewer/src/window.rs`, `src/viewer_window.blood`; in v1b it was not built |
 | `blood test` linking | **verified**: with `viewer/lib/scarpa_viewer.lib` present, tests link; running a test binary that imports the DLL needs `build/scarpa_viewer.dll` on `PATH`. `BLOOD_TEST_COHORT=0` avoids the cohort runner's pure/host mix-up (§2) |
 
 ## 2. Architecture as built
@@ -193,7 +199,7 @@ scarpa_viewer.dll  (Rust: wgpu + fontdue + png + serde; cdylib)  → renders off
     (1 280-byte staging buffer, not the 6.4 MB id texture) and maps it
     asynchronously (read on a later frame; `sync_waits` counts any blocking
     drain). Used by the DLL development bench (mode `pick`, P10-13); the
-    interactive window that would call it is **not built** (§8);
+    interactive window calls it (RQ-142 product path, §10) — in v1b it was not built;
   - `src/linework.rs` — **RQ-172** linework card v1: the synthetic card, the
     single-pass analytic-coverage shader, the f64 CPU supersampled reference
     and the two controls (§9);
@@ -353,7 +359,7 @@ output; frame numbers in §6.
 | Clip cap look | S4 (`clip x = 6.0 m, keep negative`): cut faces are drawn from the Scene cut data as layer bands (concrete, insulation, screed colours), cap neutral share 0 %, beyond-cut geometry fades 55 % toward white; clip edges are outlined `#7C3AED` | Pass |
 | Background / calm | Full-bleed field `#F1EEE7`, two thin panel strips, no shadow/glass/gradient; the model is the only object | Pass |
 | Hover / selected distinction | Hover = `#2F7FD1` 2 px outline + 30 % fill; selected = `#8E2A1E` 3 px outline + 30 % fill + pinned label + `selection:` text; both ≥ 3:1; distinguishable in greyscale (luminance 0.204 vs 0.075) | Pass |
-| What is **not yet good enough** | (1) **No window / orbit / click yet** — the eye and finger exist as data + unit tests, driven by the capture state only; `winit` is **not** a dependency of the viewer crate (the V1 legend is drawn into the capture and pinned in the legend-crop goldens). (2) **No shadows/AO/lighting** — flat colours by design (DC §4). (3) The S4/S12 thin faces show hairline slivers where BSP keeps a sub-pixel face — inherent to the axis-aligned Scene, not a renderer defect. (4) **RQ-171 performance targets — measured on the RTX 4050, three of four met**: the instanced renderer is built and matches the merged path on the 7 golden states that draw instanced types (17 goldens unchanged, 0 px; LOD shells are an approximation, not golden-covered); 1M triangles p95 5.86 ms (target ≤ 16.7 ms, met), 5M triangles p95 21.03 ms (target ≤ 33 ms, met), 100k instances 3 draw calls (target ≤ 50, met), **10k-element model→first frame 1.05 s (target ≤ 1 s, not met — ~1.0 s of it is DX12 device creation + font loading)**; streamed SCN1 chunks are not built (§8). **RQ-037: no interactive window** (§8). RQ-172 linework card v1 is built (§9) with hatch faces hard-edged | Stated |
+| What is **not yet good enough** | (1) v1b: no window / orbit / click yet; **the viewer-window pass adds them (§10)** — orbit/pan/zoom/fit/reset/projection, click-select, legend hit targets, the scripted mode (the V1 legend is drawn into the capture and pinned in the legend-crop goldens). (2) **No shadows/AO/lighting** — flat colours by design (DC §4). (3) The S4/S12 thin faces show hairline slivers where BSP keeps a sub-pixel face — inherent to the axis-aligned Scene, not a renderer defect. (4) **RQ-171 performance targets — measured on the RTX 4050, three of four met**: the instanced renderer is built and matches the merged path on the 7 golden states that draw instanced types (17 goldens unchanged, 0 px; LOD shells are an approximation, not golden-covered); 1M triangles p95 5.86 ms (target ≤ 16.7 ms, met), 5M triangles p95 21.03 ms (target ≤ 33 ms, met), 100k instances 3 draw calls (target ≤ 50, met), **10k-element model→first frame 1.05 s (target ≤ 1 s, not met — ~1.0 s of it is DX12 device creation + font loading)**; streamed SCN1 chunks are not built (§8). **RQ-037**: the interactive window is built in the viewer-window pass (§10; v1b had none). RQ-172 linework card v1 is built (§9) with hatch faces hard-edged | Stated |
 
 Extra captures beside S1–S14 (goldens committed too): **E1** `elevation:-x` on office-archetype — exercises the **reversed-quad** SCN1 path (the −X face winding is reversed; 853 items, 1706 triangles, 639/639 non-edge pick agreement, included in P10-04 depth/palette and parity); **E2** empty state with the long-names fixture (the 227-char CJK/emoji building name wraps to ≤ 2 lines inside the field, asserted by P10-07).
 
@@ -432,14 +438,14 @@ window).
 
 ## 8. Honest limits and what is NOT IMPLEMENTED
 
-- **Not implemented:** the interactive winit window (`scarpa view
-  BUILDING.json [VIEW]` exits 1 typed `interactive viewer window not
-  implemented yet (the capture path is available: …)`); orbit/pan/zoom input
-  events, click-to-pin, keyboard `F/R/P/L/Esc`, focus ring interaction;
-  scripted-input window transitions; the window's hover path (async pick on
-  the previous frame), the status bar / legend hit targets in a window, and
-  the shared paint function **for window and capture** (RQ-037, RQ-142
-  window path); v1 chrome still cut (palette, property strip, tabs, presets);
+- **Not implemented (v1b):** the interactive winit window — **built in the
+  viewer-window pass (§10)**: the window (`scarpa view BUILDING [VIEW]`),
+  orbit/pan/zoom, fit/reset/projection/legend keys, click-select by Scene item
+  id, the async hover pick on the product path, legend hit targets, the
+  scripted `--script` mode (RQ-181), key S presented shots. Still out of
+  scope: the generic E2E scenario runner, accessibility-tree goldens, the
+  `scarpa shot` native-capture tool, 10k first-frame ≤ 1 s, streamed SCN1
+  chunks (§10.3); v1 chrome still cut (palette, property strip, tabs, presets);
   `--adapter` name-substring override (only `auto|cpu|gpu`); **streamed SCN1
   chunks** (RQ-171) — the pack is loaded whole. **Built in v1b:** the RQ-171
   instanced renderer (instanced draws per type, CPU frustum cull, 1–2
@@ -544,8 +550,10 @@ window).
   and the canonical states culled 0 sub-pixel instances (`culled_subpixel
   0`). The product capture path reads picks **synchronously**; the async
   readback (`pick_latency_frames_max` ≤ 1 frame, 0 blocking readback waits)
-  exists only in the DLL development entry `scarpa_viewer_bench` (P10-13).
-  The window / product hover path is pending RQ-037.
+  exists in the DLL development entry `scarpa_viewer_bench` (P10-13) and,
+  since the viewer-window pass, in the product window loop (§10.1): the
+  scripted smoke reports `sync_waits` 0 with one-frame pick latency. The
+  capture path keeps its synchronous picks.
 - **Determinism:** goldens are pinned to WARP; a different GPU/driver
   re-baselines or runs the pixel tolerance. Pixels are never in a design hash.
 - **Packaging A coupling:** `scarpa.exe` statically imports
@@ -561,8 +569,8 @@ window).
 | --- | --- | --- |
 | **RQ-171** instanced renderer | **Built**: instanced draws per type, CPU AABB frustum cull first, 1–3 pre-tessellated LOD shells per type (product types: 1 for box items, 2 for larger items — exact + bounding box, coarse: a 32-sided cylinder becomes its box below a 48 px diameter; the bench's synthetic cylinder type has 3) at declared projected-pixel thresholds (48 px / 12 px), compute compaction + indirect draws above the measured 3 000 000-instance threshold. **Golden clause**: 17 goldens unchanged (0 px); 7 of them draw instanced types (S1, S5, S6, S7, both S13 states, E1; the other 10 have `instanced_types: 0`); met for the exact instanced shell — LOD shells are an approximation, not golden-covered, and no golden state selects a coarser shell. Targets: 3 of 4 met — the 5M row is vertex-bound, fill-light (0.67 px per box) and measures vertex throughput, not fill; the 100k 3 draw calls are for one type (2 per instanced type + 4; office-archetype 4 → 34 with 15 types, 930 instances); 10k first frame 1.05 s (1.080 s in the harness re-run) vs ≤ 1 s not met. Limit: draw-order ties between merged and instanced items resolve differently (no fixture shows it, 0 px). **Not built**: streamed SCN1 chunks. | P10-09; `viewer.artefacts.RQ-171`; `docs/design-eval/phase10/v1b/bench-{frame-instanced,frame-merged,gpucull-gpu,gpucull-cpu}.json` |
 | **RQ-172** linework card | **Built**: synthetic 720×480 card, single-pass analytic coverage shader (`sample_count 1`, no history), f64 CPU supersampled reference (N = 128), both positive controls flagged, WARP golden `linework-card-v1.png`; hatch faces stay hard-edged (declared limit). | P10-14; §9 |
-| **RQ-142** hover pick | **Partly built**: the async `HoverPicker` ring (5 × 5 texel tile copy into a 1 280-byte staging buffer, 4 slots, 0 blocking reads, one-frame latency) is built in the DLL and measured on the bench path; selection is state-driven in the capture path (item ids in the state JSON, validated against the Scene's visible item set; status bar text rendered from the state). **Not built**: a visible read-only interactive window — nothing calls the picker in a product path, there is no pointer hover or click-to-select, hover/first-frame behaviour is not observable in a window, and the "controls flagged" wiring exists only as the bench's own controls. The capture path still reads picks synchronously. | P10-13 (bench mechanism only); §8 limits |
-| **RQ-037** interactive read-only window | **Not built in this pass.** `scarpa view BUILDING [VIEW]` still exits 1 with `interactive viewer window not implemented yet (the capture path is available: …)`; there is no winit dependency in the viewer crate. The camera math (`src/viewer_camera.blood`: orbit 0.25°/px with no roll, pitch clamp ±89°, fit 10 % margin) and the session input map (`src/viewer_session.blood` `apply_input`) exist Blood-side and are **unit-tested only** — no event loop drives them. `viewer_layout.blood` has a focus ring driven by `focus_id`, but no caller sets it (always `""`), so the Hover focus state is never active; layout, hover label, status text and pick semantics are tested through the capture path only. **What remains**: a read-only window (event loop + surface, input events mapped to `viewer_session.apply_input`, one paint function for window and capture, legend/UI hit targets claiming before viewport hover, click selects by Scene item id, status bar, hover label with `not claimed` where absent), the async hover picker called from that window with zero sync waits, scripted-input window tests, and a window frame-time measurement. | `src/viewer.blood` `backend_unavailable_reason`; `tests/viewer_contract_tests.blood`; P10-CLI |
+| **RQ-142** hover pick | **(v1b status; the viewer-window pass calls the picker on the product hover path — §10.1)** **Partly built (v1b)**: the async `HoverPicker` ring (5 × 5 texel tile copy into a 1 280-byte staging buffer, 4 slots, 0 blocking reads, one-frame latency) is built in the DLL and measured on the bench path; selection is state-driven in the capture path (item ids in the state JSON, validated against the Scene's visible item set; status bar text rendered from the state). **Not built**: a visible read-only interactive window — nothing calls the picker in a product path, there is no pointer hover or click-to-select, hover/first-frame behaviour is not observable in a window, and the "controls flagged" wiring exists only as the bench's own controls. The capture path still reads picks synchronously. | P10-13 (bench mechanism only); §8 limits |
+| **RQ-037** interactive read-only window | **(v1b status; built in the viewer-window pass — §10)** **Not built in v1b.** `scarpa view BUILDING [VIEW]` still exits 1 with `interactive viewer window not implemented yet (the capture path is available: …)`; there is no winit dependency in the viewer crate. The camera math (`src/viewer_camera.blood`: orbit 0.25°/px with no roll, pitch clamp ±89°, fit 10 % margin) and the session input map (`src/viewer_session.blood` `apply_input`) exist Blood-side and are **unit-tested only** — no event loop drives them. `viewer_layout.blood` has a focus ring driven by `focus_id`, but no caller sets it (always `""`), so the Hover focus state is never active; layout, hover label, status text and pick semantics are tested through the capture path only. **What remains**: a read-only window (event loop + surface, input events mapped to `viewer_session.apply_input`, one paint function for window and capture, legend/UI hit targets claiming before viewport hover, click selects by Scene item id, status bar, hover label with `not claimed` where absent), the async hover picker called from that window with zero sync waits, scripted-input window tests, and a window frame-time measurement. | `src/viewer.blood` `backend_unavailable_reason`; `tests/viewer_contract_tests.blood`; P10-CLI |
 
 ---
 
@@ -737,6 +745,163 @@ hard-edged (stated limit). The scope is stated at the top of §9: the card
 renders its own shader (`CARD_SHADER`) against a reference in the same
 crate — evidence for the coverage technique, not for the product edge pass
 end to end.
+
+---
+
+## 10. The interactive window and the scripted mode (RQ-037, RQ-142, RQ-181)
+
+**Interface contract:** [docs/phase10-window-contract.md](phase10-window-contract.md)
+(CLI surface §2, raw event vocabulary §3, the `ViewerWindow` extern service
+§4, the async picker pacing §5, the per-frame request §6, canonical state
+dump/inject §7, the `scarpa.view.scenario/1` format §8, the
+`scarpa.view.shot/1` sidecar §9, what the scripted mode does not claim §10).
+This section is the as-built summary.
+
+### 10.1 Shape
+
+- **Blood drives, Rust pumps and paints.** `src/viewer_window.blood` owns
+the handler and every camera decision: raw window events become
+`viewer_session.Input` through `apply_input` (orbit 0.25°/px with pitch
+clamped ±89°, pan 1:1, cursor-anchored zoom 0.9ⁿ, F fit through the declared
+180 ms transition, R reset through the transition to the home pose, P toggle
+projection, L / hit-target click / Enter on focus toggle the legend, Esc or
+close ends the session, Tab moves keyboard focus to `legend-toggle`, resize
+recomputes the viewport and the home fit, pointer events update hover).
+`viewer/src/window.rs` creates the winit 0.31 event loop, the window and the
+wgpu surface (created on the first pumped callback —
+`ApplicationHandler::can_create_surfaces`), translates window events into the
+contract's raw event JSON, paces frames, runs the async `HoverPicker`, and
+paints every frame through the one `encode_frame(target_view)` — the
+acquired surface view in window mode, the offscreen `colour_view` in scripted
+mode. The pipelines are compiled for `Rgba8Unorm`; a surface whose
+capabilities list `Rgba8Unorm` is configured with it (DX12 does), otherwise
+the context is built for `Bgra8Unorm` when listed, otherwise the window
+refuses typed (`cannot open window: surface formats ...`). The capture and
+scripted paths stay `Rgba8Unorm`.
+- **The window is `scarpa view BUILDING [VIEW]` (or `--window`).** A host
+that cannot create a window or a surface fails typed
+(`scarpa view for <path>: cannot open window: <reason>`, exit 1, nothing left
+behind); `--script` never touches winit and always works headless.
+- **Hover is the async product path (RQ-142).** Each painted frame whose
+request asks for a pick copies a 5 × 5 texel tile of the viewport id texture
+around the hover point into a `MAP_READ` staging buffer and registers
+`map_async` in the same submission. The next `frame_begin` waits (bounded:
+`Wait { timeout }` loop) for the submitted work to complete, polls and
+drains: one frame of latency, `sync_waits` stays 0 — no blocking wait is ever
+taken to obtain a pick. The hovered item's identity is the GPU pick's face
+(SCN1 item index); the world point in the status bar (`cursor: x, y, z m`,
+3 dp) is the CPU analytic ray hit at the same pixel, and the two agree on
+non-edge pixels (the same agreement rule the capture grid uses). A click
+requests a fresh pick at the click point; when the answer arrives (next
+frame) the item it names becomes the selection (empty clears it). The
+capture path keeps its synchronous id-buffer readback unchanged.
+- **One request, one layout, one paint per frame.** Blood builds the
+`scarpa.view.request/1` document (`viewer_host.window_request_json`: the
+capture request plus a `window` object `{mode, title, pick}` and empty pick
+samples) from a per-frame `PreparedCapture`: stored Scene facts (draw list,
+palette, identity, provenance, bounds, SCN1 bytes packed once) plus the
+frame's `ViewState`, camera, layout (`viewer_layout.build_layout` with the
+hover pick / tooltip / focus ring) and hover hit. Rust re-measures the
+layout with the renderer's font metrics, rebuilds the glyph atlas, mesh and
+UI vertices, builds a `PreparedRender` on the session's `GpuContext`
+(`GpuDevice::new` + `GpuDevice::context` once; `PreparedRender::build` per
+frame) and encodes the frame.
+- **Status bar:** `units: m`, `cursor: <x>, <y>, <z> m` at 3 dp equal to
+the CPU pick's `world_m` (or `cursor: not claimed` when no item is picked),
+the selection summary, the clip text when a cut view is active — unchanged
+from the capture layout.
+
+### 10.2 Scripted mode (`--script FILE --out DIR`)
+
+`scarpa view BUILDING [VIEW] --script FILE.scenario.json --out DIR [--size
+WxH] [--dpr 1|2] [--adapter auto|cpu|gpu]` runs the same `handle_event`, the
+same `frame_begin`, the same `paint(offscreen)` and the same request path as
+the window, with raw events pulled from the scenario, a virtual clock
+(`t_ms = frame × frame_ms`, never a wall clock) and a frame budget. The
+first scenarios live in `examples/design-eval/viewer/scripts/`:
+`smoke.scenario.json` (open, hover, click-select, orbit, zoom, toggle
+projection, legend, fit, reset, resize, close) and one focused scenario per
+behaviour (`orbit-drag`, `zoom-at-cursor`, `fit-reset`, `toggle-projection`,
+`hover-pick`, `click-select`, `legend-toggle`, `resize`, `close`); §8 of the
+contract documents every `op` (`tick`, `event`, `semantic`, `state`,
+`shot`), every `expect` key and every observer file. Artefacts written to
+`DIR`: `event-log.json` (one record per step: id, op, action, detail, event,
+frame, `t_ms`, canonical state hash), `state.json` (the final canonical
+state — the same document `--state` takes and `viewer_state.parse_state`
+validates), `layout.json` (the measured layout of the last painted frame),
+`summary.json`, and per observed step `<id>.state.json`, `<id>.layout.json`,
+`<id>.pick.json`; a `shot` step writes `<id>.png` + `<id>.png.shot.json`.
+Two runs of the same command are byte-identical in every artefact.
+
+- **The layout observer** is the measured layout document (renderer font
+metrics, `rect_px` of every text run, regions, swatches, `hit_targets`,
+`focus`, `viewport.logical`/`dpr`) — the same document `--capture-layout`
+writes, read back from the host after the last paint. Regions carry their
+`role` (`chrome` / `content`), texts their `role` (`title`, `body`, `label`,
+`status`, `tooltip`, `error`), the toggle is the `legend-toggle` hit target:
+accessibility-shaped names where the layout has them, not a platform
+accessibility tree (out of scope).
+- **`expect`** is fail-closed: an unknown key is a script error (exit 2); a
+mismatch exits 1 with `scarpa view for <path>: script step <n> (<id>):
+<field> expected <want> got <got>` and writes no artefacts (PNGs written by
+earlier `shot` steps are removed); a frame-budget overrun exits 1; a bad
+injected state exits 2 with the `--state` wording.
+- **`state` inject** reads a canonical state file, validates it with
+`viewer_state.parse_state` (unknown key / type / range rejected), checks
+`hover` inside the viewport and every `selected` id in the visible item set,
+and applies camera, projection, hover point, selection and legend; `motion`
+must be null and `phase` must be `ready` (a window session is a pose, not a
+playback).
+- **The shot sidecar** (`scarpa.view.shot/1`) is written beside every shot
+PNG. Scripted shots say `"kind": "offscreen"`, `"presented": false`,
+`"captured_at": "virtual-frame:<n>"` and a note saying the pixels are the
+offscreen colour target, not a presented swapchain frame. A real window
+session's shot (key `S`; the proper `scarpa shot` tool is the next E2E
+worker's) paints into the acquired swapchain texture (the surface is
+configured with `COPY_SRC` when the capabilities list it), copies that
+texture to a readback buffer in the same submission before `present()`, and
+writes `"kind": "presented"`, `"presented": true` with an RFC 3339 UTC
+`captured_at`; when the surface cannot be copied the shot refuses typed and
+never substitutes an offscreen frame.
+
+### 10.3 What the scripted mode does not claim — no hidden state
+
+- **Not a presented frame.** The scripted pixels are the offscreen target;
+the sidecar says so. No swapchain, no window manager, no OS input queue:
+a scripted `resize` event is a size the window was never asked to have, and
+`window_focused` is scripted, not observed from the OS.
+- **Not the OS input translation.** The winit → raw event translator
+(`window.rs::translate`) is the only part not exercised by `--script`; the
+pumped real window feeds the same `handle_event`. DPI in the real window is
+`round(scale_factor)` to 1 or 2 (`>= 1.5` is 2); the UI is drawn at that
+dpr (on a 1.25 display the UI is smaller than the OS scale — the sidecar
+records the true `dpi_scale`).
+- **Not the canonical state's full vocabulary.** The canonical state
+document is exactly `--state`'s (id `window`, the view token, camera,
+projection, hover point, selected, legend, phase, ui_scale; clip, motion,
+error, loading are null/default). Window-only facts — window focus, the
+keyboard focus target, the hover item, the frame counter — live in the
+layout observer (`focus`), the pick observer and the event log; they are
+not added to the state document (which would break `--state`'s fail-closed
+validation).
+- **The layout observer is the last painted frame.** An `event` step changes
+the state immediately and the layout only on the next painted frame; end a
+scenario on a `tick` when the final `state.json` / `layout.json` pair must
+be one frame's.
+- **No reduced-motion query.** Transitions use the declared 180 ms / 16 ms
+virtual clock in scripted mode; the window uses the frame dt reported by the
+host. `viewer_session`'s reduced-motion policy is not wired to an OS setting.
+- **No multi-window, no tabs, no pan/zoom inertia, no clip editing in the
+window.** One session per process; selection is single-item (Shift+click is
+reserved for pan and is not a click); the clip is fixed by the view token.
+- **Frame time.** Scripted and window frames rebuild the mesh, atlas and
+buffers per frame; on WARP a 640 × 400 frame is ~0.2–0.9 s wall on the dev
+host, so a 38-frame smoke run is ~10–35 s. No 60 fps claim is made for
+WARP; the hardware-adapter window frame time is not measured here.
+- **Out of scope (not built):** the generic E2E scenario runner,
+accessibility-tree goldens, the `scarpa shot` native-capture tool with its
+agreement check and native goldens, the 10k first-frame ≤ 1 s target, and
+streamed SCN1 chunks.
 
 ---
 
