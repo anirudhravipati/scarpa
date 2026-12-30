@@ -1,0 +1,15 @@
+﻿### m01-open.layout.json
+CLEAN m01-open.layout.json
+### m02-hover-resolved.layout.json
+CLEAN m02-hover-resolved.layout.json
+### m03-selected.layout.json
+CLEAN m03-selected.layout.json
+### m04-tiny-selected.layout.json
+FINDINGS m04-tiny-selected.layout.json (2)
+  - text outside its region: legend.more '… 9 more not shown (9 materials)' rect=56.0,139.0,162.0,11.0 region legend=48,96,264,32
+  - regions overlap: tooltip 160,8,128,80 x top-strip 0,0,320,88 by 128x80 px
+### m05-tiny-hover.layout.json
+FINDINGS m05-tiny-hover.layout.json (1)
+  - text outside its region: legend.more '… 9 more not shown (9 materials)' rect=56.0,139.0,162.0,11.0 region legend=48,96,264,32
+### m06-tiny-collapsed.layout.json
+CLEAN m06-tiny-collapsed.layout.json

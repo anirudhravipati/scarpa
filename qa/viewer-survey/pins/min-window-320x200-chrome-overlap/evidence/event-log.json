@@ -1,0 +1,24 @@
+{
+  "schema": "scarpa.view.eventlog/1",
+  "name": "min-window-320x200-chrome-overlap",
+  "building": "examples\\ordinary-house.scarpa",
+  "view": "axonometric",
+  "frame_ms": 16,
+  "steps": [
+    { "index": 0, "id": "m01-open", "op": "tick", "action": "tick", "detail": "frames=2", "frame": 2, "t_ms": 32, "state_hash": "9500552ed6cdf297042545e022969e12906504dc950d5f8fedef75110169335f" },
+    { "index": 1, "id": "m02-hover", "op": "event", "action": "hover", "detail": "at 280, 190", "event": { "kind": "pointer_move", "x_px": 280, "y_px": 190 }, "frame": 2, "t_ms": 32, "state_hash": "8ded415babbc32beb6cab999b469446e6097ff15ae3d7f7cdece36df4cff8399" },
+    { "index": 2, "id": "m02-hover-resolved", "op": "tick", "action": "tick", "detail": "frames=2", "frame": 4, "t_ms": 64, "state_hash": "8ded415babbc32beb6cab999b469446e6097ff15ae3d7f7cdece36df4cff8399" },
+    { "index": 3, "id": "m03-down", "op": "event", "action": "pointer_down", "detail": "target viewport", "event": { "kind": "pointer_down", "button": "left", "x_px": 280, "y_px": 190 }, "frame": 4, "t_ms": 64, "state_hash": "8ded415babbc32beb6cab999b469446e6097ff15ae3d7f7cdece36df4cff8399" },
+    { "index": 4, "id": "m03-up", "op": "event", "action": "click", "detail": "selection pick requested at frame 4", "event": { "kind": "pointer_up", "button": "left", "x_px": 280, "y_px": 190 }, "frame": 4, "t_ms": 64, "state_hash": "8ded415babbc32beb6cab999b469446e6097ff15ae3d7f7cdece36df4cff8399" },
+    { "index": 5, "id": "m03-selected", "op": "tick", "action": "tick", "detail": "frames=2", "frame": 6, "t_ms": 96, "state_hash": "a9cf6a5f4b91053c05e285f2e044758c27ad5d04f23f8b4befa98e4c36ead56a" },
+    { "index": 6, "id": "m04-resize-320x200", "op": "event", "action": "resize", "detail": "320x200 dpr 1", "event": { "kind": "resize", "width": 320, "height": 200, "dpr": 1 }, "frame": 6, "t_ms": 96, "state_hash": "fde6b8024b4442bd378b42c1010ce6715880e7e72b2fe44048886b3b8afa6641" },
+    { "index": 7, "id": "m04-tiny-selected", "op": "tick", "action": "tick", "detail": "frames=1", "frame": 7, "t_ms": 112, "state_hash": "fde6b8024b4442bd378b42c1010ce6715880e7e72b2fe44048886b3b8afa6641" },
+    { "index": 8, "id": "m04-tiny-selected-shot", "op": "shot", "action": "shot", "detail": "offscreen shot m04-tiny-selected-shot.png", "frame": 8, "t_ms": 128, "state_hash": "fde6b8024b4442bd378b42c1010ce6715880e7e72b2fe44048886b3b8afa6641" },
+    { "index": 9, "id": "m05-hover-sliver", "op": "event", "action": "hover", "detail": "at 30, 120", "event": { "kind": "pointer_move", "x_px": 30, "y_px": 120 }, "frame": 8, "t_ms": 128, "state_hash": "ccf240cedf917b9ab29afac91697973ba4d3817a14b315b89c4b5e7677d833f1" },
+    { "index": 10, "id": "m05-tiny-hover", "op": "tick", "action": "tick", "detail": "frames=2", "frame": 10, "t_ms": 160, "state_hash": "ccf240cedf917b9ab29afac91697973ba4d3817a14b315b89c4b5e7677d833f1" },
+    { "index": 11, "id": "m05-tiny-hover-shot", "op": "shot", "action": "shot", "detail": "offscreen shot m05-tiny-hover-shot.png", "frame": 11, "t_ms": 176, "state_hash": "ccf240cedf917b9ab29afac91697973ba4d3817a14b315b89c4b5e7677d833f1" },
+    { "index": 12, "id": "m06-legend-collapsed", "op": "event", "action": "toggle_legend", "detail": "legend collapsed", "event": { "kind": "key", "key": "L", "pressed": true, "repeat": false }, "frame": 11, "t_ms": 176, "state_hash": "d19c0f3a69cf114876c29df042760da3cfd2e33aeca08b0f686f670d35c6f8c0" },
+    { "index": 13, "id": "m06-tiny-collapsed", "op": "tick", "action": "tick", "detail": "frames=1", "frame": 12, "t_ms": 192, "state_hash": "d19c0f3a69cf114876c29df042760da3cfd2e33aeca08b0f686f670d35c6f8c0" },
+    { "index": 14, "id": "m06-tiny-collapsed-shot", "op": "shot", "action": "shot", "detail": "offscreen shot m06-tiny-collapsed-shot.png", "frame": 13, "t_ms": 208, "state_hash": "d19c0f3a69cf114876c29df042760da3cfd2e33aeca08b0f686f670d35c6f8c0" }
+  ]
+}
