@@ -9,7 +9,7 @@
       "expect": { "camera": { "ortho_height_m": 64.809416, "target_m": [19.0, 19.0, 12.45] } } },
     { "op": "event", "kind": "wheel", "delta_y": 2.0, "x_px": 400.0, "y_px": 300.0, "id": "z02-wheel-in" },
     { "op": "tick", "frames": 1, "id": "z03-zoomed-in", "observe": ["state"],
-      "expect": { "camera": { "ortho_height_m": 52.495627, "target_m": [22.650501, 19.814711, 9.614209] } } },
+      "expect": { "camera": { "ortho_height_m": 52.495627, "target_m": [22.983693, 19.722882, 9.189189] } } },
     { "op": "event", "kind": "wheel", "delta_y": -2.0, "x_px": 400.0, "y_px": 300.0, "id": "z04-wheel-out" },
     { "op": "tick", "frames": 1, "id": "z05-round-trip", "observe": ["state"],
       "expect": { "camera": { "ortho_height_m": 64.809416, "target_m": [19.0, 19.0, 12.45] } } },

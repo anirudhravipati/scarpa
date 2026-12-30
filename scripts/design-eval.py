@@ -1422,8 +1422,8 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
             # layout observer: the measured layout (renderer font metrics), register line, units m, legend toggle hit target
             lay = read_json(d, 's01-open.layout.json')
             regs = {r['id']: r for r in lay.get('regions', [])}
-            if regs.get('viewport', {}).get('rect_px') != [0.0, 56.0, 640.0, 312.0]:
-                probs.append('s01 layout viewport rect %r' % regs.get('viewport', {}).get('rect_px'))
+            if regs.get('viewport', {}).get('rect_px') != [0.0, 56.0, 640.0, 296.0]:
+                probs.append('s01 layout viewport rect %r (expected [0, 56, 640, 296]: narrow two-row status)' % regs.get('viewport', {}).get('rect_px'))
             if lay.get('viewport', {}).get('logical') != [640, 400]:
                 probs.append('s01 layout logical %r' % lay.get('viewport', {}).get('logical'))
             texts = {t['id']: t for t in lay.get('texts', [])}
@@ -1439,7 +1439,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 probs.append('s01 layout glyph_missing %r' % lay.get('glyph_missing'))
             # pick observer + status bar: hover identity is the async GPU pick; the cursor world point (3 dp) equals the CPU pick
             pick = read_json(d, 's03-hover-resolved.pick.json')
-            want_item = 'wall-s-l5/s1/cut/a0+/section-layer/precast-concrete/0/0'
+            want_item = 'wall-s-l4/s1/cut/a0+/section-layer/precast-concrete/0/0'
             if pick.get('hover_item') != want_item or pick.get('hover_agree') is not True:
                 probs.append('s03 pick observer hover_item/hover_agree %r/%r' % (pick.get('hover_item'), pick.get('hover_agree')))
             if pick.get('hover_source') != 'gpu-async' or not isinstance(pick.get('gpu_item_index'), int) or pick.get('gpu_item_index', 0) <= 0:
@@ -1495,7 +1495,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 if l5.get('viewport') != {'logical': [400, 300], 'dpr': 2}:
                     probs.append('resize: r05 layout viewport %r' % l5.get('viewport'))
                 regs5 = {x['id']: x for x in l5.get('regions', [])}
-                if regs5.get('viewport', {}).get('rect_px') != [0.0, 88.0, 400.0, 180.0]:
+                if regs5.get('viewport', {}).get('rect_px') != [0.0, 88.0, 400.0, 164.0]:
                     probs.append('resize: r05 viewport rect %r' % regs5.get('viewport', {}).get('rect_px'))
             elif name == 'legend-toggle':
                 # W1 (design review): the open legend panel shields the viewport —
@@ -1532,6 +1532,21 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
                 l_pick = read_json(r['dir'], 'c03-hover.pick.json')
                 if l_pick.get('hover_agree') is not True:
                     probs.append('click-select: hover pick does not agree with the CPU pick at the same viewport')
+                # W2b/W3 (design review re-check): the visible viewport is constant for the
+                # window size — the narrow two-row status bar reserves its height whatever is
+                # selected — and the pick after the selection is cast against THAT viewport,
+                # so the GPU and CPU picks agree (hover_agree) after a selection is set.
+                if not (vp_rect(l_open) == vp_rect(l_sel) == vp_rect(l_moved)):
+                    probs.append('click-select: a selection changed the viewport rect (open %r selected %r moved %r)' % (vp_rect(l_open), vp_rect(l_sel), vp_rect(l_moved)))
+                l_pick8 = read_json(r['dir'], 'c08-stable-viewport.pick.json')
+                if l_pick8.get('hover_agree') is not True or not l_pick8.get('hover_item'):
+                    probs.append('click-select: post-selection pick hover_agree %r hover_item %r (the CPU ray must use the drawn viewport)' % (l_pick8.get('hover_agree'), l_pick8.get('hover_item')))
+                st8 = read_json(r['dir'], 'c08-stable-viewport.state.json')
+                if st8.get('selected') != l_pick8.get('cpu', {}).get('item_id') and l_pick8.get('hover_agree') is True:
+                    pass  # the cursor hovers whatever is under the pointer; only agreement is asserted
+                l_vp = vp_rect(l_moved)
+                if l_vp and l_pick8.get('window_y_px') is not None and abs((l_pick8.get('window_y_px') - 56.0) - l_pick8.get('y_px', -1)) > 1e-6:
+                    probs.append('click-select: pick observer y_px %r is not window_y_px - 56' % l_pick8.get('y_px'))
             elif name == 'focus':
                 l_foc = read_json(r['dir'], 'k03-focused.layout.json')
                 if not (l_foc.get('focus') or {}).get('id') == 'legend-toggle':
@@ -1561,7 +1576,7 @@ def run_viewer_section(out, exe, emit_exe, blood_version, checks, log, update_go
 
     scripted_ok, scripted_info = run_scripted_section()
     viewer['scripted'] = scripted_info
-    counts_check(checks, 'P10-15', 'P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (--adapter cpu WARP): raw window events in, per-step observers out (canonical state JSON, measured layout, pick, event log, offscreen shot + scarpa.view.shot/1 sidecar saying presented: false); two runs byte-identical; async hover pick resolves one frame later — `sync_waits` 0 (synchronous readback waits: 0 by construction on the product path, the counter is not incremented there) with the pacing waits counted in `fence_waits` (>= frames_used - 1) and the picks resolved within the budget; focused scenarios (orbit-drag, zoom-at-cursor, fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, focus, resize, close) pass — including the legend shielding hover and wheel, the tooltip never overlapping the open legend, the viewport rect constant across hover/pointer moves, the focus ring and the legend-toggle role/name; a tampered expect fails closed with exit 1 naming the step and writes nothing',
+    counts_check(checks, 'P10-15', 'P10-15 scripted viewer mode (RQ-181): `scarpa view BUILDING VIEW --script FILE --out DIR` drives the same Blood handler and Rust host headless (--adapter cpu WARP): raw window events in, per-step observers out (canonical state JSON, measured layout, pick, event log, offscreen shot + scarpa.view.shot/1 sidecar saying presented: false); two runs byte-identical; async hover pick resolves one frame later — `sync_waits` 0 (synchronous readback waits: 0 by construction on the product path, the counter is not incremented there) with the pacing waits counted in `fence_waits` (>= frames_used - 1) and the picks resolved within the budget; focused scenarios (orbit-drag, zoom-at-cursor, fit-reset, toggle-projection, hover-pick, click-select, legend-toggle, focus, resize, close) pass — including the legend shielding hover and wheel, the tooltip never overlapping the open legend, the viewport rect constant across open/hover/selection/pointer moves (narrow two-row status bar), the post-selection pick cast against the drawn viewport (hover_agree true), the focus ring and the legend-toggle role/name; a tampered expect fails closed with exit 1 naming the step and writes nothing',
                  'smoke runs %s; byte-identical %r; smoke summary %s; focused scenarios exit codes %s; tampered control %s; problems %s' % (
                      scripted_info['runs'], scripted_info.get('identical'), scripted_info.get('smoke'),
                      {k: v['exit'] for k, v in scripted_info['scenarios'].items()}, scripted_info.get('tampered'),

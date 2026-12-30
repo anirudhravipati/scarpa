@@ -109,10 +109,18 @@ Handler rules (all in Blood, `src/viewer_window.blood`):
   empty space clears the selection.
 - **Status bar:** `units: m`, the cursor coordinate (3 dp, equal to the CPU pick's
   `world_m`, or `cursor: not claimed`), the selection summary and the clip text. The
-  bar's **height does not depend on the hover text**: the selection wrap reserves the
-  widest cursor readout, so the viewport rect is constant for a given window size and
-  selection (the pass-1 layout and the final layout agree and the pick is computed
-  against the same viewport the frame is drawn in).
+  bar's **shape depends only on the window width**, never on the state: a wide window
+  (single-row selection slot `>= 400 px * ui_scale`) lays out one row
+  `units | cursor | selection`; a narrow window always uses two rows — row 1
+  `units | cursor`, row 2 the selection summary across `w - 2*p16` — so the bar is
+  two lines tall with or without a selection. The selection wrap reserves the widest
+  cursor readout, so the viewport rect is constant for a given window size whatever
+  is selected and whatever the pointer says (the pass-1 layout and the final layout
+  agree, and the pick is computed against the same viewport the frame is drawn in:
+  before any pick ray is cast the session's viewport is refreshed from that frame's
+  layout). A multi-item selection long enough to wrap on row 2 still adds lines (the
+  declared escape hatch; one selection id fits row 2 at any width >= the 320 px
+  minimum).
 - **Close:** `close` (the window's close button) or the event loop exiting always
   closes. **Esc clears a non-empty selection first** (`escape_clear_selection`); with
   nothing selected Esc closes the session (`escape`).

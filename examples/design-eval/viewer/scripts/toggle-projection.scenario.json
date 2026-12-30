@@ -9,7 +9,7 @@
       "expect": { "projection": "ortho", "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439, "ortho_height_m": 64.809416 } } },
     { "op": "event", "kind": "key", "key": "P", "pressed": true, "repeat": false, "id": "p02-p" },
     { "op": "tick", "frames": 1, "id": "p03-perspective", "observe": ["state"],
-      "expect": { "projection": "perspective", "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439, "target_m": [19.0, 19.0, 12.45], "fov_deg": 45.0, "distance_m": 78.23178 } } },
+      "expect": { "projection": "perspective", "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439, "target_m": [19.0, 19.0, 12.45], "fov_deg": 45.0, "distance_m": 78.231886 } } },
     { "op": "event", "kind": "key", "key": "P", "pressed": true, "repeat": false, "id": "p04-p2" },
     { "op": "tick", "frames": 1, "id": "p05-ortho-again", "observe": ["state"],
       "expect": { "projection": "ortho", "camera": { "yaw_deg": 45.0, "ortho_height_m": 64.809416 } } }

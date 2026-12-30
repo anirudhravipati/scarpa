@@ -856,11 +856,29 @@ fn find_pick_request(reqs: Vec<PickRequest>, frame: u64) -> Option<PickRequest> 
     .None
 }
 
+/// The session's viewport follows the measured layout: the layout's viewport
+/// rect is what the frame is drawn in (its height can change with the window
+/// width or the status bar), so the camera's session viewport and the
+/// window-local `vp_x/vp_y/vp_w/vp_h` are refreshed from `blank_layout` before
+/// any pick ray or hover point is computed against them.
+fn sync_viewport(ws: WindowSession, scene: WindowScene) -> WindowSession {
+    let out = ws.clone()
+    let vp = blank_layout(ws, scene).viewport
+    out.vp_x = vp.x
+    out.vp_y = vp.y
+    out.vp_w = vp.w
+    out.vp_h = vp.h
+    out.session.viewport_w = vp.w
+    out.session.viewport_h = vp.h
+    out
+}
+
 /// Apply one frame_begin status: advance a transition by the clock, resolve
 /// the async pick answer (hover identity for the current hover point, and the
 /// pending click's selection).
 pub fn apply_status(ws: WindowSession, scene: WindowScene, st: FrameStatus, scripted: bool) -> WindowSession {
-    let out = ws.clone()
+    let mut_ws = sync_viewport(ws, scene)
+    let out = mut_ws.clone()
     out.sync_waits = st.sync_waits
     out.fence_waits = st.fence_waits
     if out.session.transition_progress < 1.0 && out.session.transition_ms > 0.0 {

@@ -842,8 +842,12 @@ UI vertices, builds a `PreparedRender` on the session's `GpuContext`
 frame) and encodes the frame.
 - **Status bar:** `units: m`, `cursor: <x>, <y>, <z> m` at 3 dp equal to
 the CPU pick's `world_m` (or `cursor: not claimed` when no item is picked),
-the selection summary, the clip text when a cut view is active — unchanged
-from the capture layout.
+the selection summary, the clip text when a cut view is active. The
+capture layout is unchanged; in the window and scripted modes the bar's
+shape depends on the window width only (contract §3: two rows at narrow
+widths, so the viewport rect is constant for a given window size whatever
+is selected, and the session viewport is refreshed from the frame's layout
+before any pick is cast).
 
 ### 10.2 Scripted mode (`--script FILE --out DIR`)
 
@@ -921,11 +925,19 @@ selection (`escape_clear_selection`); a second Esc (with nothing selected)
 closes. The window's close button (`close`) always closes. A scripted
 scenario can therefore drive the clear-then-close sequence with two `key`
 steps, as the smoke scenario does.
-- **The status bar wraps at narrow widths.** At a small window a long
-selection summary takes two lines (the reserved widest cursor readout makes
-that decision depend only on the window width and the selection text, never
-on the hover text); the viewport then shrinks to fit and stays there while
-the pointer moves.
+- **The status bar's shape depends on the window width only.** A wide window
+single row `units | cursor | selection`; a narrow window (the single-row
+selection slot under 400 × ui_scale px) always uses two rows — row 1 units
+and cursor, row 2 the selection summary across the window — so the bar is
+two lines tall with or without a selection and the viewport rect is constant
+for a given window size whatever is selected. The 1600 × 1000 goldens keep
+the single-row layout (unchanged). A multi-item selection long enough to
+wrap on row 2 still adds lines — the declared escape hatch (one selection id
+fits row 2 at any width down to 320 px). Before any pick ray is cast the
+session's viewport is refreshed from the frame's layout, so the CPU ray, the
+hover sampling and the cursor readout use the viewport the frame is drawn
+in (the window's `hover_agree` holds after a selection changes the layout,
+P10-15).
 - **Not a presented frame.** The scripted pixels are the offscreen target;
 the sidecar says so. No swapchain, no window manager, no OS input queue:
 a scripted `resize` event is a size the window was never asked to have, and

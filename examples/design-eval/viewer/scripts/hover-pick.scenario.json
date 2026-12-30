@@ -10,7 +10,7 @@
     { "op": "event", "kind": "pointer_move", "x_px": 320.0, "y_px": 260.0, "id": "h02-move",
       "expect": { "hover": { "x_px": 320.0, "y_px": 204.0 }, "hover_item": null } },
     { "op": "tick", "frames": 2, "id": "h03-resolved", "observe": ["state", "layout", "pick"],
-      "expect": { "hover_item": "wall-s-l5/s1/cut/a0+/section-layer/precast-concrete/0/0", "hover_agree": true } },
+      "expect": { "hover_item": "wall-s-l4/s1/cut/a0+/section-layer/precast-concrete/0/0", "hover_agree": true } },
     { "op": "event", "kind": "pointer_move", "x_px": 10.0, "y_px": 10.0, "id": "h04-leave",
       "expect": { "hover": null, "hover_item": null } },
     { "op": "tick", "frames": 1, "id": "h05-cleared", "observe": ["pick"],

@@ -391,16 +391,38 @@ pub fn build_layout(input: LayoutInput) -> Layout {
     let sel_x_reserved = p16 + w_units + p16 + w_cursor_reserved + p16
     let mut_sel_avail = w - p16 - sel_x_reserved - right_reserve
     if mut_sel_avail < 60.0 { mut_sel_avail = 60.0 }
-    let sel_lines = wrap_px(mut_selection, f_secondary, mut_sel_avail)
+    // The status bar's shape depends only on the window width, never on the
+    // state. Wide windows: one row (units | cursor | selection). Narrow
+    // windows — the single-row selection slot narrower than 400 * ui_scale
+    // px, too narrow for a single Scene item id on one line — always use two
+    // rows: row 1 units + cursor, row 2 the selection summary across the
+    // window (w - 2 * p16). The bar is then two lines tall with or without a
+    // selection, so the viewport rect is constant for a given window size
+    // whatever is selected and whatever the pointer says: the picture never
+    // rescales when a selection is made, nor as the pointer moves. (A
+    // multi-item selection long enough to wrap on row 2 still adds lines, the
+    // declared escape hatch — one selection id fits row 2 at any width
+    // >= the 320 px minimum.)
+    let mut_two_rows = false
+    if mut_sel_avail < 400.0 * s { mut_two_rows = true }
+    let mut_sel_wrap_w = mut_sel_avail
+    if mut_two_rows { mut_sel_wrap_w = std.f64.max(w - p16 - p16, 60.0) }
+    let sel_lines = wrap_px(mut_selection, f_secondary, mut_sel_wrap_w)
     let sel_line_count = if sel_lines.len() == 0 { 1 } else { sel_lines.len() }
-    let status_h = snap8(p8 + sel_line_count.to_f64() * lh_secondary + p8)
+    let mut_status_lines = sel_line_count
+    if mut_two_rows { mut_status_lines = 1 + sel_line_count }
+    let status_h = snap8(p8 + mut_status_lines.to_f64() * lh_secondary + p8)
     let status_y = h - status_h
     push_text(mut texts, "status.units", units_text, p16, status_y + p8, f_secondary, 400, muted, "status")
     push_text(mut texts, "status.cursor", cursor_text, p16 + w_units + p16, status_y + p8, f_secondary, 400, ink, "status")
+    let mut_sel_text_x = sel_x
+    let mut_sel_text_y = status_y + p8
+    if mut_two_rows { mut_sel_text_x = p16
+        mut_sel_text_y = status_y + p8 + lh_secondary }
     for k in 0..sel_line_count {
         let body = if sel_lines.len() == 0 { mut_selection.clone() } else { sel_lines[k].clone() }
         let line_id = if sel_line_count == 1 { "status.selection" } else { "status.selection[${k}]" }
-        push_text(mut texts, line_id, body, sel_x, status_y + p8 + k.to_f64() * lh_secondary, f_secondary, 400, ink, "status")
+        push_text(mut texts, line_id, body, mut_sel_text_x, mut_sel_text_y + k.to_f64() * lh_secondary, f_secondary, 400, ink, "status")
     }
     regions.push(Region { id: "status-bar", rect: Rect { x: 0.0, y: status_y, w: w, h: status_h }, role: "chrome" })
     if mut_clip_region_w > 0.0 {
