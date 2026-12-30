@@ -24,8 +24,10 @@
 ///   by a graph edit, undo/redo through the graph path restoring the
 ///   byte-identical SCMB building, a zero-offset move, an override-shielded
 ///   instance staying off `affected_ids`, the SDK budget checks, the
-///   `apply_phased` breakdown matching `apply`, and the 20-edit digest
-///   invariance (`35b6dcd368a4`).
+///   `apply_phased` breakdown matching `apply`, the 20-edit digest
+///   invariance (`35b6dcd368a4`), and the stateless-path fallback for a
+///   building that declares agents, ports or relations (their checks read
+///   the changed geometry rows: the ADV 8 witness in these tests' own form).
 namespace scarpa.edit_graph_tests
 
 const FIXTURE_SCARPA: str = "examples/spine/spine-10k.scarpa"
@@ -775,5 +777,145 @@ test "RQ-083 pass 4: in-place buffer patch for equal-length edits and splice for
         assert r6.result_hash == g6.design_hash()
         assert session.building == g6
         assert session.graph.digest == g6.design_hash()
+    }
+}
+
+/// One building carrying an authored Agent entity and its AgentState: the
+/// agent row is inserted before the derived block (resolved shape: authored
+/// prefix, then derived rows in declaration order), reindexed and validated.
+fn with_authored_agent(building: scarpa.model.Building, agent_id: str, x_um: i64, y_um: i64, z_um: i64) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let crafted = building.clone()
+    let entities: Vec<scarpa.ecs.Entity> = []
+    let inserted = false
+    for entity in crafted.entities.entities {
+        if !inserted && entity.family_instance_id is .Some(_) {
+            entities.push(scarpa.ecs.Entity { id: agent_id.clone(), kind: .Agent, kernels: [.Agents] })
+            inserted = true
+        }
+        entities.push(entity.clone())
+    }
+    if !inserted { fail .InvalidModel { detail: "agent witness: no derived entity row to insert before" } }
+    crafted.entities.entities = entities
+    crafted.entities.agents.push(scarpa.ecs.Entry {
+        entity_id: agent_id.clone(),
+        value: scarpa.model.AgentState {
+            space_id: crafted.entities.spaces[0].entity_id.clone(),
+            position: scarpa.model.Point3 { x_um: x_um, y_um: y_um, z_um: z_um },
+            goal: "review",
+            behavior: .InspectionRound { boundary_id: "wall-s-ground", added_insulation_um: 1_000 },
+        },
+    })
+    crafted.entities.reindex()?
+    crafted.validate()?
+    crafted
+}
+
+/// ADV 8 witness (the reviewer's form, in these tests): the graph path's
+/// delta validation does not re-run `validate_components`' agent-position
+/// check (it reads every evaluated geometry row), so a building carrying a
+/// declared agent takes the stateless validated path. An agent inside
+/// meet-part-1-ground (evaluated prism x 6300000..6450000, y 300000..5000000,
+/// z 0..3000000) is invalidated by shrinking the type or moving the wall:
+/// Session.apply must fail with the same typed error as sdk.commit and leave
+/// the session unchanged. An agent that stays inside another element is
+/// accepted by both paths with the same building and digest. Ports and
+/// relations share the same condition.
+test "RQ-083 fallback: a building with declared agents, ports or relations takes the stateless validated path" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(SMALL_SCARPA)?
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        // 1. An authored agent inside meet-part-1-ground: position 6375000,
+        //    400000, 100000 um.
+        let doomed = with_authored_agent(building, "adv8-agent", 6_375_000, 400_000, 100_000)?
+        // The fast path does not run: prepare_* falls back before deriving.
+        let graph = scarpa.edit_graph.EditGraph.build(doomed)
+        let type_plan = scarpa.edit_graph.prepare_type_edit(mut graph, doomed, "meet-partition", scarpa.families.TypeParameter.Length, 1_000_000)?
+        assert type_plan.fallback
+        assert type_plan.writes.len() == 0u64
+        let move_plan = scarpa.edit_graph.prepare_move_edit(mut graph, doomed, "meet-part-1-ground", 0, 5_000_000, 0)?
+        assert move_plan.fallback
+        // (a) edit-type meet-partition length 1000000: the wall shrinks away
+        // from the agent; sdk.commit rejects with the agent-position error and
+        // Session.apply must reject identically, leaving the session unchanged.
+        let type_cmd = edit_type_command("meet-partition", .Length, 1_000_000)
+        let sdk_type = sdk_outcome(caps, doomed, type_cmd)
+        assert sdk_type.contains("agent position is outside the evaluated M2 building envelope")
+        let type_session = scarpa.spine.Session.open(caps, doomed)
+        match try { type_session.apply("adv8-agent-type", type_cmd)? } {
+            .Ok { .. } => assert false,
+            .Err(error) => assert scarpa.sdk.SdkError.describe(error) == sdk_type,
+        }
+        assert type_session.building == doomed
+        assert type_session.design_hash() == doomed.design_hash()
+        assert type_session.applied_count() == 0u64
+        // (b) move-instance meet-part-1-ground dy 5000000: same typed refusal.
+        let move_cmd = move_command("meet-part-1-ground", 0, 5_000_000, 0)
+        let sdk_move = sdk_outcome(caps, doomed, move_cmd)
+        assert sdk_move.contains("agent position is outside the evaluated M2 building envelope")
+        let move_session = scarpa.spine.Session.open(caps, doomed)
+        match try { move_session.apply("adv8-agent-move", move_cmd)? } {
+            .Ok { .. } => assert false,
+            .Err(error) => assert scarpa.sdk.SdkError.describe(error) == sdk_move,
+        }
+        assert move_session.building == doomed
+        assert move_session.design_hash() == doomed.design_hash()
+        assert move_session.applied_count() == 0u64
+        // 2. An agent that stays inside wall-s-ground (prism x 0..38000000,
+        //    y 0..300000, z 0..3300000; an external wall neither edit touches):
+        //    both paths accept, with the same building and digest, and the
+        //    session's graph is dropped (the stateless path runs).
+        let stays = with_authored_agent(building, "adv8-agent-ok", 1_000_000, 100_000, 1_000_000)?
+        let ok_sdk_type = scarpa.sdk.commit(caps, stays, type_cmd)?
+        let ok_type_session = scarpa.spine.Session.open(caps, stays)
+        let ok_type_record = ok_type_session.apply("adv8-agent-ok-type", type_cmd)?
+        assert ok_type_record.result_hash == ok_sdk_type.record.after_design_hash
+        assert ok_type_record.result_hash == ok_type_session.design_hash()
+        assert ok_type_session.building == ok_sdk_type.building
+        assert ok_type_record.result_hash != stays.design_hash()
+        assert !ok_type_session.graph.usable()
+        let ok_sdk_move = scarpa.sdk.commit(caps, stays, move_cmd)?
+        let ok_move_session = scarpa.spine.Session.open(caps, stays)
+        let ok_move_record = ok_move_session.apply("adv8-agent-ok-move", move_cmd)?
+        assert ok_move_record.result_hash == ok_sdk_move.record.after_design_hash
+        assert ok_move_record.result_hash == ok_move_session.design_hash()
+        assert ok_move_session.building == ok_sdk_move.building
+        assert ok_move_record.affected_ids == ok_sdk_move.record.affected_ids
+        // The same building without the agent stays on the fast graph path:
+        // the graph is kept and its digest is the new design hash (the full
+        // rebuild's), while the building with the agent went through the
+        // stateless path and dropped its graph.
+        let plain_session = scarpa.spine.Session.open(caps, building)
+        let plain_record = plain_session.apply("plain-type", type_cmd)?
+        assert plain_record.result_hash == scarpa.families.set_type_parameter(building, "meet-partition", .Length, 1_000_000)?.design_hash()
+        assert plain_session.graph.digest == plain_record.result_hash
+        assert plain_record.result_hash != ok_type_record.result_hash
+        // 3. Ports and relations share the same condition: prepare_* falls back
+        //    (the Session outcome equals sdk.commit's text for the ported
+        //    building; here both refuse the invalid port).
+        let ported = building.clone()
+        ported.entities.ports.push(scarpa.contracts.Port {
+            id: "adv8-port",
+            owner_id: "meet-part-1-ground",
+            kind: .Structural,
+            reference_face: .NegativeY,
+            position: scarpa.model.Point3 { x_um: 6_375_000, y_um: 300_000, z_um: 100_000 },
+            outward_normal: scarpa.contracts.face_normal(.NegativeY),
+            frame: scarpa.contracts.Frame.local_frame(),
+        })
+        let port_graph = scarpa.edit_graph.EditGraph.build(ported)
+        let port_type_plan = scarpa.edit_graph.prepare_type_edit(mut port_graph, ported, "meet-partition", scarpa.families.TypeParameter.Length, 1_000_000)?
+        assert port_type_plan.fallback
+        let port_move_plan = scarpa.edit_graph.prepare_move_edit(mut port_graph, ported, "meet-part-1-ground", 0, 5_000_000, 0)?
+        assert port_move_plan.fallback
+        let port_sdk = sdk_outcome(caps, ported, type_cmd)
+        let port_session = scarpa.spine.Session.open(caps, ported)
+        assert session_outcome(mut port_session, "adv8-port", type_cmd) == port_sdk
+        let related = building.clone()
+        related.entities.relations.push(scarpa.contracts.Relation { id: "adv8-rel", kind: .Connects, from_port: "adv8-port-a", to_port: "adv8-port-b" })
+        let rel_graph = scarpa.edit_graph.EditGraph.build(related)
+        let rel_type_plan = scarpa.edit_graph.prepare_type_edit(mut rel_graph, related, "meet-partition", scarpa.families.TypeParameter.Length, 1_000_000)?
+        assert rel_type_plan.fallback
+        let rel_move_plan = scarpa.edit_graph.prepare_move_edit(mut rel_graph, related, "meet-part-1-ground", 0, 5_000_000, 0)?
+        assert rel_move_plan.fallback
     }
 }

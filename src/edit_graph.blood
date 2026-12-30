@@ -61,14 +61,16 @@
 /// - When the fast path cannot prove the delta rules apply (a Room type or a
 ///   Room instance in the affected set, solver runs or source facts pinned to
 ///   the design hash, a row-count change, a changed row outside geometry /
-///   openings, a changed geometry row node count, or a building the graph
-///   could not be built for), `prepare_*` returns `fallback = true` and the
-///   Session runs the stateless `scarpa.sdk.commit` path instead: correctness
-///   first. An envelope-coupled affected assembly is not a fallback
-///   condition: the affected assemblies are the derived rows from
-///   `assembly_from_layers` (always `.FixedEnvelope`), so the condition
-///   cannot arise; `check_assembly_row` refuses such a row typed
-///   `.Unsupported` — a typed refusal, not a fallback.
+///   openings, a changed geometry row node count, a building that declares
+///   agents, ports or relations — their `validate_components` / relations
+///   checks read the changed geometry rows — or a building the graph could
+///   not be built for), `prepare_*` returns `fallback = true` and the Session
+///   runs the stateless `scarpa.sdk.commit` path instead: correctness first.
+///   An envelope-coupled affected assembly is not a fallback condition: the
+///   affected assemblies are the derived rows from `assembly_from_layers`
+///   (always `.FixedEnvelope`), so the condition cannot arise;
+///   `check_assembly_row` refuses such a row typed `.Unsupported` — a typed
+///   refusal, not a fallback.
 ///
 /// The stateless public path (`scarpa.sdk.preview` / `scarpa.sdk.commit`) is
 /// untouched: it remains the reference every graph-path result is tested
@@ -992,8 +994,14 @@ fn check_derived_geometry_metadata(component: scarpa.geometry.Component, max_nod
 ///   on the affected instance records run in `prepare_*` before the derive
 ///   (via `scarpa.families.validate_instances_at_indexed`).
 /// - budget positivity, datums, materials, site, index, entity ids/kernels,
-///   table ids, agents, custom: unchanged tables and rows — already valid on
-///   the input building, and no derived table changes id, order or count.
+///   table ids, custom: unchanged tables and rows — already valid on the
+///   input building, and no derived table changes id, order or count.
+///   The agent, port and relation checks of `validate_components` and
+///   `relations.validate` read the evaluated geometry rows an edit changes
+///   (agent position inside the evaluated building envelope, port frame
+///   against its owner's geometry frame), so they are not reproduced here: a
+///   building that declares any agent, port or relation takes the stateless
+///   path (`*_edit_head` sets `fallback = true` before anything is derived).
 /// - `validate_tables` kernel requirements for affected entities: the entity
 ///   rows are unchanged; `Store.require` on the building's store proves the
 ///   kernel registration and that every required component row exists at its
@@ -1017,7 +1025,9 @@ fn check_derived_geometry_metadata(component: scarpa.geometry.Component, max_nod
 ///   spaces, scenarios, solver runs and the level/grid reference loops read
 ///   ids, kinds, yaw frames, stacks and levels that neither edit kind changes;
 ///   the fallback conditions in `prepare_*` send any building with pinned
-///   solver runs or source facts, a Room type or Room instance, or a changed
+///   solver runs or source facts, a Room type or Room instance, a building
+///   that declares agents, ports or relations (their geometry-reading checks
+///   run only on the stateless path), or a changed
 ///   row outside geometry/openings (or a changed node count) to the legacy
 ///   validator instead.
 fn validate_delta(
@@ -1284,10 +1294,14 @@ fn type_edit_head(
     plan.before_value_um = scarpa.families.type_parameter_value(building.types[type_row], parameter)?
     let edited = scarpa.families.edit_type_parameter_record(building.types[type_row], parameter, value_um)?
     // Fallback pre-checks: a Room type (spaces validation), a building with
-    // solver runs pinned to the design hash, or a source-fact ledger.
+    // solver runs pinned to the design hash, a source-fact ledger, or a
+    // building that declares agents, ports or relations (their checks read
+    // the geometry rows an edit changes; `validate_delta` does not re-run
+    // them, so the stateless path validates).
     if edited is .Room { plan.fallback = true; return plan }
     if building.solver_runs.len() > 0u64 { plan.fallback = true; return plan }
     if building.source_facts.len() > 0u64 { plan.fallback = true; return plan }
+    if building.entities.agents.len() > 0u64 || building.entities.ports.len() > 0u64 || building.entities.relations.len() > 0u64 { plan.fallback = true; return plan }
     plan.new_type_record = .Some(edited)
     // Affected set: the edited type's instance node list, then the host group
     // of each of those instances; a host group is an opening and its host
@@ -1410,6 +1424,9 @@ fn move_edit_head(
     plan.after_z_um = scarpa.geometry.checked_add_um(before.z_um, dz_um)?
     if building.solver_runs.len() > 0u64 { plan.fallback = true; return plan }
     if building.source_facts.len() > 0u64 { plan.fallback = true; return plan }
+    // Agents, ports and relations: their checks read the changed geometry
+    // rows (see `type_edit_head`); the stateless path validates.
+    if building.entities.agents.len() > 0u64 || building.entities.ports.len() > 0u64 || building.entities.relations.len() > 0u64 { plan.fallback = true; return plan }
     let moved = building.instances[row].clone()
     moved.frame = scarpa.families.PlacementFrame {
         origin_um: scarpa.model.Point3 { x_um: plan.after_x_um, y_um: plan.after_y_um, z_um: plan.after_z_um },

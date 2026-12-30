@@ -86,14 +86,18 @@ path, and the measured numbers. The captain folds the final wording into
   - Fallback to the stateless path when the delta rules cannot be proven: a
     Room type edit or Room instance in the affected set, pinned solver runs or
     source facts, a row-count change, a changed row outside geometry/openings
-    in the full-derive mode, a changed geometry node count, or a building
-    whose derived tables are not the resolved shape (`valid = false`). An
+    in the full-derive mode, a changed geometry node count, a building with
+    declared agents, ports or relations — their checks
+    (`Store.validate_agent_position` over the evaluated geometry, the port
+    frame check, `relations.validate`) read the changed geometry rows, so such
+    a building takes the stateless validated path — or a building whose derived
+    tables are not the resolved shape (`valid = false`). An
     envelope-coupled affected assembly is not a fallback condition: the
     affected assemblies are the derived rows from `assembly_from_layers`
     (`src/families.blood` 715 in the merged tree), always `.FixedEnvelope`, so
-    the condition cannot arise; `check_assembly_row` (`src/edit_graph.blood`
-    932–934) refuses such a row typed `.Unsupported` — a typed refusal of a row
-    the derive cannot produce, not a fallback.
+    the condition cannot arise; `check_assembly_row` refuses such a row typed
+    `.Unsupported` — a typed refusal of a row the derive cannot produce, not a
+    fallback.
 - `src/families.blood`: additive `validate_instances_at_indexed` (the
   `check_instance_record` rules with `host_lookup: Map<str, u64>` instead of
   the linear host scan; `check_instance_record` now calls the shared
@@ -203,12 +207,18 @@ QUIET before and after every run, `gpu_use.ps1` exit 0):
   process from the views worker exited during the run): mixed p50 **13.7** /
   p95 **39.4** ms; edit-type p50 **34.0** / p95 **40.1**; move-instance p50
   **11.3** / p95 **13.7**; full-rebuild control p50 233.1 ms.
-- clean run 2 (cpu_load 3 % before, 0 % after): mixed p50 **12.5** / p95
+- clean run 2 (cpu_load 3 % before, 14 % after): mixed p50 **12.5** / p95
   **37.8** ms; edit-type p50 **33.6** / p95 **41.8**; move-instance p50 **10.3**
   / p95 **12.5**; control p50 228.6 ms.
 - clean run 3 (cpu_load 1 % before, 1 % after): mixed p50 **13.4** / p95
   **41.6** ms; edit-type p50 **33.7** / p95 **43.6**; move-instance p50 **11.7**
   / p95 **13.4**; control p50 235.9 ms.
+
+On the `blood_or_cohort_processes=1` counter in this block: it is the views
+worker's own targeted `blood test` finishing (recorded as 1 after runs 2 and 3
+and before run 1); no bench or harness ran concurrently with these runs, the
+counter never entered the measured process, and the GPU was QUIET before and
+after every run.
 
 Pass 4 against the RQ-083 targets: edit-type p95 40–44 ms (target ≤ 50 ms,
 comfortably under; p50 33–34 ms), move-instance p95 12–14 ms (target ≤ 20 ms),

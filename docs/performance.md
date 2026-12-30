@@ -858,12 +858,19 @@ first edit-type changes 9,542 instances, the final design is `35b6dcd368a4`.
 
 **One host's recording, not a benchmark claim**: the same Windows 11 host (AMD
 Ryzen 7 8845HS, **shared with other workers**). Every quiet run quoted here
-was taken with `gpu_use.ps1` reporting GPU QUIET before and after and CPU load
-≤ 6 % before and ≤ 4 % after; load-limited runs are labelled in the evidence files
+was taken with `gpu_use.ps1` reporting GPU QUIET before and after: the
+unified-tree runs read CPU load ≤ 6 % before and ≤ 4 % after, and the
+graph-branch clean retry runs 0–3 % before and 1–14 % after (one unrelated
+`blood` test process of the views worker was finishing beside them, not a
+bench or harness). Load-limited runs are labelled in the evidence files
 and are not used for these numbers. Fixture unchanged:
 `examples/spine/spine-10k.scarpa` (10,000 instances; `meet-partition` 9,542
 walls). Code: `feature/rq083-views` at `7535473` = merge `6d1bca3` of
-`feature/rq083-graph` (`8d1ac00`) into the views branch. Instruments:
+`feature/rq083-graph` (`8d1ac00`) into the views branch (later review fixes —
+the stateless-path fallback for a building that declares agents, ports or
+relations, and a comment-only header edit — leave every measured path
+unchanged: every fixture with declared instances has none of the three).
+Instruments:
 `bench … edits` (in-process `std.sys.Clock.now` around each
 `scarpa.spine.Session.apply`, no serialisation; full-rebuild control replays
 the same 20 edits through `set_type_parameter` / `move_instance` +
@@ -900,11 +907,15 @@ of the product.
   scanned**: an edit-type visits the edited type's instances and their host
   groups — **9,542 visited, 19,084 dependency reads**; a move visits one host
   group — **1 visited, 2 reads**; the instance declaration list is not
-  scanned. One O(n) pass remains inside the per-edit record validation:
+  scanned. Some O(n) work remains inside the per-edit record validation (the
+  measured validate-records line, 0.6–1.5 ms across the quiet runs):
   `validate_instances_at_indexed` reads the store entities table once
-  (10,000 rows on spine-10k) to rebuild the set of authored ids — it is
-  inside the validate-records line (0.6–0.9 ms), not the instance declaration
-  list, but not O(affected) either.
+  (10,000 rows on spine-10k) to rebuild the set of authored ids; every
+  edit-type clones the types table (`type_edit_types`, 39 rows) and every
+  move-instance clones the whole instance declaration list
+  (`validate_move_records` → `move_edit_instances`, 10,000 declarations).
+  None of that is the affected-set scan — the affected set is the graph's —
+  but it is not O(affected) either.
 - **Memoised design hash** (fingerprint JSON as cached per-row string pieces —
   119,701 pieces, plus the cached assembled byte buffer and its digest):
   after an edit only the changed rows are re-encoded (a full-derive edit
@@ -924,14 +935,18 @@ of the product.
   the loaded spike host, 26.9 ms in the frozen breakdown). When the delta
   rules cannot be proven — a Room type edit or Room instance in the affected
   set, pinned solver runs or source facts, a row-count change, a changed row
-  outside geometry/openings, a changed geometry node count or a building
-  whose derived tables are not the resolved shape — the Session falls back to
+  outside geometry/openings, a changed geometry node count, a building with
+  declared agents, ports or relations (their checks — `Store.validate_agent_position`
+  over the evaluated geometry, the port frame check, `relations.validate` —
+  read the changed geometry rows, so such a building takes the stateless
+  validated path) or a building whose derived tables are not the resolved
+  shape — the Session falls back to
   the stateless `scarpa.sdk.commit` path and drops the graph. An
   envelope-coupled affected assembly is not a fallback condition: the
   affected assemblies are the derived rows from `assembly_from_layers`
   (`src/families.blood` 715 in the merged tree), always `.FixedEnvelope`, so
-  the condition cannot arise; `check_assembly_row` (`src/edit_graph.blood`
-  932–934) refuses such a row typed `.Unsupported` instead — a typed refusal
+  the condition cannot arise; `check_assembly_row` refuses such a row typed
+  `.Unsupported` instead — a typed refusal
   of a row the derive cannot produce, not a fallback.
 - `src/edit_views.blood` (`scarpa.edit_views`): `ViewCache` for the seven
   affected views — `instance_views`, `instance_list`, `type_schedule`,
@@ -1031,10 +1046,10 @@ edit-type and after the last move-instance: `instance_views=yes
 instance_list=yes type_schedule=yes takeoff=yes materials=yes openings=yes
 spaces=yes all=yes`; `bench views-20 equality: all views equal from-scratch:
 yes`; cached digest matches session digest: yes. One `edit-type` views
-update: total 8.4–8.8 ms in the views-breakdown runs on the views branch
-(`96e5bc9`, `rq083-views-2026-12-30.txt`: classify 0.9, facts
-2.9, instance rows 1.7, takeoff 1.6, materials 1.4, spaces/openings/type
-schedule 0.0; about 0.3 µs per lean fact row). The earlier views-branch
+update: total 8.8 ms (one views-breakdown run on the views branch, `96e5bc9`,
+`rq083-views-2026-12-30.txt`: classify 0.9, facts 2.9, instance rows 1.7,
+takeoff 1.6, materials 1.4, spaces/openings/type schedule 0.0; about 0.3 µs
+per lean fact row). The earlier views-branch
 quiet runs before the merge (`rq083-views-2026-12-30.txt`, `96e5bc9`) read
 the same: edit-type p50 8.8–10.5 / p95 11.6–14.9 ms, move p50 0.8–0.9 / p95
 1.8–2.3 ms, `ViewCache.build` 1296–1435 ms.

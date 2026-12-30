@@ -350,12 +350,16 @@ command contract:
 - **Incremental evaluation (RQ-083).** `edit-type` and `move-instance` re-derive
   only the instances whose derived rows changed and validate only what can
   have changed, without scanning the instance declaration list or re-hashing
-  the whole model; the stateless `scarpa.sdk.commit` path is unchanged. One
-  O(n) pass remains inside the per-edit record validation:
+  the whole model; the stateless `scarpa.sdk.commit` path is unchanged. Some
+  O(n) work remains inside the per-edit record validation (the measured
+  validate-records line, 0.6–1.5 ms across the quiet runs):
   `validate_instances_at_indexed` reads the store entities table once (10,000
-  rows on `spine-10k`) to rebuild the set of authored ids — inside the
-  validate-records line (0.6–0.9 ms); it is not the instance declaration list,
-  but it is not O(affected) either.
+  rows on `spine-10k`) to rebuild the set of authored ids; every edit-type
+  clones the types table (`type_edit_types`, 39 rows) and every move-instance
+  clones the whole instance declaration list (`validate_move_records` →
+  `move_edit_instances`, 10,000 declarations). None of that is the affected-set
+  scan — the affected set is derived from the graph — but it is not O(affected)
+  either.
   - **Session-owned dependency graph** (`scarpa.edit_graph`, additive
     `Session.graph` field with the empty default): type nodes, instance nodes
     (declaration index), host-group nodes (an opening shares its host wall's
@@ -373,14 +377,18 @@ command contract:
     place of the whole-model `validate_building_after_family_edit`; an edit
     whose delta rules cannot be proven (a Room type or Room instance, pinned
     solver runs or source facts, a row-count change, a changed row outside
-    geometry/openings, a changed node count, an unresolved-shaped store)
-    falls back to the stateless SDK path and drops the graph. An
+    geometry/openings, a changed node count, a building with declared agents,
+    ports or relations — their checks (`Store.validate_agent_position` over
+    the evaluated geometry, the port frame check, `relations.validate`) read
+    the changed geometry rows, so such a building takes the stateless
+    validated path — or an unresolved-shaped store) falls back to the
+    stateless SDK path and drops the graph. An
     envelope-coupled affected assembly is not a fallback condition: the
     affected assemblies are the derived rows from `assembly_from_layers`
     (`src/families.blood` 715 in the merged tree), always `.FixedEnvelope`, so
-    the condition cannot arise; `check_assembly_row` (`src/edit_graph.blood`
-    932–934) refuses such a row typed `.Unsupported` instead — a typed refusal
-    of a row the derive cannot produce, not a fallback.
+    the condition cannot arise; `check_assembly_row` refuses such a row typed
+    `.Unsupported` instead — a typed refusal of a row the derive cannot
+    produce, not a fallback.
   - **Affected views** (`scarpa.edit_views`): `ViewCache` materialises the
     seven building-level views — `instance_views`, `instance_list`,
     `type_schedule`, `takeoff_schedule`, `materials_schedule`,

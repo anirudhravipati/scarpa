@@ -285,8 +285,9 @@ the final file above).
 
 `blood check` ok; `blood lint` over the files of this leg
 (`src/edit_views.blood`, `src/main.blood`, `tests/edit_views_tests.blood`)
-0 findings (the pre-existing findings in `edit_graph.blood` / `spine.blood` /
-`edit_graph_tests.blood` belong to the graph branch and were left untouched);
+0 findings (the whole tree at the final head reports 0 findings too; the
+earlier views-branch-only run saw findings in the pre-merge graph files, which
+the graph branch fixed before it merged);
 `blood build -o build\scarpa-spine.exe` ok; `blood test
 tests/edit_views_tests.blood --engine native` 6/6; no full `--all-reaching`
 run here (the captain coordinates the one full run team-wide).

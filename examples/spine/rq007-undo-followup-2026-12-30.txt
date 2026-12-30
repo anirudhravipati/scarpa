@@ -3,6 +3,7 @@ timestamp_local=2026-12-30 17:35:00 host=RAVIPATIANIRUDH branch=feature/rq083-vi
 exe=build\scarpa-spine.exe built from this worktree (merge of graph 8d1ac00 at 3ea4993 + views); fixture=examples\spine\spine-10k.scarpa
 instrument=in-process std.sys.Clock.now around Session.apply / Session.undo / Session.redo (bench undo, 10 rounds of move-instance scale-part-000001 dz +300000, round 0 warm-up, rounds 1-9 timed); host shared with other workers
 quiet criterion: cpu_load_pct before and after the run <= 25 and GPU quiet before and after; load-limited attempts are recorded and labelled
+note (disclosed after review): the run below recorded blood_processes=1 (cpu_load_pct 4 before / 0 after); that was a reviewer's test process finishing, not a bench or harness of ours, and this file's criterion has no 'no foreign blood process' clause (the views/edits evidence files do). The number stands: cpu_load_pct 4 -> 0, GPU QUIET before and after, exit_code 0.
 
 ## undo attempt 1
 cpu_load_pct=4 blood_processes=1
