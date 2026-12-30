@@ -1,0 +1,105 @@
+/// M-spine step 1: the committed 10,000-element fixture, its pins, and the two
+/// headline edits on it (move one wall, edit one type).
+///
+/// The fixture is generated (scripts/spine_fixture.py) from the committed
+/// families example and declares exactly 10,000 family instances. The SHA-256
+/// pins below are the file identity of the committed bytes: re-pin them with a
+/// note when the SCMB layout or the fixture changes deliberately.
+namespace scarpa.spine_tests
+
+const FIXTURE_SCARPA: str = "examples/spine/spine-10k.scarpa"
+const FIXTURE_JSON: str = "examples/spine/spine-10k.scarpa.json"
+const FIXTURE_SCARPA_SHA256: str = "80e94a34bcda1a02fc0720e4cad89695c2255dd45901ea30f738a7edbf3fe74e"
+const FIXTURE_JSON_SHA256: str = "ab14afe5d8fb6e9e7843ac2c0bfa6a9ce1fdb38b9dfe47be41d90d98f819f167"
+const FIXTURE_DIGEST: str = "357939064cd4"
+const MOVED_DIGEST: str = "4e7e849eda00"
+const EDITED_DIGEST: str = "35b6dcd368a4"
+const FIXTURE_INSTANCES: u64 = 10_000u64
+const MEET_PARTITION_INSTANCES: u64 = 9_542u64
+
+fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read(path)?
+}
+
+fn read_text(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+fn sha256_bytes_hex(bytes: [u8]) -> str {
+    let h = std.crypto.Sha256.new()
+    std.crypto.Sha256.update(mut h, bytes)
+    std.enc.hex_32(std.crypto.Sha256.finish(mut h))
+}
+
+fn load_binary(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, scarpa.model.ModelError } {
+    scarpa.model.Building.from_scmb(read_bytes(path)?.view_of())?
+}
+
+fn unknown_move_outcome(building: scarpa.model.Building) -> str {
+    let attempt: Result<scarpa.model.Building, scarpa.model.ModelError> = try {
+        scarpa.families.move_instance(building, "no-such-instance", 0, 0, 300000)?
+    }
+    match attempt {
+        .Ok { .. } => "ok",
+        .Err { error } => match error {
+            scarpa.model.ModelError.UnknownId { .. } => "unknown",
+            _ => "other",
+        },
+    }
+}
+
+test "M-spine 10k fixture: the committed binary and JSON match their SHA-256 pins and decode to the pinned design digest" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let scarpa_bytes = read_bytes(FIXTURE_SCARPA)?
+        let json_text = read_text(FIXTURE_JSON)?
+        assert sha256_bytes_hex(scarpa_bytes.view_of()) == FIXTURE_SCARPA_SHA256
+        assert scarpa.ifc.sha256_hex(json_text) == FIXTURE_JSON_SHA256
+        let building = load_binary(FIXTURE_SCARPA)?
+        assert building.instances.len() == FIXTURE_INSTANCES
+        assert building.entities.entities.len() == FIXTURE_INSTANCES
+        assert building.design_hash()[0..12].clone() == FIXTURE_DIGEST
+        assert scarpa.families.instance_count_of(building, "meet-partition") == MEET_PARTITION_INSTANCES
+        // The JSON authoring form loads the same model and encodes to the identical bytes.
+        let from_json = scarpa.model.Building.from_json(json_text)?
+        assert from_json == building
+        let encoded = from_json.to_scmb()?
+        assert std.bytes.eq(encoded.view_of(), scarpa_bytes.view_of())
+        // Re-encoding the decoded model is byte-identical too (canonical form).
+        let again = building.to_scmb()?
+        assert std.bytes.eq(again.view_of(), scarpa_bytes.view_of())
+    }
+}
+
+test "M-spine 10k fixture: move one wall and edit one type reach their pinned design digests and affect only what they name" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(FIXTURE_SCARPA)?
+        let moved = scarpa.families.move_instance(building, "scale-part-000001", 0, 0, 300000)?
+        assert moved.instances.len() == FIXTURE_INSTANCES
+        assert moved.design_hash()[0..12].clone() == MOVED_DIGEST
+        assert moved.design_hash() != building.design_hash()
+        // Only the named instance moved: every other instance keeps its frame.
+        for i in 0..building.instances.len() {
+            let before = building.instances[i]
+            let after = moved.instances[i]
+            if before.id == "scale-part-000001" {
+                assert after.frame.origin_um.z_um == before.frame.origin_um.z_um + 300000
+                assert after.frame.origin_um.x_um == before.frame.origin_um.x_um
+                assert after.frame.origin_um.y_um == before.frame.origin_um.y_um
+            } else {
+                assert after.frame == before.frame
+            }
+        }
+        // Negative control: an unknown instance id is refused by name.
+        assert unknown_move_outcome(building) == "unknown"
+        // Edit one type through the SDK: every instance of that type re-resolves,
+        // no other type's instances change, and the digest is pinned.
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let commit = scarpa.sdk.commit(caps, building, scarpa.sdk.Command.EditType {
+            edit: scarpa.sdk.EditType { type_id: "meet-partition", parameter: scarpa.families.TypeParameter.Length, value_um: 4_800_000 },
+        })?
+        assert commit.building.design_hash()[0..12].clone() == EDITED_DIGEST
+        assert commit.record.command == "edit-type"
+        assert commit.record.design_hash_changed
+        assert commit.building.instances.len() == FIXTURE_INSTANCES
+    }
+}

@@ -1,6 +1,6 @@
 Scarpa schedule — declared spaces (floor areas) [spaces]
 Building: ordinary-house — Two-storey house with garden room (authored synthetic example, not a surveyed building)
-Model: schema v6 | design 13be9e55ca69 | units: m, m2, m3 | values printed to 0.001
+Model: schema v7 | design 13be9e55ca69 | units: m, m2, m3 | values printed to 0.001
 Register: FACTS 0 / DERIVED 19 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
 Basis: floor area and floor perimeter are closed-form measurements of each space's authored 2D footprint profile; a declared space is not an inferred
 room. Spaces without a declared footprint report no area.

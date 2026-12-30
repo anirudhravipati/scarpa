@@ -1,0 +1,430 @@
+/// Native checks for the declared kernel boundary (docs/kernel-boundary.md):
+/// the generational shape handle rule (a fresh handle is live and its
+/// generation matches; reuse bumps the generation and a stale handle is
+/// refused typed), the `kernel_abi_version()` handshake verdict (a matching
+/// ABI is accepted carrying OCCT version and tolerance; a major mismatch and
+/// version or tolerance mismatches are refused typed naming both sides), the
+/// result hash (stable for the same input; changes with the OCCT version, the
+/// tolerance, the operation or the operands), and the `KRN1` tessellation
+/// header check (positive controls plus wrong magic, short buffer, version,
+/// flags, payload arithmetic and length refusals). No FFI is called here:
+/// these tests pin the declaration, not a link.
+///
+/// This file declares the same namespace as `src/kernel_boundary.blood` so it
+/// can call that module's package-local rules by their short names; nothing
+/// else in it is a declaration.
+namespace scarpa.kernel_boundary
+
+priv fn abi(abi_major: u16, abi_minor: u16, occt_version: str, manifold_version: str, fuzzy_tolerance_um: u64) -> KernelAbiVersion {
+    KernelAbiVersion {
+        abi_major: abi_major,
+        abi_minor: abi_minor,
+        occt_version: occt_version.clone(),
+        manifold_version: manifold_version.clone(),
+        fuzzy_tolerance_um: fuzzy_tolerance_um,
+    }
+}
+
+/// A well-formed KRN1 buffer for `vertex_count` vertices and `triangle_count`
+/// triangles, little-endian: the 40-byte header then a zero-filled payload.
+priv fn krn1_buffer(shape: ShapeHandle, vertex_count: u32, triangle_count: u32) -> Vec<u8> {
+    let payload = vertex_count.to_u64() * TESSELLATION_VERTEX_BYTES
+        + triangle_count.to_u64() * TESSELLATION_TRIANGLE_BYTES
+    let buf = std.bytes.Bytes.with_capacity(TESSELLATION_HEADER_BYTES + payload)
+    buf.push_u32_le(0x314E524Bu32) // "KRN1" little-endian (K = 0x4B, R = 0x52, N = 0x4E, 1 = 0x31)
+    buf.push_u16_le(TESSELLATION_FORMAT_VERSION)
+    buf.push_u16_le(0u16)
+    buf.push_u64_le(shape.index)
+    buf.push_u64_le(shape.generation)
+    buf.push_u32_le(vertex_count)
+    buf.push_u32_le(triangle_count)
+    buf.push_u64_le(payload)
+    let i: u64 = 0
+    while i < payload {
+        buf.push_byte(0u8)
+        i += 1u64
+    }
+    buf.into_vec()
+}
+
+priv fn copy_of(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in bytes { out.push(b) }
+    out
+}
+
+/// A copy of `bytes` with the byte at `at` replaced.
+priv fn patched(bytes: [u8], at: u64, value: u8) -> Vec<u8> {
+    let copy = copy_of(bytes)
+    std.bytes.set_byte(mut copy, at, value)
+    copy
+}
+
+/// A copy of `bytes` truncated to `length` bytes.
+priv fn truncated(bytes: [u8], length: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < length && i < bytes.len() {
+        out.push(bytes[i])
+        i += 1u64
+    }
+    out
+}
+
+/// A copy of `bytes` with one trailing byte appended.
+priv fn appended_byte(bytes: [u8], tail: u8) -> Vec<u8> {
+    let out = copy_of(bytes)
+    out.push(tail)
+    out
+}
+
+// ------------------------------------------------------- shape handles ------
+
+test "kernel boundary handle: a fresh handle is live and its generation matches its slot" {
+    let table = empty_shape_table()
+    let first = issue_shape(mut table)
+    assert first.index == 0u64
+    assert first.generation == 1u64
+    let attempt: Result<ShapeSlot, KernelBoundaryError> = try { resolve_shape(table, first)? }
+    match attempt {
+        .Ok(slot) => {
+            assert slot.live
+            assert slot.generation == first.generation
+            assert slot.generation == 1u64
+        },
+        .Err(_) => assert false,
+    }
+    // A second issue takes the next index at generation 1 and leaves the first live.
+    let second = issue_shape(mut table)
+    assert second.index == 1u64
+    assert second.generation == 1u64
+    let still: Result<ShapeSlot, KernelBoundaryError> = try { resolve_shape(table, first)? }
+    match still {
+        .Ok(slot) => assert slot.live && slot.generation == first.generation,
+        .Err(_) => assert false,
+    }
+}
+
+test "kernel boundary handle: reuse bumps the generation and a stale handle is refused typed" {
+    let table = empty_shape_table()
+    let old = issue_shape(mut table)
+    let released: Result<(), KernelBoundaryError> = try { release_shape(mut table, old)? }
+    match released {
+        .Ok(_) => {},
+        .Err(_) => assert false,
+    }
+    // While the slot is free the released handle is already stale (the release bumped the generation).
+    let freed_attempt: Result<ShapeSlot, KernelBoundaryError> = try { resolve_shape(table, old)? }
+    match freed_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .StaleShapeHandle { index, handle_generation, slot_generation } => {
+                assert index == 0u64
+                assert handle_generation == 1u64
+                assert slot_generation == 2u64
+            },
+            _ => assert false,
+        },
+    }
+    // The next issue reuses the index at the bumped generation; that handle is live.
+    let fresh = issue_shape(mut table)
+    assert fresh.index == old.index
+    assert fresh.generation == old.generation + 1u64
+    assert fresh.generation == 2u64
+    let live_attempt: Result<ShapeSlot, KernelBoundaryError> = try { resolve_shape(table, fresh)? }
+    match live_attempt {
+        .Ok(slot) => {
+            assert slot.live
+            assert slot.generation == fresh.generation
+        },
+        .Err(_) => assert false,
+    }
+    // The stale generation is still refused after the reuse, naming both generations.
+    let stale_attempt: Result<ShapeSlot, KernelBoundaryError> = try { resolve_shape(table, old)? }
+    match stale_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .StaleShapeHandle { index, handle_generation, slot_generation } => {
+                assert index == 0u64
+                assert handle_generation == old.generation
+                assert slot_generation == fresh.generation
+                assert handle_generation != slot_generation
+            },
+            _ => assert false,
+        },
+    }
+    // Releasing a stale handle is refused typed and leaves the live shape live.
+    let stale_release: Result<(), KernelBoundaryError> = try { release_shape(mut table, old)? }
+    match stale_release {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .StaleShapeHandle { index, handle_generation, slot_generation } => {
+                assert index == 0u64
+                assert handle_generation == 1u64
+                assert slot_generation == 2u64
+            },
+            _ => assert false,
+        },
+    }
+    let still_live: Result<ShapeSlot, KernelBoundaryError> = try { resolve_shape(table, fresh)? }
+    match still_live {
+        .Ok(slot) => assert slot.live && slot.generation == fresh.generation,
+        .Err(_) => assert false,
+    }
+    // An index never issued is refused typed as unknown.
+    let ghost = ShapeHandle { index: 7u64, generation: 1u64 }
+    let ghost_attempt: Result<ShapeSlot, KernelBoundaryError> = try { resolve_shape(table, ghost)? }
+    match ghost_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .UnknownShape { index } => assert index == 7u64,
+            _ => assert false,
+        },
+    }
+}
+
+// --------------------------------------------------------- the handshake ----
+
+test "kernel boundary handshake: a matching ABI is accepted carrying OCCT version and tolerance; mismatches are refused typed naming both sides" {
+    let good = abi(1u16, 0u16, "8.0.2", "4.0.0", DECLARED_FUZZY_TOLERANCE_UM)
+    let accepted: Result<KernelAbiVersion, KernelBoundaryError> = try { handshake_verdict(good)? }
+    match accepted {
+        .Ok(version) => {
+            assert version.abi_major == KERNEL_ABI_MAJOR
+            assert version.abi_minor == KERNEL_ABI_MINOR
+            assert version.occt_version == "8.0.2"
+            assert version.manifold_version == "4.0.0"
+            assert version.fuzzy_tolerance_um == DECLARED_FUZZY_TOLERANCE_UM
+        },
+        .Err(_) => assert false,
+    }
+    // A higher minor is backward compatible and is still accepted.
+    let newer_minor = abi(1u16, 4u16, "8.0.2", "4.0.0", 1u64)
+    let minor_ok: Result<KernelAbiVersion, KernelBoundaryError> = try { handshake_verdict(newer_minor)? }
+    match minor_ok {
+        .Ok(version) => assert version.abi_minor == 4u16,
+        .Err(_) => assert false,
+    }
+    // Major mismatch: refused typed, naming both ABI versions (major and minor each side).
+    let wrong_major = abi(2u16, 3u16, "8.0.2", "4.0.0", 1u64)
+    let major_attempt: Result<KernelAbiVersion, KernelBoundaryError> = try { handshake_verdict(wrong_major)? }
+    match major_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .AbiMajorMismatch { scarpa_major, scarpa_minor, kernel_major, kernel_minor } => {
+                assert scarpa_major == 1u16
+                assert scarpa_minor == 0u16
+                assert kernel_major == 2u16
+                assert kernel_minor == 3u16
+            },
+            _ => assert false,
+        },
+    }
+    // A different OCCT version names both versions.
+    let wrong_occt = abi(1u16, 0u16, "8.0.1", "4.0.0", 1u64)
+    let occt_attempt: Result<KernelAbiVersion, KernelBoundaryError> = try { handshake_verdict(wrong_occt)? }
+    match occt_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .OcctVersionMismatch { declared, reported } => {
+                assert declared == "8.0.2"
+                assert reported == "8.0.1"
+            },
+            _ => assert false,
+        },
+    }
+    // A different Manifold version names both versions.
+    let wrong_manifold = abi(1u16, 0u16, "8.0.2", "3.2.0", 1u64)
+    let manifold_attempt: Result<KernelAbiVersion, KernelBoundaryError> = try { handshake_verdict(wrong_manifold)? }
+    match manifold_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .ManifoldVersionMismatch { declared, reported } => {
+                assert declared == "4.0.0"
+                assert reported == "3.2.0"
+            },
+            _ => assert false,
+        },
+    }
+    // A different fuzzy tolerance names both values.
+    let wrong_tolerance = abi(1u16, 0u16, "8.0.2", "4.0.0", 2u64)
+    let tolerance_attempt: Result<KernelAbiVersion, KernelBoundaryError> = try { handshake_verdict(wrong_tolerance)? }
+    match tolerance_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .FuzzyToleranceMismatch { declared_um, reported_um } => {
+                assert declared_um == 1u64
+                assert reported_um == 2u64
+            },
+            _ => assert false,
+        },
+    }
+}
+
+// ---------------------------------------------------- the result hash -------
+
+test "kernel boundary result hash: stable for the same input, changes with the OCCT version, tolerance, operation or operands" {
+    let good = abi(1u16, 0u16, "8.0.2", "4.0.0", 1u64)
+    let operands: Vec<str> = ["operand-a", "operand-b"]
+    let base = result_hash(result_hash_input(good, KernelOperation.BooleanCut, operands))
+    assert base.len() == 64u64
+    // Same input, rebuilt from an equal handshake record: the same hash.
+    let again = result_hash(result_hash_input(abi(1u16, 0u16, "8.0.2", "4.0.0", 1u64), .BooleanCut, operands))
+    assert again == base
+    // The OCCT version changes the hash.
+    let by_occt = result_hash(result_hash_input(abi(1u16, 0u16, "8.0.3", "4.0.0", 1u64), .BooleanCut, operands))
+    assert by_occt != base
+    // The fuzzy tolerance changes the hash.
+    let by_tolerance = result_hash(result_hash_input(abi(1u16, 0u16, "8.0.2", "4.0.0", 2u64), .BooleanCut, operands))
+    assert by_tolerance != base
+    // The operation changes the hash.
+    let by_operation = result_hash(result_hash_input(good, .BooleanUnion, operands))
+    assert by_operation != base
+    // The operands change the hash, and their order matters.
+    let swapped: Vec<str> = ["operand-b", "operand-a"]
+    let by_swap = result_hash(result_hash_input(good, .BooleanCut, swapped))
+    assert by_swap != base
+    let other_operand: Vec<str> = ["operand-a", "operand-c"]
+    let by_operand = result_hash(result_hash_input(good, .BooleanCut, other_operand))
+    assert by_operand != base
+    // Every variant of the hash is distinct from every other one tried here.
+    assert by_occt != by_tolerance
+    assert by_tolerance != by_operation
+    assert by_operation != by_swap
+    assert by_swap != by_operand
+}
+
+// ---------------------------------------------------- KRN1 tessellation -----
+
+test "kernel boundary KRN1: a well-formed header passes; wrong magic, short buffer and broken fields are refused typed" {
+    let handle = ShapeHandle { index: 3u64, generation: 5u64 }
+    let good = krn1_buffer(handle, 4u32, 2u32)
+    let payload = 4u64 * TESSELLATION_VERTEX_BYTES + 2u64 * TESSELLATION_TRIANGLE_BYTES
+    assert payload == 120u64
+    assert good.len() == TESSELLATION_HEADER_BYTES + payload
+    let accepted: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(good)? }
+    match accepted {
+        .Ok(header) => {
+            assert header.shape.index == 3u64
+            assert header.shape.generation == 5u64
+            assert header.vertex_count == 4u32
+            assert header.triangle_count == 2u32
+            assert header.payload_bytes == 120u64
+        },
+        .Err(_) => assert false,
+    }
+    // A header with no vertices and no triangles is valid too (positive control).
+    let empty_tessellation = krn1_buffer(handle, 0u32, 0u32)
+    let empty_accepted: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(empty_tessellation)? }
+    match empty_accepted {
+        .Ok(header) => {
+            assert header.vertex_count == 0u32
+            assert header.triangle_count == 0u32
+            assert header.payload_bytes == 0u64
+            assert header.shape.index == 3u64
+        },
+        .Err(_) => assert false,
+    }
+    // Wrong magic: the first differing byte is named (1-based).
+    let bad_magic_first = patched(good, 0u64, 88u8)
+    let magic_first: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(bad_magic_first)? }
+    match magic_first {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .TessellationBadMagic { first_mismatch_byte } => assert first_mismatch_byte == 1u64,
+            _ => assert false,
+        },
+    }
+    let bad_magic_later = patched(good, 2u64, 88u8)
+    let magic_later: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(bad_magic_later)? }
+    match magic_later {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .TessellationBadMagic { first_mismatch_byte } => assert first_mismatch_byte == 3u64,
+            _ => assert false,
+        },
+    }
+    // Short buffers: fewer bytes than the header, and an empty buffer.
+    let short_header = truncated(good, 20u64)
+    let short_attempt: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(short_header)? }
+    match short_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .TessellationTooShort { have, need } => {
+                assert have == 20u64
+                assert need == TESSELLATION_HEADER_BYTES
+            },
+            _ => assert false,
+        },
+    }
+    let nothing: Vec<u8> = []
+    let empty_attempt: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(nothing)? }
+    match empty_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .TessellationTooShort { have, need } => {
+                assert have == 0u64
+                assert need == TESSELLATION_HEADER_BYTES
+            },
+            _ => assert false,
+        },
+    }
+    // A format version other than 1 is refused typed.
+    let bad_version = patched(good, 4u64, 2u8)
+    let version_attempt: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(bad_version)? }
+    match version_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .TessellationUnsupportedVersion { found } => assert found == 2u16,
+            _ => assert false,
+        },
+    }
+    // Non-zero flags are refused typed.
+    let bad_flags = patched(good, 6u64, 1u8)
+    let flags_attempt: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(bad_flags)? }
+    match flags_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .TessellationUnsupportedFlags { found } => assert found == 1u16,
+            _ => assert false,
+        },
+    }
+    // Payload bytes that disagree with the counts are refused typed.
+    let bad_payload = patched(good, 32u64, 0u8)
+    let payload_attempt: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(bad_payload)? }
+    match payload_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .TessellationPayloadMismatch { declared_bytes, computed_bytes } => {
+                assert declared_bytes == 0u64
+                assert computed_bytes == 120u64
+            },
+            _ => assert false,
+        },
+    }
+    // A buffer that stops inside the payload, and one with a trailing byte, are both refused typed.
+    let short_payload = truncated(good, 100u64)
+    let short_payload_attempt: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(short_payload)? }
+    match short_payload_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .TessellationLengthMismatch { declared_bytes, found_bytes } => {
+                assert declared_bytes == 160u64
+                assert found_bytes == 100u64
+            },
+            _ => assert false,
+        },
+    }
+    let trailing = appended_byte(good, 9u8)
+    let trailing_attempt: Result<TessellationHeader, KernelBoundaryError> = try { check_tessellation_header(trailing)? }
+    match trailing_attempt {
+        .Ok(_) => assert false,
+        .Err(error) => match error {
+            .TessellationLengthMismatch { declared_bytes, found_bytes } => {
+                assert declared_bytes == 160u64
+                assert found_bytes == 161u64
+            },
+            _ => assert false,
+        },
+    }
+}

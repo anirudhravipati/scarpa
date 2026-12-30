@@ -1,0 +1,307 @@
+/// M-spine step 4: incremental evaluation (RQ-083), undo and redo by named
+/// edit (RQ-007) and the change record (RQ-023).
+///
+/// The incremental paths are tested against the full rebuild bit for bit on
+/// the committed 10,000-instance fixture and on the small families example,
+/// together with the exact affected-instance list (an override shields, a
+/// host wall follows its opening). The named-edit session is tested for
+/// byte-identical undo/redo, conflicts that leave the session unchanged, and
+/// the stale-cache and divergence controls. The change record is tested for
+/// its exact fields, canonical args text and deterministic error hash.
+namespace scarpa.spine_edit_tests
+
+const SMALL_SCARPA: str = "examples/office-archetype-families.scarpa"
+const FIXTURE_SCARPA: str = "examples/spine/spine-10k.scarpa"
+const FIXTURE_DIGEST: str = "357939064cd4"
+const MOVED_DIGEST: str = "4e7e849eda00"
+const EDITED_DIGEST: str = "35b6dcd368a4"
+
+fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.read(path)?
+}
+
+fn load_binary(path: str) -> scarpa.model.Building needs { std.sys.Fs } fails { std.sys.IoError, scarpa.model.ModelError } {
+    scarpa.model.Building.from_scmb(read_bytes(path)?.view_of())?
+}
+
+fn has_id(ids: [str], wanted: str) -> bool {
+    for id in ids {
+        if id == wanted { return true }
+    }
+    false
+}
+
+fn incremental_type_outcome(building: scarpa.model.Building) -> str {
+    let attempt: Result<(scarpa.model.Building, Vec<str>), scarpa.model.ModelError> = try {
+        scarpa.families.apply_type_parameter_incremental(building, "no-such-type", scarpa.families.TypeParameter.Length, 4_000_000)?
+    }
+    match attempt {
+        .Ok { .. } => "ok",
+        .Err { error } => match error {
+            .UnknownId { kind, id } => if kind == "type" && id == "no-such-type" { "unknown" } else { "other" },
+            _ => "other",
+        },
+    }
+}
+
+fn incremental_move_outcome(building: scarpa.model.Building) -> str {
+    let attempt: Result<(scarpa.model.Building, Vec<str>), scarpa.model.ModelError> = try {
+        scarpa.families.apply_move_instance_incremental(building, "no-such-instance", 0, 0, 300_000)?
+    }
+    match attempt {
+        .Ok { .. } => "ok",
+        .Err { error } => match error {
+            .UnknownId { kind, id } => if kind == "instance" && id == "no-such-instance" { "unknown" } else { "other" },
+            _ => "other",
+        },
+    }
+}
+
+test "RQ-083 incremental family edits return the full rebuild's building and the exact affected instance ids" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(FIXTURE_SCARPA)?
+        // One type edit through the incremental path equals the full rebuild.
+        let (type_candidate, type_affected) = scarpa.families.apply_type_parameter_incremental(building, "meet-partition", scarpa.families.TypeParameter.Length, 4_800_000)?
+        let type_full = scarpa.families.set_type_parameter(building, "meet-partition", scarpa.families.TypeParameter.Length, 4_800_000)?
+        assert type_candidate == type_full
+        assert type_candidate.design_hash()[0..12].clone() == EDITED_DIGEST
+        assert type_affected.len() == 9_542u64
+        assert type_affected == scarpa.families.changed_instance_ids(building, type_full)
+        let sorted_ids = type_affected.clone()
+        sorted_ids.sort()
+        assert sorted_ids == type_affected
+        // One instance move through the incremental path equals the full rebuild.
+        let (move_candidate, move_affected) = scarpa.families.apply_move_instance_incremental(building, "scale-part-000001", 0, 0, 300_000)?
+        let move_full = scarpa.families.move_instance(building, "scale-part-000001", 0, 0, 300_000)?
+        assert move_candidate == move_full
+        assert move_candidate.design_hash()[0..12].clone() == MOVED_DIGEST
+        assert move_affected == ["scale-part-000001"]
+        // A zero offset changes nothing and lists no affected instance.
+        let (same, same_affected) = scarpa.families.apply_move_instance_incremental(building, "scale-part-000001", 0, 0, 0)?
+        assert same == building
+        assert same_affected.len() == 0u64
+        // Negative controls: an unknown id is refused typed by both paths.
+        assert incremental_type_outcome(building) == "unknown"
+        assert incremental_move_outcome(building) == "unknown"
+    }
+}
+
+test "RQ-083 a type edit names only the instances whose derived rows changed: an override shields, a host wall follows its opening" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(SMALL_SCARPA)?
+        // ribbon-window declares width 34 m; win-band-sw and win-band-se override
+        // width with 12 m of their own, so a type width edit leaves them (and
+        // their host wall-s-ground) unchanged. Every other ribbon-window changes
+        // and so does the wall that hosts it.
+        let (candidate, affected) = scarpa.families.apply_type_parameter_incremental(building, "ribbon-window", scarpa.families.TypeParameter.Width, 33_000_000)?
+        let full = scarpa.families.set_type_parameter(building, "ribbon-window", scarpa.families.TypeParameter.Width, 33_000_000)?
+        assert candidate == full
+        assert affected == scarpa.families.changed_instance_ids(building, full)
+        assert !has_id(affected, "win-band-sw")
+        assert !has_id(affected, "win-band-se")
+        assert !has_id(affected, "wall-s-ground")
+        assert has_id(affected, "win-band-n-G")
+        assert has_id(affected, "wall-n-ground")
+        assert has_id(affected, "win-band-s-L1")
+        assert has_id(affected, "wall-s-l1")
+        assert affected.len() == 26u64
+    }
+}
+
+test "RQ-007 named edits undo and redo to the byte-identical design hash and conflicts change nothing" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let original_bytes = read_bytes(SMALL_SCARPA)?
+        let building = scarpa.model.Building.from_scmb(original_bytes.view_of())?
+        let original_hash = building.design_hash()
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let session = scarpa.spine.Session.open(caps, building)
+        assert session.design_hash() == original_hash
+        assert session.applied_count() == 0u64 && session.redo_count() == 0u64
+        // 1. Apply a named move; the record names the edit and the moved instance.
+        let move_cmd = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "meet-part-1-ground", dx_um: 250_000i64, dy_um: 0, dz_um: 0 } }
+        let moved_full = scarpa.families.move_instance(building, "meet-part-1-ground", 250_000, 0, 0)?
+        let moved_record = session.apply("shift-partition", move_cmd)?
+        assert moved_record.command == "move-instance"
+        assert moved_record.args == "instance_id=meet-part-1-ground;dx_um=250000;dy_um=0;dz_um=0"
+        assert moved_record.base_hash == original_hash
+        assert moved_record.result_hash == session.design_hash()
+        assert moved_record.result_hash != original_hash
+        assert moved_record.affected_ids == scarpa.families.changed_instance_ids(building, moved_full)
+        assert has_id(moved_record.affected_ids, "meet-part-1-ground")
+        assert session.building == moved_full
+        assert session.applied_count() == 1u64 && session.redo_count() == 0u64
+        match session.record("shift-partition") {
+            .Some(record) => assert record == moved_record,
+            .None => assert false,
+        }
+        // Duplicate edit names are refused typed and change nothing.
+        match try { session.apply("shift-partition", move_cmd)? } {
+            .Err(scarpa.sdk.SdkError.InvalidCommand { detail, .. }) => assert detail.contains("already used"),
+            _ => assert false,
+        }
+        assert session.design_hash() == moved_record.result_hash
+        // 2. Undo by name restores the byte-identical design hash and file bytes.
+        let undone = session.undo("shift-partition")?
+        assert undone.command == "move-instance"
+        assert undone.base_hash == moved_record.result_hash
+        assert undone.result_hash == original_hash
+        assert session.design_hash() == original_hash
+        assert session.building == building
+        assert std.bytes.eq(session.building.to_scmb()?.view_of(), original_bytes.view_of())
+        assert session.applied_count() == 0u64 && session.redo_count() == 1u64
+        // 3. Undoing the same edit twice is a typed conflict and changes nothing.
+        match try { session.undo("shift-partition")? } {
+            .Err(scarpa.sdk.SdkError.UndoConflict { detail, .. }) => assert detail.contains("already undone"),
+            _ => assert false,
+        }
+        assert session.design_hash() == original_hash
+        assert session.applied_count() == 0u64 && session.redo_count() == 1u64
+        // 4. Redo re-applies the forward command and returns to the moved hash.
+        let redone = session.redo("shift-partition")?
+        assert redone.base_hash == original_hash
+        assert redone.result_hash == moved_record.result_hash
+        assert session.design_hash() == moved_record.result_hash
+        assert session.building == moved_full
+        assert session.applied_count() == 1u64 && session.redo_count() == 0u64
+        match try { session.redo("shift-partition")? } {
+            .Err(scarpa.sdk.SdkError.UndoConflict { detail, .. }) => assert detail.contains("already applied"),
+            _ => assert false,
+        }
+        // 5. A named type edit undoes and redoes the same way.
+        let type_cmd = scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: "meet-partition", parameter: scarpa.families.TypeParameter.Length, value_um: 4_800_000i64 } }
+        let widened_full = scarpa.families.set_type_parameter(moved_full, "meet-partition", scarpa.families.TypeParameter.Length, 4_800_000)?
+        let widened_record = session.apply("widen-meet", type_cmd)?
+        assert widened_record.command == "edit-type"
+        assert widened_record.args == "type_id=meet-partition;parameter=length;value_um=4800000"
+        assert widened_record.base_hash == moved_record.result_hash
+        assert widened_record.result_hash == widened_full.design_hash()
+        assert widened_record.result_hash != widened_record.base_hash
+        assert widened_record.affected_ids == scarpa.families.changed_instance_ids(moved_full, widened_full)
+        assert widened_record.affected_ids.len() == 21u64
+        let unwidened = session.undo("widen-meet")?
+        assert unwidened.result_hash == moved_record.result_hash
+        assert session.design_hash() == moved_record.result_hash
+        assert session.building == moved_full
+        let rewidened = session.redo("widen-meet")?
+        assert rewidened.result_hash == widened_record.result_hash
+        assert session.building == widened_full
+        // 6. An edit overtaken by a later edit is a typed conflict; the later edit
+        //    undoes first, and only then does the earlier one.
+        let move_a = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "meet-part-1-ground", dx_um: 100_000i64, dy_um: 0, dz_um: 0 } }
+        let move_b = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "meet-part-2-ground", dx_um: 100_000i64, dy_um: 0, dz_um: 0 } }
+        let record_a = session.apply("move-a", move_a)?
+        let record_b = session.apply("move-b", move_b)?
+        assert session.applied_count() == 4u64 && session.redo_count() == 0u64
+        match try { session.undo("move-a")? } {
+            .Err(scarpa.sdk.SdkError.UndoConflict { detail, .. }) => assert detail.contains("intervenes"),
+            _ => assert false,
+        }
+        match try { session.undo("widen-meet")? } {
+            .Err(scarpa.sdk.SdkError.UndoConflict { detail, .. }) => assert detail.contains("intervenes"),
+            _ => assert false,
+        }
+        assert session.design_hash() == record_b.result_hash
+        assert session.applied_count() == 4u64
+        let undone_b = session.undo("move-b")?
+        assert undone_b.result_hash == record_a.result_hash
+        let undone_a = session.undo("move-a")?
+        assert undone_a.result_hash == widened_record.result_hash
+        assert session.design_hash() == widened_record.result_hash
+        assert session.building == widened_full
+        // 7. A new edit after undo starts a new branch: the redo tail is dropped.
+        let rename_cmd = scarpa.sdk.Command.RenameBuilding { edit: scarpa.sdk.RenameBuilding { new_name: "Office Spine" } }
+        let renamed = session.apply("rename", rename_cmd)?
+        assert renamed.command == "rename-building"
+        assert renamed.args == "new_name=Office Spine"
+        assert renamed.affected_ids.len() == 0u64
+        assert renamed.result_hash != renamed.base_hash
+        assert session.applied_count() == 3u64 && session.redo_count() == 0u64
+        match session.record("move-a") {
+            .Some(_) => assert false,
+            .None => {},
+        }
+        let unrenamed = session.undo("rename")?
+        assert unrenamed.result_hash == widened_record.result_hash
+        assert session.building == widened_full
+        assert session.applied_count() == 2u64 && session.redo_count() == 1u64
+        // 8. Unknown names are typed conflicts.
+        match try { session.undo("no-such-edit")? } {
+            .Err(scarpa.sdk.SdkError.UndoConflict { detail, .. }) => assert detail.contains("no edit named"),
+            _ => assert false,
+        }
+        match try { session.redo("no-such-edit")? } {
+            .Err(scarpa.sdk.SdkError.UndoConflict { detail, .. }) => assert detail.contains("no edit named"),
+            _ => assert false,
+        }
+        // 9. Control: a session whose cached hash no longer matches its building
+        //    is flagged stale and refuses the edit.
+        let stale = scarpa.spine.Session { caps: caps, building: session.building.clone(), current_hash: "0000000000000000", entries: [], applied: 0u64 }
+        let stale_cmd = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "meet-part-1-ground", dx_um: 100_000i64, dy_um: 0, dz_um: 0 } }
+        match try { stale.apply("stale-edit", stale_cmd)? } {
+            .Err(scarpa.sdk.SdkError.InvalidCommand { detail, .. }) => assert detail.contains("stale"),
+            _ => assert false,
+        }
+        assert stale.design_hash() == "0000000000000000"
+        assert stale.applied_count() == 0u64
+        // 10. Control: an undo applied to a building other than the edit's own
+        //     result is flagged divergent and changes nothing.
+        let other = scarpa.families.move_instance(session.building, "meet-part-3-ground", 0, 0, 300_000)?
+        let diverged = scarpa.spine.Session { caps: caps, building: other.clone(), current_hash: session.design_hash(), entries: session.entries.clone(), applied: session.applied }
+        match try { diverged.undo("widen-meet")? } {
+            .Err(scarpa.sdk.SdkError.UndoConflict { detail, .. }) => assert detail.contains("expected"),
+            _ => assert false,
+        }
+        assert diverged.design_hash() == session.design_hash()
+        assert diverged.building == other
+        assert diverged.applied_count() == 2u64
+    }
+}
+
+test "RQ-023 a change record carries command, canonical args, base and result hash and the exact affected ids; a failed edit gets a deterministic error record" {
+    provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
+        let building = load_binary(SMALL_SCARPA)?
+        let base = building.design_hash()
+        let caps = scarpa.sdk.Capabilities.committing(building.budget)
+        let command = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "meet-part-1-ground", dx_um: 0, dy_um: 0, dz_um: 300_000i64 } }
+        let result = scarpa.sdk.commit(caps, building, command)?
+        let record = scarpa.spine.change_record(command, result.record)
+        assert record.command == "move-instance"
+        assert record.args == "instance_id=meet-part-1-ground;dx_um=0;dy_um=0;dz_um=300000"
+        assert record.base_hash == base
+        assert record.result_hash == result.building.design_hash()
+        assert record.base_hash != record.result_hash
+        assert record.affected_ids == scarpa.families.changed_instance_ids(building, result.building)
+        assert has_id(record.affected_ids, "meet-part-1-ground")
+        let line = record.evidence_line()
+        let joined = std.text.join(record.affected_ids, ",")
+        assert line == "change-record command=move-instance; args=instance_id=meet-part-1-ground;dx_um=0;dy_um=0;dz_um=300000; base_hash=${record.base_hash}; result_hash=${record.result_hash}; affected_ids=${joined}"
+        // A no-op edit keeps the design hash and names no affected instance.
+        let noop_cmd = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "meet-part-1-ground", dx_um: 0, dy_um: 0, dz_um: 0 } }
+        let noop = scarpa.sdk.commit(caps, building, noop_cmd)?
+        let noop_record = scarpa.spine.change_record(noop_cmd, noop.record)
+        assert noop_record.base_hash == base
+        assert noop_record.result_hash == base
+        assert noop_record.affected_ids.len() == 0u64
+        // A failed edit is refused typed and gets a deterministic error record:
+        // base_hash of the model it was applied to, a blake3 hash of the typed
+        // error text as result_hash, and no affected ids.
+        let bad = scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: "no-such-type", parameter: scarpa.families.TypeParameter.Length, value_um: 4_000_000i64 } }
+        match try { scarpa.sdk.commit(caps, building, bad)? } {
+            .Err(scarpa.sdk.SdkError.Model { error: cause }) => match cause {
+                .UnknownId { kind, id } => assert kind == "type" && id == "no-such-type",
+                _ => assert false,
+            },
+            _ => assert false,
+        }
+        let failure = scarpa.sdk.SdkError.Model { error: scarpa.model.ModelError.UnknownId { kind: "type", id: "no-such-type" } }
+        let error_record = scarpa.spine.error_record(base, bad, failure)
+        assert error_record.command == "edit-type"
+        assert error_record.args == "type_id=no-such-type;parameter=length;value_um=4000000"
+        assert error_record.base_hash == base
+        assert error_record.affected_ids.len() == 0u64
+        assert error_record.result_hash != base
+        let error_again = scarpa.spine.error_record(base, bad, failure)
+        assert error_again.result_hash == error_record.result_hash
+        assert error_record.evidence_line().contains("change-record command=edit-type; args=type_id=no-such-type;parameter=length;value_um=4000000; base_hash=${base}; result_hash=${error_record.result_hash}; affected_ids=")
+    }
+}

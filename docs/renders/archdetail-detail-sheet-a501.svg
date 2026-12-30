@@ -760,7 +760,7 @@
 <text x="286.00" y="69.35" font-size="2.5" fill="#1B222A">archdetail-detail — External wall, flat roof and ground slab junction with a window -</text>
 <text x="286.00" y="72.75" font-size="2.5" fill="#1B222A">authored nominal detail (ArchDetail minimum-viability benchmark; not a survey)</text>
 <text x="286.00" y="84.03" font-size="2.5" fill="#4B5560">Model</text>
-<text x="286.00" y="87.43" font-size="2.5" fill="#1B222A">schema v6 | design ff82289109f3 | units: m, m2, m3 | nominal source, not a surveyed</text>
+<text x="286.00" y="87.43" font-size="2.5" fill="#1B222A">schema v7 | design ff82289109f3 | units: m, m2, m3 | nominal source, not a surveyed</text>
 <text x="286.00" y="90.83" font-size="2.5" fill="#1B222A">building</text>
 <text x="286.00" y="102.11" font-size="2.5" fill="#4B5560">Scales</text>
 <text x="286.00" y="105.51" font-size="2.5" fill="#1B222A">exact scale 1:10 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>

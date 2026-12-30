@@ -224,16 +224,17 @@ test "density and classification are additive schema-v6 fields: pre-Phase-7 dige
         let wave = load(WAVE_JSON)?
         assert wave.design_hash()[0..12].clone() == "7577213a4a30"
         // No pre-Phase-7 material carries the new keys, on disk or after a
-        // save round trip: the committed JSON is exactly the generator output.
+        // save round trip. The committed JSON fixtures stay schema 6 (the
+        // migration sources); a model exports schema 7, differing only in that leaf.
         let office_text = std.sys.Fs.read_text(OFFICE_JSON)?
         assert !office_text.contains("density_kg_m3") && !office_text.contains("classification")
-        assert office.to_json()? == office_text
+        assert office.to_json()? == std.text.replace(office_text, "\"schema_version\": 6,", "\"schema_version\": 7,")
         let house_text = std.sys.Fs.read_text(HOUSE_JSON)?
         assert !house_text.contains("density_kg_m3") && !house_text.contains("classification")
-        assert house.to_json()? == house_text
+        assert house.to_json()? == std.text.replace(house_text, "\"schema_version\": 6,", "\"schema_version\": 7,")
         let families_text = std.sys.Fs.read_text(FAMILIES_JSON)?
         assert !families_text.contains("density_kg_m3")
-        assert families.to_json()? == families_text
+        assert families.to_json()? == std.text.replace(families_text, "\"schema_version\": 6,", "\"schema_version\": 7,")
         // Density is omitted when absent and present when declared, and a
         // declared density changes the design hash (materials are declared).
         assert wall.materials[0].density_kg_m3 is .None
@@ -672,7 +673,7 @@ test "families type-target edit-layer: external-wall wool 75 -> 100 mm moves 14 
         // The unedited fixture keeps a968fd79f198 and its committed bytes.
         let reloaded = load(FAMILIES_JSON)?
         assert reloaded.design_hash()[0..12].clone() == "a968fd79f198"
-        assert reloaded.to_json()? == std.sys.Fs.read_text(FAMILIES_JSON)?
+        assert reloaded.to_json()? == std.text.replace(std.sys.Fs.read_text(FAMILIES_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,")
     }
 }
 
@@ -695,7 +696,7 @@ test "families type-target edit-layer CLI: external-wall edit twice is byte-iden
         let fam_c = std.sys.Fs.read("build/phase7-fam-edited-c.scarpa")?
         assert std.bytes.eq(fam_a.view_of(), fam_c.view_of())
         // The committed families fixture is untouched.
-        assert load(FAMILIES_JSON)?.to_json()? == std.sys.Fs.read_text(FAMILIES_JSON)?
+        assert load(FAMILIES_JSON)?.to_json()? == std.text.replace(std.sys.Fs.read_text(FAMILIES_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,")
     }
 }
 
@@ -1123,9 +1124,9 @@ test "committed Phase 7 artifacts are byte-identical to regeneration; existing f
         let families = load(FAMILIES_JSON)?
         // The materials fixture is the generator output; the edited fixture
         // is the external-wall wool 75 -> 100 mm edit of it.
-        assert scarpa.examples.office_archetype_families_materials()?.to_json()? == std.sys.Fs.read_text(MATERIALS_JSON)?
+        assert scarpa.examples.office_archetype_families_materials()?.to_json()? == std.text.replace(std.sys.Fs.read_text(MATERIALS_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,")
         let edit_of_materials = scarpa.assemblies.set_layer_thickness(materials, "external-wall", 1, 100_000)?
-        assert edit_of_materials.to_json()? == std.sys.Fs.read_text(MATERIALS_EDITED_JSON)?
+        assert edit_of_materials.to_json()? == std.text.replace(std.sys.Fs.read_text(MATERIALS_EDITED_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,")
         assert edited.design_hash()[0..12].clone() == "b2d33cbd2e55"
         let prefix = "office-archetype-families-materials"
         let edited_prefix = "office-archetype-families-materials-edited"
@@ -1164,7 +1165,7 @@ test "committed Phase 7 artifacts are byte-identical to regeneration; existing f
         // The existing families fixture, its digest and its committed
         // artifacts are unchanged by Phase 7.
         assert families.design_hash()[0..12].clone() == "a968fd79f198"
-        assert std.sys.Fs.read_text(FAMILIES_JSON)? == scarpa.examples.office_archetype_families()?.to_json()?
+        assert std.text.replace(std.sys.Fs.read_text(FAMILIES_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,") == scarpa.examples.office_archetype_families()?.to_json()?
         assert std.sys.Fs.read_text("docs/renders/office-archetype-families-sheet-a101.svg")? == scarpa.sheet.render_sheet(families, families_sheet_a101_spec())?.svg
         assert std.sys.Fs.read_text("docs/schedules/office-archetype-families-types.txt")? == scarpa.schedules.render_schedule_text(families, .Types)?
         assert std.sys.Fs.read_text("docs/schedules/office-archetype-families-takeoff.txt")? == scarpa.schedules.render_schedule_text(families, .Takeoff)?

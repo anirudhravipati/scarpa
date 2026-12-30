@@ -1,17 +1,33 @@
 /// SCMB v1 — the authored Scarpa model file: a flat, typed, Scarpa-owned
 /// binary envelope (docs/scmb-format.md is the byte-level spec).
 ///
-/// Layout (little-endian, packed, no padding):
+/// Layout (little-endian, packed, no padding, schema 7):
 ///   header   32 bytes: magic "SCMB" | format_version u16 = 1 |
-///            schema_version u16 = 6 | flags u16 = 0 | header_size u16 = 32 |
+///            schema_version u16 = 7 | flags u16 = 0 | header_size u16 = 32 |
 ///            payload_length u32 | CRC-32C checksum u32 over the payload |
-///            section_count u32 = 20 | file_length u64;
-///   table    20 x 12 bytes: { id u16, flags u16, offset u32, length u32 },
+///            section_count u32 = 22 | file_length u64;
+///   table    22 x 12 bytes: { id u16, flags u16, offset u32, length u32 },
 ///            absolute offsets, contiguous sections in ascending id order;
 ///   payload  section 1 the string table (count u32, n+1 u32 offsets, UTF-8
-///            blob; index 0 = ""), then sections 2..20: one per declared
-///            `Building` field in declared order (the derived `Store.index`
-///            tables are not stored; the decoder rebuilds them).
+///            blob; index 0 = ""), then sections 2..22 in the explicit
+///            schema-7 layout (section ids are never renumbered):
+///              2..13, 18..20  the declared `Building` fields that held those
+///                             ids in schema 6 (the derived `Store.index`
+///                             tables are not stored; the decoder rebuilds
+///                             them);
+///              14..17         retired `dimensions`, `view_markers`,
+///                             `door_swings`, `leaders`: present in the
+///                             section table for id stability, always empty
+///                             (count 0);
+///              21 annotations the keyed store of the four annotation kinds
+///                             (`AnnotationRecord`: dimensions, then
+///                             view_markers, then door_swings, then leaders,
+///                             each list in declared order);
+///              22 identity    the computed identity ledger
+///                             (`IdentityRecord`: every authored-store
+///                             entity in store order, then every annotation
+///                             record id in section-21 order, with the
+///                             AUTHORED/IMPORTED/ANNOTATION flags).
 ///
 /// Payload values (schema-fixed, no keys): declared field order; u8/bool one
 /// byte; u64 minimal LEB128; i64 zigzag minimal LEB128; f64 IEEE-754
@@ -26,21 +42,38 @@
 ///
 /// The same Building always encodes to the same bytes: encode(decode(x)) == x
 /// is enforced on read (string table first-use order, minimal varints,
-/// +0.0-only zeros, canonical section table).
+/// +0.0-only zeros, canonical section table, canonical annotation record
+/// order and the exact computed identity ledger).
+///
+/// Schema dispatch: a schema-7 file is read here; a schema 2..6 file is read
+/// by the frozen schema-6 reader `scarpa.scmb_v6.decode_building_v6` and then
+/// migrated by `scarpa.model.migrate_v6_to_v7`; a schema newer than 7 is
+/// `Unsupported`.
 namespace scarpa.scmb
 
 pub const MAGIC: str = "SCMB"
 pub const FORMAT_VERSION: u16 = 1
-pub const SCHEMA_VERSION: u16 = 6
+pub const SCHEMA_VERSION: u16 = 7
 pub const HEADER_BYTES: u16 = 32
 pub const SECTION_ENTRY_BYTES: u32 = 12
-/// Section 1 is the string table; sections 2..20 are the 19 declared
-/// `Building` fields in declared order (see docs/scmb-format.md).
-pub const SECTION_COUNT: u32 = 20
+/// Section 1 is the string table; sections 2..22 are the schema-7 layout:
+/// sections 2..20 keep their schema-6 ids (14..17 retired and always empty),
+/// section 21 is `annotations`, section 22 is `identity` (docs/scmb-format.md).
+pub const SECTION_COUNT: u32 = 22
 pub const STRING_TABLE_SECTION: u16 = 1
 /// Declared maximum file size (256 MiB): checked from the header before any
 /// value is decoded.
 pub const MAX_FILE_BYTES: u64 = 268_435_456
+
+/// The schema-7 `identity` bitset (`IdentityFlags.bits`): AUTHORED is a
+/// declared entity in the authored store (section 6); INSTANCE_DERIVED is a
+/// resolved family-instance element (generated on load, never serialized);
+/// IMPORTED marks the authored entities of a model carrying `import_source`;
+/// ANNOTATION marks an annotation id from section 21.
+pub const AUTHORED: u8 = 1u8
+pub const INSTANCE_DERIVED: u8 = 2u8
+pub const IMPORTED: u8 = 4u8
+pub const ANNOTATION: u8 = 8u8
 
 @derive(std.Eq, Copy, std.Show)
 pub enum ModelFileKind {
@@ -82,15 +115,161 @@ pub fn section_label(id: u16) -> str {
         11u16 => "section 11 (levels)",
         12u16 => "section 12 (grids)",
         13u16 => "section 13 (source_facts)",
-        14u16 => "section 14 (dimensions)",
-        15u16 => "section 15 (view_markers)",
-        16u16 => "section 16 (door_swings)",
-        17u16 => "section 17 (leaders)",
+        14u16 => "section 14 (dimensions, retired)",
+        15u16 => "section 15 (view_markers, retired)",
+        16u16 => "section 16 (door_swings, retired)",
+        17u16 => "section 17 (leaders, retired)",
         18u16 => "section 18 (types)",
         19u16 => "section 19 (instances)",
         20u16 => "section 20 (import_source)",
+        21u16 => "section 21 (annotations)",
+        22u16 => "section 22 (identity)",
         _ => "section $id",
     }
+}
+
+/// One record of the schema-7 `annotations` section (section 21): the keyed
+/// store of the four author-declared drawing annotation kinds. `id` is the
+/// record key: the spec's `id` for a dimension, view marker or leader, and
+/// the spec's `opening_id` for a door swing (a swing is anchored to its
+/// opening and carries no separate id). The writer emits the records in the
+/// declared field order: every dimension, then every view marker, then every
+/// door swing, then every leader, each list in its declared order; the reader
+/// refuses any other order and any record key that differs from its spec.
+@derive(std.Eq)
+pub struct AnnotationRecord {
+    pub id: str,
+    pub kind: AnnotationKind,
+}
+
+/// The annotation shape of one `AnnotationRecord`: one variant per declared
+/// annotation kind, in the declared annotation order (Dimension = tag 0,
+/// ViewMarker = 1, DoorSwing = 2, Leader = 3), carrying the full spec.
+@derive(std.Eq)
+pub enum AnnotationKind {
+    Dimension { spec: scarpa.annotations.DimensionSpec },
+    ViewMarker { spec: scarpa.annotations.ViewMarkerSpec },
+    DoorSwing { spec: scarpa.annotations.DoorSwingSpec },
+    Leader { spec: scarpa.annotations.LeaderSpec },
+}
+
+/// One record of the schema-7 `identity` section (section 22): the identity
+/// ledger of a declared model — every authored-store entity id in store
+/// order, then every annotation record id in section-21 order, with the
+/// identity flags of each. The writer computes the ledger; the reader
+/// refuses any id, order or flags that differ from the computed one.
+@derive(std.Eq)
+pub struct IdentityRecord {
+    pub element_id: str,
+    pub flags: IdentityFlags,
+}
+
+/// The identity flags of one `identity` record: a u8 bitset with the named
+/// bits AUTHORED (1), INSTANCE_DERIVED (2), IMPORTED (4) and ANNOTATION (8).
+@derive(std.Eq, Copy)
+pub struct IdentityFlags {
+    pub bits: u8,
+}
+
+/// The section-21 record view of a building's declared annotations:
+/// dimensions in declared order, then view_markers, door_swings, leaders,
+/// each in declared order; each record's `id` is its key (a door swing's key
+/// is its `opening_id`). This is the one canonical record order: the encoder
+/// writes it and the decoder refuses any other.
+pub fn annotation_records(building: scarpa.model.Building) -> Vec<AnnotationRecord> {
+    let out: Vec<AnnotationRecord> = []
+    for spec in building.dimensions {
+        out.push(AnnotationRecord { id: spec.id.clone(), kind: .Dimension { spec: spec.clone() } })
+    }
+    for spec in building.view_markers {
+        out.push(AnnotationRecord { id: spec.id.clone(), kind: .ViewMarker { spec: spec.clone() } })
+    }
+    for spec in building.door_swings {
+        out.push(AnnotationRecord { id: spec.opening_id.clone(), kind: .DoorSwing { spec: spec.clone() } })
+    }
+    for spec in building.leaders {
+        out.push(AnnotationRecord { id: spec.id.clone(), kind: .Leader { spec: spec.clone() } })
+    }
+    out
+}
+
+/// Scatter section-21 records back into the typed Building annotation fields
+/// in file order, enforcing the canonical order (every Dimension, then
+/// ViewMarker, then DoorSwing, then Leader) and the record key: `id` must
+/// equal the spec's id (the opening_id for a door swing).
+fn scatter_annotations(records: Vec<AnnotationRecord>) -> (Vec<scarpa.annotations.DimensionSpec>, Vec<scarpa.annotations.ViewMarkerSpec>, Vec<scarpa.annotations.DoorSwingSpec>, Vec<scarpa.annotations.LeaderSpec>) fails { scarpa.model.ModelError } {
+    let dimensions: Vec<scarpa.annotations.DimensionSpec> = []
+    let view_markers: Vec<scarpa.annotations.ViewMarkerSpec> = []
+    let door_swings: Vec<scarpa.annotations.DoorSwingSpec> = []
+    let leaders: Vec<scarpa.annotations.LeaderSpec> = []
+    let last_kind: u8 = 0u8
+    let position: u64 = 0u64
+    for record in records {
+        let found: u8 = match record.kind {
+            .Dimension { spec } => {
+                if last_kind > 0u8 {
+                    fail .InvalidModel { detail: "SCMB section 21 (annotations) record $position: Dimension ${record.id} appears after another annotation kind; records are ordered dimensions, view_markers, door_swings, leaders" }
+                }
+                if record.id != spec.id {
+                    fail .InvalidModel { detail: "SCMB section 21 (annotations) record $position: record id \"${record.id}\" differs from its dimension id \"${spec.id}\"" }
+                }
+                dimensions.push(spec.clone())
+                0u8
+            },
+            .ViewMarker { spec } => {
+                if last_kind > 1u8 {
+                    fail .InvalidModel { detail: "SCMB section 21 (annotations) record $position: ViewMarker ${record.id} appears after another annotation kind; records are ordered dimensions, view_markers, door_swings, leaders" }
+                }
+                if record.id != spec.id {
+                    fail .InvalidModel { detail: "SCMB section 21 (annotations) record $position: record id \"${record.id}\" differs from its view marker id \"${spec.id}\"" }
+                }
+                view_markers.push(spec.clone())
+                1u8
+            },
+            .DoorSwing { spec } => {
+                if last_kind > 2u8 {
+                    fail .InvalidModel { detail: "SCMB section 21 (annotations) record $position: DoorSwing ${record.id} appears after another annotation kind; records are ordered dimensions, view_markers, door_swings, leaders" }
+                }
+                if record.id != spec.opening_id {
+                    fail .InvalidModel { detail: "SCMB section 21 (annotations) record $position: record id \"${record.id}\" differs from its door swing opening_id \"${spec.opening_id}\"" }
+                }
+                door_swings.push(spec.clone())
+                2u8
+            },
+            .Leader { spec } => {
+                if record.id != spec.id {
+                    fail .InvalidModel { detail: "SCMB section 21 (annotations) record $position: record id \"${record.id}\" differs from its leader id \"${spec.id}\"" }
+                }
+                leaders.push(spec.clone())
+                3u8
+            },
+        }
+        last_kind = found
+        position += 1u64
+    }
+    (dimensions, view_markers, door_swings, leaders)
+}
+
+/// The schema-7 `identity` ledger of a building, in its declared deterministic
+/// order: every authored-store entity in store order (the declared projection
+/// — instance-derived entries are generated by resolution and never
+/// serialized, exactly as the encoder projects them), then every annotation
+/// record id in section-21 order. Flags: AUTHORED for every authored entity and
+/// ANNOTATION for every annotation id; OR IMPORTED on both when the model
+/// carries an `import_source` (building-level provenance). INSTANCE_DERIVED is
+/// never written (the bit names the resolved-only derivation that is
+/// regenerated on load and never serialized).
+pub fn identity_records(building: scarpa.model.Building) -> Vec<IdentityRecord> {
+    let out: Vec<IdentityRecord> = []
+    let declared = scarpa.families.declared_store(building)
+    let provenance: u8 = if building.import_source.is_some() { IMPORTED } else { 0u8 }
+    for entity in declared.entities {
+        out.push(IdentityRecord { element_id: entity.id.clone(), flags: IdentityFlags { bits: AUTHORED | provenance } })
+    }
+    for record in annotation_records(building) {
+        out.push(IdentityRecord { element_id: record.id.clone(), flags: IdentityFlags { bits: ANNOTATION | provenance } })
+    }
+    out
 }
 
 fn header_err(at: u64, detail: str) -> scarpa.model.ModelError {
@@ -211,11 +390,12 @@ fn build_string_table(strings: Vec<str>) -> Vec<u8> {
     st.into_vec()
 }
 
-/// Encode a validated building as canonical SCMB v1 bytes: validate first
-/// (typed refusal, nothing written), write the declared projection (the
+/// Encode a validated building as canonical SCMB v1 schema-7 bytes: validate
+/// first (typed refusal, nothing written), write the declared projection (the
 /// instance-derived store entries are generated by resolution and never
 /// written, exactly as the JSON projection omits them), then assemble the
-/// header, the section table, the string table and the 19 field sections.
+/// header, the section table, the string table and the 22 sections (sections
+/// 2..20 field/retired types, section 21 annotations, section 22 identity).
 /// The same Building always produces the same bytes.
 pub fn encode_building(building: scarpa.model.Building) -> Vec<u8> fails { scarpa.model.ModelError } {
     building.validate()?
@@ -242,7 +422,7 @@ pub fn encode_building(building: scarpa.model.Building) -> Vec<u8> fails { scarp
         fail .InvalidModel { detail: "SCMB encode: the model is $file_length bytes, above the SCMB v1 maximum of $MAX_FILE_BYTES bytes" }
     }
 
-    // Section table: absolute offsets, contiguous, ascending ids 1..20.
+    // Section table: absolute offsets, contiguous, ascending ids 1..22.
     let table = std.bytes.Bytes.with_capacity(table_bytes)
     table.push_u16_le(1u16)
     table.push_u16_le(0u16)
@@ -440,6 +620,19 @@ fn string_err(at: u64, detail: str) -> scarpa.model.ModelError {
     .InvalidModel { detail: "SCMB section 1 (string table) at byte $at: $detail" }
 }
 
+/// A retired schema-7 section (ids 14..17) stays in the section table for id
+/// stability and must encode as the empty vector: count 0 and nothing after.
+/// Any other content — an item list or trailing bytes — is refused typed, so
+/// no annotation payload can hide in a retired section.
+fn expect_retired_empty(mut d: Dec, id: u16) -> () fails { scarpa.model.ModelError } {
+    let at = d.pos
+    let n = d.get_u64("retired section item count")?
+    if n != 0u64 {
+        fail d.err_at(at, "section is retired in schema 7 and must be empty; found $n item(s) — annotations are stored in section 21 (annotations)")
+    }
+    d.finish_section()?
+}
+
 /// Parse the string table section: count u32 (n >= 1), n+1 u32 offsets, the
 /// UTF-8 blob. offsets[0] = 0 and offsets[1] = 0 (index 0 is ""); every later
 /// string is non-empty (strictly increasing offsets); no two indices hold the
@@ -506,18 +699,22 @@ fn decode_string_table(bytes: [u8], offset: u64, length: u64) -> Vec<str> fails 
     strings
 }
 
-/// Decode an SCMB v1 file into a validated `Building`. Refusals are typed and
-/// never return a partial or defaulted model: bad magic is
+/// Decode an SCMB v1 file into a validated `Building` (schema 7). Refusals
+/// are typed and never return a partial or defaulted model: bad magic is
 /// `not a Scarpa model file`; a newer format or schema version, a nonzero
 /// section flag or an unknown section id is `Unsupported`; truncation,
 /// trailing bytes, a checksum mismatch, a corrupt section table or string
 /// table, an unknown tag, an overlong varint, an out-of-range index and a
 /// non-finite or -0.0 float are `InvalidModel` naming the section and byte
-/// offset. SCMB v1 begins at schema_version 6: older models arrive as legacy
-/// JSON and migrate to it through the JSON reader. The decoder's
-/// schema_version 2..5 branch is a relabel test of the same v6 payload (it
-/// runs the same typed migration functions, never through JSON); no writer
-/// emits schema_version below 6.
+/// offset. A schema-7 file is read here: the retired sections 14..17 must be
+/// empty (`InvalidModel` otherwise), section 21 `annotations` scatters into
+/// the typed `Building` fields in canonical record order (dimensions,
+/// view_markers, door_swings, leaders, each record key checked against its
+/// spec), and section 22 `identity` must equal the exact computed ledger
+/// (ids, order, flags). A schema 2..6 file is read by the frozen schema-6
+/// decoder `scarpa.scmb_v6.decode_building_v6` and then migrated by
+/// `scarpa.model.migrate_v6_to_v7`; schema 1 is the legacy JSON shape
+/// (`Unsupported`); a schema newer than 7 is `Unsupported`.
 pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.model.ModelError } {
     let length = bytes.len()
     if length < 4u64 || bytes[0] != 83u8 || bytes[1] != 67u8 || bytes[2] != 77u8 || bytes[3] != 66u8 {
@@ -529,8 +726,15 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
     if length > MAX_FILE_BYTES {
         fail .Unsupported { feature: "SCMB file size", detail: "the file is $length bytes, above the SCMB v1 maximum of $MAX_FILE_BYTES bytes" }
     }
-    let format_version = std.bytes.load_u16_le(bytes, 4u64)
     let schema_version = std.bytes.load_u16_le(bytes, 6u64)
+    // Schema 2..6 files are read by the frozen schema-6 reader and then
+    // migrated. It repeats the header checks with the schema-6 layout (20
+    // sections, ids 1..20) and returns a validated schema-6 Building.
+    if schema_version >= 2u16 && schema_version <= 6u16 {
+        let older = scarpa.scmb_v6.decode_building_v6(bytes)?
+        return scarpa.model.migrate_v6_to_v7(older)?
+    }
+    let format_version = std.bytes.load_u16_le(bytes, 4u64)
     let flags = std.bytes.load_u16_le(bytes, 8u64)
     let header_size = std.bytes.load_u16_le(bytes, 10u64)
     let payload_length = std.bytes.load_u32_le(bytes, 12u64)
@@ -575,7 +779,7 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
         fail header_err(20u64, "section_count $section_count does not fit in the $payload_length-byte payload")
     }
     if section_count < SECTION_COUNT {
-        fail header_err(20u64, "section_count $section_count: expected $SECTION_COUNT sections (ids 1..20), found $section_count — a required section is missing")
+        fail header_err(20u64, "section_count $section_count: expected $SECTION_COUNT sections (ids 1..22), found $section_count — a required section is missing")
     }
     let computed = std.hash.crc32c(bytes[header_size.to_u64()..file_length])
     if computed != checksum {
@@ -583,7 +787,7 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
     }
 
     // The section table: 12-byte entries { id u16, flags u16, offset u32,
-    // length u32 }, absolute offsets, ids 1..20 ascending, contiguous.
+    // length u32 }, absolute offsets, ids 1..22 ascending, contiguous.
     let table_end = header_size.to_u64() + section_count.to_u64() * SECTION_ENTRY_BYTES.to_u64()
     let sec_offsets: Vec<u64> = []
     let sec_lengths: Vec<u64> = []
@@ -596,11 +800,11 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
         let offset = std.bytes.load_u32_le(bytes, at + 4u64)
         let slength = std.bytes.load_u32_le(bytes, at + 8u64)
         let want_id = (i + 1u32).to_u16()
+        if id > SECTION_COUNT.to_u16() {
+            fail .Unsupported { feature: "SCMB section", detail: "unknown section id $id in format_version 1 (sections are 1..22)" }
+        }
         if id != want_id {
-            if id > SECTION_COUNT.to_u16() {
-                fail .Unsupported { feature: "SCMB section", detail: "unknown section id $id in format_version 1 (sections are 1..20)" }
-            }
-            fail .InvalidModel { detail: "SCMB section table at byte $at: ids must be 1..20 in ascending order without gaps; expected $want_id, found $id" }
+            fail .InvalidModel { detail: "SCMB section table at byte $at: ids must be 1..22 in ascending order without gaps; expected $want_id, found $id" }
         }
         if sflags != 0u16 {
             fail .InvalidModel { detail: "SCMB section $id at byte $at: section flags must be 0 in format_version 1, found $sflags" }
@@ -618,7 +822,7 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
         i += 1u32
     }
     if section_count != SECTION_COUNT {
-        fail .InvalidModel { detail: "SCMB section table at byte ${header_size.to_u64() + 20u64}: expected $SECTION_COUNT sections (ids 1..20), found $section_count — a required section is missing" }
+        fail .InvalidModel { detail: "SCMB section table at byte ${header_size.to_u64() + 20u64}: expected $SECTION_COUNT sections (ids 1..22), found $section_count — a required section is missing" }
     }
     if expected_offset != file_length {
         fail .InvalidModel { detail: "SCMB section table: the last section ends at byte $expected_offset but file_length is $file_length (trailing bytes)" }
@@ -679,20 +883,16 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
     d.finish_section()?
 
     d.enter(sec_offsets[13], sec_lengths[13], 14u16)
-    let dimensions = dec_f_dimensions(mut d)?
-    d.finish_section()?
+    expect_retired_empty(mut d, 14u16)?
 
     d.enter(sec_offsets[14], sec_lengths[14], 15u16)
-    let view_markers = dec_f_view_markers(mut d)?
-    d.finish_section()?
+    expect_retired_empty(mut d, 15u16)?
 
     d.enter(sec_offsets[15], sec_lengths[15], 16u16)
-    let door_swings = dec_f_door_swings(mut d)?
-    d.finish_section()?
+    expect_retired_empty(mut d, 16u16)?
 
     d.enter(sec_offsets[16], sec_lengths[16], 17u16)
-    let leaders = dec_f_leaders(mut d)?
-    d.finish_section()?
+    expect_retired_empty(mut d, 17u16)?
 
     d.enter(sec_offsets[17], sec_lengths[17], 18u16)
     let types = dec_f_types(mut d)?
@@ -706,11 +906,21 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
     let import_source = dec_f_import_source(mut d)?
     d.finish_section()?
 
+    d.enter(sec_offsets[20], sec_lengths[20], 21u16)
+    let annotation_list = dec_f_annotations(mut d)?
+    d.finish_section()?
+
+    d.enter(sec_offsets[21], sec_lengths[21], 22u16)
+    let identity = dec_f_identity(mut d)?
+    d.finish_section()?
+
     // Canonical form: every string in the table is used, in first-use order.
     if d.next_first_use != d.strings.len() {
         let used = d.next_first_use - 1u64
         fail .InvalidModel { detail: "SCMB section 1 (string table) at byte ${sec_offsets[0]}: ${d.strings.len()} strings are listed but only $used are referenced (first-use order, no unused strings)" }
     }
+
+    let (dimensions, view_markers, door_swings, leaders) = scatter_annotations(annotation_list)?
 
     let staged = scarpa.model.Building {
         schema_version: schema_version.to_u64(),
@@ -734,38 +944,39 @@ pub fn decode_building(bytes: [u8]) -> scarpa.model.Building fails { scarpa.mode
         import_source: import_source,
     }
 
-    let current: scarpa.model.Building = if schema_version == SCHEMA_VERSION {
-        staged
-    } else if schema_version == 5u16 {
-        scarpa.model.migrate_v5_to_v6(staged)?
-    } else if schema_version == 4u16 {
-        let v5 = scarpa.model.migrate_v4_to_v5(staged)?
-        scarpa.model.migrate_v5_to_v6(v5)?
-    } else if schema_version == 3u16 {
-        let v4 = scarpa.model.migrate_v3_to_v4(staged)?
-        let v5 = scarpa.model.migrate_v4_to_v5(v4)?
-        scarpa.model.migrate_v5_to_v6(v5)?
-    } else {
-        let v3 = scarpa.model.migrate_v2_to_v3(staged)?
-        let v4 = scarpa.model.migrate_v3_to_v4(v3)?
-        let v5 = scarpa.model.migrate_v4_to_v5(v4)?
-        scarpa.model.migrate_v5_to_v6(v5)?
-    }
-
-    // A declared v6 model never carries resolved instance-derived entries:
-    // they are rebuilt from the declarations on load. A hand-written marker
-    // in the sections is refused typed rather than stripped silently (the
-    // same rule as the JSON reader).
-    if schema_version == SCHEMA_VERSION {
-        for entity in current.entities.entities {
-            if entity.family_instance_id is .Some(_) {
-                fail .InvalidModel { detail: "declared model carries the instance-derived marker on entity ${entity.id}; instance-derived elements are generated by resolution and are never part of a declared model" }
-            }
+    // A declared schema-7 model never carries resolved instance-derived
+    // entries: they are rebuilt from the declarations on load. A hand-written
+    // marker in the sections is refused typed rather than stripped silently
+    // (the same rule as the JSON reader).
+    for entity in staged.entities.entities {
+        if entity.family_instance_id is .Some(_) {
+            fail .InvalidModel { detail: "declared model carries the instance-derived marker on entity ${entity.id}; instance-derived elements are generated by resolution and are never part of a declared model" }
         }
     }
 
-    let resolved = scarpa.families.resolve(move current)?
+    let resolved = scarpa.families.resolve(move staged)?
     resolved.entities.reindex()?
+
+    // Section 22 must equal the computed identity ledger exactly: ids, order
+    // and flags (every authored-store entity in store order, then every
+    // annotation id in section-21 order).
+    let expected_identity = identity_records(resolved)
+    if identity.len() != expected_identity.len() {
+        fail .InvalidModel { detail: "SCMB section 22 (identity): the section lists ${identity.len()} record(s) but the model declares ${expected_identity.len()} identity record(s) (every authored-store entity in store order, then every annotation id in section-21 order)" }
+    }
+    let k: u64 = 0u64
+    while k < identity.len() {
+        let got = identity[k]
+        let want = expected_identity[k]
+        if got.element_id != want.element_id {
+            fail .InvalidModel { detail: "SCMB section 22 (identity) record $k: element_id \"${got.element_id}\" does not match the declared identity order (expected \"${want.element_id}\")" }
+        }
+        if got.flags.bits != want.flags.bits {
+            fail .InvalidModel { detail: "SCMB section 22 (identity) record $k (${want.element_id}): flags ${got.flags.bits} do not match the computed identity flags ${want.flags.bits} (AUTHORED ${AUTHORED}, INSTANCE_DERIVED ${INSTANCE_DERIVED}, IMPORTED ${IMPORTED}, ANNOTATION ${ANNOTATION})" }
+        }
+        k += 1u64
+    }
+
     resolved.validate()?
     resolved
 }

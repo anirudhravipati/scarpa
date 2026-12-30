@@ -199,6 +199,9 @@ priv fn usage() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     emit_line("    PANEL: VIEW[@<scale_denominator>] (default 100 = 1:100) or schedule:spaces|openings|takeoff|types|instances|materials")?
     emit_line("  scarpa edit-type BUILDING TYPE_ID PARAMETER VALUE_UM OUT.scarpa  edit one family type parameter and re-resolve every instance")?
     emit_line("    PARAMETER: length|width|depth|height|sill (integer micrometres; types/instances are schema v6)")?
+    emit_line("  scarpa move-instance BUILDING INSTANCE_ID DX_UM DY_UM DZ_UM OUT.scarpa  move one family instance's placement frame and re-resolve")?
+    emit_line("  scarpa open BUILDING                   read and validate a model, print one register line")?
+    emit_line("  scarpa bench BUILDING WORKLOAD ...     in-process timing: open | edit-type TYPE_ID PARAM VALUE_UM | move-instance ID DX DY DZ | breakdown TYPE_ID PARAM VALUE_UM | undo | edits")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX thickness VALUE_UM OUT.scarpa   set one coupled layer thickness (micrometres) and move its geometry")?
     emit_line("  scarpa edit-layer BUILDING TARGET_ID LAYER_INDEX material MATERIAL_ID OUT.scarpa   swap one coupled layer material")?
     emit_line("    TARGET_ID: a wall/column/slab type id (every instance re-resolves) or an authored EnvelopeCoupled element id")?
@@ -713,6 +716,370 @@ fn edit_type_command(arguments: Vec<str>, parameter: scarpa.families.TypeParamet
     }
 }
 
+/// `move-instance` v1 through the public SDK command: translate one declared
+/// family instance's placement frame by an exact integer-micrometre offset
+/// (the "move one wall" edit), re-resolve through the validated candidate and
+/// save the declared projection. Nothing is written on a typed failure.
+fn move_instance_command(arguments: Vec<str>, dx_um: i64, dy_um: i64, dz_um: i64) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let out_path = arguments[6].clone()
+    let instance_id = arguments[2].clone()
+    let building = document_input("move-instance", path)?
+    let caps = scarpa.sdk.Capabilities.committing(building.budget)
+    let command = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: instance_id.clone(), dx_um: dx_um, dy_um: dy_um, dz_um: dz_um } }
+    let attempt = try { scarpa.sdk.commit(caps, building, command)? }
+    match attempt {
+        .Ok(result) => {
+            let before_origin = scarpa.model.Point3 { x_um: 0i64, y_um: 0i64, z_um: 0i64 }
+            let after_origin = scarpa.model.Point3 { x_um: 0i64, y_um: 0i64, z_um: 0i64 }
+            match result.record.detail {
+                .MoveInstance { before_origin: before, after_origin: after, .. } => {
+                    before_origin = before
+                    after_origin = after
+                },
+                _ => {},
+            }
+            write_model(out_path, result.building)?
+            emit_line("Moved ${result.building.id}: instance ${instance_id} by (${dx_um}, ${dy_um}, ${dz_um}) um; origin (${before_origin.x_um}, ${before_origin.y_um}, ${before_origin.z_um}) -> (${after_origin.x_um}, ${after_origin.y_um}, ${after_origin.z_um}); design ${hash12(result.record.before_design_hash)} -> ${hash12(result.record.after_design_hash)}; wrote ${out_path}")?
+        },
+        .Err(error) => fail_document("move-instance", path, sdk_error_model(error))?,
+    }
+}
+
+/// `open` v1: read, validate and report one register line about a model — the
+/// spine harness's "open" workload with no per-element report.
+fn open_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let building = document_input("open", arguments[1])?
+    emit_line("Opened ${building.id}: ${building.instances.len()} declared instances; ${building.entities.entities.len()} entities; design ${hash12(building.design_hash())}")?
+}
+
+fn bench_tenths(ns: u64) -> str {
+    let tenths = ns / 100_000u64
+    let whole = tenths / 10u64
+    let frac = tenths % 10u64
+    "${whole}.${frac}"
+}
+
+/// The breakdown instrument: one edit-type commit split into its four phases
+/// (design hash of the input, the incremental family re-evaluation, the
+/// targeted validation, design hash of the candidate), each timed once
+/// in-process with the monotonic clock. Prints one line per phase; it exists
+/// so a claim about where the 10k edit spends its time names an instrument.
+fn bench_breakdown(building: scarpa.model.Building, type_id: str, parameter: scarpa.families.TypeParameter, value_um: i64) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let t0 = std.sys.Clock.now()
+    let before = building.design_hash()
+    let t1 = std.sys.Clock.now()
+    let (candidate, affected) = scarpa.families.apply_type_parameter_incremental(building, type_id, parameter, value_um)?
+    let t2 = std.sys.Clock.now()
+    scarpa.model.validate_building_after_family_edit(candidate)?
+    let t3 = std.sys.Clock.now()
+    let after = candidate.design_hash()
+    let t4 = std.sys.Clock.now()
+    // Control: the full rebuild of the same edit is the same building, and its
+    // time is the line the incremental path is compared against.
+    let full = scarpa.families.set_type_parameter(building, type_id, parameter, value_um)?
+    let t5 = std.sys.Clock.now()
+    if full != candidate { fail scarpa.model.ModelError.InvalidModel { detail: "incremental family edit differs from the full rebuild" } }
+    let changed = if after != before { "changed" } else { "same" }
+    emit_line("breakdown design-hash-before ${bench_tenths(t1 - t0)} ms")?
+    emit_line("breakdown incremental-apply ${bench_tenths(t2 - t1)} ms (${affected.len()} affected instances)")?
+    emit_line("breakdown validate-after-edit ${bench_tenths(t3 - t2)} ms")?
+    emit_line("breakdown design-hash-after ${bench_tenths(t4 - t3)} ms (${changed})")?
+    emit_line("breakdown full-rebuild ${bench_tenths(t5 - t4)} ms (matches incremental: yes)")?
+}
+
+/// The RQ-007 / RQ-023 instrument: named edits through `scarpa.spine.Session`
+/// on the loaded building — one `apply`, `undo` and `redo` of a one-wall move
+/// per round, timed in-process with the monotonic clock (round 0 is warm-up),
+/// then one undone-tail round trip is checked against the base design hash.
+/// Prints the p50 of apply/undo/redo, one change-record line for the applied
+/// edit, and one error-record line for a refused undo (an unknown edit name),
+/// so undo, redo, change record and conflict record all have a named
+/// instrument and an evidence line. Fails typed if a hash does not round-trip.
+fn bench_undo(building: scarpa.model.Building, caps: scarpa.sdk.Capabilities) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let session = scarpa.spine.Session.open(caps, building)
+    let base = session.design_hash()
+    let command = scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "scale-part-000001", dx_um: 0i64, dy_um: 0i64, dz_um: 300_000i64 } }
+    let apply_samples: Vec<u64> = []
+    let undo_samples: Vec<u64> = []
+    let redo_samples: Vec<u64> = []
+    let rounds: u64 = 10u64
+    let evidence = ""
+    let i: u64 = 0u64
+    while i < rounds {
+        let name = "move-wall-${i}"
+        let t0 = std.sys.Clock.now()
+        let record = match try { session.apply(name, command)? } {
+            .Ok(result) => result,
+            .Err(error) => fail sdk_error_model(error),
+        }
+        let t1 = std.sys.Clock.now()
+        let undone = match try { session.undo(name)? } {
+            .Ok(result) => result,
+            .Err(error) => fail sdk_error_model(error),
+        }
+        let t2 = std.sys.Clock.now()
+        let redone = match try { session.redo(name)? } {
+            .Ok(result) => result,
+            .Err(error) => fail sdk_error_model(error),
+        }
+        let t3 = std.sys.Clock.now()
+        if i == 0u64 {
+            // Control (warm-up round only, outside the timed samples): the
+            // full-rebuild move is the same building the named redo produced.
+            let full_move = scarpa.families.move_instance(building, "scale-part-000001", 0i64, 0i64, 300_000i64)?
+            if session.building != full_move { fail scarpa.model.ModelError.InvalidModel { detail: "named edit result differs from the full move_instance rebuild" } }
+        }
+        match try { session.undo(name)? } {
+            .Ok { .. } => {},
+            .Err(error) => fail sdk_error_model(error),
+        }
+        if undone.result_hash != base { fail scarpa.model.ModelError.InvalidModel { detail: "named undo did not restore the base design hash" } }
+        if redone.result_hash != record.result_hash { fail scarpa.model.ModelError.InvalidModel { detail: "named redo did not restore the edited design hash" } }
+        if session.design_hash() != base { fail scarpa.model.ModelError.InvalidModel { detail: "session design hash does not match its restored building" } }
+        if i == 0u64 { evidence = record.evidence_line() }
+        if i >= 1u64 {
+            apply_samples.push(t1 - t0)
+            undo_samples.push(t2 - t1)
+            redo_samples.push(t3 - t2)
+        }
+        i += 1u64
+    }
+    let last_name = "move-wall-${rounds - 1u64}"
+    let last_command = match session.record(last_name) {
+        .Some(record) => record.command.clone(),
+        .None => "missing",
+    }
+    bench_report("undo-apply", apply_samples)?
+    bench_report("undo-undo", undo_samples)?
+    bench_report("undo-redo", redo_samples)?
+    emit_line(evidence)?
+    emit_line("session applied ${session.applied_count()}; redo ${session.redo_count()}; last record ${last_command}; design ${hash12(session.design_hash())}")?
+    let refused: Result<scarpa.spine.ChangeRecord, scarpa.sdk.SdkError> = try { session.undo("no-such-edit")? }
+    match refused {
+        .Ok { .. } => fail scarpa.model.ModelError.InvalidModel { detail: "undo of an unknown edit name was accepted" },
+        .Err(error) => emit_line(scarpa.spine.error_record(session.design_hash(), command, error).evidence_line())?,
+    }
+}
+
+/// The RQ-083 acceptance instrument: 20 consecutive named edits on the loaded
+/// building — 10 `edit-type` edits on `meet-partition` length (4800000 and
+/// 4900000 um, alternating) interleaved with 10 `move-instance` edits on
+/// `scale-part-000001` (dz +300000 and -300000 um, alternating) — applied
+/// through `scarpa.spine.Session`, each timed in-process with the monotonic
+/// clock and no serialisation. Every record is checked to chain (base_hash is
+/// the previous result_hash, result_hash is the session design hash, affected
+/// ids are sorted). After the 20 edits the session building must equal, field
+/// for field, the same 20 edits replayed through the full-rebuild path
+/// (`scarpa.families.set_type_parameter` / `move_instance`, whole-model
+/// `Building.validate`, and the design hash of input and result — the commit
+/// pipeline before incremental evaluation), whose per-edit times are printed
+/// beside the incremental ones. Prints p50, p95 (nearest-rank) and max for the
+/// 20 edits as a whole, for the 10 `edit-type` edits and for the 10
+/// `move-instance` edits separately (a move-instance edit changes one
+/// instance; an edit of the dominant type changes 9,542).
+fn bench_edits(building: scarpa.model.Building, caps: scarpa.sdk.Capabilities) -> () needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, scarpa.model.ModelError } {
+    let session = scarpa.spine.Session.open(caps, building)
+    let samples: Vec<u64> = []
+    let type_samples: Vec<u64> = []
+    let move_samples: Vec<u64> = []
+    let previous_hash = session.design_hash()
+    let first_type_affected: u64 = 0u64
+    let first_move_affected: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 20u64 {
+        let round = i / 2u64
+        let slot = i % 2u64
+        let name = if slot == 0u64 { "edit-type-${round}" } else { "move-${round}" }
+        let command: scarpa.sdk.Command = if slot == 0u64 {
+            let value_um = if round % 2u64 == 0u64 { 4_900_000i64 } else { 4_800_000i64 }
+            scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: "meet-partition", parameter: .Length, value_um: value_um } }
+        } else {
+            let dz_um = if round % 2u64 == 0u64 { 300_000i64 } else { -300_000i64 }
+            scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: "scale-part-000001", dx_um: 0i64, dy_um: 0i64, dz_um: dz_um } }
+        }
+        let start = std.sys.Clock.now()
+        let record = match try { session.apply(name, command)? } {
+            .Ok(result) => result,
+            .Err(error) => fail sdk_error_model(error),
+        }
+        let end = std.sys.Clock.now()
+        samples.push(end - start)
+        if slot == 0u64 { type_samples.push(end - start) } else { move_samples.push(end - start) }
+        if record.base_hash != previous_hash {
+            fail scarpa.model.ModelError.InvalidModel { detail: "edit ${name} base_hash is not the previous result_hash" }
+        }
+        if record.result_hash != session.design_hash() {
+            fail scarpa.model.ModelError.InvalidModel { detail: "edit ${name} result_hash is not the session design hash" }
+        }
+        let sorted_ids = record.affected_ids.clone()
+        sorted_ids.sort()
+        if sorted_ids != record.affected_ids {
+            fail scarpa.model.ModelError.InvalidModel { detail: "edit ${name} affected ids are not sorted" }
+        }
+        if i == 0u64 { first_type_affected = record.affected_ids.len() }
+        if i == 1u64 { first_move_affected = record.affected_ids.len() }
+        previous_hash = record.result_hash.clone()
+        i += 1u64
+    }
+    // From-scratch control: the same 20 edits through the full-rebuild path —
+    // the pre-incremental commit pipeline of `set_type_parameter` /
+    // `move_instance`, then whole-model `Building.validate` and the design
+    // hash of the input and of the result (no change record is built here).
+    let replay = building.clone()
+    let full_samples: Vec<u64> = []
+    let full_type_samples: Vec<u64> = []
+    let full_move_samples: Vec<u64> = []
+    let j: u64 = 0u64
+    while j < 20u64 {
+        let round = j / 2u64
+        let slot = j % 2u64
+        let next: scarpa.model.Building = replay.clone()
+        let start = std.sys.Clock.now()
+        let _before_hash = replay.design_hash()
+        if slot == 0u64 {
+            let value_um = if round % 2u64 == 0u64 { 4_900_000i64 } else { 4_800_000i64 }
+            next = scarpa.families.set_type_parameter(replay, "meet-partition", .Length, value_um)?
+        } else {
+            let dz_um = if round % 2u64 == 0u64 { 300_000i64 } else { -300_000i64 }
+            next = scarpa.families.move_instance(replay, "scale-part-000001", 0i64, 0i64, dz_um)?
+        }
+        next.validate()?
+        let _after_hash = next.design_hash()
+        let end = std.sys.Clock.now()
+        full_samples.push(end - start)
+        if slot == 0u64 { full_type_samples.push(end - start) } else { full_move_samples.push(end - start) }
+        replay = next
+        j += 1u64
+    }
+    if session.building != replay {
+        fail scarpa.model.ModelError.InvalidModel { detail: "20-edit incremental session differs from the from-scratch full rebuild" }
+    }
+    let sorted = samples.clone()
+    sorted.sort()
+    let n = sorted.len()
+    let p50 = sorted[(n - 1u64) / 2u64]
+    let rank = (n * 95u64 + 99u64) / 100u64
+    let p95 = sorted[rank - 1u64]
+    emit_line("bench edits-20: p50 ${bench_tenths(p50)} ms; p95 ${bench_tenths(p95)} ms (nearest-rank); max ${bench_tenths(sorted[n - 1u64])} ms; runs ${n}; mixed: 10 edit-type + 10 move-instance via scarpa.spine.Session; in-process std.sys.Clock.now per edit, serialisation excluded")?
+    bench_summary("edits-20-edit-type", type_samples)?
+    bench_summary("edits-20-move-instance", move_samples)?
+    let full_sorted = full_samples.clone()
+    full_sorted.sort()
+    let full_n = full_sorted.len()
+    let full_p50 = full_sorted[(full_n - 1u64) / 2u64]
+    emit_line("bench edits-20-full-rebuild: p50 ${bench_tenths(full_p50)} ms; min ${bench_tenths(full_sorted[0])} ms; max ${bench_tenths(full_sorted[full_n - 1u64])} ms; runs ${full_n}; same 20 edits mixed, via set_type_parameter / move_instance + full Building.validate + before/after design hash")?
+    bench_summary("edits-20-edit-type-full-rebuild", full_type_samples)?
+    bench_summary("edits-20-move-instance-full-rebuild", full_move_samples)?
+    emit_line("edits-20 design ${hash12(session.design_hash())} (equals full rebuild: yes); first edit-type affected instances ${first_type_affected}; first move-instance affected instances ${first_move_affected}; applied ${session.applied_count()}")?
+}
+
+/// p50, p95 (nearest-rank), max and run count for one sample set; used by the
+/// 20-edit bench to report the edit-type and move-instance edits separately.
+fn bench_summary(label: str, samples: Vec<u64>) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let sorted = samples.clone()
+    sorted.sort()
+    let n = sorted.len()
+    let p50 = sorted[(n - 1u64) / 2u64]
+    let rank = (n * 95u64 + 99u64) / 100u64
+    let p95 = sorted[rank - 1u64]
+    emit_line("bench ${label}: p50 ${bench_tenths(p50)} ms; p95 ${bench_tenths(p95)} ms (nearest-rank); max ${bench_tenths(sorted[n - 1u64])} ms; runs ${n}")?
+}
+
+fn bench_report(label: str, samples: Vec<u64>) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let sorted = samples.clone()
+    sorted.sort()
+    let n = sorted.len()
+    let p50 = sorted[(n - 1u64) / 2u64]
+    emit_line("bench ${label}: p50 ${bench_tenths(p50)} ms; min ${bench_tenths(sorted[0])} ms; max ${bench_tenths(sorted[n - 1u64])} ms; runs ${n}")?
+}
+
+/// `bench` v1: the in-process instrument. Loads the model once (except for the
+/// `open` workload, which times the load itself), runs the named workload 9
+/// times after one warm-up inside this process and prints the p50 wall time
+/// read from the monotonic clock (`std.sys.Clock.now()`, nanoseconds).
+/// Workloads: open | edit-type TYPE_ID PARAMETER VALUE_UM |
+/// move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER
+/// VALUE_UM | undo | edits.
+fn bench_command(arguments: Vec<str>) -> () needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
+    let path = arguments[1].clone()
+    let workload = arguments[2].clone()
+    let runs: u64 = 9u64
+    let warmup: u64 = 1u64
+    if workload == "open" {
+        let samples: Vec<u64> = []
+        let i: u64 = 0
+        while i < warmup + runs {
+            let start = std.sys.Clock.now()
+            let _building = load_diagnostic(path)?
+            let end = std.sys.Clock.now()
+            if i >= warmup { samples.push(end - start) }
+            i += 1u64
+        }
+        bench_report("open", samples)?
+        return
+    }
+    let building = load_diagnostic(path)?
+    let caps = scarpa.sdk.Capabilities.committing(building.budget)
+    if workload == "breakdown" {
+        if arguments.len() != 6 {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench breakdown needs TYPE_ID PARAMETER VALUE_UM" }
+        }
+        let .Some(parameter) = scarpa.families.parse_type_parameter(arguments[4]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type PARAMETER must be length|width|depth|height|sill" }
+        }
+        let .Some(value_um) = parse_i64_text(arguments[5]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type VALUE_UM must be an integer number of micrometres within +/-1e15" }
+        }
+        bench_breakdown(building, arguments[3].clone(), parameter, value_um)?
+        return
+    }
+    if workload == "undo" {
+        bench_undo(building, caps)?
+        return
+    }
+    if workload == "edits" {
+        bench_edits(building, caps)?
+        return
+    }
+    let command: scarpa.sdk.Command = if workload == "edit-type" {
+        if arguments.len() != 6 {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type needs TYPE_ID PARAMETER VALUE_UM" }
+        }
+        let .Some(parameter) = scarpa.families.parse_type_parameter(arguments[4]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type PARAMETER must be length|width|depth|height|sill" }
+        }
+        let .Some(value_um) = parse_i64_text(arguments[5]) else {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench edit-type VALUE_UM must be an integer number of micrometres within +/-1e15" }
+        }
+        scarpa.sdk.Command.EditType { edit: scarpa.sdk.EditType { type_id: arguments[3].clone(), parameter: parameter, value_um: value_um } }
+    } else if workload == "move-instance" {
+        if arguments.len() != 7 {
+            fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance needs INSTANCE_ID DX_UM DY_UM DZ_UM" }
+        }
+        let .Some(dx_um) = parse_i64_text(arguments[4]) else { fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance DX_UM must be an integer" } }
+        let .Some(dy_um) = parse_i64_text(arguments[5]) else { fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance DY_UM must be an integer" } }
+        let .Some(dz_um) = parse_i64_text(arguments[6]) else { fail scarpa.model.ModelError.InvalidModel { detail: "bench move-instance DZ_UM must be an integer" } }
+        scarpa.sdk.Command.MoveInstance { edit: scarpa.sdk.MoveInstance { instance_id: arguments[3].clone(), dx_um: dx_um, dy_um: dy_um, dz_um: dz_um } }
+    } else {
+        fail scarpa.model.ModelError.InvalidModel { detail: "bench workload must be open, edit-type, move-instance, breakdown, undo or edits" }
+    }
+    let samples: Vec<u64> = []
+    let i: u64 = 0
+    while i < warmup + runs {
+        let start = std.sys.Clock.now()
+        let attempt = try { scarpa.sdk.commit(caps, building, command)? }
+        let end = std.sys.Clock.now()
+        match attempt {
+            .Ok { .. } => {},
+            .Err { error } => fail_document("bench", path, sdk_error_model(error))?,
+        }
+        if i >= warmup { samples.push(end - start) }
+        i += 1u64
+    }
+    bench_report(workload, samples)?
+}
+
 fn parse_layer_index(text: str) -> Option<u64> {
     let trimmed = text.trim()
     if trimmed.is_empty() { return .None }
@@ -1201,6 +1568,29 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
             }
         }
     }
+    else if arguments[0] == "open" {
+        if arguments.len() != 2 { reject_input("open needs BUILDING") }
+        else { open_command(arguments)?; 0 }
+    }
+    else if arguments[0] == "bench" {
+        reject_input("bench is timed in-process by the executable entry point (scarpa bench BUILDING WORKLOAD ...); it is not part of dispatch")
+    }
+    else if arguments[0] == "move-instance" {
+        if arguments.len() != 7 {
+            reject_input("move-instance needs BUILDING, INSTANCE_ID, DX_UM, DY_UM, DZ_UM and OUT.scarpa")
+        } else {
+            match parse_i64_text(arguments[3]) {
+                .Some(dx_um) => match parse_i64_text(arguments[4]) {
+                    .Some(dy_um) => match parse_i64_text(arguments[5]) {
+                        .Some(dz_um) => { move_instance_command(arguments, dx_um, dy_um, dz_um)?; 0 },
+                        .None => reject_input("move-instance DZ_UM must be an integer number of micrometres within +/-1e15"),
+                    },
+                    .None => reject_input("move-instance DY_UM must be an integer number of micrometres within +/-1e15"),
+                },
+                .None => reject_input("move-instance DX_UM must be an integer number of micrometres within +/-1e15"),
+            }
+        }
+    }
     else if arguments[0] == "edit-layer" {
         if arguments.len() != 7 {
             reject_input("edit-layer needs BUILDING, TARGET_ID, LAYER_INDEX, thickness|material, VALUE and OUT.scarpa")
@@ -1248,8 +1638,13 @@ pub fn dispatch(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, sc
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad, scarpa.model.ModelError } {
-    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, scarpa.viewer_host.ViewerHost } {
-        dispatch(std.os.args())?
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio, std.sys.Clock.Live, scarpa.viewer_host.ViewerHost } {
+        let arguments = std.os.args()
+        if arguments.len() >= 1 && arguments[0] == "bench" {
+            if arguments.len() < 3 {
+                reject_input("bench needs BUILDING WORKLOAD (open | edit-type TYPE_ID PARAMETER VALUE_UM | move-instance INSTANCE_ID DX_UM DY_UM DZ_UM | breakdown TYPE_ID PARAMETER VALUE_UM | undo | edits)")
+            } else { bench_command(arguments)?; 0 }
+        } else { dispatch(arguments)? }
     }
 }
 

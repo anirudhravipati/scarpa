@@ -477,97 +477,144 @@ pub fn validate_instances(
         if authored_ids.contains(id) {
             fail invalid("family instance ${id} collides with an authored entity of the same id; an instance id must be its own resolved element id")
         }
-        let .Some(type_index) = type_map.lookup(instance.type_id) else { fail unknown("type", instance.type_id) }
-        let element_type = types[type_index]
-        if scarpa.datums.find_level(levels, instance.level_id) is .None { fail unknown("level", instance.level_id) }
-        let origin = instance.frame.origin_um
-        if !scarpa.geometry.coordinate_in_range_um(origin.x_um) || !scarpa.geometry.coordinate_in_range_um(origin.y_um) || !scarpa.geometry.coordinate_in_range_um(origin.z_um) {
-            fail unsupported("instance frame outside bounded micrometres", "family instance ${id} origin must lie within +/-1e15 micrometres")
-        }
-        let overrides = instance_overrides(instance)
-        match element_type {
-            .Wall { .. } => {
-                reject_unsupported_override(instance, overrides, ["length_um", "height_um"], "wall")?
-                override_value_checks(instance, overrides)?
-                if instance.host_id is .Some(_) {
-                    fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+        check_instance_record(types, type_map, instances, levels, authored_ids, i)?
+    }
+}
+
+/// The per-instance rules `validate_instances` applies to instance `i`: type
+/// and level resolution, a bounded frame origin, the fixed per-kind override
+/// policy and the opening host rules (which read `authored_ids`, the ids of
+/// authored, non-derived entities). Id uniqueness and authored-id collision
+/// are model-wide properties that only change with the declaration list, so
+/// they stay in `validate_instances`.
+fn check_instance_record(
+    types: [ElementType],
+    type_map: Map<str, u64>,
+    instances: [FamilyInstance],
+    levels: [scarpa.datums.Level],
+    authored_ids: Set<str>,
+    i: u64,
+) -> () fails { scarpa.model.ModelError } {
+    let instance = instances[i]
+    let id = instance.id.clone()
+    let .Some(type_index) = type_map.lookup(instance.type_id) else { fail unknown("type", instance.type_id) }
+    let element_type = types[type_index]
+    if scarpa.datums.find_level(levels, instance.level_id) is .None { fail unknown("level", instance.level_id) }
+    let origin = instance.frame.origin_um
+    if !scarpa.geometry.coordinate_in_range_um(origin.x_um) || !scarpa.geometry.coordinate_in_range_um(origin.y_um) || !scarpa.geometry.coordinate_in_range_um(origin.z_um) {
+        fail unsupported("instance frame outside bounded micrometres", "family instance ${id} origin must lie within +/-1e15 micrometres")
+    }
+    let overrides = instance_overrides(instance)
+    match element_type {
+        .Wall { .. } => {
+            reject_unsupported_override(instance, overrides, ["length_um", "height_um"], "wall")?
+            override_value_checks(instance, overrides)?
+            if instance.host_id is .Some(_) {
+                fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+            }
+        },
+        .Column { .. } => {
+            reject_unsupported_override(instance, overrides, ["height_um"], "column")?
+            override_value_checks(instance, overrides)?
+            if instance.host_id is .Some(_) {
+                fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+            }
+        },
+        .Slab { .. } => {
+            reject_unsupported_override(instance, overrides, ["width_um", "depth_um"], "slab")?
+            override_value_checks(instance, overrides)?
+            if instance.host_id is .Some(_) {
+                fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+            }
+        },
+        .Room { .. } => {
+            reject_unsupported_override(instance, overrides, ["width_um", "depth_um", "height_um", "name", "boundary_ids"], "room")?
+            override_value_checks(instance, overrides)?
+            if overrides.boundary_ids is .None {
+                fail invalid("room instance ${id} requires a boundary_ids override; declared space boundaries are never inferred")
+            }
+            if instance.host_id is .Some(_) {
+                fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+            }
+        },
+        .Opening { .. } => {
+            reject_unsupported_override(instance, overrides, ["width_um", "height_um", "sill_um"], "opening")?
+            override_value_checks(instance, overrides)?
+            if instance.frame.yaw_millidegrees % 360_000 != 0 {
+                fail unsupported("opening instance placement yaw", "opening instance ${id} yaw must be a full turn (0); openings are placed in their host frame, never rotated independently")
+            }
+            if origin.y_um != 0 {
+                fail invalid("opening instance ${id} frame y_um must be 0; an opening is positioned by its host u (x_um) and a level-relative z_um offset")
+            }
+            let .Some(host_id) = instance.host_id else {
+                fail invalid("opening instance ${id} requires host_id naming its host wall instance")
+            }
+            let host_index: u64 = i
+            let found_host = false
+            for j in 0..instances.len() {
+                if instances[j].id == host_id {
+                    host_index = j
+                    found_host = true
                 }
-            },
-            .Column { .. } => {
-                reject_unsupported_override(instance, overrides, ["height_um"], "column")?
-                override_value_checks(instance, overrides)?
-                if instance.host_id is .Some(_) {
-                    fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+            }
+            if found_host {
+                if host_index >= i {
+                    fail invalid("opening instance ${id} must be declared after its host wall instance ${host_id}")
                 }
-            },
-            .Slab { .. } => {
-                reject_unsupported_override(instance, overrides, ["width_um", "depth_um"], "slab")?
-                override_value_checks(instance, overrides)?
-                if instance.host_id is .Some(_) {
-                    fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
+                let host_type = instances[host_index].type_id
+                let .Some(host_type_index) = type_map.lookup(host_type) else { fail unknown("type", host_type) }
+                match types[host_type_index] {
+                    .Wall { .. } => {},
+                    _ => fail invalid("opening instance ${id} host ${host_id} is not a wall-family instance"),
                 }
-            },
-            .Room { .. } => {
-                reject_unsupported_override(instance, overrides, ["width_um", "depth_um", "height_um", "name", "boundary_ids"], "room")?
-                override_value_checks(instance, overrides)?
-                if overrides.boundary_ids is .None {
-                    fail invalid("room instance ${id} requires a boundary_ids override; declared space boundaries are never inferred")
+                // An opening instance cut is derived across the host's
+                // thickness (the host prism's world-Y extent) with its u
+                // coordinate along the host's length (world X). That is
+                // exact only when the host wall's length runs along world
+                // X: placement yaw 0 (identity) or 180 (half turn). A
+                // quarter-turn (90/270) or oblique host rotates the length
+                // onto world Y or off-axis, where the same cut would slice
+                // across the wall's length; refused typed rather than
+                // approximated.
+                let host_yaw = instances[host_index].frame.yaw_millidegrees
+                let normalized_host_yaw = ((host_yaw % 360_000) + 360_000) % 360_000
+                if normalized_host_yaw != 0 && normalized_host_yaw != 180_000 {
+                    fail unsupported("opening on rotated host", "opening instance ${id} hosts on ${host_id}, a rotated wall instance (placement yaw ${host_yaw} millidegrees, normalized ${normalized_host_yaw}); opening instance cuts are derived across the host thickness with u along the host length (world X), so only identity (0) or half-turn (180) host placements can host opening instances")
                 }
-                if instance.host_id is .Some(_) {
-                    fail unsupported("instance host", "family instance ${id} declares host_id, which only opening instances support")
-                }
-            },
-            .Opening { .. } => {
-                reject_unsupported_override(instance, overrides, ["width_um", "height_um", "sill_um"], "opening")?
-                override_value_checks(instance, overrides)?
-                if instance.frame.yaw_millidegrees % 360_000 != 0 {
-                    fail unsupported("opening instance placement yaw", "opening instance ${id} yaw must be a full turn (0); openings are placed in their host frame, never rotated independently")
-                }
-                if origin.y_um != 0 {
-                    fail invalid("opening instance ${id} frame y_um must be 0; an opening is positioned by its host u (x_um) and a level-relative z_um offset")
-                }
-                let .Some(host_id) = instance.host_id else {
-                    fail invalid("opening instance ${id} requires host_id naming its host wall instance")
-                }
-                let host_index: u64 = i
-                let found_host = false
-                for j in 0..instances.len() {
-                    if instances[j].id == host_id {
-                        host_index = j
-                        found_host = true
-                    }
-                }
-                if found_host {
-                    if host_index >= i {
-                        fail invalid("opening instance ${id} must be declared after its host wall instance ${host_id}")
-                    }
-                    let host_type = instances[host_index].type_id
-                    let .Some(host_type_index) = type_map.lookup(host_type) else { fail unknown("type", host_type) }
-                    match types[host_type_index] {
-                        .Wall { .. } => {},
-                        _ => fail invalid("opening instance ${id} host ${host_id} is not a wall-family instance"),
-                    }
-                    // An opening instance cut is derived across the host's
-                    // thickness (the host prism's world-Y extent) with its u
-                    // coordinate along the host's length (world X). That is
-                    // exact only when the host wall's length runs along world
-                    // X: placement yaw 0 (identity) or 180 (half turn). A
-                    // quarter-turn (90/270) or oblique host rotates the length
-                    // onto world Y or off-axis, where the same cut would slice
-                    // across the wall's length; refused typed rather than
-                    // approximated.
-                    let host_yaw = instances[host_index].frame.yaw_millidegrees
-                    let normalized_host_yaw = ((host_yaw % 360_000) + 360_000) % 360_000
-                    if normalized_host_yaw != 0 && normalized_host_yaw != 180_000 {
-                        fail unsupported("opening on rotated host", "opening instance ${id} hosts on ${host_id}, a rotated wall instance (placement yaw ${host_yaw} millidegrees, normalized ${normalized_host_yaw}); opening instance cuts are derived across the host thickness with u along the host length (world X), so only identity (0) or half-turn (180) host placements can host opening instances")
-                    }
-                } else if authored_ids.contains(host_id) {
-                    fail unsupported("opening instance host", "opening instance ${id} would host on the authored element ${host_id}; in v6 an opening instance hosts only on a wall-family instance — author the opening directly on an authored host")
-                } else {
-                    fail unknown("opening host", host_id)
-                }
-            },
-        }
+            } else if authored_ids.contains(host_id) {
+                fail unsupported("opening instance host", "opening instance ${id} would host on the authored element ${host_id}; in v6 an opening instance hosts only on a wall-family instance — author the opening directly on an authored host")
+            } else {
+                fail unknown("opening host", host_id)
+            }
+        },
+    }
+}
+
+/// Additive (RQ-083 incremental evaluation): validate only the declared
+/// instances named by `indices` (ascending declaration indices, no repeats),
+/// under exactly the per-instance rules `validate_instances` applies to each
+/// record: type and level resolution, a bounded frame origin, the override
+/// policy and, for opening instances, the host rules. The model-wide
+/// invariants (unique instance ids, no collision with an authored entity id)
+/// are properties of the declaration list as a whole and stay in
+/// `validate_instances`; the caller owns them. `types` is the declared types
+/// table to check against, so a caller can validate a candidate table before
+/// adopting it. Lookup maps are built once per call, not per instance.
+pub fn validate_instances_at(
+    types: [ElementType],
+    instances: [FamilyInstance],
+    levels: [scarpa.datums.Level],
+    entities: [scarpa.ecs.Entity],
+    indices: [u64],
+) -> () fails { scarpa.model.ModelError } {
+    let type_map = Map.new<str, u64>()
+    for i in 0..types.len() { type_map.insert(ElementType.id(types[i]), i) }
+    let authored_ids = Set.new<str>()
+    for entity in entities {
+        if entity.family_instance_id is .None { authored_ids.insert(entity.id.clone()) }
+    }
+    for k in 0..indices.len() {
+        check_instance_record(types, type_map, instances, levels, authored_ids, indices[k])?
     }
 }
 
@@ -916,26 +963,30 @@ fn derive_room(mut store: scarpa.ecs.Store, instance: FamilyInstance, value: Roo
     }))
 }
 
-/// Derive every instance into a fresh store fragment, in declaration order.
-/// Preconditions (established by `validate_instances`): every type id, level
-/// id and opening host resolves; a host wall instance precedes its opening
-/// instances; every override field is supported and valid.
-fn derive_all(building: scarpa.model.Building) -> scarpa.ecs.Store fails { scarpa.model.ModelError } {
+/// Derive the instances named by `indices` (ascending declaration indices)
+/// into a fresh store fragment, in declaration order. The index list must be
+/// closed under hosting: every opening instance in it has its host wall
+/// instance in it, and every wall instance in it has all of its hosted
+/// opening instances in it. Under that precondition each fragment row is bit
+/// for bit the row `derive_all` produces for the same declaration, including
+/// the host's cut tree and the cut node ids.
+fn derive_closure(types: [ElementType], levels: [scarpa.datums.Level], instances: [FamilyInstance], indices: [u64]) -> scarpa.ecs.Store fails { scarpa.model.ModelError } {
     let derived = scarpa.ecs.Store.empty()
     let type_map = Map.new<str, u64>()
-    for i in 0..building.types.len() { type_map.insert(ElementType.id(building.types[i]), i) }
+    for i in 0..types.len() { type_map.insert(ElementType.id(types[i]), i) }
     let geometry_idx = Map.new<str, u64>()
-    for instance in building.instances {
+    for k in 0..indices.len() {
+        let instance = instances[indices[k]]
         let .Some(type_index) = type_map.lookup(instance.type_id) else { fail unknown("type", instance.type_id) }
-        let element_type = building.types[type_index]
+        let element_type = types[type_index]
         match element_type {
             .Opening { value } => {
-                let .Some(level) = scarpa.datums.find_level(building.levels, instance.level_id) else { fail unknown("level", instance.level_id) }
+                let .Some(level) = scarpa.datums.find_level(levels, instance.level_id) else { fail unknown("level", instance.level_id) }
                 derive_opening(mut derived, mut geometry_idx, instance, value, level.elevation_um)?
             },
             .Room { value } => derive_room(mut derived, instance, value)?,
             _ => {
-                let .Some(level) = scarpa.datums.find_level(building.levels, instance.level_id) else { fail unknown("level", instance.level_id) }
+                let .Some(level) = scarpa.datums.find_level(levels, instance.level_id) else { fail unknown("level", instance.level_id) }
                 match element_type {
                     .Wall { value } => derive_wall(mut derived, mut geometry_idx, instance, value, level.elevation_um)?,
                     .Column { value } => derive_column(mut derived, mut geometry_idx, instance, value, level.elevation_um)?,
@@ -946,6 +997,122 @@ fn derive_all(building: scarpa.model.Building) -> scarpa.ecs.Store fails { scarp
         }
     }
     derived
+}
+
+/// Derive every instance into a fresh store fragment, in declaration order.
+/// Preconditions (established by `validate_instances`): every type id, level
+/// id and opening host resolves; a host wall instance precedes its opening
+/// instances; every override field is supported and valid.
+fn derive_all(building: scarpa.model.Building) -> scarpa.ecs.Store fails { scarpa.model.ModelError } {
+    let indices: Vec<u64> = []
+    for i in 0..building.instances.len() { indices.push(i) }
+    derive_closure(building.types, building.levels, building.instances, indices)?
+}
+
+/// Additive (RQ-083 incremental evaluation): derive a closed subset of
+/// instances — ascending declaration indices where every opening's host wall
+/// and every hosted opening of an included wall is included — into a fresh
+/// fragment store that holds exactly the rows `derive_all` would produce for
+/// those declarations. `types` is the declared types table to derive against,
+/// so a caller can derive against a type edit before mutating the building.
+pub fn derive_instances(types: [ElementType], levels: [scarpa.datums.Level], instances: [FamilyInstance], indices: [u64]) -> scarpa.ecs.Store fails { scarpa.model.ModelError } {
+    derive_closure(types, levels, instances, indices)?
+}
+
+/// Splice one derived component table for an incremental edit: the declared
+/// rows first (unchanged), then every instance's derived rows in declaration
+/// order — rows of an unaffected instance copied from `source`, rows of an
+/// affected instance taken from the freshly derived `fragment` (so the table
+/// is ordered exactly as `merge_stores(declared, derive_all)` orders it).
+/// Records in `changed` every affected instance whose rows in this table
+/// differ from the source (a row count or row content difference). Generic
+/// over the row value so every table uses the one walk.
+fn splice_derived_table<T: std.Clone + std.Eq>(
+    declared_rows: [scarpa.ecs.Entry<T>],
+    source_rows: [scarpa.ecs.Entry<T>],
+    fragment_rows: [scarpa.ecs.Entry<T>],
+    instances: [FamilyInstance],
+    is_affected: Set<str>,
+    mut changed: Set<str>,
+) -> Vec<scarpa.ecs.Entry<T>> {
+    let out: Vec<scarpa.ecs.Entry<T>> = []
+    for row in declared_rows { out.push(row.clone()) }
+    let s = declared_rows.len()
+    let f: u64 = 0u64
+    for i in 0..instances.len() {
+        let id = instances[i].id.clone()
+        let affected = is_affected.contains(id.clone())
+        let s0 = s
+        while s < source_rows.len() && source_rows[s].entity_id == id { s += 1u64 }
+        if affected {
+            let f0 = f
+            while f < fragment_rows.len() && fragment_rows[f].entity_id == id { f += 1u64 }
+            let old_count = s - s0
+            let new_count = f - f0
+            let differs = old_count != new_count
+            if !differs {
+                for k in 0..old_count {
+                    if source_rows[s0 + k] != fragment_rows[f0 + k] { differs = true }
+                }
+            }
+            if differs { changed.insert(id.clone()) }
+            for k in 0..new_count { out.push(fragment_rows[f0 + k].clone()) }
+        } else {
+            for k in 0..(s - s0) { out.push(source_rows[s0 + k].clone()) }
+        }
+    }
+    out
+}
+
+/// The entity-table walk of `splice_derived_table`: entities are keyed by
+/// their `id` field, not by an `Entry.entity_id`.
+fn splice_derived_entities(
+    declared_rows: [scarpa.ecs.Entity],
+    source_rows: [scarpa.ecs.Entity],
+    fragment_rows: [scarpa.ecs.Entity],
+    instances: [FamilyInstance],
+    is_affected: Set<str>,
+    mut changed: Set<str>,
+) -> Vec<scarpa.ecs.Entity> {
+    let out: Vec<scarpa.ecs.Entity> = []
+    for row in declared_rows { out.push(row.clone()) }
+    let s = declared_rows.len()
+    let f: u64 = 0u64
+    for i in 0..instances.len() {
+        let id = instances[i].id.clone()
+        let affected = is_affected.contains(id.clone())
+        let s0 = s
+        while s < source_rows.len() && source_rows[s].id == id { s += 1u64 }
+        if affected {
+            let f0 = f
+            while f < fragment_rows.len() && fragment_rows[f].id == id { f += 1u64 }
+            let old_count = s - s0
+            let new_count = f - f0
+            let differs = old_count != new_count
+            if !differs {
+                for k in 0..old_count {
+                    if source_rows[s0 + k] != fragment_rows[f0 + k] { differs = true }
+                }
+            }
+            if differs { changed.insert(id.clone()) }
+            for k in 0..new_count { out.push(fragment_rows[f0 + k].clone()) }
+        } else {
+            for k in 0..(s - s0) { out.push(source_rows[s0 + k].clone()) }
+        }
+    }
+    out
+}
+
+/// The host grouping key of one instance: an opening instance is grouped
+/// with its host wall instance (whoever hosts it shares the same key), every
+/// other instance is its own group. A derived opening edits its host's
+/// geometry row (the cut tree), so an affected member always drags its whole
+/// host group into the re-derivation.
+fn host_group_key(instance: FamilyInstance) -> str {
+    match instance.host_id {
+        .Some(host) => host.clone(),
+        .None => instance.id.clone(),
+    }
 }
 
 fn merge_stores(declared: scarpa.ecs.Store, derived: scarpa.ecs.Store) -> scarpa.ecs.Store {
@@ -1142,6 +1309,15 @@ pub fn type_parameter_value(element_type: ElementType, parameter: TypeParameter)
     }
 }
 
+/// Additive (RQ-083 incremental evaluation): apply one typed numeric
+/// parameter edit to a single declared type record, under exactly the rules
+/// `set_type_parameter` uses for that record (a parameter the kind does not
+/// declare fails typed `Unsupported`). The caller still validates the whole
+/// types table with `validate_types` and fails without committing otherwise.
+pub fn edit_type_parameter_record(element_type: ElementType, parameter: TypeParameter, value_um: i64) -> ElementType fails { scarpa.model.ModelError } {
+    edit_type_record(element_type, parameter, value_um)?
+}
+
 /// Apply one typed numeric type-parameter edit: updates the declared type,
 /// validates the type record and re-resolves every instance so the change
 /// propagates deterministically. The input building is not mutated; a failed
@@ -1162,6 +1338,275 @@ pub fn set_type_parameter(building: scarpa.model.Building, type_id: str, paramet
     let candidate = building.clone()
     candidate.types = types
     resolve(move candidate)?
+}
+
+/// Move one declared family instance by an exact integer-micrometre offset:
+/// translate its declared placement frame origin (each axis bounded
+/// ±1e15 micrometres through `checked_add_um`) and re-resolve the model so the
+/// derived element, its reports and views move with it. The input building is
+/// not mutated; an unknown instance id fails typed `UnknownId { kind: "instance" }`.
+pub fn move_instance(building: scarpa.model.Building, instance_id: str, dx_um: i64, dy_um: i64, dz_um: i64) -> scarpa.model.Building fails { scarpa.model.ModelError } {
+    let found = false
+    let instances: Vec<FamilyInstance> = []
+    for instance in building.instances {
+        if instance.id == instance_id {
+            found = true
+            let origin = scarpa.model.Point3 {
+                x_um: scarpa.geometry.checked_add_um(instance.frame.origin_um.x_um, dx_um)?,
+                y_um: scarpa.geometry.checked_add_um(instance.frame.origin_um.y_um, dy_um)?,
+                z_um: scarpa.geometry.checked_add_um(instance.frame.origin_um.z_um, dz_um)?,
+            }
+            let moved = instance.clone()
+            moved.frame = PlacementFrame { origin_um: origin, yaw_millidegrees: instance.frame.yaw_millidegrees }
+            instances.push(moved)
+        } else {
+            instances.push(instance.clone())
+        }
+    }
+    if !found { fail unknown("instance", instance_id) }
+    let candidate = building.clone()
+    candidate.instances = instances
+    resolve(move candidate)?
+}
+
+/// Additive (RQ-083 incremental evaluation): apply one typed type-parameter
+/// edit to a resolved building by re-validating and re-deriving only the
+/// affected instances — the instances of the edited type and the host groups
+/// those instances belong to (an opening's derived cut tree edits its host's
+/// geometry row, so a hosted opening drags in its host wall and the wall's
+/// other openings, and an edited wall drags in the openings it hosts). Every
+/// other instance keeps its derived rows in place, in the same table order.
+/// Returns the edited building (bit for bit the building `set_type_parameter`
+/// returns) and the exact sorted ids of the instances whose derived rows
+/// changed: an instance whose derived rows are identical (for example one
+/// whose override shields it from the edited parameter, or a value equal to
+/// the current one) is not listed. Precondition: `building` is a resolved,
+/// valid building, as every committed edit returns. The edited types table is
+/// validated whole with `validate_types`; only the affected instance records
+/// are validated, with `validate_instances_at`.
+/// Precondition guard shared by the incremental edit paths: the input's
+/// derived tables must be resolved for its declarations — one marked derived
+/// entity per declared instance, its id equal to its owning instance, and no
+/// marked entity without a declared instance. Fails typed as stale otherwise,
+/// with the words `validate_families` uses. (It does not prove every row's
+/// value is untampered; that is `Building.validate`'s whole-model rebuild.)
+fn require_resolved_source(building: scarpa.model.Building) -> () fails { scarpa.model.ModelError } {
+    let stale_detail = "instance-derived elements are stale: they do not match the declared types and instances; rebuild with scarpa.families.resolve after editing a type or instance"
+    let marked = Set.new<str>()
+    let stray = false
+    for entity in building.entities.entities {
+        if entity.family_instance_id is .Some(owner) {
+            if owner != entity.id { stray = true }
+            let _ = marked.insert(entity.id.clone())
+        }
+    }
+    if building.instances.len() == 0 {
+        if marked.len() > 0u64 || stray {
+            fail invalid("instance-derived entities exist without declared types or instances; a declared model must not carry family_instance_id entries")
+        }
+        return
+    }
+    if stray || marked.len() != building.instances.len() { fail invalid(stale_detail) }
+    for instance in building.instances {
+        if !marked.contains(instance.id.clone()) { fail invalid(stale_detail) }
+    }
+}
+
+pub fn apply_type_parameter_incremental(building: scarpa.model.Building, type_id: str, parameter: TypeParameter, value_um: i64) -> (scarpa.model.Building, Vec<str>) fails { scarpa.model.ModelError } {
+    require_resolved_source(building)?
+    let found = false
+    let types: Vec<ElementType> = []
+    for element_type in building.types {
+        if ElementType.id(element_type) == type_id {
+            types.push(edit_type_record(element_type, parameter, value_um)?)
+            found = true
+        } else {
+            types.push(element_type.clone())
+        }
+    }
+    if !found { fail unknown("type", type_id) }
+    validate_types(types, building.materials)?
+    let keys = Set.new<str>()
+    for instance in building.instances {
+        if instance.type_id == type_id { keys.insert(host_group_key(instance)) }
+    }
+    let is_affected = Set.new<str>()
+    for instance in building.instances {
+        if keys.contains(host_group_key(instance)) { is_affected.insert(instance.id.clone()) }
+    }
+    let indices: Vec<u64> = []
+    for i in 0..building.instances.len() {
+        if is_affected.contains(building.instances[i].id.clone()) { indices.push(i) }
+    }
+    validate_instances_at(types, building.instances, building.levels, building.entities.entities, indices)?
+    let fragment = derive_instances(types, building.levels, building.instances, indices)?
+    let source = building.entities
+    let out = strip_marked(source)
+    let changed = Set.new<str>()
+    out.entities = splice_derived_entities(out.entities, source.entities, fragment.entities, building.instances, is_affected, mut changed)
+    out.geometry = splice_derived_table(out.geometry, source.geometry, fragment.geometry, building.instances, is_affected, mut changed)
+    out.material_stacks = splice_derived_table(out.material_stacks, source.material_stacks, fragment.material_stacks, building.instances, is_affected, mut changed)
+    out.assemblies = splice_derived_table(out.assemblies, source.assemblies, fragment.assemblies, building.instances, is_affected, mut changed)
+    out.openings = splice_derived_table(out.openings, source.openings, fragment.openings, building.instances, is_affected, mut changed)
+    out.spaces = splice_derived_table(out.spaces, source.spaces, fragment.spaces, building.instances, is_affected, mut changed)
+    out.level_refs = splice_derived_table(out.level_refs, source.level_refs, fragment.level_refs, building.instances, is_affected, mut changed)
+    out.reindex()?
+    let candidate = building.clone()
+    candidate.types = types
+    candidate.entities = out
+    let changed_ids: Vec<str> = []
+    for instance in building.instances {
+        if changed.contains(instance.id.clone()) { changed_ids.push(instance.id.clone()) }
+    }
+    changed_ids.sort()
+    (candidate, changed_ids)
+}
+
+/// Additive (RQ-083 incremental evaluation): move one declared family
+/// instance on a resolved building by re-validating and re-deriving only its
+/// host group (the instance itself plus, when it hosts them or is hosted,
+/// the wall and openings whose derived rows depend on it). Returns the moved
+/// building (bit for bit the building `move_instance` returns) and the exact
+/// sorted ids of the instances whose derived rows changed (empty for a zero
+/// offset). Precondition: `building` is a resolved, valid building.
+pub fn apply_move_instance_incremental(building: scarpa.model.Building, instance_id: str, dx_um: i64, dy_um: i64, dz_um: i64) -> (scarpa.model.Building, Vec<str>) fails { scarpa.model.ModelError } {
+    require_resolved_source(building)?
+    let found = false
+    let moved_key = ""
+    let instances: Vec<FamilyInstance> = []
+    for instance in building.instances {
+        if instance.id == instance_id {
+            found = true
+            let origin = scarpa.model.Point3 {
+                x_um: scarpa.geometry.checked_add_um(instance.frame.origin_um.x_um, dx_um)?,
+                y_um: scarpa.geometry.checked_add_um(instance.frame.origin_um.y_um, dy_um)?,
+                z_um: scarpa.geometry.checked_add_um(instance.frame.origin_um.z_um, dz_um)?,
+            }
+            let moved = instance.clone()
+            moved.frame = PlacementFrame { origin_um: origin, yaw_millidegrees: instance.frame.yaw_millidegrees }
+            instances.push(moved)
+            moved_key = host_group_key(instance)
+        } else {
+            instances.push(instance.clone())
+        }
+    }
+    if !found { fail unknown("instance", instance_id) }
+    let is_affected = Set.new<str>()
+    for instance in instances {
+        if host_group_key(instance) == moved_key { is_affected.insert(instance.id.clone()) }
+    }
+    let indices: Vec<u64> = []
+    for i in 0..instances.len() {
+        if is_affected.contains(instances[i].id.clone()) { indices.push(i) }
+    }
+    validate_instances_at(building.types, instances, building.levels, building.entities.entities, indices)?
+    let fragment = derive_instances(building.types, building.levels, instances, indices)?
+    let source = building.entities
+    let out = strip_marked(source)
+    let changed = Set.new<str>()
+    out.entities = splice_derived_entities(out.entities, source.entities, fragment.entities, instances, is_affected, mut changed)
+    out.geometry = splice_derived_table(out.geometry, source.geometry, fragment.geometry, instances, is_affected, mut changed)
+    out.material_stacks = splice_derived_table(out.material_stacks, source.material_stacks, fragment.material_stacks, instances, is_affected, mut changed)
+    out.assemblies = splice_derived_table(out.assemblies, source.assemblies, fragment.assemblies, instances, is_affected, mut changed)
+    out.openings = splice_derived_table(out.openings, source.openings, fragment.openings, instances, is_affected, mut changed)
+    out.spaces = splice_derived_table(out.spaces, source.spaces, fragment.spaces, instances, is_affected, mut changed)
+    out.level_refs = splice_derived_table(out.level_refs, source.level_refs, fragment.level_refs, instances, is_affected, mut changed)
+    out.reindex()?
+    let candidate = building.clone()
+    candidate.instances = instances
+    candidate.entities = out
+    let changed_ids: Vec<str> = []
+    for instance in building.instances {
+        if changed.contains(instance.id.clone()) { changed_ids.push(instance.id.clone()) }
+    }
+    changed_ids.sort()
+    (candidate, changed_ids)
+}
+
+fn changed_entity_rows(
+    before_rows: [scarpa.ecs.Entity],
+    after_rows: [scarpa.ecs.Entity],
+    instances: [FamilyInstance],
+    instance_ids: Set<str>,
+    mut changed: Set<str>,
+) {
+    let i: u64 = 0u64
+    while i < before_rows.len() && !instance_ids.contains(before_rows[i].id.clone()) { i += 1u64 }
+    let j: u64 = 0u64
+    while j < after_rows.len() && !instance_ids.contains(after_rows[j].id.clone()) { j += 1u64 }
+    for instance in instances {
+        let id = instance.id.clone()
+        let i0 = i
+        while i < before_rows.len() && before_rows[i].id == id { i += 1u64 }
+        let j0 = j
+        while j < after_rows.len() && after_rows[j].id == id { j += 1u64 }
+        let nb = i - i0
+        let na = j - j0
+        let differs = nb != na
+        if !differs {
+            for k in 0..nb {
+                if before_rows[i0 + k] != after_rows[j0 + k] { differs = true }
+            }
+        }
+        if differs { changed.insert(id) }
+    }
+}
+
+fn changed_entry_rows<T: std.Eq>(
+    before_rows: [scarpa.ecs.Entry<T>],
+    after_rows: [scarpa.ecs.Entry<T>],
+    instances: [FamilyInstance],
+    instance_ids: Set<str>,
+    mut changed: Set<str>,
+) {
+    let i: u64 = 0u64
+    while i < before_rows.len() && !instance_ids.contains(before_rows[i].entity_id.clone()) { i += 1u64 }
+    let j: u64 = 0u64
+    while j < after_rows.len() && !instance_ids.contains(after_rows[j].entity_id.clone()) { j += 1u64 }
+    for instance in instances {
+        let id = instance.id.clone()
+        let i0 = i
+        while i < before_rows.len() && before_rows[i].entity_id == id { i += 1u64 }
+        let j0 = j
+        while j < after_rows.len() && after_rows[j].entity_id == id { j += 1u64 }
+        let nb = i - i0
+        let na = j - j0
+        let differs = nb != na
+        if !differs {
+            for k in 0..nb {
+                if before_rows[i0 + k] != after_rows[j0 + k] { differs = true }
+            }
+        }
+        if differs { changed.insert(id) }
+    }
+}
+
+/// Exact changed element ids (RQ-023): the declared instance ids whose
+/// derived rows differ between two resolved buildings, sorted ascending.
+/// Compares only the tables `derive_all` fills for instances (entities,
+/// geometry, material_stacks, assemblies, openings, spaces, level_refs),
+/// comparing each instance's contiguous row run in declaration order, so an
+/// instance whose derived rows are identical is not listed even when another
+/// instance of the same type changed, and a host wall whose cut tree moved is
+/// listed beside the opening that moved. Authored rows are not compared; an
+/// authored-element edit reports its own named id instead.
+pub fn changed_instance_ids(before: scarpa.model.Building, after: scarpa.model.Building) -> Vec<str> {
+    let changed = Set.new<str>()
+    let instance_ids = Set.new<str>()
+    for instance in before.instances { instance_ids.insert(instance.id.clone()) }
+    changed_entity_rows(before.entities.entities, after.entities.entities, before.instances, instance_ids, mut changed)
+    changed_entry_rows(before.entities.geometry, after.entities.geometry, before.instances, instance_ids, mut changed)
+    changed_entry_rows(before.entities.material_stacks, after.entities.material_stacks, before.instances, instance_ids, mut changed)
+    changed_entry_rows(before.entities.assemblies, after.entities.assemblies, before.instances, instance_ids, mut changed)
+    changed_entry_rows(before.entities.openings, after.entities.openings, before.instances, instance_ids, mut changed)
+    changed_entry_rows(before.entities.spaces, after.entities.spaces, before.instances, instance_ids, mut changed)
+    changed_entry_rows(before.entities.level_refs, after.entities.level_refs, before.instances, instance_ids, mut changed)
+    let ids: Vec<str> = []
+    for instance in before.instances {
+        if changed.contains(instance.id.clone()) { ids.push(instance.id.clone()) }
+    }
+    ids.sort()
+    ids
 }
 
 /// Number of declared instances of one type id (0 when the type exists with

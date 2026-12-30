@@ -169,11 +169,13 @@ pub struct Building {
     @std.Json(omit_empty) pub import_source: Option<ImportSource> = .None,
 }
 
-/// Current building schema version. v6 adds declared element types and family
-/// instances; both are omitted from JSON when empty and resolved into the
-/// ordinary store tables on load, so every pre-v6 design hash and every
-/// pre-v6 artifact is unchanged.
-pub const CURRENT_SCHEMA_VERSION: u64 = 6
+/// Current building schema version. v7 moves the four author-declared
+/// drawing annotation lists into the SCMB binary's keyed `annotations`
+/// section (21) and adds its `identity` section (22); the in-memory Building
+/// shape is unchanged and the annotations stay excluded from the design
+/// fingerprint, so every earlier design hash and every artifact is unchanged.
+/// A schema-6 model migrates to schema 7 through `migrate_v6_to_v7` on load.
+pub const CURRENT_SCHEMA_VERSION: u64 = 7
 
 @derive(std.Eq, std.Show)
 pub enum ModelError {
@@ -363,17 +365,42 @@ fn validate_import_source(building: Building) -> () fails { ModelError } {
 }
 
 pub fn Building.validate(building: Building) -> () fails { ModelError } {
-    if building.schema_version != CURRENT_SCHEMA_VERSION || building.id.is_empty() || building.name.is_empty() {
-        fail .InvalidModel { detail: "current building schema_version must be ${CURRENT_SCHEMA_VERSION} with a nonempty ID/name" }
+    validate_building_version(building, CURRENT_SCHEMA_VERSION)?
+}
+
+/// The schema-version-pinned model contract: `schema_version == version`, a
+/// nonempty ID/name and the version-independent content contract. Used by
+/// `Building.validate` (the current version), the explicit schema 6 -> 7
+/// migration and the pinned schema-6 decoder (`scarpa.scmb_v6`).
+pub fn validate_building_version(building: Building, version: u64) -> () fails { ModelError } {
+    if building.schema_version != version || building.id.is_empty() || building.name.is_empty() {
+        fail .InvalidModel { detail: "current building schema_version must be ${version} with a nonempty ID/name" }
     }
-    validate_content(building)?
+    validate_building_content(building)?
 }
 
 /// The version-independent content contract of one building: budgets, datums,
 /// materials, site, component tables, declared spaces and scenarios. Used by
 /// `Building.validate` and by the explicit migration steps so each migration
 /// validates the shape it produces.
-fn validate_content(building: Building) -> () fails { ModelError } {
+pub fn validate_building_content(building: Building) -> () fails { ModelError } {
+    validate_building_parts(building, true)?
+}
+
+/// Additive (RQ-083 incremental evaluation): the content contract of a
+/// building produced by an incremental family edit. It runs every check
+/// `validate_building_content` runs except the whole-model family rebuild
+/// (`scarpa.families.validate_families`): the edit path that calls this has
+/// already validated the edited types table (`validate_types`), the affected
+/// instance records (`validate_instances_at`) and spliced the derived rows of
+/// exactly the affected host groups from a fresh `derive_instances`, so every
+/// unchanged table and family is the one the validated input building carried.
+/// A caller that has not done those steps must use `validate_building_content`.
+pub fn validate_building_after_family_edit(building: Building) -> () fails { ModelError } {
+    validate_building_parts(building, false)?
+}
+
+fn validate_building_parts(building: Building, check_families: bool) -> () fails { ModelError } {
     building.budget.validate()?
     scarpa.datums.validate_levels(building.levels)?
     scarpa.datums.validate_grids(building.grids)?
@@ -390,7 +417,7 @@ fn validate_content(building: Building) -> () fails { ModelError } {
         fail .InvalidModel { detail: "site coordinates/azimuth convention are invalid or unsupported" }
     }
     building.entities.validate_tables(building.budget)?
-    scarpa.families.validate_families(building)?
+    if check_families { scarpa.families.validate_families(building)? }
     validate_source_facts(building)?
     validate_import_source(building)?
     scarpa.annotations.validate_annotations(building)?
@@ -635,7 +662,7 @@ pub fn migrate_v2_to_v3(building: Building) -> Building fails { ModelError } {
     let upgraded = building.clone()
     upgraded.schema_version = 3
     upgraded.entities.reindex()?
-    validate_content(upgraded)?
+    validate_building_content(upgraded)?
     upgraded
 }
 
@@ -650,7 +677,7 @@ pub fn migrate_v3_to_v4(building: Building) -> Building fails { ModelError } {
     let upgraded = building.clone()
     upgraded.schema_version = 4
     upgraded.entities.reindex()?
-    validate_content(upgraded)?
+    validate_building_content(upgraded)?
     upgraded
 }
 
@@ -665,7 +692,7 @@ pub fn migrate_v4_to_v5(building: Building) -> Building fails { ModelError } {
     let upgraded = building.clone()
     upgraded.schema_version = 5
     upgraded.entities.reindex()?
-    validate_content(upgraded)?
+    validate_building_content(upgraded)?
     upgraded
 }
 
@@ -673,9 +700,26 @@ pub fn migrate_v4_to_v5(building: Building) -> Building fails { ModelError } {
 /// (`types`) and family instances (`instances`). Nothing is inferred: a
 /// migrated building declares no type and no instance, and resolution of an
 /// empty declaration list is the identity, so its design hash, geometry and
-/// evaluated outputs are unchanged.
+/// evaluated outputs are unchanged. It returns a schema-6 building;
+/// `Building.from_json` then applies `migrate_v6_to_v7`.
 pub fn migrate_v5_to_v6(building: Building) -> Building fails { ModelError } {
     if building.schema_version != 5 { fail .InvalidModel { detail: "v5 to v6 migration requires schema_version 5 input" } }
+    let upgraded = building.clone()
+    upgraded.schema_version = 6
+    upgraded.entities.reindex()?
+    validate_building_version(upgraded, 6u64)?
+    upgraded
+}
+
+/// Explicit v6 -> v7 migration. Schema 7 moves the four author-declared
+/// drawing annotation lists into the SCMB binary's keyed `annotations`
+/// section (21) and adds the `identity` section (22); the in-memory Building
+/// is unchanged (the same typed fields carry the annotations, and the record
+/// view of section 21 is derived from them on encode). Nothing is inferred:
+/// a schema-6 building migrates with its annotation fields intact, so its
+/// design hash, geometry and evaluated outputs are unchanged.
+pub fn migrate_v6_to_v7(building: Building) -> Building fails { ModelError } {
+    if building.schema_version != 6 { fail .InvalidModel { detail: "v6 to v7 migration requires schema_version 6 input" } }
     let upgraded = building.clone()
     upgraded.schema_version = CURRENT_SCHEMA_VERSION
     upgraded.entities.reindex()?
@@ -693,27 +737,45 @@ pub fn Building.from_json(text: str) -> Building fails { std.json.Bad, ModelErro
             let v3 = migrate_v2_to_v3(decoded)?
             let v4 = migrate_v3_to_v4(v3)?
             let v5 = migrate_v4_to_v5(v4)?
-            migrate_v5_to_v6(v5)?
+            let v6 = migrate_v5_to_v6(v5)?
+            migrate_v6_to_v7(v6)?
         },
         3 => {
             let decoded = std.json.decode<Building>(text)?
             decoded.schema_version = 3
             let v4 = migrate_v3_to_v4(decoded)?
             let v5 = migrate_v4_to_v5(v4)?
-            migrate_v5_to_v6(v5)?
+            let v6 = migrate_v5_to_v6(v5)?
+            migrate_v6_to_v7(v6)?
         },
         4 => {
             let decoded = std.json.decode<Building>(text)?
             decoded.schema_version = 4
             let v5 = migrate_v4_to_v5(decoded)?
-            migrate_v5_to_v6(v5)?
+            let v6 = migrate_v5_to_v6(v5)?
+            migrate_v6_to_v7(v6)?
         },
-        5 => migrate_v5_to_v6(std.json.decode<Building>(text)?)?,
+        5 => {
+            let v6 = migrate_v5_to_v6(std.json.decode<Building>(text)?)?
+            migrate_v6_to_v7(v6)?
+        },
         6 => {
             let decoded = std.json.decode<Building>(text)?
-            // A declared v6 model never carries resolved instance-derived
+            // A declared model never carries resolved instance-derived
             // entries: they are rebuilt from the declarations on load. A hand-
             // written marker is refused typed rather than stripped silently.
+            for entity in decoded.entities.entities {
+                if entity.family_instance_id is .Some(_) {
+                    fail .InvalidModel { detail: "declared model JSON carries the instance-derived marker on entity ${entity.id}; instance-derived elements are generated by resolution and are never part of a declared model" }
+                }
+            }
+            // The JSON model is the declared projection: resolve it first, as
+            // the load path always does, then migrate the resolved schema-6
+            // building (migrate_v6_to_v7 validates the resolved contract).
+            migrate_v6_to_v7(scarpa.families.resolve(decoded)?)?
+        },
+        7 => {
+            let decoded = std.json.decode<Building>(text)?
             for entity in decoded.entities.entities {
                 if entity.family_instance_id is .Some(_) {
                     fail .InvalidModel { detail: "declared model JSON carries the instance-derived marker on entity ${entity.id}; instance-derived elements are generated by resolution and are never part of a declared model" }

@@ -1,6 +1,6 @@
 Scarpa schedule — element types (instances, total area and volume) [types]
 Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)
-Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001
+Model: schema v7 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001
 Register: FACTS 0 / DERIVED 119 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
 Basis: each declared element type in declaration order with its instance count and the closed-form totals over its resolved instances; the area and
 volume basis is stated on every row and differ by type kind, so no cross-kind sum is printed. Totals come from the same evaluated element reports,

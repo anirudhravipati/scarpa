@@ -21,6 +21,75 @@ PRIM = {"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "boo
 SKIP_TYPE = {"scarpa.ecs.StoreIndex"}
 SKIP_FIELD = {("scarpa.ecs.Store", "index")}
 
+# ---------------------------------------------------- schema-7 section layout ----
+#
+# The explicit schema-7 section layout: (section id, Building field or record
+# name, kind, record type for kind "records"). Sections are never renumbered:
+# 2..20 keep the ids the 19 declared Building fields held in schema 6 (the
+# field table is checked against the declared Building fields in order).
+#   "field"    a declared Building field, encoded from the field value.
+#   "retired"  a Building field whose section is retired in schema 7: the
+#              section stays in the table for id stability, the encoder
+#              writes an empty vector (count 0) and the decoder still reads
+#              the field type (src/scmb.blood refuses a non-empty section).
+#   "records"  a schema-7 record section whose record list is derived from
+#              the building (section 21 annotations = annotation_records(v),
+#              section 22 identity = identity_records(v)).
+SECTION_LAYOUT = [
+    (2, "schema_version", "field", None),
+    (3, "id", "field", None),
+    (4, "name", "field", None),
+    (5, "materials", "field", None),
+    (6, "entities", "field", None),
+    (7, "site", "field", None),
+    (8, "scenarios", "field", None),
+    (9, "solver_runs", "field", None),
+    (10, "budget", "field", None),
+    (11, "levels", "field", None),
+    (12, "grids", "field", None),
+    (13, "source_facts", "field", None),
+    (14, "dimensions", "retired", None),
+    (15, "view_markers", "retired", None),
+    (16, "door_swings", "retired", None),
+    (17, "leaders", "retired", None),
+    (18, "types", "field", None),
+    (19, "instances", "field", None),
+    (20, "import_source", "field", None),
+    (21, "annotations", "records", "Vec<AnnotationRecord>"),
+    (22, "identity", "records", "Vec<IdentityRecord>"),
+]
+
+# The schema-7 record types reachable from the record sections (section 21
+# annotations, section 22 identity) but not from a declared Building field.
+# Their producers live in src/scmb.blood (`annotation_records`,
+# `identity_records`); the codec emits enc/dec for them and the codegen walks
+# them like any reachable type.
+EXTRA_ROOTS = ["scarpa.scmb.AnnotationRecord", "scarpa.scmb.IdentityRecord"]
+
+# The record-list producer in src/scmb.blood for each record section
+# (the section's record order is the producer's order).
+RECORD_PRODUCERS = {"annotations": "annotation_records", "identity": "identity_records"}
+
+def building_field_type(name):
+    b = DECLS["scarpa.model.Building"]
+    for (fn, ft) in b["fields"]:
+        if fn == name:
+            return ft
+    raise SystemExit("section layout names an undeclared Building field: %r" % name)
+
+def check_section_layout():
+    if [sid for (sid, _, _, _) in SECTION_LAYOUT] != list(range(2, 2 + len(SECTION_LAYOUT))):
+        raise SystemExit("section layout ids must be contiguous from 2 without gaps")
+    b = DECLS["scarpa.model.Building"]
+    named = [name for (_, name, kind, _) in SECTION_LAYOUT if kind in ("field", "retired")]
+    if named != [fn for (fn, _) in b["fields"]]:
+        raise SystemExit("section layout fields must be the declared Building fields in declared order: %r" % named)
+    for (sid, name, kind, ttext) in SECTION_LAYOUT:
+        if kind == "records" and not ttext:
+            raise SystemExit("record section %d (%s) needs a record type" % (sid, name))
+        if kind not in ("field", "retired", "records"):
+            raise SystemExit("unknown section kind %r for section %d" % (kind, sid))
+
 # ------------------------------------------------------------- parsing ----
 
 def strip_comment(l):
@@ -212,6 +281,8 @@ def reachable():
     b = DECLS["scarpa.model.Building"]
     for (fn, ft) in b["fields"]:
         on_ast(field_type_ast("scarpa.model.Building", ft))
+    for root in EXTRA_ROOTS:
+        add_type(root)
     done_entry = set()
     while todo or any(k not in done_entry for k in entry_args):
         while todo:
@@ -592,32 +663,62 @@ def emit_entry(short_arg, arg, out, floats):
     out.append("}")
     out.append("")
 
-def emit_field_helper(field, ft, out, floats):
-    ast = field_type_ast("scarpa.model.Building", ft)
+def emit_field_helper(section_id, name, kind, ftype, out, floats):
+    """One section helper pair. `field`: the declared Building field type.
+    `retired`: the same declared type, but the encoder writes an empty vector
+    (count 0) — section retired in schema 7, kept for id stability. `records`:
+    the record list type resolved in namespace scarpa.scmb (the producers
+    annotation_records / identity_records live in src/scmb.blood)."""
+    if kind == "records":
+        ast = parse_type(ftype, "scarpa.scmb")
+    else:
+        ast = field_type_ast("scarpa.model.Building", ftype)
     em = Emitter(floats)
-    fails = " -> () fails { scarpa.model.ModelError }" if em.fail_call(ast) else " -> ()"
-    out.append("priv fn enc_f_%s(mut e: Enc, v: %s)%s {" % (field, type_text(ast), fails))
-    em.enc(ast, "v", out, "    ")
+    if kind == "retired":
+        fails = " -> ()"
+    else:
+        fails = " -> () fails { scarpa.model.ModelError }" if em.fail_call(ast) else " -> ()"
+    out.append("priv fn enc_f_%s(mut e: Enc, v: %s)%s {" % (name, type_text(ast), fails))
+    if kind == "retired":
+        out.append("    // Retired in schema 7: section %d stays in the section table for id" % section_id)
+        out.append("    // stability and is always empty (annotations are section 21).")
+        out.append("    let _ = v")
+        out.append("    e.put_u64(0u64)")
+    else:
+        em.enc(ast, "v", out, "    ")
     out.append("}")
     out.append("")
     em = Emitter()
-    out.append("priv fn dec_f_%s(mut d: Dec) -> %s fails { scarpa.model.ModelError } {" % (field, type_text(ast)))
-    em.dec(ast, "v", "Building.%s" % field, out, "    ")
+    out.append("priv fn dec_f_%s(mut d: Dec) -> %s fails { scarpa.model.ModelError } {" % (name, type_text(ast)))
+    em.dec(ast, "v", "Building.%s" % name, out, "    ")
     out.append("    v")
     out.append("}")
     out.append("")
 
 def emit_building_body(out, floats):
-    """The encoder body: each declared Building field in declared order, its
-    section begun (id 2..20) and its byte end recorded for the section table."""
-    b = DECLS["scarpa.model.Building"]
+    """The encoder body: every section in the explicit schema-7 layout order,
+    its section begun (id 2..22) and its byte end recorded for the section
+    table. The record lists are derived from the building up front (before the
+    field sections are written); retired sections call their helper, which
+    writes an empty vector (count 0)."""
     out.append("priv fn enc_building_body(mut e: Enc, v: scarpa.model.Building, mut ends: Vec<u64>) -> () fails { scarpa.model.ModelError } {")
     em = Emitter(floats)
-    for i, (fn, ft) in enumerate(b["fields"]):
-        ast = field_type_ast("scarpa.model.Building", ft)
-        q = "?" if em.fail_call(ast) else ""
-        out.append("    e.begin(%du16)" % (i + 2))
-        out.append("    enc_f_%s(mut e, v.%s)%s" % (fn, fn, q))
+    for (sid, name, kind, ttext) in SECTION_LAYOUT:
+        if kind == "records":
+            producer = RECORD_PRODUCERS[name]
+            out.append("    let record_list_%s = %s(v)" % (name, producer))
+    for (sid, name, kind, ttext) in SECTION_LAYOUT:
+        out.append("    e.begin(%du16)" % sid)
+        if kind == "records":
+            ast = parse_type(ttext, "scarpa.scmb")
+            q = "?" if em.fail_call(ast) else ""
+            out.append("    enc_f_%s(mut e, record_list_%s)%s" % (name, name, q))
+        elif kind == "retired":
+            out.append("    enc_f_%s(mut e, v.%s)" % (name, name))
+        else:
+            ast = field_type_ast("scarpa.model.Building", building_field_type(name))
+            q = "?" if em.fail_call(ast) else ""
+            out.append("    enc_f_%s(mut e, v.%s)%s" % (name, name, q))
         out.append("    ends.push(e.len())")
     out.append("}")
     out.append("")
@@ -659,20 +760,34 @@ def render_doc_appendix(seen, entry_args):
     out.append("**Not encoded.** `scarpa.ecs.Store` declares `index: StoreIndex` (the "
                "derived tables built by `StoreIndex.build`); the field is omitted from "
                "the payload — the remaining fields stay in the declared order — and the "
-               "decoder rebuilds it with `reindex`. `Building` is the root record: its "
-               "19 declared fields are sections 2..20 in the order below.")
+               "decoder rebuilds it with `reindex`. `Building` is the root record: the "
+               "schema-7 section layout below keeps section ids 1..%d (section 1 is "
+               "the string table); sections are never renumbered. Sections 14..17 "
+               "(`dimensions`, `view_markers`, `door_swings`, `leaders`) are retired in "
+               "schema 7: they stay in the section table for id stability, the encoder "
+               "writes an empty vector (count 0) and the reader refuses a non-empty "
+               "section; the annotations live in section 21 `annotations` and the "
+               "identity ledger in section 22 `identity`." % SECTION_LAYOUT[-1][0])
     out.append("")
     out.append("**`Entry<T>` instances used by the payload** (each encoded as "
                "`entity_id: str`, then `value: T`): " +
                ", ".join("`scarpa.ecs.Entry<%s>`" % type_text(entry_args[k]) for k in sorted(entry_args)) + ".")
     out.append("")
-    out.append("### `scarpa.model.Building` — the root record (sections 2..20)")
+    out.append("### `scarpa.model.Building` — the root record (sections 2..%d)" % SECTION_LAYOUT[-1][0])
     out.append("")
     out.append("| section | field | kind |")
     out.append("| ---: | --- | --- |")
-    for i, (fn, ft) in enumerate(b["fields"]):
-        ast = parse_type(ft, b["ns"])
-        out.append("| %d | `%s` | `%s` |" % (i + 2, fn, type_text(ast)))
+    bfields = dict(b["fields"])
+    for (sid, name, kind, ttext) in SECTION_LAYOUT:
+        if kind == "records":
+            ast = parse_type(ttext, "scarpa.scmb")
+            out.append("| %d | `%s` | `%s` |" % (sid, name, type_text(ast)))
+        else:
+            ast = parse_type(bfields[name], b["ns"])
+            if kind == "retired":
+                out.append("| %d | `%s` (retired) | `%s` — retired in schema 7: kept for id stability, encoder writes an empty vector (count 0), reader refuses a non-empty section (annotations are section 21) |" % (sid, name, type_text(ast)))
+            else:
+                out.append("| %d | `%s` | `%s` |" % (sid, name, type_text(ast)))
     out.append("")
     namespaces = {}
     for full in sorted(seen):
@@ -751,6 +866,7 @@ def main():
             code_path = a
             i += 1
     seen, entry_args = reachable()
+    check_section_layout()
     floats = can_fail_analysis(seen, entry_args)
     shorts = {}
     for full in sorted(seen):
@@ -774,9 +890,9 @@ def main():
             emit_enum_enc(full, d, out, floats)
             emit_enum_dec(full, d, out)
     out.append("// ---------------------------------------------------- Building field sections\n")
-    b = DECLS["scarpa.model.Building"]
-    for (fn, ft) in b["fields"]:
-        emit_field_helper(fn, ft, out, floats)
+    for (sid, name, kind, ttext) in SECTION_LAYOUT:
+        ftype = ttext if kind == "records" else building_field_type(name)
+        emit_field_helper(sid, name, kind, ftype, out, floats)
     out.append("// ---------------------------------------------------- Building encoder body\n")
     emit_building_body(out, floats)
     text = "\n".join(out) + "\n"

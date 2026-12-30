@@ -1,0 +1,1167 @@
+/// scarpa.record — aspect-composed element records, data-driven kinds and a
+/// declarative exact-integer formula AST (M-spine step 3, principal decision
+/// D1). Additive to the Phase 6 family model: nothing here changes
+/// `scarpa.families.ElementType`, `Building` or any design-fingerprint input.
+///
+/// ## Status: closed prototype, not wired into the model
+///
+/// No source module imports `scarpa.record`: `Building.types` is still the
+/// closed `scarpa.families.ElementType` enum and evaluation still matches on
+/// its variants. The public surface is the record types of this module only;
+/// every function (`kind_table`, `validate_record`, `from_element_type`,
+/// `to_element_type`, `evaluate`, `record_hash`, ...) is private, so nothing
+/// outside can call it. Only `tests/record_tests.blood` reaches this module.
+/// The cutover — making the record the model and replacing the closed enum
+/// and its variant-match evaluation — is remaining work with its own step
+/// (see `docs/element-record.md`).
+///
+/// ## Contract
+///
+/// - **Kinds are data.** The five existing element kinds (`wall`, `column`,
+///   `slab`, `opening`, `room`) are rows of `kind_table()`, not variants of a
+///   closed enum. Record validation and evaluation read the slot declarations
+///   from that table; no evaluation path branches on a per-kind enum variant.
+/// - **Records are aspect-composed.** One `ElementRecord { id, kind_id,
+///   aspects }` holds named `Aspect` slots. Every field the five
+///   `scarpa.families.ElementType` variants declare today — integer-micrometre
+///   dimensions, the `TypeLayer` stack, boundary classification, datum side,
+///   environment declaration, room name and optional profile ring, opening
+///   sill/infill data and the per-instance override record — is carried by an
+///   `Aspect` variant: no float and no dropped field.
+/// - **The formula AST is declarative.** `Formula` is a closed union of
+///   constant, parameter reference, add, subtract, multiply-by-integer and
+///   exact-divide-by-integer nodes over exact i64 micrometres. Evaluation is
+///   checked: an overflow fails typed `RecordError.Overflow` and never wraps;
+///   a zero divisor fails `RecordError.DivisionByZero`, and a division with a
+///   nonzero remainder fails `RecordError.NonExactDivision` rather than
+///   silently losing the remainder.
+/// - **Kind projections are data.** `kind_records()` projects the same
+///   `kind_table()` rows into `KindRecord` values: each declared aspect with
+///   the `scarpa.ecs.Store` tables it projects to (`stores`), and the numeric
+///   `ParameterDef`s the kind carries today (integer micrometres, with
+///   `editable` mirroring `scarpa.families.edit_type_record`). This is a
+///   read-only projection over the existing `ElementType` model; it does not
+///   replace it.
+/// - **The migration adapters are lossless.** `from_element_type` and
+///   `to_element_type` convert all five existing kinds both ways;
+///   `to_element_type(from_element_type(t))` is `.Some(t)` for every existing
+///   type, so a building whose types make that round trip keeps its exact
+///   `Building.design_hash()` (the 13 pinned design digests in
+///   `tests/scmb_tests.blood` are the contract, exercised by
+///   `tests/record_tests.blood`).
+/// - **`record_hash` is the record's own digest.** It is a canonical hash of
+///   the new record only; it is not the design fingerprint and never replaces
+///   `Building.design_hash()`.
+namespace scarpa.record
+
+// --------------------------------------------------------------- failures ----
+
+/// Typed refusal of the record module: an unknown kind, a declared slot that
+/// is missing, repeated, unexpected, out of declaration order or carrying the
+/// wrong aspect shape, a boundary classification the kind does not admit, an
+/// i64 overflow while evaluating a formula, or a formula input the caller did
+/// not supply.
+@derive(std.Eq, std.Show)
+pub enum RecordError {
+    UnknownKind { kind_id: str },
+    MissingAspect { kind_id: str, slot: str },
+    UnexpectedAspect { kind_id: str, slot: str },
+    DuplicateAspect { kind_id: str, slot: str },
+    MisorderedAspect { kind_id: str, slot: str },
+    WrongAspect { kind_id: str, slot: str, expected: str, found: str },
+    BoundaryNotAllowed { kind_id: str, label: str },
+    Overflow { formula: str },
+    DivisionByZero { formula: str },
+    NonExactDivision { formula: str },
+    UnknownParameter { name: str },
+}
+
+// ----------------------------------------------------------------- aspects ----
+
+/// One piece of an element record, as data. Every field the five existing
+/// `scarpa.families.ElementType` variants declare today has a variant here:
+/// integer-micrometre dimensions (named by their slot: length, width, depth,
+/// height, thickness, sill), the `TypeLayer` stack of a wall, column, slab or
+/// opening infill (`Layers`), the boundary classification (`Boundary` for
+/// walls and slabs, `OpeningKind` for openings), the datum side (`Datum`), the
+/// declared environment classification including "not declared" (`Environment`),
+/// the room's default declared name (`Name`) and optional profile ring
+/// (`Profile`), and the per-instance override record (`Overrides`). No variant
+/// holds a float and no field of an existing type is dropped.
+@derive(std.Json, std.Eq)
+pub enum Aspect {
+    Dimension { value_um: i64 },
+    Layers { layers: Vec<scarpa.families.TypeLayer> },
+    Boundary { kind: scarpa.model.BoundaryKind },
+    OpeningKind { kind: scarpa.model.OpeningKind },
+    Datum { side: scarpa.families.TypeDatum },
+    Environment { value: Option<scarpa.contracts.Environment> },
+    Profile { value: Option<scarpa.profile.Profile2D> },
+    Name { value: str },
+    Overrides { value: scarpa.families.InstanceOverrides },
+}
+
+/// The declared shape of one slot: which `Aspect` variant a slot accepts. A
+/// kind declares its slots with these tags; record validation compares every
+/// slot value's tag against the declaration instead of branching on a kind.
+@derive(std.Json, std.Eq, Copy, std.Show)
+pub enum AspectTag {
+    Dimension,
+    Layers,
+    Boundary,
+    OpeningKind,
+    Datum,
+    Environment,
+    Profile,
+    Name,
+    Overrides,
+}
+
+/// Lowercase label of an aspect shape, used in refusal details.
+priv fn AspectTag.label(tag: AspectTag) -> str {
+    match tag {
+        .Dimension => "dimension",
+        .Layers => "layers",
+        .Boundary => "boundary",
+        .OpeningKind => "opening_kind",
+        .Datum => "datum",
+        .Environment => "environment",
+        .Profile => "profile",
+        .Name => "name",
+        .Overrides => "overrides",
+    }
+}
+
+/// One declared slot of a kind: the slot name and the aspect shape it holds.
+@derive(std.Json, std.Eq)
+pub struct AspectSlotDecl {
+    pub name: str,
+    pub tag: AspectTag,
+}
+
+/// One named slot value of a record.
+@derive(std.Json, std.Eq)
+pub struct AspectSlot {
+    pub name: str,
+    pub value: Aspect,
+}
+
+/// One aspect-composed element record: `id` names the record, `kind_id` names
+/// the row of `kind_table()` that declares its slots, and `aspects` holds one
+/// named `AspectSlot` per declared slot.
+///
+/// The slots are a `Vec<AspectSlot>` kept in the kind's declaration order, not
+/// a `Map<str, Aspect>`: `std.Json` encodes a `Vec` in element order, so
+/// `record_hash` (blake3 over the JSON encoding) is a fixed function of the
+/// record's values with no dependence on a map's iteration or serialization
+/// order; a lookup is a linear scan of at most seven slots; and
+/// `validate_record` refuses a record whose slots are missing, repeated,
+/// unexpected, out of declaration order, or of the wrong aspect shape.
+@derive(std.Json, std.Eq)
+pub struct ElementRecord {
+    pub id: str,
+    pub kind_id: str,
+    pub aspects: Vec<AspectSlot>,
+}
+
+/// One kind of element, as data: a stable id, the display label that
+/// `scarpa.families.ElementType.kind_label` reports for the migrated kinds,
+/// `boundary` — the boundary-classification labels the kind admits (empty when
+/// the kind declares no boundary classification slot) — and the slot
+/// declarations every record of this kind must carry, in canonical order.
+@derive(std.Json, std.Eq)
+pub struct KindDef {
+    pub id: str,
+    pub label: str,
+    pub boundary: Vec<str>,
+    pub aspects: Vec<AspectSlotDecl>,
+}
+
+/// The five existing element kinds as data. Every slot list is the canonical
+/// declaration order of the kind's record.
+priv fn kind_table() -> Vec<KindDef> {
+    [
+        KindDef {
+            id: "wall",
+            label: "wall",
+            boundary: ["Wall", "Partition"],
+            aspects: [
+                AspectSlotDecl { name: "boundary", tag: .Boundary },
+                AspectSlotDecl { name: "length", tag: .Dimension },
+                AspectSlotDecl { name: "thickness", tag: .Dimension },
+                AspectSlotDecl { name: "height", tag: .Dimension },
+                AspectSlotDecl { name: "layers", tag: .Layers },
+                AspectSlotDecl { name: "datum", tag: .Datum },
+                AspectSlotDecl { name: "environment", tag: .Environment },
+            ],
+        },
+        KindDef {
+            id: "column",
+            label: "column",
+            boundary: [],
+            aspects: [
+                AspectSlotDecl { name: "thickness", tag: .Dimension },
+                AspectSlotDecl { name: "height", tag: .Dimension },
+                AspectSlotDecl { name: "layers", tag: .Layers },
+                AspectSlotDecl { name: "datum", tag: .Datum },
+                AspectSlotDecl { name: "environment", tag: .Environment },
+            ],
+        },
+        KindDef {
+            id: "slab",
+            label: "slab",
+            boundary: ["Slab", "Roof"],
+            aspects: [
+                AspectSlotDecl { name: "boundary", tag: .Boundary },
+                AspectSlotDecl { name: "thickness", tag: .Dimension },
+                AspectSlotDecl { name: "width", tag: .Dimension },
+                AspectSlotDecl { name: "depth", tag: .Dimension },
+                AspectSlotDecl { name: "layers", tag: .Layers },
+                AspectSlotDecl { name: "datum", tag: .Datum },
+                AspectSlotDecl { name: "environment", tag: .Environment },
+            ],
+        },
+        KindDef {
+            id: "opening",
+            label: "opening",
+            boundary: ["Door", "Window"],
+            aspects: [
+                AspectSlotDecl { name: "boundary", tag: .OpeningKind },
+                AspectSlotDecl { name: "width", tag: .Dimension },
+                AspectSlotDecl { name: "height", tag: .Dimension },
+                AspectSlotDecl { name: "sill", tag: .Dimension },
+                AspectSlotDecl { name: "infill", tag: .Layers },
+            ],
+        },
+        KindDef {
+            id: "room",
+            label: "room",
+            boundary: [],
+            aspects: [
+                AspectSlotDecl { name: "width", tag: .Dimension },
+                AspectSlotDecl { name: "depth", tag: .Dimension },
+                AspectSlotDecl { name: "height", tag: .Dimension },
+                AspectSlotDecl { name: "name", tag: .Name },
+                AspectSlotDecl { name: "profile", tag: .Profile },
+            ],
+        },
+    ]
+}
+
+/// The kind row for a kind id: the first matching row of `kind_table()` (ids
+/// are unique), or `.None` for an id no row declares.
+priv fn kind_by_id(kind_id: str) -> Option<KindDef> {
+    for kind in kind_table() {
+        if kind.id == kind_id { return .Some(kind.clone()) }
+    }
+    .None
+}
+
+/// The slot declarations a record of `kind_id` must carry, read from
+/// `kind_table()`; `.None` for an unknown kind.
+priv fn declared_slots(kind_id: str) -> Option<Vec<AspectSlotDecl>> {
+    match kind_by_id(kind_id) {
+        .Some(kind) => .Some(kind.aspects),
+        .None => .None,
+    }
+}
+
+// ---------------------------------------------------------- kind projection ----
+
+/// One declared aspect of a kind, projected onto the `scarpa.ecs.Store`
+/// tables that carry its derived entries (`stores` names those tables).
+@derive(std.Json, std.Eq)
+pub struct AspectRef {
+    pub aspect_id: str,
+    pub stores: Vec<str>,
+}
+
+/// One aspect of one kind as data: the aspect id, its owning kind and the
+/// `scarpa.ecs.Store` tables its derived entries land in (empty when the
+/// aspect feeds no store — for example the room envelope `height`, which
+/// today is used only for the type schedule volume column).
+@derive(std.Json, std.Eq)
+pub struct AspectRecord {
+    pub aspect_id: str,
+    pub kind_id: str,
+    pub stores: Vec<str>,
+}
+
+/// One numeric parameter a kind carries today: `name` is the slot name,
+/// `key` the `scarpa.families.TypeParameter` key where an editable parameter
+/// exists, `unit` its unit (`"um"` — integer micrometres; no count parameter
+/// exists today), and `editable` whether `scarpa.families.edit_type_record`
+/// accepts it for this kind.
+@derive(std.Json, std.Eq)
+pub struct ParameterDef {
+    pub name: str,
+    pub key: str,
+    pub unit: str,
+    pub editable: bool,
+}
+
+/// One kind of element as a projection over the existing runtime model: the
+/// kind id and label, its declared aspects with the store tables they
+/// project to, and the numeric parameters the kind carries today.
+@derive(std.Json, std.Eq)
+pub struct KindRecord {
+    pub kind_id: str,
+    pub label: str,
+    pub aspects: Vec<AspectRef>,
+    pub parameters: Vec<ParameterDef>,
+}
+
+/// Which `scarpa.ecs.Store` tables each declared aspect projects to, read
+/// from `scarpa.families.derive_wall`, `derive_column`, `derive_slab`,
+/// `derive_opening` and `derive_room` as they stand today. Data, not
+/// per-kind branches: every row names its kind and aspect explicitly.
+priv fn aspect_store_table() -> Vec<AspectRecord> {
+    [
+        AspectRecord { aspect_id: "boundary", kind_id: "wall", stores: ["entities"] },
+        AspectRecord { aspect_id: "length", kind_id: "wall", stores: ["geometry"] },
+        AspectRecord { aspect_id: "thickness", kind_id: "wall", stores: ["geometry"] },
+        AspectRecord { aspect_id: "height", kind_id: "wall", stores: ["geometry"] },
+        AspectRecord { aspect_id: "layers", kind_id: "wall", stores: ["material_stacks", "assemblies"] },
+        AspectRecord { aspect_id: "datum", kind_id: "wall", stores: ["geometry"] },
+        AspectRecord { aspect_id: "environment", kind_id: "wall", stores: ["assemblies"] },
+        AspectRecord { aspect_id: "thickness", kind_id: "column", stores: ["geometry"] },
+        AspectRecord { aspect_id: "height", kind_id: "column", stores: ["geometry"] },
+        AspectRecord { aspect_id: "layers", kind_id: "column", stores: ["material_stacks", "assemblies"] },
+        AspectRecord { aspect_id: "datum", kind_id: "column", stores: ["geometry"] },
+        AspectRecord { aspect_id: "environment", kind_id: "column", stores: ["assemblies"] },
+        AspectRecord { aspect_id: "boundary", kind_id: "slab", stores: ["entities"] },
+        AspectRecord { aspect_id: "thickness", kind_id: "slab", stores: ["geometry"] },
+        AspectRecord { aspect_id: "width", kind_id: "slab", stores: ["geometry"] },
+        AspectRecord { aspect_id: "depth", kind_id: "slab", stores: ["geometry"] },
+        AspectRecord { aspect_id: "layers", kind_id: "slab", stores: ["material_stacks", "assemblies"] },
+        AspectRecord { aspect_id: "datum", kind_id: "slab", stores: ["geometry"] },
+        AspectRecord { aspect_id: "environment", kind_id: "slab", stores: ["assemblies"] },
+        AspectRecord { aspect_id: "boundary", kind_id: "opening", stores: ["entities", "openings"] },
+        AspectRecord { aspect_id: "width", kind_id: "opening", stores: ["openings", "geometry"] },
+        AspectRecord { aspect_id: "height", kind_id: "opening", stores: ["openings", "geometry"] },
+        AspectRecord { aspect_id: "sill", kind_id: "opening", stores: ["openings"] },
+        AspectRecord { aspect_id: "infill", kind_id: "opening", stores: ["material_stacks", "assemblies", "geometry"] },
+        AspectRecord { aspect_id: "width", kind_id: "room", stores: ["spaces"] },
+        AspectRecord { aspect_id: "depth", kind_id: "room", stores: ["spaces"] },
+        AspectRecord { aspect_id: "height", kind_id: "room", stores: [] },
+        AspectRecord { aspect_id: "name", kind_id: "room", stores: ["spaces"] },
+        AspectRecord { aspect_id: "profile", kind_id: "room", stores: ["spaces"] },
+    ]
+}
+
+priv fn stores_for(kind_id: str, aspect_id: str) -> Vec<str> {
+    for entry in aspect_store_table() {
+        if entry.kind_id == kind_id && entry.aspect_id == aspect_id {
+            return entry.stores.clone()
+        }
+    }
+    []
+}
+
+/// Every declared aspect of every kind in `kind_table()`, in table order, as
+/// `AspectRecord` data: one row per kind/aspect pair naming the
+/// `scarpa.ecs.Store` tables the aspect projects to today.
+priv fn aspect_records() -> Vec<AspectRecord> {
+    let out: Vec<AspectRecord> = []
+    for entry in aspect_store_table() { out.push(entry.clone()) }
+    out
+}
+
+/// One parameter row of the kind projection table: which kind carries the
+/// parameter and the parameter's definition.
+struct KindParameterRow {
+    kind_id: str,
+    parameter: ParameterDef,
+}
+
+/// The numeric parameters the kinds carry today, as data: every dimension
+/// slot of the existing `ElementType` variants with the `TypeParameter` key
+/// where an editable parameter exists, unit `"um"`, and whether
+/// `scarpa.families.edit_type_record` accepts it for that kind.
+priv fn parameter_def_table() -> Vec<KindParameterRow> {
+    [
+        KindParameterRow { kind_id: "wall", parameter: ParameterDef { name: "length", key: "length", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "wall", parameter: ParameterDef { name: "thickness", key: "thickness", unit: "um", editable: false } },
+        KindParameterRow { kind_id: "wall", parameter: ParameterDef { name: "height", key: "height", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "column", parameter: ParameterDef { name: "thickness", key: "thickness", unit: "um", editable: false } },
+        KindParameterRow { kind_id: "column", parameter: ParameterDef { name: "height", key: "height", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "slab", parameter: ParameterDef { name: "thickness", key: "thickness", unit: "um", editable: false } },
+        KindParameterRow { kind_id: "slab", parameter: ParameterDef { name: "width", key: "width", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "slab", parameter: ParameterDef { name: "depth", key: "depth", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "opening", parameter: ParameterDef { name: "width", key: "width", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "opening", parameter: ParameterDef { name: "height", key: "height", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "opening", parameter: ParameterDef { name: "sill", key: "sill", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "room", parameter: ParameterDef { name: "width", key: "width", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "room", parameter: ParameterDef { name: "depth", key: "depth", unit: "um", editable: true } },
+        KindParameterRow { kind_id: "room", parameter: ParameterDef { name: "height", key: "height", unit: "um", editable: true } },
+    ]
+}
+
+priv fn parameters_for_kind(kind_id: str) -> Vec<ParameterDef> {
+    let out: Vec<ParameterDef> = []
+    for row in parameter_def_table() {
+        if row.kind_id == kind_id { out.push(row.parameter.clone()) }
+    }
+    out
+}
+
+/// The numeric parameters a kind carries, read from the data table; `.None`
+/// for an unknown kind id.
+priv fn parameters_of_kind(kind_id: str) -> Option<Vec<ParameterDef>> {
+    match kind_by_id(kind_id) {
+        .Some(_) => .Some(parameters_for_kind(kind_id)),
+        .None => .None,
+    }
+}
+
+/// The kind table projected as `KindRecord` data: one row per kind in
+/// `kind_table()` order, with its declared aspects (and the store tables
+/// they project to) and the numeric parameters it carries today.
+priv fn kind_records() -> Vec<KindRecord> {
+    let out: Vec<KindRecord> = []
+    for kind in kind_table() {
+        let kind_id = kind.id.clone()
+        let label = kind.label.clone()
+        let refs: Vec<AspectRef> = []
+        for decl in kind.aspects {
+            let stores = stores_for(kind_id, decl.name)
+            refs.push(AspectRef { aspect_id: decl.name.clone(), stores: stores })
+        }
+        let parameters = parameters_for_kind(kind_id)
+        out.push(KindRecord {
+            kind_id: kind_id,
+            label: label,
+            aspects: refs,
+            parameters: parameters,
+        })
+    }
+    out
+}
+
+// ------------------------------------------------------------- aspect shape ----
+
+/// Which `Aspect` variant a value is: the one aspect-level match a generic
+/// record read needs to compare a slot against its declaration.
+priv fn aspect_tag(aspect: view Aspect) -> AspectTag {
+    match aspect {
+        .Dimension { .. } => .Dimension,
+        .Layers { .. } => .Layers,
+        .Boundary { .. } => .Boundary,
+        .OpeningKind { .. } => .OpeningKind,
+        .Datum { .. } => .Datum,
+        .Environment { .. } => .Environment,
+        .Profile { .. } => .Profile,
+        .Name { .. } => .Name,
+        .Overrides { .. } => .Overrides,
+    }
+}
+
+/// The boundary-classification label of an aspect, if the aspect is one:
+/// `Wall`, `Partition`, `Slab`, `Roof`, `Column` or `Beam` for a `Boundary`
+/// aspect, `Door` or `Window` for an `OpeningKind` aspect, `.None` otherwise.
+priv fn boundary_label(aspect: view Aspect) -> Option<str> {
+    match aspect {
+        .Boundary { kind } => .Some(match kind {
+            .Wall => "Wall",
+            .Slab => "Slab",
+            .Roof => "Roof",
+            .Partition => "Partition",
+            .Column => "Column",
+            .Beam => "Beam",
+        }),
+        .OpeningKind { kind } => .Some(match kind {
+            .Door => "Door",
+            .Window => "Window",
+        }),
+        _ => .None,
+    }
+}
+
+// -------------------------------------------------------------- validation ----
+
+priv fn slot_index(aspects: [AspectSlot], name: str) -> Option<u64> {
+    for i in 0..aspects.len() {
+        if aspects[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+priv fn decl_index(decls: [AspectSlotDecl], name: str) -> Option<u64> {
+    for i in 0..decls.len() {
+        if decls[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+/// The first conformity refusal of a record against its kind row, or `.None`
+/// when the record conforms: known kind, exactly the declared slots once
+/// each, in declaration order, each carrying the declared aspect shape, and a
+/// boundary-classification label the kind admits.
+priv fn check_record(record: ElementRecord) -> Option<RecordError> {
+    let maybe_kind = kind_by_id(record.kind_id)
+    let .Some(kind) = maybe_kind else {
+        return .Some(.UnknownKind { kind_id: record.kind_id.clone() })
+    }
+    for decl in kind.aspects {
+        if slot_index(record.aspects, decl.name) is .None {
+            return .Some(.MissingAspect { kind_id: kind.id.clone(), slot: decl.name.clone() })
+        }
+    }
+    for slot in record.aspects {
+        if decl_index(kind.aspects, slot.name) is .None {
+            return .Some(.UnexpectedAspect { kind_id: kind.id.clone(), slot: slot.name.clone() })
+        }
+    }
+    for i in 0..record.aspects.len() {
+        for j in 0..record.aspects.len() {
+            if i < j && record.aspects[i].name == record.aspects[j].name {
+                return .Some(.DuplicateAspect { kind_id: kind.id.clone(), slot: record.aspects[i].name.clone() })
+            }
+        }
+    }
+    for i in 0..kind.aspects.len() {
+        if record.aspects[i].name != kind.aspects[i].name {
+            return .Some(.MisorderedAspect { kind_id: kind.id.clone(), slot: kind.aspects[i].name.clone() })
+        }
+    }
+    for i in 0..kind.aspects.len() {
+        let found = aspect_tag(record.aspects[i].value)
+        if found != kind.aspects[i].tag {
+            return .Some(.WrongAspect {
+                kind_id: kind.id.clone(),
+                slot: kind.aspects[i].name.clone(),
+                expected: kind.aspects[i].tag.label(),
+                found: found.label(),
+            })
+        }
+    }
+    for slot in record.aspects {
+        if boundary_label(slot.value) is .Some(label) {
+            if !kind.boundary.contains(label.clone()) {
+                return .Some(.BoundaryNotAllowed { kind_id: kind.id.clone(), label: label })
+            }
+        }
+    }
+    .None
+}
+
+/// Validate a record against the kind table. Refuses typed: an unknown kind
+/// (`UnknownKind`), a declared slot the record is missing (`MissingAspect`),
+/// a slot the kind does not declare (`UnexpectedAspect`), a repeated slot
+/// (`DuplicateAspect`), slots out of declaration order (`MisorderedAspect`), a
+/// slot carrying the wrong aspect shape (`WrongAspect`), or a boundary
+/// classification label the kind does not admit (`BoundaryNotAllowed`).
+priv fn validate_record(record: ElementRecord) -> () fails { RecordError } {
+    match check_record(record) {
+        .Some(error) => fail error,
+        .None => (),
+    }
+}
+
+/// Whether a record conforms to its kind row: the non-failing form of
+/// `validate_record`.
+priv fn record_valid(record: ElementRecord) -> bool {
+    match check_record(record) {
+        .Some(_) => false,
+        .None => true,
+    }
+}
+
+// -------------------------------------------------------------- generic reads ----
+
+/// The value of one named slot, or `.None` when the record has no such slot.
+/// Generic slot read: the name comes from the kind table's declarations.
+priv fn aspect_of(record: ElementRecord, slot: str) -> Option<Aspect> {
+    for entry in record.aspects {
+        if entry.name == slot { return .Some(entry.value.clone()) }
+    }
+    .None
+}
+
+/// One named integer-micrometre value: a formula input, and the result of
+/// evaluating a declared parameter.
+@derive(std.Json, std.Eq)
+pub struct NamedValue {
+    pub name: str,
+    pub value_um: i64,
+}
+
+/// The record's declared dimension values in its kind's slot order: every
+/// declared slot of `kind_table()` tagged `Dimension`, read from the record.
+/// Generic evaluation read — it knows nothing about walls, columns or slabs;
+/// the table's slot declarations decide which slots are dimensions.
+priv fn dimensions_of(record: ElementRecord) -> Vec<NamedValue> {
+    let out: Vec<NamedValue> = []
+    let maybe_kind = kind_by_id(record.kind_id)
+    let .Some(kind) = maybe_kind else { return out }
+    for decl in kind.aspects {
+        if decl.tag == .Dimension {
+            let maybe_slot = aspect_of(record, decl.name)
+            let .Some(.Dimension { value_um }) = maybe_slot else { continue }
+            out.push(NamedValue { name: decl.name.clone(), value_um: value_um })
+        }
+    }
+    out
+}
+
+// ----------------------------------------------------------------- formulas ----
+
+/// A declarative exact-integer formula for a type parameter. The AST is
+/// closed and integer-only: a constant, a reference to a named input, a sum, a
+/// difference, a multiplication by an integer factor, and an exact division by
+/// an integer divisor. Evaluation (`evaluate`) is checked: an i64 overflow
+/// fails typed `RecordError.Overflow` and never wraps; a zero divisor fails
+/// `RecordError.DivisionByZero`; a division with a nonzero remainder fails
+/// `RecordError.NonExactDivision` instead of rounding. No node holds a float.
+@derive(std.Eq)
+pub enum Formula {
+    Constant { value_um: i64 },
+    Parameter { name: str },
+    Add { left: std.Box<Formula>, right: std.Box<Formula> },
+    Subtract { left: std.Box<Formula>, right: std.Box<Formula> },
+    Multiply { term: std.Box<Formula>, factor: i64 },
+    Divide { term: std.Box<Formula>, divisor: i64 },
+}
+
+/// A constant formula node.
+priv fn constant(value_um: i64) -> Formula {
+    Formula.Constant { value_um: value_um }
+}
+
+/// A reference to a named input.
+priv fn parameter(name: str) -> Formula {
+    Formula.Parameter { name: name.clone() }
+}
+
+/// A sum: `left + right`.
+priv fn add(left: Formula, right: Formula) -> Formula {
+    Formula.Add { left: std.Box.new(left.clone()), right: std.Box.new(right.clone()) }
+}
+
+/// A difference: `left - right`.
+priv fn subtract(left: Formula, right: Formula) -> Formula {
+    Formula.Subtract { left: std.Box.new(left.clone()), right: std.Box.new(right.clone()) }
+}
+
+/// A multiplication by an integer factor: `term * factor`.
+priv fn multiply(term: Formula, factor: i64) -> Formula {
+    Formula.Multiply { term: std.Box.new(term.clone()), factor: factor }
+}
+
+/// An exact division by an integer divisor: `term / divisor`. Evaluation
+/// refuses a zero divisor and a division with a nonzero remainder, so no
+/// micrometre value is silently rounded.
+priv fn divide(term: Formula, divisor: i64) -> Formula {
+    Formula.Divide { term: std.Box.new(term.clone()), divisor: divisor }
+}
+
+/// The sum of a layer stack: `t0 + t1 + ...` as a left-nested `Add` over the
+/// constant layer thicknesses (a one-layer stack is its constant, an empty
+/// stack the constant 0). This is the motivating layered-stack formula:
+/// a wall, column or slab `thickness` parameter is its stack's sum.
+priv fn layer_stack_formula(layers: [scarpa.families.TypeLayer]) -> Formula {
+    if layers.len() == 0 { return constant(0) }
+    let total = constant(layers[0].thickness_um)
+    for i in 1..layers.len() {
+        total = add(total, constant(layers[i].thickness_um))
+    }
+    total
+}
+
+/// Human-readable rendering of a formula: plain integers for constants,
+/// the input name for a parameter reference, and fully parenthesised infix
+/// forms such as `((3200000 - 400) * 2)`.
+priv fn describe_formula(formula: view Formula) -> str {
+    match formula {
+        .Constant { value_um } => "${value_um}",
+        .Parameter { name } => name.clone(),
+        .Add { left, right } => "(${describe_formula(left.view())} + ${describe_formula(right.view())})",
+        .Subtract { left, right } => "(${describe_formula(left.view())} - ${describe_formula(right.view())})",
+        .Multiply { term, factor } => "(${describe_formula(term.view())} * ${factor})",
+        .Divide { term, divisor } => "(${describe_formula(term.view())} / ${divisor})",
+    }
+}
+
+priv fn collect_params(formula: view Formula, mut names: Vec<str>) {
+    match formula {
+        .Constant { .. } => {},
+        .Parameter { name } => {
+            if !names.contains(name.clone()) { names.push(name.clone()) }
+        },
+        .Add { left, right } => {
+            collect_params(left.view(), mut names)
+            collect_params(right.view(), mut names)
+        },
+        .Subtract { left, right } => {
+            collect_params(left.view(), mut names)
+            collect_params(right.view(), mut names)
+        },
+        .Multiply { term, .. } => collect_params(term.view(), mut names),
+        .Divide { term, .. } => collect_params(term.view(), mut names),
+    }
+}
+
+/// The parameter names a formula references, in first-reference order
+/// (depth-first, left before right), each listed once.
+priv fn formula_params(formula: view Formula) -> Vec<str> {
+    let names: Vec<str> = []
+    collect_params(formula, mut names)
+    names
+}
+
+priv fn input_value(inputs: [NamedValue], name: str) -> i64 fails { RecordError } {
+    for input in inputs {
+        if input.name == name { return input.value_um }
+    }
+    fail .UnknownParameter { name: name.clone() }
+}
+
+priv fn checked_sum(left: i64, right: i64, formula: view Formula) -> i64 fails { RecordError } {
+    let total = try { left.checked_add(right)? } catch {
+        std.Overflow { .. } => fail .Overflow { formula: describe_formula(formula) }
+    }
+    total
+}
+
+priv fn checked_difference(left: i64, right: i64, formula: view Formula) -> i64 fails { RecordError } {
+    let total = try { left.checked_sub(right)? } catch {
+        std.Overflow { .. } => fail .Overflow { formula: describe_formula(formula) }
+    }
+    total
+}
+
+priv fn checked_product(term: i64, factor: i64, formula: view Formula) -> i64 fails { RecordError } {
+    let total = try { term.checked_mul(factor)? } catch {
+        std.Overflow { .. } => fail .Overflow { formula: describe_formula(formula) }
+    }
+    total
+}
+
+/// Exact integer quotient: a zero divisor and the i64 min / -1 overflow fail
+/// typed, and a division with a nonzero remainder fails typed rather than
+/// rounding the micrometre value.
+priv fn checked_quotient(term: i64, divisor: i64, formula: view Formula) -> i64 fails { RecordError } {
+    if divisor == 0 { fail .DivisionByZero { formula: describe_formula(formula) } }
+    if term == std.i64.MIN && divisor == -1 { fail .Overflow { formula: describe_formula(formula) } }
+    if term % divisor != 0 { fail .NonExactDivision { formula: describe_formula(formula) } }
+    term / divisor
+}
+
+/// Evaluate a formula against named inputs, exactly: i64 arithmetic only, and
+/// an overflow on add, subtract or multiply fails typed `RecordError.Overflow`
+/// (never a wrap). A parameter reference with no matching input fails typed
+/// `RecordError.UnknownParameter`.
+priv fn evaluate(formula: view Formula, inputs: [NamedValue]) -> i64 fails { RecordError } {
+    match formula {
+        .Constant { value_um } => value_um,
+        .Parameter { name } => input_value(inputs, name)?,
+        .Add { left, right } => {
+            let left_value = evaluate(left.view(), inputs)?
+            let right_value = evaluate(right.view(), inputs)?
+            checked_sum(left_value, right_value, formula)?
+        },
+        .Subtract { left, right } => {
+            let left_value = evaluate(left.view(), inputs)?
+            let right_value = evaluate(right.view(), inputs)?
+            checked_difference(left_value, right_value, formula)?
+        },
+        .Multiply { term, factor } => {
+            let term_value = evaluate(term.view(), inputs)?
+            checked_product(term_value, factor, formula)?
+        },
+        .Divide { term, divisor } => {
+            let term_value = evaluate(term.view(), inputs)?
+            checked_quotient(term_value, divisor, formula)?
+        },
+    }
+}
+
+// -------------------------------------------------------------- type records ----
+
+/// One declared type parameter: its name and the formula that defines it over
+/// named inputs.
+@derive(std.Eq)
+pub struct ParameterFormula {
+    pub name: str,
+    pub formula: Formula,
+}
+
+/// A type as data: the element record of its kind plus its declared parameter
+/// formulas. A wall type is a `TypeRecord` whose record's `kind_id` is
+/// `"wall"` — a record of its kind, not a variant of a closed enum.
+@derive(std.Eq)
+pub struct TypeRecord {
+    pub record: ElementRecord,
+    pub parameters: Vec<ParameterFormula>,
+}
+
+/// The record's declared parameter formulas: every dimension slot of the
+/// kind, in declaration order, is a parameter. A kind that declares a
+/// `layers` slot with a non-empty stack derives its `thickness` parameter as
+/// the sum of the layer thicknesses (`layer_stack_formula`, the layered-stack
+/// case); every other dimension is a constant of its value.
+priv fn parameter_formulas(record: ElementRecord) -> Vec<ParameterFormula> {
+    let stack: Vec<scarpa.families.TypeLayer> = []
+    let maybe_layers = aspect_of(record, "layers")
+    if maybe_layers is .Some(.Layers { layers }) {
+        stack = layers.clone()
+    }
+    let out: Vec<ParameterFormula> = []
+    for dimension in dimensions_of(record) {
+        if dimension.name == "thickness" && stack.len() > 0 {
+            out.push(ParameterFormula { name: dimension.name.clone(), formula: layer_stack_formula(stack) })
+        } else {
+            out.push(ParameterFormula { name: dimension.name.clone(), formula: constant(dimension.value_um) })
+        }
+    }
+    out
+}
+
+/// The derived formulas the runtime `scarpa.families.derive_*` functions
+/// compute literally today, mirrored as formula data and nothing more:
+/// - `thickness` = sum of the `layers` stack thicknesses, for every kind that
+///   declares a `layers` slot (enforced by `check_tiled_stack`: the declared
+///   stack must sum to the declared thickness);
+/// - `infill_depth` = sum of the `infill` stack thicknesses (`layer_total_um`
+///   in `derive_opening`);
+/// - `head` = `sill + height` above the level anchor (`derive_opening`
+///   computes `min_v = anchor + sill` then `top_v = min_v + height`).
+/// No formula is invented where the runtime computes none: the column
+/// half-section `thickness / 2` is not declared because that division can
+/// lose a remainder, the datum-dependent vertical spans are not declared
+/// because the AST has no conditional, and the room envelope height is only
+/// used for the schedule volume column.
+priv fn derived_formulas(record: ElementRecord) -> Vec<ParameterFormula> {
+    let out: Vec<ParameterFormula> = []
+    let maybe_layers = aspect_of(record, "layers")
+    if maybe_layers is .Some(.Layers { layers }) {
+        if layers.len() > 0 {
+            out.push(ParameterFormula { name: "thickness", formula: layer_stack_formula(layers) })
+        }
+    }
+    let maybe_infill = aspect_of(record, "infill")
+    if maybe_infill is .Some(.Layers { layers }) {
+        if layers.len() > 0 {
+            out.push(ParameterFormula { name: "infill_depth", formula: layer_stack_formula(layers) })
+        }
+    }
+    match aspect_of(record, "sill") {
+        .Some(.Dimension { .. }) => {
+            match aspect_of(record, "height") {
+                .Some(.Dimension { .. }) => {
+                    out.push(ParameterFormula { name: "head", formula: add(parameter("sill"), parameter("height")) })
+                },
+                _ => {},
+            }
+        },
+        _ => {},
+    }
+    out
+}
+
+/// The type record of an element record: the record plus its declared
+/// parameter formulas.
+priv fn type_record(record: ElementRecord) -> TypeRecord {
+    TypeRecord { record: record.clone(), parameters: parameter_formulas(record) }
+}
+
+/// Migration adapter: project one existing `scarpa.families.ElementType` into
+/// its type record (the aspect-composed record of its kind plus the declared
+/// parameter formulas of `parameter_formulas`).
+priv fn record_of_type(element_type: scarpa.families.ElementType) -> TypeRecord {
+    type_record(from_element_type(element_type))
+}
+
+/// Evaluate every declared parameter of a type record against named inputs.
+priv fn evaluate_parameters(parameters: [ParameterFormula], inputs: [NamedValue]) -> Vec<NamedValue> fails { RecordError } {
+    let out: Vec<NamedValue> = []
+    for parameter in parameters {
+        out.push(NamedValue { name: parameter.name.clone(), value_um: evaluate(parameter.formula, inputs)? })
+    }
+    out
+}
+
+// ------------------------------------------------------ migration adapters ----
+
+priv fn layers_slot(aspects: [AspectSlot], slot: str) -> Option<Vec<scarpa.families.TypeLayer>> {
+    for entry in aspects {
+        if entry.name == slot {
+            match entry.value {
+                .Layers { layers } => return .Some(layers.clone()),
+                _ => return .None,
+            }
+        }
+    }
+    .None
+}
+
+priv fn boundary_slot(aspects: [AspectSlot], slot: str) -> Option<scarpa.model.BoundaryKind> {
+    for entry in aspects {
+        if entry.name == slot {
+            match entry.value {
+                .Boundary { kind } => return .Some(kind),
+                _ => return .None,
+            }
+        }
+    }
+    .None
+}
+
+priv fn opening_kind_slot(aspects: [AspectSlot], slot: str) -> Option<scarpa.model.OpeningKind> {
+    for entry in aspects {
+        if entry.name == slot {
+            match entry.value {
+                .OpeningKind { kind } => return .Some(kind),
+                _ => return .None,
+            }
+        }
+    }
+    .None
+}
+
+priv fn datum_slot(aspects: [AspectSlot], slot: str) -> Option<scarpa.families.TypeDatum> {
+    for entry in aspects {
+        if entry.name == slot {
+            match entry.value {
+                .Datum { side } => return .Some(side),
+                _ => return .None,
+            }
+        }
+    }
+    .None
+}
+
+priv fn environment_slot(aspects: [AspectSlot], slot: str) -> Option<scarpa.contracts.Environment> {
+    for entry in aspects {
+        if entry.name == slot {
+            match entry.value {
+                .Environment { value } => return value,
+                _ => return .None,
+            }
+        }
+    }
+    .None
+}
+
+priv fn profile_slot(aspects: [AspectSlot], slot: str) -> Option<scarpa.profile.Profile2D> {
+    for entry in aspects {
+        if entry.name == slot {
+            match entry.value {
+                .Profile { value } => return value.clone(),
+                _ => return .None,
+            }
+        }
+    }
+    .None
+}
+
+priv fn name_slot(aspects: [AspectSlot], slot: str) -> Option<str> {
+    for entry in aspects {
+        if entry.name == slot {
+            match entry.value {
+                .Name { value } => return .Some(value.clone()),
+                _ => return .None,
+            }
+        }
+    }
+    .None
+}
+
+priv fn dimension_slot(aspects: [AspectSlot], slot: str) -> Option<i64> {
+    for entry in aspects {
+        if entry.name == slot {
+            match entry.value {
+                .Dimension { value_um } => return .Some(value_um),
+                _ => return .None,
+            }
+        }
+    }
+    .None
+}
+
+/// Migrate one existing element type into an aspect-composed record: its id
+/// becomes the record id, its `ElementType` variant the kind id (`wall`,
+/// `column`, `slab`, `opening`, `room`) and every declared field becomes a
+/// named aspect slot in the kind's declaration order. Lossless: exact
+/// integer micrometres and every optional field are preserved, no float is
+/// introduced.
+priv fn from_element_type(element_type: scarpa.families.ElementType) -> ElementRecord {
+    match element_type {
+        .Wall { value } => ElementRecord {
+            id: value.id.clone(),
+            kind_id: "wall",
+            aspects: [
+                AspectSlot { name: "boundary", value: .Boundary { kind: value.kind } },
+                AspectSlot { name: "length", value: .Dimension { value_um: value.length_um } },
+                AspectSlot { name: "thickness", value: .Dimension { value_um: value.thickness_um } },
+                AspectSlot { name: "height", value: .Dimension { value_um: value.height_um } },
+                AspectSlot { name: "layers", value: .Layers { layers: value.layers.clone() } },
+                AspectSlot { name: "datum", value: .Datum { side: value.datum } },
+                AspectSlot { name: "environment", value: .Environment { value: value.environment } },
+            ],
+        },
+        .Column { value } => ElementRecord {
+            id: value.id.clone(),
+            kind_id: "column",
+            aspects: [
+                AspectSlot { name: "thickness", value: .Dimension { value_um: value.thickness_um } },
+                AspectSlot { name: "height", value: .Dimension { value_um: value.height_um } },
+                AspectSlot { name: "layers", value: .Layers { layers: value.layers.clone() } },
+                AspectSlot { name: "datum", value: .Datum { side: value.datum } },
+                AspectSlot { name: "environment", value: .Environment { value: value.environment } },
+            ],
+        },
+        .Slab { value } => ElementRecord {
+            id: value.id.clone(),
+            kind_id: "slab",
+            aspects: [
+                AspectSlot { name: "boundary", value: .Boundary { kind: value.kind } },
+                AspectSlot { name: "thickness", value: .Dimension { value_um: value.thickness_um } },
+                AspectSlot { name: "width", value: .Dimension { value_um: value.width_um } },
+                AspectSlot { name: "depth", value: .Dimension { value_um: value.depth_um } },
+                AspectSlot { name: "layers", value: .Layers { layers: value.layers.clone() } },
+                AspectSlot { name: "datum", value: .Datum { side: value.datum } },
+                AspectSlot { name: "environment", value: .Environment { value: value.environment } },
+            ],
+        },
+        .Opening { value } => ElementRecord {
+            id: value.id.clone(),
+            kind_id: "opening",
+            aspects: [
+                AspectSlot { name: "boundary", value: .OpeningKind { kind: value.kind } },
+                AspectSlot { name: "width", value: .Dimension { value_um: value.width_um } },
+                AspectSlot { name: "height", value: .Dimension { value_um: value.height_um } },
+                AspectSlot { name: "sill", value: .Dimension { value_um: value.sill_um } },
+                AspectSlot { name: "infill", value: .Layers { layers: value.infill.clone() } },
+            ],
+        },
+        .Room { value } => ElementRecord {
+            id: value.id.clone(),
+            kind_id: "room",
+            aspects: [
+                AspectSlot { name: "width", value: .Dimension { value_um: value.width_um } },
+                AspectSlot { name: "depth", value: .Dimension { value_um: value.depth_um } },
+                AspectSlot { name: "height", value: .Dimension { value_um: value.height_um } },
+                AspectSlot { name: "name", value: .Name { value: value.name.clone() } },
+                AspectSlot { name: "profile", value: .Profile { value: value.profile.clone() } },
+            ],
+        },
+    }
+}
+
+/// Migrate a conforming record back to the existing element type vocabulary:
+/// `.Some(element_type)` exactly when the record conforms to its kind row and
+/// every declared slot is present with the declared shape, `.None` otherwise.
+/// Lossless inverse of `from_element_type`: for every existing type `t`,
+/// `to_element_type(from_element_type(t))` is `.Some(t)`. This is the legacy
+/// boundary, so the per-kind branches live here and only here.
+priv fn to_element_type(record: ElementRecord) -> Option<scarpa.families.ElementType> {
+    if !record_valid(record) { return .None }
+    let aspects = record.aspects
+    if record.kind_id == "wall" {
+        let .Some(kind) = boundary_slot(aspects, "boundary") else { return .None }
+        let .Some(length_um) = dimension_slot(aspects, "length") else { return .None }
+        let .Some(thickness_um) = dimension_slot(aspects, "thickness") else { return .None }
+        let .Some(height_um) = dimension_slot(aspects, "height") else { return .None }
+        let .Some(layers) = layers_slot(aspects, "layers") else { return .None }
+        let .Some(datum) = datum_slot(aspects, "datum") else { return .None }
+        let environment = environment_slot(aspects, "environment")
+        return .Some(scarpa.families.ElementType.Wall {
+            value: scarpa.families.WallType {
+                id: record.id.clone(),
+                kind: kind,
+                length_um: length_um,
+                thickness_um: thickness_um,
+                height_um: height_um,
+                layers: layers,
+                datum: datum,
+                environment: environment,
+            },
+        })
+    }
+    if record.kind_id == "column" {
+        let .Some(thickness_um) = dimension_slot(aspects, "thickness") else { return .None }
+        let .Some(height_um) = dimension_slot(aspects, "height") else { return .None }
+        let .Some(layers) = layers_slot(aspects, "layers") else { return .None }
+        let .Some(datum) = datum_slot(aspects, "datum") else { return .None }
+        let environment = environment_slot(aspects, "environment")
+        return .Some(scarpa.families.ElementType.Column {
+            value: scarpa.families.ColumnType {
+                id: record.id.clone(),
+                thickness_um: thickness_um,
+                height_um: height_um,
+                layers: layers,
+                datum: datum,
+                environment: environment,
+            },
+        })
+    }
+    if record.kind_id == "slab" {
+        let .Some(kind) = boundary_slot(aspects, "boundary") else { return .None }
+        let .Some(thickness_um) = dimension_slot(aspects, "thickness") else { return .None }
+        let .Some(width_um) = dimension_slot(aspects, "width") else { return .None }
+        let .Some(depth_um) = dimension_slot(aspects, "depth") else { return .None }
+        let .Some(layers) = layers_slot(aspects, "layers") else { return .None }
+        let .Some(datum) = datum_slot(aspects, "datum") else { return .None }
+        let environment = environment_slot(aspects, "environment")
+        return .Some(scarpa.families.ElementType.Slab {
+            value: scarpa.families.SlabType {
+                id: record.id.clone(),
+                kind: kind,
+                thickness_um: thickness_um,
+                width_um: width_um,
+                depth_um: depth_um,
+                layers: layers,
+                datum: datum,
+                environment: environment,
+            },
+        })
+    }
+    if record.kind_id == "opening" {
+        let .Some(kind) = opening_kind_slot(aspects, "boundary") else { return .None }
+        let .Some(width_um) = dimension_slot(aspects, "width") else { return .None }
+        let .Some(height_um) = dimension_slot(aspects, "height") else { return .None }
+        let .Some(sill_um) = dimension_slot(aspects, "sill") else { return .None }
+        let .Some(infill) = layers_slot(aspects, "infill") else { return .None }
+        return .Some(scarpa.families.ElementType.Opening {
+            value: scarpa.families.OpeningType {
+                id: record.id.clone(),
+                kind: kind,
+                width_um: width_um,
+                height_um: height_um,
+                sill_um: sill_um,
+                infill: infill,
+            },
+        })
+    }
+    if record.kind_id == "room" {
+        let .Some(width_um) = dimension_slot(aspects, "width") else { return .None }
+        let .Some(depth_um) = dimension_slot(aspects, "depth") else { return .None }
+        let .Some(height_um) = dimension_slot(aspects, "height") else { return .None }
+        let .Some(name) = name_slot(aspects, "name") else { return .None }
+        let profile = profile_slot(aspects, "profile")
+        return .Some(scarpa.families.ElementType.Room {
+            value: scarpa.families.RoomType {
+                id: record.id.clone(),
+                width_um: width_um,
+                depth_um: depth_um,
+                height_um: height_um,
+                name: name,
+                profile: profile,
+            },
+        })
+    }
+    .None
+}
+
+// -------------------------------------------------------------- record hash ----
+
+/// Canonical hash of a record: `scarpa.geometry.canonical_hash` (blake3) over
+/// the deterministic JSON encoding of the `@derive(std.Json)` record. Slots
+/// are stored in declaration order, so identical records hash identically and
+/// any aspect change changes the digest. This is the digest of the new record
+/// only; it never replaces the building's design fingerprint
+/// (`Building.design_hash()`).
+priv fn record_hash(record: ElementRecord) -> str {
+    scarpa.geometry.canonical_hash(record.clone())
+}

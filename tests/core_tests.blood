@@ -26,7 +26,7 @@ fn unchanged(move store: std.sync.Shared<std.sync.Mutex<scarpa.agent.World>>, ex
 test "legacy wall imports into typed components and v2 JSON round-trips" {
     provide { std.sys.SystemFs, scarpa.viewer_host.ViewerHost } {
         let first = fixture()?
-        assert first.schema_version == 6
+        assert first.schema_version == 7
         assert first.entities.geometry.len() == 2
         assert first.entities.material_stacks.len() == 2
         assert first.entities.agents.len() == 1

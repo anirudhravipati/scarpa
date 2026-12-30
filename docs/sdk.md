@@ -133,8 +133,9 @@ Commands are typed, named and versioned:
 
 `Command.name(command)` and `Command.version(command)` return these constants.
 `ChangeSummary` carries `command`, `command_version`, `target_id`,
-`before_design_hash`, `after_design_hash`, `design_hash_changed` and the typed
-`detail`.
+`before_design_hash`, `after_design_hash`, `design_hash_changed`, the typed
+`detail` and `affected_ids` — the exact element ids the command changed,
+sorted ascending (empty when the design hash is unchanged).
 
 ### `edit-assembly` v1
 
@@ -301,16 +302,75 @@ No dead API: the SDK is on real execution paths.
   targets; they do not create or delete entities, add profiles or add levels.
 - No JSON serialisation of commands, previews or commit records yet; they are
   in-memory Blood values. Journals remain the replay format for agent effects.
-- No undo/redo stack beyond the existing journal/replay; no async/streaming;
-  single-threaded synchronous execution.
+- Named-edit undo/redo is in memory only: `scarpa.spine.Session` (below) undoes
+  and redoes `edit-type`, `move-instance`, `edit-layer` and `rename-building`
+  by applying the named inverse command through this same commit path; no
+  history is persisted across processes, and journal/replay remains the replay
+  format for agent effects. No async/streaming; single-threaded synchronous
+  execution.
 - Capabilities are coarse (read/commit) with one shared budget; no identity,
   authentication, audit log or per-entity restriction.
 - Queries are read-only snapshots; there are no incremental caches yet.
 
+## M-spine: incremental family edits, change record and undo by named edit
+
+`scarpa.spine` sits over `scarpa.sdk` and adds two things without changing the
+command contract:
+
+- **Change record (RQ-023).** `scarpa.spine.ChangeRecord` is
+  `{command, args, base_hash, result_hash, affected_ids}`; `change_record`
+  builds it from a committed `CommitResult` and `error_record` builds a
+  deterministic record for a typed failure (`result_hash` is the blake3 of the
+  typed error text, never a design hash; `affected_ids` empty). `args` is
+  canonical text (fixed field order, decimal integers). `affected_ids` is
+  carried by `ChangeSummary.affected_ids`, produced at the edit and never by
+  comparing the two buildings: the incremental re-derive returns it for
+  `edit-type` and `move-instance`, a type-target `edit-layer` compares the
+  derived instance rows, an authored-element edit names its own element id,
+  a rename names none and an unchanged design lists none. The ids are the
+  exact declared instance ids whose derived rows changed, sorted ascending
+  (an opening lists itself and the host wall whose cut tree moved; an override
+  that shields an instance keeps it off the list).
+- **Undo and redo by named edit (RQ-007).** `Session.open(caps, building)`
+  caches the design hash; `apply(name, command)` commits through the SDK and
+  records the command, its named inverse and its change record; `undo(name)`
+  applies the inverse and accepts it only when the result hash equals the
+  edit's recorded `base_hash`; `redo(name)` re-applies and accepts only the
+  recorded `result_hash`. Only the most recently applied edit can be undone
+  (an intervening edit, an already-undone edit, an unknown name, an edit with
+  no named inverse such as `edit-assembly`, or a divergent hash is a typed
+  `SdkError.UndoConflict` and leaves the session exactly as it was). A new
+  edit after an undo drops the redo tail. History lives in the session value
+  only.
+- **Incremental evaluation (RQ-083).** `edit-type` and `move-instance` re-derive
+  only the instances whose derived rows depend on the edit (the edited type's
+  own instances plus, through hosting, the walls and openings grouped with
+  them) and validate the edited types table, the affected instance records and
+  every non-family table, then splice the derived rows into the existing
+  store. The affected set is a subset re-derive **by scan**: every declared
+  instance is read to find its host group — there is no dependency graph.
+  `scarpa.families.apply_type_parameter_incremental` and
+  `apply_move_instance_incremental` return a building bit-for-bit equal to the
+  full `set_type_parameter` / `move_instance` rebuild plus the sorted ids of
+  the instances whose rows changed. The input must be a resolved building (a
+  stale or declared-only building fails typed as stale).
+  Measured at 10,000 instances (`examples/spine/spine-10k.scarpa`), the
+  evidence is in `examples/spine/rq083-edits-20.txt`: over 20 consecutive edits
+  (10 `edit-type`, each changing 9,542 instances, and 10 `move-instance`, each
+  changing one instance) the session's per-edit p95 is 206.6–220.2 ms against
+  RQ-083's ≤ 100 ms target — **not met**, about 2.1× over. The incremental
+  path is about 12–19 % faster than the full-rebuild control; on a single
+  `edit-type` the scoped derive (61.3 ms) is slower than a full derive
+  (53.4 ms), and the saving comes from skipping whole-model family validation.
+  Next levers: the two whole-model design hashes (39.0 ms before and 50.5 ms
+  after the edit), the post-edit validation (26.9 ms) and the whole-store
+  clone / splice / reindex.
+
 ## Phase 8 IFC-imported models
 
 Read-only IFC import (`scarpa import-ifc`, `scarpa.ifc.import_ifc`) emits an
-ordinary validated schema-v6 `scarpa.model.Building`, so every existing SDK
+ordinary validated current-schema (schema 7 since the M-spine rebuild)
+`scarpa.model.Building`, so every existing SDK
 read query applies to it unchanged: `GeometryReport`, `QuantityReport`,
 `SpaceReport` (declared footprints read from IFC FootPrint curves or
 horizontal SweptSolid profiles), `OpeningSchedule`/`TakeoffSchedule`,

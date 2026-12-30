@@ -52,7 +52,16 @@ window is not implemented** — the capture path and the renderer are
   loading).
   **RQ-037 (the interactive window) is not built in this pass** — see §8.
 - **Design digests unchanged**, every committed SVG/PDF/schedule/golden
-  byte-identical (`P9-14`, `AD-E1`), schema still v6.
+  byte-identical (`P9-14`, `AD-E1`), recorded on schema v6 — **schema 7 since
+  the M-spine rebuild** (`feature/scarpa-spine`, merged with main `a824eda`).
+- **On `feature/scarpa-spine` (PR #25)** the committed harness report is the
+  merged-tree recording at merge commit `38c7543`: **57 checks — 57 passed, 0
+  failed, 0 NOT IMPLEMENTED — PASS** (58 with `-SensitivityProbe`). The 15
+  Phase 9 sheet goldens were re-pinned there for the schema 7 titleblock: the
+  titleblock now prints `schema v7` where the old goldens printed `schema v6`,
+  so each golden differs from its predecessor in that one line of text only —
+  **35 px each** (0.001–0.002 % of the sheet, against the 0.10 % budget),
+  checked box by box; nothing else in the pictures changed.
 
 ## 1. Spike 0 results (toolchain, FFI, adapter, offscreen readback)
 
@@ -376,9 +385,11 @@ parity). Committed report: `docs/design-eval/phase10/report.{md,json}`.
 At the PR #23 base (69ee523): **56 checks — 56 passed, 0 failed, 0 NOT IMPLEMENTED — PASS**.
 The 42 Phase 9 / 9b checks (22 P9/EV/TY/CO + 20 AD) are unchanged and green.
 
-**v1b result (branch head ec86f62, the committed report
-`docs/design-eval/phase10/report.{md,json}`): 57 checks — 57 passed, 0 failed,
-0 NOT IMPLEMENTED — PASS.** The 42 Phase 9 / 9b checks are unchanged and green.
+**v1b result (branch head ec86f62; on `feature/scarpa-spine`, after merging
+main `a824eda`, the committed report `docs/design-eval/phase10/report.{md,json}`
+is the merged-tree recording at merge commit `38c7543`): 57 checks — 57 passed,
+0 failed, 0 NOT IMPLEMENTED — PASS** (58 with `-SensitivityProbe`). The 42
+Phase 9 / 9b checks are unchanged and green.
 P10-06 and P10-09, which failed on the intermediate RQ-172 branch (5972f7b:
 the S14 row-pitch assert expected 20 px where two-line rows are 36 px, and
 the 17 golden manifests still recorded `draw_calls 4` without the

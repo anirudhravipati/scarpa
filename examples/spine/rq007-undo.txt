@@ -1,0 +1,31 @@
+RQ-007 undo and redo by named edit: evidence from the committed instrument
+Fixture: examples/spine/spine-10k.scarpa (pinned in tests/spine_tests.blood)
+Instrument: in-process std.sys.Clock.now() around Session.apply / Session.undo /
+Session.redo; no serialisation; host shared (Windows 11).
+Command: build\scarpa-spine.exe bench examples\spine\spine-10k.scarpa undo
+Exe: build\scarpa-spine.exe built from 7dd5f8e (src/ identical at 52dd65e).
+Sequence: 10 rounds of apply / undo / redo / undo of the same named edit
+(move-instance scale-part-000001 dz +300000 um); round 0 is warm-up, rounds 1-9 are timed.
+Checks on every round: the undo restores the edit's recorded base hash, the redo the
+recorded result hash, the session hash equals the restored building's design hash, and
+the named redo building equals the full move_instance rebuild field for field.
+
+Bench output (one run):
+bench undo-apply: p50 187.6 ms; min 177.5 ms; max 200.1 ms; runs 9
+bench undo-undo: p50 183.6 ms; min 153.3 ms; max 186.8 ms; runs 9
+bench undo-redo: p50 180.6 ms; min 168.6 ms; max 189.5 ms; runs 9
+change-record command=move-instance; args=instance_id=scale-part-000001;dx_um=0;dy_um=0;dz_um=300000; base_hash=357939064cd4e463a5f684d34e5c6b8b85e30c213a89ed9efefb8f0b22407999; result_hash=4e7e849eda007def3d1bd57be9911545ceb24347e230b5b0e708c31e39f9d0cb; affected_ids=scale-part-000001
+session applied 0; redo 1; last record move-instance; design 357939064cd4
+change-record command=move-instance; args=instance_id=scale-part-000001;dx_um=0;dy_um=0;dz_um=300000; base_hash=357939064cd4e463a5f684d34e5c6b8b85e30c213a89ed9efefb8f0b22407999; result_hash=59be0b63e168188a6f251c750707f061e77a9e3c0c33ad94be0170ee87166531; affected_ids=
+
+Reading it: the last line is the refused undo of an unknown edit name (`no-such-edit`)
+as an error change record: base_hash is the session's design hash, result_hash is the
+blake3 of the typed error text (never a design hash), affected_ids is empty. The line
+before it shows the session left with 0 applied edits and the undone edit on the redo
+tail (redo 1), restored to the base design 357939064cd4.
+The same undo/redo path is pinned by tests/spine_edit_tests.blood (4 tests: two RQ-083
+incremental edit tests, one RQ-007 named undo/redo test - the design hash and the
+SCMB bytes are restored and a conflicting edit is refused - and one RQ-023 change
+record test).
+Reported numbers vary with host load: an earlier run recorded in commit 34277a0 gave
+apply p50 251.4 ms, undo 226.8 ms, redo 221.7 ms on the same host.

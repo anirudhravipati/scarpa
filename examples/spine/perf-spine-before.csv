@@ -1,0 +1,7 @@
+﻿"label","workload","fixture","instrument","runs","p50_ms","p95_ms","p99_ms","min_ms","max_ms","peak_ws_mb","nonzero_exit"
+"spine-before","open-10k","spine-10k","process wall (Stopwatch around Process.Start, one invocation)","7","331.2","339.6","339.6","323.2","339.6","2.58","0"
+"spine-before","move-wall-10k","spine-10k","process wall (Stopwatch around Process.Start, one invocation)","7","1312.8","1409","1409","967.1","1409","2.58","0"
+"spine-before","edit-type-10k","spine-10k","process wall (Stopwatch around Process.Start, one invocation)","7","1236.7","1282.9","1282.9","932.3","1282.9","2.58","0"
+"spine-before","open-10k","spine-10k","in-process (std.sys.Clock.now monotonic ns, p50 of 9 runs after 1 warm-up, scarpa bench)","9","240.4","272.2","272.2","224.8","272.2","2.58","0"
+"spine-before","move-wall-10k","spine-10k","in-process (std.sys.Clock.now monotonic ns, p50 of 9 runs after 1 warm-up, scarpa bench)","9","295.5","321.2","321.2","279.7","321.2","2.57","0"
+"spine-before","edit-type-10k","spine-10k","in-process (std.sys.Clock.now monotonic ns, p50 of 9 runs after 1 warm-up, scarpa bench)","9","236.8","306.4","306.4","209.2","306.4","2.58","0"

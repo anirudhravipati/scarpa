@@ -1,0 +1,352 @@
+/// The declared boundary between Scarpa and the separate kernel-host program
+/// (OCCT 8.0.2 B-rep + Manifold 4.0.0 mesh CSG). `docs/kernel-boundary.md` is
+/// the design; this module is its Blood-side declaration and nothing more.
+///
+/// What lives here, in pure Blood with no foreign-function declaration and no
+/// OCCT import: the generational shape handle and its validity rule, the ABI
+/// version record and the handshake verdict, the request and result record
+/// shapes, the result-hash input and recipe, and the `KRN1` tessellation
+/// buffer magic with its header check. Nothing here calls a kernel; nothing
+/// here links one. The kernel-host process, the C++ shim and the OCCT/Manifold
+/// build are M1 work, not declared code.
+///
+/// What this module exports is the declaration: types, constants and the pure
+/// rules. Its functions are `priv` (package-local) because nothing in
+/// `scarpa.exe` calls the kernel yet — the native tests in
+/// `tests/kernel_boundary_tests.blood` pin them, and M1 makes the boundary
+/// public when a kernel-host exists to talk to.
+///
+/// The exact whole-number-micrometre domain stays the authority. A call to
+/// the kernel is only made for what the exact domain cannot decide (arcs and
+/// curls, general booleans, ruled lofts) and only after `handshake_verdict`
+/// accepts the host's `kernel_abi_version()` record.
+namespace scarpa.kernel_boundary
+
+// ------------------------------------------------------- the ABI contract ---
+
+/// The ABI major this Scarpa build speaks. A host reporting any other major
+/// is refused typed, never called.
+pub const KERNEL_ABI_MAJOR: u16 = 1
+/// The ABI minor this Scarpa build requires of the host: a host minor below
+/// this is refused (`AbiMinorTooOld`); a higher minor is compatible. At ABI
+/// 1.0 the check cannot fire — it is the declared rule for later minors.
+pub const KERNEL_ABI_MINOR: u16 = 0
+/// The OCCT release this boundary was proven against and pins: the official
+/// 8.0.2 prebuilt (spike FACT, `spikes/kernel/README.md`). Any other version
+/// reported by the host is refused typed naming both versions.
+pub const DECLARED_OCCT_VERSION: str = "8.0.2"
+/// The Manifold release this boundary pins.
+pub const DECLARED_MANIFOLD_VERSION: str = "4.0.0"
+/// The declared fuzzy tolerance every boolean runs with, in whole
+/// micrometres (the exact domain's unit). 1 um = 1e-6 m. It is a declaration,
+/// not a measured result: the spike ran no fuzzy value at all. The host must
+/// set exactly this value and report it in the handshake; a different value
+/// is refused typed, and the value enters the result hash.
+pub const DECLARED_FUZZY_TOLERANCE_UM: u64 = 1
+
+/// What the kernel-host returns from its `kernel_abi_version()` call: a
+/// structured record, never a text line to be parsed loosely.
+@derive(std.Eq, std.Show)
+pub struct KernelAbiVersion {
+    pub abi_major: u16,
+    pub abi_minor: u16,
+    pub occt_version: str,
+    pub manifold_version: str,
+    pub fuzzy_tolerance_um: u64,
+}
+
+/// Every typed refusal on this boundary. Each names the rule and the values
+/// that broke it; none is a silent fallback to an unguarded call.
+@derive(std.Eq, std.Show)
+pub enum KernelBoundaryError {
+    AbiMajorMismatch { scarpa_major: u16, scarpa_minor: u16, kernel_major: u16, kernel_minor: u16 },
+    AbiMinorTooOld { scarpa_minor: u16, kernel_minor: u16 },
+    OcctVersionMismatch { declared: str, reported: str },
+    ManifoldVersionMismatch { declared: str, reported: str },
+    FuzzyToleranceMismatch { declared_um: u64, reported_um: u64 },
+    UnknownShape { index: u64 },
+    StaleShapeHandle { index: u64, handle_generation: u64, slot_generation: u64 },
+    TessellationTooShort { have: u64, need: u64 },
+    TessellationBadMagic { first_mismatch_byte: u64 },
+    TessellationUnsupportedVersion { found: u16 },
+    TessellationUnsupportedFlags { found: u16 },
+    TessellationPayloadMismatch { declared_bytes: u64, computed_bytes: u64 },
+    TessellationLengthMismatch { declared_bytes: u64, found_bytes: u64 },
+}
+
+/// The handshake verdict: accept the host's reported ABI record only when it
+/// names the exact contract this Scarpa build speaks, or refuse typed naming
+/// both sides. A refused handshake means no request is ever sent — never a
+/// silent call against a mismatched kernel.
+priv fn handshake_verdict(reported: KernelAbiVersion) -> KernelAbiVersion fails { KernelBoundaryError } {
+    if reported.abi_major != KERNEL_ABI_MAJOR {
+        fail .AbiMajorMismatch {
+            scarpa_major: KERNEL_ABI_MAJOR,
+            scarpa_minor: KERNEL_ABI_MINOR,
+            kernel_major: reported.abi_major,
+            kernel_minor: reported.abi_minor,
+        }
+    }
+    if reported.abi_minor < KERNEL_ABI_MINOR {
+        fail .AbiMinorTooOld { scarpa_minor: KERNEL_ABI_MINOR, kernel_minor: reported.abi_minor }
+    }
+    if reported.occt_version != DECLARED_OCCT_VERSION {
+        fail .OcctVersionMismatch { declared: DECLARED_OCCT_VERSION, reported: reported.occt_version.clone() }
+    }
+    if reported.manifold_version != DECLARED_MANIFOLD_VERSION {
+        fail .ManifoldVersionMismatch { declared: DECLARED_MANIFOLD_VERSION, reported: reported.manifold_version.clone() }
+    }
+    if reported.fuzzy_tolerance_um != DECLARED_FUZZY_TOLERANCE_UM {
+        fail .FuzzyToleranceMismatch { declared_um: DECLARED_FUZZY_TOLERANCE_UM, reported_um: reported.fuzzy_tolerance_um }
+    }
+    reported.clone()
+}
+
+// ------------------------------------------------- generational handles -----
+
+/// A handle the kernel-host issued for one of its shapes: the slot `index` in
+/// the host's shape table plus the `generation` the slot carried when the
+/// handle was issued. Two u64s, never a raw pointer.
+@derive(std.Json, std.Eq, Copy, std.Show)
+pub struct ShapeHandle {
+    pub index: u64,
+    pub generation: u64,
+}
+
+/// One slot of the shape table: the generation currently issued (or next to
+/// be issued) for that index, and whether a shape is live there.
+@derive(std.Eq, Copy, std.Show)
+pub struct ShapeSlot {
+    pub generation: u64,
+    pub live: bool,
+}
+
+/// The generational validity rule as a pure value. The kernel-host owns the
+/// real table (shapes never cross the process boundary except as handles or
+/// `KRN1` buffers); Scarpa mirrors the rule so a stale handle is refused
+/// typed before any call rather than resolving to whatever now occupies the
+/// index.
+pub struct ShapeTable {
+    pub slots: Vec<ShapeSlot>,
+}
+
+/// An empty shape table: nothing issued yet.
+priv fn empty_shape_table() -> ShapeTable {
+    ShapeTable { slots: [] }
+}
+
+/// Issue a fresh handle: reuse the first free slot at its already-bumped
+/// generation, or append a new slot at generation 1. Every handle issued
+/// before a release names a generation the slot has left.
+priv fn issue_shape(mut table: ShapeTable) -> ShapeHandle {
+    let i: u64 = 0
+    while i < table.slots.len() {
+        let slot = table.slots[i]
+        if !slot.live {
+            table.slots[i] = ShapeSlot { generation: slot.generation, live: true }
+            return ShapeHandle { index: i, generation: slot.generation }
+        }
+        i += 1u64
+    }
+    let index = table.slots.len()
+    table.slots.push(ShapeSlot { generation: 1u64, live: true })
+    ShapeHandle { index: index, generation: 1u64 }
+}
+
+/// The validity rule: a handle is valid only while the slot at its index is
+/// live and still carries the handle's generation. An index never issued is
+/// `UnknownShape`; a freed slot, a reused slot whose generation moved on, or
+/// a generation that never matched is `StaleShapeHandle`.
+priv fn resolve_shape(table: ShapeTable, handle: ShapeHandle) -> ShapeSlot fails { KernelBoundaryError } {
+    if handle.index >= table.slots.len() {
+        fail .UnknownShape { index: handle.index }
+    }
+    let slot = table.slots[handle.index]
+    if !slot.live || slot.generation != handle.generation {
+        fail .StaleShapeHandle {
+            index: handle.index,
+            handle_generation: handle.generation,
+            slot_generation: slot.generation,
+        }
+    }
+    slot
+}
+
+/// Release a live shape: its slot is emptied and its generation bumped, so
+/// the released handle — and every handle issued before it — stays stale
+/// even after the index is reused.
+priv fn release_shape(mut table: ShapeTable, handle: ShapeHandle) -> () fails { KernelBoundaryError } {
+    let slot = resolve_shape(table, handle)?
+    table.slots[handle.index] = ShapeSlot { generation: slot.generation + 1u64, live: false }
+}
+
+// ------------------------------------------------ request and result --------
+
+/// What a request asks the kernel. The whole-number-micrometre exact domain
+/// answers boxes, rectangular and profile extrusions and prism cuts on its
+/// own; only these operations leave it.
+@derive(std.Json, std.Eq, Copy, std.Show)
+pub enum KernelOperation {
+    /// A closed loop of declared arcs/curls, the curved edge vocabulary the
+    /// exact domain lacks.
+    ArcLoop,
+    /// General boolean cut the exact domain cannot decide (curved, coplanar
+    /// or otherwise inexact operands).
+    BooleanCut,
+    /// General boolean union.
+    BooleanUnion,
+    /// General boolean intersection.
+    BooleanIntersect,
+    /// Ruled loft between two closed loops.
+    RuledLoft,
+    /// Tessellate a kernel-owned shape into a `KRN1` buffer.
+    Tessellate,
+}
+
+/// One request to the kernel-host, after the handshake was accepted.
+/// `operands` are shape handles the host already issued, in operand order.
+/// `operand_hashes` are the exact-domain content hashes of the operands, in
+/// the same order: the request carries them so the host computes the result
+/// hash from the same preimage Scarpa can rebuild. `parameters_um` are
+/// whole-number micrometres (lengths, counts, microradians where an
+/// operation declares them) — nothing from the exact domain is rounded on
+/// its way in.
+@derive(std.Json, std.Eq)
+pub struct KernelRequest {
+    pub abi_major: u16,
+    pub operation: KernelOperation,
+    pub operands: Vec<ShapeHandle>,
+    pub operand_hashes: Vec<str>,
+    pub parameters_um: Vec<i64>,
+}
+
+/// What the kernel-host returns for an accepted request: the handle of the
+/// result shape it now holds, and the result hash that names that result.
+@derive(std.Json, std.Eq)
+pub struct KernelResult {
+    pub operation: KernelOperation,
+    pub shape: ShapeHandle,
+    pub result_hash: str,
+}
+
+// --------------------------------------------------- the result hash --------
+
+/// The preimage of a kernel result hash: which numbers the kernel answered
+/// under (the OCCT version and the declared fuzzy tolerance the handshake
+/// agreed), what was asked (the operation) and of what (the operands' exact
+/// domain hashes, in order). Changing any field changes the hash; nothing
+/// else does.
+@derive(std.Json, std.Eq)
+pub struct ResultHashInput {
+    pub occt_version: str,
+    pub fuzzy_tolerance_um: u64,
+    pub operation: KernelOperation,
+    pub operand_hashes: Vec<str>,
+}
+
+/// Build the result-hash input from the accepted handshake: the OCCT version
+/// and fuzzy tolerance are taken from the handshake record the host actually
+/// answered, never from a local constant.
+priv fn result_hash_input(accepted: KernelAbiVersion, operation: KernelOperation, operand_hashes: Vec<str>) -> ResultHashInput {
+    ResultHashInput {
+        occt_version: accepted.occt_version.clone(),
+        fuzzy_tolerance_um: accepted.fuzzy_tolerance_um,
+        operation: operation,
+        operand_hashes: operand_hashes.clone(),
+    }
+}
+
+/// The result hash recipe: canonical JSON of `ResultHashInput` (declared
+/// field order) through blake3, lowercase hex — the same recipe as
+/// `scarpa.geometry.canonical_hash`. A reader can rebuild the preimage from
+/// the handshake, the operation and the operand hashes and check the hash.
+priv fn result_hash(input: ResultHashInput) -> str {
+    let digest = std.hash.blake3(std.json.encode(input))
+    let out: str = ""
+    for byte in digest {
+        out.push(hex_digit(byte >> 4u8))
+        out.push(hex_digit(byte & 15u8))
+    }
+    out
+}
+
+priv fn hex_digit(nibble: u8) -> str {
+    match nibble {
+        0 => "0", 1 => "1", 2 => "2", 3 => "3", 4 => "4", 5 => "5", 6 => "6", 7 => "7",
+        8 => "8", 9 => "9", 10 => "a", 11 => "b", 12 => "c", 13 => "d", 14 => "e", _ => "f",
+    }
+}
+
+// ------------------------------------------- KRN1 tessellation buffer ------
+
+/// The four magic bytes of a kernel tessellation buffer: ASCII `KRN1`
+/// (`4B 52 4E 31` hex; decimal 75 82 78 49). Scarpa owns this envelope; the
+/// kernel-host writes it.
+pub const TESSELLATION_MAGIC: str = "KRN1"
+/// The only KRN1 layout version declared; a different value is refused typed.
+pub const TESSELLATION_FORMAT_VERSION: u16 = 1
+/// Fixed header size in bytes (little-endian, packed, no padding).
+pub const TESSELLATION_HEADER_BYTES: u64 = 40
+/// One vertex: 3 x f64 metres (24 bytes) — the kernel's own numbers, never
+/// rounded into the exact integer-micrometre domain.
+pub const TESSELLATION_VERTEX_BYTES: u64 = 24
+/// One triangle: 3 x u32 vertex indices (12 bytes), counter-clockwise seen
+/// from outside.
+pub const TESSELLATION_TRIANGLE_BYTES: u64 = 12
+
+/// A checked KRN1 header. Header layout:
+///   0 magic "KRN1"            4 format_version u16   6 flags u16 (0)
+///   8 shape_index u64        16 shape_generation u64
+///   24 vertex_count u32      28 triangle_count u32
+///   32 payload_bytes u64 (= 24 * vertex_count + 12 * triangle_count)
+///   40.. payload: vertices then triangles.
+@derive(std.Eq, Copy, std.Show)
+pub struct TessellationHeader {
+    pub shape: ShapeHandle,
+    pub vertex_count: u32,
+    pub triangle_count: u32,
+    pub payload_bytes: u64,
+}
+
+/// Check a `KRN1` buffer header. No header field is taken on trust: magic,
+/// format version, flags, the payload arithmetic from the counts, and the
+/// buffer length (exactly header + payload) are each checked, and the first
+/// broken rule is a typed refusal.
+priv fn check_tessellation_header(bytes: [u8]) -> TessellationHeader fails { KernelBoundaryError } {
+    if bytes.len() < TESSELLATION_HEADER_BYTES {
+        fail .TessellationTooShort { have: bytes.len(), need: TESSELLATION_HEADER_BYTES }
+    }
+    if bytes[0] != 75u8 { fail .TessellationBadMagic { first_mismatch_byte: 1u64 } }
+    if bytes[1] != 82u8 { fail .TessellationBadMagic { first_mismatch_byte: 2u64 } }
+    if bytes[2] != 78u8 { fail .TessellationBadMagic { first_mismatch_byte: 3u64 } }
+    if bytes[3] != 49u8 { fail .TessellationBadMagic { first_mismatch_byte: 4u64 } }
+    let format_version = std.bytes.load_u16_le(bytes, 4u64)
+    if format_version != TESSELLATION_FORMAT_VERSION {
+        fail .TessellationUnsupportedVersion { found: format_version }
+    }
+    let flags = std.bytes.load_u16_le(bytes, 6u64)
+    if flags != 0u16 {
+        fail .TessellationUnsupportedFlags { found: flags }
+    }
+    let shape = ShapeHandle {
+        index: std.bytes.load_u64_le(bytes, 8u64),
+        generation: std.bytes.load_u64_le(bytes, 16u64),
+    }
+    let vertex_count = std.bytes.load_u32_le(bytes, 24u64)
+    let triangle_count = std.bytes.load_u32_le(bytes, 28u64)
+    let payload_bytes = std.bytes.load_u64_le(bytes, 32u64)
+    let computed_bytes = vertex_count.to_u64() * TESSELLATION_VERTEX_BYTES + triangle_count.to_u64() * TESSELLATION_TRIANGLE_BYTES
+    if payload_bytes != computed_bytes {
+        fail .TessellationPayloadMismatch { declared_bytes: payload_bytes, computed_bytes: computed_bytes }
+    }
+    let total_bytes = TESSELLATION_HEADER_BYTES + payload_bytes
+    if bytes.len() != total_bytes {
+        fail .TessellationLengthMismatch { declared_bytes: total_bytes, found_bytes: bytes.len() }
+    }
+    TessellationHeader {
+        shape: shape,
+        vertex_count: vertex_count,
+        triangle_count: triangle_count,
+        payload_bytes: payload_bytes,
+    }
+}

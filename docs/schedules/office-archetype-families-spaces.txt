@@ -1,6 +1,6 @@
 Scarpa schedule — declared spaces (floor areas) [spaces]
 Building: office-archetype-families — Mid-rise office archetype, families re-expression (authored UK programme, not a real named building)
-Model: schema v6 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001
+Model: schema v7 | design a968fd79f198 | units: m, m2, m3 | values printed to 0.001
 Register: FACTS 0 / DERIVED 361 / ESTIMATES 0; derived from the declared nominal model — not a survey and not the real building
 Basis: floor area and floor perimeter are closed-form measurements of each space's authored 2D footprint profile; a declared space is not an inferred
 room. Spaces without a declared footprint report no area.

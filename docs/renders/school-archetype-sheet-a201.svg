@@ -7850,7 +7850,7 @@
 <text x="460.00" y="85.59" font-size="2.5" fill="#1B222A">school-archetype — Primary school archetype (authored UK programme, not a real named</text>
 <text x="460.00" y="88.99" font-size="2.5" fill="#1B222A">building)</text>
 <text x="460.00" y="110.74" font-size="2.5" fill="#4B5560">Model</text>
-<text x="460.00" y="114.14" font-size="2.5" fill="#1B222A">schema v6 | design 4f44c95cbe1a | units: m, m2, m3 | nominal source, not a surveyed</text>
+<text x="460.00" y="114.14" font-size="2.5" fill="#1B222A">schema v7 | design 4f44c95cbe1a | units: m, m2, m3 | nominal source, not a surveyed</text>
 <text x="460.00" y="117.54" font-size="2.5" fill="#1B222A">building</text>
 <text x="460.00" y="139.28" font-size="2.5" fill="#4B5560">Scales</text>
 <text x="460.00" y="142.68" font-size="2.5" fill="#1B222A">exact scale 1:500 — 1:N means 1 m on the model = 1000/N mm on the sheet</text>

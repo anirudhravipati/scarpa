@@ -267,6 +267,7 @@ pub layer ProgramEdit.Journal(
                 .RenameBuilding { .. } => fail .InvalidModel { detail: "assembly edit returned a non-assembly commit record" },
                 .EditType { .. } => fail .InvalidModel { detail: "assembly edit returned a non-assembly commit record" },
                 .EditLayer { .. } => fail .InvalidModel { detail: "assembly edit returned a non-assembly commit record" },
+                .MoveInstance { .. } => fail .InvalidModel { detail: "assembly edit returned a non-assembly commit record" },
             }
         }
     }

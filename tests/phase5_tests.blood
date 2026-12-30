@@ -1214,11 +1214,12 @@ test "data semantics: roof level kind, environments, sheet pages, unchanged dige
         assert load(HAPCO_JSON)?.design_hash()[0..12].clone() == "5edc9313d1a6"
         assert load(SCHOOL_JSON)?.design_hash()[0..12].clone() == "4f44c95cbe1a"
         assert load(OFFICE_JSON)?.design_hash()[0..12].clone() == "5fe6c2ea5e38"
-        // ...and the committed JSON is the regenerated example, schema v6.
+        // The committed JSON fixture stays schema 6 (the migration source); the
+        // in-memory example exports schema 7, differing only in that leaf.
         let house = scarpa.examples.ordinary_house()?
-        assert house.schema_version == 6
-        assert std.sys.Fs.read_text(HOUSE_JSON)? == house.to_json()?
-        assert house.to_json()?.contains("\"dimensions\"") && house.to_json()?.contains("\"schema_version\": 6")
+        assert house.schema_version == 7
+        assert std.text.replace(std.sys.Fs.read_text(HOUSE_JSON)?, "\"schema_version\": 6,", "\"schema_version\": 7,") == house.to_json()?
+        assert house.to_json()?.contains("\"dimensions\"") && house.to_json()?.contains("\"schema_version\": 7")
 
         // ---- roof level kind (declared, never inferred) ----
         let ground = scarpa.datums.find_level(house.levels, "ground")
