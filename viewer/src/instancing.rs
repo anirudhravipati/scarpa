@@ -573,11 +573,18 @@ mod tests {
         let cam = cam_ortho();
         let p = camera::projector(&cam, [0.0, 0.0, 0.0], 1600.0, 1000.0, &[[0.0, 0.0, 0.5]]);
         let culler = Culler::new(&p, 1600, 1000);
-        // radius 0.01 m -> ~2 px wide at 20 m over 1000 px
-        let tiny = culler.classify([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.01, 1);
+        // 20 m tall over 1000 px -> 50 px/m. radius 0.005 m -> 0.5 px wide -> 0.25 px², below the 1 px² budget.
+        let tiny = culler.classify([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.005, 1);
         match tiny {
             Class::SubPixel(a) => assert!(a < 1.0, "sub-pixel area {a}"),
             other => panic!("expected SubPixel, got {other:?}"),
+        }
+        // Boundary: radius 0.01 m -> 1.0 px wide -> area exactly 1.0 px². Only area < 1.0 px² may be culled
+        // (`CULL_MAX_AREA_PX2`), so an instance at the budget stays visible.
+        let at_budget = culler.classify([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.01, 1);
+        match at_budget {
+            Class::Visible(a, _) => assert!((a - 1.0).abs() < 1e-4, "at-budget area {a}"),
+            other => panic!("expected Visible at 1.0 px², got {other:?}"),
         }
         let big = culler.classify([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.5, 1);
         match big {
@@ -591,8 +598,16 @@ mod tests {
         let cam = cam_ortho();
         let p = camera::projector(&cam, [0.0, 0.0, 0.0], 1600.0, 1000.0, &[[0.0, 0.0, 0.5]]);
         let culler = Culler::new(&p, 1600, 1000);
-        // diameter px = 2*r*(1000/20) = 100 r; r=0.866 -> 86.6 px -> shell 0
-        assert_eq!(culler.classify([0.0, 0.0, 0.0], [0.0, 0.0, 0.5], 0.866, 3), Class::Visible(4.0 * (0.866 * 50.0) * (0.866 * 50.0), 0));
+        // diameter px = 2*r*(1000/20) = 100 r; r=0.866 -> 86.6 px -> shell 0.
+        // The area is computed in f32, so compare it with a relative tolerance, not exact equality.
+        match culler.classify([0.0, 0.0, 0.0], [0.0, 0.0, 0.5], 0.866, 3) {
+            Class::Visible(a, s) => {
+                assert_eq!(s, 0);
+                let expected = 4.0 * (0.866 * 50.0) * (0.866 * 50.0);
+                assert!((a - expected).abs() <= expected * 1e-5, "area {a} vs {expected}");
+            }
+            other => panic!("expected shell 0, got {other:?}"),
+        }
         // 1600 px wide over 160 m: ortho height 160 -> 6.25 px/m -> d = 10.8 px -> shell 2
         let cam2 = Camera { ortho_height_m: 160.0, ..cam_ortho() };
         let p2 = camera::projector(&cam2, [0.0, 0.0, 0.0], 1600.0, 1000.0, &[[0.0, 0.0, 0.5]]);

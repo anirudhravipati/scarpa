@@ -209,7 +209,9 @@ scarpa_viewer.dll  (Rust: wgpu + fontdue + png + serde; cdylib)  → renders off
   block (`lib_dirs: ["viewer/lib"]`, `libs: ["scarpa_viewer"]`), package-
   internal.
 - **`scripts/build-viewer.ps1`** — `cargo build --release --manifest-path
-  viewer/Cargo.toml --lib`; copies the DLL to `build/scarpa_viewer.dll` and
+  viewer/Cargo.toml --lib`, then the crate's unit tests (`cargo test
+  --manifest-path viewer/Cargo.toml --lib` — 6 tests: camera 2 + instancing
+  4); copies the DLL to `build/scarpa_viewer.dll` and
   the import library to `viewer/lib/scarpa_viewer.lib`; prints rustc/cargo
   versions and sha256s. `scripts/design-eval.ps1` runs it before building the
   CLI.
@@ -481,9 +483,10 @@ window).
   a few percent run-to-run variation: 1M p95 5.859 ms, 5M p95 21.054 ms,
   3 draw calls, 10k first frame 1.080 s). The `measured[*].met` booleans are
   host-load sensitive: the 5M row in the committed `report.json` is 21.054 ms
-  p95 (≤ 33 ms, met), and on a busy-host review run the same row missed its
-  target (`met` false) — the committed numbers are recorded as measured, not
-  as a check. GPU cull threshold sweep:
+  p95 (≤ 33 ms, met); a review run on a contended host recorded 45.9 ms p95
+  (not met) — a caution noted in review, not a run recorded in the repo. The
+  committed numbers are recorded as measured, not as a check. GPU cull
+  threshold sweep:
   `bench-gpucull-{gpu,cpu}.json`.
 - **RQ-171 limits, stated:** a non-box item of an instanced type whose
   projected sphere diameter is below 48 px is drawn as its axis-aligned

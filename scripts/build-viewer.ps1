@@ -7,6 +7,9 @@
 # Usage:
 #   pwsh -NoProfile scripts/build-viewer.ps1 [-SkipCargo] [-CheckOnly]
 #
+# Without -SkipCargo the script builds the release DLL and then runs the crate's
+# unit tests (`cargo test --lib` — 6 tests: camera 2 + instancing 4).
+#
 # -SkipCargo   reuse the existing target/release binaries (only copy + print hashes)
 # -CheckOnly   do not copy anything; just verify the artifacts exist and print versions/hashes
 #
@@ -31,6 +34,8 @@ if (-not $SkipCargo) {
     try {
         & cargo build --release --manifest-path (Join-Path $root 'viewer\Cargo.toml') --lib
         if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+        & cargo test --manifest-path (Join-Path $root 'viewer\Cargo.toml') --lib
+        if ($LASTEXITCODE -ne 0) { throw 'cargo test --lib failed' }
     } finally { Pop-Location }
 }
 if (-not (Test-Path $dll)) { throw "missing $dll — run scripts/build-viewer.ps1 without -SkipCargo" }

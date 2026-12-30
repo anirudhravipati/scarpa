@@ -1332,7 +1332,8 @@ packed from the per-view `ViewDraw`). `package.blood` declares
 `ffi: Ffi { symbols: ["scarpa_viewer_*"], windows: Link { lib_dirs: ["viewer/lib"], libs: ["scarpa_viewer"] } }`
 and the import library `viewer/lib/scarpa_viewer.lib` (2 348 B, sha256
 `fb80db9a…b6d6`) is committed;
-`scripts/build-viewer.ps1` builds the DLL and copies it to
+`scripts/build-viewer.ps1` builds the DLL, runs the crate's 6 unit tests
+(`cargo test --lib`), and copies it to
 `build/scarpa_viewer.dll` beside the CLI. **Packaging A**: `scarpa.exe` imports
 `scarpa_viewer.dll` statically, so the DLL must sit beside the exe for every
 command (a missing DLL is an OS loader error). Schema stays v6 and every
@@ -1392,14 +1393,16 @@ frame 1.05 s (≤ 1 s: **not met**; 1.080 s in the harness re-run — same
 verdict). Evidence: `docs/design-eval/phase10/v1b/`.
 Tests: **322 native Blood tests** (`tests/phase10_tests.blood`,
 `tests/viewer_contract_tests.blood` — 18 tests, `tests/scene_pack_tests.blood`
-and the rest) and 2 Rust camera unit tests (`cargo test --manifest-path
-viewer/Cargo.toml --lib`). With the package `ffi` link a `blood test` cohort
-that mixes a DLL-importing test with a pure test fails the pure lane (exit 53)
-— run the native gate with `BLOOD_TEST_COHORT=0` and `build/` on `PATH`.
+and the rest) and the viewer crate's **6 Rust unit tests** — camera 2 +
+instancing 4, all passing (`cargo test --manifest-path viewer/Cargo.toml
+--lib`, also run by `scripts/build-viewer.ps1`). With the package `ffi` link
+a `blood test` cohort that mixes a DLL-importing test with a pure test fails
+the pure lane (exit 53) — run the native gate with `BLOOD_TEST_COHORT=0` and
+`build/` on `PATH`.
 Commands:
 
 ```powershell
-# Build the viewer DLL (+ import library) and the CLI.
+# Build the viewer DLL (+ import library; runs the crate's 6 unit tests) and the CLI.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build-viewer.ps1
 blood build -o build\scarpa-phase10.exe
 

@@ -625,8 +625,9 @@ on the final build (`viewer.artefacts.RQ-171.measured`, not asserted as a
 check; 60 frames after 10 warm-up) measures 5.859 ms / 21.054 ms / 3 draw
 calls / 1.080 s — the same verdicts (run-to-run variation); the `met`
 booleans there are host-load sensitive — the 5M row is 21.054 ms p95 here
-(≤ 33 ms, met) and missed its target (`met` false) on a busy-host review
-run. `first_frame_ms`
+(≤ 33 ms, met); a review run on a contended host recorded 45.9 ms p95 (not
+met) — a caution noted in review, not a run recorded in the repo.
+`first_frame_ms`
 is the whole cold path from the synthetic model's
 creation through `prepare_render` (DX12 device creation, font atlas, buffer
 uploads) to the first submitted frame waited on; `load_to_first_frame_ms`
