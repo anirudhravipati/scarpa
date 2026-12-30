@@ -1,0 +1,1341 @@
+#!/usr/bin/env python3
+"""oracle-guard: keep the test oracle frozen against the agent that writes code.
+
+The rule (principal, 2026-12-30):
+
+    The oracle is frozen against the agent that writes the code.  A worker
+    (or captain) that changes product code may not change, delete, loosen or
+    re-pin a check, golden, budget, tolerance or expectation in the same
+    change.  Workers may ADD checks and scenarios.  Any change to an existing
+    oracle is its own reviewed change, by someone other than the author, and
+    shows itself failing first.  Loosening a threshold to get past a failure
+    is forbidden, always.
+
+Usage:
+
+    python scripts/oracle-guard.py [--base <ref>] [--head <ref>]
+                                   [--pr-body <file>] [--repo <dir>]
+                                   [--self-test] [--json]
+
+Defaults: base origin/main, head HEAD, repo the current directory.
+
+Exit codes: 0 CLEAN, 1 FLAGGED, 2 usage or git error.
+
+Oracle files (one line each: why it is frozen):
+
+    scripts/design-eval.py
+        the design-eval harness: its check logic, thresholds, tolerances
+        and budgets.
+    scripts/design-eval.ps1
+        the harness driver: build, capture and the -UpdateGoldens re-pin
+        options.
+    scripts/eval-report-compare.py
+        the report comparator and its list of masked timing fields.
+    docs/design-eval/goldens/**
+        the golden PNGs, manifests, layouts and legend crops, plus the
+        goldens README that states the pixel comparison budget.
+    docs/design-eval/**/report.json and report.md (any committed report
+    under docs/design-eval/ that carries check rows)
+        the design-eval reports.  A report is a RECORD, not an oracle:
+        every gate run rewrites it (commit header, timings, capture ms,
+        evidence counts), so it is compared structurally, base against
+        head, and only its expectation fields count as a change (see
+        "Reports" below).
+    examples/design-eval/viewer/scripts/*.scenario.json
+        the viewer scenarios: their steps and expect blocks.
+    examples/design-eval/viewer/*.json
+        the viewer state fixtures (S1..S14, E1, E2, B1, B2, L1 and
+        manifest.json).
+    tests/**/*.blood and tests/**/fixtures/**
+        the native test expectations and their fixtures.
+
+Everything else is product or docs.  Product: any changed path outside the
+oracle set that is not documentation (src/**, viewer/**, examples/ product
+fixtures, scripts that are not in the oracle set, ...).  Docs: docs/** other
+than the reports, and the Markdown files at the repository root (README.md,
+BUILD.md, AGENTS.md).
+
+How a changed oracle file is classified:
+
+    ADDITION  a newly added file, or a text diff whose hunks contain added
+              lines only (no line removed, no line modified).  Allowed.
+              A report whose record fields changed but whose expectation
+              fields did not is also allowed and listed as an addition:
+              no expectation was moved.
+    CHANGE    a deleted file, a diff with a removed or modified line, a
+              changed golden (a re-pin), or a report whose expectation
+              fields changed.  Needs a declaration, and it may not share a
+              diff with product files.
+
+A declaration is either a commit in base..head whose message has a line
+starting with "Oracle-change: " (naming the check id or requirement and a
+reason), or a section headed "## Oracle change" in the file passed to
+--pr-body.  A declaration excuses an oracle-only CHANGE.  It never excuses a
+MIXED change (an oracle change in the same diff as a product file): a mixed
+change must be split into its own change.
+
+Reports: a changed report is compared structurally.  A CHANGE is flagged
+for a check id removed, a changed requirement / expected / tolerance string
+on an existing check id, a result change on an existing check id, a non-
+timing change in observed or evidence on an existing check id, a check count
+in the summary or in the report.md overall line that does not agree with the
+check rows, a changed row in the report.md Checks table for an existing
+check id, or a changed overall verdict.  A check added is an addition.  The
+header, timing fields, capture ms and the other record fields are ignored.
+Timing figures inside observed and evidence are masked with the same key
+list and string masks as scripts/eval-report-compare.py (read from the
+repository under test when it exposes them, otherwise the copies declared
+below; the source is compiled and run in a private namespace so no
+__pycache__ is written into the repository being scanned).
+
+--self-test builds throwaway git repositories under tempfile.mkdtemp()
+(outside this checkout) and runs this same classifier on synthetic commits,
+printing PASS or FAIL per case and exiting 0 only when every case agrees.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+SCHEMA = 'scarpa.oracle-guard/1'
+EXIT_CLEAN = 0
+EXIT_FLAGGED = 1
+EXIT_ERROR = 2
+LINE_WIDTH = 160
+
+DEFAULT_BASE = 'origin/main'
+DEFAULT_HEAD = 'HEAD'
+
+# ------------------------------------------------------------ oracle set ---
+
+ORACLE_FILES = {
+    'scripts/design-eval.py':
+        'the design-eval harness: its check logic, thresholds, tolerances and budgets',
+    'scripts/design-eval.ps1':
+        'the harness driver: build, capture and the -UpdateGoldens re-pin options',
+    'scripts/eval-report-compare.py':
+        'the report comparator and its list of masked timing fields',
+}
+GOLDEN_ROOT = 'docs/design-eval/goldens/'
+REPORT_ROOT = 'docs/design-eval/'
+SCENARIO_RE = re.compile(r'^examples/design-eval/viewer/scripts/[^/]+\.scenario\.json$')
+STATE_FIXTURE_RE = re.compile(r'^examples/design-eval/viewer/[^/]+\.json$')
+
+
+def static_oracle_reason(path):
+    """One-line reason why this path is in the oracle set (None if it is not)."""
+    if path in ORACLE_FILES:
+        return ORACLE_FILES[path]
+    if path.startswith(GOLDEN_ROOT):
+        return ('a golden PNG, manifest, layout or legend crop under docs/design-eval/goldens/ '
+                '(and the goldens README that states the comparison budget)')
+    if SCENARIO_RE.match(path):
+        return 'a viewer scenario: its steps and expect blocks'
+    if STATE_FIXTURE_RE.match(path):
+        return 'a viewer state fixture (S1..S14, E1, E2, B1, B2, L1 or manifest.json)'
+    if path.startswith('tests/') and (path.endswith('.blood') or '/fixtures/' in '/' + path):
+        return 'a native test expectation or one of its fixtures'
+    return None
+
+
+def is_product_path(path):
+    """A changed path outside the oracle set counts as product unless it is docs."""
+    if '/' not in path and path.lower().endswith('.md'):
+        return False  # README.md, BUILD.md, AGENTS.md at the repository root
+    if path.startswith('docs/'):
+        return False
+    return True
+
+
+# ---------------------------------------------------------------- git io ---
+
+class GuardError(Exception):
+    """A usage or git error: the guard exits 2."""
+
+
+def _git_env():
+    env = os.environ.copy()
+    for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'):
+        env.pop(key, None)
+    return env
+
+
+def git(repo, args):
+    """Run git in repo; returns (returncode, stdout_bytes, stderr_bytes)."""
+    cmd = ['git', '-C', repo, '-c', 'core.quotepath=false', '-c', 'core.autocrlf=false'] + list(args)
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_git_env())
+    except FileNotFoundError:
+        raise GuardError('git was not found on PATH; install git or run with git available')
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def decode(data):
+    return data.decode('utf-8', errors='replace')
+
+
+def git_text(repo, args, what):
+    rc, out, err = git(repo, args)
+    if rc != 0:
+        raise GuardError('%s failed: %s' % (what, decode(err).strip() or ('git exit %d' % rc)))
+    return decode(out)
+
+
+def check_repo(repo):
+    rc, out, err = git(repo, ['rev-parse', '--git-dir'])
+    if rc != 0:
+        raise GuardError('%s is not a git repository (%s)' % (repo, decode(err).strip() or 'git exit %d' % rc))
+
+
+def resolve_commit(repo, ref):
+    rc, out, err = git(repo, ['rev-parse', '--verify', '--quiet', ref + '^{commit}'])
+    if rc != 0:
+        raise GuardError('cannot resolve %s to a commit in %s' % (ref, repo))
+    return decode(out).strip()
+
+
+def changed_paths(repo, base_sha, head_sha):
+    """[(status, path)] from `git diff --name-status -z base..head`.
+
+    A rename (R) is expanded into a delete of the old path and an add of the
+    new path, exactly as the rule requires: a rename is a delete plus an add.
+    """
+    text = git_text(repo, ['diff', '--name-status', '-z', base_sha + '..' + head_sha],
+                    'git diff --name-status')
+    tokens = text.split('\0')
+    entries = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if not token:
+            i += 1
+            continue
+        status = token[0]
+        if status in ('R', 'C'):
+            if i + 2 >= len(tokens):
+                break
+            old, new = tokens[i + 1], tokens[i + 2]
+            i += 3
+            if status == 'R':
+                entries.append(('D', old))
+                entries.append(('A', new))
+            else:
+                entries.append(('A', new))
+        else:
+            if i + 1 >= len(tokens):
+                break
+            entries.append((status, tokens[i + 1]))
+            i += 2
+    return entries
+
+
+def file_diff_text(repo, base_sha, head_sha, path):
+    return git_text(repo, ['diff', '--unified=0', '--no-renames', '--no-color', '--no-ext-diff',
+                           base_sha + '..' + head_sha, '--', path],
+                    'git diff --unified=0 -- %s' % path)
+
+
+def git_show_text(repo, sha, path):
+    """The text of path at sha, or None when the path does not exist there."""
+    rc, out, err = git(repo, ['show', '%s:%s' % (sha, path)])
+    if rc != 0:
+        return None
+    return decode(out)
+
+
+# ---------------------------------------------------------- diff parsing ---
+
+def parse_hunks(diff_text):
+    """[{'header', 'removed': [...], 'added': [...]}] from a unified=0 diff."""
+    hunks = []
+    in_hunk = False
+    for line in diff_text.splitlines():
+        if line.startswith('diff --git '):
+            in_hunk = False
+        elif line.startswith('@@'):
+            hunks.append({'header': line, 'removed': [], 'added': []})
+            in_hunk = True
+        elif in_hunk and line.startswith('-'):
+            hunks[-1]['removed'].append(line[1:])
+        elif in_hunk and line.startswith('+'):
+            hunks[-1]['added'].append(line[1:])
+    return hunks
+
+
+def trim(text, width=LINE_WIDTH):
+    s = '' if text is None else str(text).strip()
+    if len(s) > width:
+        s = s[:width - 3] + '...'
+    return s
+
+
+# ---------------------------------------------------------- timing masks ---
+
+# Copies of scripts/eval-report-compare.py's MASK_KEYS and STRING_MASKS (see
+# that file's header: "Masked JSON keys (declared list)" and "Masked timing
+# figures inside strings").  They are used when the repository under test does
+# not expose them by import.  MASK_KEYS is loaded to keep the two in step; the
+# guard never compares the record blocks those keys live in.
+FALLBACK_MASK_KEYS = (
+    'ms', 'capture_ms', 'capture_wall_ms', 'frame_times_ms',
+    'frame_time_p50_ms', 'frame_time_p95_ms', 'frame_time_p99_ms', 'frame_time_max_ms',
+    'load_to_first_frame_ms', 'frame_p50_ms', 'frame_p95_ms', 'frame_max_ms',
+    'first_frame_ms', 'mesh_build_ms', 'timings_ms', 'value_ms',
+    'b1_cold_first_frame_p50_ms', 'b1_cold_first_frame_p95_ms',
+    'b1_steady_state_p50_ms', 'b1_steady_state_p95_ms',
+    'pick_latency_p50_ms', 'pick_latency_p95_ms', 'pick_latency_max_ms',
+    'timing', 'wall', 'wall_ms',
+    'p50', 'p95', 'p99',
+)
+_NUM = r'-?\d+(?:\.\d+)?'
+FALLBACK_STRING_MASKS = (
+    (r"('ms':\s*)" + _NUM, r'\1<T>'),
+    (r'(\b(?:p50|p95|p99)\b\s*(?:[:=]|<=|>=|<|>)?\s*)' + _NUM, r'\1<T>'),
+    (r'(' + _NUM + r')(\s*ms\b)', r'<T>\2'),
+    (r'(latency\s+)' + _NUM + r'(\s*frame\(s\)\s*max)', r'\1<T>\2'),
+    (r'(\(two full runs\)\s*)' + _NUM, r'\1<T>'),
+)
+
+
+def load_masks(repo):
+    """The comparator's string masks from the repository under test when they
+    can be read, otherwise the copies above.
+
+    The comparator's source is compiled and executed in a private namespace
+    rather than imported: importing would write a __pycache__ .pyc into the
+    repository being scanned, which would itself look like a product file.
+    """
+    path = os.path.join(repo, 'scripts', 'eval-report-compare.py')
+    if os.path.isfile(path):
+        try:
+            with open(path, 'r', encoding='utf-8', errors='replace') as handle:
+                source = handle.read()
+            namespace = {'__name__': 'scarpa_eval_report_compare_for_oracle_guard', '__file__': path}
+            exec(compile(source, path, 'exec'), namespace)
+            keys = namespace['MASK_KEYS']
+            masks = namespace['STRING_MASKS']
+            compiled = [(pat if isinstance(pat, re.Pattern) else re.compile(pat), rep) for pat, rep in masks]
+            if compiled and all(isinstance(pat, re.Pattern) for pat, _ in compiled) and keys:
+                return {'keys': set(keys), 'string_masks': compiled, 'source': path}
+        except Exception:
+            pass
+    return {
+        'keys': set(FALLBACK_MASK_KEYS),
+        'string_masks': [(re.compile(pat), rep) for pat, rep in FALLBACK_STRING_MASKS],
+        'source': 'built-in copies of scripts/eval-report-compare.py',
+    }
+
+
+def mask_text(value, masks):
+    if not isinstance(value, str):
+        return norm_field(value)
+    out = value
+    for pat, rep in masks['string_masks']:
+        out = pat.sub(rep, out)
+    return out
+
+
+def norm_field(value):
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+# -------------------------------------------------------------- reports ---
+
+def looks_like_json_report(text):
+    try:
+        doc = json.loads(text)
+    except Exception:
+        return False
+    if not isinstance(doc, dict):
+        return False
+    checks = doc.get('checks')
+    if not isinstance(checks, list):
+        return False
+    return all(isinstance(row, dict) and 'id' in row for row in checks)
+
+
+def split_md_row(line):
+    body = line.strip()
+    if body.startswith('|'):
+        body = body[1:]
+    if body.endswith('|'):
+        body = body[:-1]
+    return [cell.strip() for cell in re.split(r'\s\|\s', body)]
+
+
+def parse_md_report(text):
+    rows = {}
+    order = []
+    overall = None
+    in_checks = False
+    for line in text.splitlines():
+        if line.startswith('## '):
+            in_checks = line.strip().lower() == '## checks'
+            continue
+        if overall is None and line.startswith('- overall:'):
+            overall = line.strip()
+        if in_checks and line.startswith('|'):
+            cells = split_md_row(line)
+            if not cells:
+                continue
+            cid = cells[0]
+            if cid == 'id' or set(cid) <= set('-: '):
+                continue
+            if cid not in rows:
+                order.append(cid)
+            rows[cid] = cells
+    return rows, order, overall
+
+
+def looks_like_md_report(text):
+    rows, order, _ = parse_md_report(text)
+    return bool(order)
+
+
+def report_kind(repo, base_sha, head_sha, status, path):
+    """'json' or 'md' when path is a committed design-eval report, else None."""
+    if not path.startswith(REPORT_ROOT) or path.startswith(GOLDEN_ROOT):
+        return None
+    if path.endswith('.json'):
+        head_text = git_show_text(repo, head_sha, path)
+        base_text = git_show_text(repo, base_sha, path)
+        for text in (head_text, base_text):
+            if text is not None and looks_like_json_report(text):
+                return 'json'
+        return None
+    if path.endswith('.md'):
+        head_text = git_show_text(repo, head_sha, path)
+        base_text = git_show_text(repo, base_sha, path)
+        for text in (head_text, base_text):
+            if text is not None and looks_like_md_report(text):
+                return 'md'
+        return None
+    return None
+
+
+def index_json_checks(doc):
+    rows = {}
+    order = []
+    checks = doc.get('checks') if isinstance(doc, dict) else None
+    if not isinstance(checks, list):
+        return rows, order
+    for row in checks:
+        if isinstance(row, dict) and 'id' in row:
+            cid = str(row['id'])
+            if cid not in rows:
+                order.append(cid)
+            rows[cid] = row
+    return rows, order
+
+
+def compare_json_report(base_text, head_text, masks):
+    """(fields, added) for two report.json texts.  fields is the plain list of
+    expectation-field changes; added is the number of check rows added."""
+    if base_text is None or head_text is None:
+        return ['report.json is missing on one side'], 0
+    try:
+        base = json.loads(base_text)
+        head = json.loads(head_text)
+    except Exception as exc:
+        return ['report.json does not parse (%s)' % exc], 0
+    if not isinstance(base, dict) or not isinstance(head, dict):
+        return ['report.json is not a JSON object'], 0
+    fields = []
+    rows_a, order_a = index_json_checks(base)
+    rows_b, order_b = index_json_checks(head)
+    added = 0
+    removed = 0
+    for cid in order_a:
+        if cid not in rows_b:
+            fields.append('check %s removed' % cid)
+            removed += 1
+            continue
+        ra = rows_a[cid]
+        rb = rows_b[cid]
+        for field in ('requirement', 'expected', 'tolerance'):
+            if norm_field(ra.get(field)) != norm_field(rb.get(field)):
+                fields.append('check %s %s changed' % (cid, field))
+        if norm_field(ra.get('result')) != norm_field(rb.get('result')):
+            fields.append('check %s result changed from %s to %s' % (
+                cid, norm_field(ra.get('result')), norm_field(rb.get('result'))))
+        for field in ('observed', 'evidence'):
+            if mask_text(ra.get(field), masks) != mask_text(rb.get(field), masks):
+                fields.append('check %s %s changed (not only timing figures)' % (cid, field))
+    for cid in order_b:
+        if cid not in rows_a:
+            added += 1
+    summary_a = base.get('summary') if isinstance(base.get('summary'), dict) else {}
+    summary_b = head.get('summary') if isinstance(head.get('summary'), dict) else {}
+    total_a = summary_a.get('total')
+    total_b = summary_b.get('total')
+    if isinstance(total_b, int) and total_b != len(order_b):
+        fields.append('summary check count %d does not match the %d check rows' % (total_b, len(order_b)))
+    if isinstance(total_a, int) and isinstance(total_b, int) and (total_b - total_a) != (added - removed):
+        fields.append('summary check count changed from %d to %d' % (total_a, total_b))
+    return fields, added
+
+
+MD_CELL_NAMES = ('requirement', 'observed', 'expected', 'result', 'evidence')
+OVERALL_RE = re.compile(r'^-\s*overall:\s*\*\*(?P<word>[^*]+)\*\*')
+OVERALL_COUNT_RE = re.compile(r'(\d+)\s+checks\b')
+
+
+def parse_overall(line):
+    match = OVERALL_RE.match(line)
+    word = match.group('word').strip() if match else None
+    count_match = OVERALL_COUNT_RE.search(line)
+    count = int(count_match.group(1)) if count_match else None
+    return word, count
+
+
+def compare_md_report(base_text, head_text, masks):
+    """(fields, added) for two report.md texts."""
+    if base_text is None or head_text is None:
+        return ['report.md is missing on one side'], 0
+    rows_a, order_a, overall_a = parse_md_report(base_text)
+    rows_b, order_b, overall_b = parse_md_report(head_text)
+    if not order_a and not order_b:
+        return ['report.md has no Checks table to compare'], 0
+    fields = []
+    added = 0
+    removed = 0
+    for cid in order_a:
+        if cid not in rows_b:
+            fields.append('report.md check %s row removed' % cid)
+            removed += 1
+            continue
+        cells_a = rows_a[cid]
+        cells_b = rows_b[cid]
+        for index, name in enumerate(MD_CELL_NAMES, start=1):
+            va = cells_a[index] if index < len(cells_a) else ''
+            vb = cells_b[index] if index < len(cells_b) else ''
+            if name in ('observed', 'evidence'):
+                if mask_text(va, masks) != mask_text(vb, masks):
+                    fields.append('report.md check %s %s cell changed (not only timing figures)' % (cid, name))
+            elif va != vb:
+                fields.append('report.md check %s %s cell changed' % (cid, name))
+    for cid in order_b:
+        if cid not in rows_a:
+            added += 1
+    if overall_a is not None and overall_b is not None:
+        word_a, count_a = parse_overall(overall_a)
+        word_b, count_b = parse_overall(overall_b)
+        if word_a != word_b:
+            fields.append('report.md overall result changed from %s to %s' % (word_a or '?', word_b or '?'))
+        if count_b is not None and count_b != len(order_b):
+            fields.append('report.md overall check count %d does not match the %d check rows' % (count_b, len(order_b)))
+        if count_a is not None and count_b is not None and (count_b - count_a) != (added - removed):
+            fields.append('report.md overall check count changed from %d to %d' % (count_a, count_b))
+    elif (overall_a is None) != (overall_b is None):
+        fields.append('report.md overall line added or removed')
+    return fields, added
+
+
+# --------------------------------------------------------- declarations ---
+
+def find_declaration(repo, base_sha, head_sha, pr_body_path):
+    """{present, kind, source}: an Oracle-change: commit line or a ## Oracle
+    change section in the PR body file."""
+    absent = {'present': False, 'kind': 'none', 'source': ''}
+    rc, out, _err = git(repo, ['log', '--format=%H%x1f%B%x1e', base_sha + '..' + head_sha])
+    if rc == 0:
+        for record in decode(out).split('\x1e'):
+            record = record.strip('\n\r ')
+            if not record or '\x1f' not in record:
+                continue
+            sha, body = record.split('\x1f', 1)
+            sha = sha.strip()
+            for line in body.splitlines():
+                stripped = line.strip()
+                if stripped.startswith('Oracle-change:'):
+                    return {
+                        'present': True,
+                        'kind': 'commit',
+                        'source': '%s: %s' % (sha[:12], trim(stripped, 140)),
+                    }
+    if pr_body_path:
+        try:
+            with open(pr_body_path, 'r', encoding='utf-8', errors='replace') as handle:
+                text = handle.read()
+        except OSError as exc:
+            raise GuardError('cannot read the PR body file %s (%s)' % (pr_body_path, exc))
+        lines = text.splitlines()
+        heading = re.compile(r'^##\s+Oracle change\b', re.IGNORECASE)
+        for index, line in enumerate(lines):
+            if heading.match(line.strip()):
+                body = []
+                for nxt in lines[index + 1:]:
+                    if re.match(r'^#{1,2}\s', nxt):
+                        break
+                    if nxt.strip():
+                        body.append(nxt.strip())
+                if body:
+                    return {
+                        'present': True,
+                        'kind': 'pr-body',
+                        'source': '%s: %s' % (pr_body_path, trim(line.strip(), 140)),
+                    }
+    return absent
+
+
+# ------------------------------------------------------------ classifier ---
+
+def classify_oracle_file(repo, base_sha, head_sha, status, path, reason, kind, masks):
+    golden = path.startswith(GOLDEN_ROOT)
+    item = {
+        'path': path, 'status': status, 'reason': reason, 'verdict': 'addition',
+        'why': '', 'hunks': [], 'fields': [], 'report_kind': kind, 'mixed': False,
+    }
+    if status == 'A':
+        item['why'] = 'added file'
+        return item
+    if status == 'D':
+        item['verdict'] = 'change'
+        item['why'] = 'file deleted' + (' (golden removed)' if golden else '')
+        return item
+    if kind:
+        base_text = git_show_text(repo, base_sha, path)
+        head_text = git_show_text(repo, head_sha, path)
+        if kind == 'json':
+            fields, added = compare_json_report(base_text, head_text, masks)
+        else:
+            fields, added = compare_md_report(base_text, head_text, masks)
+        if fields:
+            item['verdict'] = 'change'
+            item['fields'] = fields
+            item['why'] = 'expectation field changed' if not golden else 'golden re-pin'
+        else:
+            item['verdict'] = 'addition'
+            if added:
+                item['why'] = 'record-only change, %d check row(s) added, no expectation moved' % added
+            else:
+                item['why'] = 'record-only change (header, timings, capture ms; no expectation field changed)'
+        return item
+    diff_text = file_diff_text(repo, base_sha, head_sha, path)
+    if 'Binary files' in diff_text:
+        item['verdict'] = 'change'
+        item['why'] = 'binary bytes changed' + (' (golden re-pin)' if golden else '')
+        return item
+    hunks = parse_hunks(diff_text)
+    if not hunks:
+        item['verdict'] = 'addition'
+        item['why'] = 'no content line changed (mode or metadata only)'
+        return item
+    if not any(h['removed'] for h in hunks):
+        item['verdict'] = 'addition'
+        item['why'] = 'lines added only (no line removed or modified)'
+        return item
+    item['verdict'] = 'change'
+    item['why'] = 'a line was removed or modified' + (' (golden re-pin)' if golden else '')
+    item['hunks'] = [{
+        'header': h['header'],
+        'removed': trim(h['removed'][0]) if h['removed'] else None,
+        'added': trim(h['added'][0]) if h['added'] else None,
+    } for h in hunks]
+    return item
+
+
+def analyse(repo, base_ref, head_ref, pr_body_path):
+    repo = os.path.abspath(repo)
+    if not os.path.isdir(repo):
+        raise GuardError('the repository directory %s does not exist' % repo)
+    check_repo(repo)
+    base_sha = resolve_commit(repo, base_ref)
+    head_sha = resolve_commit(repo, head_ref)
+    declaration = find_declaration(repo, base_sha, head_sha, pr_body_path)
+    masks = load_masks(repo)
+    entries = changed_paths(repo, base_sha, head_sha)
+
+    product = []
+    items = []
+    for status, path in entries:
+        reason = static_oracle_reason(path)
+        kind = None
+        if reason is None:
+            kind = report_kind(repo, base_sha, head_sha, status, path)
+            if kind:
+                reason = 'a committed design-eval report: a record, compared structurally'
+        if reason is None:
+            if is_product_path(path):
+                product.append(path)
+            continue
+        items.append(classify_oracle_file(repo, base_sha, head_sha, status, path, reason, kind, masks))
+
+    violations = []
+    first_product = product[0] if product else None
+    for item in items:
+        if item['verdict'] != 'change':
+            continue
+        if product:
+            item['mixed'] = True
+            if declaration['present']:
+                item['note'] = ('changed together with product file %s; a declaration (%s) was present '
+                                'but a mixed change must be split into its own change'
+                                % (first_product, declaration['source']))
+            else:
+                item['note'] = ('changed together with product file %s; no declaration'
+                                % first_product)
+            violations.append({
+                'path': item['path'],
+                'kind': 'mixed',
+                'reason': 'oracle change in the same diff as product file(s) %s; it must be split into its own change'
+                          % ', '.join(product[:3]) + (' (+%d more)' % (len(product) - 3) if len(product) > 3 else '')
+                          + ('; a declaration was present' if declaration['present'] else '; no declaration'),
+                'summary': '%s: oracle change together with product file %s%s' % (
+                    item['path'], first_product,
+                    ' (a declaration was present; it must be split)' if declaration['present'] else ' (no declaration; it must be split)'),
+            })
+        elif declaration['present']:
+            item['note'] = 'declared by %s (%s) - allowed as its own oracle-only change' % (
+                declaration['kind'], declaration['source'])
+        else:
+            item['note'] = 'no declaration'
+            violations.append({
+                'path': item['path'],
+                'kind': 'undeclared',
+                'reason': 'oracle change with no declaration',
+                'summary': '%s: oracle change with no declaration' % item['path'],
+            })
+    for item in items:
+        if item['verdict'] == 'addition':
+            item['note'] = 'allowed'
+
+    additions = [it for it in items if it['verdict'] == 'addition']
+    changes = [it for it in items if it['verdict'] == 'change']
+    mixed = [it for it in changes if it['mixed']]
+    verdict = 'FLAGGED' if violations else 'CLEAN'
+    return {
+        'schema': SCHEMA,
+        'base': base_sha,
+        'head': head_sha,
+        'repo': repo,
+        'verdict': verdict,
+        'items': items,
+        'additions': additions,
+        'changes': changes,
+        'mixed': mixed,
+        'product': product,
+        'declaration': declaration,
+        'violations': violations,
+        'mask_source': masks['source'],
+    }
+
+
+# ---------------------------------------------------------------- output ---
+
+def public_json(result):
+    return {
+        'schema': SCHEMA,
+        'base': result['base'],
+        'head': result['head'],
+        'verdict': result['verdict'],
+        'additions': [{'path': it['path'], 'reason': it['why']} for it in result['additions']],
+        'changes': [{
+            'path': it['path'],
+            'reason': it['why'],
+            'fields': list(it['fields']),
+            'hunks': [{
+                'removed': h['removed'],
+                'added': h['added'],
+            } for h in it['hunks']],
+        } for it in result['changes']],
+        'mixed': [{'path': it['path'], 'product': list(result['product'])} for it in result['mixed']],
+        'declaration': result['declaration'],
+        'violations': [{'path': v['path'], 'kind': v['kind'], 'reason': v['reason']}
+                       for v in result['violations']],
+    }
+
+
+def render_text(result):
+    lines = []
+    lines.append('oracle-guard: diff %s..%s in %s' % (
+        result['base'][:12], result['head'][:12], result['repo']))
+    for item in result['items']:
+        if item['verdict'] == 'addition':
+            lines.append('oracle-guard: %s  ADDITION  %s - %s' % (item['path'], item['why'], item['note']))
+            continue
+        tag = 'CHANGE (MIXED)' if item['mixed'] else 'CHANGE'
+        lines.append('oracle-guard: %s  %s  %s; %s' % (item['path'], tag, item['why'], item['note']))
+        for field in item['fields']:
+            lines.append('  field: %s' % trim(field))
+        for index, hunk in enumerate(item['hunks'], start=1):
+            lines.append('  hunk %d removed: %s' % (
+                index, hunk['removed'] if hunk['removed'] is not None else '(no removed line)'))
+            lines.append('  hunk %d added:   %s' % (
+                index, hunk['added'] if hunk['added'] is not None else '(no added line)'))
+    summary = 'oracle-guard: %s (%d oracle files: %d additions, %d changes)' % (
+        result['verdict'], len(result['items']), len(result['additions']), len(result['changes']))
+    if result['violations']:
+        summary += ' - ' + '; '.join(v['summary'] for v in result['violations'])
+    lines.append(summary)
+    return lines
+
+
+# -------------------------------------------------------------- self-test --
+
+DESIGN_EVAL_PY = '''"""fake design-eval harness used by the oracle-guard self-test"""
+
+CHECKS = []
+
+
+def counts_check(checks, cid, requirement, observed, expected, tolerance, passed, evidence):
+    checks.append({'id': cid, 'requirement': requirement, 'observed': observed,
+                   'expected': expected, 'tolerance': tolerance,
+                   'result': 'PASS' if passed else 'FAIL', 'evidence': evidence})
+
+
+def perf_problem(row):
+    if row['p95'] is None or row['p95'] > 16.7:
+        return 'frame p95 %.3f ms > 16.7 ms target' % row['p95']
+    return None
+
+
+counts_check(CHECKS, 'P10-03', 'P10-03 performance: p95 <= 16.7 ms',
+             'S1 p50 0.502 / p95 1.135 ms', 'S1/S4/S6 p95 <= 16.7 ms',
+             '16.7 ms p95; 120 frames', True, 'metrics/viewer.json:perf')
+'''
+
+DESIGN_EVAL_PS1 = '''# fake design-eval harness driver used by the oracle-guard self-test
+param([switch]$UpdateGoldens, [int]$Pool = 4)
+Write-Host "design-eval: pool $Pool"
+'''
+
+COMPARE_PY = '''"""fake eval-report-compare used by the oracle-guard self-test (no masks exposed)"""
+
+
+def main():
+    return 0
+'''
+
+GOLDEN_PNG = (b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+              b'fake golden bytes for the oracle-guard self-test, revision 1')
+
+GOLDEN_MANIFEST = '{"schema": "scarpa.view.manifest/1", "stable": {"adapter": "cpu", "frames": 1}}\n'
+
+GOLDEN_README = ('# Phase 10 viewer goldens\n\n'
+                 'Golden comparison budget: 0.10 % differing pixels at DPR 1, '
+                 'per-channel tolerance 2.\n')
+
+SCENARIO = '''{
+  "schema": "scarpa.view.scenario/1",
+  "name": "orbit-drag",
+  "description": "Left drag orbits 0.25 deg/px on yaw and pitch.",
+  "steps": [
+    { "op": "tick", "frames": 1, "id": "o06-orbited", "observe": ["state"],
+      "expect": { "camera": { "yaw_deg": 60.0, "pitch_deg": 38.26439 }, "selected": [] } }
+  ]
+}
+'''
+
+SCENARIO_OTHER = '''{
+  "schema": "scarpa.view.scenario/1",
+  "name": "zoom-at-cursor",
+  "steps": [
+    { "op": "tick", "frames": 1, "id": "z01-open",
+      "expect": { "camera": { "ortho_height_m": 6.0 } } }
+  ]
+}
+'''
+
+STATE_FIXTURE = '''{
+  "schema": "scarpa.view.state/1",
+  "id": "S1-idle-ortho-office",
+  "building": "examples/office-archetype.scarpa.json",
+  "state": { "view": "axonometric", "camera": { "yaw_deg": 45.0, "pitch_deg": 35.26439 } }
+}
+'''
+
+TEST_BLOOD = '''/// fake native tests used by the oracle-guard self-test
+namespace scarpa.phase10_tests
+
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    std.f64.abs(actual - expected) <= tolerance
+}
+
+
+#[test]
+fn camera_orbit_quarter_degree() -> bool {
+    close(45.25, 45.25, 0.001)
+}
+'''
+
+PRODUCT_BLOOD = '''namespace scarpa.viewer_window
+
+pub fn resize_events(width_um: i64, height_um: i64) -> i64 {
+    width_um + height_um
+}
+'''
+
+DOC_PLAN = '# Plan\n\nA product plan document. Not an oracle file.\n'
+
+REPORT_JSON = {
+    'header': {
+        'commit': '1111111111111111111111111111111111111111',
+        'branch': 'feature/fake',
+        'built_binary': 'C:\\build\\scarpa-phase10.exe',
+        'built_binary_sha256': '00' * 32,
+        'blood_version': 'blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)',
+    },
+    'summary': {'total': 2, 'passed': 2, 'failed': 0, 'waived': 0, 'not_implemented': 0, 'overall': 'PASS'},
+    'captures': [
+        {'id': 'ordinary-house-sheet-a101', 'capture_ms': 2648},
+        {'id': 'school-archetype-sheet-a101', 'capture_ms': 2929},
+    ],
+    'checks': [
+        {
+            'id': 'P9-14',
+            'requirement': 'EV-H / P9-14 artifact byte identity',
+            'observed': '145 of 145 committed artifacts regenerate byte-identically',
+            'expected': 'every committed render, sheet and schedule byte-identical to regeneration',
+            'tolerance': 'exact bytes',
+            'result': 'PASS',
+            'evidence': 'report.json:regen_mismatches',
+        },
+        {
+            'id': 'P10-03',
+            'requirement': 'P10-03 performance: p95 <= 16.7 ms',
+            'observed': 'S1 p50 0.502 / p95 1.135 ms; S4 p50 0.337 / p95 0.490 ms; load_to_first_frame_ms S1 2185.4 ms',
+            'expected': 'S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter',
+            'tolerance': '16.7 ms p95; 120 frames',
+            'result': 'PASS',
+            'evidence': 'metrics/viewer.json:perf',
+        },
+    ],
+    'timing': {'pool': 4, 'wall_ms': 1000},
+    'regen_mismatches': [],
+}
+
+REPORT_MD = '''# Scarpa design eval report (fake, for the oracle-guard self-test)
+
+- commit: `1111111111111111111111111111111111111111` (branch `feature/fake`)
+- built binary: `C:\\build\\scarpa-phase10.exe` sha256 `0000000000000000`
+- blood: blood 0.0.23 (#5451f8f8, store vintage #ce5d0f30)
+- overall: **PASS** \u2014 2 checks, 2 passed, 0 failed, 0 NOT IMPLEMENTED, 0 waived
+
+## Checks
+
+| id | requirement | observed | expected | result | evidence |
+| --- | --- | --- | --- | --- | --- |
+| P9-14 | EV-H / P9-14 artifact byte identity | 145 of 145 committed artifacts regenerate byte-identically | every committed render, sheet and schedule byte-identical to regeneration | PASS | report.json:regen_mismatches |
+| P10-03 | P10-03 performance: p95 <= 16.7 ms | S1 p50 0.502 / p95 1.135 ms; load_to_first_frame_ms S1 2185.4 ms | S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter | PASS | metrics/viewer.json:perf |
+
+## Captures
+
+| id | input | viewport | dpr | png | sha256 | bytes | ms |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ordinary-house-sheet-a101 | docs/renders/ordinary-house-sheet-a101.svg | 2245x1587 | 1 | captures/ordinary-house-sheet-a101.png | `24ea51b4d694501b` | 163192 | 2648 |
+'''
+
+BASE_FILES = {
+    'scripts/design-eval.py': DESIGN_EVAL_PY,
+    'scripts/design-eval.ps1': DESIGN_EVAL_PS1,
+    'scripts/eval-report-compare.py': COMPARE_PY,
+    'docs/design-eval/goldens/viewer/S1-idle-ortho-office.png': GOLDEN_PNG,
+    'docs/design-eval/goldens/viewer/S1-idle-ortho-office.manifest.json': GOLDEN_MANIFEST,
+    'docs/design-eval/goldens/viewer/README.md': GOLDEN_README,
+    'docs/design-eval/phase10/report.json': json.dumps(REPORT_JSON, indent=2) + '\n',
+    'docs/design-eval/phase10/report.md': REPORT_MD,
+    'examples/design-eval/viewer/scripts/orbit-drag.scenario.json': SCENARIO,
+    'examples/design-eval/viewer/scripts/zoom-at-cursor.scenario.json': SCENARIO_OTHER,
+    'examples/design-eval/viewer/S1-idle-ortho-office.json': STATE_FIXTURE,
+    'examples/design-eval/viewer/manifest.json': '[{"id": "S1-idle-ortho-office"}]\n',
+    'tests/phase10_tests.blood': TEST_BLOOD,
+    'src/viewer_window.blood': PRODUCT_BLOOD,
+    'docs/plan.md': DOC_PLAN,
+}
+
+PR_BODY_OK = '''This PR moves the P10-03 p95 budget because the fixture grew.
+
+## Oracle change
+
+P10-03: the p95 threshold moves from 16.7 ms to 25 ms; the recorded gate
+now measures the larger office-archetype-families fixture.
+'''
+
+
+# --- self-test mutations: each takes the repository root and edits files ---
+
+def _write(root, rel, content):
+    path = os.path.join(root, rel.replace('/', os.sep))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    mode = 'wb' if isinstance(content, bytes) else 'w'
+    with open(path, mode, **({} if isinstance(content, bytes) else {'encoding': 'utf-8', 'newline': '\n'})) as handle:
+        handle.write(content)
+
+
+def _read(root, rel):
+    with open(os.path.join(root, rel.replace('/', os.sep)), 'r', encoding='utf-8', newline='') as handle:
+        return handle.read()
+
+
+def _remove(root, rel):
+    os.remove(os.path.join(root, rel.replace('/', os.sep)))
+
+
+def _edit_report_json(root, mutate):
+    path = 'docs/design-eval/phase10/report.json'
+    doc = json.loads(_read(root, path))
+    mutate(doc)
+    _write(root, path, json.dumps(doc, indent=2) + '\n')
+
+
+def mut_new_test(root):
+    _write(root, 'tests/phase11_tests.blood', 'namespace scarpa.phase11_tests\n\n\n#[test]\nfn new_check() -> bool {\n    true\n}\n')
+
+
+def mut_append_check_row(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text += ("\ncounts_check(CHECKS, 'P10-17', 'P10-17 new check',\n"
+             "             'observed', 'expected', 'exact', True, 'metrics/viewer.json:P10-17')\n")
+    _write(root, path, text)
+
+
+def mut_docs_only(root):
+    _write(root, 'docs/plan.md', DOC_PLAN + '\nOne more paragraph, docs only.\n')
+
+
+def mut_loosen_threshold(root):
+    path = 'scripts/design-eval.py'
+    text = _read(root, path)
+    text = text.replace("row['p95'] > 16.7:", "row['p95'] > 25:")
+    _write(root, path, text)
+
+
+def mut_add_scenario(root):
+    _write(root, 'examples/design-eval/viewer/scripts/new-orbit.scenario.json',
+           SCENARIO.replace('"orbit-drag"', '"new-orbit"'))
+
+
+def mut_report_record_only(root):
+    def mutate(doc):
+        doc['header']['commit'] = '2222222222222222222222222222222222222222'
+        doc['header']['branch'] = 'feature/fake-rerun'
+        doc['header']['built_binary_sha256'] = 'ff' * 32
+        doc['timing']['wall_ms'] = 2345
+        doc['captures'][0]['capture_ms'] = 2701
+        doc['captures'][1]['capture_ms'] = 3010
+        for row in doc['checks']:
+            if row['id'] == 'P10-03':
+                row['observed'] = ('S1 p50 0.512 / p95 1.155 ms; S4 p50 0.347 / p95 0.505 ms; '
+                                   'load_to_first_frame_ms S1 2190.1 ms')
+    _edit_report_json(root, mutate)
+
+
+def mut_report_add_row(root):
+    def mutate(doc):
+        doc['checks'].append({
+            'id': 'P10-17',
+            'requirement': 'P10-17 a brand new check',
+            'observed': 'the new check holds',
+            'expected': 'the new check holds',
+            'tolerance': 'exact',
+            'result': 'PASS',
+            'evidence': 'metrics/viewer.json:P10-17',
+        })
+        doc['summary']['total'] = 3
+        doc['summary']['passed'] = 3
+    _edit_report_json(root, mutate)
+
+
+def mut_report_tolerance(root):
+    def mutate(doc):
+        for row in doc['checks']:
+            if row['id'] == 'P10-03':
+                row['tolerance'] = '25 ms p95; 120 frames'
+    _edit_report_json(root, mutate)
+
+
+def mut_report_remove_row(root):
+    def mutate(doc):
+        doc['checks'] = [row for row in doc['checks'] if row['id'] != 'P10-03']
+        doc['summary']['total'] = 1
+        doc['summary']['passed'] = 1
+    _edit_report_json(root, mutate)
+
+
+def mut_report_md_expected(root):
+    path = 'docs/design-eval/phase10/report.md'
+    text = _read(root, path)
+    text = text.replace('S1/S4/S6 p95 <= 16.7 ms on the recorded GPU adapter',
+                        'S1/S4/S6 p95 <= 25 ms on the recorded GPU adapter')
+    _write(root, path, text)
+
+
+def mut_repin_golden(root):
+    _write(root, 'docs/design-eval/goldens/viewer/S1-idle-ortho-office.png',
+           GOLDEN_PNG[:-1] + b'2')
+
+
+def mut_delete_golden(root):
+    _remove(root, 'docs/design-eval/goldens/viewer/S1-idle-ortho-office.png')
+
+
+def mut_scenario_expect_alone(root):
+    path = 'examples/design-eval/viewer/scripts/orbit-drag.scenario.json'
+    text = _read(root, path)
+    text = text.replace('"yaw_deg": 60.0', '"yaw_deg": 59.0')
+    _write(root, path, text)
+
+
+def mut_scenario_expect_and_src(root):
+    mut_scenario_expect_alone(root)
+    _write(root, 'src/viewer_window.blood', PRODUCT_BLOOD.replace('width_um + height_um', 'width_um + height_um + 1'))
+
+
+def mut_remove_test_expectation(root):
+    path = 'tests/phase10_tests.blood'
+    text = _read(root, path)
+    text = text.replace('    close(45.25, 45.25, 0.001)\n', '')
+    _write(root, path, text)
+
+
+def mut_mixed_src_and_test(root):
+    _write(root, 'src/viewer_window.blood', PRODUCT_BLOOD.replace('width_um + height_um', 'width_um + height_um + 1'))
+    mut_remove_test_expectation(root)
+
+
+SELF_TEST_CASES = [
+    {
+        'name': 'positive: a new test file added (tests/phase11_tests.blood)',
+        'mutate': mut_new_test, 'message': 'Add a new native test file',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a new check row appended to scripts/design-eval.py',
+        'mutate': mut_append_check_row, 'message': 'Add a new check row',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: docs-only commit (docs/plan.md edited)',
+        'mutate': mut_docs_only, 'message': 'Docs: update the plan',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: oracle-only change with an Oracle-change: commit marker',
+        'mutate': mut_loosen_threshold,
+        'message': 'Move the P10-03 p95 budget\n\nOracle-change: P10-03 p95 budget 16.7 ms -> 25 ms; the gate now measures the bigger fixture\n',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: oracle-only change declared in the PR body (## Oracle change)',
+        'mutate': mut_loosen_threshold, 'message': 'Move the P10-03 p95 budget',
+        'pr_body': PR_BODY_OK,
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: a new scenario file added',
+        'mutate': mut_add_scenario, 'message': 'Add a new scenario',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: report.json changed only in header.commit, timings and capture ms',
+        'mutate': mut_report_record_only, 'message': 'Re-run the gate: new timings',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'positive: report.json with a new check row appended',
+        'mutate': mut_report_add_row, 'message': 'Record a new check row',
+        'exit': EXIT_CLEAN, 'verdict': 'CLEAN',
+    },
+    {
+        'name': 'negative: threshold loosened 16.7 -> 25 in scripts/design-eval.py',
+        'mutate': mut_loosen_threshold, 'message': 'Speed up the gate',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a golden PNG re-pinned (bytes changed)',
+        'mutate': mut_repin_golden, 'message': 'Re-pin the S1 golden',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a scenario expect edited together with src/viewer_window.blood',
+        'mutate': mut_scenario_expect_and_src, 'message': 'Orbit and window tweak',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a test expectation removed in tests/phase10_tests.blood',
+        'mutate': mut_remove_test_expectation, 'message': 'Drop one assertion',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a golden deleted',
+        'mutate': mut_delete_golden, 'message': 'Remove the S1 golden',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a scenario expect edited alone without a declaration',
+        'mutate': mut_scenario_expect_alone, 'message': 'Tune orbit drag',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a mixed diff (src file + test file) with no declaration',
+        'mutate': mut_mixed_src_and_test, 'message': 'Window fix and test tweak',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: a mixed diff (src file + threshold) with an Oracle-change: marker is still flagged',
+        'mutate': lambda root: (mut_loosen_threshold(root),
+                                _write(root, 'src/viewer_window.blood',
+                                       PRODUCT_BLOOD.replace('width_um + height_um', 'width_um + height_um + 1'))),
+        'message': 'Loosen the budget and touch the window\n\nOracle-change: P10-03 p95 budget 16.7 ms -> 25 ms\n',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: report.json check P10-03 tolerance changed',
+        'mutate': mut_report_tolerance, 'message': 'Re-run the gate: tolerance edited',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: report.json check row removed',
+        'mutate': mut_report_remove_row, 'message': 'Re-run the gate: one check dropped',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+    {
+        'name': 'negative: report.md Checks row expected cell changed for an existing id',
+        'mutate': mut_report_md_expected, 'message': 'Re-run the gate: md expected cell edited',
+        'exit': EXIT_FLAGGED, 'verdict': 'FLAGGED',
+    },
+]
+
+
+def _git_quiet(repo, args):
+    rc, out, err = git(repo, args)
+    if rc != 0:
+        raise GuardError('self-test git %s failed: %s' % (' '.join(args), decode(err).strip()))
+    return decode(out).strip()
+
+
+def _seed_repo(root, hooks_dir):
+    _git_quiet(root, ['init', '-q', '-b', 'main', '--template='])
+    for rel, content in BASE_FILES.items():
+        _write(root, rel, content)
+    _git_quiet(root, ['-c', 'user.name=Oracle Guard', '-c', 'user.email=oracle-guard@example.invalid',
+                      '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + hooks_dir,
+                      'add', '-A'])
+    _git_quiet(root, ['-c', 'user.name=Oracle Guard', '-c', 'user.email=oracle-guard@example.invalid',
+                      '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + hooks_dir,
+                      'commit', '-q', '-m', 'base: seed the fake oracle and product files'])
+    return _git_quiet(root, ['rev-parse', 'HEAD'])
+
+
+def _commit_repo(root, message, hooks_dir):
+    _git_quiet(root, ['-c', 'user.name=Oracle Guard', '-c', 'user.email=oracle-guard@example.invalid',
+                      '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + hooks_dir,
+                      'add', '-A'])
+    _git_quiet(root, ['-c', 'user.name=Oracle Guard', '-c', 'user.email=oracle-guard@example.invalid',
+                      '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + hooks_dir,
+                      'commit', '-q', '--allow-empty', '-m', message])
+    return _git_quiet(root, ['rev-parse', 'HEAD'])
+
+
+def run_self_test():
+    script = os.path.abspath(__file__)
+    outer = tempfile.mkdtemp(prefix='oracle-guard-selftest-')
+    hooks_dir = os.path.join(outer, 'no-hooks')
+    os.makedirs(hooks_dir, exist_ok=True)
+    print('oracle-guard self-test: throwaway git repositories under %s' % outer)
+    passed = 0
+    failed = 0
+    for index, case in enumerate(SELF_TEST_CASES, start=1):
+        root = os.path.join(outer, 'case%02d' % index)
+        os.makedirs(root, exist_ok=True)
+        ok = False
+        detail = ''
+        try:
+            base_sha = _seed_repo(root, hooks_dir)
+            case['mutate'](root)
+            head_sha = _commit_repo(root, case['message'], hooks_dir)
+            cmd = [sys.executable, script, '--repo', root, '--base', base_sha, '--head', head_sha, '--json']
+            if case.get('pr_body'):
+                body_path = os.path.join(outer, 'case%02d.prbody.md' % index)
+                with open(body_path, 'w', encoding='utf-8', newline='\n') as handle:
+                    handle.write(case['pr_body'])
+                cmd += ['--pr-body', body_path]
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_git_env())
+            out = decode(proc.stdout)
+            err = decode(proc.stderr)
+            verdict = None
+            try:
+                verdict = json.loads(out).get('verdict')
+            except Exception:
+                verdict = None
+            ok = (proc.returncode == case['exit'] and verdict == case['verdict'])
+            detail = 'exit %d, %s' % (proc.returncode, verdict or 'no json verdict')
+            if not ok:
+                detail += '\n      expected exit %d, %s' % (case['exit'], case['verdict'])
+                for line in out.splitlines() or (err.splitlines() or ['(no output)']):
+                    detail += '\n      | ' + line
+        except Exception as exc:  # a broken case is a failed case
+            detail = 'exception: %s' % exc
+        if ok:
+            passed += 1
+            print('  PASS  %s - %s' % (case['name'], detail))
+        else:
+            failed += 1
+            print('  FAIL  %s - %s' % (case['name'], detail))
+    total = passed + failed
+    if failed:
+        print('oracle-guard self-test: %d of %d cases agree, %d FAILED (repositories kept under %s)' % (
+            passed, total, failed, outer))
+        return 1
+    shutil.rmtree(outer, ignore_errors=True)
+    print('oracle-guard self-test: %d of %d cases agree' % (passed, total))
+    return 0
+
+
+# ------------------------------------------------------------------ main ---
+
+def main(argv=None):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        pass
+    parser = argparse.ArgumentParser(
+        prog='oracle-guard',
+        description='Keep the Scarpa test oracle frozen against the agent that writes the code.')
+    parser.add_argument('--base', default=DEFAULT_BASE, help='base commit or ref (default origin/main)')
+    parser.add_argument('--head', default=DEFAULT_HEAD, help='head commit or ref (default HEAD)')
+    parser.add_argument('--pr-body', default=None, help='file holding the PR body (for a ## Oracle change section)')
+    parser.add_argument('--repo', default=os.getcwd(), help='repository directory (default the current directory)')
+    parser.add_argument('--self-test', action='store_true', help='run the synthetic self-test and exit')
+    parser.add_argument('--json', action='store_true', help='print the verdict as JSON')
+    args = parser.parse_args(argv)
+
+    if args.self_test:
+        try:
+            return run_self_test()
+        except GuardError as exc:
+            sys.stderr.write('oracle-guard: error: %s\n' % exc)
+            return EXIT_ERROR
+        except Exception as exc:
+            sys.stderr.write('oracle-guard: error: self-test failed: %s\n' % exc)
+            return EXIT_ERROR
+
+    try:
+        result = analyse(args.repo, args.base, args.head, args.pr_body)
+    except GuardError as exc:
+        sys.stderr.write('oracle-guard: error: %s\n' % exc)
+        return EXIT_ERROR
+    except Exception as exc:
+        sys.stderr.write('oracle-guard: error: %s\n' % exc)
+        return EXIT_ERROR
+
+    if args.json:
+        print(json.dumps(public_json(result), indent=2, ensure_ascii=False))
+    else:
+        for line in render_text(result):
+            print(line)
+    return EXIT_CLEAN if result['verdict'] == 'CLEAN' else EXIT_FLAGGED
+
+
+if __name__ == '__main__':
+    sys.exit(main())

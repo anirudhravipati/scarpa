@@ -1,0 +1,174 @@
+# The oracle guard
+
+## The rule
+
+> The oracle is frozen against the agent that writes the code. A worker (or
+> captain) that changes product code may not change, delete, loosen or re-pin
+> a check, golden, budget, tolerance or expectation in the same change.
+> Workers may ADD checks and scenarios. Any change to an existing oracle is
+> its own reviewed change, by someone other than the author, and shows itself
+> failing first. Loosening a threshold to get past a failure is forbidden,
+> always.
+
+— the principal's standing order of 2026-12-30 (from brief `b0028fd7`, section 3, recommendation 1).
+
+`scripts/oracle-guard.py` is the mechanical check for that rule. It reads a
+git diff and says whether the diff touched the oracle.
+
+## What counts as the oracle
+
+| Path | Why it is frozen |
+| --- | --- |
+| `scripts/design-eval.py` | the design-eval harness: its check logic, thresholds, tolerances and budgets |
+| `scripts/design-eval.ps1` | the harness driver: build, capture and the `-UpdateGoldens` re-pin options |
+| `scripts/eval-report-compare.py` | the report comparator and its list of masked timing fields |
+| `docs/design-eval/goldens/**` | the golden PNGs, manifests, layouts and legend crops, plus the goldens README that states the pixel comparison budget |
+| `docs/design-eval/**/report.json`, `report.md` (any committed report under `docs/design-eval/` that carries check rows) | the design-eval reports — a record, compared structurally (see below) |
+| `examples/design-eval/viewer/scripts/*.scenario.json` | the viewer scenarios: their steps and `expect` blocks |
+| `examples/design-eval/viewer/*.json` | the viewer state fixtures S1..S14, E1, E2, B1, B2, L1 and `manifest.json` |
+| `tests/**/*.blood`, `tests/**/fixtures/**` | the native test expectations and their fixtures |
+
+Everything else is product or docs. Product is any changed path outside the
+oracle set that is not documentation: `src/**`, `viewer/**`, the `examples/`
+building fixtures, scripts that are not in the oracle set, and so on. Docs is
+`docs/**` other than the reports, and the Markdown files at the repository
+root (`README.md`, `BUILD.md`, `AGENTS.md`, this file).
+
+## How a changed oracle file is classified
+
+**ADDITION — allowed.** A newly added file, or a text diff whose hunks contain
+added lines only. That is what "pure addition" means exactly: not one line is
+removed and not one line is modified. Appending a new check row to
+`scripts/design-eval.py`, adding a new test file or a new scenario file, or
+adding a new golden are all additions. Workers may make them freely, in the
+same change as product code or on their own. A file that is rewritten — even
+with the same content and different line endings — is not an addition: every
+line shows as removed and re-added.
+
+**CHANGE — needs a declaration, and must be its own change.** A deleted file,
+a text diff with any removed or modified line, a golden whose bytes changed (a
+re-pin — `-UpdateGoldens` shows up here), or a report whose expectation fields
+changed (see below). A changed oracle file is *mixed* when the same diff also
+changes a product file. A mixed change is flagged whatever the declaration
+says: it must be split, with the oracle change in its own PR.
+
+## Declaration forms
+
+A declaration is either of these two things. Nothing else counts.
+
+1. A commit in `base..head` whose message has a line starting with
+   `Oracle-change:` (leading spaces are ignored), naming the check id or
+   requirement and the reason:
+
+   ```
+   Move the P10-03 p95 budget for the larger fixture
+
+   Oracle-change: P10-03 p95 budget 16.7 ms -> 25 ms; the gate now measures
+   office-archetype-families and the old budget fails the control on purpose
+   ```
+
+2. A section headed `## Oracle change` in the PR body given to `--pr-body`,
+   with at least one line of text under it before the next heading:
+
+   ```
+   ## Oracle change
+
+   P10-03: the p95 budget moves from 16.7 ms to 25 ms because the gate now
+   measures the larger fixture; the previous budget fails first.
+   ```
+
+A declaration excuses an oracle-only change (one with no product file in the
+diff). It never excuses a mixed change, and it never makes a loosening
+acceptable — the reviewer still reads the diff. The guard only reports whether
+a declaration was given.
+
+## The report files are records, not oracles
+
+`docs/design-eval/phase10/report.json` and `report.md` (and the phase 9, 9b
+and harness-speed reports) are rewritten by every gate run: new commit header,
+new timings, new capture milliseconds, new evidence counts. Flagging the whole
+file would false-positive on every PR. So the guard compares a report
+structurally, base against head, and treats only these as a CHANGE:
+
+- a check id removed;
+- a changed `requirement`, `expected` or `tolerance` value on an existing check id;
+- a `result` change on an existing check id;
+- a change in `observed` or `evidence` on an existing check id that is not a
+  timing figure (timing figures are masked the same way
+  `scripts/eval-report-compare.py` masks them);
+- a check count in the summary, or in the report.md overall line, that does
+  not agree with the check rows (a count that moves with an added or removed
+  row is fine);
+- a changed row in the report.md Checks table for an existing id;
+- a changed overall verdict in the report.md overall line.
+
+A check id added is an addition. The header, timing fields, capture
+milliseconds and the other record fields are ignored. A report whose record
+fields changed and whose expectation fields did not is reported as an addition,
+because it moved no expectation.
+
+## Running it
+
+The captain and the adversarial reviewer run this on every PR, and the author
+runs it before pushing. There is no CI in this repository (`.github` is
+absent), so this is the only place the check happens.
+
+```powershell
+git fetch origin
+$sha = '<pr head sha>'
+git rev-parse origin/main
+git rev-parse $sha
+git switch --detach $sha          # or: git checkout $sha
+python scripts/oracle-guard.py --base origin/main --head $sha --pr-body pr-body.md
+```
+
+Save the PR body to a file (`pr-body.md`) so the `## Oracle change` section can
+be read. The defaults are `--base origin/main`, `--head HEAD` and `--repo` the
+current directory; `--json` prints a machine-readable verdict
+(`scarpa.oracle-guard/1`) instead of the plain lines.
+
+Exit codes: `0` CLEAN, `1` FLAGGED, `2` usage or git error. The last line is
+always one summary line, for example:
+
+```
+oracle-guard: CLEAN (2 oracle files: 1 additions, 1 changes)
+oracle-guard: FLAGGED (1 oracle files: 0 additions, 1 changes) - scripts/design-eval.py: oracle change with no declaration
+```
+
+One caveat on the base: the guard diffs `--base..--head` exactly as given
+(two-dot). If `origin/main` has moved since the branch was cut, other people's
+commits appear in that diff and are counted against the PR. Rebase the branch
+first, or pass the merge base:
+
+```powershell
+$mb = git merge-base origin/main $sha
+python scripts/oracle-guard.py --base $mb --head $sha --pr-body pr-body.md
+```
+
+`python scripts/oracle-guard.py --self-test` builds throwaway git
+repositories under the system temp directory (never inside this checkout) and
+runs the same classifier on synthetic commits: 19 cases, positive and
+negative, and it exits 0 only when every case agrees. The captured output of
+the last run is in [oracle-guard-selftest.txt](oracle-guard-selftest.txt).
+
+## What this guard cannot see
+
+- **Weakening that lives in product code.** The guard reads the diff, not the
+  behaviour. A product change that makes a check pass without touching the
+  oracle — an easier geometry, a smaller fixture, a shorter camera move — is
+  invisible to it.
+- **A check that reads an internal field instead of visible output.** The
+  guard cannot judge whether a check is any good; it only sees that the check
+  text did or did not move.
+- **Edits made outside git.** Uncommitted working-tree edits, generated files
+  that were never committed, and anything changed after the commit under review
+  are not in the diff. Run it on the exact head that will merge.
+- **Edits to the guard itself.** `scripts/oracle-guard.py` is not in the oracle
+  set, and this file is docs. A change to the guard is reviewed by eye, not by
+  the guard.
+- **A re-written history.** Two diffs of the same branch can hide what was
+  there before. Do not force-push a branch under review; compare the recorded
+  head.
+- **Nothing enforces that it ran.** There is no CI (`.github` is absent). The
+  guard is run by the author before pushing and by the captain and the
+  adversarial reviewer at review time; a reviewer who skips it gets no warning.
